@@ -1,4 +1,4 @@
-# FlexVPN architecture — Phase 1 clarification
+# FlexVPN architecture — foundation and identity core
 
 The owner's latest clarification supersedes the earlier independent storefront proposal.
 Read this alongside FLEXVPN_SPEC.md and REQUIREMENTS_TRACEABILITY.md.
@@ -57,7 +57,8 @@ The wizard creates a private runtime JSON configuration and atomically seeds the
 Telegram identity, admin record, `owner` role and `*` permission grant. Database advisory
 locking serializes first installs. Identical reruns do nothing; different owner/configuration
 input fails without replacement. An incomplete owner role/membership is rejected without
-silently regranting privileges. Authenticated permission enforcement comes in Phase 2.
+silently regranting privileges. Phase 2-A.1 supplies internal permission checks; authenticated
+ingress and enforcement in future handlers remain outstanding.
 
 Configuration is published as a complete 0600 file without overwriting an existing file.
 All consumers validate the opened file's private permissions and reject symlinks/non-files.
@@ -86,6 +87,56 @@ Do not introduce competing live settings in that manifest or hard-coded product 
 Future API/bot/worker handlers should call shared application services rather than duplicate
 pricing, permissions or transactions. Split the current small model file by domain when
 those domains are introduced; unused placeholder service layers are not needed in Phase 1.
+
+## Phase 2-A.1 identity, access and audit contracts
+
+- `identity.py` accepts a numeric Telegram ID from trusted bot ingress or the local
+  installer. `link_telegram_user` adapts an aiogram user and rejects bot accounts. SDK objects
+  are not proof of origin: future handlers must validate ingress before calling it.
+- `users` and `admins` have active flags and timezone-aware creation timestamps;
+  `telegram_identities` records creation time. Existing rows receive migration-time timestamps
+  because Phase 1 did not record creation times. No phone number is required or stored.
+- A numeric Telegram ID maps to exactly one user; each user currently has at most one
+  Telegram identity and one admin record. Numeric ID is the primary key; user links are unique
+  foreign keys. Linking refreshes or clears optional username metadata without merging,
+  reassigning or reactivating users. Matching usernames never links different numeric IDs.
+- Linking requires a caller-owned transaction and takes a PostgreSQL advisory transaction
+  lock using the negative numeric ID. The installer takes its positive global lock first.
+  Concurrent links create one user/identity, with no orphan users; callers commit or roll back.
+  PostgreSQL's default READ COMMITTED isolation is the supported service contract.
+- `access.py` checks `users.read/manage`, `admins.read/manage`, `roles.read/manage` and
+  `audit.read`. Read and manage grants are independent; read grants can later control section
+  visibility. Assigned roles contribute their union of explicit grants. No cached permissions;
+  missing actors, disabled users/admins and unknown permission codes deny access. Add future
+  domain permissions through explicit catalog/migration changes, never free-form client grants.
+- The `*` grant applies only to the installation's owner admin with the `owner` role, and
+  only for registered permission codes. Assigning a wildcard or owner-role membership to a
+  different admin does not confer wildcard access. Future role editors must reserve the owner
+  role and wildcard. Bootstrap never recreates removed owner grants on a rerun.
+- Membership/grant tables retain composite primary keys and foreign keys, with reverse
+  indexes for role/permission lookups. These prevent duplicate grants and dangling references.
+  Authentication must resolve the actor before `require_permission`; check immediately before
+  protected work in the same transaction. Concurrent permission checks see committed revocations;
+  future mutation handlers must define locking if revocation must cancel an already-started action.
+- `audit.py` writes registered action codes, actor admin FK, target type/UUID, optional
+  correlation UUID and database timestamp. It takes no request bodies, tokens or free-text
+  banking information. The writer is internal and does not replace permission checks.
+  The caller's action and its success record commit together or both roll back. The foundation
+  provides storage and writing helpers, not admin CRUD endpoints or denied-attempt reporting.
+- Audit actor/time and target/time indexes support later history screens. The target is a
+  polymorphic UUID without a foreign key so identifiers survive removal of a target role;
+  the actor FK prevents deleting an admin referenced by history. A PostgreSQL trigger rejects
+  ordinary UPDATE/DELETE of audit rows. Privileged TRUNCATE/schema maintenance remains possible
+  (used only on disposable test databases); this is not tamper-proof storage against a DB owner.
+- First installation reuses an existing linked owner user, refuses inactive identities and
+  writes `owner.initialized` once. Upgrades preserve Phase 1 owner IDs/grants and invent no
+  historical audit events. Migration downgrade destroys the new audit/state fields; permission
+  catalog/grant data is retained. Use forward recovery for real deployments and archive records
+  before destructive maintenance.
+
+No payment, wallet, ledger, subscription, VPN, provider or customer UI code is introduced by
+this slice. The API continues to expose public health routes only; the Mini App boundary
+and admin/bot separation above are unchanged.
 
 ## Phase gates
 

@@ -1,7 +1,8 @@
 # Implementation status
 
-This is implementation evidence, not a production-readiness claim. Phase 1 is implemented
-and validated natively. End-to-end container startup remains unverified because the cloud
+This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
+Phase 2-A.1 identity/access/audit foundation are implemented and validated natively.
+End-to-end container startup remains unverified because the cloud
 registry requests return `Forbidden`. No production services or real credentials were used.
 
 ## Phase 1 evidence
@@ -30,6 +31,42 @@ Telegram or PasarGuard integration was attempted.
 ESLint 9.39.5 is pinned because the Next.js React plugin currently fails under ESLint 10;
 upgrade the plugin/tool pair together. The installed Starlette test client emits a dependency
 deprecation warning for httpx; it does not skip or fail tests.
+
+## Phase 2-A.1 evidence
+
+This authorized slice contributes to **Q42, Q48, Q52, Q53, Q54 and Q64**, plus installation
+requirements **I01/I02**. No F## customer/business feature is implemented in this slice;
+the coordinated release gate F25 remains outstanding. Full Q/F features remain In progress
+where authenticated handlers, management screens or release checks are still missing.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| User and Telegram identity persistence | Verified | Positive signed-64-bit IDs, unique user links, optional mutable username, active state/timestamps; real DB constraints and rollback tests |
+| Trusted Telegram linking helper | Verified | aiogram adapter; bot rejection; concurrent 16-call test creates one user/identity; same username never merges users; linking never unblocks users |
+| Owner initialization support | Verified | Reuses existing linked owner; refuses inactive identity; concurrent/repeat install remains safe; first install records one transaction-bound audit event |
+| Admin/roles/permission foundation | Verified | Explicit read/manage catalog; role union; default deny; inactive actors denied; fresh revocation across sessions; owner wildcard restricted to installed owner and registered codes |
+| Admin audit foundation | Verified | Registered action/target metadata, actor FK, indexes, no raw payload; rollback with action; DB trigger rejects UPDATE/DELETE; referenced actor cannot be deleted |
+| Migration `0002_identity_access_audit` | Verified | Upgrade seeded Phase 1 owner without changing IDs/grants; repeat upgrade; downgrade/re-upgrade on guarded disposable DB; Alembic drift checks |
+| Authenticated ingress and admin sessions | Not started | Internal helpers are not authentication; no protected HTTP routes exposed |
+| Admin management interfaces / audit viewer | Not started | Models/helpers only; CRUD, section visibility and reports remain later work |
+
+Validation commands from `backend`: `uv run ruff check .`, `uv run ruff format --check .`,
+`uv run mypy src`, `TEST_DATABASE_URL=<dedicated *_test URL> uv run pytest -q`, and
+`uv run alembic upgrade head` / `uv run alembic check`. All use the frozen dependency lock.
+Final backend result: **57 passed, 0 skipped, 0 failed** (29 existing foundation cases plus
+28 added cases), against real PostgreSQL 17.11 and Redis 8.0.2. Lint, formatting, strict mypy,
+development DB upgrade and Alembic drift check passed. `uv build --wheel` passed; installation
+into an isolated temporary package directory and execution outside the checkout verified the
+new packaged migration graph, permission catalog, PostgreSQL/Redis readiness and audit trigger.
+The existing Starlette/httpx deprecation warning remains; no checks were disabled.
+Web files, dependency locks, Docker and CI configuration did not change in this slice;
+container startup and remote Actions remain unverified as recorded for Phase 1.
+
+Schema notes: legacy creation timestamps represent migration time. Audit targets are retained
+polymorphic UUIDs; actor links are restrictive. Audit immutability applies to ordinary DML,
+not privileged schema maintenance/TRUNCATE. Downgrade removes audit/state fields and retains
+permission/grant data; it is not a safe production rollback. No business tables, customer UI,
+provider calls or payment Mini App changes were added.
 
 ## Per-requirement delivery map
 
@@ -79,19 +116,19 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q39 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
 | Q40 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | Q41 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
-| Q42 | Telegram / identity | 2, 4 | In progress | Authenticated native flows, real counts, one-time onboarding |
+| Q42 | Telegram / identity | 2, 4 | In progress | Identity persistence/linking verified; authenticated bot ingress and native account flows remain |
 | Q43 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
 | Q44 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q45 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
 | Q46 | Campaigns / gifts / lotteries | 3, 5 | Not started | Configured eligibility, atomic redemption and auditable grants/draws/cancellation |
 | Q47 | Admin / access / reports | 2, 5 | In progress | Authenticated action/visibility permissions, correct dashboard and exports |
-| Q48 | Admin / access / reports | 2, 5 | In progress | Authenticated action/visibility permissions, correct dashboard and exports |
+| Q48 | Admin / access / reports | 2, 5 | In progress | Internal granular checks verified; authenticated endpoints, owner role editor and UI visibility remain |
 | Q49 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
 | Q50 | Admin catalog and configuration | 2, 5 | In progress | Admin changes drive bot behavior; preserve historical policy/price versions |
 | Q51 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
-| Q52 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
+| Q52 | Admin / access / reports | 2, 5 | In progress | Audit model/writer verified; authenticated action integration, history search and CSV/XLSX exports remain |
 | Q53 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
-| Q54 | Operations / release gates | 1, 2, 7 | Not started | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
+| Q54 | Operations / release gates | 1, 2, 7 | In progress | Audit retention constraints verified; wider record retention, privacy and backup/restore remain |
 | Q55 | Operations / release gates | 1, 2, 7 | Not started | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
 | Q56 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
 | Q57 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
@@ -149,7 +186,8 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 - Production: target resources, domains, securely supplied credentials, backup destination
   and retention. None is needed to continue backend development with local fixtures.
 
-Next actionable module: **Phase 2 database and backend core**, after separate authorization.
+Phase 2-A.1 is complete. **Await authorization for the next Phase 2 slice**; verified ingress,
+admin sessions and their integration with permission checks remain outstanding.
 Full financial and lifecycle tests are outstanding because their modules do not exist yet.
 
 Foundation review conclusion: ready for Phase 2 development after the documented corrections.

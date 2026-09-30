@@ -1,0 +1,58 @@
+"""Internal RBAC checks; an admin UUID is not a login credential."""
+
+from enum import StrEnum
+from uuid import UUID
+
+from sqlalchemy import and_, exists, or_, select
+from sqlalchemy.orm import Session
+
+from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission, User
+
+
+class PermissionCode(StrEnum):
+    USERS_READ = "users.read"
+    USERS_MANAGE = "users.manage"
+    ADMINS_READ = "admins.read"
+    ADMINS_MANAGE = "admins.manage"
+    ROLES_READ = "roles.read"
+    ROLES_MANAGE = "roles.manage"
+    AUDIT_READ = "audit.read"
+
+
+class PermissionDenied(Exception):
+    pass
+
+
+def has_permission(session: Session, admin_id: UUID, permission: PermissionCode | str) -> bool:
+    """Fresh database check: union of assigned roles, active user/admin, default deny.
+
+    Wildcard access is limited to the installed owner with the owner role. Known
+    permission codes only: a misspelling must not succeed even for the owner.
+    """
+    if permission not in PermissionCode:
+        return False
+    owner = exists(select(Installation.id).where(Installation.owner_admin_id == Admin.id))
+    query = (
+        select(Admin.id)
+        .join(User, User.id == Admin.user_id)
+        .join(AdminRole, AdminRole.admin_id == Admin.id)
+        .join(Role, Role.id == AdminRole.role_id)
+        .join(RolePermission, RolePermission.role_id == Role.id)
+        .where(
+            Admin.id == admin_id,
+            Admin.is_active.is_(True),
+            User.is_active.is_(True),
+            or_(
+                RolePermission.permission_key == permission,
+                and_(RolePermission.permission_key == "*", Role.name == "owner", owner),
+            ),
+        )
+        .limit(1)
+    )
+    return session.scalar(query) is not None
+
+
+def require_permission(session: Session, admin_id: UUID, permission: PermissionCode | str) -> None:
+    """Call after resolving the actor from authenticated ingress, before any action."""
+    if not has_permission(session, admin_id, permission):
+        raise PermissionDenied("Admin permission required")
