@@ -1,7 +1,8 @@
 # Implementation status
 
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
-Phase 2-A.1 identity/access/audit foundation are implemented and validated natively.
+Phase 2-A.1 identity/access/audit and Phase 2-A.2 admin session foundations are
+implemented and validated natively.
 End-to-end container startup remains unverified because the cloud
 registry requests return `Forbidden`. No production services or real credentials were used.
 
@@ -47,7 +48,7 @@ where authenticated handlers, management screens or release checks are still mis
 | Admin/roles/permission foundation | Verified | Explicit read/manage catalog; role union; default deny; inactive actors denied; fresh revocation across sessions; owner wildcard restricted to installed owner and registered codes |
 | Admin audit foundation | Verified | Registered action/target metadata, actor FK, indexes, no raw payload; rollback with action; DB trigger rejects UPDATE/DELETE; referenced actor cannot be deleted |
 | Migration `0002_identity_access_audit` | Verified | Upgrade seeded Phase 1 owner without changing IDs/grants; repeat upgrade; downgrade/re-upgrade on guarded disposable DB; Alembic drift checks |
-| Authenticated ingress and admin sessions | Not started | Internal helpers are not authentication; no protected HTTP routes exposed |
+| Authenticated ingress and admin sessions | Verified (Phase 2-A.2 primitives) | Server-side session authentication and protected session routes below; external login transport pending |
 | Admin management interfaces / audit viewer | Not started | Models/helpers only; CRUD, section visibility and reports remain later work |
 
 Validation commands from `backend`: `uv run ruff check .`, `uv run ruff format --check .`,
@@ -67,6 +68,66 @@ polymorphic UUIDs; actor links are restrictive. Audit immutability applies to or
 not privileged schema maintenance/TRUNCATE. Downgrade removes audit/state fields and retains
 permission/grant data; it is not a safe production rollback. No business tables, customer UI,
 provider calls or payment Mini App changes were added.
+
+## Phase 2-A.2 evidence
+
+This slice contributes backend evidence to **Q47, Q48, Q52, Q53, Q54, Q58 and Q64**;
+none of these full product requirements is complete. It starts from merged main
+`9f430b3`, reuses Phase 2-A.1 identities, RBAC and audit, and adds no customer flows.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Server-side admin sessions | Verified | Dedicated `admin_sessions` table; 256-bit random opaque credentials with admin-only prefix; only SHA-256 digests persisted; UTC creation/expiry/revocation; invalid, expired, revoked, unknown and inactive actors denied |
+| Authentication / authorization separation | Verified | Cookie resolves the server-side principal; current permission checks reuse existing access layer; owner wildcard remains scoped; changed role memberships/grants apply immediately to old sessions |
+| Protected session API | Verified | `GET /admin/session/current` validates and resolves the principal; `POST /admin/session/logout` revokes current session; `DELETE /admin/session/{session_id}` requires existing `admins.manage`; no issuance or identity-linking HTTP endpoint |
+| Browser transport / CSRF foundation | Verified | `__Host-flexvpn_admin_session`, Secure, HttpOnly, SameSite=Strict, Path=/, no Domain; absolute expiry; no-store responses; exact HTTPS Origin plus `X-FlexVPN-CSRF: 1` required for mutations; explicit credentialed CORS allowlist; customer cookies/bearer/ID claims rejected |
+| Verified ingress handoff | Verified (internal contract only) | `VerifiedAdminPrincipal` → `create_admin_session` in caller-owned transaction → `set_admin_session_cookie`; raw IDs/type mismatches, non-admin and inactive principals rejected; no external proof-verification claim |
+| Session audit integration | Verified | Creation/logout/revocation use existing append-only writer in the action transaction; rollback restores both; eight concurrent revocations record one event; no secrets/payloads in audit |
+| Migration `0003_admin_sessions` | Verified | Builds on `0002_identity_access_audit`; digest uniqueness/format, admin FK, required UTC timestamps, expiry/revocation constraints and lookup/expiry indexes; seeded upgrade, downgrade/re-upgrade, retained security audit history and Alembic drift checks |
+| External administrative login | Pending | Spec does not define its proof or transport; no invented Telegram login, credential exchange, public issuer, or development bypass |
+| Admin dashboard integration | Pending | Existing web shell unchanged; login UI, management screens and audit viewer are later work |
+
+Ingress contract: only trusted server code that has independently verified the external
+proof may construct `VerifiedAdminPrincipal` for an existing active admin. The dataclass
+does not verify identity. A future Telegram verifier must reuse `identity.py` linking
+after source verification; it must never turn a public ID/username/role payload into this
+handoff. Issue within a transaction using the configured session lifetime, and publish
+only the HttpOnly cookie after transaction success. No session credential belongs in JSON,
+JavaScript, URLs, logs or customer transports.
+
+Operator settings: `FLEXVPN_ADMIN_SESSION_ORIGINS` is a JSON list of exact HTTPS origins
+(empty by default, denying mutations); `FLEXVPN_ADMIN_SESSION_LIFETIME_SECONDS` defaults to
+28,800 and validates 60..86,400 seconds. Cookies are always Secure; local authenticated
+browser testing requires HTTPS. SameSite=Strict requires the admin app and API to be
+deployed on the same HTTPS site (same origin or sibling subdomains). The CSRF header is
+a fixed non-secret request marker, combined with exact Origin checking and CORS preflight;
+no reusable session credential is exposed to browser JavaScript. Production domains/TLS
+and external login verification are still pending.
+
+Downgrade destroys sessions but retains append-only audit rows. The restored Phase 2-A.1
+audit checks use PostgreSQL `NOT VALID` to preserve newer historical event codes while
+enforcing old codes for new rows. Re-upgrade validates the expanded catalog. Audit trigger
+and actor constraints are never disabled; this is maintenance, not a production rollback.
+
+Focused validation: **70 passed, 0 skipped, 0 failed** across session/security, settings,
+migration, existing access and audit tests on native PostgreSQL 17.11 / Redis 8.0.2.
+Complete backend suite executed once at the final checkpoint: **112 passed, 0 skipped,
+0 failed** (57 existing tests plus 55 session/security/settings/migration regressions).
+Frozen `uv sync --frozen` passed. Commands from `backend`: `.venv/bin/pytest -q --tb=short`
+(focused run selects `test_admin_sessions.py`, `test_admin_session_settings.py`,
+`test_admin_session_migration.py`, `test_access.py`, `test_audit.py` under `tests/`);
+`.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`, `.venv/bin/mypy src`;
+`.venv/bin/alembic check`, `.venv/bin/alembic downgrade base`,
+`.venv/bin/alembic upgrade head`, then `.venv/bin/alembic check` all passed on the
+dedicated `flexvpn_test` database. `uv build --wheel` and isolated wheel installation
+outside the checkout verified session imports, packaged migration head, protected API
+and actual PostgreSQL/Redis readiness. The existing Starlette/httpx warning remains.
+
+Local CI web gates passed: `npm ci`, `npm run lint`, `npm run typecheck`, both production
+builds via `npm run build`, and `docker compose config --quiet`. Web source, dependency
+locks and CI are unchanged. Container smoke/build remains blocked by the previously
+recorded registry `Forbidden`; pulls were not retried. Remote Actions, external login
+verification and deployed HTTPS remain unverified.
 
 ## Per-requirement delivery map
 
@@ -121,12 +182,12 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q44 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q45 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
 | Q46 | Campaigns / gifts / lotteries | 3, 5 | Not started | Configured eligibility, atomic redemption and auditable grants/draws/cancellation |
-| Q47 | Admin / access / reports | 2, 5 | In progress | Authenticated action/visibility permissions, correct dashboard and exports |
-| Q48 | Admin / access / reports | 2, 5 | In progress | Internal granular checks verified; authenticated endpoints, owner role editor and UI visibility remain |
+| Q47 | Admin / access / reports | 2, 5 | In progress | Admin session boundary verified; external login, dashboard and exports remain |
+| Q48 | Admin / access / reports | 2, 5 | In progress | Authenticated session revocation and live RBAC verified; owner role editor and UI visibility remain |
 | Q49 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
 | Q50 | Admin catalog and configuration | 2, 5 | In progress | Admin changes drive bot behavior; preserve historical policy/price versions |
 | Q51 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
-| Q52 | Admin / access / reports | 2, 5 | In progress | Audit model/writer verified; authenticated action integration, history search and CSV/XLSX exports remain |
+| Q52 | Admin / access / reports | 2, 5 | In progress | Session actions integrate append-only audit; history search and CSV/XLSX exports remain |
 | Q53 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
 | Q54 | Operations / release gates | 1, 2, 7 | In progress | Audit retention constraints verified; wider record retention, privacy and backup/restore remain |
 | Q55 | Operations / release gates | 1, 2, 7 | Not started | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
@@ -186,8 +247,9 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 - Production: target resources, domains, securely supplied credentials, backup destination
   and retention. None is needed to continue backend development with local fixtures.
 
-Phase 2-A.1 is complete. **Await authorization for the next Phase 2 slice**; verified ingress,
-admin sessions and their integration with permission checks remain outstanding.
+Phase 2-A.1 and Phase 2-A.2 session primitives are complete. External login proof/transport
+needs an approved contract; admin/role management handlers, audit viewer and admin UI remain.
+Other Phase 2 catalog/configuration and lifecycle foundations require separate scoped work.
 Full financial and lifecycle tests are outstanding because their modules do not exist yet.
 
 Foundation review conclusion: ready for Phase 2 development after the documented corrections.
