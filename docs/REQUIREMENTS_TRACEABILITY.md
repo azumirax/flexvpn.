@@ -21,15 +21,15 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q09 | پلن ترکیبی مدت+حجم و تمامی پارامترها قابل تعیین توسط مدیریت. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q10 | تعرفه قدیمی مبنا نیست؛ قیمت همه بسته‌ها از پنل وب قابل تغییر. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q11 | دسته/کلاس جدید مانند اقتصادی و ویژه قابل افزودن توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
-| Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | In progress — on_hold timestamps and trusted actual-VPN-use domain handoff verified; provider detection pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | In progress — immutable regular-version renewal intent, byte carryover/duration reset verified; live mutation and edge cases pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q14 | هیچ محدودیت تعداد دستگاه اعمال نشود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q15 | سرویس آزمایشی با حجم/زمان و قواعد ضدسوءاستفاده قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q15 | سرویس آزمایشی با حجم/زمان و قواعد ضدسوءاستفاده قابل تنظیم. | `FLEXVPN_SPEC.md` | In progress — policy/grant snapshots and concurrency-safe allowance verified; live trials and customer flow pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q16 | کشورها معمولاً همه در یک لینک Subscription قرار می‌گیرند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q19 | نقشه گروه‌ها/نودها/پلن‌ها در پنل مدیریت قابل ویرایش. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; live PasarGuard adapter pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | In progress — one enabled PasarGuard master enforced by DB partial unique index; integration pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q19 | نقشه گروه‌ها/نودها/پلن‌ها در پنل مدیریت قابل ویرایش. | `FLEXVPN_SPEC.md` | In progress — authenticated group/product-version mapping management verified; nodes/templates/admin UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | In progress — immutable usage observations and stale/error retention verified; customer rename/display/URL rotation pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -100,7 +100,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F19 | دریافت دیرهنگام ابتدا تطبیق سیستمی، در صورت ابهام بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | In progress — separate immutable cost-per-GB integer-rial snapshot verified; net-profit reporting/recognition pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
-| F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | In progress — domain regression 12+50 GB=62 GB and new expiry=effective time+30 days verified; provider-backed renewal pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F24 | سایر مدیران وضعیت بررسی‌شده ببینند و دکمه‌های تأیید/رد حذف یا غیرفعال و اعتبارسنجی سرور اجرا شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F25 | تحویل انتشار عمومی یکجای همه امکانات، با توسعه داخلی مرحله‌ای و تست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -140,5 +140,25 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 terms, authoritative availability, concurrent publication, retention, RBAC, audit and
 transaction rollback. Catalog/pricing operations extend the existing Q48/Q52/Q53/Q54
 and Q62/Q64 foundations; those complete requirements remain In progress. Admin UI,
-Telegram selection, provider mapping, subscriptions and profit reporting remain pending.
+Telegram selection and profit reporting remain pending. Provider mapping and subscription
+foundations now have the Phase 2-C evidence below.
 See `docs/IMPLEMENTATION_STATUS.md` Phase 2-B for executed validation and deferred scope.
+
+## Phase 2-C backend evidence
+
+`provider_config.py`, `subscriptions.py`, `subscription_api.py`, the eleven new models
+and migration `0005_subscriptions_provider` implement backend parts of **Q12/Q13/Q15,
+Q17–Q20 and F22**, extending the existing **Q48/Q50/Q52–Q54 and Q62/Q64** foundations.
+`test_subscriptions.py` and `test_subscription_migration.py` verify immutable entitlement/
+usage/operation/grant history, trusted first-use handoff, carryover with duration reset,
+concurrent trials/renewal intents, provider availability/master uniqueness, existing
+session/RBAC/audit, transaction rollback and seeded catalog-retaining migration.
+The existing session route-security test now covers every protected management method.
+No full Q/F requirement or real provider integration is marked complete.
+
+Actual validation and the two repaired assertions from the sole full-suite run are recorded
+in `IMPLEMENTATION_STATUS.md` Phase 2-C. Pending: live PasarGuard integration and counter
+semantics, actual first-VPN-use detection, on_hold/expired provider renewal, concurrent
+usage/counter reconciliation, verified URL rotation, polling/sync worker, general
+idempotency/outbox, payment/order fulfillment and complete Telegram/admin interfaces.
+The provider-backed release gate above remains unchecked.

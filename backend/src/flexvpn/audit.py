@@ -25,6 +25,16 @@ class AuditAction(StrEnum):
     PRODUCT_UPDATED = "product.updated"
     VERSION_PUBLISHED = "version.published"
     VERSION_SELECTED = "version.selected"
+    PROVIDER_CREATED = "provider.created"
+    PROVIDER_UPDATED = "provider.updated"
+    GROUP_CREATED = "group.created"
+    GROUP_UPDATED = "group.updated"
+    MAPPING_CREATED = "mapping.created"
+    MAPPING_UPDATED = "mapping.updated"
+    TRIAL_POLICY_CREATED = "trial_policy.created"
+    TRIAL_POLICY_UPDATED = "trial_policy.updated"
+    TRIAL_ISSUED = "trial.issued"
+    SUBSCRIPTION_DISABLE_REQUESTED = "subscription.disable_requested"
 
 
 class AuditTarget(StrEnum):
@@ -35,6 +45,12 @@ class AuditTarget(StrEnum):
     CATEGORY = "category"
     PRODUCT = "product"
     PRODUCT_VERSION = "product_version"
+    PROVIDER = "provider"
+    PROVIDER_GROUP = "provider_group"
+    PROVIDER_MAPPING = "provider_mapping"
+    TRIAL_POLICY = "trial_policy"
+    TRIAL_GRANT = "trial_grant"
+    SUBSCRIPTION = "subscription"
 
 
 def record_admin_action(

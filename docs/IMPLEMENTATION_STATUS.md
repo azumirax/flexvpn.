@@ -1,8 +1,9 @@
 # Implementation status
 
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
-Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions and Phase 2-B catalog/pricing
-foundations are implemented and validated natively.
+Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing
+and Phase 2-C subscription/provider foundations are implemented and validated natively.
+The exact Phase 2-C single full-run result and subsequent assertion repairs are recorded below.
 End-to-end container startup remains unverified because the cloud
 registry requests return `Forbidden`. No production services or real credentials were used.
 
@@ -186,8 +187,90 @@ Schema maintenance downgrade destroys catalog tables while retaining permission 
 and append-only catalog audit history using `NOT VALID` checks, following previous
 migration conventions; this is not a production rollback. Re-upgrade validates the expanded
 audit codes. Immutability/retention guards cover ordinary DML, not privileged schema
-maintenance or TRUNCATE. Subscriptions, trials, orders, checkout, payments, wallet, ledger,
-reseller prices, discounts, campaigns, refunds, SMS and receipts remain unimplemented.
+maintenance or TRUNCATE. At the Phase 2-B checkpoint, subscriptions/trials were still pending. Phase 2-C below
+adds those foundations; orders, checkout, payments, wallet, ledger, reseller prices,
+discounts, campaigns, refunds, SMS and receipts remain unimplemented.
+
+## Phase 2-C evidence
+
+Base: merged main `12471fc04d1d914f62c291641cc22d3a58d5063c`; fetched origin and
+verified `b5ac9e964c9e588eb5af4481997afb1624470cb9` as an ancestor before editing.
+Stale Phase 1 workspace changes were preserved in a local Git stash and not reapplied.
+This slice contributes backend evidence to **Q12/Q13/Q15, Q17–Q20, Q48/Q50/Q52–Q54,
+Q62/Q64 and F22**. Full customer/admin interfaces and provider-backed lifecycle remain pending.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Subscription identity/lifecycle | Verified (domain only) | `Subscription`, `SubscriptionEvent`, centralized transition validation and restrictive DB guard; paid/trial kind stays separate from provisioning/on_hold/active/expired/disabled/error; stable UUID/user/provider account/group references, confirmed term and UTC timestamps |
+| Immutable entitlement history | Verified | `SubscriptionTerm` holds initial/renewal/trial grant, exact catalog version/mapping where applicable, durable source UUID, granted/carried/resulting bytes, duration, effective time, intended renewal expiry and observation reference; DB rejects ORM/bulk UPDATE and DELETE |
+| Active renewal intent | Verified (domain only) | Subscription row lock plus one-unresolved-operation index; 12 decimal GB + 50 decimal GB = 62 GB; new expiry is effective time + 30 elapsed UTC days; remaining days are never added; confirmed term/expiry stay unchanged until a trusted verified success |
+| First VPN-use handoff | Verified (internal contract only) | Extends the existing provider boundary with `VerifiedFirstConnection`; matches subscription/connection/account and applicable confirmed term, records immutable evidence event; on_hold activation/expiry remain NULL until this handoff; public claims, URL/config routes and ordinary admin reads cannot activate |
+| Usage/history/freshness | Verified (no polling) | `UsageSnapshot` is append-only, records provider observation and local recording time, fresh-until, opaque reference, remaining and optional used bytes; latest confirmed observation resolves by observation/recorded time; errors/staleness preserve last confirmed data; automated observations add no admin audit noise |
+| Provider configuration | Verified (metadata only) | `ProviderConnection`, `ProviderGroup`, `ProductProviderMapping`; HTTPS endpoint without credential/query/fragment, logical secret reference only, no secret resolution or live calls; partial unique index permits at most one enabled PasarGuard master; disabled connection/group/mapping gates new work |
+| Historical mapping safety | Verified | Exact product-version and stable group target; target IDs cannot be rewritten; disable old mapping and create a new mapping; existing terms/subscriptions retain their old targets; catalog snapshots and earlier migrations remain untouched |
+| Provider operations/history | Verified (intent only) | `ProviderOperation` and append-only `ProviderOperationEvent`; provision/renew/disable intents, unique durable business UUID, immutable entitlement reference, pending/running/succeeded/failed/uncertain status and timestamps; event history retains sanitized error codes; terminal operation rows cannot be rewritten |
+| Uncertain result protection | Verified (domain only) | Uncertain work cannot restart or admit another additive intent for the subscription; trusted explicit reconciliation is required before success or confirmed non-application/failure; no worker, retry delivery, general idempotency layer or outbox is implemented |
+| Trials/allowance | Verified (domain only) | `TrialPolicy` versions configurable enabled/traffic/duration/lifetime-per-user allowance; `TrialGrant` retains version and allowance snapshot; user-row lock across policies plus unique user/issuance number and allowance CHECK prevent concurrent/duplicate oversubscription; trials provision only as local intent and follow the same first-VPN-use rule |
+| Admin API/access/audit | Verified | `provider_config.py`, `subscriptions.py`, `subscription_api.py`; existing admin cookies, exact Origin/CSRF, session revalidation, owner wildcard and six subscriptions/trials/providers read/manage permissions; bounded history lists, configuration management, local trial issuance and disable intent; all administrative mutations use the existing transaction-bound append-only audit |
+| Migration `0005_subscriptions_provider` | Verified | After `0004_catalog_pricing`; eleven domain/config/history tables, restrictive/composite ownership FKs, uniqueness, value/time checks, indexes and retention guards; seeded main data retains catalog bytes/prices/timestamps, identities, sessions, permissions and audit; repeat upgrade, downgrade/re-upgrade and drift checks |
+
+API primitives are admin-only: provider connection list/create/details (including enabled state),
+connection groups list/create and group details; version mapping list/create/enable;
+trial policy list/create/details, retained grants list and local issuance; subscription list
+and exact read, terms/usage/state history; provider operation and status history inspection;
+subscription disable **intent**. No HTTP path accepts first-use/usage/provider-success evidence,
+executes provider calls, creates paid subscriptions, renews services, or manually changes
+provider-operation outcomes. Internal future fulfillment primitives resolve an available regular
+catalog version and preserve its exact immutable UUID. Later order integration must retain its
+selected version and supply a durable source identity; no order fulfillment is claimed here.
+
+Trusted observation types are internal handoffs, not proof verifiers. A later integration must
+independently verify actual VPN use, account identity and the exact operation intent before
+constructing them. URL fetches, bot views, web visits and config imports supply no such evidence.
+Initial/trial term effective time records the grant; first-use history records actual activation.
+The confirmed term UUID plus activation/event history reconstructs the confirmed entitlement.
+Usage `fresh_until` bounds freshness even if the last sync outcome still says fresh; renewal
+checks both that timestamp and sync status. Late observations cannot displace a newer confirmed
+sync watermark. Provider counters and simultaneous usage changes must be translated/reconciled
+by the future adapter, rather than guessing additive counter updates in the domain.
+
+Validation on native **PostgreSQL 17.11 / Redis 8.0.2**, with frozen dependencies:
+- Focused Phase 2-C tests: **108 passed, 0 skipped, 0 failed**. Final targeted run including
+  the amended existing route-security test: **109 passed, 0 skipped, 0 failed**.
+- Complete suite executed **once**: **295 passed, 0 skipped, 2 failed** out of 297.
+  Both were test assertions: the old HTTP route inventory omitted the new protected admin
+  primitives, and the new duration test subtracted same-zone timestamps as local wall time
+  across DST. The route inventory was extended while adding authentication rejection checks
+  for every management method, and the duration assertion now compares UTC instants.
+  Both corrected cases passed in the 109-test targeted run. The complete suite was not
+  repeated, honoring the requested one-run limit; no passing full-run result is claimed.
+- Commands: `.venv/bin/pytest -q tests/test_subscriptions.py tests/test_subscription_migration.py
+  --tb=short`; final targeted run also selects
+  `tests/test_admin_sessions.py::test_customer_cookie_headers_and_payloads_cannot_authenticate`;
+  sole full run `.venv/bin/pytest -q --tb=short`, with dedicated `TEST_DATABASE_URL` ending `_test`.
+- `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`, `.venv/bin/mypy src` passed.
+- `.venv/bin/alembic check`, downgrade to base, upgrade to head and repeat drift check passed;
+  seeded Phase 2-B upgrade/downgrade retention is also covered by the focused migration test.
+- `uv build --wheel` and isolated wheel installation/imports outside the checkout passed,
+  including packaged migration head, admin OpenAPI registration and actual DB/Redis readiness.
+- `npm ci`, `npm run lint`, `npm run typecheck`, both builds via `npm run build`, and
+  `docker compose config --quiet` passed. Web source, locks, Compose and CI remain unchanged.
+- Existing Starlette/httpx deprecation warning remains. Container startup/build remains blocked
+  by the recorded registry `Forbidden`; registry pulls were not retried. Remote Actions was not run.
+
+Downgrade is destructive schema maintenance, not a production rollback: Phase 2-C tables are
+removed, while preexisting catalog/user/session/grant data and append-only audit remain.
+Restored audit checks use `NOT VALID` to retain newer event codes; re-upgrade validates the
+expanded catalog. Immutability guards cover ordinary DML, not privileged DDL/TRUNCATE.
+
+**Explicitly deferred:** live PasarGuard API integration/provisioning/provider renewals;
+verified counter semantics; actual first-connection detection; provider-backed on_hold/expired
+renewal; counter/usage races during renewal; provider/group migration during renewal;
+URL rotation unless verified supported; synchronization worker/polling; general idempotency;
+outbox delivery; payment/order fulfillment. Phase 2-D ledger foundation, general
+idempotency/outbox and private file storage remain. External admin login proof/transport,
+admin/role management handlers, audit viewer and complete interfaces remain separately scoped
+work. Customer Mini App stays payment-only and Telegram remains the service UI boundary.
 
 ## Per-requirement delivery map
 
@@ -207,15 +290,15 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q09 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
 | Q10 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
 | Q11 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
-| Q12 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q13 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
+| Q12 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | First-VPN-use domain handoff/on_hold NULL timestamps verified; real provider detection and Telegram pending |
+| Q13 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Immutable active-renewal intent carries bytes and resets duration; provider mutation/edge cases and order/bot flow pending |
 | Q14 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q15 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
+| Q15 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Versioned policy/grant snapshots and concurrent allowance verified; provider provisioning and customer trial flow pending |
 | Q16 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q17 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q18 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q19 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
-| Q20 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
+| Q17 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Existing provider boundary extended with internal verified observations; live PasarGuard adapter pending |
+| Q18 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Database partial unique index enforces one enabled PasarGuard master; live integration pending |
+| Q19 | Admin catalog and configuration | 2, 5 | In progress | Authenticated immutable-target group/version mapping API verified; nodes/templates and dashboard pending |
+| Q20 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Append-only confirmed usage/freshness/history verified; bot rename/display and supported URL rotation pending |
 | Q21 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q22 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q23 | Payment-only Mini App boundary | 3, 4, 6 | In progress | Verified bot order handoff; no customer dashboard or account views |
@@ -281,7 +364,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | F19 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F20 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
 | F21 | Wallet / economics / resellers | 2, 3, 5 | In progress | Immutable cost-per-GB rial snapshot verified; profit recognition and reporting pending |
-| F22 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
+| F22 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Pure active-renewal intent: 12+50 GB=62 GB and expiry=effective time+30 days verified; provider integration pending |
 | F23 | Refunds | 3, 5 | Not started | Server eligibility, source-card verification, manual payout and accounting reversals |
 | F24 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F25 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
@@ -309,9 +392,9 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 
 Phase 2-A.1 and Phase 2-A.2 session primitives are complete. External login proof/transport
 needs an approved contract; admin/role management handlers, audit viewer and admin UI remain.
-Phase 2-B catalog/versioned base pricing is complete. Remaining Phase 2 slices are
-Phase 2-C subscriptions/trials/provider mapping and operations, and Phase 2-D ledger
-foundation, idempotency/outbox and private file storage. Broader configuration and admin
+Phase 2-B catalog/versioned base pricing and Phase 2-C subscription/trial/provider
+foundations are complete within their scoped backend boundaries. The remaining Phase 2
+slice is Phase 2-D ledger foundation, idempotency/outbox and private file storage. Broader configuration and admin
 interfaces remain later scoped work.
 Full financial and lifecycle tests are outstanding because their modules do not exist yet.
 
