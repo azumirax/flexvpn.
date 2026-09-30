@@ -1,0 +1,126 @@
+# FlexVPN — Requirements Traceability Register
+
+This is a **source-to-spec audit** of the user's 64 primary answers and 25 follow-up answers in the project discussion on 2026-09-30. This register is not a claim that any code exists. **All implementation statuses start as `Specified, not implemented`**. Agents must update `docs/IMPLEMENTATION_STATUS.md` separately with verified code/tests; do not falsify this audit.
+
+The final user clarification supersedes earlier ambiguous replies: ordinary customer interaction takes place in native Telegram, the card-to-card payment is offered only by a genuinely independent website, and management takes place in a separate web dashboard. No Telegram Stars implementation was requested. Platform rules still apply to Telegram digital-service sales.
+
+Reference screenshots from the discussion: (a) example Telegram home image with three statistics, (b) example account/summary screen, (c)-(d) example timed card payment and receipt upload views. **Use as non-copy inspiration only**; the screenshots themselves have not been deposited into this repo.
+
+## Original questionnaire — 64 decisions
+
+| ID | Confirmed intent or corrected clarification | Canonical spec | Implementation status |
+|---|---|---|---|
+| Q01 | برند ربات و کانال FlexVPN؛ نام کاربری ربات @FlexVP_Bot. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط سایت مستقل پرداخت است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q05 | جلوه‌های بصری پیشرفته، بدون شلوغی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q06 | عکس پروفایل را مالک قرار می‌دهد؛ تیم توسعه آیکون‌های هماهنگ و اختصاصی بسازد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q07 | پیام‌ها کوتاه و کم‌تعداد؛ ویرایش پیام‌های قبلی در صورت امکان و برگشت واضح. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q08 | الهام از متن و تجربه نمونه ضمیمه بدون کپی؛ رنگ‌های مجاز دکمه تلگرام و ایموجی پرمیوم قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q09 | پلن ترکیبی مدت+حجم و تمامی پارامترها قابل تعیین توسط مدیریت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q10 | تعرفه قدیمی مبنا نیست؛ قیمت همه بسته‌ها از پنل وب قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q11 | دسته/کلاس جدید مانند اقتصادی و ویژه قابل افزودن توسط مدیر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q14 | هیچ محدودیت تعداد دستگاه اعمال نشود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q15 | سرویس آزمایشی با حجم/زمان و قواعد ضدسوءاستفاده قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q16 | کشورها معمولاً همه در یک لینک Subscription قرار می‌گیرند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q19 | نقشه گروه‌ها/نودها/پلن‌ها در پنل مدیریت قابل ویرایش. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q23 | فروش کارت‌به‌کارت در وب‌سایت واقعاً مستقل، نه اتصال درگاه به فروش درون ربات تلگرام. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q27 | مدیر تمام بانک‌های ایران را با آیکون و تنظیمات قابل تغییر داشته باشد؛ واریز فقط از SMS، بدون بانک API. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q28 | پارسر بانک تجارت و دیگر بانک‌ها: فقط واریز؛ برداشت، خرید، رمز پویا و موجودی اعتبار نباشند؛ اطلاعات واقعی در ریپو نیاید. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q29 | مبلغ رزروشده باید هنگام سفارش هم‌زمان و در پنجره تطبیق یکتا باشد و ازدحام تاب بیاورد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q30 | اختلاف قیمت بسیار اندک و فقط رو به بالا، مقدار افزایش و سقف قابل مدیریت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q31 | موارد اختلاف/ابهام با اعلان و رسید به مدیر، تأیید/رد و علت نمایان به خریدار. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q32 | بعد از ۱۵ دقیقه عدم تأیید رسید، فوراً مدیران مطلع شوند؛ حالت دستی بدون انتظار SMS؛ کار سایر مدیران به‌روزرسانی و قفل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q39 | پاداش اضافیِ جدا از برنامه کمیسیون درصدی لازم نیست؛ پاسخ ۲۰ تکمیلی مبنا است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q40 | محدودیت الزام معرف برای کارت‌به‌کارت حذف شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q42 | فقط شناسه عددی تلگرام و نام کاربری احتمالی؛ شماره تلفن لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q47 | داشبورد مدیریت تحت وب پیشرفته و مجزا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q50 | ویرایش محصولات، متن، عکس، دکمه، بنر، پلن، قیمت و قوانین بدون تغییر کد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q51 | پیام انبوه بخش‌بندی‌شده برای خریداران، غیرخریداران و نمایندگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q52 | گزارش و خروجی CSV/Excel با جست‌وجو و ثبت فعالیت‌ها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q53 | الزام امنیتی اختصاصی اضافه نشده؛ استانداردهای ضروری امنیت همچنان لازم‌اند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q55 | فواصل چندساعته بکاپ قابل تغییر و ریستور آسان و تست‌شده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q56 | قوانین، حریم خصوصی، بازپرداخت و متن‌های فروش از پنل قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q57 | روی یکی از سرورهای موجود نصب شود و به پنل VPN از راه API وصل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q58 | دامنه اختصاصی را مالک تأمین می‌کند؛ HTTPS الزامی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q59 | بیش از حدود ۱۵۰۰ کاربر محتمل است، اما رشد و موج تبلیغاتی نامعلوم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q60 | فقط تست‌های ضروری برای صحت و انتشار، نه نمونه‌های نمایشی اضافی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q61 | چت‌بات هوش مصنوعی پشتیبانی لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q62 | API محصول عمومی برای دیگران لازم نیست؛ API داخلی سرویس‌ها و PasarGuard بله. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q63 | تشخیص الگوهای غیرعادی سفارش و سوءاستفاده از تخفیف؛ سامانه تشخیص پیچیده خارج از این محدوده نباشد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q64 | معماری افزونه‌ای/ماژولار برای توسعه آینده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+
+## Follow-up questionnaire — 25 decisions
+
+| ID | Confirmed intent | Canonical spec | Implementation status |
+|---|---|---|---|
+| F01 | رنگ London Blue؛ پالت مورد تأیید. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F02 | سبک Glassmorphism روشن. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F03 | خوشامدگویی فقط نخستین شروع ربات؛ دفعات بعد داشبورد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F04 | انیمیشن‌های پیشرفته اما سریع و قابل کاهش برای دستگاه کند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F05 | آیکون ترکیبی اختصاصی/خطی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F06 | گزینه پایین صفحه انتخاب شده؛ چون وب مشتری فقط پرداخت است، اقدام چسبنده پایین به‌جای ناوبری مینی‌اپ بی‌ربط. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F07 | لحن کوتاه و نیمه‌رسمی/نیمه‌صمیمی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F08 | فروشگاه مبتنی بر دسته‌بندی سپس پلن. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F09 | پنل مدیریت ظاهری مجزا، مرتبط با برند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F11 | تنها وب مشتری، پرداخت است؛ تم انتخابی برای کاربر نداریم؛ هویت ثابت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F19 | دریافت دیرهنگام ابتدا تطبیق سیستمی، در صورت ابهام بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F24 | سایر مدیران وضعیت بررسی‌شده ببینند و دکمه‌های تأیید/رد حذف یا غیرفعال و اعتبارسنجی سرور اجرا شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F25 | تحویل انتشار عمومی یکجای همه امکانات، با توسعه داخلی مرحله‌ای و تست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+
+## Cross-cutting delivery gates
+- [ ] Current Telegram Bot API limitations checked for colored/emoji buttons and direct client import deep links.
+- [ ] PasarGuard actual API documentation reviewed; On Hold and subscription lifecycle confirmed using an authorized test account before production deployment.
+- [ ] Test bank SMS credit, withdrawal, purchase, OTP, late arrival, repeated alerts, malformed sender and wrong account using **synthetic redacted fixtures**.
+- [ ] Test price uniqueness under concurrent orders and card rotation, explicit 15-minute active window and delayed credit collision handling.
+- [ ] Test reviewer locking and idempotent acceptance even when two admins click at the same instant.
+- [ ] Validate annual/daily/volume net-profit recognition policy rather than equating gross receipts with net profits.
+- [ ] Test device-specific imports and Telegram-native RTL UI on mobile/desktop; avoid general-purpose buyer Mini App.
+- [ ] Test service renewal with unused traffic rollover but no day accumulation, and test On Hold first connection.
+- [ ] Test wallets, refunds, direct referral payout on repeat purchases/renewals, reseller restrictions and promotional bonus.
+- [ ] Test encrypted, scheduled backups with a successful isolated restore and a manual safety confirmation before production restore.
+- [ ] Test accessibility and lighter motion/fallback for weak phones and clients without special emoji support.
+- [ ] Do not release to end users until all agreed functions are integrated and verified.
+
+## Explicit exclusions and unresolved external dependencies
+- Exclude Telegram Stars development because the user did not request it; **also do not build a workaround using an external card checkout for in-bot digital purchases**.
+- Exclude the user-facing general Mini App, unlimited custom themes, device restriction, pause control, multilevel referrals, general AI customer support, arbitrary public product APIs and mandatory referral for card payment.
+- Production bank details, real SMS raw data, bot token, hosting secrets and PasarGuard API credentials are **not** part of these files.
+- Real provider API schema, bank origin-card verification and final approved domains still require evidence at integration time; never guess.
