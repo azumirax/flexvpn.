@@ -1,5 +1,5 @@
 # AGENTS.md — FlexVPN Contributor Instructions
-Applies to the entire repository. Always read `FLEXVPN_SPEC.md` before coding. The specification is the authoritative list of approved features, payment boundaries and design decisions.
+Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIREMENTS_TRACEABILITY.md` before coding. The specification is the authoritative list of approved features, payment boundaries and design decisions; the 89-item register prevents omissions.
 
 ## Mission and workflow
 - Build the **actual executable** system, not speculative mockups or slideware. Finish all agreed capabilities before public launch, but make small reviewable changes on topic branches with clear commits/PRs.
@@ -34,6 +34,11 @@ Applies to the entire repository. Always read `FLEXVPN_SPEC.md` before coding. T
 - Do not report "all tests passed" without having executed commands and recorded result. If tools/network unavailable, say which tests could not run.
 - Before modifying financial models, API contracts or migrations: inspect dependencies, supply safe migrations and update tests; preserve ledger history.
 - After each task, summarize changed paths, test commands/results, unmet specification requirements and next actionable module. Keep answers concise.
+
+## Requirement completeness gate
+- Before implementing a task, identify the exact Q## and F## requirements from `docs/REQUIREMENTS_TRACEABILITY.md` covered by it.
+- Before declaring the full project finished, verify **every one of Q01-Q64 and F01-F25**, or report specific outstanding IDs with reasons. Design-only checkmarks do not count as functionality.
+- Reference screenshots shared in the original user discussion are **not available as repo assets**. Do not hallucinate precise pixels or ask the user to expose real bank data in Git. The required UX is described in the written specification.
 
 ## Project status tracking
 - Maintain `docs/IMPLEMENTATION_STATUS.md` with a checkable feature matrix (Not started / In progress / Verified / Blocked), relevant test evidence and specific blockers. Do not claim production ready until each required module is verified.
