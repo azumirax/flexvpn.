@@ -1,0 +1,219 @@
+"""Local, first-install wizard. Never expose owner bootstrap over HTTP."""
+
+import argparse
+import getpass
+import json
+import os
+import re
+import stat
+import tempfile
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, Field, SecretStr, ValidationError, field_validator
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from flexvpn.models import (
+    Admin,
+    AdminRole,
+    Installation,
+    Permission,
+    Role,
+    RolePermission,
+    TelegramIdentity,
+    User,
+)
+from flexvpn.settings import Settings
+
+
+class BootstrapConfig(BaseModel):
+    bot_token: SecretStr
+    owner_telegram_id: Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+    owner_username: str | None = None
+    payment_url: str
+    admin_url: str
+
+    @field_validator("bot_token")
+    @classmethod
+    def token_shape(cls, value: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{30,}", value.get_secret_value()):
+            raise ValueError("Invalid Telegram bot token format")
+        return value
+
+    @field_validator("owner_username")
+    @classmethod
+    def username_shape(cls, value: str | None) -> str | None:
+        if not value:
+            return None
+        value = value.removeprefix("@")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", value):
+            raise ValueError("Invalid optional Telegram username")
+        return value
+
+    @field_validator("payment_url", "admin_url")
+    @classmethod
+    def https_origin(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+            or any(character.isspace() for character in value)
+            or parsed.path not in ("", "/")
+        ):
+            raise ValueError("Use a public HTTPS origin without credentials, path, or query")
+        # Trigger validation of malformed ports too.
+        _ = parsed.port
+        return value.rstrip("/")
+
+
+def load_config(path: Path) -> BootstrapConfig:
+    # Validate the opened file, not a path checked before opening it. O_NONBLOCK
+    # also lets us reject a FIFO without waiting for a writer.
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor) as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            raise ValueError("Configuration must be a private regular file")
+        return BootstrapConfig.model_validate_json(handle.read())
+
+
+def save_config(config: BootstrapConfig, path: Path) -> None:
+    """Publish a complete private file without replacing any existing file."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            payload = config.model_dump(mode="json")
+            payload["bot_token"] = config.bot_token.get_secret_value()
+            json.dump(payload, handle)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            try:
+                os.link(temporary, path)
+            except FileExistsError:
+                if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+                    raise ValueError(
+                        "Existing configuration must be a private regular file"
+                    ) from None
+                if load_config(path) != config:
+                    raise ValueError(
+                        "Existing configuration differs; refusing to overwrite"
+                    ) from None
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def install(engine: Engine, config: BootstrapConfig, path: Path) -> bool:
+    """Create exactly one owner; retry safely after a database failure."""
+    with Session(engine) as session, session.begin():
+        session.execute(text("SELECT pg_advisory_xact_lock(873201)"))
+        existing = session.get(Installation, 1)
+        if existing:
+            owner_id = session.scalar(
+                select(TelegramIdentity.telegram_id)
+                .join(Admin, Admin.user_id == TelegramIdentity.user_id)
+                .where(Admin.id == existing.owner_admin_id)
+            )
+            if (
+                owner_id != config.owner_telegram_id
+                or existing.payment_url != config.payment_url
+                or existing.admin_url != config.admin_url
+            ):
+                raise ValueError("Already installed; refusing to change owner or configuration")
+            owner_role = session.scalar(
+                select(Role.id)
+                .join(AdminRole, AdminRole.role_id == Role.id)
+                .join(RolePermission, RolePermission.role_id == Role.id)
+                .where(
+                    AdminRole.admin_id == existing.owner_admin_id,
+                    Role.name == "owner",
+                    RolePermission.permission_key == "*",
+                )
+            )
+            if owner_role is None:
+                raise ValueError(
+                    "Installed owner role is incomplete; explicit recovery is required"
+                )
+
+        # A complete file survives DB rollback so an identical retry can recover.
+        # No deletion after releasing the lock: another installer may already use it.
+        save_config(config, path)
+
+        if existing:
+            return False
+
+        if session.scalar(select(Admin.id).limit(1)) is not None:
+            raise ValueError("Admin records already exist; manual recovery is required")
+        user = User()
+        session.add(user)
+        session.flush()
+        identity = TelegramIdentity(
+            telegram_id=config.owner_telegram_id,
+            user_id=user.id,
+            username=config.owner_username,
+        )
+        admin = Admin(user_id=user.id)
+        role = Role(name="owner")
+        session.add_all([identity, admin, role, Permission(key="*")])
+        session.flush()
+        session.add_all(
+            [
+                AdminRole(admin_id=admin.id, role_id=role.id),
+                RolePermission(role_id=role.id, permission_key="*"),
+                Installation(
+                    id=1,
+                    owner_admin_id=admin.id,
+                    payment_url=config.payment_url,
+                    admin_url=config.admin_url,
+                ),
+            ]
+        )
+    return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="FlexVPN first-install wizard")
+    parser.add_argument(
+        "--from-file", type=Path, help="Read an existing private config for unattended/recovery use"
+    )
+    args = parser.parse_args()
+    settings = Settings()
+    try:
+        if args.from_file:
+            source = Path(args.from_file)
+            if source.is_symlink() or not source.is_file() or source.stat().st_mode & 0o077:
+                raise ValueError("Input configuration must have private permissions (0600)")
+            config = load_config(source)
+        else:
+            config = BootstrapConfig(
+                bot_token=SecretStr(getpass.getpass("Telegram Bot Token (hidden): ")),
+                owner_telegram_id=int(input("Main Admin Telegram numeric ID: ")),
+                owner_username=input("Optional admin username: ").strip() or None,
+                payment_url=input("Payment Mini App HTTPS origin: ").strip(),
+                admin_url=input("Admin dashboard HTTPS origin: ").strip(),
+            )
+        engine = create_engine(settings.database_url.get_secret_value())
+        try:
+            created = install(engine, config, settings.config_file)
+        finally:
+            engine.dispose()
+        print("Installation created." if created else "Installation already configured; unchanged.")
+    except (ValidationError, ValueError, OSError):
+        # Pydantic errors and IO errors may contain raw input. Do not print them.
+        parser.exit(
+            1, "Invalid configuration or conflicting installation; check inputs privately.\n"
+        )
+    except Exception:
+        parser.exit(1, "Installation failed; check database availability and migrations.\n")
+
+
+if __name__ == "__main__":
+    main()

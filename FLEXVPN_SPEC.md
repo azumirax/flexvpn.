@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.1 (requirements audited against 64+25 answers) | Updated: 2026-09-30
+Version: 1.2 (requirements audited against 64+25 answers) | Updated: 2026-09-30
 Status: user-confirmed product choices. This is the source of truth for product scope.
 
 ## 0. Scope, delivery and deployment
@@ -8,10 +8,10 @@ Status: user-confirmed product choices. This is the source of truth for product 
 - Deploy on one of the owner's existing Ubuntu servers, but isolate this application and its data from existing VPN services. No access to production infrastructure or credentials until explicitly provided and approved.
 - Primary VPN provider: **one PasarGuard master** via its documented API. Design an adapter boundary for future optional x-ui; do **not** implement x-ui integration now.
 - Expected scale: at least 1,500 users in six months, with unpredictable traffic spikes from promotions; preserve concurrent correctness, performance and observability.
-- Do not develop an unrelated AI assistant, general external API product, or user Mini App beyond the independent payment website described below.
+- Do not develop an unrelated AI assistant, general external API product, or customer Mini App functionality beyond the payment-only interface described below.
 
 ## 1. Telegram user experience
-- The **regular user interface lives in native Telegram messages/buttons**, not a general user Mini App. A distinct external website is used for independently initiated card-transfer sales; an independent web admin dashboard manages everything.
+- The **regular user interface lives in native Telegram messages/buttons**. The bot handles onboarding, customer dashboard, services/traffic/time, plan selection, purchase and renewal order creation, wallet, referrals, support and guides. A **payment-only Telegram Mini App** receives an existing bot-created order; the separate admin dashboard manages everything.
 - Persian (fa-IR), right-to-left, responsive language where relevant. Tone: concise, professional, slightly friendly; never clutter conversations.
 - Welcome/onboarding only on the first /start. On later starts, show the main menu/dashboard. Prefer editing/updating prior bot messages rather than adding redundant messages when Telegram permits. Always offer clear Back / Main menu navigation.
 - Branding: light **London Blue** palette approved by owner. Proposed starting colors: #164B69 (primary), #367FA7 (accent), #D7E9F4 (soft), #F5F9FC (background), #FFFFFF (cards). Glassmorphism with restrained shadows, generous whitespace and legible Persian typography.
@@ -22,7 +22,7 @@ Status: user-confirmed product choices. This is the source of truth for product 
 - For each subscription: one uncluttered graphic card in the "My services" area showing remaining **traffic** and **time**, with navigation back. Provide actual subscription URL, attractive QR, and OS-aware direct import buttons for recognized clients (e.g. v2rayNG, HAPP, Streisand, NetMod); these defaults, deep links, guides and additional custom clients are editable by admin for Android, iOS, Windows and macOS. Handle unavailable apps/deep-link formats safely.
 - No device-count restriction and no "pause service" user action. User may see usage, rename service, reset subscription URL (if provider supports), renew, copy and import.
 - Show user's Telegram numeric ID in suitable relevant screens (notably wallet transfer) with convenient copying. Do not require phone number. Telegram username is optional.
-- All available native UI must remain usable on mobile and desktop; the independent payment website and admin website are responsive.
+- All available native UI must remain usable on mobile and desktop; the payment-only Mini App and admin website are responsive.
 
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard master in v1. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
@@ -45,8 +45,8 @@ Status: user-confirmed product choices. This is the source of truth for product 
 
 ## 4. Payments: scope and platform boundary
 - Owner requests **NO Telegram Stars implementation** for this project. Do not add it or other unrequested payment gateways.
-- Telegram's rules for in-Telegram sales of digital services are separate platform constraints. **Do not implement a Telegram-bot checkout or redirect from in-Telegram digital purchases to card-to-card payment as a Stars bypass.** Implement a genuinely independent web storefront for independently initiated card-transfer sales, and use Telegram for account/service management, support and lawful features. If a request conflicts with platform rules, raise a concise blocker rather than silently implement a prohibited flow.
-- Independent external checkout website: visually original, light London Blue styling and responsive; not a copy of the provided GozarX reference.
+- Latest owner clarification supersedes the independent-storefront design: **bot creates order → opens payment-only Mini App → backend confirms payment → bot receives the result**. Telegram platform compatibility remains an external prerequisite before enabling live digital-service checkout. Phase 1 implements foundation shells only, without payments or Stars.
+- Payment-only Mini App: display exact amount/destination for an existing order, accept receipt upload, show payment status, and communicate with backend/bot. No service dashboard, traffic, expiry, subscriptions, wallet, account management or VPN configuration. Use original responsive London Blue styling.
 - Multiple Iranian bank/card destinations configurable by admin with editable bank catalog/accurate icons, card/account details, activation state and rotation. Never store the user's real bank/account numbers, example screenshots or private information in this document/repository.
 - Order has short opaque unpredictable checkout reference/token (not unprotected sequential identifiers), server-side expiry and an explicit 15-minute payment window, state history, assigned card, quoted final exact amount and audit metadata.
 - Admin-configurable **minimum upward amount increment**, step, maximum uplift, per-card constraints and expiry/late-payment grace policy. Example: plan price 50,000 tomans; users may receive 50,010 and 50,015. **NEVER go below configured list price.** Concurrency-safe unique reservation at least by (destination account/card, quoted exact amount) across simultaneously matchable orders; consider late SMS delays so expired values are not irresponsibly recycled. At exhaustion do not silently reuse amount: offer another eligible card or safe pending/decline state.
@@ -98,7 +98,7 @@ These points clarify user decisions already captured above and are mandatory, no
 - **Top button for buying a service visually stands apart**. Remaining native Telegram buttons are compact, correctly colored per action when current Bot API supports it, and have admin-replaceable premium emoji/custom emoji (with ordinary emoji fallback). A color unsupported by Telegram must not be faked or promised.
 - Premium visual treatment uses lightweight graphical cards sparingly and avoids repeated photo messages. Service view has **one concise graphical card plus Back** rather than multiple stacked charts.
 - Default OS-aware app import area shows **one or two popular apps for the detected device**, direct-opening the correct installed app if supported; clear fallback copy/open instructions if not installed. Admin may add/edit custom clients, descriptions, deep-link schemes and per-device choices. Do not hard-code experimental schemes.
-- User selected bottom navigation when asked about Mini App, then explicitly limited the user web area **only to payment**. Therefore do not add an unrelated customer dashboard/Mini App or an unnecessary multi-section bottom bar. Make payment steps and primary actions easy to reach on a phone; use bottom sticky action where appropriate. Admin dashboard may have a separate responsive navigation scheme.
+- User selected bottom navigation when asked about Mini App, then explicitly limited the user web area **only to payment**. Therefore do not add an unrelated customer dashboard to the Mini App or an unnecessary multi-section bottom bar. Make payment steps and primary actions easy to reach on a phone; use bottom sticky action where appropriate. Admin dashboard may have a separate responsive navigation scheme.
 - Only show first-use onboarding once per Telegram ID; no repeated welcome on routine /start. Keep each native chat view short and clean and present actionable back/main controls.
 
 ### 8.2 Checkout, bank SMS and admin coordination
@@ -122,8 +122,15 @@ These points clarify user decisions already captured above and are mandatory, no
 - Only normal system tests necessary for production correctness; do not burn agent time creating speculative demos, mockup galleries or unrelated prototype variants. Automated tests for critical financial behavior ARE necessary.
 - User wants full launch readiness in a single coordinated rollout, not incremental public launches; incremental development/PRs are allowed and encouraged.
 - Admin defines how many HOURS between automatic encrypted backups, retention and restore; restoring must be operator-confirmed and tested.
-- Sensitive administrative data remains restricted; persistent account/transaction records do not override applicable retention/privacy obligations. Scope of a buyer's card-payment site must not be misconstrued as a Telegram Mini App storefront.
+- Sensitive administrative data remains restricted; persistent account/transaction records do not override applicable retention/privacy obligations. Scope of a buyer’s Mini App must remain restricted to payment for an existing order.
 - There are **no production credentials or verified PasarGuard endpoint schemas** in this specification. Mock only until explicitly provided/verified.
 
 ## 9. Traceability
 See `docs/REQUIREMENTS_TRACEABILITY.md` for an item-by-item mapping of **initial answers 01-64** and **supplemental answers 01-25**, including mutually clarified choices and operational acceptance requirements. Agents must check that mapping before marking functionality complete.
+
+## 10. Phase 1 installation and configuration clarification
+- First server installation asks for Telegram Bot Token (hidden), Main Admin numeric Telegram ID, optional username, and payment/admin HTTPS origins. No source-file editing is required.
+- The installer creates the bot's private runtime configuration, owner account and highest-permission role. Repeated identical installs are safe; rerunning installation must not silently transfer ownership.
+- All plans, pricing, traffic, duration and rules are administered from the separate admin dashboard; the bot only consumes configuration. There are no hard-coded product seed values.
+- The backend is authoritative for payment completion. Mini App client messages or closing the webview cannot mark an order paid. Future handoff requires verified Telegram identity, order ownership and a short-lived order-scoped session.
+- This clarification supersedes older independent-storefront wording. It does not expand the Mini App into a general customer app or authorize implementation beyond Phase 1.

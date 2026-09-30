@@ -1,2 +1,142 @@
-# flexvpn.
-FlexVPN Telegram Bot &amp; Management System
+# FlexVPN
+
+Phase 1 foundation for the Telegram customer bot, payment-only Mini App and separate
+admin dashboard. The API currently exposes health checks only. The web applications are
+minimal Persian RTL shells. No purchase, payment, wallet, subscription or admin login
+workflow is implemented yet.
+
+Read [the specification](FLEXVPN_SPEC.md), [contributor instructions](AGENTS.md),
+[architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
+
+## Tools
+
+- Python 3.12; uv 0.12.19. `backend/uv.lock` pins resolved Python dependencies.
+- Node.js 24.19.0 and npm 11.9.0. `package-lock.json` pins both Next.js workspaces.
+- Docker Engine and Compose v2 for the local stack.
+- PostgreSQL 17 and Redis 8 for native development when Docker is unavailable.
+
+## Local stack
+
+From the repository root:
+
+```sh
+docker compose up -d --build --wait --wait-timeout 180 db redis api worker admin payment
+docker compose ps
+curl --fail http://127.0.0.1:8000/health/ready
+curl --fail http://127.0.0.1:3001/health
+curl --fail http://127.0.0.1:3002/health
+```
+
+The migration service completes before API/worker startup. Readiness checks PostgreSQL,
+the packaged migration graph and Redis; liveness does not require dependencies.
+Web `/health` routes confirm their own process only. Loopback ports: API 8000, admin 3001,
+payment 3002, PostgreSQL 5432 and Redis 6379.
+
+This Compose file is for local development: its database password is deliberately a local
+fixture, and all host ports bind to loopback. Production credentials, reverse proxy/TLS,
+backup destinations and deployment overrides belong to Phase 7. Do not use these defaults
+as a production deployment.
+
+## First-install wizard
+
+After starting the stack:
+
+```sh
+docker compose --profile setup run --rm setup
+```
+
+Enter the bot token at the hidden prompt, Main Admin numeric Telegram ID, optional admin
+username, payment Mini App HTTPS origin and admin dashboard HTTPS origin. The command creates
+the private bot configuration in the `configuration` volume and seeds the highest-permission
+owner role in PostgreSQL. No source file editing or real `.env` in Git is required.
+
+Identical reruns preserve the existing owner. Missing owner membership/permissions cause
+an explicit failure, not an automatic privilege regrant. Different values are rejected rather than
+silently changing credentials or ownership. Never pass the token as a CLI argument. A local
+operator can recover/retry using a private 0600 configuration file with `--from-file`; the
+wizard's complete configuration file remains after a database rollback for this purpose.
+Back up that file securely together with the database; do not commit or print it.
+Runtime reads also require a private regular file and reject symlinks.
+
+The optional `bot` Compose profile currently validates configuration and exits. Polling is
+disabled until Phase 4 so a scaffold cannot consume real customer updates. The worker starts
+but has no business tasks yet. Token authenticity, real Telegram behavior, DNS and HTTPS
+are not validated by the Phase 1 wizard.
+
+## Native development and checks
+
+Run PostgreSQL and Redis first (`docker compose up -d db redis` on a registry-enabled host).
+The `.env.example` lists native-process configuration; variables are read from the process
+environment, not automatically loaded from `.env`.
+
+```sh
+cd backend
+uv sync --frozen
+uv run alembic upgrade head
+uv run uvicorn flexvpn.api:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+For a native wizard, set `FLEXVPN_CONFIG_FILE` to an operator-private path outside the checkout
+before running `uv run python -m flexvpn.bootstrap`. Domain input is stored without modifying
+source files. Never point production credentials at the development database.
+
+In separate terminals, from the repository root:
+
+```sh
+npm ci
+npm run dev --workspace=@flexvpn/admin
+# Separate terminal:
+npm run dev --workspace=@flexvpn/payment
+```
+
+Create a dedicated disposable test database once per development volume:
+
+```sh
+docker compose exec db createdb -U flexvpn flexvpn_test
+```
+
+Then run from `backend`:
+
+```sh
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q
+uv run alembic check
+```
+
+Integration fixtures truncate their selected database. They refuse database names not ending
+in `_test`; never provide any real customer database. Without `TEST_DATABASE_URL`, integration
+tests are explicitly skipped and a unit-only run is not full validation.
+
+For migration reversibility use only the disposable test database:
+
+```sh
+FLEXVPN_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run alembic downgrade base
+FLEXVPN_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run alembic upgrade head
+```
+
+From the repository root:
+
+```sh
+npm run lint
+npm run typecheck
+npm run build
+docker compose config --quiet
+```
+
+Synthetic owner fixtures are created by integration tests only. There are no seeded plans,
+prices, banking details or real tokens. Stopping local services with `docker compose down`
+preserves named volumes; do not remove volumes containing data you need.
+
+## Current validation limits
+
+The cloud instance can run native PostgreSQL/Redis and all application checks. Container
+registries return `Forbidden` here, so image builds and an end-to-end Compose boot must still
+be verified on a registry-enabled host. See the status document for the exact checks run.
+CI now builds and starts an isolated Compose stack, checks HTTP/worker health, runs a
+synthetic owner installation, and verifies the bot can read the configuration volume.
+It also tests the installed Python wheel outside the checkout. These gates are configured;
+no remote GitHub Actions result or successful container boot is claimed here.
+
+See [the Phase 1 review](docs/PHASE1_REVIEW.md) for findings, corrections and Phase 2 readiness.
