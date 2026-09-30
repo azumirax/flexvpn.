@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
 from flexvpn.admin_auth import router as admin_session_router
+from flexvpn.catalog_api import router as catalog_router
 from flexvpn.schema import migration_heads
 from flexvpn.settings import Settings
 
@@ -63,6 +64,7 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
         allow_headers=["X-FlexVPN-CSRF"],
     )
     app.include_router(admin_session_router)
+    app.include_router(catalog_router)
     check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())
 
     @app.get("/health/live")

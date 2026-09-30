@@ -8,7 +8,9 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
+    UniqueConstraint,
     func,
     text,
 )
@@ -85,11 +87,14 @@ class AdminAuditLog(Base):
         CheckConstraint(
             "action IN ('owner.initialized', 'admin.created', 'admin.updated', "
             "'admin.roles_changed', 'role.created', 'role.permissions_changed', 'user.updated', "
-            "'session.created', 'session.logged_out', 'session.revoked')",
+            "'session.created', 'session.logged_out', 'session.revoked', "
+            "'category.created', 'category.updated', 'product.created', 'product.updated', "
+            "'version.published', 'version.selected')",
             name="ck_admin_audit_action",
         ),
         CheckConstraint(
-            "target_type IN ('user', 'admin', 'role', 'admin_session')",
+            "target_type IN ('user', 'admin', 'role', 'admin_session', "
+            "'category', 'product', 'product_version')",
             name="ck_admin_audit_target",
         ),
         Index("ix_admin_audit_actor_time", "actor_admin_id", "created_at"),
@@ -122,3 +127,75 @@ class AdminSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ProductCategory(Base):
+    __tablename__ = "product_categories"
+    __table_args__ = (
+        CheckConstraint("state IN ('available', 'disabled', 'archived')", name="ck_category_state"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_category_name"),
+        CheckConstraint("display_order >= 0", name="ck_category_order"),
+        Index("ix_category_state_order", "state", "display_order", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(String(2000))
+    state: Mapped[str] = mapped_column(String(16), server_default="available")
+    display_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Product(Base):
+    __tablename__ = "products"
+    __table_args__ = (
+        CheckConstraint("state IN ('available', 'disabled', 'archived')", name="ck_product_state"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_product_name"),
+        Index("ix_product_category_state", "category_id", "state", "id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    category_id: Mapped[UUID] = mapped_column(ForeignKey("product_categories.id"))
+    name: Mapped[str] = mapped_column(String(200))
+    state: Mapped[str] = mapped_column(String(16), server_default="available")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ProductVersion(Base):
+    """Published snapshot: only selection metadata may change, never its terms."""
+
+    __tablename__ = "product_versions"
+    __table_args__ = (
+        UniqueConstraint("product_id", "version_number", name="uq_product_version_number"),
+        CheckConstraint("version_number > 0", name="ck_version_number"),
+        CheckConstraint("duration_days > 0", name="ck_version_duration"),
+        CheckConstraint("traffic_bytes > 0", name="ck_version_traffic"),
+        CheckConstraint("selling_price_rials > 0", name="ck_version_price"),
+        CheckConstraint("cost_per_gb_rials >= 0", name="ck_version_cost"),
+        CheckConstraint(
+            "availability IN ('available', 'disabled', 'archived')", name="ck_version_availability"
+        ),
+        CheckConstraint(
+            "NOT is_current OR availability = 'available'", name="ck_version_selection"
+        ),
+        Index(
+            "uq_product_current_version",
+            "product_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
+    version_number: Mapped[int] = mapped_column(Integer)
+    duration_days: Mapped[int] = mapped_column(Integer)
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    selling_price_rials: Mapped[int] = mapped_column(BigInteger)
+    cost_per_gb_rials: Mapped[int] = mapped_column(BigInteger)
+    availability: Mapped[str] = mapped_column(String(16))
+    is_current: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
