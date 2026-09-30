@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 
 from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis import Redis
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
+from flexvpn.admin_auth import router as admin_session_router
 from flexvpn.schema import migration_heads
 from flexvpn.settings import Settings
 
@@ -51,6 +53,16 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
         engine.dispose()
 
     app = FastAPI(title="FlexVPN", version="0.1.0", lifespan=lifespan)
+    app.state.database_engine = engine
+    app.state.settings = settings
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.admin_session_origins),
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["X-FlexVPN-CSRF"],
+    )
+    app.include_router(admin_session_router)
     check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())
 
     @app.get("/health/live")

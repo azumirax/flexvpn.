@@ -1,6 +1,7 @@
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,3 +13,29 @@ class Settings(BaseSettings):
     )
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
     config_file: Path = Path("/run/flexvpn/bootstrap.json")
+    # Empty until the operator configures the separate admin application's origins.
+    # Cookies remain Secure even in local/test environments; use local HTTPS.
+    admin_session_origins: tuple[str, ...] = ()
+    admin_session_lifetime_seconds: int = Field(default=28800, ge=60, le=86400)
+
+    @field_validator("admin_session_origins")
+    @classmethod
+    def validate_admin_origins(cls, origins: tuple[str, ...]) -> tuple[str, ...]:
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme != "https"
+                or not parsed.hostname
+                or parsed.username is not None
+                or parsed.password is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+                or any(char.isspace() or char in "*\\" for char in origin)
+                or origin != f"https://{parsed.netloc}"
+            ):
+                raise ValueError("Admin session origins must be exact HTTPS origins")
+            # Accessing port rejects malformed or out-of-range values.
+            if parsed.port is not None and not 1 <= parsed.port <= 65535:
+                raise ValueError("Invalid admin origin port")
+        return origins
