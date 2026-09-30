@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -85,16 +86,25 @@ class AdminAuditLog(Base):
     __tablename__ = "admin_audit_logs"
     __table_args__ = (
         CheckConstraint(
-            "action IN ('owner.initialized', 'admin.created', 'admin.updated', "
-            "'admin.roles_changed', 'role.created', 'role.permissions_changed', 'user.updated', "
-            "'session.created', 'session.logged_out', 'session.revoked', "
-            "'category.created', 'category.updated', 'product.created', 'product.updated', "
-            "'version.published', 'version.selected')",
+            (
+                "action IN ('owner.initialized', 'admin.created', 'admin.updated', "
+                "'admin.roles_changed', 'role.created', 'role.permissions_changed', "
+                "'user.updated', 'session.created', 'session.logged_out', "
+                "'session.revoked', 'category.created', 'category.updated', "
+                "'product.created', 'product.updated', 'version.published', "
+                "'version.selected', 'provider.created', 'provider.updated', "
+                "'group.created', 'group.updated', 'mapping.created', "
+                "'mapping.updated', 'trial_policy.created', 'trial_policy.updated', "
+                "'trial.issued', 'subscription.disable_requested')"
+            ),
             name="ck_admin_audit_action",
         ),
         CheckConstraint(
-            "target_type IN ('user', 'admin', 'role', 'admin_session', "
-            "'category', 'product', 'product_version')",
+            (
+                "target_type IN ('user', 'admin', 'role', 'admin_session', 'category', "
+                "'product', 'product_version', 'provider', 'provider_group', "
+                "'provider_mapping', 'trial_policy', 'trial_grant', 'subscription')"
+            ),
             name="ck_admin_audit_target",
         ),
         Index("ix_admin_audit_actor_time", "actor_admin_id", "created_at"),
@@ -198,4 +208,391 @@ class ProductVersion(Base):
     cost_per_gb_rials: Mapped[int] = mapped_column(BigInteger)
     availability: Mapped[str] = mapped_column(String(16))
     is_current: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProviderConnection(Base):
+    __tablename__ = "provider_connections"
+    __table_args__ = (
+        CheckConstraint("provider_type = 'pasarguard'", name="ck_provider_type"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_provider_name"),
+        CheckConstraint(
+            "endpoint ~ '^https://[^/@?#]+(:[0-9]+)?(/[^?#]*)?$'", name="ck_provider_endpoint"
+        ),
+        CheckConstraint("secret_ref ~ '^secret://[A-Za-z0-9_/-]+$'", name="ck_provider_secret_ref"),
+        Index(
+            "uq_active_pasarguard_master",
+            "provider_type",
+            unique=True,
+            postgresql_where=text("enabled AND provider_type = 'pasarguard'"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    provider_type: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(200))
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ProviderGroup(Base):
+    __tablename__ = "provider_groups"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider_connection_id", "external_id", name="uq_provider_group_external"
+        ),
+        UniqueConstraint("id", "provider_connection_id", name="uq_provider_group_connection"),
+        CheckConstraint("length(trim(external_id)) > 0", name="ck_group_external"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_group_name"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    external_id: Mapped[str] = mapped_column(String(200))
+    name: Mapped[str] = mapped_column(String(200))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class ProductProviderMapping(Base):
+    __tablename__ = "product_provider_mappings"
+    __table_args__ = (
+        UniqueConstraint("id", "product_version_id", name="uq_mapping_version"),
+        Index(
+            "uq_enabled_version_mapping",
+            "product_version_id",
+            unique=True,
+            postgresql_where=text("enabled"),
+        ),
+        Index("ix_mapping_group", "provider_group_id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    product_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
+    provider_group_id: Mapped[UUID] = mapped_column(ForeignKey("provider_groups.id"))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('paid', 'trial')", name="ck_subscription_kind"),
+        CheckConstraint(
+            ("state IN ('provisioning', 'on_hold', 'active', 'expired', 'disabled', 'error')"),
+            name="ck_subscription_state",
+        ),
+        CheckConstraint(
+            (
+                "state NOT IN ('provisioning', 'on_hold') OR (activation_at IS NULL "
+                "AND expiry_at IS NULL)"
+            ),
+            name="ck_subscription_hold_time",
+        ),
+        CheckConstraint(
+            (
+                "state NOT IN ('active', 'expired') OR (activation_at IS NOT NULL AND "
+                "expiry_at IS NOT NULL)"
+            ),
+            name="ck_subscription_active_time",
+        ),
+        CheckConstraint(
+            "(activation_at IS NULL) = (expiry_at IS NULL)", name="ck_subscription_time_pair"
+        ),
+        CheckConstraint("expiry_at > activation_at", name="ck_subscription_expiry"),
+        CheckConstraint(
+            (
+                "state NOT IN ('on_hold', 'active', 'expired') OR (provider_account_id "
+                "IS NOT NULL AND confirmed_term_id IS NOT NULL)"
+            ),
+            name="ck_subscription_confirmed",
+        ),
+        CheckConstraint(
+            "sync_status IN ('unknown', 'fresh', 'stale', 'error')", name="ck_subscription_sync"
+        ),
+        CheckConstraint(
+            "last_error_code IS NULL OR last_error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_subscription_error_code",
+        ),
+        ForeignKeyConstraint(
+            ["provider_group_id", "provider_connection_id"],
+            ["provider_groups.id", "provider_groups.provider_connection_id"],
+            name="fk_subscription_group_connection",
+        ),
+        ForeignKeyConstraint(
+            ["confirmed_term_id", "id"],
+            ["subscription_terms.id", "subscription_terms.subscription_id"],
+            use_alter=True,
+            name="fk_subscription_confirmed_term",
+        ),
+        UniqueConstraint(
+            "provider_connection_id", "provider_account_id", name="uq_subscription_provider_account"
+        ),
+        UniqueConstraint("id", "user_id", name="uq_subscription_user"),
+        Index("ix_subscription_user_state", "user_id", "state"),
+        Index("ix_subscription_group", "provider_group_id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16))
+    provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    provider_group_id: Mapped[UUID] = mapped_column()
+    provider_account_id: Mapped[str | None] = mapped_column(String(200))
+    confirmed_term_id: Mapped[UUID | None] = mapped_column()
+    activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_status: Mapped[str] = mapped_column(String(16), server_default="unknown")
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class UsageSnapshot(Base):
+    __tablename__ = "usage_snapshots"
+    __table_args__ = (
+        CheckConstraint(
+            "remaining_bytes >= 0 AND (used_bytes IS NULL OR used_bytes >= 0)",
+            name="ck_usage_bytes",
+        ),
+        CheckConstraint(
+            "fresh_until >= observed_at AND recorded_at >= observed_at", name="ck_usage_time"
+        ),
+        CheckConstraint("length(trim(observation_ref)) > 0", name="ck_usage_ref"),
+        UniqueConstraint("subscription_id", "observation_ref", name="uq_usage_observation"),
+        UniqueConstraint("id", "subscription_id", name="uq_usage_subscription"),
+        Index("ix_usage_subscription_time", "subscription_id", "observed_at", "recorded_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    remaining_bytes: Mapped[int] = mapped_column(BigInteger)
+    used_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    fresh_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    observation_ref: Mapped[str] = mapped_column(String(200))
+
+
+class SubscriptionTerm(Base):
+    """Immutable grant/calculation; confirmation is recorded by its provider operation."""
+
+    __tablename__ = "subscription_terms"
+    __table_args__ = (
+        UniqueConstraint("id", "subscription_id", name="uq_term_subscription"),
+        UniqueConstraint("source_ref", name="uq_term_source"),
+        ForeignKeyConstraint(
+            ["usage_snapshot_id", "subscription_id"],
+            ["usage_snapshots.id", "usage_snapshots.subscription_id"],
+            name="fk_term_usage_subscription",
+        ),
+        ForeignKeyConstraint(
+            ["mapping_id", "product_version_id"],
+            ["product_provider_mappings.id", "product_provider_mappings.product_version_id"],
+            name="fk_term_mapping_version",
+        ),
+        CheckConstraint("grant_kind IN ('initial', 'renewal', 'trial')", name="ck_term_kind"),
+        CheckConstraint(
+            "traffic_bytes > 0 AND duration_days > 0 AND carried_bytes >= 0", name="ck_term_grant"
+        ),
+        CheckConstraint(
+            "resulting_bytes = carried_bytes + traffic_bytes AND resulting_bytes > 0",
+            name="ck_term_calculation",
+        ),
+        CheckConstraint(
+            (
+                "(grant_kind = 'trial' AND product_version_id IS NULL AND mapping_id "
+                "IS NULL) OR (grant_kind IN ('initial', 'renewal') AND "
+                "product_version_id IS NOT NULL AND mapping_id IS NOT NULL)"
+            ),
+            name="ck_term_source",
+        ),
+        CheckConstraint(
+            (
+                "(grant_kind = 'renewal' AND usage_snapshot_id IS NOT NULL AND "
+                "intended_expiry_at IS NOT NULL AND "
+                "intended_expiry_at = effective_at + duration_days * interval '24 "
+                "hours') OR (grant_kind IN ('initial', 'trial') AND usage_snapshot_id "
+                "IS NULL AND carried_bytes = 0 AND intended_expiry_at IS NULL)"
+            ),
+            name="ck_term_time",
+        ),
+        Index("ix_term_subscription_time", "subscription_id", "effective_at", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    grant_kind: Mapped[str] = mapped_column(String(16))
+    source_ref: Mapped[UUID] = mapped_column()
+    product_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("product_versions.id"))
+    mapping_id: Mapped[UUID | None] = mapped_column()
+    usage_snapshot_id: Mapped[UUID | None] = mapped_column()
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_days: Mapped[int] = mapped_column(Integer)
+    carried_bytes: Mapped[int] = mapped_column(BigInteger)
+    resulting_bytes: Mapped[int] = mapped_column(BigInteger)
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    intended_expiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProviderOperation(Base):
+    __tablename__ = "provider_operations"
+    __table_args__ = (
+        CheckConstraint(
+            "operation_type IN ('provision', 'renew', 'disable')", name="ck_operation_type"
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain')",
+            name="ck_operation_status",
+        ),
+        CheckConstraint(
+            (
+                "(operation_type IN ('provision', 'renew') AND term_id IS NOT NULL) OR "
+                "(operation_type = 'disable' AND term_id IS NULL)"
+            ),
+            name="ck_operation_term",
+        ),
+        CheckConstraint(
+            (
+                "(status = 'pending' AND started_at IS NULL AND completed_at IS NULL) "
+                "OR (status IN ('running', 'uncertain') AND started_at IS NOT NULL AND "
+                "completed_at IS NULL) OR (status IN ('succeeded', 'failed') AND "
+                "started_at IS NOT NULL AND completed_at IS NOT NULL)"
+            ),
+            name="ck_operation_times",
+        ),
+        CheckConstraint(
+            "started_at >= created_at AND completed_at >= started_at",
+            name="ck_operation_time_order",
+        ),
+        CheckConstraint(
+            ("status NOT IN ('succeeded', 'failed', 'uncertain') OR evidence_ref IS NOT NULL"),
+            name="ck_operation_evidence",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_operation_error_code",
+        ),
+        ForeignKeyConstraint(
+            ["term_id", "subscription_id"],
+            ["subscription_terms.id", "subscription_terms.subscription_id"],
+            name="fk_operation_term_subscription",
+        ),
+        Index(
+            "uq_unresolved_subscription_operation",
+            "subscription_id",
+            unique=True,
+            postgresql_where=text("status IN ('pending', 'running', 'uncertain')"),
+        ),
+        Index("ix_operation_status_time", "status", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    business_key: Mapped[UUID] = mapped_column(unique=True)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    term_id: Mapped[UUID | None] = mapped_column()
+    operation_type: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    evidence_ref: Mapped[str | None] = mapped_column(String(200))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+
+
+class ProviderOperationEvent(Base):
+    __tablename__ = "provider_operation_events"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain')",
+            name="ck_operation_event_status",
+        ),
+        Index("ix_operation_event_time", "operation_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    operation_id: Mapped[UUID] = mapped_column(ForeignKey("provider_operations.id"))
+    status: Mapped[str] = mapped_column(String(16))
+    evidence_ref: Mapped[str | None] = mapped_column(String(200))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubscriptionEvent(Base):
+    __tablename__ = "subscription_events"
+    __table_args__ = (
+        CheckConstraint(
+            ("state IN ('provisioning', 'on_hold', 'active', 'expired', 'disabled', 'error')"),
+            name="ck_subscription_event_state",
+        ),
+        CheckConstraint("length(trim(evidence_ref)) > 0", name="ck_subscription_event_evidence"),
+        Index("ix_subscription_event_time", "subscription_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    state: Mapped[str] = mapped_column(String(16))
+    evidence_ref: Mapped[str] = mapped_column(String(200))
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TrialPolicy(Base):
+    __tablename__ = "trial_policies"
+    __table_args__ = (
+        CheckConstraint("length(trim(name)) > 0", name="ck_trial_policy_name"),
+        CheckConstraint(
+            ("traffic_bytes > 0 AND duration_days > 0 AND max_per_user > 0 AND version_number > 0"),
+            name="ck_trial_policy_allowance",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(200))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_days: Mapped[int] = mapped_column(Integer)
+    max_per_user: Mapped[int] = mapped_column(Integer)
+    version_number: Mapped[int] = mapped_column(Integer, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TrialGrant(Base):
+    __tablename__ = "trial_grants"
+    __table_args__ = (
+        UniqueConstraint("user_id", "issuance_number", name="uq_trial_user_issuance"),
+        ForeignKeyConstraint(
+            ["subscription_id", "user_id"],
+            ["subscriptions.id", "subscriptions.user_id"],
+            name="fk_trial_subscription_user",
+        ),
+        CheckConstraint(
+            (
+                "traffic_bytes > 0 AND duration_days > 0 AND policy_version > 0 AND "
+                "issuance_number > 0 AND issuance_number <= max_per_user"
+            ),
+            name="ck_trial_grant_allowance",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    policy_id: Mapped[UUID] = mapped_column(ForeignKey("trial_policies.id"))
+    policy_version: Mapped[int] = mapped_column(Integer)
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_days: Mapped[int] = mapped_column(Integer)
+    max_per_user: Mapped[int] = mapped_column(Integer)
+    issuance_number: Mapped[int] = mapped_column(Integer)
+    source_ref: Mapped[UUID] = mapped_column(unique=True)
+    subscription_id: Mapped[UUID] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

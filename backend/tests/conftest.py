@@ -44,3 +44,34 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
         )
     yield db
     db.dispose()
+
+
+@pytest.fixture
+def phase2_owner(engine: Engine, bootstrap_config: BootstrapConfig, tmp_path: Path):
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from flexvpn.admin_sessions import VerifiedAdminPrincipal, create_admin_session
+    from flexvpn.bootstrap import install
+    from flexvpn.models import Installation
+
+    install(engine, bootstrap_config, tmp_path / "config.json")
+    with Session(engine) as session, session.begin():
+        owner_id = session.scalar(select(Installation.owner_admin_id))
+        assert owner_id is not None
+        return create_admin_session(
+            session, verified_principal=VerifiedAdminPrincipal(owner_id), lifetime_seconds=3600
+        )
+
+
+@pytest.fixture
+def phase2_browser(phase2_owner, monkeypatch: pytest.MonkeyPatch):
+    from fastapi.testclient import TestClient
+
+    from flexvpn.admin_auth import ADMIN_COOKIE
+    from flexvpn.api import create_app
+
+    monkeypatch.setenv("FLEXVPN_ADMIN_SESSION_ORIGINS", '["https://admin.example.test"]')
+    with TestClient(create_app(), base_url="https://api.example.test") as client:
+        client.cookies.set(ADMIN_COOKIE, phase2_owner.credential.get_secret_value())
+        yield client
