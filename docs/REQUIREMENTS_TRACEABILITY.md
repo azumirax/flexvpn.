@@ -159,6 +159,23 @@ No full Q/F requirement or real provider integration is marked complete.
 Actual validation and the two repaired assertions from the sole full-suite run are recorded
 in `IMPLEMENTATION_STATUS.md` Phase 2-C. Pending: live PasarGuard integration and counter
 semantics, actual first-VPN-use detection, on_hold/expired provider renewal, concurrent
-usage/counter reconciliation, verified URL rotation, polling/sync worker, general
-idempotency/outbox, payment/order fulfillment and complete Telegram/admin interfaces.
+usage/counter reconciliation, verified URL rotation, polling/sync worker, payment/order
+fulfillment and complete Telegram/admin interfaces. General idempotency/outbox was pending
+at that checkpoint and is implemented by Phase 2-D below.
 The provider-backed release gate above remains unchecked.
+
+## Phase 2-D backend evidence
+
+`ledger.py`, `idempotency.py`, `outbox.py`, `storage.py`, six persisted models and migration
+`0006_core_reliability` extend **Q53/Q54/Q62/Q64** infrastructure and **Q60/F25** verification.
+The PostgreSQL ledger supports later **Q33–Q35/Q38 and F20/F21/F23** accounting; private
+storage supports later **Q44/F15** attachments. These business requirements remain pending:
+no wallets, referral/profit/refund rules, receipt review or support workflow is implemented.
+
+`test_ledger.py`, `test_idempotency.py`, `test_outbox.py`, `test_storage.py` and
+`test_reliability_migration.py` provide 93 focused cases covering database-enforced balances,
+immutable posted history, referenced corrections, same-key races/rollback, existing uncertain
+provider identity, atomic outbox intent/claim recovery and private-path/integrity defenses.
+`IMPLEMENTATION_STATUS.md` Phase 2-D records exact validation and service contracts, including
+at-least-once delivery, safe local-effect retries, file/metadata crash boundaries and deferred
+business authorization. No full Q/F requirement or release gate is marked complete.
