@@ -7,6 +7,18 @@ Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIR
 - If scope or a provider contract is uncertain, state the blocker and isolate behind a documented interface and deterministic test fixture. Do not guess API response fields.
 - Never claim a feature or integration was implemented, tested or deployed without evidence.
 
+## Efficient Codex execution (preserve correctness)
+- Treat the current task scope as a strict boundary: implement the requested slice completely, not adjacent phases, speculative abstractions, galleries, or redundant planning. Ask only for truly blocking information.
+- At task start, inspect `git status`, current branch, `docs/IMPLEMENTATION_STATUS.md`, and the specific existing files affected. Read the approved specification and all relevant Q/F requirements before implementing; avoid repeatedly dumping unchanged full documents or traversing unrelated code.
+- Reuse current abstractions/dependencies. Make small, focused changes. Do not reformat, regenerate, or rewrite unrelated files to save effort.
+- Source comments must be concise. Prefer clear naming; omit decorative comments and comments restating code. Retain essential explanations for non-obvious business rules, financial calculations, security decisions, concurrency/idempotency, migration safety, and verified PasarGuard behavior.
+- Keep tests substantive: run focused tests and lint/type checks for the changed modules. Run integration/regression tests whenever a change affects financial state, authorization, transactions, migrations, payment matching, or VPN lifecycle. Run the complete suite at integration/release checkpoints. Never skip important validations merely to save usage.
+- Do not install optional packages or fetch external references without a demonstrated need. Use the existing pinned dependencies and local documentation first.
+- Keep progress and final reports short: what changed, exact tests executed/results, blockers, branch/commit or PR reference, and the next scoped action. Do not restate entire specifications or print massive logs.
+- If cloud workspace or tools remain unavailable, stop after a bounded diagnostic attempt and report the blocker; do not spend long cycles waiting or repeatedly retrying without new evidence. Never assert files were saved when tools were unavailable.
+- Prefer a tested, coherent commit at the end of each completed slice. If interrupted or quota-limited, report the last confirmed persisted state and any uncommitted changes without assuming the task can resume automatically.
+- These efficiency rules never override the specification, security/payment boundaries, user-visible functionality, requirement traceability, or truthful verification.
+
 ## Intended structure
 - Backend: Python 3.12+, FastAPI, aiogram, PostgreSQL/Alembic, Redis and reliable worker.
 - Admin web: Next.js, TypeScript, responsive Persian RTL, London Blue light glass visual language.
