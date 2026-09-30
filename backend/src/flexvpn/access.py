@@ -17,6 +17,10 @@ class PermissionCode(StrEnum):
     ROLES_READ = "roles.read"
     ROLES_MANAGE = "roles.manage"
     AUDIT_READ = "audit.read"
+    CATALOG_READ = "catalog.read"
+    CATALOG_MANAGE = "catalog.manage"
+    PRICING_READ = "pricing.read"
+    PRICING_MANAGE = "pricing.manage"
 
 
 class PermissionDenied(Exception):

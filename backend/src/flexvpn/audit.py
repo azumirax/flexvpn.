@@ -19,6 +19,12 @@ class AuditAction(StrEnum):
     SESSION_CREATED = "session.created"
     SESSION_LOGGED_OUT = "session.logged_out"
     SESSION_REVOKED = "session.revoked"
+    CATEGORY_CREATED = "category.created"
+    CATEGORY_UPDATED = "category.updated"
+    PRODUCT_CREATED = "product.created"
+    PRODUCT_UPDATED = "product.updated"
+    VERSION_PUBLISHED = "version.published"
+    VERSION_SELECTED = "version.selected"
 
 
 class AuditTarget(StrEnum):
@@ -26,6 +32,9 @@ class AuditTarget(StrEnum):
     ADMIN = "admin"
     ROLE = "role"
     ADMIN_SESSION = "admin_session"
+    CATEGORY = "category"
+    PRODUCT = "product"
+    PRODUCT_VERSION = "product_version"
 
 
 def record_admin_action(

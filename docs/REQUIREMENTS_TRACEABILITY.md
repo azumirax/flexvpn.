@@ -18,9 +18,9 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q06 | عکس پروفایل را مالک قرار می‌دهد؛ تیم توسعه آیکون‌های هماهنگ و اختصاصی بسازد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q07 | پیام‌ها کوتاه و کم‌تعداد؛ ویرایش پیام‌های قبلی در صورت امکان و برگشت واضح. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q08 | الهام از متن و تجربه نمونه ضمیمه بدون کپی؛ رنگ‌های مجاز دکمه تلگرام و ایموجی پرمیوم قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q09 | پلن ترکیبی مدت+حجم و تمامی پارامترها قابل تعیین توسط مدیریت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q10 | تعرفه قدیمی مبنا نیست؛ قیمت همه بسته‌ها از پنل وب قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q11 | دسته/کلاس جدید مانند اقتصادی و ویژه قابل افزودن توسط مدیر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q09 | پلن ترکیبی مدت+حجم و تمامی پارامترها قابل تعیین توسط مدیریت. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
+| Q10 | تعرفه قدیمی مبنا نیست؛ قیمت همه بسته‌ها از پنل وب قابل تغییر. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
+| Q11 | دسته/کلاس جدید مانند اقتصادی و ویژه قابل افزودن توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q14 | هیچ محدودیت تعداد دستگاه اعمال نشود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -59,7 +59,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q47 | داشبورد مدیریت تحت وب پیشرفته و مجزا. | `FLEXVPN_SPEC.md` | In progress — separate admin session API foundation; dashboard/login transport pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q50 | ویرایش محصولات، متن، عکس، دکمه، بنر، پلن، قیمت و قوانین بدون تغییر کد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q50 | ویرایش محصولات، متن، عکس، دکمه، بنر، پلن، قیمت و قوانین بدون تغییر کد. | `FLEXVPN_SPEC.md` | In progress — authenticated catalog/pricing management API verified; other editable content/rules and UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q51 | پیام انبوه بخش‌بندی‌شده برای خریداران، غیرخریداران و نمایندگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q52 | گزارش و خروجی CSV/Excel با جست‌وجو و ثبت فعالیت‌ها. | `FLEXVPN_SPEC.md` | In progress — session actions use append-only audit; viewer/search/exports pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q53 | الزام امنیتی اختصاصی اضافه نشده؛ استانداردهای ضروری امنیت همچنان لازم‌اند. | `FLEXVPN_SPEC.md` | In progress — hashed admin sessions, Secure HttpOnly cookies, CSRF and rejection tests; broader security gates pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
@@ -86,7 +86,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F05 | آیکون ترکیبی اختصاصی/خطی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F06 | گزینه پایین صفحه انتخاب شده؛ چون وب مشتری فقط پرداخت است، اقدام چسبنده پایین به‌جای ناوبری مینی‌اپ بی‌ربط. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F07 | لحن کوتاه و نیمه‌رسمی/نیمه‌صمیمی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F08 | فروشگاه مبتنی بر دسته‌بندی سپس پلن. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F08 | فروشگاه مبتنی بر دسته‌بندی سپس پلن. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F09 | پنل مدیریت ظاهری مجزا، مرتبط با برند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F11 | تنها وب مشتری، پرداخت است؛ تم انتخابی برای کاربر نداریم؛ هویت ثابت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -99,7 +99,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F19 | دریافت دیرهنگام ابتدا تطبیق سیستمی، در صورت ابهام بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | In progress — separate immutable cost-per-GB integer-rial snapshot verified; net-profit reporting/recognition pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F24 | سایر مدیران وضعیت بررسی‌شده ببینند و دکمه‌های تأیید/رد حذف یا غیرفعال و اعتبارسنجی سرور اجرا شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -131,3 +131,14 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 - I03: Product/rule configuration belongs to the full admin dashboard; Telegram consumes it.
 - I04: Payment Mini App exposes no service, traffic, expiry, subscription, wallet, account or VPN configuration views.
 - These additions do not mark any Q/F requirement implemented; see IMPLEMENTATION_STATUS.md for evidence.
+
+## Phase 2-B backend evidence
+
+`catalog.py`, `catalog_api.py`, the three catalog models and migration
+`0004_catalog_pricing` implement the backend part of Q09–Q11, Q50, F08 and F21.
+`test_catalog.py` and `test_catalog_migration.py` verify immutable historical rial/byte
+terms, authoritative availability, concurrent publication, retention, RBAC, audit and
+transaction rollback. Catalog/pricing operations extend the existing Q48/Q52/Q53/Q54
+and Q62/Q64 foundations; those complete requirements remain In progress. Admin UI,
+Telegram selection, provider mapping, subscriptions and profit reporting remain pending.
+See `docs/IMPLEMENTATION_STATUS.md` Phase 2-B for executed validation and deferred scope.

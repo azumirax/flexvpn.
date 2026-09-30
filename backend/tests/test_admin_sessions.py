@@ -257,7 +257,7 @@ def test_customer_cookie_headers_and_payloads_cannot_authenticate(
     # There is no login/issuance/linking HTTP route, regardless of ID claims.
     assert client.post("/admin/session", json={"telegram_id": 100000001}).status_code == 404
     paths = client.get("/openapi.json").json()["paths"]
-    assert set(paths) == {
+    assert {path for path in paths if not path.startswith("/admin/catalog/")} == {
         "/health/live",
         "/health/ready",
         "/admin/session/current",

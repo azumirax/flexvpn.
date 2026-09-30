@@ -1,8 +1,8 @@
 # Implementation status
 
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
-Phase 2-A.1 identity/access/audit and Phase 2-A.2 admin session foundations are
-implemented and validated natively.
+Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions and Phase 2-B catalog/pricing
+foundations are implemented and validated natively.
 End-to-end container startup remains unverified because the cloud
 registry requests return `Forbidden`. No production services or real credentials were used.
 
@@ -129,6 +129,66 @@ locks and CI are unchanged. Container smoke/build remains blocked by the previou
 recorded registry `Forbidden`; pulls were not retried. Remote Actions, external login
 verification and deployed HTTPS remain unverified.
 
+## Phase 2-B evidence
+
+Starts from merged main `21293e4` (PR #2). Backend evidence contributes to **Q09–Q11, Q48,
+Q50, Q52–Q54, Q62/Q64, F08 and F21**; complete Telegram/admin interfaces and financial
+reporting remain outstanding. No full Q/F requirement is marked complete.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Catalog hierarchy | Verified | `ProductCategory` → `Product` → `ProductVersion`; internal UUIDs, restrictive FKs, category description/order, category/product names/states and UTC timestamps; PostgreSQL creation/constraint tests |
+| Versioned base pricing | Verified | Immediate publication with monotonically increasing per-product version number; positive duration days/traffic bytes/selling rials, nonnegative integer cost-per-GB rials; strict API integer validation and storage bounds; no float money or authoritative toman conversion |
+| Snapshot immutability | Verified | Published terms, availability, identity and creation time cannot change through ORM or bulk DML; PostgreSQL trigger tests cover every snapshot field; new terms create a new UUID/version; historical authorized reads retain exact terms |
+| Current selection | Verified | Product-row locks serialize numbering/selection; partial unique index enforces at most one current snapshot; resolver checks category, product and version availability together; eight concurrent publications preserve history and leave one current version |
+| Availability / retention | Verified | Available, disabled and archived category/product states; permanent archival; no DELETE path and DB triggers prohibit ordinary DELETE on all three tables; disabled/archived records do not resolve as purchasable |
+| Admin service/API boundary | Verified | `catalog.py` and `/admin/catalog` primitives reuse server-side sessions, live RBAC and existing cookie/Origin/CSRF checks; four granular `catalog.read/manage` and `pricing.read/manage` permissions; denied, granted, revoked and owner access tested |
+| Audit integration | Verified | Existing append-only stream records category/product creation/metadata/state changes, publication and version selection/withdrawal; selection events reference the published/reselected snapshot or the product for explicit withdrawal; catalog mutations and events roll back together |
+| Migration `0004_catalog_pricing` | Verified | Next revision after `0003_admin_sessions`; constraints/indexes/immutability triggers; seeded upgrade preserves identities, sessions and grants; repeat upgrade, retained audit on downgrade/re-upgrade and Alembic drift checks |
+| Provider mapping / operations | Deferred | Existing provider protocol has no persisted catalog reference to reuse. Product-provider/group/node mapping, actual PasarGuard semantics and provisioning belong to Phase 2-C; no provider calls or credentials added |
+| Interface and checkout integration | Deferred | No dashboard UI, Telegram flows or payment Mini App changes; backend services are authoritative; future orders/subscriptions must persist the exact selected version UUID |
+
+Publication has no editable draft stage: each inserted version is a published immutable
+snapshot, and `created_at` is its publication time. Only `is_current` selection metadata
+may change. Publishing an available version supersedes the previous selection; publishing
+a disabled/archived version withdraws it. Re-selecting an existing available snapshot or
+withdrawing selection is explicit and audited. Historical snapshots need not remain
+selectable to be readable. Category/product disablement immediately gates resolution;
+archival is permanent. Product identity/category remain stable, with commercial terms
+stored exclusively in versions. Cost may explicitly be zero; retail price, duration and
+traffic must be positive. Cost/profit calculations and recognition/rounding policy are
+not implemented.
+
+API primitives: category list/create/details/state; products within a category
+list/create and product details/state; version publish/list, current resolve, exact
+historical read and selection/withdrawal. These endpoints require existing authenticated
+admin sessions; internal category/product/current resolver helpers are available to
+future trusted bot ingress. `catalog.read` covers category/product metadata; `pricing.read`
+covers current/historical terms including cost basis; the corresponding manage grants
+control mutations. Unavailable metadata is retained and can be listed explicitly by
+an authorized reader. There is no public catalog, checkout or version edit/delete endpoint.
+
+Focused validation: **77 passed, 0 skipped, 0 failed** via
+`TEST_DATABASE_URL=<dedicated *_test URL> .venv/bin/pytest -q tests/test_catalog.py tests/test_catalog_migration.py --tb=short`.
+The complete backend suite ran once at the final checkpoint: **189 passed, 0 skipped,
+0 failed**, including all 112 existing Phase 1/2-A tests, against native PostgreSQL 17.11
+and Redis 8.0.2. `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`,
+`.venv/bin/mypy src`, `.venv/bin/alembic check`, downgrade to base, upgrade to head and
+repeat drift check passed. The existing Starlette/httpx deprecation warning remains.
+`npm run lint`, `npm run typecheck`, both builds via `npm run build`, and
+`docker compose config --quiet` passed. The build initially hit a sandbox subprocess
+output failure; repeating with the execution permission needed by subprocesses passed
+without code/dependency changes. Registry pulls/container startup were not retried and
+remain blocked by the previously recorded `Forbidden`. Web source, dependency locks,
+Compose and CI configuration are unchanged.
+
+Schema maintenance downgrade destroys catalog tables while retaining permission grants
+and append-only catalog audit history using `NOT VALID` checks, following previous
+migration conventions; this is not a production rollback. Re-upgrade validates the expanded
+audit codes. Immutability/retention guards cover ordinary DML, not privileged schema
+maintenance or TRUNCATE. Subscriptions, trials, orders, checkout, payments, wallet, ledger,
+reseller prices, discounts, campaigns, refunds, SMS and receipts remain unimplemented.
+
 ## Per-requirement delivery map
 
 No full Q/F feature is marked Verified just because its shell or design exists. In progress
@@ -144,9 +204,9 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q06 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q07 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
 | Q08 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
-| Q09 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
-| Q10 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
-| Q11 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
+| Q09 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
+| Q10 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
+| Q11 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
 | Q12 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
 | Q13 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
 | Q14 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
@@ -185,7 +245,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q47 | Admin / access / reports | 2, 5 | In progress | Admin session boundary verified; external login, dashboard and exports remain |
 | Q48 | Admin / access / reports | 2, 5 | In progress | Authenticated session revocation and live RBAC verified; owner role editor and UI visibility remain |
 | Q49 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
-| Q50 | Admin catalog and configuration | 2, 5 | In progress | Admin changes drive bot behavior; preserve historical policy/price versions |
+| Q50 | Admin catalog and configuration | 2, 5 | In progress | Catalog/pricing API verified; other configuration, admin UI and bot integration pending |
 | Q51 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q52 | Admin / access / reports | 2, 5 | In progress | Session actions integrate append-only audit; history search and CSV/XLSX exports remain |
 | Q53 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
@@ -207,7 +267,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | F05 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | F06 | Payment-only Mini App boundary | 3, 4, 6 | In progress | Verified bot order handoff; no customer dashboard or account views |
 | F07 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
-| F08 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
+| F08 | Admin catalog and configuration | 2, 5 | In progress | Backend catalog/version snapshots verified in Phase 2-B; admin UI and Telegram selection pending |
 | F09 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | F10 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | F11 | Payment-only Mini App boundary | 3, 4, 6 | In progress | Verified bot order handoff; no customer dashboard or account views |
@@ -220,7 +280,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | F18 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F19 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F20 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
-| F21 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
+| F21 | Wallet / economics / resellers | 2, 3, 5 | In progress | Immutable cost-per-GB rial snapshot verified; profit recognition and reporting pending |
 | F22 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
 | F23 | Refunds | 3, 5 | Not started | Server eligibility, source-card verification, manual payout and accounting reversals |
 | F24 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
@@ -230,8 +290,8 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 
 - I01/I02: wizard and owner bootstrap verified locally; actual token authenticity, server
   deployment, DNS and TLS remain untested.
-- I03: In progress. Bot/admin ownership of configuration is recorded; catalog/configuration
-  APIs and admin screens are Phase 2/5. No plans or prices are hard-coded.
+- I03: In progress. Catalog/versioned pricing API is verified in Phase 2-B; broader
+  configuration, admin screens and Telegram consumption remain Phase 2/4/5 work.
 - I04: In progress. Current payment shell has no forbidden customer views; functional
   order handoff, receipt upload and status are Phase 3/4.
 
@@ -249,7 +309,10 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 
 Phase 2-A.1 and Phase 2-A.2 session primitives are complete. External login proof/transport
 needs an approved contract; admin/role management handlers, audit viewer and admin UI remain.
-Other Phase 2 catalog/configuration and lifecycle foundations require separate scoped work.
+Phase 2-B catalog/versioned base pricing is complete. Remaining Phase 2 slices are
+Phase 2-C subscriptions/trials/provider mapping and operations, and Phase 2-D ledger
+foundation, idempotency/outbox and private file storage. Broader configuration and admin
+interfaces remain later scoped work.
 Full financial and lifecycle tests are outstanding because their modules do not exist yet.
 
 Foundation review conclusion: ready for Phase 2 development after the documented corrections.
