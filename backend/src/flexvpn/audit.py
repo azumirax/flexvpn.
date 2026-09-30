@@ -16,12 +16,16 @@ class AuditAction(StrEnum):
     ROLE_CREATED = "role.created"
     ROLE_PERMISSIONS_CHANGED = "role.permissions_changed"
     USER_UPDATED = "user.updated"
+    SESSION_CREATED = "session.created"
+    SESSION_LOGGED_OUT = "session.logged_out"
+    SESSION_REVOKED = "session.revoked"
 
 
 class AuditTarget(StrEnum):
     USER = "user"
     ADMIN = "admin"
     ROLE = "role"
+    ADMIN_SESSION = "admin_session"
 
 
 def record_admin_action(
