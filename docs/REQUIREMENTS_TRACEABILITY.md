@@ -2,7 +2,7 @@
 
 This is a **source-to-spec audit** of the user's 64 primary answers and 25 follow-up answers in the project discussion on 2026-09-30. This register is not a claim that any code exists. **All implementation statuses start as `Specified, not implemented`**. Agents must update `docs/IMPLEMENTATION_STATUS.md` separately with verified code/tests; do not falsify this audit.
 
-The final user clarification supersedes earlier ambiguous replies: ordinary customer interaction takes place in native Telegram, the card-to-card payment is offered only by a genuinely independent website, and management takes place in a separate web dashboard. No Telegram Stars implementation was requested. Platform rules still apply to Telegram digital-service sales.
+The latest Phase 1 clarification supersedes the earlier independent-website decision: the bot owns customer interactions and creates orders; a payment-only Telegram Mini App displays the destination/amount, collects a receipt and shows status; management remains in a separate admin dashboard. The backend alone confirms settlement. No Telegram Stars implementation was requested. Platform rules still apply to Telegram digital-service sales.
 
 Reference screenshots from the discussion: (a) example Telegram home image with three statistics, (b) example account/summary screen, (c)-(d) example timed card payment and receipt upload views. **Use as non-copy inspiration only**; the screenshots themselves have not been deposited into this repo.
 
@@ -12,7 +12,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 |---|---|---|---|
 | Q01 | برند ربات و کانال FlexVPN؛ نام کاربری ربات @FlexVP_Bot. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط سایت مستقل پرداخت است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط مینی‌اپ پرداخت برای سفارش ساخته‌شده در ربات است (اصلاح پیش از فاز ۱). | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q05 | جلوه‌های بصری پیشرفته، بدون شلوغی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q06 | عکس پروفایل را مالک قرار می‌دهد؛ تیم توسعه آیکون‌های هماهنگ و اختصاصی بسازد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -32,7 +32,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q23 | فروش کارت‌به‌کارت در وب‌سایت واقعاً مستقل، نه اتصال درگاه به فروش درون ربات تلگرام. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -120,7 +120,14 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 - [ ] Do not release to end users until all agreed functions are integrated and verified.
 
 ## Explicit exclusions and unresolved external dependencies
-- Exclude Telegram Stars development because the user did not request it; **also do not build a workaround using an external card checkout for in-bot digital purchases**.
+- Exclude Telegram Stars development. The requested payment Mini App handoff supersedes independent-storefront scope; platform compatibility is still required before live checkout.
 - Exclude the user-facing general Mini App, unlimited custom themes, device restriction, pause control, multilevel referrals, general AI customer support, arbitrary public product APIs and mandatory referral for card payment.
 - Production bank details, real SMS raw data, bot token, hosting secrets and PasarGuard API credentials are **not** part of these files.
 - Real provider API schema, bank origin-card verification and final approved domains still require evidence at integration time; never guess.
+
+## Added installation requirements (Phase 1 clarification)
+- I01: First-install wizard collects hidden bot token, owner numeric ID, optional username and payment/admin HTTPS origins.
+- I02: Automatically create private bot configuration, owner admin and highest-permission role without source edits; repeat safely and prevent ownership reassignment.
+- I03: Product/rule configuration belongs to the full admin dashboard; Telegram consumes it.
+- I04: Payment Mini App exposes no service, traffic, expiry, subscription, wallet, account or VPN configuration views.
+- These additions do not mark any Q/F requirement implemented; see IMPLEMENTATION_STATUS.md for evidence.

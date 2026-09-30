@@ -10,13 +10,13 @@ Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIR
 ## Intended structure
 - Backend: Python 3.12+, FastAPI, aiogram, PostgreSQL/Alembic, Redis and reliable worker.
 - Admin web: Next.js, TypeScript, responsive Persian RTL, London Blue light glass visual language.
-- Independent external payment storefront is separate from Telegram user flows; it is **not a Telegram Mini App**.
+- Customer web: a **payment-only Telegram Mini App** receiving orders created by the bot. No service/account dashboard, wallet, subscription details, traffic, expiry or VPN configuration in the Mini App. The separate admin dashboard remains the full management system.
 - VPN adapter: PasarGuard v1, with a boundary for later x-ui.
 - Containerized local environment with Docker Compose and documented test commands. Adjust to actual repository only after recording rationale.
 
 ## Non-negotiable invariants
 1. No secrets or actual personal bank/account/receipt details in git, test fixtures or logs. Keep `.env.example` placeholders only, never a real `.env`.
-2. User did not request Telegram Stars; do not add it. Also never build an external checkout link into a Telegram digital-service purchase to circumvent Telegram payment requirements. Independently operated website sales and Telegram account/service management remain separate.
+2. User did not request Telegram Stars; do not add it. Latest requested flow: bot creates order → payment-only Mini App → backend confirms payment → bot receives status. Confirm Telegram platform compatibility before enabling live checkout; Phase 1 contains no checkout implementation.
 3. Store money as integers in a canonical currency unit; explicitly handle IRR to toman conversion. Ledger entries must be immutable, balanced and auditable. Use database transactions and constraints for concurrency.
 4. Orders, wallet movements, provider provisioning, SMS processing and manual approvals MUST be idempotent. Two admins cannot simultaneously approve the same order. An SMS/receipt is not by itself conclusive evidence of payment.
 5. Match deposits only; bank withdrawals, card purchases, OTPs and balance messages do not constitute deposits. Ambiguity triggers manual review.
@@ -43,3 +43,8 @@ Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIR
 ## Project status tracking
 - Maintain `docs/IMPLEMENTATION_STATUS.md` with a checkable feature matrix (Not started / In progress / Verified / Blocked), relevant test evidence and specific blockers. Do not claim production ready until each required module is verified.
 - Explicitly document assumptions and identify any real external details required from the owner only when needed for integration.
+
+## Approved Phase 1 clarification
+- Telegram owns customer onboarding, dashboards, services, plan selection/orders, wallet, referrals, support and guides. The bot consumes admin-managed plans, prices, traffic, duration and rules; never hard-code them.
+- First-install CLI wizard asks for bot token, owner numeric Telegram ID, optional username, and public payment/admin origins. Create configuration and the owner role transactionally/idempotently; no source editing. Username is descriptive, never proof of ownership.
+- Phase 1 only: locked dependencies, executable API/web shells, local infrastructure, migration framework, minimal owner bootstrap schema, provider boundary, CI/tests and traceability. Full business schemas, auth flows and user features belong to later phases.
