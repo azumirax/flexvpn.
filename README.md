@@ -1,7 +1,8 @@
 # FlexVPN
 
-Phase 1 foundation for the Telegram customer bot, payment-only Mini App and separate
-admin dashboard. The API currently exposes health checks only. The web applications are
+Phase 1 foundation and Phase 2-A.1 identity, permissions and audit core for the Telegram
+customer bot, payment-only Mini App and separate admin dashboard.
+The API currently exposes health checks only. The web applications are
 minimal Persian RTL shells. No purchase, payment, wallet, subscription or admin login
 workflow is implemented yet.
 
@@ -57,6 +58,10 @@ operator can recover/retry using a private 0600 configuration file with `--from-
 wizard's complete configuration file remains after a database rollback for this purpose.
 Back up that file securely together with the database; do not commit or print it.
 Runtime reads also require a private regular file and reject symlinks.
+
+Phase 2-A.1 reuses an existing user linked to the owner's numeric Telegram ID. A disabled
+identity requires explicit recovery; bootstrap never reactivates it. First installation
+records one audit event in the same database transaction; reruns do not duplicate it.
 
 The optional `bot` Compose profile currently validates configuration and exits. Polling is
 disabled until Phase 4 so a scaffold cannot consume real customer updates. The worker starts
@@ -115,6 +120,16 @@ For migration reversibility use only the disposable test database:
 FLEXVPN_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run alembic downgrade base
 FLEXVPN_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run alembic upgrade head
 ```
+
+Downgrading revision `0002_identity_access_audit` removes audit history, timestamps and
+active-state fields. It retains permission catalog/grant data to preserve preexisting grants.
+This is a destructive maintenance operation, not a production rollback strategy; archive
+records and plan recovery before any downgrade of a database containing real data.
+
+Internal linking and RBAC services require trusted callers. Numeric IDs, usernames and
+admin UUIDs are not authentication proofs. See the Phase 2-A.1 section in the architecture
+document for transaction and authorization contracts; ingress authentication and sessions
+are still outstanding.
 
 From the repository root:
 

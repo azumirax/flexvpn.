@@ -9,8 +9,9 @@ from pydantic import SecretStr
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, make_url
 
+from flexvpn.access import PermissionCode
 from flexvpn.bootstrap import BootstrapConfig
-from flexvpn.models import Base
+from flexvpn.models import Base, Permission
 
 
 @pytest.fixture
@@ -38,5 +39,8 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
     with db.begin() as connection:
         tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
         connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+        connection.execute(
+            Permission.__table__.insert(), [{"key": code.value} for code in PermissionCode]
+        )
     yield db
     db.dispose()

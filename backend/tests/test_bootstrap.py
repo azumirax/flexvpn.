@@ -117,18 +117,14 @@ def test_database_failure_rolls_back_identity_and_preserves_recoverable_config(
     engine: Engine, bootstrap_config: BootstrapConfig, tmp_path: Path
 ) -> None:
     with Session(engine) as session, session.begin():
-        user = User()
-        session.add(user)
-        session.flush()
-        session.add(
-            TelegramIdentity(telegram_id=bootstrap_config.owner_telegram_id, user_id=user.id)
-        )
+        # An orphan owner role is inconsistent state requiring explicit recovery.
+        session.add(Role(name="owner"))
     path = tmp_path / "bootstrap.json"
     with pytest.raises(IntegrityError):
         install(engine, bootstrap_config, path)
     assert load_config(path) == bootstrap_config
     with Session(engine) as session:
-        assert session.scalar(select(func.count()).select_from(User)) == 1
+        assert session.scalar(select(func.count()).select_from(User)) == 0
         assert session.scalar(select(func.count()).select_from(Admin)) == 0
 
 

@@ -16,6 +16,8 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
+from flexvpn.identity import link_telegram_identity
 from flexvpn.models import (
     Admin,
     AdminRole,
@@ -152,17 +154,18 @@ def install(engine: Engine, config: BootstrapConfig, path: Path) -> bool:
 
         if session.scalar(select(Admin.id).limit(1)) is not None:
             raise ValueError("Admin records already exist; manual recovery is required")
-        user = User()
-        session.add(user)
-        session.flush()
-        identity = TelegramIdentity(
+        identity = link_telegram_identity(
+            session,
             telegram_id=config.owner_telegram_id,
-            user_id=user.id,
             username=config.owner_username,
         )
-        admin = Admin(user_id=user.id)
+        if not session.scalar(select(User.is_active).where(User.id == identity.user_id)):
+            raise ValueError("Owner identity is inactive; explicit recovery is required")
+        admin = Admin(user_id=identity.user_id)
         role = Role(name="owner")
-        session.add_all([identity, admin, role, Permission(key="*")])
+        session.add_all([admin, role])
+        if session.get(Permission, "*") is None:
+            session.add(Permission(key="*"))
         session.flush()
         session.add_all(
             [
@@ -175,6 +178,13 @@ def install(engine: Engine, config: BootstrapConfig, path: Path) -> bool:
                     admin_url=config.admin_url,
                 ),
             ]
+        )
+        record_admin_action(
+            session,
+            actor_admin_id=admin.id,
+            action=AuditAction.OWNER_INITIALIZED,
+            target_type=AuditTarget.ADMIN,
+            target_id=admin.id,
         )
     return True
 
