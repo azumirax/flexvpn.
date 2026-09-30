@@ -56,24 +56,24 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q47 | داشبورد مدیریت تحت وب پیشرفته و مجزا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q47 | داشبورد مدیریت تحت وب پیشرفته و مجزا. | `FLEXVPN_SPEC.md` | In progress — separate admin session API foundation; dashboard/login transport pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
+| Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q50 | ویرایش محصولات، متن، عکس، دکمه، بنر، پلن، قیمت و قوانین بدون تغییر کد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q51 | پیام انبوه بخش‌بندی‌شده برای خریداران، غیرخریداران و نمایندگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q52 | گزارش و خروجی CSV/Excel با جست‌وجو و ثبت فعالیت‌ها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q53 | الزام امنیتی اختصاصی اضافه نشده؛ استانداردهای ضروری امنیت همچنان لازم‌اند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q52 | گزارش و خروجی CSV/Excel با جست‌وجو و ثبت فعالیت‌ها. | `FLEXVPN_SPEC.md` | In progress — session actions use append-only audit; viewer/search/exports pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
+| Q53 | الزام امنیتی اختصاصی اضافه نشده؛ استانداردهای ضروری امنیت همچنان لازم‌اند. | `FLEXVPN_SPEC.md` | In progress — hashed admin sessions, Secure HttpOnly cookies, CSRF and rejection tests; broader security gates pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
+| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | In progress — persisted session state and retained immutable audit; wider retention/backup pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q55 | فواصل چندساعته بکاپ قابل تغییر و ریستور آسان و تست‌شده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q56 | قوانین، حریم خصوصی، بازپرداخت و متن‌های فروش از پنل قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q57 | روی یکی از سرورهای موجود نصب شود و به پنل VPN از راه API وصل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q58 | دامنه اختصاصی را مالک تأمین می‌کند؛ HTTPS الزامی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q58 | دامنه اختصاصی را مالک تأمین می‌کند؛ HTTPS الزامی. | `FLEXVPN_SPEC.md` | In progress — HTTPS-only admin origin validation and Secure cookies; deployed TLS pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q59 | بیش از حدود ۱۵۰۰ کاربر محتمل است، اما رشد و موج تبلیغاتی نامعلوم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q60 | فقط تست‌های ضروری برای صحت و انتشار، نه نمونه‌های نمایشی اضافی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q61 | چت‌بات هوش مصنوعی پشتیبانی لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q62 | API محصول عمومی برای دیگران لازم نیست؛ API داخلی سرویس‌ها و PasarGuard بله. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q63 | تشخیص الگوهای غیرعادی سفارش و سوءاستفاده از تخفیف؛ سامانه تشخیص پیچیده خارج از این محدوده نباشد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q64 | معماری افزونه‌ای/ماژولار برای توسعه آینده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q64 | معماری افزونه‌ای/ماژولار برای توسعه آینده. | `FLEXVPN_SPEC.md` | In progress — session/verified-ingress handoff reuses identity/access/audit; wider modules pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 
 ## Follow-up questionnaire — 25 decisions
 

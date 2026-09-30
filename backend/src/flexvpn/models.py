@@ -84,10 +84,14 @@ class AdminAuditLog(Base):
     __table_args__ = (
         CheckConstraint(
             "action IN ('owner.initialized', 'admin.created', 'admin.updated', "
-            "'admin.roles_changed', 'role.created', 'role.permissions_changed', 'user.updated')",
+            "'admin.roles_changed', 'role.created', 'role.permissions_changed', 'user.updated', "
+            "'session.created', 'session.logged_out', 'session.revoked')",
             name="ck_admin_audit_action",
         ),
-        CheckConstraint("target_type IN ('user', 'admin', 'role')", name="ck_admin_audit_target"),
+        CheckConstraint(
+            "target_type IN ('user', 'admin', 'role', 'admin_session')",
+            name="ck_admin_audit_target",
+        ),
         Index("ix_admin_audit_actor_time", "actor_admin_id", "created_at"),
         Index("ix_admin_audit_target_time", "target_type", "target_id", "created_at"),
     )
@@ -99,3 +103,22 @@ class AdminAuditLog(Base):
     target_id: Mapped[UUID] = mapped_column()
     correlation_id: Mapped[UUID | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AdminSession(Base):
+    __tablename__ = "admin_sessions"
+    __table_args__ = (
+        CheckConstraint("credential_digest ~ '^[0-9a-f]{64}$'", name="ck_admin_session_digest"),
+        CheckConstraint("expires_at > created_at", name="ck_admin_session_expiry"),
+        CheckConstraint(
+            "revoked_at IS NULL OR revoked_at >= created_at", name="ck_admin_session_revocation"
+        ),
+        Index("ix_admin_sessions_admin_expiry", "admin_id", "expires_at"),
+        Index("ix_admin_sessions_expiry", "expires_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    credential_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
