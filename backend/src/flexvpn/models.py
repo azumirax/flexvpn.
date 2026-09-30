@@ -15,6 +15,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -596,3 +597,176 @@ class TrialGrant(Base):
     source_ref: Mapped[UUID] = mapped_column(unique=True)
     subscription_id: Mapped[UUID] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LedgerAccount(Base):
+    __tablename__ = "ledger_accounts"
+    __table_args__ = (
+        CheckConstraint("code ~ '^[a-z][a-z0-9_.-]{0,99}$'", name="ck_ledger_account_code"),
+        CheckConstraint("length(trim(name)) > 0", name="ck_ledger_account_name"),
+        CheckConstraint(
+            "classification IN ('asset','liability','equity','income','expense')",
+            name="ck_ledger_account_class",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    code: Mapped[str] = mapped_column(String(100), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    classification: Mapped[str] = mapped_column(String(16))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class JournalEntry(Base):
+    __tablename__ = "journal_entries"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft','posted')", name="ck_journal_status"),
+        CheckConstraint(
+            "(status = 'draft' AND posted_at IS NULL) OR (status = 'posted' AND posted_at IS "
+            "NOT NULL)",
+            name="ck_journal_posted_time",
+        ),
+        CheckConstraint("posted_at >= created_at", name="ck_journal_time_order"),
+        CheckConstraint(
+            "correction_kind IN ('reversal','adjustment')", name="ck_journal_correction_kind"
+        ),
+        CheckConstraint(
+            "(corrects_entry_id IS NULL) = (correction_kind IS NULL)",
+            name="ck_journal_correction_reference",
+        ),
+        CheckConstraint("corrects_entry_id != id", name="ck_journal_not_self"),
+        CheckConstraint("length(trim(description)) > 0", name="ck_journal_description"),
+        Index(
+            "uq_journal_reversal",
+            "corrects_entry_id",
+            unique=True,
+            postgresql_where=text("correction_kind = 'reversal'"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    business_reference: Mapped[str | None] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(500))
+    status: Mapped[str] = mapped_column(String(16), server_default="draft")
+    line_revision: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    corrects_entry_id: Mapped[UUID | None] = mapped_column(ForeignKey("journal_entries.id"))
+    correction_kind: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JournalLine(Base):
+    __tablename__ = "journal_lines"
+    __table_args__ = (
+        CheckConstraint("side IN ('debit','credit')", name="ck_journal_line_side"),
+        CheckConstraint("amount_rials > 0", name="ck_journal_line_amount"),
+        Index("ix_journal_line_entry", "entry_id"),
+        Index("ix_journal_line_account", "account_id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"))
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("ledger_accounts.id"))
+    side: Mapped[str] = mapped_column(String(6))
+    amount_rials: Mapped[int] = mapped_column(BigInteger)
+
+
+class IdempotencyRecord(Base):
+    __tablename__ = "idempotency_records"
+    __table_args__ = (
+        UniqueConstraint("scope", "key", name="uq_idempotency_scope_key"),
+        CheckConstraint("scope ~ '^[a-z][a-z0-9_.-]{0,99}$'", name="ck_idempotency_scope"),
+        CheckConstraint("length(trim(key)) > 0", name="ck_idempotency_key"),
+        CheckConstraint("fingerprint ~ '^[0-9a-f]{64}$'", name="ck_idempotency_fingerprint"),
+        CheckConstraint(
+            "status IN ('in_progress','completed','failed','uncertain')",
+            name="ck_idempotency_status",
+        ),
+        CheckConstraint(
+            "(status = 'completed' AND completed_at IS NOT NULL AND result_type IS NOT NULL "
+            "AND result_id IS NOT NULL) OR (status != 'completed' AND completed_at IS NULL "
+            "AND result_type IS NULL AND result_id IS NULL)",
+            name="ck_idempotency_result",
+        ),
+        CheckConstraint(
+            "status NOT IN ('failed','uncertain') OR error_code IS NOT NULL",
+            name="ck_idempotency_failure",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_idempotency_error",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    scope: Mapped[str] = mapped_column(String(100))
+    key: Mapped[str] = mapped_column(String(200))
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), server_default="in_progress")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result_type: Mapped[str | None] = mapped_column(String(100))
+    result_id: Mapped[UUID | None] = mapped_column()
+    error_code: Mapped[str | None] = mapped_column(String(64))
+
+
+class OutboxEvent(Base):
+    __tablename__ = "outbox_events"
+    __table_args__ = (
+        CheckConstraint("event_type ~ '^[a-z][a-z0-9_.-]{0,99}$'", name="ck_outbox_type"),
+        CheckConstraint(
+            "status IN ('pending','processing','completed','failed')", name="ck_outbox_status"
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_outbox_attempts"),
+        CheckConstraint(
+            "(status = 'processing' AND claim_token IS NOT NULL AND claim_until IS NOT NULL) "
+            "OR (status != 'processing' AND claim_token IS NULL AND claim_until IS NULL)",
+            name="ck_outbox_claim",
+        ),
+        CheckConstraint(
+            "(status = 'completed') = (completed_at IS NOT NULL)", name="ck_outbox_completed"
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'", name="ck_outbox_error"
+        ),
+        Index("ix_outbox_claim", "status", "available_at", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    event_type: Mapped[str] = mapped_column(String(100))
+    aggregate_type: Mapped[str] = mapped_column(String(100))
+    aggregate_id: Mapped[UUID] = mapped_column()
+    # Safe reference snapshot only: no arbitrary response bodies or credentials.
+    payload: Mapped[dict[str, str | int | bool | None]] = mapped_column(JSONB)
+    deduplication_key: Mapped[str | None] = mapped_column(String(200), unique=True)
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    claim_token: Mapped[UUID | None] = mapped_column()
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+
+
+class StoredFile(Base):
+    __tablename__ = "stored_files"
+    __table_args__ = (
+        CheckConstraint("storage_key ~ '^[0-9a-f]{32}$'", name="ck_stored_file_key"),
+        CheckConstraint("checksum_sha256 ~ '^[0-9a-f]{64}$'", name="ck_stored_file_checksum"),
+        CheckConstraint("byte_size >= 0", name="ck_stored_file_size"),
+        CheckConstraint("backend = 'local'", name="ck_stored_file_backend"),
+        CheckConstraint("status IN ('stored','deleting','deleted')", name="ck_stored_file_status"),
+        CheckConstraint(
+            "(status = 'deleted') = (deleted_at IS NOT NULL)", name="ck_stored_file_deleted"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    storage_key: Mapped[str] = mapped_column(String(32), unique=True)
+    original_filename: Mapped[str | None] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(200))
+    byte_size: Mapped[int] = mapped_column(BigInteger)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    backend: Mapped[str] = mapped_column(String(16), server_default="local")
+    status: Mapped[str] = mapped_column(String(16), server_default="stored")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
