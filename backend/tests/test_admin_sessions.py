@@ -1,4 +1,5 @@
 import hashlib
+import re
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -257,13 +258,22 @@ def test_customer_cookie_headers_and_payloads_cannot_authenticate(
     # There is no login/issuance/linking HTTP route, regardless of ID claims.
     assert client.post("/admin/session", json={"telegram_id": 100000001}).status_code == 404
     paths = client.get("/openapi.json").json()["paths"]
-    assert {path for path in paths if not path.startswith("/admin/catalog/")} == {
+    management = ("/admin/catalog/", "/admin/providers/", "/admin/trials/", "/admin/subscriptions")
+    assert {path for path in paths if not path.startswith(management)} == {
         "/health/live",
         "/health/ready",
         "/admin/session/current",
         "/admin/session/logout",
         "/admin/session/{session_id}",
     }
+    for path, methods in paths.items():
+        if path.startswith(management):
+            concrete = re.sub(r"\{[^}]+\}", str(uuid4()), path)
+            for method in methods:
+                assert (
+                    client.request(method.upper(), concrete, headers=CSRF, json={}).status_code
+                    == 401
+                )
 
 
 @pytest.mark.parametrize("changed", ["permission", "role"])
