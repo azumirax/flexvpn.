@@ -1,0 +1,106 @@
+name: flexvpn
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  environment: &backend-env
+    FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@db:5432/flexvpn
+    FLEXVPN_REDIS_URL: redis://redis:6379/0
+    FLEXVPN_CONFIG_FILE: /run/flexvpn/bootstrap.json
+
+services:
+  db:
+    image: postgres:17.11-alpine
+    environment:
+      POSTGRES_DB: flexvpn
+      POSTGRES_USER: flexvpn
+      POSTGRES_PASSWORD: flexvpn_local_only
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flexvpn -d flexvpn"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:8.0.2-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=8)"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "flexvpn.worker:app", "worker", "--loglevel=WARNING", "--concurrency=2"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A flexvpn.worker:app inspect ping --destination celery@$$HOSTNAME --timeout=3"]
+      interval: 15s
+      timeout: 6s
+      retries: 6
+      start_period: 20s
+  setup:
+    <<: *backend
+    profiles: ["setup"]
+    command: ["python", "-m", "flexvpn.bootstrap"]
+    stdin_open: true
+    tty: true
+    volumes: ["configuration:/run/flexvpn"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  bot:
+    <<: *backend
+    profiles: ["bot"]
+    command: ["python", "-m", "flexvpn.bot"]
+    volumes: ["configuration:/run/flexvpn:ro"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  admin:
+    build:
+      context: .
+      dockerfile: apps/Dockerfile
+    ports: ["127.0.0.1:3001:3001"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health', {signal: AbortSignal.timeout(2000)}).then(async r => {if (!r.ok || (await r.json()).component !== 'admin') process.exit(1)}).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+  payment:
+    build:
+      context: .
+      dockerfile: apps/Dockerfile
+    command: ["npm", "run", "start", "--workspace=@flexvpn/payment"]
+    ports: ["127.0.0.1:3002:3002"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health', {signal: AbortSignal.timeout(2000)}).then(async r => {if (!r.ok || (await r.json()).component !== 'payment') process.exit(1)}).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  postgres:
+  redis:
+  configuration:

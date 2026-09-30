@@ -1,0 +1,69 @@
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+
+from alembic.runtime.migration import MigrationContext
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from redis import Redis
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
+
+from flexvpn.schema import migration_heads
+from flexvpn.settings import Settings
+
+
+def dependency_probe(engine: Engine, redis_url: str) -> Callable[[], dict[str, bool]]:
+    expected_heads = migration_heads()
+
+    def probe() -> dict[str, bool]:
+        checks = {"database": False, "schema": False, "redis": False}
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+                checks["database"] = True
+                # Never run migrations from a health request.
+                current_heads = MigrationContext.configure(connection).get_current_heads()
+                checks["schema"] = frozenset(current_heads) == expected_heads
+        except Exception:
+            pass  # Public readiness responses must not disclose connection strings.
+        try:
+            with Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2) as client:
+                checks["redis"] = bool(client.ping())
+        except Exception:
+            pass
+        return checks
+
+    return probe
+
+
+def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
+    settings = Settings()
+    engine = create_engine(
+        settings.database_url.get_secret_value(),
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": 2, "options": "-c statement_timeout=2000"},
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        engine.dispose()
+
+    app = FastAPI(title="FlexVPN", version="0.1.0", lifespan=lifespan)
+    check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())
+
+    @app.get("/health/live")
+    def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    async def ready() -> JSONResponse:
+        checks = await asyncio.to_thread(check)
+        healthy = all(checks.values())
+        return JSONResponse(
+            {"status": "ready" if healthy else "unavailable", "checks": checks},
+            status_code=200 if healthy else 503,
+        )
+
+    return app
