@@ -1,0 +1,499 @@
+"""Minimal admin configuration/history primitives, using existing sessions and CSRF."""
+
+from collections.abc import Iterator
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from flexvpn import provider_config as config
+from flexvpn import subscriptions
+from flexvpn.access import PermissionCode, PermissionDenied
+from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
+from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permission
+from flexvpn.models import (
+    ProductProviderMapping,
+    ProviderConnection,
+    ProviderGroup,
+    ProviderOperation,
+    ProviderOperationEvent,
+    Subscription,
+    SubscriptionEvent,
+    SubscriptionTerm,
+    TrialGrant,
+    TrialPolicy,
+    UsageSnapshot,
+)
+
+router = APIRouter(prefix="/admin", tags=["subscriptions/providers"])
+Limit = Annotated[int, Query(ge=1, le=200)]
+Offset = Annotated[int, Query(ge=0)]
+
+
+def phase_database(session: AdminDatabase) -> Iterator[Session]:
+    try:
+        yield session
+    except AuthenticationRequired:
+        raise HTTPException(401, "Admin authentication required") from None
+    except PermissionDenied:
+        raise HTTPException(403, "Admin permission required") from None
+    except LookupError:
+        raise HTTPException(404, "Record not found") from None
+    except IntegrityError:
+        raise HTTPException(
+            409, "Configuration or operation conflicts with existing data"
+        ) from None
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+Database = Annotated[Session, Depends(phase_database, scope="function")]
+
+
+class View(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConnectionView(View):
+    id: UUID
+    provider_type: str
+    name: str
+    endpoint: str
+    secret_ref: str
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class GroupView(View):
+    id: UUID
+    provider_connection_id: UUID
+    external_id: str
+    name: str
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class MappingView(View):
+    id: UUID
+    product_version_id: UUID
+    provider_group_id: UUID
+    enabled: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class PolicyView(View):
+    id: UUID
+    name: str
+    enabled: bool
+    traffic_bytes: int
+    duration_days: int
+    max_per_user: int
+    version_number: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class GrantView(View):
+    id: UUID
+    user_id: UUID
+    policy_id: UUID
+    policy_version: int
+    traffic_bytes: int
+    duration_days: int
+    max_per_user: int
+    issuance_number: int
+    source_ref: UUID
+    subscription_id: UUID
+    created_at: datetime
+
+
+class SubscriptionView(View):
+    id: UUID
+    user_id: UUID
+    kind: str
+    state: str
+    provider_connection_id: UUID
+    provider_group_id: UUID
+    provider_account_id: str | None
+    confirmed_term_id: UUID | None
+    activation_at: datetime | None
+    expiry_at: datetime | None
+    sync_status: str
+    last_synced_at: datetime | None
+    last_error_code: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TermView(View):
+    id: UUID
+    subscription_id: UUID
+    grant_kind: str
+    source_ref: UUID
+    product_version_id: UUID | None
+    mapping_id: UUID | None
+    usage_snapshot_id: UUID | None
+    traffic_bytes: int
+    duration_days: int
+    carried_bytes: int
+    resulting_bytes: int
+    effective_at: datetime
+    intended_expiry_at: datetime | None
+    created_at: datetime
+
+
+class UsageView(View):
+    id: UUID
+    subscription_id: UUID
+    remaining_bytes: int
+    used_bytes: int | None
+    observed_at: datetime
+    recorded_at: datetime
+    fresh_until: datetime
+    observation_ref: str
+
+
+class OperationView(View):
+    id: UUID
+    subscription_id: UUID
+    business_key: UUID
+    term_id: UUID | None
+    operation_type: str
+    status: str
+    created_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    evidence_ref: str | None
+    error_code: str | None
+
+
+class OperationEventView(View):
+    id: UUID
+    operation_id: UUID
+    status: str
+    evidence_ref: str | None
+    error_code: str | None
+    created_at: datetime
+
+
+class SubscriptionEventView(View):
+    id: UUID
+    subscription_id: UUID
+    state: str
+    evidence_ref: str
+    effective_at: datetime
+    created_at: datetime
+
+
+class MappingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    product_version_id: UUID
+    provider_group_id: UUID
+
+
+class EnabledInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+
+
+class TrialInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: UUID
+    policy_id: UUID
+    provider_group_id: UUID
+    source_ref: UUID
+
+
+class OperationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    business_key: UUID
+
+
+@router.get("/providers/connections", response_model=list[ConnectionView])
+def connections(
+    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
+) -> list[ProviderConnection]:
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    return list(
+        session.scalars(
+            select(ProviderConnection).order_by(ProviderConnection.id).limit(limit).offset(offset)
+        )
+    )
+
+
+@router.post("/providers/connections", response_model=ConnectionView, status_code=201)
+def create_connection(
+    data: config.ConnectionInput, session: Database, actor: CurrentAdmin
+) -> ProviderConnection:
+    return config.create_connection(session, actor, data)
+
+
+@router.post("/providers/connections/{connection_id}/details", response_model=ConnectionView)
+def update_connection(
+    connection_id: UUID, data: config.ConnectionInput, session: Database, actor: CurrentAdmin
+) -> ProviderConnection:
+    return config.update_connection(session, actor, connection_id, data)
+
+
+@router.get("/providers/connections/{connection_id}/groups", response_model=list[GroupView])
+def groups(
+    connection_id: UUID,
+    session: Database,
+    actor: CurrentAdmin,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[ProviderGroup]:
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    return list(
+        session.scalars(
+            select(ProviderGroup)
+            .where(ProviderGroup.provider_connection_id == connection_id)
+            .order_by(ProviderGroup.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+@router.post(
+    "/providers/connections/{connection_id}/groups", response_model=GroupView, status_code=201
+)
+def create_group(
+    connection_id: UUID, data: config.GroupInput, session: Database, actor: CurrentAdmin
+) -> ProviderGroup:
+    return config.create_group(session, actor, connection_id, data)
+
+
+@router.post("/providers/groups/{group_id}/details", response_model=GroupView)
+def update_group(
+    group_id: UUID, data: config.GroupDetails, session: Database, actor: CurrentAdmin
+) -> ProviderGroup:
+    return config.update_group(session, actor, group_id, data)
+
+
+@router.get("/providers/mappings", response_model=list[MappingView])
+def mappings(
+    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
+) -> list[ProductProviderMapping]:
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    return list(
+        session.scalars(
+            select(ProductProviderMapping)
+            .order_by(ProductProviderMapping.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+@router.post("/providers/mappings", response_model=MappingView, status_code=201)
+def create_mapping(
+    data: MappingInput, session: Database, actor: CurrentAdmin
+) -> ProductProviderMapping:
+    return config.create_mapping(session, actor, data.product_version_id, data.provider_group_id)
+
+
+@router.post("/providers/mappings/{mapping_id}/enabled", response_model=MappingView)
+def mapping_enabled(
+    mapping_id: UUID, data: EnabledInput, session: Database, actor: CurrentAdmin
+) -> ProductProviderMapping:
+    return config.set_mapping_enabled(session, actor, mapping_id, data.enabled)
+
+
+@router.get("/trials/policies", response_model=list[PolicyView])
+def policies(
+    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
+) -> list[TrialPolicy]:
+    require_admin_permission(session, actor, PermissionCode.TRIALS_READ)
+    return list(
+        session.scalars(select(TrialPolicy).order_by(TrialPolicy.id).limit(limit).offset(offset))
+    )
+
+
+@router.post("/trials/policies", response_model=PolicyView, status_code=201)
+def create_policy(
+    data: config.TrialPolicyInput, session: Database, actor: CurrentAdmin
+) -> TrialPolicy:
+    return config.create_trial_policy(session, actor, data)
+
+
+@router.post("/trials/policies/{policy_id}/details", response_model=PolicyView)
+def update_policy(
+    policy_id: UUID, data: config.TrialPolicyInput, session: Database, actor: CurrentAdmin
+) -> TrialPolicy:
+    return config.update_trial_policy(session, actor, policy_id, data)
+
+
+@router.get("/trials/grants", response_model=list[GrantView])
+def grants(
+    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
+) -> list[TrialGrant]:
+    require_admin_permission(session, actor, PermissionCode.TRIALS_READ)
+    return list(
+        session.scalars(
+            select(TrialGrant)
+            .order_by(TrialGrant.created_at, TrialGrant.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+@router.post("/trials/grants", response_model=GrantView, status_code=201)
+def issue_trial(data: TrialInput, session: Database, actor: CurrentAdmin) -> TrialGrant:
+    return subscriptions.issue_trial(
+        session,
+        actor,
+        user_id=data.user_id,
+        policy_id=data.policy_id,
+        group_id=data.provider_group_id,
+        source_ref=data.source_ref,
+    )
+
+
+@router.get("/subscriptions", response_model=list[SubscriptionView])
+def subscription_list(
+    session: Database,
+    actor: CurrentAdmin,
+    user_id: UUID | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[Subscription]:
+    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
+    query = select(Subscription).order_by(Subscription.created_at, Subscription.id)
+    if user_id is not None:
+        query = query.where(Subscription.user_id == user_id)
+    return list(session.scalars(query.limit(limit).offset(offset)))
+
+
+def _read_subscription(
+    session: Session, actor: CurrentAdmin, subscription_id: UUID
+) -> Subscription:
+    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
+    subscription = session.get(Subscription, subscription_id, populate_existing=True)
+    if subscription is None:
+        raise LookupError("Subscription not found")
+    return subscription
+
+
+@router.get("/subscriptions/{subscription_id}", response_model=SubscriptionView)
+def subscription_detail(
+    subscription_id: UUID, session: Database, actor: CurrentAdmin
+) -> Subscription:
+    return _read_subscription(session, actor, subscription_id)
+
+
+@router.get("/subscriptions/{subscription_id}/terms", response_model=list[TermView])
+def terms(
+    subscription_id: UUID,
+    session: Database,
+    actor: CurrentAdmin,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[SubscriptionTerm]:
+    _read_subscription(session, actor, subscription_id)
+    return list(
+        session.scalars(
+            select(SubscriptionTerm)
+            .where(SubscriptionTerm.subscription_id == subscription_id)
+            .order_by(SubscriptionTerm.created_at, SubscriptionTerm.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+@router.get("/subscriptions/{subscription_id}/usage", response_model=list[UsageView])
+def usage(
+    subscription_id: UUID,
+    session: Database,
+    actor: CurrentAdmin,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[UsageSnapshot]:
+    _read_subscription(session, actor, subscription_id)
+    return list(
+        session.scalars(
+            select(UsageSnapshot)
+            .where(UsageSnapshot.subscription_id == subscription_id)
+            .order_by(
+                UsageSnapshot.observed_at.desc(),
+                UsageSnapshot.recorded_at.desc(),
+                UsageSnapshot.id.desc(),
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+@router.get("/subscriptions/{subscription_id}/history", response_model=list[SubscriptionEventView])
+def history(
+    subscription_id: UUID,
+    session: Database,
+    actor: CurrentAdmin,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[SubscriptionEvent]:
+    _read_subscription(session, actor, subscription_id)
+    return list(
+        session.scalars(
+            select(SubscriptionEvent)
+            .where(SubscriptionEvent.subscription_id == subscription_id)
+            .order_by(SubscriptionEvent.created_at, SubscriptionEvent.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )
+
+
+@router.post(
+    "/subscriptions/{subscription_id}/disable-intent", response_model=OperationView, status_code=201
+)
+def disable_intent(
+    subscription_id: UUID, data: OperationInput, session: Database, actor: CurrentAdmin
+) -> ProviderOperation:
+    return subscriptions.request_disable(session, actor, subscription_id, data.business_key)
+
+
+@router.get("/providers/operations", response_model=list[OperationView])
+def operations(
+    session: Database,
+    actor: CurrentAdmin,
+    subscription_id: UUID | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[ProviderOperation]:
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    query = select(ProviderOperation).order_by(ProviderOperation.created_at, ProviderOperation.id)
+    if subscription_id is not None:
+        query = query.where(ProviderOperation.subscription_id == subscription_id)
+    return list(session.scalars(query.limit(limit).offset(offset)))
+
+
+@router.get("/providers/operations/{operation_id}/history", response_model=list[OperationEventView])
+def operation_history(
+    operation_id: UUID,
+    session: Database,
+    actor: CurrentAdmin,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> list[ProviderOperationEvent]:
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    return list(
+        session.scalars(
+            select(ProviderOperationEvent)
+            .where(ProviderOperationEvent.operation_id == operation_id)
+            .order_by(ProviderOperationEvent.created_at, ProviderOperationEvent.id)
+            .limit(limit)
+            .offset(offset)
+        )
+    )

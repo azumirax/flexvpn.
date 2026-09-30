@@ -21,6 +21,12 @@ class PermissionCode(StrEnum):
     CATALOG_MANAGE = "catalog.manage"
     PRICING_READ = "pricing.read"
     PRICING_MANAGE = "pricing.manage"
+    SUBSCRIPTIONS_READ = "subscriptions.read"
+    SUBSCRIPTIONS_MANAGE = "subscriptions.manage"
+    TRIALS_READ = "trials.read"
+    TRIALS_MANAGE = "trials.manage"
+    PROVIDERS_READ = "providers.read"
+    PROVIDERS_MANAGE = "providers.manage"
 
 
 class PermissionDenied(Exception):
