@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.0 (requirements baseline) | Updated: 2026-09-30
+Version: 1.1 (requirements audited against 64+25 answers) | Updated: 2026-09-30
 Status: user-confirmed product choices. This is the source of truth for product scope.
 
 ## 0. Scope, delivery and deployment
@@ -86,3 +86,44 @@ Status: user-confirmed product choices. This is the source of truth for product 
 - Build real, executable modules and working interfaces, not mockups. Mock external PasarGuard and SMS for pre-production tests, but do not claim real integration passed unless tested against verified, authorized environments.
 - Keep development changes in branches/PRs with reproducible tests and truthful incomplete-work lists; user prefers minimal speculative iterations and zero gratuitous designs. No production rollout until entire agreed release is tested.
 - When an external specification/API detail is unknown, identify the exact dependency and implement a bounded adapter with tests, not invented API endpoints. 
+
+
+## 8. Detailed decisions and acceptance notes (audit amendment, 2026-09-30)
+These points clarify user decisions already captured above and are mandatory, not optional aesthetics.
+
+### 8.1 Visual and communication fidelity
+- The **Telegram bot profile picture/logo is owner-supplied**. Codex should design coherent icons for messages, buttons, graphic cards and website interfaces, not replace the chosen profile picture.
+- The user provided four **GozarX** reference screenshots: two native Telegram chat/menu/account states and two dark card-to-card payment pages. Take inspiration only from the **clarity of the Persian text and workflow**, do not copy branding, layouts, wording, colors or visual composition. Images are reference attachments in the original discussion, **not present in this repository**. Request the reference images again only when actually needed for pixel-level implementation; never invent their pixel contents.
+- Main-screen image indicators must have precise RTL visual positions (right wallet, middle active services, left referral count). Account details screen should separately display **total purchase amount, total subscriptions ever created, total transactions, and number of referrals**, with an active subscription summary, while retaining accurate distinctions between historical services and currently active services. Follow the reference concept but use independent design.
+- **Top button for buying a service visually stands apart**. Remaining native Telegram buttons are compact, correctly colored per action when current Bot API supports it, and have admin-replaceable premium emoji/custom emoji (with ordinary emoji fallback). A color unsupported by Telegram must not be faked or promised.
+- Premium visual treatment uses lightweight graphical cards sparingly and avoids repeated photo messages. Service view has **one concise graphical card plus Back** rather than multiple stacked charts.
+- Default OS-aware app import area shows **one or two popular apps for the detected device**, direct-opening the correct installed app if supported; clear fallback copy/open instructions if not installed. Admin may add/edit custom clients, descriptions, deep-link schemes and per-device choices. Do not hard-code experimental schemes.
+- User selected bottom navigation when asked about Mini App, then explicitly limited the user web area **only to payment**. Therefore do not add an unrelated customer dashboard/Mini App or an unnecessary multi-section bottom bar. Make payment steps and primary actions easy to reach on a phone; use bottom sticky action where appropriate. Admin dashboard may have a separate responsive navigation scheme.
+- Only show first-use onboarding once per Telegram ID; no repeated welcome on routine /start. Keep each native chat view short and clean and present actionable back/main controls.
+
+### 8.2 Checkout, bank SMS and admin coordination
+- The initial price uplift may be tiny, including 0, +5, +10 or +15 **tomans** when permitted by the configured increment policy; increases only, never subtractions. Quote and SMS reconciliation must correctly convert tomans to integer rials before matching the original bank denomination. Never confuse displayed comma separators, localized digits, IRR and tomans.
+- The bank selector is a **maintainable, prepopulated list of Iranian banks with accurate icons**, where bank availability, recipient name, card/account number, SMS patterns and active statuses are still manually editable. Verify actual bank names/icons rather than silently generating invented entries; allow custom banks and manual icon override.
+- Separate SMS event categories CREDIT/DEBIT/PURCHASE/OTP/UNKNOWN; example formats from Bank Tejarat were supplied in discussion but **do not store their literal account numbers, balances, OTP codes or original raw personal text in git**. Include redacted synthetic fixtures for each type; debit, purchase and OTP must not be interpreted as a valid payment.
+- On Android SMS forwarding outage, keep payment attempts durable. For any receipt-bearing attempt remaining unconfirmed after 15 minutes, raise a prompt alert with buyer, amount, payment reference and attached receipt to permitted admins. Provide approve/reject with required rejection reason; when reviewed, **edit/replace other admins' actionable notifications with a reviewed state where possible**, not merely duplicate notifications. All stale action callbacks are denied atomically.
+- **Manual review mode** routes every submitted receipt promptly to authorized admins without waiting for an SMS. In SMS-assisted mode, credit can be automatically accepted only when evidence/source verification is strong enough; otherwise manual review. Switching mode cannot produce double credits.
+- Buyer must **submit an image/file receipt**, read a warning before acknowledgment (five seconds enforced server-side where relevant; client UI timer is not security), and copy exact amount to facilitate matching. The admin sets the count of prior successful visits/payments after which the warning friction is suppressed. Nonexact amounts may take up to 24 hours to inspect, not a guarantee of settlement.
+- Allow late-arriving evidence to attempt reconciliation, while preserving the expired reservation state and preventing reassignment ambiguity. Keep independent order and bank-event timelines with admin-visible reasons.
+
+### 8.3 Lifecycle, economics and refunds
+- A service can be renamed and its subscription URL safely rotated per verified provider support; the buyer cannot suspend/pause their service.
+- Admin-set cost basis **per GB** must be used in **net profit**, with plan-specific selling price, actual discounts, promotional bonus liabilities, referral payouts and appropriate costs. Cost-reporting method for bundle duration and rollover usage should be clearly disclosed, not guessed.
+- Eligible direct referrers earn admin-configured commissions on **each** eligible subsequent purchase and renewal. No obligatory tracking list of referred users in buyer UI; dashboard count is enough.
+- Refund entry is **shown only while admin-set eligibility constraints are met** (examples: usage less than 500 MB and/or less than one day since purchase, configurable logic). Server separately enforces eligibility even if a hidden button is called. Collect buyer rationale and asserted original source card, require verification by finance staff, then manager manually marks paid/refused with reason and evidence; **never auto-transfer bank funds**.
+
+### 8.4 Scope discipline and configuration
+- Explicitly no mandatory referral for card payments; no referrals-per-person ceiling, no multi-level commission scheme. Resellers/wholesale have special pricing only for admin-authorized individuals.
+- No end-user custom visual theme switcher. Profile icon is owner-managed; graphic assets/emoji defaults, policies, announcements and client links are admin-configurable.
+- Only normal system tests necessary for production correctness; do not burn agent time creating speculative demos, mockup galleries or unrelated prototype variants. Automated tests for critical financial behavior ARE necessary.
+- User wants full launch readiness in a single coordinated rollout, not incremental public launches; incremental development/PRs are allowed and encouraged.
+- Admin defines how many HOURS between automatic encrypted backups, retention and restore; restoring must be operator-confirmed and tested.
+- Sensitive administrative data remains restricted; persistent account/transaction records do not override applicable retention/privacy obligations. Scope of a buyer's card-payment site must not be misconstrued as a Telegram Mini App storefront.
+- There are **no production credentials or verified PasarGuard endpoint schemas** in this specification. Mock only until explicitly provided/verified.
+
+## 9. Traceability
+See `docs/REQUIREMENTS_TRACEABILITY.md` for an item-by-item mapping of **initial answers 01-64** and **supplemental answers 01-25**, including mutually clarified choices and operational acceptance requirements. Agents must check that mapping before marking functionality complete.
