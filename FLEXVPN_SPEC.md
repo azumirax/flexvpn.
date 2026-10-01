@@ -1,8 +1,9 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.3 (Phase 2 exit decision sync) | Updated: 2026-10-01
+Version: 1.4 (Phase 3-C payment decisions) | Updated: 2026-10-02
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
-admin UI and backup behavior remains planned for later phases; this sync does not implement it.
+admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
+tracked in docs/IMPLEMENTATION_STATUS.md; section 4.1 governs Phase 3-C payment semantics.
 
 ## 0. Scope, delivery and deployment
 - Brand: **FlexVPN**; Telegram bot: **@FlexVP_Bot**.
@@ -58,15 +59,51 @@ admin UI and backup behavior remains planned for later phases; this sync does no
 - Order has short opaque unpredictable checkout reference/token (not unprotected sequential identifiers), server-side expiry and a payment window currently 15 minutes (admin-configurable), state history, assigned card, quoted final exact amount and audit metadata.
 - Admin-configurable **minimum upward amount increment**, step, maximum uplift, per-card constraints and expiry/late-payment grace policy. Example: plan price 50,000 tomans; users may receive 50,010 and 50,015. **NEVER go below configured list price.** Concurrency-safe unique reservation at least by (destination account/card, quoted exact amount) across simultaneously matchable orders; consider late SMS delays so expired values are not irresponsibly recycled. At exhaustion do not silently reuse amount: offer another eligible card or safe pending/decline state.
 - Card/account destination and exact amount each support one-tap copy on a practical mobile row/card target, with immediate unobtrusive feedback. Display grouping/formatting is allowed; copied destination and payable value must be exact, clean and banking-app-friendly. Show the configured countdown and accuracy warning. Payment receipt upload is **required**.
-- At normal expiry disable normal receipt upload; the exact amount reservation may later be reused. Offer a separate "paid outside the allowed time" path accepting a late receipt for manual admin review. Late SMS must never automatically settle an expired attempt. Preserve delayed bank/SMS evidence for review, route nonexact/incorrect amounts to manual review, and retain multiple receipts for an unresolved attempt without overwriting earlier evidence.
+- At normal expiry disable normal receipt upload; the exact amount reservation may later be reused. Offer a separate "paid outside the allowed time" path accepting a late receipt for manual admin review. Late claims never automatically settle; the timely-receipt SMS grace exception is defined in §4.1. Preserve delayed bank/SMS evidence for review, route nonexact/incorrect amounts to manual review, and retain multiple receipts for an unresolved attempt without overwriting earlier evidence.
 - Confirmation/acknowledgement button: initially disabled **five seconds** so users can read instructions. Admin controls after how many successful visits/payments to stop showing that extra friction. UI must not claim that button is proof of payment.
 - Text warns that non-exact amounts can require **up to 24 hours** for manual review; do not guarantee immediate approval.
 - Card-transfer modes in admin: (a) manual review for each receipt immediately; (b) bank SMS assisted matching with human review when uncertain. Mode switches must not orphan in-flight orders.
 - Android SMS forwarding app -> secure webhook; no bank API. Verify webhook identity/signature, defend against replay, store encrypted/restricted records, deduplicate messages, protect endpoint from exposure and never accept a buyer-provided screenshot alone as conclusive proof.
 - Parse bank-format messages robustly; **deposit "واریز"** only for credit matching. **Withdrawal "برداشت"**, card PURCHASE messages ("خرید"), OTP/verification messages ("رمز") and balance-only alerts must never create payment credit. Treat SMS lacking trustworthy sender/transaction IDs as insufficient for fully conclusive attribution; ambiguous collision, missing SMS, invalid amount or uncertain source => human review.
-- For manual mode, send pending receipt (image/media + amount + buyer + order link) promptly to authorized admins with approve/reject/reason. For SMS mode, match an unexpired attempt when sufficiently corroborated, otherwise queue for review; after the configured window alert relevant admins for an unconfirmed receipt, even if the phone is offline. Expired/late transfers always require manual review; retain evidence and reservation history for reconciliation.
+- For manual mode, send pending receipt (image/media + amount + buyer + order link) promptly to authorized admins with approve/reject/reason. For SMS mode, match an unexpired attempt when sufficiently corroborated, otherwise queue for review; after the configured window alert relevant admins for an unconfirmed receipt, even if the phone is offline. Expired/late claims require manual review; timely-receipt delivery grace follows §4.1. Retain evidence and reservation history.
 - Atomic approve/reject transitions with database locking, idempotency and permission checks: **only ONE admin action can win**, only ONE wallet credit or VPN fulfillment. Other admins see reviewed status (who/when), related receipt and no active approve/reject buttons; stale Telegram callbacks must be rejected server-side.
 - Support clear rejections with admin-provided reason visible to buyer, plus payment dispute records and reconciliation histories. Do not handle automated outward bank transfers.
+
+### 4.1 Approved Phase 3-C payment rules
+- Canonical accounting is integer rial. Manual **CREDIT ACTUAL AMOUNT TO CASH WALLET** requires an admin-entered positive integer **toman** amount, converted exactly ×10. SMS amount is helpful context, never the automatic input to this manual action; conflict with reliable SMS requires an explicit override reason. Cash credit does not settle the order or grant promotional credit.
+- Secure Android SMS Gateway ingestion authenticates raw bytes/timestamp/device over HTTPS before parsing, persists private raw evidence and atomically queues durable processing, and deduplicates device/event/message IDs plus a defensive fingerprint. Backend sender allowlists are mandatory regardless of device filtering. Store device receive, signing, server arrival and bank transaction times separately.
+- Mellat v1: four lines `حساب{account}`, `واریز{amount}`, `مانده{balance}`, `YY/MM/DD-HH:MM`; implicit **rial**, balance never payment. Configurable sender aliases include `+9815560001` and `Bank Mellat`. `05` means Jalali 1405; `05/07/08-19:23` means 1405/07/08 19:23 Asia/Tehran (2026-09-30 15:53 UTC).
+- Tejarat v1: header `*بانک تجارت*`, account, explicit rial deposit, channel (`همراه بانک` or `شتاب`), explicit rial balance, full Jalali date, time on separate lines. Configurable sender `TejaratBank`; normalize using Asia/Tehran then UTC. Neither verified format supplies a bank reference; never invent one. Sanitized templates and exact implementation contract are in `docs/PHASE3C_SMS_GATEWAY.md`.
+- Persian/Arabic digits, comma variants, Arabic/Persian letters and harmless whitespace normalize deterministically. Unknown structures, units, dates and noncredit messages are never guessed into a deposit. Other banks use a safe bounded structured CREDIT template or a versioned parser, not unrestricted admin regex.
+- Each bank/parser has OFF / SHADOW / AUTO; new or changed parsers start SHADOW and need explicit authorized activation. Personal TEST senders remain permanently shadow-only even with exact matches. Test evidence cannot settle orders, consume production reservations/evidence or move money. Expose protected parsed/destination/candidate/reason results for testing.
+- Configurable authorized devices and account aliases map bank SMS accounts to customer-visible card/account destinations and device/SIM. Ambiguous mapping means manual review. ONLINE / STALE / OFFLINE / DISABLED health uses authenticated heartbeats, configurable stale/offline thresholds, one outage/recovery notification per episode and automatic failover to manual for affected destinations. Preserve unresolved receipts/evidence. Configurable rolling parser UNKNOWN/error thresholds suspend AUTO, notify admins once per incident, and require explicit recovery.
+- Normal window defaults to **15 minutes**. A normal receipt submitted **before its original deadline** allows up to **15 additional minutes** of configurable SMS delivery grace, retaining the exact reservation safely. AUTO still requires authentic verified CREDIT, exact destination/amount, one unambiguous candidate, safe unconsumed evidence, effective AUTO/healthy device, and bank transaction time **inside the original normal window**. After grace: manual review. No timely receipt means no automatic acceptance after the normal deadline, even if later SMS reports an earlier transfer.
+- A separate **واریز خارج از زمان** action is available for **one hour after the original normal deadline**, a typed policy default. One open late claim per attempt, repeated taps idempotent, multiple receipt files retained; manual-only, never reacquire the old amount. After this hour hide the late action while preserving history and support access.
+- **خرید جدید** is available immediately after the normal deadline, independently of an old late claim. It creates a distinct legitimate current-price order/payment attempt, fresh unique amount, current eligible destination and new window. Never repurpose the old attempt or mix their evidence; capacity exhaustion is explicit.
+- Unmatched/unresolved CREDIT always persists. Relevant active/recent/late cases surface regardless of amount. Only unrelated credits are subject to configurable notification amount bounds; alert dedup prevents spam. No unrelated order is settled.
+- One authorized financial admin is sufficient for **ACCEPT FOR ORDER**, **CREDIT ACTUAL AMOUNT TO CASH WALLET**, or **REJECT / UNRELATED**. Keep reason/actor/time and evidence, support independent bank verification without usable SMS, and prevent matcher/admin or multi-admin double effects. Stale actions reveal finalized status. Later SMS can join an existing accepted payment without paying twice.
+- Accepted payment, allocation, frozen wallet hold consumption, balanced ledger, attempt/order payment state, amount release and fulfillment outbox intent are atomic. Evidence is financially single-use, including repeated receipt bytes. Service base and matching uplift remain separate. Full-wallet payment can finalize without fake SMS/bank payment. PAID / AWAITING FULFILLMENT is separate from provider fulfillment; provider failure cannot reverse payment state or trigger repayment. Backend permissions/audit and database invariants cannot be disabled in settings.
+
+### 4.2 Payment support and future payment-only UX
+The future Payment Mini App always provides **مشکل در پرداخت؟ ارتباط با پشتیبانی**,
+opening the bot's purchase/payment support conversation. It is available during active
+checkout, expired checkout, the late window, pending manual review, rejected/problem
+states, and after the late window closes. The conversation stays in Telegram; the Mini
+App remains payment-only, without a support dashboard or account/wallet/service pages.
+
+The secure handoff uses an opaque payment-support reference, never raw internal UUIDs or
+sensitive data in a public URL. Verify Telegram identity and attempt ownership server-side.
+Authorized support context may include customer, order, attempt/state, expected amount,
+bank, deadline, receipt count, late claim and review status. Never disclose signing/provider
+secrets, unrelated SMS or another customer's information. Full support flow/UI is deferred.
+
+| Future checkout state | Required actions/presentation |
+| --- | --- |
+| Active | Destination, rial/toman exact amounts, one-tap copy, countdown, normal receipt upload, payment support |
+| Normal deadline passed | Normal upload disabled; immediately show **واریز خارج از زمان** (one hour), **خرید جدید**, **ارتباط با پشتیبانی** |
+| Late window ended | Hide late action; keep new purchase and support |
+| Manual review pending | Clear pending-review state and support |
+| Rejected/problem | Clear reason/state and support |
 
 ## 5. Refunds
 - User can request a refund for eligible purchases with reason and a card claimed as original source; requests go to admin for review/approve/reject with a reason. Refund is processed/recorded **manually by admins**; do not perform a bank payout automatically.
@@ -120,7 +157,7 @@ These points clarify user decisions already captured above and are mandatory, no
 - On Android SMS forwarding outage, keep payment attempts durable. For any receipt-bearing attempt remaining unconfirmed after 15 minutes, raise a prompt alert with buyer, amount, payment reference and attached receipt to permitted admins. Provide approve/reject with required rejection reason; when reviewed, **edit/replace other admins' actionable notifications with a reviewed state where possible**, not merely duplicate notifications. All stale action callbacks are denied atomically.
 - **Manual review mode** routes every submitted receipt promptly to authorized admins without waiting for an SMS. In SMS-assisted mode, credit can be automatically accepted only when evidence/source verification is strong enough; otherwise manual review. Switching mode cannot produce double credits.
 - Buyer must **submit an image/file receipt**, read a warning before acknowledgment (five seconds enforced server-side where relevant; client UI timer is not security), and copy exact amount to facilitate matching. The admin sets the count of prior successful visits/payments after which the warning friction is suppressed. Nonexact amounts may take up to 24 hours to inspect, not a guarantee of settlement.
-- Late-arriving evidence is retained for manual reconciliation only after expiry; never auto-settle an expired attempt, including when its amount has been reassigned. Keep independent order and bank-event timelines with admin-visible reasons.
+- Late claims and evidence after SMS grace are retained for manual reconciliation; never auto-settle an expired or reassigned reservation. The timely-receipt exception in §4.1 applies before final expiration. Keep independent order and bank-event timelines with admin-visible reasons.
 
 ### 8.3 Lifecycle, economics and refunds
 - Personal service labels affect FlexVPN/Telegram only; URL rotation requires verified provider support. The buyer cannot suspend/pause their service; permanent revocation retains the admin tombstone and financial history described in section 1.

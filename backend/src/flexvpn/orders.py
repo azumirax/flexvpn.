@@ -153,10 +153,13 @@ def reserve_funding(
     *,
     key: str,
     mode: FundingMode,
+    use_wallet: bool = True,
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
     mode = FundingMode(mode)
+    if type(use_wallet) is not bool:
+        raise TypeError("use_wallet must be boolean")
 
     def effect() -> Outcome:
         order = _owned(session, user_id, order_id, lock=True)
@@ -165,10 +168,10 @@ def reserve_funding(
         wallets = {w.source: w for w in lock_wallets(session, user_id)}
         remaining = order.service_amount_rial
         promotional = cash = 0
-        if mode in (FundingMode.BONUS, FundingMode.COMBINED):
+        if use_wallet and mode in (FundingMode.BONUS, FundingMode.COMBINED):
             promotional = min(remaining, spendable(session, wallets["promotional"]))
             remaining -= promotional
-        if mode in (FundingMode.CASH, FundingMode.COMBINED):
+        if use_wallet and mode in (FundingMode.CASH, FundingMode.COMBINED):
             cash = min(remaining, spendable(session, wallets["cash"]))
             remaining -= cash
         funding = OrderFunding(
@@ -198,7 +201,11 @@ def reserve_funding(
         session,
         scope=f"order.fund.{user_id}",
         key=key,
-        request={"order_id": str(order_id), "mode": mode.value},
+        request={
+            "order_id": str(order_id),
+            "mode": mode.value,
+            **({"use_wallet": False} if not use_wallet else {}),
+        },
         effect=effect,
     )
     return read_order(session, actor, result.result_id)

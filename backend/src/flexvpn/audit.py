@@ -9,6 +9,10 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    SMS_CONFIGURED = "sms.configured"
+    PARSER_CONFIGURED = "parser.configured"
+    REVIEW_DECIDED = "review.decided"
+    PARSER_SUSPENDED = "parser.suspended"
     BANK_SAVED = "bank.saved"
     DESTINATION_SAVED = "destination.saved"
     PAYMENT_POLICY_PUBLISHED = "payment_policy.published"
@@ -50,6 +54,12 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    SMS_DEVICE = "sms_device"
+    SMS_POLICY = "sms_policy"
+    SMS_SENDER = "sms_sender"
+    SMS_MAPPING = "sms_mapping"
+    BANK_PARSER = "bank_parser"
+    PAYMENT_REVIEW = "payment_review"
     BANK = "bank"
     DESTINATION = "destination"
     PAYMENT_POLICY = "payment_policy"
@@ -153,3 +163,17 @@ def record_payment_action(
     session.add(event)
     session.flush()
     return event
+
+
+def record_parser_suspension(session: Session, bank_id: UUID) -> None:
+    """The sole system audit action; no fictitious administrator attribution."""
+    if not session.in_transaction():
+        raise ValueError("Audit logging requires a caller-owned transaction")
+    session.add(
+        AdminAuditLog(
+            action=AuditAction.PARSER_SUSPENDED.value,
+            target_type=AuditTarget.BANK_PARSER.value,
+            target_id=bank_id,
+        )
+    )
+    session.flush()
