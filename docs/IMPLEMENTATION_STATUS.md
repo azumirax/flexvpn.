@@ -4,7 +4,7 @@ This is implementation evidence, not a production-readiness claim. Phase 1 and t
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
 and validated natively. Phase 3-A order/wallet funding and Phase 3-B payment-attempt/receipt
-foundation evidence are recorded below; payment confirmation and settlement remain deferred. Historical phase results are below; the integrated baseline and
+foundation and Phase 3-C payment confirmation/settlement evidence are recorded below. Historical phase results are below; the integrated baseline and
 current limitations are in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). Container startup
 remains unverified: previous pulls returned `Forbidden`; the exit audit encountered Docker
 Hub's unauthenticated pull rate limit. No production services or real credentials were used.
@@ -668,4 +668,54 @@ Deferred intentionally: SMS ingestion/parsing/matching, automatic confirmation,
 payment allocations/settlement/revenue recognition, full manual-review decisions and
 Admin review UI, polished payment Mini App, referrals/refunds/auto-renew, live PasarGuard
 provisioning, Telegram customer/Admin Mini App flows, backups and public deployment.
-Phase 3-C has not begun.
+At the Phase 3-B checkpoint Phase 3-C had not begun; see the subsequent evidence below.
+
+
+## Phase 3-C — secure SMS, review and settlement
+
+Base `4c7240c7aca52bcf19c39458b54b484972ed6ea7`, feature branch
+`feat/phase3-c-sms-review-settlement`, sole new migration `0009_sms_settlement`.
+Recovery preserved the interrupted tree and pushed safety checkpoint `7076bee` before
+further implementation. Saved pre-interruption runs: 98 focused parser/SMS tests and
+209 payment/order/outbox/admin regressions passed. Recovery inspection classified the
+core ingress/parsers/matching/review/settlement as COMPLETE with targeted evidence;
+latest migration/API tests and final boundary validation as PARTIAL; specification,
+traceability and gateway operations documentation as NOT STARTED. Existing correct
+work was retained. No main reset, merge, provider call, Docker pull/start or UI build.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Gateway ingress/security/evidence | Verified backend | Official stable v1.77.0 source at `3b09cca4e368a125a4cca8baac6edf5543f3f305`; raw-body HMAC/replay/HTTPS/envelope tests, durable private files + outbox, three dedup keys |
+| Mellat/Tejarat parser v1 | Verified backend | Sanitized exact formats, aliases, balance exclusion, Persian/Arabic normalization, exact rial and Jalali/Tehran→UTC tests |
+| Bank modes/test sender/structured registry | Verified backend | OFF/SHADOW/AUTO, separate immutable TEST namespace, protected WOULD_* results, no test financial effects, explicit parser activation |
+| Device health/parser drift | Verified backend | Health threshold/outage/recovery tests, destination failover, durable receipt review, rolling drift latch/audit and explicit recovery |
+| Mapping/exact matching | Verified backend | Unique bank/account/device/SIM resolution, receipt-before/SMS-before, wrong amount/account, ambiguity, historical reuse and conservative bank-time tests |
+| Receipt grace/late/new purchase | Verified backend | Timely normal receipt retains reservation only through configured grace; no timely receipt never AUTO; one-hour late claim, multiple receipts, immediate independent fresh bank purchase |
+| Unmatched notification filtering | Verified backend | In/out-of-range and relevant-candidate tests, durable evidence, alert dedup |
+| Review and manual cash credit | Verified backend | One authorized admin, finalized stale actions, no-SMS acceptance, admin TOMAN ×10, conflict override, cash-only credit and unpaid order |
+| Atomic settlement/financial invariants | Verified backend | Accepted payment/allocation, receipt/SMS single-use, exact frozen hold debits, separate uplift, paid state/fulfillment intent, real PostgreSQL races and rollback/SQL tests |
+| Minimal protected transport | Verified backend | Device health, review/decision, shadow results and private receipt/raw downloads; session/RBAC/CSRF checks; no customer login issuer |
+| Fulfillment/notification delivery | Not started (intentional) | Durable outbox records only; Telegram/provider consumers are later phases |
+| Payment-support handoff/UI | Not started (intentional) | Approved secure opaque handoff and all required payment-state buttons synchronized into specification §4.2 and traceability |
+| Documentation/operational contract | Verified | `PHASE3C_SMS_GATEWAY.md`, specification §4.1–4.2, traceability Phase 3-C matrix |
+
+Recovery run: **136 passed**, covering `test_sms_migration.py`, `test_sms_settlement.py`,
+`test_bank_parsers.py`, `test_admin_sessions.py`, with real PostgreSQL 17.11. The first
+recovery attempt could not reach localhost under the command sandbox; rerunning with
+network access passed. No product change was made for that environment failure.
+Subsequent boundary tests cover a wallet-funded customer starting a fresh bank purchase,
+receipt-byte reuse, TEST sender promotion, historical amount reuse and private raw access.
+Five boundary cases and eleven matching/timing cases passed in separate targeted runs.
+Finalized reviews also close late-claim reopening and receipt uploads; review state remains
+the authority while immutable claim metadata is retained.
+Final full-suite and canonical validation results are recorded in the task's final report
+and completion commit; no earlier focused result substitutes for the final suite.
+
+Operational setup, exact official contract, service/API boundaries, canonical validation
+commands and limitations are in [PHASE3C_SMS_GATEWAY.md](PHASE3C_SMS_GATEWAY.md).
+Important limits: minute-resolution first-minute transfers and reused amounts are manual;
+no real phone/bank/Telegram delivery was tested; raw-file orphan behavior follows the
+existing FileService contract. Settings are authenticated backend services awaiting Admin
+UI. Downgrade refuses accepted financial history; round-trip uses an empty disposable DB.
+The worker handles SMS/reevaluation only; payment state is separate from pending fulfillment.
+No Phase 3-D or whole-product launch-readiness claim is made.

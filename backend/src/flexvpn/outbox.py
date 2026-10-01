@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -54,7 +54,9 @@ def enqueue(
     return event
 
 
-def claim_events(engine: Engine, *, limit: int, lease: timedelta) -> list[Claim]:
+def claim_events(
+    engine: Engine, *, limit: int, lease: timedelta, event_types: tuple[str, ...] | None = None
+) -> list[Claim]:
     """Returns detached claims only AFTER commit, releasing all database locks.
 
     Lease expiry allows recovery, so delivery may overlap/repeat after abandonment.
@@ -69,13 +71,14 @@ def claim_events(engine: Engine, *, limit: int, lease: timedelta) -> list[Claim]
         events = session.scalars(
             select(OutboxEvent)
             .where(
+                OutboxEvent.event_type.in_(event_types) if event_types is not None else true(),
                 or_(
                     and_(
                         OutboxEvent.status.in_(["pending", "failed"]),
                         OutboxEvent.available_at <= now,
                     ),
                     and_(OutboxEvent.status == "processing", OutboxEvent.claim_until <= now),
-                )
+                ),
             )
             .order_by(OutboxEvent.created_at, OutboxEvent.id)
             .limit(limit)
