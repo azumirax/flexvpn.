@@ -1,0 +1,481 @@
+"""Payment-only internal application contract. Receipt evidence never settles money.
+
+Like orders.py, verified ingress supplies the customer principal. Public tokens
+are unpredictable order-scoped locators, never a substitute for authentication.
+Domain mutations own no commit. File staging has separate short transactions.
+"""
+
+import hashlib
+import io
+import secrets
+from datetime import datetime, timedelta
+from typing import BinaryIO
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import func, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from flexvpn.audit import AuditAction, AuditTarget, record_payment_action
+from flexvpn.idempotency import IdempotencyConflict, Outcome, execute_once, fingerprint
+from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
+from flexvpn.ledger import require_transaction
+from flexvpn.models import (
+    AmountReservation,
+    Bank,
+    BankDestination,
+    IdempotencyRecord,
+    LatePaymentClaim,
+    OrderFunding,
+    PaymentAttempt,
+    PaymentPolicyVersion,
+    PaymentReceipt,
+    ServiceOrder,
+)
+from flexvpn.payment_config import read_transfer_details
+from flexvpn.storage import FileService
+
+LIVE = ("awaiting_evidence", "evidence_submitted")
+
+
+class PaymentUnavailable(ValueError):
+    """All eligible destination/amount combinations are temporarily occupied."""
+
+
+class NormalWindowExpired(ValueError):
+    code = "normal_window_expired_use_late_payment"
+
+    def __init__(self) -> None:
+        super().__init__(self.code)
+
+
+class AttemptView(BaseModel):
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+    public_token: str
+    status: str
+    base_remainder_rial: int
+    uplift_rial: int
+    expected_amount_rial: int
+    created_at: datetime
+    deadline: datetime
+    closed_at: datetime | None
+
+
+class CheckoutView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    public_token: str
+    status: str
+    bank_name: str
+    bank_icon_asset_id: UUID | None
+    destination_kind: str
+    recipient_name: str
+    destination_copy_value: str
+    payable_amount_rial: int
+    payable_amount_toman: int | None
+    exact_amount_toman: str
+    rial_copy_value: str
+    toman_copy_value: str
+    deadline: datetime
+    server_now: datetime
+    normal_receipt_allowed: bool
+    late_payment_applicable: bool
+
+
+class ReceiptView(BaseModel):
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+    id: UUID
+    submission_type: str
+    content_type: str
+    byte_size: int
+    checksum_sha256: str
+    created_at: datetime
+
+
+class LateClaimView(BaseModel):
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+    id: UUID
+    status: str
+    created_at: datetime
+
+
+def _now(session: Session) -> datetime:
+    value = session.scalar(select(func.clock_timestamp()))
+    assert isinstance(value, datetime)
+    return value
+
+
+def _owned(
+    session: Session, actor: VerifiedCustomerPrincipal, token: str, *, lock: bool = False
+) -> PaymentAttempt:
+    user_id = require_customer(session, actor)
+    query = (
+        select(PaymentAttempt)
+        .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+        .where(PaymentAttempt.public_token == token, ServiceOrder.purchaser_user_id == user_id)
+    )
+    if lock:
+        query = query.with_for_update(of=PaymentAttempt)
+    attempt = session.scalar(query.execution_options(populate_existing=True))
+    if attempt is None:
+        raise LookupError("Payment attempt not found")
+    return attempt
+
+
+def _event(
+    session: Session, user_id: UUID, action: AuditAction, target: AuditTarget, identity: UUID
+) -> None:
+    record_payment_action(
+        session, actor_user_id=user_id, action=action, target_type=target, target_id=identity
+    )
+
+
+def _close(session: Session, attempt: PaymentAttempt, user_id: UUID, status: str) -> None:
+    if attempt.status not in LIVE:
+        return
+    now = _now(session)
+    if status == "expired" and now < attempt.deadline:
+        raise ValueError("Payment window is still valid")
+    attempt.status, attempt.closed_at = status, now
+    session.flush()
+    reservation = session.scalar(
+        select(AmountReservation)
+        .where(AmountReservation.attempt_id == attempt.id)
+        .with_for_update()
+    )
+    assert reservation is not None
+    reservation.status, reservation.released_at = "released", now
+    session.flush()
+    _event(
+        session,
+        user_id,
+        AuditAction.ATTEMPT_EXPIRED if status == "expired" else AuditAction.ATTEMPT_CANCELLED,
+        AuditTarget.ATTEMPT,
+        attempt.id,
+    )
+
+
+def close_order_attempts(session: Session, order_id: UUID, user_id: UUID) -> None:
+    """Called under the Phase 3-A order lock; wallet/funding history remains untouched."""
+    for attempt in session.scalars(
+        select(PaymentAttempt)
+        .where(PaymentAttempt.order_id == order_id, PaymentAttempt.status.in_(LIVE))
+        .with_for_update()
+    ):
+        _close(session, attempt, user_id, "cancelled")
+
+
+def create_attempt(
+    session: Session, actor: VerifiedCustomerPrincipal, order_id: UUID, *, key: str
+) -> AttemptView:
+    require_transaction(session)
+    user_id = require_customer(session, actor)
+
+    def effect() -> Outcome:
+        order = session.scalar(
+            select(ServiceOrder)
+            .where(ServiceOrder.id == order_id, ServiceOrder.purchaser_user_id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if order is None:
+            raise LookupError("Order not found")
+        funding = session.get(OrderFunding, order.id)
+        if order.status != "reserved" or funding is None:
+            raise ValueError("Reserved Phase 3-A funding required")
+        base = funding.bank_base_remainder_rial
+        if base == 0:
+            raise ValueError("Fully wallet-funded order needs no bank attempt")
+        existing = session.scalar(
+            select(PaymentAttempt)
+            .where(PaymentAttempt.order_id == order.id, PaymentAttempt.status.in_(LIVE))
+            .with_for_update()
+        )
+        if existing:
+            if _now(session) < existing.deadline:
+                return Outcome("payment_attempt", existing.id)
+            _close(session, existing, user_id, "expired")
+        policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
+        if policy is None:
+            raise PaymentUnavailable("Payment policy is not configured")
+        destinations = session.execute(
+            select(BankDestination, Bank)
+            .join(Bank)
+            .where(BankDestination.is_active, BankDestination.payment_eligible, Bank.is_active)
+            .order_by(BankDestination.priority, BankDestination.id)
+            .with_for_update(read=True)
+        ).all()
+        for destination, bank in destinations:
+            for uplift in range(
+                policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial
+            ):
+                if base + uplift > 2**63 - 1:
+                    raise ValueError("Payable amount exceeds integer rial storage")
+                try:
+                    with session.begin_nested():
+                        now = _now(session)
+                        attempt = PaymentAttempt(
+                            order_id=order.id,
+                            destination_id=destination.id,
+                            policy_version_id=policy.id,
+                            bank_name=bank.name,
+                            bank_icon_asset_id=bank.icon_asset_id,
+                            destination_kind=destination.kind,
+                            base_remainder_rial=base,
+                            uplift_rial=uplift,
+                            expected_amount_rial=base + uplift,
+                            public_token=secrets.token_urlsafe(32),
+                            created_at=now,
+                            deadline=now + timedelta(seconds=policy.window_seconds),
+                        )
+                        session.add(attempt)
+                        session.flush()
+                        session.add(
+                            AmountReservation(
+                                attempt_id=attempt.id,
+                                destination_id=destination.id,
+                                exact_amount_rial=base + uplift,
+                            )
+                        )
+                        session.flush()
+                        _event(
+                            session,
+                            user_id,
+                            AuditAction.ATTEMPT_CREATED,
+                            AuditTarget.ATTEMPT,
+                            attempt.id,
+                        )
+                        return Outcome("payment_attempt", attempt.id)
+                except IntegrityError as exc:
+                    if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
+                        "uq_reservation_held_amount"
+                    ):
+                        raise
+        raise PaymentUnavailable("Exact payment amounts are temporarily unavailable")
+
+    result = execute_once(
+        session,
+        scope=f"payment.create.{user_id}",
+        key=key,
+        request={"order_id": str(order_id)},
+        effect=effect,
+    )
+    attempt = session.get(PaymentAttempt, result.result_id)
+    assert attempt is not None
+    return AttemptView.model_validate(attempt)
+
+
+def read_checkout(
+    session: Session, actor: VerifiedCustomerPrincipal, token: str, files: FileService
+) -> CheckoutView:
+    attempt = _owned(session, actor, token)
+    destination = session.get(BankDestination, attempt.destination_id)
+    assert destination is not None
+    details = read_transfer_details(files, destination.details_file_id)
+    order = session.get(ServiceOrder, attempt.order_id)
+    assert order is not None
+    now = _now(session)
+    expired = attempt.status == "expired" or (attempt.status in LIVE and now >= attempt.deadline)
+    status = (
+        "expired" if expired else ("cancelled" if order.status != "reserved" else attempt.status)
+    )
+    whole, fraction = divmod(attempt.expected_amount_rial, 10)
+    toman = str(whole) + (f".{fraction}" if fraction else "")
+    return CheckoutView(
+        public_token=attempt.public_token,
+        status=status,
+        bank_name=attempt.bank_name,
+        bank_icon_asset_id=attempt.bank_icon_asset_id,
+        destination_kind=attempt.destination_kind,
+        recipient_name=details.recipient_name,
+        destination_copy_value=details.number.get_secret_value(),
+        payable_amount_rial=attempt.expected_amount_rial,
+        payable_amount_toman=None if fraction else whole,
+        exact_amount_toman=toman,
+        rial_copy_value=str(attempt.expected_amount_rial),
+        toman_copy_value=toman,
+        deadline=attempt.deadline,
+        server_now=now,
+        normal_receipt_allowed=not expired
+        and attempt.status in LIVE
+        and order.status == "reserved",
+        late_payment_applicable=expired,
+    )
+
+
+def expire_attempt(
+    session: Session, actor: VerifiedCustomerPrincipal, token: str, *, key: str
+) -> AttemptView:
+    require_transaction(session)
+    attempt = _owned(session, actor, token, lock=True)
+
+    def effect() -> Outcome:
+        _close(session, attempt, actor.user_id, "expired")
+        return Outcome("payment_attempt", attempt.id)
+
+    execute_once(
+        session,
+        scope=f"payment.expire.{actor.user_id}",
+        key=key,
+        request={"token": token},
+        effect=effect,
+    )
+    return AttemptView.model_validate(attempt)
+
+
+def create_late_claim(
+    session: Session, actor: VerifiedCustomerPrincipal, token: str, *, key: str
+) -> LateClaimView:
+    require_transaction(session)
+    attempt = _owned(session, actor, token, lock=True)
+
+    def effect() -> Outcome:
+        if attempt.status in LIVE and _now(session) >= attempt.deadline:
+            _close(session, attempt, actor.user_id, "expired")
+        if attempt.status != "expired":
+            raise ValueError("Late payment requires an expired attempt")
+        claim = session.scalar(
+            select(LatePaymentClaim).where(LatePaymentClaim.attempt_id == attempt.id)
+        )
+        if claim is None:
+            claim = LatePaymentClaim(attempt_id=attempt.id, claimant_user_id=actor.user_id)
+            session.add(claim)
+            session.flush()
+            _event(
+                session,
+                actor.user_id,
+                AuditAction.LATE_CLAIM_CREATED,
+                AuditTarget.LATE_CLAIM,
+                claim.id,
+            )
+        return Outcome("late_payment_claim", claim.id)
+
+    result = execute_once(
+        session,
+        scope=f"payment.late.{actor.user_id}",
+        key=key,
+        request={"token": token},
+        effect=effect,
+    )
+    return LateClaimView.model_validate(session.get(LatePaymentClaim, result.result_id))
+
+
+def _receipt_context(
+    session: Session,
+    actor: VerifiedCustomerPrincipal,
+    token: str,
+    submission_type: str,
+    *,
+    lock: bool = False,
+) -> tuple[PaymentAttempt, PaymentPolicyVersion, LatePaymentClaim | None]:
+    attempt = _owned(session, actor, token, lock=lock)
+    policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+    assert policy is not None
+    claim = None
+    if submission_type == "normal":
+        if attempt.status == "expired" or _now(session) >= attempt.deadline:
+            raise NormalWindowExpired()
+        order = session.get(ServiceOrder, attempt.order_id)
+        if attempt.status not in LIVE or order is None or order.status != "reserved":
+            raise ValueError("Attempt is not open for normal evidence")
+    elif submission_type == "late":
+        claim = session.scalar(
+            select(LatePaymentClaim).where(LatePaymentClaim.attempt_id == attempt.id)
+        )
+        if attempt.status != "expired" or claim is None:
+            raise ValueError("Separate late-payment claim required before late receipt")
+    else:
+        raise ValueError("Invalid receipt submission type")
+    return attempt, policy, claim
+
+
+def _content_matches(content: bytes, content_type: str) -> bool:
+    return (
+        (content_type == "image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+        or (content_type == "image/jpeg" and content.startswith(b"\xff\xd8\xff"))
+        or (content_type == "application/pdf" and content.startswith(b"%PDF-"))
+    )
+
+
+def submit_receipt(
+    engine: Engine,
+    files: FileService,
+    actor: VerifiedCustomerPrincipal,
+    token: str,
+    *,
+    key: str,
+    source: BinaryIO,
+    content_type: str,
+    submission_type: str = "normal",
+) -> ReceiptView:
+    """Authorize, validate bounded bytes, stage privately, then register atomically.
+
+    Same-key replay returns existing evidence even after expiry. Concurrent staging
+    or a crash can leave an unreferenced private file, as in Phase 2 storage; it
+    cannot duplicate receipt evidence or mutate financial state. No file ID from
+    customer input is accepted, and no storage key/path is returned.
+    """
+    scope = f"payment.receipt.{actor.user_id}"
+    with Session(engine) as session, session.begin():
+        attempt = _owned(session, actor, token)
+        policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+        assert policy is not None
+        maximum = policy.receipt_max_bytes
+        allowed_types = tuple(policy.receipt_content_types)
+    content = source.read(maximum + 1)
+    if not 0 < len(content) <= maximum or content_type not in allowed_types:
+        raise ValueError("Receipt file size or type is not permitted")
+    if not _content_matches(content, content_type):
+        raise ValueError("Receipt content does not match declared type")
+    request = {
+        "token": token,
+        "submission_type": submission_type,
+        "content_type": content_type,
+        "byte_size": len(content),
+        "checksum": hashlib.sha256(content).hexdigest(),
+    }
+    with Session(engine) as session, session.begin():
+        _owned(session, actor, token)
+        record = session.scalar(
+            select(IdempotencyRecord).where(
+                IdempotencyRecord.scope == scope, IdempotencyRecord.key == key
+            )
+        )
+        if record:
+            if record.fingerprint != fingerprint(request):
+                raise IdempotencyConflict("Key was used for a different logical request")
+            if record.status == "completed":
+                return ReceiptView.model_validate(session.get(PaymentReceipt, record.result_id))
+        _receipt_context(session, actor, token, submission_type)
+    file_id = files.store(io.BytesIO(content), content_type=content_type)
+    with Session(engine) as session, session.begin():
+        require_customer(session, actor)
+
+        def effect() -> Outcome:
+            attempt, _, claim = _receipt_context(session, actor, token, submission_type, lock=True)
+            receipt = PaymentReceipt(
+                attempt_id=attempt.id,
+                uploader_user_id=actor.user_id,
+                file_id=file_id,
+                submission_type=submission_type,
+                late_claim_id=claim.id if claim else None,
+                content_type=content_type,
+                byte_size=len(content),
+                checksum_sha256=hashlib.sha256(content).hexdigest(),
+            )
+            session.add(receipt)
+            session.flush()
+            if submission_type == "normal" and attempt.status == "awaiting_evidence":
+                attempt.status, attempt.evidence_submitted_at = "evidence_submitted", _now(session)
+            _event(
+                session,
+                actor.user_id,
+                AuditAction.RECEIPT_SUBMITTED,
+                AuditTarget.RECEIPT,
+                receipt.id,
+            )
+            return Outcome("payment_receipt", receipt.id)
+
+        result = execute_once(session, scope=scope, key=key, request=request, effect=effect)
+        return ReceiptView.model_validate(session.get(PaymentReceipt, result.result_id))
