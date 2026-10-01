@@ -158,3 +158,13 @@ no remote GitHub Actions result or successful container boot is claimed here.
 
 See [the Phase 1 review](docs/PHASE1_REVIEW.md) for findings, corrections and Phase 2 readiness.
 See [the Phase 2 exit audit](docs/PHASE2_EXIT_AUDIT.md) for the current integrated baseline.
+
+### Phase 3-C payment operations
+
+The backend now verifies Android SMS Gateway v1.77.0 events, parses Mellat/Tejarat
+credits, reviews evidence and atomically settles payments. See
+[the gateway and operations contract](docs/PHASE3C_SMS_GATEWAY.md) for signing-key,
+heartbeat, sender/mapping, OFF/SHADOW/AUTO and TEST setup. Run Celery beat alongside
+the worker to schedule `flexvpn.payment_operations` every 30 seconds. PostgreSQL retains
+processing, alert and fulfillment intents; Telegram delivery and provider fulfillment
+consumers remain deferred. Do not enable live customer checkout from this phase alone.

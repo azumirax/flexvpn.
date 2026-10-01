@@ -189,3 +189,35 @@ def review_receipt(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/admin/payments/sms/{event_id}/raw")
+def sms_raw(
+    event_id: UUID, request: Request, session: AdminDatabase, actor: CurrentAdmin
+) -> object:
+    from fastapi import Response
+
+    from flexvpn.models import SmsEvent
+
+    try:
+        authorize(session, actor, PermissionCode.SMS_READ)
+    except PermissionDenied:
+        raise HTTPException(403, "SMS read permission required") from None
+    event = session.get(SmsEvent, event_id)
+    if event is None:
+        raise HTTPException(404, "Evidence not found")
+    files = FileService(
+        request.app.state.database_engine,
+        LocalPrivateStorage(request.app.state.settings.private_storage_root),
+    )
+    with files.open(event.raw_file_id) as stream:
+        content = stream.read()
+    return Response(
+        content,
+        media_type="application/json",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": "attachment",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

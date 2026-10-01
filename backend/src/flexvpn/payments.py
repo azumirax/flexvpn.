@@ -32,6 +32,7 @@ from flexvpn.models import (
     PaymentAttempt,
     PaymentPolicyVersion,
     PaymentReceipt,
+    PaymentReview,
     ServiceOrder,
 )
 from flexvpn.payment_config import read_transfer_details
@@ -227,7 +228,7 @@ def create_attempt(
             for uplift in range(
                 policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial
             ):
-                if avoid_amount == (destination.id, base + uplift):
+                if avoid_amount is not None and avoid_amount[1] == base + uplift:
                     continue
                 if base + uplift > 2**63 - 1:
                     raise ValueError("Payable amount exceeds integer rial storage")
@@ -312,6 +313,10 @@ def read_checkout(
     )
     policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
     assert policy is not None
+    review_final = (
+        session.scalar(select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id))
+        is not None
+    )
     whole, fraction = divmod(attempt.expected_amount_rial, 10)
     toman = str(whole) + (f".{fraction}" if fraction else "")
     return CheckoutView(
@@ -330,9 +335,11 @@ def read_checkout(
         deadline=attempt.deadline,
         server_now=now,
         normal_receipt_allowed=not expired
+        and not review_final
         and attempt.status in LIVE
         and order.status == "reserved",
         late_payment_applicable=expired
+        and not review_final
         and now < attempt.deadline + timedelta(seconds=(policy.late_window_seconds)),
     )
 
@@ -364,6 +371,13 @@ def create_late_claim(
     attempt = _owned(session, actor, token, lock=True)
 
     def effect() -> Outcome:
+        if (
+            session.scalar(
+                select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id)
+            )
+            is not None
+        ):
+            raise ValueError("Review is finalized; contact payment support")
         if attempt.status in LIVE and _now(session) >= attempt.deadline:
             _close(session, attempt, actor.user_id, "expired", force_manual=True)
         if attempt.status != "expired":
@@ -410,6 +424,11 @@ def _receipt_context(
     policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
     assert policy is not None
     claim = None
+    if (
+        session.scalar(select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id))
+        is not None
+    ):
+        raise ValueError("Review is finalized; contact payment support")
     if submission_type == "normal":
         if attempt.status == "expired" or _now(session) >= attempt.deadline:
             raise NormalWindowExpired()
@@ -568,6 +587,7 @@ def new_purchase(
             fresh_order.id,
             key=f"new-funding.{fresh_order.id}",
             mode=FundingMode.CASH,
+            use_wallet=False,
         )
         view = create_attempt(
             session,
