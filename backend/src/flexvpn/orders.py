@@ -227,6 +227,9 @@ def close_order(
         order = _owned(session, user_id, order_id, lock=True)
         if order.status in ("cancelled", "invalidated"):
             return Outcome("service_order", order.id)
+        from flexvpn.payments import close_order_attempts
+
+        close_order_attempts(session, order.id, user_id)
         lock_wallets(session, user_id)
         now = session.scalar(select(func.clock_timestamp()))
         for hold in session.scalars(select(WalletHold).where(WalletHold.order_id == order.id)):
