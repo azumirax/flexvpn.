@@ -3,9 +3,10 @@
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
-and validated natively. Historical phase results and current Phase 2-D evidence are below.
-End-to-end container startup remains unverified because the cloud
-registry requests return `Forbidden`. No production services or real credentials were used.
+and validated natively. Historical phase results are below; the integrated baseline and
+current limitations are in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). Container startup
+remains unverified: previous pulls returned `Forbidden`; the exit audit encountered Docker
+Hub's unauthenticated pull rate limit. No production services or real credentials were used.
 
 ## Phase 1 evidence
 
@@ -85,7 +86,7 @@ none of these full product requirements is complete. It starts from merged main
 | Verified ingress handoff | Verified (internal contract only) | `VerifiedAdminPrincipal` → `create_admin_session` in caller-owned transaction → `set_admin_session_cookie`; raw IDs/type mismatches, non-admin and inactive principals rejected; no external proof-verification claim |
 | Session audit integration | Verified | Creation/logout/revocation use existing append-only writer in the action transaction; rollback restores both; eight concurrent revocations record one event; no secrets/payloads in audit |
 | Migration `0003_admin_sessions` | Verified | Builds on `0002_identity_access_audit`; digest uniqueness/format, admin FK, required UTC timestamps, expiry/revocation constraints and lookup/expiry indexes; seeded upgrade, downgrade/re-upgrade, retained security audit history and Alembic drift checks |
-| External administrative login | Pending | Spec does not define its proof or transport; no invented Telegram login, credential exchange, public issuer, or development bypass |
+| External administrative login | Pending | Exit decision specifies Telegram Mini App initData verification plus active authorized admin identity; verifier/transport remain unimplemented; no public issuer or development bypass |
 | Admin dashboard integration | Pending | Existing web shell unchanged; login UI, management screens and audit viewer are later work |
 
 Ingress contract: only trusted server code that has independently verified the external
@@ -372,7 +373,7 @@ reporting; functional payment Mini App; Telegram customer screens; full admin UI
 management, audit viewer and external login transport; support workflows; live PasarGuard
 adapter/provisioning/renewal, verified first-use/counter behavior and reconciliation; outbox
 business dispatchers/production retry policy; file business authorization/validation/retention
-and orphan collection; encrypted backups/restore and deployment/release/load checks. No
+and orphan collection; ZIP backups/restore (no application ZIP encryption requirement) and deployment/release/load checks. No
 Phase 3 logic, actual provider mutation or external API call is introduced by this phase.
 
 ## Per-requirement delivery map
@@ -488,13 +489,14 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
   connection, counter semantics, atomic renewal and recovery from uncertain outcomes.
 - Payment: forwarding app authentication/message contract, synthetic bank formats and
   destination mapping, late-payment grace; platform compatibility before live Mini App checkout.
-- Finance: approve commission base, bonus transfer/refund policy, uplift and cost/profit
-  recognition before implementing those rules.
+- Finance: commission real-money base, bonus transfer/refund restrictions and uplift policy
+  are approved in FLEXVPN_SPEC.md §3; implement/test them later. Cost/profit recognition
+  still requires an approved method.
 - Production: target resources, domains, securely supplied credentials, backup destination
   and retention. None is needed to continue backend development with local fixtures.
 
-Phase 2-A.1 and Phase 2-A.2 session primitives are complete. External login proof/transport
-needs an approved contract; admin/role management handlers, audit viewer and admin UI remain.
+Phase 2-A.1 and Phase 2-A.2 session primitives are complete. External login must validate
+Telegram Mini App initData; verifier/transport, admin/role management, audit viewer and UI remain.
 Phase 2-B catalog/versioned base pricing and Phase 2-C subscription/trial/provider
 foundations, plus Phase 2-D ledger, general idempotency/outbox and private storage, are
 complete within their scoped backend boundaries. Broader configuration and admin interfaces
@@ -502,5 +504,6 @@ remain later scoped work. Phase 3 financial business flows are still unimplement
 Business-flow financial and live provider lifecycle tests remain outstanding; core ledger,
 idempotency, outbox, storage and local lifecycle invariants have the evidence above.
 
-The scoped Phase 2 backend primitives are implemented; continue with approved Phase 3 work.
-Container deployment verification is still outstanding; see [PHASE1_REVIEW.md](PHASE1_REVIEW.md).
+The scoped Phase 2 backend primitives are implemented; the exit verdict and final-validation
+gate are recorded in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). No Phase 3 work is part
+of this audit. Container deployment verification remains outstanding.
