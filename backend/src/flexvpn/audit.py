@@ -1,4 +1,4 @@
-"""Append audit metadata in the same transaction as a successful admin action."""
+"""Append registered audit metadata in the same transaction as a successful action."""
 
 from enum import StrEnum
 from uuid import UUID
@@ -9,6 +9,10 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    ORDER_CREATED = "order.created"
+    ORDER_FUNDED = "order.funded"
+    ORDER_CANCELLED = "order.cancelled"
+    ORDER_INVALIDATED = "order.invalidated"
     OWNER_INITIALIZED = "owner.initialized"
     ADMIN_CREATED = "admin.created"
     ADMIN_UPDATED = "admin.updated"
@@ -38,6 +42,7 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    ORDER = "order"
     USER = "user"
     ADMIN = "admin"
     ROLE = "role"
@@ -78,6 +83,30 @@ def record_admin_action(
         target_type=target_type.value,
         target_id=target_id,
         correlation_id=correlation_id,
+    )
+    session.add(event)
+    session.flush()
+    return event
+
+
+def record_order_action(
+    session: Session, *, actor_user_id: UUID, action: AuditAction, order_id: UUID
+) -> AdminAuditLog:
+    """Reuse the retained audit stream for customer order mutations, without payloads."""
+    if not session.in_transaction():
+        raise ValueError("Audit logging requires a caller-owned transaction")
+    if action not in {
+        AuditAction.ORDER_CREATED,
+        AuditAction.ORDER_FUNDED,
+        AuditAction.ORDER_CANCELLED,
+        AuditAction.ORDER_INVALIDATED,
+    }:
+        raise ValueError("Order audit action required")
+    event = AdminAuditLog(
+        actor_user_id=actor_user_id,
+        action=action.value,
+        target_type=AuditTarget.ORDER.value,
+        target_id=order_id,
     )
     session.add(event)
     session.flush()
