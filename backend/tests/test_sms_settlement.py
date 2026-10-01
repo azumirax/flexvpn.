@@ -902,6 +902,8 @@ def test_private_sms_and_receipts_cannot_be_deleted(engine, setup, data, sms_set
 def test_payment_outbox_dispatch_and_fulfillment_retained(
     engine, setup, data, sms_setup, monkeypatch
 ):
+    from sqlalchemy.engine import make_url
+
     from flexvpn import worker
     from flexvpn.settings import Settings
 
@@ -912,9 +914,11 @@ def test_payment_outbox_dispatch_and_fulfillment_retained(
         worker,
         "settings",
         Settings(
-            database_url=SecretStr(str(engine.url)), private_storage_root=setup.files.storage.root
+            database_url=SecretStr(engine.url.render_as_string(hide_password=False)),
+            private_storage_root=setup.files.storage.root,
         ),
     )
+    assert make_url(worker.settings.database_url.get_secret_value()) == engine.url
     worker.payment_operations.run()
     worker.payment_operations.run()
     with Session(engine) as session:
