@@ -26,6 +26,8 @@ SAFE_RECEIPT_TYPES = frozenset({"image/jpeg", "image/png", "application/pdf"})
 class PaymentPolicyInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     window_seconds: int = Field(default=900, strict=True, gt=0, le=2**31 - 1)
+    sms_grace_seconds: int = Field(default=900, strict=True, ge=0, le=86400)
+    late_window_seconds: int = Field(default=3600, strict=True, gt=0, le=86400)
     initial_uplift_toman: int = Field(default=5, strict=True, ge=0, le=(2**63 - 1) // 10)
     step_toman: int = Field(default=5, strict=True, gt=0, le=(2**63 - 1) // 10)
     max_uplift_toman: int = Field(default=15, strict=True, ge=0, le=(2**63 - 1) // 10)
@@ -123,6 +125,8 @@ def publish_policy(session: Session, actor: AuthenticatedAdmin, data: PaymentPol
         session.flush()
     policy = PaymentPolicyVersion(
         window_seconds=data.window_seconds,
+        sms_grace_seconds=data.sms_grace_seconds,
+        late_window_seconds=data.late_window_seconds,
         initial_uplift_rial=data.initial_uplift_toman * 10,
         step_rial=data.step_toman * 10,
         max_uplift_rial=data.max_uplift_toman * 10,

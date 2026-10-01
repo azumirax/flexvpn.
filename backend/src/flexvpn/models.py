@@ -97,30 +97,40 @@ class AdminAuditLog(Base):
                 "'group.created', 'group.updated', 'mapping.created', "
                 "'mapping.updated', 'trial_policy.created', 'trial_policy.updated', "
                 "'trial.issued', 'subscription.disable_requested', 'order.created', "
-                "'order.funded', 'order.cancelled', 'order.invalidated', 'bank.saved', "
-                "'destination.saved', 'payment_policy.published', 'attempt.created', "
-                "'attempt.expired', 'attempt.cancelled', 'receipt.submitted', 'late_claim.created')"
+                "'order.funded', 'order.cancelled', 'order.invalidated', "
+                "'bank.saved', 'destination.saved', 'payment_policy.published', "
+                "'attempt.created', 'attempt.expired', 'attempt.cancelled', "
+                "'receipt.submitted', 'late_claim.created', 'sms.configured', "
+                "'parser.configured', 'review.decided', 'parser.suspended')"
             ),
             name="ck_admin_audit_action",
         ),
         CheckConstraint(
             (
-                "target_type IN ('user', 'admin', 'role', 'admin_session', 'category', "
-                "'product', 'product_version', 'provider', 'provider_group', "
-                "'provider_mapping', 'trial_policy', 'trial_grant', "
-                "'subscription', 'order', 'bank', 'destination', "
-                "'payment_policy', 'attempt', 'receipt', 'late_claim')"
+                "target_type IN ('user', 'admin', 'role', 'admin_session', "
+                "'category', 'product', 'product_version', 'provider', "
+                "'provider_group', 'provider_mapping', 'trial_policy', "
+                "'trial_grant', 'subscription', 'order', 'bank', 'destination', "
+                "'payment_policy', 'attempt', 'receipt', 'late_claim', 'sms_device', "
+                "'sms_policy', 'sms_sender', 'sms_mapping', 'bank_parser', "
+                "'payment_review')"
             ),
             name="ck_admin_audit_target",
         ),
         CheckConstraint(
-            "(actor_admin_id IS NOT NULL AND actor_user_id IS NULL) OR "
-            "(actor_admin_id IS NULL AND actor_user_id IS NOT NULL AND "
-            "((action IN ('order.created','order.funded','order.cancelled','order.invalidated') "
-            "AND target_type = 'order') OR (action IN ('attempt.created','attempt.expired',"
-            "'attempt.cancelled') AND target_type = 'attempt') OR "
-            "(action = 'receipt.submitted' AND target_type = 'receipt') OR "
-            "(action = 'late_claim.created' AND target_type = 'late_claim')))",
+            (
+                "(actor_admin_id IS NOT NULL AND actor_user_id IS NULL) OR "
+                "(actor_admin_id IS NULL AND actor_user_id IS NOT NULL AND ((action "
+                "IN "
+                "('order.created','order.funded','order.cancelled','order.invalidated"
+                "') AND target_type = 'order') OR (action IN "
+                "('attempt.created','attempt.expired','attempt.cancelled') AND "
+                "target_type = 'attempt') OR (action = 'receipt.submitted' AND "
+                "target_type = 'receipt') OR (action = 'late_claim.created' AND "
+                "target_type = 'late_claim'))) OR (actor_admin_id IS NULL AND "
+                "actor_user_id IS NULL AND action = 'parser.suspended' AND "
+                "target_type = 'bank_parser')"
+            ),
             name="ck_audit_actor",
         ),
         Index("ix_audit_user_time", "actor_user_id", "created_at"),
@@ -806,7 +816,8 @@ class ServiceOrder(Base):
             name="fk_order_target_owner",
         ),
         CheckConstraint(
-            "status IN ('pending','reserved','cancelled','invalidated')", name="ck_order_status"
+            "status IN ('pending','reserved','cancelled','invalidated','paid')",
+            name="ck_order_status",
         ),
         CheckConstraint("traffic_bytes > 0 AND duration_days > 0", name="ck_order_entitlement"),
         CheckConstraint(
@@ -952,7 +963,13 @@ class BankDestination(Base):
 class PaymentPolicyVersion(Base):
     __tablename__ = "payment_policy_versions"
     __table_args__ = (
-        CheckConstraint("window_seconds > 0 AND receipt_max_bytes > 0", name="ck_policy_limits"),
+        CheckConstraint(
+            (
+                "window_seconds > 0 AND receipt_max_bytes > 0 AND sms_grace_seconds >= 0 AND late"
+                "_window_seconds > 0"
+            ),
+            name="ck_policy_limits",
+        ),
         CheckConstraint(
             "initial_uplift_rial >= 0 AND step_rial > 0 AND "
             "max_uplift_rial >= initial_uplift_rial AND initial_uplift_rial % 10 = 0 "
@@ -974,6 +991,8 @@ class PaymentPolicyVersion(Base):
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     window_seconds: Mapped[int] = mapped_column(Integer)
+    sms_grace_seconds: Mapped[int] = mapped_column(Integer, server_default="900")
+    late_window_seconds: Mapped[int] = mapped_column(Integer, server_default="3600")
     initial_uplift_rial: Mapped[int] = mapped_column(BigInteger)
     step_rial: Mapped[int] = mapped_column(BigInteger)
     max_uplift_rial: Mapped[int] = mapped_column(BigInteger)
@@ -988,7 +1007,10 @@ class PaymentAttempt(Base):
     __table_args__ = (
         UniqueConstraint("id", "destination_id", "expected_amount_rial", name="uq_attempt_amount"),
         CheckConstraint(
-            "status IN ('awaiting_evidence','evidence_submitted','expired','cancelled')",
+            (
+                "status IN ('awaiting_evidence','evidence_submitted','expired','cancelled','accep"
+                "ted')"
+            ),
             name="ck_attempt_status",
         ),
         CheckConstraint(
@@ -1002,7 +1024,7 @@ class PaymentAttempt(Base):
             name="ck_attempt_time",
         ),
         CheckConstraint(
-            "(status IN ('expired','cancelled')) = (closed_at IS NOT NULL)",
+            "(status IN ('expired','cancelled','accepted')) = (closed_at IS NOT NULL)",
             name="ck_attempt_closed",
         ),
         CheckConstraint("public_token ~ '^[A-Za-z0-9_-]{43}$'", name="ck_attempt_token"),
@@ -1097,3 +1119,227 @@ class PaymentReceipt(Base):
     byte_size: Mapped[int] = mapped_column(BigInteger)
     checksum_sha256: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SmsPolicy(Base):
+    __tablename__ = "sms_policies"
+    __table_args__ = (
+        Index(
+            "uq_sms_policy_current", "is_current", unique=True, postgresql_where=text("is_current")
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    settings: Mapped[dict[str, object]] = mapped_column(JSONB)
+    is_current: Mapped[bool] = mapped_column(server_default=text("true"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SmsDevice(Base):
+    __tablename__ = "sms_devices"
+    __table_args__ = (
+        CheckConstraint(
+            "health IN ('ONLINE','STALE','OFFLINE','DISABLED')", name="ck_sms_device_health"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    external_id: Mapped[str] = mapped_column(String(200), unique=True)
+    label: Mapped[str] = mapped_column(String(200))
+    signing_key_file_id: Mapped[UUID] = mapped_column(ForeignKey("stored_files.id"))
+    enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+    health: Mapped[str] = mapped_column(String(16), server_default="OFFLINE")
+    last_authenticated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sms_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_app_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ping_status: Mapped[str | None] = mapped_column(String(8))
+    outage_id: Mapped[UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BankParser(Base):
+    __tablename__ = "bank_parsers"
+    __table_args__ = (
+        CheckConstraint("mode IN ('OFF','SHADOW','AUTO')", name="ck_bank_parser_mode"),
+        CheckConstraint("version > 0", name="ck_bank_parser_version"),
+    )
+    bank_id: Mapped[UUID] = mapped_column(ForeignKey("banks.id"), primary_key=True)
+    parser_key: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    profile: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    mode: Mapped[str] = mapped_column(String(8), server_default="SHADOW")
+    suspended: Mapped[bool] = mapped_column(server_default=text("false"))
+    incident_id: Mapped[UUID | None] = mapped_column()
+    activated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SmsSender(Base):
+    __tablename__ = "sms_senders"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    identity: Mapped[str] = mapped_column(String(200), unique=True)
+    bank_id: Mapped[UUID] = mapped_column(ForeignKey("bank_parsers.bank_id"))
+    is_test: Mapped[bool] = mapped_column(server_default=text("false"))
+    enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+
+
+class SmsDestinationMapping(Base):
+    __tablename__ = "sms_destination_mappings"
+    __table_args__ = (
+        UniqueConstraint(
+            "destination_id", "device_id", "sim_number", "account_hash", name="uq_sms_mapping"
+        ),
+        CheckConstraint(
+            "sim_number > 0 AND account_hash ~ '^[0-9a-f]{64}$'", name="ck_sms_mapping"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    destination_id: Mapped[UUID] = mapped_column(ForeignKey("bank_destinations.id"))
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("sms_devices.id"))
+    sim_number: Mapped[int] = mapped_column(Integer)
+    account_hash: Mapped[str] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+
+
+class SmsEvent(Base):
+    __tablename__ = "sms_events"
+    __table_args__ = (
+        UniqueConstraint("device_id", "gateway_event_id", name="uq_sms_event"),
+        UniqueConstraint("device_id", "message_id", name="uq_sms_message"),
+        UniqueConstraint("device_id", "fingerprint", name="uq_sms_fingerprint"),
+        CheckConstraint(
+            "event_type IN ('sms:received','system:ping','app:started')", name="ck_sms_event_type"
+        ),
+        Index("ix_sms_event_time", "received_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("sms_devices.id"))
+    gateway_event_id: Mapped[str] = mapped_column(String(200))
+    webhook_id: Mapped[str] = mapped_column(String(200))
+    event_type: Mapped[str] = mapped_column(String(32))
+    message_id: Mapped[str | None] = mapped_column(String(200))
+    sender: Mapped[str | None] = mapped_column(String(200))
+    recipient: Mapped[str | None] = mapped_column(String(200))
+    sim_number: Mapped[int | None] = mapped_column(Integer)
+    device_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    signature_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    raw_checksum: Mapped[str] = mapped_column(String(64))
+    raw_file_id: Mapped[UUID] = mapped_column(ForeignKey("stored_files.id"), unique=True)
+    bank_id: Mapped[UUID | None] = mapped_column(ForeignKey("bank_parsers.bank_id"))
+    is_test: Mapped[bool] = mapped_column()
+    # Authentication-time parser snapshot cannot be promoted by subsequent configuration.
+    parser_key: Mapped[str | None] = mapped_column(String(64))
+    parser_version: Mapped[int | None] = mapped_column(Integer)
+    parser_profile: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    mode_at_ingest: Mapped[str] = mapped_column(String(8))
+
+
+class SmsProcessing(Base):
+    __tablename__ = "sms_processing"
+    __table_args__ = (Index("ix_sms_processing_bank_time", "bank_id", "created_at"),)
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
+    bank_id: Mapped[UUID | None] = mapped_column(ForeignKey("banks.id"))
+    # Safe parsed values; account is represented only by a hash.
+    interpretation: Mapped[dict[str, object]] = mapped_column(JSONB)
+    category: Mapped[str] = mapped_column(String(16))
+    amount_rial: Mapped[int | None] = mapped_column(BigInteger)
+    account_hash: Mapped[str | None] = mapped_column(String(64))
+    bank_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    destination_id: Mapped[UUID | None] = mapped_column(ForeignKey("bank_destinations.id"))
+    outcome: Mapped[str] = mapped_column(String(24))
+    reasons: Mapped[list[str]] = mapped_column(JSONB)
+    candidate_ids: Mapped[list[str]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentReview(Base):
+    __tablename__ = "payment_reviews"
+    __table_args__ = (
+        CheckConstraint(
+            "decision IS NULL OR decision IN ('ACCEPT','CASH_CREDIT','REJECT','AUTO_ACCEPT')",
+            name="ck_review_decision",
+        ),
+        CheckConstraint("(decision IS NULL) = (decided_at IS NULL)", name="ck_review_final"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    attempt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_attempts.id"), unique=True)
+    reasons: Mapped[list[str]] = mapped_column(JSONB)
+    decision: Mapped[str | None] = mapped_column(String(16))
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    note: Mapped[str | None] = mapped_column(String(2000))
+    actual_amount_rial: Mapped[int | None] = mapped_column(BigInteger)
+    override_reason: Mapped[str | None] = mapped_column(String(2000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewSmsEvidence(Base):
+    __tablename__ = "review_sms_evidence"
+    review_id: Mapped[UUID] = mapped_column(ForeignKey("payment_reviews.id"), primary_key=True)
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
+
+
+class AcceptedPayment(Base):
+    __tablename__ = "accepted_payments"
+    __table_args__ = (
+        CheckConstraint("amount_rial > 0", name="ck_accepted_amount"),
+        CheckConstraint(
+            "purpose IN ('ORDER','CASH_WALLET') AND provenance IN ('AUTO','MANUAL')",
+            name="ck_accepted_type",
+        ),
+        CheckConstraint(
+            "(provenance = 'MANUAL') = (actor_admin_id IS NOT NULL)", name="ck_accepted_actor"
+        ),
+        UniqueConstraint("destination_id", "bank_reference", name="uq_accepted_bank_reference"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    review_id: Mapped[UUID] = mapped_column(ForeignKey("payment_reviews.id"), unique=True)
+    sms_event_id: Mapped[UUID | None] = mapped_column(ForeignKey("sms_events.id"), unique=True)
+    destination_id: Mapped[UUID] = mapped_column(ForeignKey("bank_destinations.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    purpose: Mapped[str] = mapped_column(String(16))
+    provenance: Mapped[str] = mapped_column(String(8))
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    bank_reference: Mapped[str | None] = mapped_column(String(200))
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaymentAllocation(Base):
+    __tablename__ = "payment_allocations"
+    __table_args__ = (
+        CheckConstraint("bank_base_rial > 0 AND uplift_rial >= 0", name="ck_allocation_amounts"),
+    )
+    payment_id: Mapped[UUID] = mapped_column(ForeignKey("accepted_payments.id"), primary_key=True)
+    attempt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_attempts.id"), unique=True)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), unique=True)
+    bank_base_rial: Mapped[int] = mapped_column(BigInteger)
+    uplift_rial: Mapped[int] = mapped_column(BigInteger)
+
+
+class PaymentReceiptConsumption(Base):
+    __tablename__ = "payment_receipt_consumptions"
+    checksum_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    receipt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_receipts.id"), primary_key=True)
+    payment_id: Mapped[UUID] = mapped_column(ForeignKey("accepted_payments.id"))
+
+
+class OrderSettlement(Base):
+    __tablename__ = "order_settlements"
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    payment_id: Mapped[UUID | None] = mapped_column(ForeignKey("accepted_payments.id"), unique=True)
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SmsEvidenceConsumption(Base):
+    __tablename__ = "sms_evidence_consumptions"
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
+    payment_id: Mapped[UUID] = mapped_column(ForeignKey("accepted_payments.id"))

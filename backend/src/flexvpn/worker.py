@@ -13,4 +13,50 @@ app.conf.update(
     worker_prefetch_multiplier=1,
     timezone="UTC",
 )
-# Outbox claim/ack primitives live in outbox.py. Business dispatch remains Phase 3.
+
+# Redis is only a wakeup transport. Durable work and retries remain in PostgreSQL.
+app.conf.beat_schedule = {
+    "payment-operations": {"task": "flexvpn.payment_operations", "schedule": 30.0}
+}
+
+
+@app.task(name="flexvpn.payment_operations")  # type: ignore[untyped-decorator]
+def payment_operations() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from flexvpn.outbox import acknowledge, claim_events
+    from flexvpn.payment_matching import maintenance, process_event, reevaluate_attempt
+    from flexvpn.storage import FileService, LocalPrivateStorage
+
+    engine = create_engine(settings.database_url.get_secret_value())
+    files = FileService(engine, LocalPrivateStorage(settings.private_storage_root))
+    try:
+        with Session(engine) as session, session.begin():
+            maintenance(session)
+        claims = claim_events(
+            engine,
+            limit=50,
+            lease=timedelta(minutes=5),
+            event_types=("sms.process", "payment.reevaluate"),
+        )
+        for claim in claims:
+            try:
+                if claim.event_type == "sms.process":
+                    process_event(engine, files, claim.aggregate_id)
+                else:
+                    with Session(engine) as session, session.begin():
+                        reevaluate_attempt(session, claim.aggregate_id)
+            except Exception:
+                acknowledge(
+                    engine,
+                    claim,
+                    failure="payment.processing_failed",
+                    retry_at=datetime.now(UTC) + timedelta(seconds=60),
+                )
+            else:
+                acknowledge(engine, claim)
+    finally:
+        engine.dispose()

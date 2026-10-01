@@ -10,6 +10,13 @@ from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission,
 
 
 class PermissionCode(StrEnum):
+    PAYMENT_REVIEW_READ = "payment_review.read"
+    PAYMENT_ACCEPT = "payment_review.accept"
+    PAYMENT_REJECT = "payment_review.reject"
+    PAYMENT_CASH_CREDIT = "payment_review.cash_credit"
+    SMS_READ = "sms.read"
+    SMS_MANAGE = "sms.manage"
+    PARSERS_MANAGE = "parsers.manage"
     PAYMENTS_MANAGE = "payments.manage"
     USERS_READ = "users.read"
     USERS_MANAGE = "users.manage"
