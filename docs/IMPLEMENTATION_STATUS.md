@@ -3,8 +3,8 @@
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
-and validated natively. Phase 3-A order/wallet funding evidence is recorded below;
-payment and settlement remain deferred. Historical phase results are below; the integrated baseline and
+and validated natively. Phase 3-A order/wallet funding and Phase 3-B payment-attempt/receipt
+foundation evidence are recorded below; payment confirmation and settlement remain deferred. Historical phase results are below; the integrated baseline and
 current limitations are in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). Container startup
 remains unverified: previous pulls returned `Forbidden`; the exit audit encountered Docker
 Hub's unauthenticated pull rate limit. No production services or real credentials were used.
@@ -598,3 +598,74 @@ Deferred: banks/destinations, payment attempts/exact allocation/checkout, receip
 review, settlement/revenue, referral commissions, refunds, transfers/bonus grants/reseller
 pricing/campaigns, gift-link parsing/UI, auto-renew, live PasarGuard provisioning, Telegram
 customer/Admin Mini App UI, backups and deployment. Do not infer full Phase 3 completion.
+
+
+## Phase 3-B payment-attempt and receipt foundation
+
+Baseline: merged Phase 3-A main `7625ee5edc4bc8750d4165d032effdacceb345f6`;
+sole next migration `0008_payment_foundation`. This is an internal application contract,
+not a live checkout or complete payment system. The existing independently verified
+`VerifiedCustomerPrincipal` boundary remains mandatory; no customer login issuer,
+Telegram verifier, bearer-only checkout or public bank-management endpoint is added.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Editable banks and multiple receiving destinations | Verified | `payment_config.py`; live admin-session/RBAC checks, private transfer details, opaque icon references, deterministic priority/UUID allocation, archival without rewriting history |
+| Versioned payment policy | Verified | Typed toman inputs convert once to integer rials; default window 900 seconds, initial/step/max uplift and receipt limits/types; attempts reference immutable policy versions |
+| Attempts and exact reservations | Verified | `payments.py`; Phase 3-A frozen bank remainder only, cryptographic 256-bit public locator plus purchaser authorization, one open attempt per order, savepoint collision retry and clear temporary unavailability |
+| Reservation/attempt invariants | Verified | PostgreSQL held-only destination/amount unique index, composite FK, immutable quote/history guards and deferred coherent-reservation check; real two-customer race, rollback and same-key tests |
+| Deadlines and expiry | Verified | Server/database clock, explicit idempotent expiry releases reservations without deleting attempts/evidence; normal submission rechecked after staging; order closure also cancels/releases bank attempts atomically |
+| Multiple private receipts | Verified | Existing `FileService`, bounded size and MIME/signature checks; append-only uploader/attempt/type/size/checksum/timestamp records; retries register one evidence object; no payment confirmation or ledger effect |
+| Late-payment foundation | Verified | Separate claim then late receipt path, permanently `manual_review`; original expired attempt and released reservation retained, including after reassignment; no settlement or automatic review |
+| Payment-only checkout DTO | Verified | Required bank/recipient/address only; both exact units and clean independent copy values, public locator/status, server time/deadline, normal/late eligibility; no wallet/service/customer dashboard data |
+| Audit and idempotency | Verified | Existing transaction-bound audit and `execute_once`; registered IDs/actions only, no transfer data, checkout tokens, paths or receipt secrets in audit |
+| Migration | Verified | Seven new tables; migrations 0001–0007 unchanged; seeded 0007 checkpoint downgrade/re-upgrade preserves order, ledger, storage and admin/customer audit history; metadata drift checked |
+
+Money stays **integer rials** in database, ledger, orders, funding, attempts and
+reservations. Incoming bank SMS in a future phase is already rial: never multiply it
+by ten again. Ordinary bot/admin price display remains toman. Payment checkout must
+show BOTH rial and toman simultaneously, with the whole destination row, rial row and
+toman row independently one-tap copyable in future UI. Example exact values are
+`3000150` rial and `300015` toman. Phase 3-A permits non-whole-toman prices: the DTO
+returns an integer toman when divisible by ten, otherwise `null` plus an exact decimal
+string/copy value (e.g. `500051` rial → `50005.1` toman), without float, rounding or
+repricing. Prominence preference cannot hide either unit; UI/preferences remain deferred.
+
+The normal payment window is configurable, default **15 minutes**. Expiry disables
+normal uploads even before a worker closes the durable row; release is an explicit
+transactional operation. The separate future action **«واریز خارج از زمان»** creates
+a manual-review claim and accepts multiple late receipts. It never reacquires the old
+amount. Future delayed SMS must remain attachable as manual evidence to the original
+attempt/claim, whose destination, amount and reservation history expose reassignment
+ambiguity. Receipt contents and any claimed amount are evidence, never payment facts.
+
+Receiving-address identity and private details are immutable; replacement requires a
+new destination and archival of the old one. Bank display edits are supported and
+attempts retain their original bank presentation. Private-file staging runs outside
+financial mutations; a crash, deadline crossing or concurrent retry may retain an
+unreferenced private file, following Phase 2's deliberate orphan-cleanup boundary.
+Sequential successful receipt retries stage no new file. Domain evidence/audit effects
+remain exactly once; no file identifier supplied by a customer is accepted.
+
+Downgrade remains destructive disposable maintenance, not production rollback. The
+0007 checkpoint removes payment tables but retains private storage, funding/ledger and
+success-audit rows; NOT VALID old-revision audit checks retain historical Phase 3-B
+actors while denying new Phase 3-B actions until re-upgrade. Archive/recovery planning
+is required for real data. Broader earlier-revision rollback is not a payment-history
+restoration mechanism.
+
+Focused command from `backend`: `TEST_DATABASE_URL=<dedicated *_test URL>
+.venv/bin/pytest -q tests/test_payments.py tests/test_payment_migration.py
+ tests/test_orders_wallet.py tests/test_orders_migration.py
+ tests/test_reliability_migration.py tests/test_audit.py --tb=short`: **133 passed**.
+PostgreSQL 17.11 and Redis 8.0.2 run natively in disposable temporary storage. The
+workspace lacked backend dependencies; `uv sync --frozen` installed them once without
+changing the lock. Final complete-suite counts and canonical validation results are
+recorded in the commit/task report, requiring no post-suite source edits. No frontend
+files changed; no web builds, Docker pull/start, real bank data or provider calls.
+
+Deferred intentionally: SMS ingestion/parsing/matching, automatic confirmation,
+payment allocations/settlement/revenue recognition, full manual-review decisions and
+Admin review UI, polished payment Mini App, referrals/refunds/auto-renew, live PasarGuard
+provisioning, Telegram customer/Admin Mini App flows, backups and public deployment.
+Phase 3-C has not begun.

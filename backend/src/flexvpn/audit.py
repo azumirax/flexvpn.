@@ -9,6 +9,14 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    BANK_SAVED = "bank.saved"
+    DESTINATION_SAVED = "destination.saved"
+    PAYMENT_POLICY_PUBLISHED = "payment_policy.published"
+    ATTEMPT_CREATED = "attempt.created"
+    ATTEMPT_EXPIRED = "attempt.expired"
+    ATTEMPT_CANCELLED = "attempt.cancelled"
+    RECEIPT_SUBMITTED = "receipt.submitted"
+    LATE_CLAIM_CREATED = "late_claim.created"
     ORDER_CREATED = "order.created"
     ORDER_FUNDED = "order.funded"
     ORDER_CANCELLED = "order.cancelled"
@@ -42,6 +50,12 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    BANK = "bank"
+    DESTINATION = "destination"
+    PAYMENT_POLICY = "payment_policy"
+    ATTEMPT = "attempt"
+    RECEIPT = "receipt"
+    LATE_CLAIM = "late_claim"
     ORDER = "order"
     USER = "user"
     ADMIN = "admin"
@@ -107,6 +121,34 @@ def record_order_action(
         action=action.value,
         target_type=AuditTarget.ORDER.value,
         target_id=order_id,
+    )
+    session.add(event)
+    session.flush()
+    return event
+
+
+def record_payment_action(
+    session: Session,
+    *,
+    actor_user_id: UUID,
+    action: AuditAction,
+    target_type: AuditTarget,
+    target_id: UUID,
+) -> AdminAuditLog:
+    allowed = {
+        AuditAction.ATTEMPT_CREATED: AuditTarget.ATTEMPT,
+        AuditAction.ATTEMPT_EXPIRED: AuditTarget.ATTEMPT,
+        AuditAction.ATTEMPT_CANCELLED: AuditTarget.ATTEMPT,
+        AuditAction.RECEIPT_SUBMITTED: AuditTarget.RECEIPT,
+        AuditAction.LATE_CLAIM_CREATED: AuditTarget.LATE_CLAIM,
+    }
+    if not session.in_transaction() or allowed.get(action) != target_type:
+        raise ValueError("Registered payment action and transaction required")
+    event = AdminAuditLog(
+        actor_user_id=actor_user_id,
+        action=action.value,
+        target_type=target_type.value,
+        target_id=target_id,
     )
     session.add(event)
     session.flush()

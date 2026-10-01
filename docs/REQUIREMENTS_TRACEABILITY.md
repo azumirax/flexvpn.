@@ -34,19 +34,19 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | In progress — immutable usage observations and stale/error retention verified; customer rename/display/URL rotation pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B payment-only checkout backend contract verified; Telegram handoff, UI and confirmation deferred |
 | Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q27 | مدیر تمام بانک‌های ایران را با آیکون و تنظیمات قابل تغییر داشته باشد؛ واریز فقط از SMS، بدون بانک API. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B multiple receiving destinations and archival/history verified; Admin UI deferred |
+| Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B expired-attempt manual-review claim/evidence foundation verified; matching and review decisions deferred |
+| Q27 | مدیر تمام بانک‌های ایران را با آیکون و تنظیمات قابل تغییر داشته باشد؛ واریز فقط از SMS، بدون بانک API. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B editable bank identity, private destinations and icon references verified; bank catalog assets, SMS and Admin UI deferred |
 | Q28 | پارسر بانک تجارت و دیگر بانک‌ها: فقط واریز؛ برداشت، خرید، رمز پویا و موجودی اعتبار نباشند؛ اطلاعات واقعی در ریپو نیاید. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q29 | مبلغ رزروشده باید هنگام سفارش هم‌زمان و در پنجره تطبیق یکتا باشد و ازدحام تاب بیاورد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q30 | اختلاف قیمت بسیار اندک و فقط رو به بالا، مقدار افزایش و سقف قابل مدیریت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q29 | مبلغ رزروشده باید هنگام سفارش هم‌زمان و در پنجره تطبیق یکتا باشد و ازدحام تاب بیاورد. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B PostgreSQL exact-amount reservations and two-customer races verified; delayed SMS handling deferred |
+| Q30 | اختلاف قیمت بسیار اندک و فقط رو به بالا، مقدار افزایش و سقف قابل مدیریت. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B typed/versioned upward-only initial/step/max policy and exact rial allocation verified; Admin UI deferred |
 | Q31 | موارد اختلاف/ابهام با اعلان و رسید به مدیر، تأیید/رد و علت نمایان به خریدار. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q32 | بعد از ۱۵ دقیقه عدم تأیید رسید، فوراً مدیران مطلع شوند؛ حالت دستی بدون انتظار SMS؛ کار سایر مدیران به‌روزرسانی و قفل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — Phase 3-A cash/bonus/combined holds and bank base remainder verified; exact-payment allocation/settlement deferred |
+| Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — Phase 3-A cash/bonus/combined holds and bank base remainder plus Phase 3-B exact-payment allocation verified; settlement deferred |
 | Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -95,11 +95,11 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B private multiple-receipt foundation verified; checkout UI and confirmation deferred |
 | F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | PLANNED/DEFERRED — no payment implementation |
+| F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B typed/versioned toman policy, integer-rial conversion and atomic exact reservations verified; Admin UI deferred |
+| F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | In progress — Phase 3-B separate late claim/receipt and manual-review-only expired context verified; delayed SMS evidence and review decisions deferred |
 | F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | In progress — separate immutable cost-per-GB integer-rial snapshot verified; net-profit reporting/recognition pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | In progress — domain regression 12+50 GB=62 GB and new expiry=effective time+30 days verified; provider-backed renewal pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
@@ -227,3 +227,30 @@ rollback and retained ledger/audit migration history. `IMPLEMENTATION_STATUS.md`
 records contracts, money-unit presentation/copy requirements and final-validation procedure.
 Those future UI/SMS rules are documentation only: canonical bank rials are never multiplied
 by 10; bot/admin presentation is tomans, and checkout must display/copy both units separately.
+
+
+## Phase 3-B backend evidence
+
+`payment_config.py`, `payments.py`, seven payment foundation models and migration
+`0008_payment_foundation` implement backend parts of **Q23/Q25–Q27/Q29/Q30/Q35,
+F11/F15/F18/F19 and I04**, extending **Q48/Q50/Q52–Q54/Q62/Q64** foundations.
+`test_payments.py` and `test_payment_migration.py` cover multiple/inactive destinations,
+historical archival, frozen order/policy quotes, exact uplift/exhaustion, real PostgreSQL
+two-customer races, same-key retries, server deadlines, release/reuse, multiple private
+receipts, late manual-review claims without reacquisition, purchaser authorization,
+zero settlement effects, and seeded migration preservation. Affected regression evidence
+and execution counts are in `IMPLEMENTATION_STATUS.md` Phase 3-B.
+
+Internal money and future incoming SMS amounts are **integer rials**. Only configured
+toman input converts ×10; normalized SMS must not be converted again. Ordinary bot/admin
+prices display tomans. Checkout exposes BOTH exact units, independent clean copy values,
+and a destination copy value; each practical row must be one-tap copyable in future UI.
+Integer toman is returned when exact; non-whole-toman Phase 3-A values retain an exact
+string, never a rounded/float price. UI prominence may change but neither unit may disappear.
+
+Normal uploads stop at the server deadline (configurable, default 15 minutes). A separate
+«واریز خارج از زمان» claim/receipt path always requires manual review and retains the
+original expired attempt and released reservation. Future delayed SMS must remain usable
+as manual evidence for that historical case, including after exact-amount reuse. SMS,
+matching, confirmation/settlement, complete review decisions, Admin/customer UI and the
+full Q/F product requirements remain incomplete; no Phase 3-C behavior is claimed.
