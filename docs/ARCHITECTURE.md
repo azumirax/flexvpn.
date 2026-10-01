@@ -9,7 +9,7 @@ Read this alongside FLEXVPN_SPEC.md and REQUIREMENTS_TRACEABILITY.md.
 | --- | --- |
 | Telegram bot | Main customer interface: onboarding, dashboard, services, traffic/time, plan selection, purchase/renewal orders, wallet, referrals, support and guides. |
 | Payment Mini App | Receive an existing bot-created order; display exact amount and destination; accept a receipt; display backend-confirmed payment status. |
-| Admin dashboard | Full management system, including plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration. |
+| Admin Telegram Mini App | Full management system, including plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration; server-verified Telegram initData plus authorized admin membership required. |
 | Python backend | Authoritative business services, database transactions, permissions and payment decisions shared by all interfaces. |
 | Workers | External operations, reconciliation, notifications and scheduled tasks. |
 
@@ -33,14 +33,15 @@ no Stars implementation is included.
   and readiness resolve this same graph, including when installed from a wheel.
 - `backend/tests`: isolated PostgreSQL integration tests and configuration/health tests.
 - `apps/payment`: payment-only Next.js shell; no order/receipt logic yet.
-- `apps/admin`: separate Next.js shell; no login or management endpoints yet.
+- `apps/admin`: separate Next.js shell; no external login or management UI yet. Protected management APIs exist in the backend.
 - `compose.yaml`: local PostgreSQL, Redis, migrations, API, worker and web services.
 - `.github/workflows/ci.yml`: locked installs, lint, formatting, types, tests, migration
   checks, installed-wheel readiness, web builds and an isolated container smoke job.
 
 Use PostgreSQL as the durable source of truth. Redis is the Celery broker and future cache;
-broker acknowledgment settings alone do not guarantee financial idempotency. Phase 2/3
-will implement the transactional outbox, operation keys, state transitions and recovery.
+broker acknowledgment settings alone do not guarantee financial idempotency. Phase 2
+implements ledger, transactional outbox, operation keys, state transitions and local recovery;
+Phase 3 business dispatchers and financial workflows remain deferred.
 
 The provider protocol expresses application terminology only. No PasarGuard endpoint,
 response field, mutation, activation timing or reset behavior has been invented. Verified
@@ -58,7 +59,7 @@ Telegram identity, admin record, `owner` role and `*` permission grant. Database
 locking serializes first installs. Identical reruns do nothing; different owner/configuration
 input fails without replacement. An incomplete owner role/membership is rejected without
 silently regranting privileges. Phase 2-A.1 supplies internal permission checks; authenticated
-ingress and enforcement in future handlers remain outstanding.
+Telegram ingress remains deferred; Phase 2 session-protected management handlers enforce RBAC.
 
 Configuration is published as a complete 0600 file without overwriting an existing file.
 All consumers validate the opened file's private permissions and reject symlinks/non-files.
@@ -73,9 +74,10 @@ rerunning bootstrap is not an ownership-transfer or configuration-edit mechanism
 
 ## Authentication and configuration boundaries
 
-The identity tables and owner grant are bootstrap data, not a working authentication system.
-Only public health routes exist today. Phase 2 must implement verified Telegram identity,
-separate admin sessions and server-side action permissions before exposing protected data.
+The identity tables and owner grant are bootstrap authorization data, not authentication proof.
+Phase 2 implements separate admin sessions and server-side action permissions for protected
+management data. Its internal principal handoff performs no external proof verification;
+Telegram Mini App initData must be verified before any later public session issuer is exposed.
 An optional username never authenticates an administrator; a `*` grant must never be
 accepted from request input or assigned through ordinary role-editing paths.
 

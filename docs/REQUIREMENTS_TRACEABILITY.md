@@ -3,6 +3,8 @@
 This is a **source-to-spec audit** of the user's 64 primary answers and 25 follow-up answers in the project discussion on 2026-09-30. This register is not a claim that any code exists. **All implementation statuses start as `Specified, not implemented`**. Agents must update `docs/IMPLEMENTATION_STATUS.md` separately with verified code/tests; do not falsify this audit.
 
 The latest Phase 1 clarification supersedes the earlier independent-website decision: the bot owns customer interactions and creates orders; a payment-only Telegram Mini App displays the destination/amount, collects a receipt and shows status; management remains in a separate admin dashboard. The backend alone confirms settlement. No Telegram Stars implementation was requested. Platform rules still apply to Telegram digital-service sales.
+The 2026-10-01 exit decisions further require Telegram Mini App-only administration;
+see the approved decision map below. Later customer/business behavior remains PLANNED/DEFERRED.
 
 Reference screenshots from the discussion: (a) example Telegram home image with three statistics, (b) example account/summary screen, (c)-(d) example timed card payment and receipt upload views. **Use as non-copy inspiration only**; the screenshots themselves have not been deposited into this repo.
 
@@ -24,7 +26,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | In progress — on_hold timestamps and trusted actual-VPN-use domain handoff verified; provider detection pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | In progress — immutable regular-version renewal intent, byte carryover/duration reset verified; live mutation and edge cases pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q14 | هیچ محدودیت تعداد دستگاه اعمال نشود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q15 | سرویس آزمایشی با حجم/زمان و قواعد ضدسوءاستفاده قابل تنظیم. | `FLEXVPN_SPEC.md` | In progress — policy/grant snapshots and concurrency-safe allowance verified; live trials and customer flow pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q15 | یک آزمایش برای هر حساب تأییدشده تلگرام؛ حجم/زمان و کنترل سوءاستفاده قابل تنظیم. | `FLEXVPN_SPEC.md` §2 | In progress — generic policy/grant snapshots and concurrency-safe allowance verified; verified customer single-trial rule/live trials deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q16 | کشورها معمولاً همه در یک لینک Subscription قرار می‌گیرند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; live PasarGuard adapter pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | In progress — one enabled PasarGuard master enforced by DB partial unique index; integration pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
@@ -56,14 +58,14 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q47 | داشبورد مدیریت تحت وب پیشرفته و مجزا. | `FLEXVPN_SPEC.md` | In progress — separate admin session API foundation; dashboard/login transport pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
+| Q47 | مدیریت فقط در مینی‌اپ تلگرام با اعتبارسنجی initData در سرور؛ شناسه عددی مجوز است، نه احراز هویت؛ بدون نام کاربری/رمز عبور. | `FLEXVPN_SPEC.md` §6 | In progress — separate admin session API foundation; Telegram initData verifier and management UI deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q50 | ویرایش محصولات، متن، عکس، دکمه، بنر، پلن، قیمت و قوانین بدون تغییر کد. | `FLEXVPN_SPEC.md` | In progress — authenticated catalog/pricing management API verified; other editable content/rules and UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q51 | پیام انبوه بخش‌بندی‌شده برای خریداران، غیرخریداران و نمایندگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q52 | گزارش و خروجی CSV/Excel با جست‌وجو و ثبت فعالیت‌ها. | `FLEXVPN_SPEC.md` | In progress — session actions use append-only audit; viewer/search/exports pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
-| Q53 | الزام امنیتی اختصاصی اضافه نشده؛ استانداردهای ضروری امنیت همچنان لازم‌اند. | `FLEXVPN_SPEC.md` | In progress — hashed admin sessions, Secure HttpOnly cookies, CSRF and rejection tests; broader security gates pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
-| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | In progress — persisted session state and retained immutable audit; wider retention/backup pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
+| Q53 | استانداردهای ضروری امنیت و تضمین‌های غیرقابل‌تنظیم احراز هویت/مجوز/حسابداری لازم‌اند. | `FLEXVPN_SPEC.md` §7 | In progress — sessions/CSRF, DB ledger guards, idempotency, outbox fencing and private storage verified; external ingress/release gates deferred; `docs/PHASE2_EXIT_AUDIT.md` |
+| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | In progress — immutable audit, terms/usage, posted ledger and retained reliability records verified; wider retention/backup deferred; `docs/PHASE2_EXIT_AUDIT.md` |
 | Q55 | فواصل چندساعته بکاپ قابل تغییر و ریستور آسان و تست‌شده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q56 | قوانین، حریم خصوصی، بازپرداخت و متن‌های فروش از پنل قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q57 | روی یکی از سرورهای موجود نصب شود و به پنل VPN از راه API وصل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -97,7 +99,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F19 | دریافت دیرهنگام ابتدا تطبیق سیستمی، در صورت ابهام بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | PLANNED/DEFERRED — no payment implementation |
 | F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | In progress — separate immutable cost-per-GB integer-rial snapshot verified; net-profit reporting/recognition pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | In progress — domain regression 12+50 GB=62 GB and new expiry=effective time+30 days verified; provider-backed renewal pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
@@ -115,7 +117,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 - [ ] Test device-specific imports and Telegram-native RTL UI on mobile/desktop; avoid general-purpose buyer Mini App.
 - [ ] Test service renewal with unused traffic rollover but no day accumulation, and test On Hold first connection.
 - [ ] Test wallets, refunds, direct referral payout on repeat purchases/renewals, reseller restrictions and promotional bonus.
-- [ ] Test encrypted, scheduled backups with a successful isolated restore and a manual safety confirmation before production restore.
+- [ ] Test scheduled restorable ZIP backups, configurable recent receipt count/retention, emergency pre-restore backup, integrity/compatibility checks and isolated restore; application ZIP password/encryption is not required.
 - [ ] Test accessibility and lighter motion/fallback for weak phones and clients without special emoji support.
 - [ ] Do not release to end users until all agreed functions are integrated and verified.
 
@@ -131,6 +133,34 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 - I03: Product/rule configuration belongs to the full admin dashboard; Telegram consumes it.
 - I04: Payment Mini App exposes no service, traffic, expiry, subscription, wallet, account or VPN configuration views.
 - These additions do not mark any Q/F requirement implemented; see IMPLEMENTATION_STATUS.md for evidence.
+
+## Approved exit decision map — 2026-10-01
+
+Canonical details live in the referenced spec sections, not duplicated here. All business/UI
+acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named primitives.
+
+| Decision | Existing requirement linkage | Canonical spec | Status / remaining acceptance |
+| --- | --- | --- | --- |
+| Native customer bot; payment-only customer Mini App | Q03/Q23/Q36, F06/F11, I04 | §1/§4 | PLANNED/DEFERRED — functional bot/payment handoff |
+| Destination and amount copying | Q23/Q37, F15/F17 | §4 | PLANNED/DEFERRED — clean values, mobile targets, unobtrusive feedback |
+| Configurable payment window, late evidence and multiple receipts | Q26/Q29/Q31/Q32, F15/F18/F19 | §4/§8.2 | PLANNED/DEFERRED — manual-only expired attempts; evidence retention |
+| Cash/bonus/combined funding and bank remainder | Q33–Q35, F18 | §3 | PLANNED/DEFERRED — ledger core exists; funding, cash-only transfers, bonus restrictions and uplift policy do not |
+| Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2 | PLANNED/DEFERRED — opt-in, configurable thresholds, insufficient-funds disablement, no silent recharge/discount application |
+| Compact renewal preview | Q13, F22 | §2 | PLANNED/DEFERRED — local byte carryover/time reset exists; preview and fulfillment do not |
+| Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
+| Verified-recipient gift purchase/renewal | Q46 | §2 | PLANNED/DEFERRED — confirmed identity, link resolution, any available plan and purchaser-error policy |
+| Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | PLANNED/DEFERRED — exclude bonus; reverse unspent commission without spent-commission debt |
+| Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | PLANNED/DEFERRED — purchase-time/traffic thresholds, separate source-card proof, manual payout |
+| One trial per verified Telegram account | Q15/Q42 | §2 | PLANNED/DEFERRED — generic allowance primitive exists; verified customer rule does not |
+| Telegram Mini App-only admin and authorized membership | Q47/Q48/Q53, I01/I02 | §6 | PLANNED/DEFERRED — internal session/RBAC boundary exists; initData verification/admin editor/menu/UI do not |
+| Global bot switch with retained admin/infrastructure access | Q50/Q56/Q64 | §6 | PLANNED/DEFERRED — editable maintenance response and auto-renew pause |
+| Typed/versioned business settings; fixed integrity invariants | Q50/Q55/Q56 | §6 | PLANNED/DEFERRED — broader configuration; Phase 2 catalog/policy snapshots and integrity guards exist |
+| ZIP backup and safe restore | Q54/Q55 | §6/§8.4 | PLANNED/DEFERRED — configurable interval/retention/recent images, optional dedicated bot, emergency backup/preflight; no ZIP encryption requirement |
+| Verified installed PasarGuard contract | Q17–Q19/Q57/Q62 | §8.4 | PLANNED/DEFERRED — adapter boundary exists; installed version/OpenAPI/source inspection and authorized tests remain |
+
+No new product decision here is marked implemented. See [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md)
+for the integrated foundation audit and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
+for historical phase evidence.
 
 ## Phase 2-B backend evidence
 
