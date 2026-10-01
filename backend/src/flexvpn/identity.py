@@ -5,6 +5,8 @@ verify its source before calling this service. No public linking endpoint exists
 """
 
 import re
+from dataclasses import dataclass
+from uuid import UUID
 
 from aiogram.types import User as TelegramUser
 from sqlalchemy import select, text
@@ -53,3 +55,37 @@ def link_telegram_user(session: Session, telegram_user: TelegramUser) -> Telegra
     return link_telegram_identity(
         session, telegram_id=telegram_user.id, username=telegram_user.username
     )
+
+
+@dataclass(frozen=True)
+class VerifiedCustomerPrincipal:
+    """Internal handoff from verified ingress, never construct from public ID claims.
+
+    Like VerifiedAdminPrincipal, this type does not verify external proof. No HTTP
+    issuer exists. TelegramIdentity rows originate exclusively in trusted linking.
+    """
+
+    user_id: UUID
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.user_id, UUID):
+            raise TypeError("Verified customer principal required")
+
+
+def require_customer(session: Session, actor: VerifiedCustomerPrincipal) -> UUID:
+    if not isinstance(actor, VerifiedCustomerPrincipal):
+        raise TypeError("Verified customer principal required")
+    require_verified_user(session, actor.user_id)
+    return actor.user_id
+
+
+def require_verified_user(session: Session, user_id: UUID) -> None:
+    if (
+        session.scalar(
+            select(User.id)
+            .join(TelegramIdentity, TelegramIdentity.user_id == User.id)
+            .where(User.id == user_id, User.is_active.is_(True))
+        )
+        is None
+    ):
+        raise PermissionError("An existing active verified FlexVPN user is required")

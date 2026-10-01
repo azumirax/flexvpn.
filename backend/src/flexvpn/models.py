@@ -82,7 +82,7 @@ class Installation(Base):
 
 
 class AdminAuditLog(Base):
-    """Append-only action metadata. Never store credentials or request/response bodies here."""
+    """Shared append-only audit stream (legacy table name); no secrets or raw payloads."""
 
     __tablename__ = "admin_audit_logs"
     __table_args__ = (
@@ -96,7 +96,8 @@ class AdminAuditLog(Base):
                 "'version.selected', 'provider.created', 'provider.updated', "
                 "'group.created', 'group.updated', 'mapping.created', "
                 "'mapping.updated', 'trial_policy.created', 'trial_policy.updated', "
-                "'trial.issued', 'subscription.disable_requested')"
+                "'trial.issued', 'subscription.disable_requested', 'order.created', "
+                "'order.funded', 'order.cancelled', 'order.invalidated')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -104,15 +105,24 @@ class AdminAuditLog(Base):
             (
                 "target_type IN ('user', 'admin', 'role', 'admin_session', 'category', "
                 "'product', 'product_version', 'provider', 'provider_group', "
-                "'provider_mapping', 'trial_policy', 'trial_grant', 'subscription')"
+                "'provider_mapping', 'trial_policy', 'trial_grant', 'subscription', 'order')"
             ),
             name="ck_admin_audit_target",
         ),
+        CheckConstraint(
+            "(actor_admin_id IS NOT NULL AND actor_user_id IS NULL) OR "
+            "(actor_admin_id IS NULL AND actor_user_id IS NOT NULL AND "
+            "action IN ('order.created','order.funded','order.cancelled','order.invalidated') "
+            "AND target_type = 'order')",
+            name="ck_audit_actor",
+        ),
+        Index("ix_audit_user_time", "actor_user_id", "created_at"),
         Index("ix_admin_audit_actor_time", "actor_admin_id", "created_at"),
         Index("ix_admin_audit_target_time", "target_type", "target_id", "created_at"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    actor_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(64))
     target_type: Mapped[str] = mapped_column(String(16))
     # Polymorphic reference: retain target identifier even if a role is later removed.
@@ -770,3 +780,128 @@ class StoredFile(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="stored")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ServiceOrder(Base):
+    """One service item per order; commercial terms are frozen on creation."""
+
+    __tablename__ = "service_orders"
+    __table_args__ = (
+        CheckConstraint("kind IN ('purchase','renewal')", name="ck_order_kind"),
+        CheckConstraint(
+            "(kind = 'purchase' AND target_subscription_id IS NULL) OR "
+            "(kind = 'renewal' AND target_subscription_id IS NOT NULL)",
+            name="ck_order_target",
+        ),
+        ForeignKeyConstraint(
+            ["target_subscription_id", "beneficiary_user_id"],
+            ["subscriptions.id", "subscriptions.user_id"],
+            name="fk_order_target_owner",
+        ),
+        CheckConstraint(
+            "status IN ('pending','reserved','cancelled','invalidated')", name="ck_order_status"
+        ),
+        CheckConstraint("traffic_bytes > 0 AND duration_days > 0", name="ck_order_entitlement"),
+        CheckConstraint(
+            "selling_price_rial > 0 AND service_amount_rial = selling_price_rial "
+            "AND cost_per_gb_rial >= 0",
+            name="ck_order_money",
+        ),
+        CheckConstraint("price_policy = 'catalog_version'", name="ck_order_price_policy"),
+        CheckConstraint(
+            "(status IN ('cancelled','invalidated')) = (closed_at IS NOT NULL)",
+            name="ck_order_closed",
+        ),
+        CheckConstraint(
+            "updated_at >= created_at AND closed_at >= created_at", name="ck_order_time"
+        ),
+        Index("ix_order_purchaser_time", "purchaser_user_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    purchaser_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    beneficiary_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    target_subscription_id: Mapped[UUID | None] = mapped_column()
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
+    product_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_days: Mapped[int] = mapped_column(Integer)
+    selling_price_rial: Mapped[int] = mapped_column(BigInteger)
+    cost_per_gb_rial: Mapped[int] = mapped_column(BigInteger)
+    service_amount_rial: Mapped[int] = mapped_column(BigInteger)
+    price_policy: Mapped[str] = mapped_column(String(32), server_default="catalog_version")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WalletAccount(Base):
+    __tablename__ = "wallet_accounts"
+    __table_args__ = (
+        UniqueConstraint("user_id", "source", name="uq_wallet_user_source"),
+        CheckConstraint("source IN ('cash','promotional')", name="ck_wallet_source"),
+        CheckConstraint("revision >= 0", name="ck_wallet_revision"),
+    )
+    account_id: Mapped[UUID] = mapped_column(ForeignKey("ledger_accounts.id"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    source: Mapped[str] = mapped_column(String(16))
+    # Serialization fence, never a cached balance.
+    revision: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OrderFunding(Base):
+    __tablename__ = "order_funding"
+    __table_args__ = (
+        CheckConstraint("mode IN ('cash','bonus','combined')", name="ck_funding_mode"),
+        CheckConstraint(
+            "service_amount_rial > 0 AND cash_contribution_rial >= 0 AND "
+            "promotional_contribution_rial >= 0 AND bank_base_remainder_rial >= 0",
+            name="ck_funding_amounts",
+        ),
+        CheckConstraint(
+            "service_amount_rial::numeric = cash_contribution_rial::numeric + "
+            "promotional_contribution_rial::numeric + bank_base_remainder_rial::numeric",
+            name="ck_funding_total",
+        ),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    service_amount_rial: Mapped[int] = mapped_column(BigInteger)
+    cash_contribution_rial: Mapped[int] = mapped_column(BigInteger)
+    promotional_contribution_rial: Mapped[int] = mapped_column(BigInteger)
+    bank_base_remainder_rial: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WalletHold(Base):
+    __tablename__ = "wallet_holds"
+    __table_args__ = (
+        UniqueConstraint("order_id", "source", name="uq_hold_order_source"),
+        ForeignKeyConstraint(
+            ["user_id", "source"],
+            ["wallet_accounts.user_id", "wallet_accounts.source"],
+            name="fk_hold_wallet",
+        ),
+        CheckConstraint("amount_rial > 0", name="ck_hold_amount"),
+        CheckConstraint("status IN ('active','released','consumed')", name="ck_hold_status"),
+        CheckConstraint("(status = 'active') = (closed_at IS NULL)", name="ck_hold_closed"),
+        CheckConstraint(
+            "(status = 'consumed') = (consumed_entry_id IS NOT NULL)", name="ck_hold_consumed"
+        ),
+        CheckConstraint("closed_at >= created_at", name="ck_hold_time"),
+        UniqueConstraint("consumed_entry_id", "user_id", "source", name="uq_hold_consumption"),
+        Index(
+            "ix_hold_wallet_active", "user_id", "source", postgresql_where=text("status = 'active'")
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    source: Mapped[str] = mapped_column(String(16))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(16), server_default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    consumed_entry_id: Mapped[UUID | None] = mapped_column(ForeignKey("journal_entries.id"))

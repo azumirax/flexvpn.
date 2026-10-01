@@ -3,7 +3,8 @@
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
-and validated natively. Historical phase results are below; the integrated baseline and
+and validated natively. Phase 3-A order/wallet funding evidence is recorded below;
+payment and settlement remain deferred. Historical phase results are below; the integrated baseline and
 current limitations are in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). Container startup
 remains unverified: previous pulls returned `Forbidden`; the exit audit encountered Docker
 Hub's unauthenticated pull rate limit. No production services or real credentials were used.
@@ -500,10 +501,100 @@ Telegram Mini App initData; verifier/transport, admin/role management, audit vie
 Phase 2-B catalog/versioned base pricing and Phase 2-C subscription/trial/provider
 foundations, plus Phase 2-D ledger, general idempotency/outbox and private storage, are
 complete within their scoped backend boundaries. Broader configuration and admin interfaces
-remain later scoped work. Phase 3 financial business flows are still unimplemented.
+remain later scoped work. Phase 3-A orders and wallet reservation now have the scoped evidence below; payment,
+settlement and the remaining Phase 3 financial business flows are unimplemented.
 Business-flow financial and live provider lifecycle tests remain outstanding; core ledger,
 idempotency, outbox, storage and local lifecycle invariants have the evidence above.
 
 The scoped Phase 2 backend primitives are implemented; the exit verdict and final-validation
 gate are recorded in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). No Phase 3 work is part
 of this audit. Container deployment verification remains outstanding.
+
+
+## Phase 3-A — orders and wallet funding
+
+Base: freshly fetched `origin/main` **e0b8c057ac6a54944909ff987539613af8426adf**,
+with the merged Phase 2 exit audit and sole head `0006_core_reliability` verified.
+Branch: `feat/phase3-a-orders-wallet-funding`. This slice contributes backend parts of
+**Q09/Q10/Q13/Q33–Q35/Q46/Q52–Q54/Q62/Q64, F21/F22**, preserving funding provenance
+for later **Q38/F20**. No whole UI, payment, referral or release requirement is complete.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Orders and quotes | Verified | `orders.py`, `ServiceOrder`: one service item per UUID order; purchase/renewal, separate purchaser/beneficiary, composite renewal-owner FK, frozen product/version/bytes/days/selling price/cost/base price and catalog-version policy; DB rejects historical edits/deletes |
+| Recipient and privacy boundary | Verified (internal only) | Existing active trusted-linked Telegram identity required; `VerifiedCustomerPrincipal` mirrors the existing verified admin handoff; purchaser-only read/fund/close and explicit DTOs omit provider fields, secrets, cost and unrelated recipient metadata |
+| Wallet identity and balance | Verified | `wallet.py`: unique user/source liability accounts; posted ledger credits minus debits minus active holds; separate cash/promotional sources; no balance column, Redis authority or credit-setting endpoint |
+| Reservations and funding | Verified | Immutable one-plan-per-order cash/bonus/combined allocation; bonus-first combined policy in application service; cash/promotional/bank-base remainder persisted explicitly; no uplift or revenue posting |
+| PostgreSQL financial guards | Verified | Account revision write fences serialize sorted source locks, holds and ledger posting; stale repeatable-read snapshots abort; DB prevents spending held funds and deferred constraints require matching order/plan/hold amounts and lifecycle |
+| Unpaid cancellation/invalidation | Verified | Idempotent terminal close releases only that order's active holds, retains allocation/history and restores availability; manual invalidation covers abandoned quotes without introducing a payment timer |
+| Idempotency and audit | Verified | Reuses `execute_once` with purchaser-scoped keys and fingerprints; conflicts on changed requests; nested rollback covers allocation/holds/audit; existing append-only audit stream now supports an exclusive customer actor for registered order actions |
+| Migration `0007_orders_wallet` | Verified | Four tables; seeded 0006 downgrade/re-upgrade retains prior ledger, identities/catalog and customer/admin audit attribution; constraints, triggers, BIGINT money and metadata drift checked |
+
+Service contract: trusted ingress must independently verify the customer before constructing
+`VerifiedCustomerPrincipal`; a numeric ID, UUID or Python dataclass is not authentication.
+The existing `identity.py` trusted linking boundary supplies the persisted verified-user
+relationship. No public customer issuer, endpoint, session system or Telegram verifier was
+added. Gift-link parsing and verified-recipient display/confirmation belong to later UI.
+All mutations require a caller-owned transaction and make no external calls. A quote captures
+the catalog at creation; later price publication/archive does not reprice or invalidate it.
+Funding is finalized once; cancel/invalidate and create a new order to choose a new allocation.
+Idempotent replay returns the durable order's **current** status, so replay after cancellation
+cannot imply that historical contributions remain reserved. `reserved` never means paid.
+
+Holds have stable source/order identity, positive integer amount, creation/closure times and
+a guarded consumed-entry reference for later settlement. Phase 3-A permits active → released
+only with unpaid order closure. Consumption requires a future settlement implementation and
+migration extending the state guards; it cannot currently free funds without a debit. No
+expiration worker or assumed 15-minute bank timer is present. Later cash transfers/refunds
+must respect these wallet fences; promotional funds remain service-only in this slice.
+Real-money service provenance is cash contribution + bank base remainder; promotional
+contribution is separate. This is a quoted base, not evidence of payment or commission earned.
+
+The historical `admin_audit_logs` name is retained to reuse the existing audit system.
+Exactly one admin/customer actor is required, and customer actors can only record registered
+order actions. Downgrade is **destructive disposable maintenance**, not production rollback:
+order/funding/hold/wallet mappings are removed, while ledger postings and audit rows remain.
+Customer actor columns/index and nullable admin attribution are retained on downgrade;
+`NOT VALID` checks preserve history while rejecting new customer events at the old revision.
+Re-upgrade restores/validates the expanded checks without changing attribution. Archive and
+recovery planning are required before real-data schema rollback; no older migration changed.
+
+Focused evidence: `tests/test_orders_wallet.py`, `tests/test_orders_migration.py`, plus the
+changed head assertion in `tests/test_reliability_migration.py` and existing audit tests.
+Coverage includes integer-rial allocation including non-whole-toman prices, catalog edits,
+self/gift renewal, authorization, concurrent same-key and mixed-source operations, raw SQL
+overspend, both posting/hold race orders at READ COMMITTED and REPEATABLE READ, partial-failure
+rollback and retained migration history. The first run passed 60 tests; the expanded run
+found one missing test import (78 passed/1 failed), corrected before final validation.
+Final test counts and executed canonical checks are recorded in the commit message and task
+report, avoiding any source change after the final complete backend suite.
+
+Validation uses frozen backend dependencies and disposable native PostgreSQL 17.11 / Redis
+8.0.2. No Docker pull/start, frontend build, provider call, deployment or Phase 3-B work.
+Required final commands from `backend`: `TEST_DATABASE_URL=<dedicated *_test URL>
+.venv/bin/pytest -q --tb=short` (one complete run after the final tree), `.venv/bin/ruff check .`,
+`.venv/bin/ruff format --check .`, `.venv/bin/mypy src`, Alembic heads/upgrade/check/base
+round-trip/check, and `uv build --wheel` with isolated installation/readiness outside checkout.
+
+### Canonical money and future presentation contract
+
+- Storage, ledger, wallets, orders, holds and funding use **integer rials**. New technical
+  monetary fields end in `_rial`; existing Phase 2 `_rials` fields keep the same unit.
+  The backend never accepts a buyer-supplied price or wallet balance. No float money or
+  implicit conversion is introduced. Ledger postings remain the accounting source of truth.
+- Future bank SMS amounts already in rials enter canonical storage directly: **never
+  multiply them by 10 again**. Only a toman-denominated setting/input converts by ×10.
+- Future ordinary Telegram bot/admin money display uses tomans (rials ÷10). Never silently
+  truncate or round a non-whole-toman value for a display requiring integer tomans.
+- Future checkout must always show both units, with rials prominent and tomans visible.
+  `3,000,150 ریال` and `300,015 تومان` copy independently as `3000150` and `300015`:
+  no separators, currency labels or whitespace. Destination fields also support copy;
+  preference may change prominence but cannot hide either amount.
+- Future +5/+10/+15 toman matching adjustments are exactly +50/+100/+150 rials. Uplift
+  is neither service base price nor wallet/promotional credit. Allocation, SMS parsing,
+  checkout copy behavior and all payment/admin/customer UI remain **not implemented**.
+
+Deferred: banks/destinations, payment attempts/exact allocation/checkout, receipt/SMS/manual
+review, settlement/revenue, referral commissions, refunds, transfers/bonus grants/reseller
+pricing/campaigns, gift-link parsing/UI, auto-renew, live PasarGuard provisioning, Telegram
+customer/Admin Mini App UI, backups and deployment. Do not infer full Phase 3 completion.

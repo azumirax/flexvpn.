@@ -46,7 +46,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q32 | بعد از ۱۵ دقیقه عدم تأیید رسید، فوراً مدیران مطلع شوند؛ حالت دستی بدون انتظار SMS؛ کار سایر مدیران به‌روزرسانی و قفل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — Phase 3-A cash/bonus/combined holds and bank base remainder verified; exact-payment allocation/settlement deferred |
 | Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -144,11 +144,11 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Native customer bot; payment-only customer Mini App | Q03/Q23/Q36, F06/F11, I04 | §1/§4 | PLANNED/DEFERRED — functional bot/payment handoff |
 | Destination and amount copying | Q23/Q37, F15/F17 | §4 | PLANNED/DEFERRED — clean values, mobile targets, unobtrusive feedback |
 | Configurable payment window, late evidence and multiple receipts | Q26/Q29/Q31/Q32, F15/F18/F19 | §4/§8.2 | PLANNED/DEFERRED — manual-only expired attempts; evidence retention |
-| Cash/bonus/combined funding and bank remainder | Q33–Q35, F18 | §3 | PLANNED/DEFERRED — ledger core exists; funding, cash-only transfers, bonus restrictions and uplift policy do not |
+| Cash/bonus/combined funding and bank remainder | Q33–Q35, F18 | §3 | In progress — Phase 3-A cash/bonus/combined funding and source-separated holds verified; transfers, bonus grants, exact uplift and settlement deferred |
 | Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2 | PLANNED/DEFERRED — opt-in, configurable thresholds, insufficient-funds disablement, no silent recharge/discount application |
 | Compact renewal preview | Q13, F22 | §2 | PLANNED/DEFERRED — local byte carryover/time reset exists; preview and fulfillment do not |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
-| Verified-recipient gift purchase/renewal | Q46 | §2 | PLANNED/DEFERRED — confirmed identity, link resolution, any available plan and purchaser-error policy |
+| Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — Phase 3-A verified-recipient orders and renewal-owner checks verified; link resolution, confirmation UI and purchaser-error policy deferred |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | PLANNED/DEFERRED — exclude bonus; reverse unspent commission without spent-commission debt |
 | Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | PLANNED/DEFERRED — purchase-time/traffic thresholds, separate source-card proof, manual payout |
 | One trial per verified Telegram account | Q15/Q42 | §2 | PLANNED/DEFERRED — generic allowance primitive exists; verified customer rule does not |
@@ -209,3 +209,21 @@ provider identity, atomic outbox intent/claim recovery and private-path/integrit
 `IMPLEMENTATION_STATUS.md` Phase 2-D records exact validation and service contracts, including
 at-least-once delivery, safe local-effect retries, file/metadata crash boundaries and deferred
 business authorization. No full Q/F requirement or release gate is marked complete.
+
+
+## Phase 3-A backend evidence
+
+`orders.py`, `wallet.py` and migration `0007_orders_wallet` implement the internal
+order/immutable-quote and ledger-backed wallet-reservation parts of **Q09/Q10/Q13,
+Q33–Q35/Q46, F21/F22**, extending **Q52–Q54/Q62/Q64** and validation **Q60/F25**.
+Separate cash/promotional/bank-base provenance supports later **Q38/F20** commission rules;
+no commission, revenue, transfer, bonus grant or refund is implemented. Complete Q/F
+requirements remain In progress or deferred, including all customer/admin/payment UI.
+
+`test_orders_wallet.py` and `test_orders_migration.py` cover self/gift orders and renewals,
+verified recipients, ownership/privacy, frozen catalog history, integer-rial allocation,
+idempotent funding/release, real PostgreSQL concurrency and posting/hold fences, atomic
+rollback and retained ledger/audit migration history. `IMPLEMENTATION_STATUS.md` Phase 3-A
+records contracts, money-unit presentation/copy requirements and final-validation procedure.
+Those future UI/SMS rules are documentation only: canonical bank rials are never multiplied
+by 10; bot/admin presentation is tomans, and checkout must display/copy both units separately.
