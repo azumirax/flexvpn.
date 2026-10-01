@@ -1,0 +1,253 @@
+"""Internal pre-payment services. Caller owns commit; no customer HTTP auth is implied.
+
+The principal must come from independently verified ingress. Return explicit safe DTOs,
+never a beneficiary subscription, provider account, configuration or cost basis.
+"""
+
+from enum import StrEnum
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from flexvpn.audit import AuditAction, record_order_action
+from flexvpn.catalog import resolve_current_version
+from flexvpn.idempotency import Outcome, execute_once
+from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
+from flexvpn.ledger import require_transaction
+from flexvpn.models import OrderFunding, ServiceOrder, Subscription, WalletHold
+from flexvpn.wallet import lock_wallets, spendable
+
+
+class OrderKind(StrEnum):
+    PURCHASE = "purchase"
+    RENEWAL = "renewal"
+
+
+class FundingMode(StrEnum):
+    CASH = "cash"
+    BONUS = "bonus"
+    COMBINED = "combined"
+
+
+class OrderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    product_id: UUID
+    beneficiary_user_id: UUID
+    kind: OrderKind = OrderKind.PURCHASE
+    target_subscription_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "OrderInput":
+        if (self.kind == OrderKind.RENEWAL) != (self.target_subscription_id is not None):
+            raise ValueError("Only renewal requires a target subscription")
+        return self
+
+
+class FundingView(BaseModel):
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+    mode: FundingMode
+    service_amount_rial: int
+    cash_contribution_rial: int
+    promotional_contribution_rial: int
+    bank_base_remainder_rial: int
+
+
+class OrderView(BaseModel):
+    model_config = ConfigDict(from_attributes=True, frozen=True)
+    id: UUID
+    purchaser_user_id: UUID
+    beneficiary_user_id: UUID
+    kind: OrderKind
+    target_subscription_id: UUID | None
+    status: str
+    product_id: UUID
+    product_version_id: UUID
+    traffic_bytes: int
+    duration_days: int
+    service_amount_rial: int
+    funding: FundingView | None = None
+
+
+def _owned(session: Session, user_id: UUID, order_id: UUID, *, lock: bool = False) -> ServiceOrder:
+    query = select(ServiceOrder).where(
+        ServiceOrder.id == order_id, ServiceOrder.purchaser_user_id == user_id
+    )
+    if lock:
+        query = query.with_for_update()
+    order = session.scalar(query.execution_options(populate_existing=True))
+    if order is None:
+        raise LookupError("Order not found")
+    return order
+
+
+def read_order(session: Session, actor: VerifiedCustomerPrincipal, order_id: UUID) -> OrderView:
+    order = _owned(session, require_customer(session, actor), order_id)
+    funding = session.get(OrderFunding, order.id)
+    return OrderView.model_validate(order).model_copy(
+        update={
+            "funding": FundingView.model_validate(funding) if funding else None,
+        }
+    )
+
+
+def create_order(
+    session: Session, actor: VerifiedCustomerPrincipal, *, key: str, data: OrderInput
+) -> OrderView:
+    require_transaction(session)
+    user_id = require_customer(session, actor)
+    data = OrderInput.model_validate(data)
+
+    def effect() -> Outcome:
+        require_verified_user(session, data.beneficiary_user_id)
+        if (
+            data.kind == OrderKind.RENEWAL
+            and session.scalar(
+                select(Subscription.id).where(
+                    Subscription.id == data.target_subscription_id,
+                    Subscription.user_id == data.beneficiary_user_id,
+                )
+            )
+            is None
+        ):
+            raise ValueError("Renewal target must belong to the beneficiary")
+        # A single catalog query selects a consistent, immutable quote at this instant.
+        version = resolve_current_version(session, data.product_id)
+        if version is None:
+            raise ValueError("Product is unavailable")
+        order = ServiceOrder(
+            purchaser_user_id=user_id,
+            beneficiary_user_id=data.beneficiary_user_id,
+            kind=data.kind.value,
+            target_subscription_id=data.target_subscription_id,
+            product_id=version.product_id,
+            product_version_id=version.id,
+            traffic_bytes=version.traffic_bytes,
+            duration_days=version.duration_days,
+            selling_price_rial=version.selling_price_rials,
+            cost_per_gb_rial=version.cost_per_gb_rials,
+            service_amount_rial=version.selling_price_rials,
+        )
+        session.add(order)
+        session.flush()
+        record_order_action(
+            session, actor_user_id=user_id, action=AuditAction.ORDER_CREATED, order_id=order.id
+        )
+        return Outcome("service_order", order.id)
+
+    result = execute_once(
+        session,
+        scope=f"order.create.{user_id}",
+        key=key,
+        request=data.model_dump(mode="json"),
+        effect=effect,
+    )
+    return read_order(session, actor, result.result_id)
+
+
+def reserve_funding(
+    session: Session,
+    actor: VerifiedCustomerPrincipal,
+    order_id: UUID,
+    *,
+    key: str,
+    mode: FundingMode,
+) -> OrderView:
+    require_transaction(session)
+    user_id = require_customer(session, actor)
+    mode = FundingMode(mode)
+
+    def effect() -> Outcome:
+        order = _owned(session, user_id, order_id, lock=True)
+        if order.status != "pending":
+            raise ValueError("Only an unfunded pending order can reserve funding")
+        wallets = {w.source: w for w in lock_wallets(session, user_id)}
+        remaining = order.service_amount_rial
+        promotional = cash = 0
+        if mode in (FundingMode.BONUS, FundingMode.COMBINED):
+            promotional = min(remaining, spendable(session, wallets["promotional"]))
+            remaining -= promotional
+        if mode in (FundingMode.CASH, FundingMode.COMBINED):
+            cash = min(remaining, spendable(session, wallets["cash"]))
+            remaining -= cash
+        funding = OrderFunding(
+            order_id=order.id,
+            mode=mode.value,
+            service_amount_rial=order.service_amount_rial,
+            cash_contribution_rial=cash,
+            promotional_contribution_rial=promotional,
+            bank_base_remainder_rial=remaining,
+        )
+        session.add(funding)
+        for source, amount in (("cash", cash), ("promotional", promotional)):
+            if amount:
+                session.add(
+                    WalletHold(
+                        order_id=order.id, user_id=user_id, source=source, amount_rial=amount
+                    )
+                )
+        order.status = "reserved"
+        session.flush()
+        record_order_action(
+            session, actor_user_id=user_id, action=AuditAction.ORDER_FUNDED, order_id=order.id
+        )
+        return Outcome("service_order", order.id)
+
+    result = execute_once(
+        session,
+        scope=f"order.fund.{user_id}",
+        key=key,
+        request={"order_id": str(order_id), "mode": mode.value},
+        effect=effect,
+    )
+    return read_order(session, actor, result.result_id)
+
+
+def close_order(
+    session: Session,
+    actor: VerifiedCustomerPrincipal,
+    order_id: UUID,
+    *,
+    key: str,
+    invalidate: bool = False,
+) -> OrderView:
+    """Cancel or explicitly invalidate an abandoned unpaid quote; retain all history.
+
+    No bank timeout is assumed. A fresh quote requires a new order, never rewriting
+    the frozen allocation. Consumption/settlement is deliberately not exposed.
+    """
+    require_transaction(session)
+    user_id = require_customer(session, actor)
+    if type(invalidate) is not bool:
+        raise TypeError("invalidate must be boolean")
+    status = "invalidated" if invalidate else "cancelled"
+
+    def effect() -> Outcome:
+        order = _owned(session, user_id, order_id, lock=True)
+        if order.status in ("cancelled", "invalidated"):
+            return Outcome("service_order", order.id)
+        lock_wallets(session, user_id)
+        now = session.scalar(select(func.clock_timestamp()))
+        for hold in session.scalars(select(WalletHold).where(WalletHold.order_id == order.id)):
+            if hold.status != "active":
+                raise ValueError("Only unpaid active funding can be released")
+            hold.status, hold.closed_at = "released", now
+        order.status, order.closed_at = status, now
+        session.flush()
+        record_order_action(
+            session,
+            actor_user_id=user_id,
+            action=AuditAction.ORDER_INVALIDATED if invalidate else AuditAction.ORDER_CANCELLED,
+            order_id=order.id,
+        )
+        return Outcome("service_order", order.id)
+
+    result = execute_once(
+        session,
+        scope=f"order.close.{user_id}",
+        key=key,
+        request={"order_id": str(order_id), "status": status},
+        effect=effect,
+    )
+    return read_order(session, actor, result.result_id)
