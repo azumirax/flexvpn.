@@ -258,6 +258,8 @@ def test_uncertain_or_shadow_never_settles(
         assert session.scalar(select(AmountReservation.status)) == "held"
         if mode in ("TEST", "SHADOW"):
             assert session.get(SmsProcessing, event).outcome == "WOULD_MATCH"
+        if mode in ("UNDER", "OVER"):
+            assert len(session.get(SmsProcessing, event).candidate_ids) == 1
 
 
 def test_manual_accept_no_sms_and_wallet_credit(
@@ -980,7 +982,8 @@ def test_tejarat_pipeline_and_mapping_ambiguity(
     )
     message = (
         f"*بانک تجارت*\nحساب: {ACCOUNT}\nواریز: {view.expected_amount_rial:,} ریال\n"
-        f"از طريق: شتاب\nمانده: 999,999,999 ریال\n{local.year}/{local.month:02}/{local.day:02}\n{local.hour:02}:{local.minute:02}"
+        f"از طريق: شتاب\nمانده: 999,999,999 ریال\n{local.year}/{local.month:02}/{local.day:02}\n"
+        f"{local.hour:02}:{local.minute:02}"
     )
     event = deliver(engine, setup, sms_setup, body=message, sender="TejaratBank")
     with Session(engine) as session:
@@ -1009,6 +1012,7 @@ def test_protected_http_health_shadow_and_receipt(
         rid = session.scalar(select(PaymentReview.id))
     with TestClient(create_app(), base_url="https://api.example.test") as client:
         assert client.get(f"/admin/payments/sms/{event}").status_code == 401
+        assert client.get(f"/admin/payments/sms/{event}/raw").status_code == 401
         client.cookies.set(ADMIN_COOKIE, phase2_owner.credential.get_secret_value())
         health = client.get("/admin/payments/devices").json()[0]
         assert (
@@ -1017,6 +1021,9 @@ def test_protected_http_health_shadow_and_receipt(
         assert "signing_key_file_id" not in health
         preview = client.get(f"/admin/payments/sms/{event}").json()
         assert preview["outcome"] == "WOULD_MATCH" and preview["is_test"]
+        raw_response = client.get(f"/admin/payments/sms/{event}/raw")
+        assert raw_response.json()["payload"]["sender"] == "+989000000000"
+        assert raw_response.headers["cache-control"] == "no-store"
         response = client.get(f"/admin/payments/reviews/{rid}/receipts/{receipt.id}")
         assert response.status_code == 200 and response.content.startswith(b"%PDF")
         assert client.get(f"/admin/payments/reviews/{rid}/receipts/{uuid4()}").status_code == 404
@@ -1033,3 +1040,200 @@ def test_protected_http_health_shadow_and_receipt(
             == 202
         )
         assert client.post(f"/webhooks/sms/{sms_setup}", content=raw).status_code == 401
+
+
+def test_new_bank_purchase_keeps_available_wallet_funds(engine, setup, data, phase2_owner):
+    from test_orders_wallet import credit
+    from test_payments import expired
+
+    from flexvpn.models import OrderFunding
+    from flexvpn.wallet import read_wallets
+
+    _, old = expired(engine, data, phase2_owner)
+    with Session(engine) as session, session.begin():
+        credit(session, data, cash=900000, promotional=900000)
+        fresh = payments.new_purchase(session, data.actor, old.public_token, key="fresh-bank")
+        row = session.scalar(
+            select(PaymentAttempt).where(PaymentAttempt.public_token == fresh.public_token)
+        )
+        funding = session.get(OrderFunding, row.order_id)
+        assert funding.bank_base_remainder_rial == funding.service_amount_rial
+        assert fresh.expected_amount_rial != old.expected_amount_rial
+        assert not list(session.scalars(select(WalletHold)))
+        assert {w.posted_balance_rial for w in read_wallets(session, data.actor)} == {900000}
+
+
+def test_historical_amount_reuse_never_automatically_settles(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    from test_payments import configure, expired
+
+    _, old = expired(engine, data, phase2_owner)
+    configure(engine, phase2_owner, window_seconds=900)
+    _, fresh = new_attempt(engine, data, monkeypatch)
+    assert fresh.expected_amount_rial == old.expected_amount_rial
+    submit(engine, setup, data, fresh)
+    event = deliver(engine, setup, sms_setup, body=body(fresh.expected_amount_rial))
+    with Session(engine) as session:
+        assert count(session, AcceptedPayment) == 0
+        assert "MULTIPLE_CANDIDATES" in session.get(SmsProcessing, event).reasons
+        assert count(session, PaymentReview) == 2
+
+
+def test_test_sender_cannot_be_promoted_or_consume_production_evidence(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    from flexvpn.models import SmsEvidenceConsumption
+
+    _, view = new_attempt(engine, data, monkeypatch)
+    submit(engine, setup, data, view)
+    event = deliver(
+        engine, setup, sms_setup, body=body(view.expected_amount_rial), sender="+989000000000"
+    )
+    with Session(engine) as session, session.begin():
+        with pytest.raises(ValueError, match="namespace"):
+            configure_sender(
+                session,
+                phase2_owner.principal,
+                sender="+989000000000",
+                bank_id=setup.bank,
+                is_test=False,
+            )
+        assert count(session, SmsEvidenceConsumption) == count(session, JournalEntry) == 0
+        assert count(session, PaymentReview) == 0
+    process_event(engine, setup.files, event)
+    with Session(engine) as session:
+        assert count(session, AcceptedPayment) == 0
+        assert session.get(SmsProcessing, event).outcome == "WOULD_MATCH"
+
+
+def test_same_receipt_bytes_cannot_fund_two_payments(
+    engine, setup, data, phase2_owner, monkeypatch
+):
+    from sqlalchemy.exc import IntegrityError
+
+    for index in range(2):
+        _, view = new_attempt(engine, data, monkeypatch)
+        submit(engine, setup, data, view, key=f"receipt-{index}")
+        with Session(engine) as session, session.begin():
+            aid = session.scalar(
+                select(PaymentAttempt.id).where(PaymentAttempt.public_token == view.public_token)
+            )
+            reevaluate_attempt(session, aid)
+            rid = session.scalar(select(PaymentReview.id).where(PaymentReview.attempt_id == aid))
+
+        def accept(rid=rid, view=view, index=index):
+            with Session(engine) as session, session.begin():
+                decide_review(
+                    session,
+                    phase2_owner.principal,
+                    rid,
+                    DecisionInput(
+                        action="ACCEPT",
+                        note="Checked independently",
+                        actual_amount_rial=view.expected_amount_rial,
+                    ),
+                    key=f"receipt-reuse-{index}",
+                )
+
+        if index:
+            with pytest.raises(IntegrityError):
+                accept()
+        else:
+            accept()
+    with Session(engine) as session:
+        assert count(session, AcceptedPayment) == count(session, OrderSettlement) == 1
+        assert session.get(PaymentReview, rid).decision is None
+
+
+def test_no_timely_receipt_blocks_auto_for_in_window_bank_time(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    from test_payments import configure
+
+    import flexvpn.payment_matching as matching
+
+    configure(engine, phase2_owner, window_seconds=70)
+    _, view = new_attempt(engine, data, monkeypatch)
+    # SMS bank time is within the still-open original window, but there is no receipt.
+    event = deliver(engine, setup, sms_setup, body=body(view.expected_amount_rial))
+    current = datetime.now(UTC) + timedelta(seconds=10)
+    with monkeypatch.context() as patch:
+        patch.setattr(payments, "_now", lambda session: current)
+        patch.setattr(matching, "now", lambda session: current)
+        # The service closes at its server deadline; SQL uses database time, so test
+        # the no-timely-receipt matching gate before any simulated expiry mutation.
+        with Session(engine) as session, session.begin():
+            row = session.scalar(select(PaymentAttempt))
+            assert current >= row.deadline
+            reevaluate_attempt(session, row.id)
+            checkout = payments.read_checkout(session, data.actor, view.public_token, setup.files)
+            assert not checkout.normal_receipt_allowed and checkout.late_payment_applicable
+            assert count(session, AcceptedPayment) == 0
+            result = session.get(SmsProcessing, event)
+            assert "NO_VALID_RECEIPT" in result.reasons
+            assert "BANK_TIME_OUTSIDE_WINDOW" not in result.reasons
+        with pytest.raises(payments.NormalWindowExpired):
+            submit(engine, setup, data, view)
+
+
+def test_late_claim_is_manual_even_when_bank_transfer_was_in_original_window(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    import time
+
+    from test_payments import configure
+
+    configure(engine, phase2_owner, window_seconds=126)
+    original_now = payments._now
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            payments, "_now", lambda session: original_now(session) - timedelta(seconds=125)
+        )
+        with Session(engine) as session, session.begin():
+            _, view = attempt(session, data)
+    event = deliver(
+        engine,
+        setup,
+        sms_setup,
+        body=body(view.expected_amount_rial, at=datetime.now(UTC) - timedelta(seconds=5)),
+    )
+    time.sleep(1.2)
+    with Session(engine) as session, session.begin():
+        payments.create_late_claim(session, data.actor, view.public_token, key="late-in-time-bank")
+    submit(engine, setup, data, view, kind="late")
+    with Session(engine) as session, session.begin():
+        row = session.scalar(select(PaymentAttempt))
+        reevaluate_attempt(session, row.id)
+        result = session.get(SmsProcessing, event)
+        assert row.created_at <= result.bank_at < row.deadline
+        assert {"NO_VALID_RECEIPT", "RECEIPT_LATE", "ATTEMPT_EXPIRED"} <= set(result.reasons)
+        assert session.scalar(select(AmountReservation.status)) == "released"
+        assert count(session, AcceptedPayment) == 0
+        assert session.scalar(select(PaymentReview.decision)) is None
+
+
+def test_finalized_late_review_closes_claim_uploads(engine, setup, data, phase2_owner):
+    from test_payments import expired
+
+    _, view = expired(engine, data, phase2_owner)
+    with Session(engine) as session, session.begin():
+        payments.create_late_claim(session, data.actor, view.public_token, key="late")
+    submit(engine, setup, data, view, kind="late")
+    with Session(engine) as session, session.begin():
+        reevaluate_attempt(session, session.scalar(select(PaymentAttempt.id)))
+        rid = session.scalar(select(PaymentReview.id))
+        decide_review(
+            session,
+            phase2_owner.principal,
+            rid,
+            DecisionInput(action="REJECT", note="Unrelated evidence"),
+            key="reject",
+        )
+    with Session(engine) as session, session.begin():
+        checkout = payments.read_checkout(session, data.actor, view.public_token, setup.files)
+        assert not checkout.late_payment_applicable
+        with pytest.raises(ValueError, match="finalized"):
+            payments.create_late_claim(session, data.actor, view.public_token, key="reopen")
+    with pytest.raises(ValueError, match="finalized"):
+        submit(engine, setup, data, view, kind="late", key="closed-upload")

@@ -312,7 +312,6 @@ def evaluate(session: Session, event: SmsEvent, result: SmsProcessing) -> None:
             )
         )
     ]
-    result.candidate_ids = [str(a.id) for a in candidates]
     if len(candidates) != 1:
         reasons.append("MULTIPLE_CANDIDATES" if len(candidates) > 1 else "NO_CANDIDATE")
     eligible = candidates[0] if len(candidates) == 1 else None
@@ -359,6 +358,7 @@ def evaluate(session: Session, event: SmsEvent, result: SmsProcessing) -> None:
         if related:
             candidates = related
             reasons.append("AMOUNT_MISMATCH")
+    result.candidate_ids = [str(a.id) for a in candidates]
     result.reasons = sorted(set(reasons))
     # TEST and SHADOW run all checks but never create production review/financial effects.
     shadow = event.is_test or event.mode_at_ingest == "SHADOW" or parser.mode == "SHADOW"
