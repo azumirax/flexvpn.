@@ -1,10 +1,11 @@
 # FlexVPN
 
-Phase 1 foundation and Phase 2-A.1 identity, permissions and audit core for the Telegram
-customer bot, payment-only Mini App and separate admin dashboard.
-The API currently exposes health checks only. The web applications are
-minimal Persian RTL shells. No purchase, payment, wallet, subscription or admin login
-workflow is implemented yet.
+Phase 1 and Phase 2 identity/RBAC, admin sessions, versioned catalog, subscription/trial
+intent and core reliability foundations for the Telegram customer bot, payment-only
+Mini App and separate admin Telegram Mini App. The API exposes health checks and
+session-protected management primitives. Web applications remain minimal Persian RTL
+shells; external Telegram admin login, customer flows, live provider operations and
+purchase/payment/wallet business workflows remain deferred.
 
 Read [the specification](FLEXVPN_SPEC.md), [contributor instructions](AGENTS.md),
 [architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
@@ -128,8 +129,8 @@ records and plan recovery before any downgrade of a database containing real dat
 
 Internal linking and RBAC services require trusted callers. Numeric IDs, usernames and
 admin UUIDs are not authentication proofs. See the Phase 2-A.1 section in the architecture
-document for transaction and authorization contracts; ingress authentication and sessions
-are still outstanding.
+document for transaction and authorization contracts. Admin sessions are implemented;
+external Telegram initData verification remains deferred, and no public session issuer exists.
 
 From the repository root:
 
@@ -146,12 +147,14 @@ preserves named volumes; do not remove volumes containing data you need.
 
 ## Current validation limits
 
-The cloud instance can run native PostgreSQL/Redis and all application checks. Container
-registries return `Forbidden` here, so image builds and an end-to-end Compose boot must still
-be verified on a registry-enabled host. See the status document for the exact checks run.
+The cloud instance can run native PostgreSQL/Redis and application checks. Previous container
+pulls returned `Forbidden`; the exit audit's one pull hit Docker Hub's unauthenticated rate
+limit. Image builds and end-to-end Compose boot require a registry-enabled host.
+See the status document and exit audit for the exact checks run.
 CI now builds and starts an isolated Compose stack, checks HTTP/worker health, runs a
 synthetic owner installation, and verifies the bot can read the configuration volume.
 It also tests the installed Python wheel outside the checkout. These gates are configured;
 no remote GitHub Actions result or successful container boot is claimed here.
 
 See [the Phase 1 review](docs/PHASE1_REVIEW.md) for findings, corrections and Phase 2 readiness.
+See [the Phase 2 exit audit](docs/PHASE2_EXIT_AUDIT.md) for the current integrated baseline.
