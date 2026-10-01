@@ -131,12 +131,24 @@ def _event(
     )
 
 
-def _close(session: Session, attempt: PaymentAttempt, user_id: UUID, status: str) -> None:
+def _close(
+    session: Session,
+    attempt: PaymentAttempt,
+    user_id: UUID,
+    status: str,
+    *,
+    force_manual: bool = False,
+) -> None:
     if attempt.status not in LIVE:
         return
     now = _now(session)
     if status == "expired" and now < attempt.deadline:
         raise ValueError("Payment window is still valid")
+    if status == "expired" and not force_manual and attempt.evidence_submitted_at is not None:
+        policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+        assert policy is not None
+        if now < attempt.deadline + timedelta(seconds=policy.sms_grace_seconds):
+            return
     attempt.status, attempt.closed_at = status, now
     session.flush()
     reservation = session.scalar(
@@ -167,7 +179,12 @@ def close_order_attempts(session: Session, order_id: UUID, user_id: UUID) -> Non
 
 
 def create_attempt(
-    session: Session, actor: VerifiedCustomerPrincipal, order_id: UUID, *, key: str
+    session: Session,
+    actor: VerifiedCustomerPrincipal,
+    order_id: UUID,
+    *,
+    key: str,
+    avoid_amount: tuple[UUID, int] | None = None,
 ) -> AttemptView:
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -195,7 +212,7 @@ def create_attempt(
         if existing:
             if _now(session) < existing.deadline:
                 return Outcome("payment_attempt", existing.id)
-            _close(session, existing, user_id, "expired")
+            _close(session, existing, user_id, "expired", force_manual=True)
         policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
         if policy is None:
             raise PaymentUnavailable("Payment policy is not configured")
@@ -210,6 +227,8 @@ def create_attempt(
             for uplift in range(
                 policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial
             ):
+                if avoid_amount == (destination.id, base + uplift):
+                    continue
                 if base + uplift > 2**63 - 1:
                     raise ValueError("Payable amount exceeds integer rial storage")
                 try:
@@ -258,7 +277,10 @@ def create_attempt(
         session,
         scope=f"payment.create.{user_id}",
         key=key,
-        request={"order_id": str(order_id)},
+        request={
+            "order_id": str(order_id),
+            "avoid_amount": [str(avoid_amount[0]), avoid_amount[1]] if avoid_amount else None,
+        },
         effect=effect,
     )
     attempt = session.get(PaymentAttempt, result.result_id)
@@ -278,8 +300,18 @@ def read_checkout(
     now = _now(session)
     expired = attempt.status == "expired" or (attempt.status in LIVE and now >= attempt.deadline)
     status = (
-        "expired" if expired else ("cancelled" if order.status != "reserved" else attempt.status)
+        "expired"
+        if expired
+        else (
+            "accepted"
+            if order.status == "paid"
+            else "cancelled"
+            if order.status != "reserved"
+            else attempt.status
+        )
     )
+    policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+    assert policy is not None
     whole, fraction = divmod(attempt.expected_amount_rial, 10)
     toman = str(whole) + (f".{fraction}" if fraction else "")
     return CheckoutView(
@@ -300,7 +332,8 @@ def read_checkout(
         normal_receipt_allowed=not expired
         and attempt.status in LIVE
         and order.status == "reserved",
-        late_payment_applicable=expired,
+        late_payment_applicable=expired
+        and now < attempt.deadline + timedelta(seconds=(policy.late_window_seconds)),
     )
 
 
@@ -332,12 +365,16 @@ def create_late_claim(
 
     def effect() -> Outcome:
         if attempt.status in LIVE and _now(session) >= attempt.deadline:
-            _close(session, attempt, actor.user_id, "expired")
+            _close(session, attempt, actor.user_id, "expired", force_manual=True)
         if attempt.status != "expired":
             raise ValueError("Late payment requires an expired attempt")
         claim = session.scalar(
             select(LatePaymentClaim).where(LatePaymentClaim.attempt_id == attempt.id)
         )
+        policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+        assert policy is not None
+        if _now(session) >= attempt.deadline + timedelta(seconds=policy.late_window_seconds):
+            raise ValueError("Late-payment window has ended; contact payment support")
         if claim is None:
             claim = LatePaymentClaim(attempt_id=attempt.id, claimant_user_id=actor.user_id)
             session.add(claim)
@@ -380,6 +417,8 @@ def _receipt_context(
         if attempt.status not in LIVE or order is None or order.status != "reserved":
             raise ValueError("Attempt is not open for normal evidence")
     elif submission_type == "late":
+        if _now(session) >= attempt.deadline + timedelta(seconds=policy.late_window_seconds):
+            raise ValueError("Late-payment window has ended; contact payment support")
         claim = session.scalar(
             select(LatePaymentClaim).where(LatePaymentClaim.attempt_id == attempt.id)
         )
@@ -475,7 +514,79 @@ def submit_receipt(
                 AuditTarget.RECEIPT,
                 receipt.id,
             )
+            from flexvpn.outbox import enqueue
+
+            enqueue(
+                session,
+                event_type="payment.reevaluate",
+                aggregate_type="payment_attempt",
+                aggregate_id=attempt.id,
+                payload={"attempt_id": str(attempt.id)},
+                deduplication_key=f"receipt.reevaluate.{receipt.id}",
+            )
             return Outcome("payment_receipt", receipt.id)
 
         result = execute_once(session, scope=scope, key=key, request=request, effect=effect)
         return ReceiptView.model_validate(session.get(PaymentReceipt, result.result_id))
+
+
+def new_purchase(
+    session: Session, actor: VerifiedCustomerPrincipal, token: str, *, key: str
+) -> AttemptView:
+    """Start a fresh current-price order immediately after the original normal deadline.
+
+    The previous order/claim/evidence remains historical; no old wallet hold is stolen.
+    Capacity exhaustion is explicit, never a reused exact amount for this action.
+    """
+    from flexvpn.orders import FundingMode, OrderInput, OrderKind, create_order, reserve_funding
+    from flexvpn.sms_config import pipeline_lock
+
+    require_transaction(session)
+    require_customer(session, actor)
+    pipeline_lock(session)
+    original = _owned(session, actor, token)
+    old_order = session.get(ServiceOrder, original.order_id)
+    assert old_order is not None
+
+    def effect() -> Outcome:
+        if _now(session) < original.deadline or original.status not in (*LIVE, "expired"):
+            raise ValueError("New purchase from an expired checkout required")
+        fresh_order = create_order(
+            session,
+            actor,
+            key=f"new-purchase.{original.id}.{key}",
+            data=OrderInput(
+                product_id=old_order.product_id,
+                beneficiary_user_id=old_order.beneficiary_user_id,
+                kind=OrderKind(old_order.kind),
+                target_subscription_id=old_order.target_subscription_id,
+            ),
+        )
+        reserve_funding(
+            session,
+            actor,
+            fresh_order.id,
+            key=f"new-funding.{fresh_order.id}",
+            mode=FundingMode.CASH,
+        )
+        view = create_attempt(
+            session,
+            actor,
+            fresh_order.id,
+            key=f"new-attempt.{fresh_order.id}",
+            avoid_amount=(original.destination_id, original.expected_amount_rial),
+        )
+        fresh = session.scalar(
+            select(PaymentAttempt).where(PaymentAttempt.public_token == view.public_token)
+        )
+        assert fresh is not None
+        return Outcome("payment_attempt", fresh.id)
+
+    outcome = execute_once(
+        session,
+        scope=f"payment.new.{actor.user_id}",
+        key=key,
+        request={"token": token},
+        effect=effect,
+    )
+    return AttemptView.model_validate(session.get(PaymentAttempt, outcome.result_id))
