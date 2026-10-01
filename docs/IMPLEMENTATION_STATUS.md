@@ -1,9 +1,9 @@
 # Implementation status
 
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
-Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing
-and Phase 2-C subscription/provider foundations are implemented and validated natively.
-The exact Phase 2-C single full-run result and subsequent assertion repairs are recorded below.
+Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
+Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
+and validated natively. Historical phase results and current Phase 2-D evidence are below.
 End-to-end container startup remains unverified because the cloud
 registry requests return `Forbidden`. No production services or real credentials were used.
 
@@ -266,11 +266,114 @@ expanded catalog. Immutability guards cover ordinary DML, not privileged DDL/TRU
 **Explicitly deferred:** live PasarGuard API integration/provisioning/provider renewals;
 verified counter semantics; actual first-connection detection; provider-backed on_hold/expired
 renewal; counter/usage races during renewal; provider/group migration during renewal;
-URL rotation unless verified supported; synchronization worker/polling; general idempotency;
-outbox delivery; payment/order fulfillment. Phase 2-D ledger foundation, general
-idempotency/outbox and private file storage remain. External admin login proof/transport,
+URL rotation unless verified supported; synchronization worker/polling; outbox delivery;
+payment/order fulfillment. General idempotency, ledger/outbox and private storage were
+deferred at the Phase 2-C checkpoint and are implemented in Phase 2-D below. External admin
+login proof/transport,
 admin/role management handlers, audit viewer and complete interfaces remain separately scoped
 work. Customer Mini App stays payment-only and Telegram remains the service UI boundary.
+
+## Phase 2-D evidence
+
+Based on freshly fetched merged main `a069b1140443ce4fa087acc8a153f5b4bbc501a9`, with
+`c6c7bbb4fb0a34eb05235d3d38f33e96ba87d291` verified as an ancestor and migration
+`0005_subscriptions_provider` as the previous head. The clean feature branch is
+`feat/phase2-d-ledger-idempotency-outbox-storage`. Earlier Phase 2-C run notes above
+are historical; the complete current regression result is recorded here.
+
+This slice extends **Q53/Q54/Q62/Q64** security, retention and internal-module foundations
+and **Q60/F25** validation. Ledger infrastructure supports later **Q33–Q35/Q38 and
+F20/F21/F23** accounting; private files support later **Q44/F15** attachments. None of
+those wallet, referral, profit, refund, support or receipt business features is complete.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Ledger primitives | Verified | `ledger.py`; stable account codes/classifications, BIGINT integer rials, explicit debit/credit lines, draft/post/read/reversal and referenced adjustments; no business account seeds |
+| Database accounting invariants | Verified | PostgreSQL posting trigger rejects empty/unbalanced or direct-insert posted entries; line trigger writes/locks its draft parent before every mutation; posted entry/line UPDATE/DELETE rejected; direct SQL and READ COMMITTED/REPEATABLE READ races tested |
+| Retained accounting identity | Verified | Account codes/classifications immutable; disabled accounts cannot receive new postings, with exact corrective reversals allowed; references and amounts remain immutable; per-account reversal offset and one reversal per original enforced |
+| General idempotency | Verified | `idempotency.py`; database unique `(scope,key)`, canonical JSON SHA-256 fingerprint, locked resolution and durable object reference, conflict detection, savepoint rollback and concurrent one-effect outcome; no expiration |
+| Provider identity compatibility | Verified | Existing `ProviderOperation.business_key` and history reused through lookup; provider scopes cannot execute through generic local-effect callback; uncertain existing operation cannot restart; Phase 2-C semantics and files unchanged |
+| Transactional outbox | Verified | `outbox.py`; immutable event snapshot/reference, same-transaction enqueue, concurrent `FOR UPDATE SKIP LOCKED`, detached post-commit claims, attempt count, caller-chosen lease/retry time and fenced acknowledgement; completed exclusion and abandoned-claim recovery |
+| Private storage | Verified | `storage.py`; internal interface and local backend, generated UUID keys, atomic no-overwrite publication, SHA-256/byte-size verification, immutable metadata, controlled resumable tombstones, root/ancestor/object symlink and traversal defenses |
+| Deployment configuration | Verified (configuration only) | Validated `FLEXVPN_PRIVATE_STORAGE_ROOT`, process-owned 0700 root and 0600 files; persistent `private-files` volume mounted only by API/worker, never by either Next.js service; Compose configuration passes |
+| Migration `0006_core_reliability` | Verified | Six tables, checks, indexes, restrictive FKs, three guard functions; upgrade/down/re-upgrade retains Phase 2-C provider operations and all sampled earlier history; full base round trip and Alembic drift checks pass |
+| Admin/API/audit scope | Preserved | No new endpoints or privileged administrative actions, thus no speculative permissions or audit codes; existing authentication/RBAC/audit regression tests remain mandatory |
+
+Service contracts:
+
+- Ledger creation/posting, idempotent effects and `enqueue` share the caller-owned
+  SQLAlchemy transaction. Effects must use that session, must not commit independently,
+  and must perform **database work only**. Commit state plus required intent before
+  external work; there are no new external clients/calls or dispatcher tasks.
+- General idempotency is for atomic local effects. Concurrent duplicates wait for the
+  winning transaction; completion returns its object reference. Exceptions roll back the
+  effect and claim together, allowing a safe same-key retry. A separately persisted
+  in-progress record returns `OperationInProgress`; retained failed/uncertain records
+  return `RetryNotSafe` and cannot be silently reset. Such terminal history deliberately
+  requires future explicit domain resolution. Provider execution continues exclusively
+  through the existing Phase 2-C state machine. No cached responses, TTL or second
+  provider identity is introduced. Callers normalize logical inputs before fingerprinting.
+- Outbox delivery is **at least once**. Claim transactions commit before returning; ack
+  opens a separate short transaction. After a lease expires, another worker may redeliver
+  the same event; a late original worker cannot acknowledge the new claim. Consumers must
+  use the durable event/business identity to deduplicate actual effects. The caller owns
+  lease and retry timing. Payloads must be minimal non-sensitive reference snapshots;
+  type checks do not authorize storing secrets. Only sanitized error codes are accepted.
+- Files are internal backend resources: an opaque key/file UUID is **not authorization**.
+  Later business modules must authenticate and authorize access. There is no download or
+  manual ledger endpoint. Original filenames and content types are untrusted metadata,
+  never paths or evidence of authenticity. Checksums establish stored-byte integrity only.
+- Provision the storage root with mode 0700, owned by the backend process (container UID
+  10001). Native deployments must provision their configured absolute isolated directory
+  before constructing `LocalPrivateStorage(Settings().private_storage_root)`; missing,
+  public/static, permissive or symlinked roots fail closed. Web servers must never mount
+  or serve it. API/worker Compose mounts use the directory prepared in the image.
+- `FileService` writes/fsyncs bytes before its own metadata transaction; do not call it
+  inside a financial transaction. Filesystem and database commits are not distributed
+  atomicity: interrupted/ambiguous metadata commits can leave complete private orphan
+  blobs, retained to avoid deleting bytes whose metadata may have committed. Incomplete
+  temporary names cannot be read through the key interface. There is no automatic orphan
+  collection or retention policy. Deletion commits `deleting` before filesystem removal
+  and finalizes `deleted` afterward; failures remain unavailable and safely resumable.
+- Database guards protect ordinary DML, not privileged DDL/TRUNCATE. Downgrade destroys
+  the new tables and is only tested as disposable schema maintenance, not a safe financial
+  production rollback. Revision ID is shortened to fit Alembic's 32-character version field;
+  the migration filename spells out ledger/idempotency/outbox/storage.
+
+Validation on native **PostgreSQL 17.11 / Redis 8.0.2**, frozen Python/web dependencies:
+
+- Focused command: `.venv/bin/pytest -q tests/test_ledger.py tests/test_idempotency.py
+  tests/test_outbox.py tests/test_storage.py tests/test_reliability_migration.py --tb=short`
+  with `TEST_DATABASE_URL` pointing to the dedicated `flexvpn_test` database.
+- **93 passed, 0 failed, 0 skipped**: ledger **35**, idempotency **14**, outbox **13**,
+  storage **30**, seeded migration **1**. Includes **14** concurrency/transaction cases
+  and additional storage metadata/write/deletion failure cases. Initial focused failure
+  was a test-directory permission assumption; explicit chmod fixes the fixture.
+- Final complete suite: **390 passed, 0 failed, 0 skipped** via
+  `TEST_DATABASE_URL=<dedicated flexvpn_test URL> .venv/bin/pytest -q --tb=short`
+  (32.05 seconds). All 297 earlier tests plus 93 Phase 2-D cases passed together.
+  No code/test changes followed this passing final run.
+- `ruff check .`, `ruff format --check .`, `mypy src` passed; `alembic check`, downgrade
+  to base, upgrade to head and repeat check passed.
+- `uv build --wheel`, wheel installation, packaged migration head/new-module imports and
+  live PostgreSQL/Redis readiness outside the checkout passed; locked editable install restored.
+- Web `npm run lint`, `npm run typecheck`, both production builds via `npm run build`,
+  and `docker compose config --quiet` passed. Web code, dependency locks and CI unchanged.
+- Container image build/startup remains blocked: registry returned `Forbidden` on the one
+  attempted pull; no repeated pulls. Native services were unpacked into temporary storage.
+  Existing container CI remains enabled. Remote GitHub Actions was not run in this session.
+  The existing Starlette/httpx deprecation warning remains; no dependency upgrade was made.
+
+**Deferred after Phase 2-D:** all Phase 3 orders/payment attempts/settlements; wallets,
+funding/holds/transfers and business account mappings; bank destinations, exact-amount
+reservations, card checkout and receipt review; SMS webhook/parsing/matching and multi-admin
+payment decisions; refunds, referral/reseller economics, promotions/campaigns and profit
+reporting; functional payment Mini App; Telegram customer screens; full admin UI, admin/role
+management, audit viewer and external login transport; support workflows; live PasarGuard
+adapter/provisioning/renewal, verified first-use/counter behavior and reconciliation; outbox
+business dispatchers/production retry policy; file business authorization/validation/retention
+and orphan collection; encrypted backups/restore and deployment/release/load checks. No
+Phase 3 logic, actual provider mutation or external API call is introduced by this phase.
 
 ## Per-requirement delivery map
 
@@ -332,7 +435,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q51 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q52 | Admin / access / reports | 2, 5 | In progress | Session actions integrate append-only audit; history search and CSV/XLSX exports remain |
 | Q53 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
-| Q54 | Operations / release gates | 1, 2, 7 | In progress | Audit retention constraints verified; wider record retention, privacy and backup/restore remain |
+| Q54 | Operations / release gates | 1, 2, 7 | In progress | Immutable ledger/idempotency/outbox/file metadata and audit retention verified; wider privacy and backup/restore remain |
 | Q55 | Operations / release gates | 1, 2, 7 | Not started | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
 | Q56 | Admin catalog and configuration | 2, 5 | Not started | Admin changes drive bot behavior; preserve historical policy/price versions |
 | Q57 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
@@ -393,10 +496,11 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 Phase 2-A.1 and Phase 2-A.2 session primitives are complete. External login proof/transport
 needs an approved contract; admin/role management handlers, audit viewer and admin UI remain.
 Phase 2-B catalog/versioned base pricing and Phase 2-C subscription/trial/provider
-foundations are complete within their scoped backend boundaries. The remaining Phase 2
-slice is Phase 2-D ledger foundation, idempotency/outbox and private file storage. Broader configuration and admin
-interfaces remain later scoped work.
-Full financial and lifecycle tests are outstanding because their modules do not exist yet.
+foundations, plus Phase 2-D ledger, general idempotency/outbox and private storage, are
+complete within their scoped backend boundaries. Broader configuration and admin interfaces
+remain later scoped work. Phase 3 financial business flows are still unimplemented.
+Business-flow financial and live provider lifecycle tests remain outstanding; core ledger,
+idempotency, outbox, storage and local lifecycle invariants have the evidence above.
 
-Foundation review conclusion: ready for Phase 2 development after the documented corrections.
+The scoped Phase 2 backend primitives are implemented; continue with approved Phase 3 work.
 Container deployment verification is still outstanding; see [PHASE1_REVIEW.md](PHASE1_REVIEW.md).

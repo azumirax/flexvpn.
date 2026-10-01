@@ -1,0 +1,96 @@
+from pathlib import Path
+from uuid import uuid4
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import inspect, select, text
+from sqlalchemy.orm import Session
+from test_subscriptions import seed
+
+from flexvpn import subscriptions
+from flexvpn.models import ProviderOperation
+from flexvpn.schema import migration_heads
+
+
+def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, phase2_owner):
+    config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+    with Session(engine) as session, session.begin():
+        data = seed(session, phase2_owner)
+        subscriptions.prepare_paid_subscription(
+            session, user_id=data.user, product_id=data.product, source_ref=uuid4()
+        )
+        operation = session.scalar(select(ProviderOperation))
+        subscriptions.start_operation(session, operation.id)
+        subscriptions.record_operation_problem(
+            session,
+            operation.id,
+            status=subscriptions.OperationStatus.UNCERTAIN,
+            evidence_ref="fixture:uncertain",
+            error_code="provider.timeout",
+        )
+    previous = [
+        "users",
+        "admins",
+        "admin_sessions",
+        "admin_audit_logs",
+        "role_permissions",
+        "product_versions",
+        "subscriptions",
+        "subscription_terms",
+        "provider_operations",
+        "provider_operation_events",
+    ]
+
+    def snapshot():
+        with engine.connect() as connection:
+            return {
+                table: sorted(
+                    connection.execute(
+                        text(f"SELECT row_to_json(t)::text FROM {table} t")
+                    ).scalars()
+                )
+                for table in previous
+            }
+
+    before = snapshot()
+    expected = {
+        "ledger_accounts",
+        "journal_entries",
+        "journal_lines",
+        "idempotency_records",
+        "outbox_events",
+        "stored_files",
+    }
+    try:
+        command.downgrade(config, "0005_subscriptions_provider")
+        assert not expected & set(inspect(engine).get_table_names())
+        assert snapshot() == before
+        command.upgrade(config, "head")
+        command.upgrade(config, "head")
+        command.check(config)
+        assert migration_heads() == frozenset({"0006_core_reliability"})
+        assert expected <= set(inspect(engine).get_table_names())
+        assert snapshot() == before
+        db = inspect(engine)
+        assert (
+            str(
+                next(c for c in db.get_columns("journal_lines") if c["name"] == "amount_rials")[
+                    "type"
+                ]
+            )
+            == "BIGINT"
+        )
+        assert "uq_idempotency_scope_key" in {
+            c["name"] for c in db.get_unique_constraints("idempotency_records")
+        }
+        with engine.connect() as connection:
+            guards = set(
+                connection.scalars(text("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal"))
+            )
+        assert {f"protect_{table}" for table in expected} <= guards
+        command.downgrade(config, "0005_subscriptions_provider")
+        command.upgrade(config, "head")
+        command.check(config)
+        assert snapshot() == before
+    finally:
+        command.upgrade(config, "head")

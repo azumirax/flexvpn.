@@ -8,6 +8,7 @@ x-backend: &backend
     FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@db:5432/flexvpn
     FLEXVPN_REDIS_URL: redis://redis:6379/0
     FLEXVPN_CONFIG_FILE: /run/flexvpn/bootstrap.json
+    FLEXVPN_PRIVATE_STORAGE_ROOT: /var/lib/flexvpn/private
 
 services:
   db:
@@ -40,6 +41,7 @@ services:
       db: {condition: service_healthy}
   api:
     <<: *backend
+    volumes: ["private-files:/var/lib/flexvpn/private"]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -51,6 +53,7 @@ services:
       retries: 6
   worker:
     <<: *backend
+    volumes: ["private-files:/var/lib/flexvpn/private"]
     command: ["celery", "-A", "flexvpn.worker:app", "worker", "--loglevel=WARNING", "--concurrency=2"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -104,3 +107,4 @@ volumes:
   postgres:
   redis:
   configuration:
+  private-files:
