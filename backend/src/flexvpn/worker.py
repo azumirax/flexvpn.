@@ -13,4 +13,4 @@ app.conf.update(
     worker_prefetch_multiplier=1,
     timezone="UTC",
 )
-# Business tasks and the transactional outbox are implemented in Phase 2/3.
+# Outbox claim/ack primitives live in outbox.py. Business dispatch remains Phase 3.

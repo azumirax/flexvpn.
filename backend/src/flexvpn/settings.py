@@ -13,6 +13,15 @@ class Settings(BaseSettings):
     )
     redis_url: SecretStr = SecretStr("redis://127.0.0.1:6379/0")
     config_file: Path = Path("/run/flexvpn/bootstrap.json")
+    private_storage_root: Path = Path("/var/lib/flexvpn/private")
+
+    @field_validator("private_storage_root")
+    @classmethod
+    def validate_private_storage_root(cls, root: Path) -> Path:
+        from flexvpn.storage import validate_root
+
+        return validate_root(root)
+
     # Empty until the operator configures the separate admin application's origins.
     # Cookies remain Secure even in local/test environments; use local HTTPS.
     admin_session_origins: tuple[str, ...] = ()
