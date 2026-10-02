@@ -101,7 +101,9 @@ class AdminAuditLog(Base):
                 "'bank.saved', 'destination.saved', 'payment_policy.published', "
                 "'attempt.created', 'attempt.expired', 'attempt.cancelled', "
                 "'receipt.submitted', 'late_claim.created', 'sms.configured', "
-                "'parser.configured', 'review.decided', 'parser.suspended')"
+                "'parser.configured', 'review.decided', 'parser.suspended', "
+                "'promotion.configured', 'customer.controlled', 'customer.configured', "
+                "'broadcast.created', 'order.discounted')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -113,7 +115,8 @@ class AdminAuditLog(Base):
                 "'trial_grant', 'subscription', 'order', 'bank', 'destination', "
                 "'payment_policy', 'attempt', 'receipt', 'late_claim', 'sms_device', "
                 "'sms_policy', 'sms_sender', 'sms_mapping', 'bank_parser', "
-                "'payment_review')"
+                "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
+                "customer_config', 'broadcast')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -122,7 +125,7 @@ class AdminAuditLog(Base):
                 "(actor_admin_id IS NOT NULL AND actor_user_id IS NULL) OR "
                 "(actor_admin_id IS NULL AND actor_user_id IS NOT NULL AND ((action "
                 "IN "
-                "('order.created','order.funded','order.cancelled','order.invalidated"
+                "('order.discounted','order.created','order.funded','order.cancelled','order.invalidated"
                 "') AND target_type = 'order') OR (action IN "
                 "('attempt.created','attempt.expired','attempt.cancelled') AND "
                 "target_type = 'attempt') OR (action = 'receipt.submitted' AND "
@@ -821,7 +824,8 @@ class ServiceOrder(Base):
         ),
         CheckConstraint("traffic_bytes > 0 AND duration_days > 0", name="ck_order_entitlement"),
         CheckConstraint(
-            "selling_price_rial > 0 AND service_amount_rial = selling_price_rial "
+            "selling_price_rial > 0 AND service_amount_rial >= 0 AND "
+            "service_amount_rial = selling_price_rial - discount_amount_rial "
             "AND cost_per_gb_rial >= 0",
             name="ck_order_money",
         ),
@@ -848,6 +852,10 @@ class ServiceOrder(Base):
     selling_price_rial: Mapped[int] = mapped_column(BigInteger)
     cost_per_gb_rial: Mapped[int] = mapped_column(BigInteger)
     service_amount_rial: Mapped[int] = mapped_column(BigInteger)
+    discount_amount_rial: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    discount_snapshot_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("discount_snapshots.id", use_alter=True, name="fk_order_discount")
+    )
     price_policy: Mapped[str] = mapped_column(String(32), server_default="catalog_version")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -874,7 +882,11 @@ class OrderFunding(Base):
     __table_args__ = (
         CheckConstraint("mode IN ('cash','bonus','combined')", name="ck_funding_mode"),
         CheckConstraint(
-            "service_amount_rial > 0 AND cash_contribution_rial >= 0 AND "
+            "cash_real_money_rial >= 0 AND cash_real_money_rial <= cash_contribution_rial",
+            name="ck_funding_real_cash",
+        ),
+        CheckConstraint(
+            "service_amount_rial >= 0 AND cash_contribution_rial >= 0 AND "
             "promotional_contribution_rial >= 0 AND bank_base_remainder_rial >= 0",
             name="ck_funding_amounts",
         ),
@@ -890,6 +902,7 @@ class OrderFunding(Base):
     cash_contribution_rial: Mapped[int] = mapped_column(BigInteger)
     promotional_contribution_rial: Mapped[int] = mapped_column(BigInteger)
     bank_base_remainder_rial: Mapped[int] = mapped_column(BigInteger)
+    cash_real_money_rial: Mapped[int] = mapped_column(BigInteger, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -1343,3 +1356,203 @@ class SmsEvidenceConsumption(Base):
     __tablename__ = "sms_evidence_consumptions"
     event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
     payment_id: Mapped[UUID] = mapped_column(ForeignKey("accepted_payments.id"))
+
+
+class DiscountCode(Base):
+    __tablename__ = "discount_codes"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+    revision: Mapped[int] = mapped_column(BigInteger, server_default="0")
+
+
+class DiscountPolicy(Base):
+    __tablename__ = "discount_policies"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    code_id: Mapped[UUID] = mapped_column(ForeignKey("discount_codes.id"), index=True)
+    settings: Mapped[dict[str, object]] = mapped_column(JSONB)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class DiscountSnapshot(Base):
+    __tablename__ = "discount_snapshots"
+    __table_args__ = (CheckConstraint("amount_rial >= 0", name="ck_discount_snapshot_amount"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), index=True)
+    policy_id: Mapped[UUID] = mapped_column(ForeignKey("discount_policies.id"))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    eligibility_basis: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class DiscountRedemption(Base):
+    __tablename__ = "discount_redemptions"
+    order_id: Mapped[UUID] = mapped_column(
+        ForeignKey("order_settlements.order_id"), primary_key=True
+    )
+    code_id: Mapped[UUID] = mapped_column(ForeignKey("discount_codes.id"), index=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("discount_snapshots.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class PromotionalGrant(Base):
+    __tablename__ = "promotional_grants"
+    __table_args__ = (
+        UniqueConstraint("user_id", "journal_entry_id", name="uq_promo_credit"),
+        CheckConstraint("amount_rial > 0", name="ck_promo_grant_amount"),
+        CheckConstraint(
+            "source IN ('manual','campaign','compensation','ledger','legacy')",
+            name="ck_promo_source",
+        ),
+        Index("ix_promo_user_expiry", "user_id", "expires_at", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    source: Mapped[str] = mapped_column(String(24))
+    reason: Mapped[str] = mapped_column(String(1000))
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    journal_entry_id: Mapped[UUID | None] = mapped_column(ForeignKey("journal_entries.id"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    __mapper_args__ = {"eager_defaults": True}
+
+
+class PromotionalAllocation(Base):
+    __tablename__ = "promotional_allocations"
+    __table_args__ = (CheckConstraint("amount_rial > 0", name="ck_promo_allocation_amount"),)
+    hold_id: Mapped[UUID] = mapped_column(ForeignKey("wallet_holds.id"), primary_key=True)
+    grant_id: Mapped[UUID] = mapped_column(ForeignKey("promotional_grants.id"), primary_key=True)
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+
+
+class PromotionalAdjustment(Base):
+    __tablename__ = "promotional_adjustments"
+    __table_args__ = (CheckConstraint("amount_rial > 0", name="ck_promo_adjustment_amount"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    grant_id: Mapped[UUID] = mapped_column(ForeignKey("promotional_grants.id"), index=True)
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"))
+    reason: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ReferralRelationship(Base):
+    __tablename__ = "referral_relationships"
+    __table_args__ = (CheckConstraint("user_id != referrer_id", name="ck_referral_not_self"),)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    referrer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ReferralPolicy(Base):
+    __tablename__ = "referral_policies"
+    __table_args__ = (CheckConstraint("rate_bps BETWEEN 0 AND 10000", name="ck_referral_rate"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    rate_bps: Mapped[int] = mapped_column(Integer)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ReferralCommission(Base):
+    __tablename__ = "referral_commissions"
+    __table_args__ = (
+        CheckConstraint("base_rial >= 0 AND amount_rial >= 0", name="ck_commission_amount"),
+    )
+    order_id: Mapped[UUID] = mapped_column(
+        ForeignKey("order_settlements.order_id"), primary_key=True
+    )
+    referrer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    policy_id: Mapped[UUID] = mapped_column(ForeignKey("referral_policies.id"))
+    base_rial: Mapped[int] = mapped_column(BigInteger)
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    journal_entry_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("journal_entries.id"), unique=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class CustomerControlEvent(Base):
+    __tablename__ = "customer_control_events"
+    __table_args__ = (Index("ix_control_target_time", "user_id", "created_at"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(String(1000))
+    details: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class CustomerBlock(Base):
+    __tablename__ = "customer_blocks"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    blocked: Mapped[bool] = mapped_column()
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("customer_control_events.id"))
+
+
+class CustomerConfiguration(Base):
+    __tablename__ = "customer_configurations"
+    __table_args__ = (
+        CheckConstraint("kind IN ('channels','guides','support')", name="ck_customer_config_kind"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    kind: Mapped[str] = mapped_column(String(16), index=True)
+    settings: Mapped[dict[str, object]] = mapped_column(JSONB)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class MembershipCheck(Base):
+    __tablename__ = "membership_checks"
+    __table_args__ = (Index("ix_membership_user_time", "user_id", "checked_at"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    configuration_id: Mapped[UUID] = mapped_column(ForeignKey("customer_configurations.id"))
+    verified: Mapped[bool] = mapped_column()
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BroadcastJob(Base):
+    __tablename__ = "broadcast_jobs"
+    __table_args__ = (
+        CheckConstraint("audience IN ('all','buyers')", name="ck_broadcast_audience"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    audience: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(String(4096))
+    cursor: Mapped[UUID | None] = mapped_column()
+    complete: Mapped[bool] = mapped_column(server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ReferralInvite(Base):
+    __tablename__ = "referral_invites"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True)

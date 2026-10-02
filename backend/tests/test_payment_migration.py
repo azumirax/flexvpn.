@@ -20,7 +20,13 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(engine, se
         with engine.connect() as connection:
             return {
                 table: sorted(
-                    connection.scalars(text(f"SELECT row_to_json(t)::text FROM {table} t"))
+                    connection.scalars(
+                        text(
+                            f"SELECT (to_jsonb(t) - ARRAY['discount_amount_rial', "
+                            "'discount_snapshot_id', 'cash_real_money_rial'])::text "
+                            f"FROM {table} t"
+                        )
+                    )
                 )
                 for table in (
                     "users",
@@ -53,7 +59,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(engine, se
         command.upgrade(config, "head")
         command.check(config)
         assert snapshot() == before
-        assert migration_heads() == frozenset({"0009_sms_settlement"})
+        assert migration_heads() == frozenset({"0010_promotions_controls"})
         for table in new_tables:
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):

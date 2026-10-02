@@ -12,7 +12,7 @@ from aiogram.types import User as TelegramUser
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from flexvpn.models import TelegramIdentity, User
+from flexvpn.models import CustomerBlock, TelegramIdentity, User
 
 
 def link_telegram_identity(
@@ -76,6 +76,8 @@ def require_customer(session: Session, actor: VerifiedCustomerPrincipal) -> UUID
     if not isinstance(actor, VerifiedCustomerPrincipal):
         raise TypeError("Verified customer principal required")
     require_verified_user(session, actor.user_id)
+    if session.scalar(select(CustomerBlock.blocked).where(CustomerBlock.user_id == actor.user_id)):
+        raise PermissionError("Customer access unavailable")
     return actor.user_id
 
 

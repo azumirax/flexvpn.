@@ -719,3 +719,26 @@ existing FileService contract. Settings are authenticated backend services await
 UI. Downgrade refuses accepted financial history; round-trip uses an empty disposable DB.
 The worker handles SMS/reevaluation only; payment state is separate from pending fulfillment.
 No Phase 3-D or whole-product launch-readiness claim is made.
+
+## Phase 3-D.1 — promotions, referrals and customer controls
+
+Base main `3fa39882cd5819a9385af9dd0130fa2d6f6ca0bd`; feature branch
+`feat/phase3-d1-promotions-referrals-controls`; migration `0010_promotions_controls`.
+Approved requirements synchronized in spec §11 and the Phase 3-D.1 traceability matrix.
+Implementation contracts and exact validation commands: `PHASE3D1.md`.
+
+| Capability | Status | Evidence / remaining scope |
+| --- | --- | --- |
+| Discount policies, preview/replacement, settlement-only usage | In progress | Service/schema implemented; focused financial and race validation underway |
+| Promotional grants, expiry, ordered bucket funding | In progress | Ledger/provenance integration implemented; expiry/conservation tests underway |
+| One-level referral, global rate, immediate cash commission | In progress | Atomic settlement/DB guards and private intents implemented; validation underway |
+| Wallet grants/zeroing, silent blocks, granular management API | In progress | Existing authentication/RBAC/CSRF reused; audit and concurrency tests underway |
+| ALL/BUYERS durable broadcasts | In progress | Historical query, bounded worker expansion, individual durable intents; transport deferred |
+| Required multi-channel membership, guides and support content | In progress | Versioned settings and fail-closed bounded checks; final Telegram transport/UI deferred |
+| Migration and final canonical validation | In progress | Empty upgrade and initial drift check passed; final evidence pending |
+| Final Bot/Admin UI, payment support handoff, Telegram sends | Not started (intentional) | Hard approved UI/entry requirements retained in spec; no live calls |
+| Refund execution, final gift/auto-renew, live provider, backups/deployment | Not started (intentional) | Outside Phase 3-D.1 |
+
+Initial existing-boundary regression run: **129 passed** (orders/wallet and SMS settlement).
+New-feature tests and final complete-suite/canonical evidence will be recorded in the final
+completion commit/report; no launch-readiness claim follows from this phase.

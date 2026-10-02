@@ -16,7 +16,8 @@ app.conf.update(
 
 # Redis is only a wakeup transport. Durable work and retries remain in PostgreSQL.
 app.conf.beat_schedule = {
-    "payment-operations": {"task": "flexvpn.payment_operations", "schedule": 30.0}
+    "payment-operations": {"task": "flexvpn.payment_operations", "schedule": 30.0},
+    "customer-operations": {"task": "flexvpn.customer_operations", "schedule": 60.0},
 }
 
 
@@ -54,6 +55,40 @@ def payment_operations() -> None:
                     engine,
                     claim,
                     failure="payment.processing_failed",
+                    retry_at=datetime.now(UTC) + timedelta(seconds=60),
+                )
+            else:
+                acknowledge(engine, claim)
+    finally:
+        engine.dispose()
+
+
+@app.task(name="flexvpn.customer_operations")  # type: ignore[untyped-decorator]
+def customer_operations() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from flexvpn.customer_controls import expand_broadcast
+    from flexvpn.outbox import acknowledge, claim_events
+    from flexvpn.promotions import expire_promotional_batch
+
+    engine = create_engine(settings.database_url.get_secret_value())
+    try:
+        with Session(engine) as session, session.begin():
+            expire_promotional_batch(session)
+        for claim in claim_events(
+            engine, limit=20, lease=timedelta(minutes=2), event_types=("broadcast.expand",)
+        ):
+            try:
+                with Session(engine) as session, session.begin():
+                    expand_broadcast(session, claim.aggregate_id)
+            except Exception:
+                acknowledge(
+                    engine,
+                    claim,
+                    failure="broadcast.expansion_failed",
                     retry_at=datetime.now(UTC) + timedelta(seconds=60),
                 )
             else:
