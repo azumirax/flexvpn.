@@ -1,5 +1,6 @@
 # ruff: noqa: F811
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
@@ -32,7 +33,6 @@ from flexvpn.models import (
     ReferralCommission,
     ReferralRelationship,
     ServiceOrder,
-    TelegramIdentity,
     WalletHold,
 )
 from flexvpn.payment_matching import reevaluate_attempt
@@ -103,7 +103,7 @@ def test_discount_net_before_funding_and_settlement(
         assert s.scalar(select(func.count()).select_from(DiscountRedemption)) == 0
         funded = fund(s, data, order.id)
         assert funded.service_amount_rial == 500001 - expected
-        assert funded.funding.promotional_contribution_rial == min(100000, 500001 - expected)
+        assert funded.funding.promotional_contribution_rial == 0
         settle(s, data, order.id)
         settle(s, data, order.id)
     with Session(engine) as s:
@@ -369,10 +369,9 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
         if order_kind == "renewal":
             from test_subscriptions import provision, seed
 
-            seeded = seed(s, phase2_owner)
+            seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
             renewal_target = provision(s, seeded).id
-            s.add(TelegramIdentity(user_id=seeded.user, telegram_id=444))
-            beneficiary = seeded.user
+            beneficiary = data.actor.user_id
     for _ in range(repeat):
         with Session(engine) as s, s.begin():
             grant(s, phase2_owner, data.actor.user_id, 100000)
@@ -769,9 +768,8 @@ def test_discount_purchase_renewal_eligibility_and_commission_snapshot(
     from test_subscriptions import provision, seed
 
     with Session(engine) as s, s.begin():
-        seeded = seed(s, phase2_owner)
+        seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
         sub = provision(s, seeded)
-        s.add(TelegramIdentity(telegram_id=444, user_id=seeded.user))
         s.flush()
         recipient = VerifiedCustomerPrincipal(seeded.user)
         discount(s, phase2_owner, order_kind=kind)

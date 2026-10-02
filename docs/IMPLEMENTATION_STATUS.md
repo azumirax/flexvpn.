@@ -781,3 +781,20 @@ files), sole-head/upgrade/empty round-trip/metadata-drift checks, retained-histo
 refusal, wheel build and isolated wheel import/API/PostgreSQL/schema/Redis readiness all pass.
 Only the existing Starlette/httpx deprecation warning remains. This is backend review readiness,
 not a production launch claim; detailed constraints and deferred work are in PHASE3D2.md.
+
+## Phase 3-D.3 — gift backend in validation
+
+Base `0aa8ce4b3e9101760e8633626813dd3b258e99ac`; feature branch
+`feat/phase3-d3-gifts-beneficiaries`; sole new migration `0012_gift_flows`.
+See [PHASE3D3.md](PHASE3D3.md) for contracts and exact validation evidence.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Exact recipient resolution, confirmation snapshots, gift purchase | In progress — validation | `gifts.py`, retained gift history and PostgreSQL guards |
+| Gift renewal after trusted current-link resolution | In progress — validation | Owner/version boundary; existing renewal and refund rollback |
+| Funding, ownership/privacy, purchaser financial attribution | In progress — validation | Existing order/settlement/refund integration; safe per-party views |
+| Durable notices and safe admin visibility | In progress — validation | Deduplicated gift intents; `gifts.read` protected routes |
+| Raw current-link resolver, live provider operations, final UI | Deferred | No authoritative current-link registry or provider mutation contract yet |
+| D.4 auto-renew and TestOffer provisioning | Deferred | Outside D.3 |
+
+No main merge or deployment. Readiness requires exact final-SHA backend/web/container CI.

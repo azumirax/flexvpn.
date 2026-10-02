@@ -10,6 +10,7 @@ from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission,
 
 
 class PermissionCode(StrEnum):
+    GIFTS_READ = "gifts.read"
     REFUNDS_READ = "refunds.read"
     REFUNDS_REVIEW = "refunds.review"
     REFUNDS_PAYOUT = "refunds.payout"

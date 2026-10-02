@@ -362,3 +362,33 @@ Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deploy
   Do not replace this with generic plain keyboards for convenience. Native colors are limited
   by Telegram capabilities, never arbitrary HEX; owned web surfaces retain London Blue
   #164B69/#367FA7/#D7E9F4/#F5F9FC. Final UI polish is deferred, these requirements are not.
+
+## 12. Phase 3-D.3 gift decisions (2026-10-03)
+
+Exact verified numeric Telegram ID or case-insensitive username (optional @) identifies
+an active non-self, unblocked recipient; unavailable/stale/ambiguous matches fail generically.
+A server-owned preview and immutable confirmed identity snapshot precede the order. No
+recipient acceptance, custom message or bulk gifting. Sender verified identity is displayed.
+Beneficiary owns/manages the service; purchaser sees only safe gift/order financial history,
+never recipient configuration, QR, provider identity or private usage. Recipient sees no
+purchaser financial details. Purchaser must pass customer/channel gates; recipient channel
+membership is not required at receipt, but normal gates apply on later entry.
+
+Gifts use purchaser CASH, bank or cash plus bank only. COMBINED contributes zero promotional
+credit; BONUS is rejected. Self-purchase promotional behavior is preserved. Purchaser price,
+discount allowances, paid-buyer history and direct referral relationship govern the order;
+recipient privileges/history/referrer cannot change them. Only purchaser requests/receives
+financial refunds under D.2 source, time/traffic, uplift, discount and referral rules.
+Recipient voluntary deletion forfeits purchaser ordinary refund rights; both must be warned
+in future UI. Non-delivery corrections and permanent fulfillment fences remain in force.
+
+Gift renewal requires the current valid recipient link, ownership confirmation and any
+currently available compatible regular plan. Old/rotated/deleted links cannot identify a
+target. No authoritative raw-link registry exists yet: D.3 implements only the trusted
+`VerifiedGiftRenewalTarget` and current-version validation boundary. Actual raw-link resolution
+and live provider fulfillment belong to 3-E. Renewal carries unused traffic and replaces time;
+refund restores the exact prior entitlement. Blocked beneficiaries cannot receive stale
+fulfillment; paid financial history remains visible for non-delivery/manual refund handling.
+
+Implementation details and validation: `docs/PHASE3D3.md`. Final UI, D.4 and TestOffers are
+not part of this phase. These locked gift decisions supersede earlier generic funding text.
