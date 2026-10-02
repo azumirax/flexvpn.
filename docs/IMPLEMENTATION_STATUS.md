@@ -729,16 +729,21 @@ Implementation contracts and exact validation commands: `PHASE3D1.md`.
 
 | Capability | Status | Evidence / remaining scope |
 | --- | --- | --- |
-| Discount policies, preview/replacement, settlement-only usage | In progress | Service/schema implemented; focused financial and race validation underway |
-| Promotional grants, expiry, ordered bucket funding | In progress | Ledger/provenance integration implemented; expiry/conservation tests underway |
-| One-level referral, global rate, immediate cash commission | In progress | Atomic settlement/DB guards and private intents implemented; validation underway |
-| Wallet grants/zeroing, silent blocks, granular management API | In progress | Existing authentication/RBAC/CSRF reused; audit and concurrency tests underway |
-| ALL/BUYERS durable broadcasts | In progress | Historical query, bounded worker expansion, individual durable intents; transport deferred |
-| Required multi-channel membership, guides and support content | In progress | Versioned settings and fail-closed bounded checks; final Telegram transport/UI deferred |
-| Migration and final canonical validation | In progress | Empty upgrade and initial drift check passed; final evidence pending |
+| Discount policies, preview/replacement, settlement-only usage | Verified backend | Percentage/fixed/free prices, eligibility, replacement, purchaser limits, snapshots, PostgreSQL last-use race |
+| Promotional grants, expiry, ordered bucket funding | Verified backend | Manual/campaign/care sources, expiry, ordered partial allocations, concurrency and retained journal provenance |
+| One-level referral, global rate, immediate cash commission | Verified backend | Repeat purchases/renewals, one-level assignment/cycle guards, base exclusions, concurrent bank-cash wallet settlement and privacy |
+| Wallet grants/zeroing, silent blocks, granular management API | Verified backend | Existing authentication/RBAC/CSRF, global neutral customer denial, ledger-backed grants/zeroing, audit and spend/zero race |
+| ALL/BUYERS durable broadcasts | Verified foundation | Historical query, bounded worker expansion, individual durable intents and partial-failure retry; transport deferred |
+| Required multi-channel membership, guides and support content | Verified foundation | Versioned multi-channel settings, aiogram membership adapter, bounded verification, leaving/reconfiguration/failure tests; guide/support content; live Telegram/UI deferred |
+| Migration safety | Verified backend | Empty upgrade, seeded Phase 3-C backfill, guarded downgrade and metadata drift tests; final canonical evidence in completion commit/report |
 | Final Bot/Admin UI, payment support handoff, Telegram sends | Not started (intentional) | Hard approved UI/entry requirements retained in spec; no live calls |
 | Refund execution, final gift/auto-renew, live provider, backups/deployment | Not started (intentional) | Outside Phase 3-D.1 |
 
-Initial existing-boundary regression run: **129 passed** (orders/wallet and SMS settlement).
-New-feature tests and final complete-suite/canonical evidence will be recorded in the final
-completion commit/report; no launch-readiness claim follows from this phase.
+Focused evidence: **129 passed** existing orders/wallet/SMS settlement; **47 passed**
+initial promotion and affected migration checks; latest **101 passed, 0 failed, 0 skipped**
+promotions, migration, admin-session and audit tests. Expanded boundary tests corrected fixture
+imports/receipt reuse and extended the route-authentication inventory for new admin endpoints.
+Lint/format and strict mypy pass at this checkpoint. Final complete-suite/canonical results
+are recorded in the completion commit/report; no launch-readiness claim follows from this phase.
+Migration coverage includes empty base round-trip, seeded Phase 3-C legacy balance/hold
+backfill, metadata drift and refusal to downgrade retained D.1 financial history.

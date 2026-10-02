@@ -54,6 +54,15 @@ class FundingView(BaseModel):
     bank_base_remainder_rial: int
 
 
+class DiscountView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    code: str
+    kind: str
+    configured_value: int
+    amount_rial: int
+    policy_version: UUID
+
+
 class OrderView(BaseModel):
     model_config = ConfigDict(from_attributes=True, frozen=True)
     id: UUID
@@ -67,6 +76,7 @@ class OrderView(BaseModel):
     traffic_bytes: int
     duration_days: int
     service_amount_rial: int
+    discount: DiscountView | None = None
     discount_amount_rial: int = 0
     discount_snapshot_id: UUID | None = None
     funding: FundingView | None = None
@@ -87,9 +97,27 @@ def _owned(session: Session, user_id: UUID, order_id: UUID, *, lock: bool = Fals
 def read_order(session: Session, actor: VerifiedCustomerPrincipal, order_id: UUID) -> OrderView:
     order = _owned(session, require_customer(session, actor), order_id)
     funding = session.get(OrderFunding, order.id)
+    discount = None
+    if order.discount_snapshot_id:
+        from flexvpn.models import DiscountPolicy, DiscountSnapshot
+        from flexvpn.promotions import DiscountInput
+
+        snapshot = session.get(DiscountSnapshot, order.discount_snapshot_id)
+        assert snapshot is not None
+        policy = session.get(DiscountPolicy, snapshot.policy_id)
+        assert policy is not None
+        settings = DiscountInput.model_validate(policy.settings)
+        discount = DiscountView(
+            code=settings.code,
+            kind=settings.kind,
+            configured_value=settings.value,
+            amount_rial=snapshot.amount_rial,
+            policy_version=policy.id,
+        )
     return OrderView.model_validate(order).model_copy(
         update={
             "funding": FundingView.model_validate(funding) if funding else None,
+            "discount": discount,
         }
     )
 

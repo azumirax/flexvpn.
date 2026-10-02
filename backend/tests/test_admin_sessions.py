@@ -264,6 +264,7 @@ def test_customer_cookie_headers_and_payloads_cannot_authenticate(
         "/admin/trials/",
         "/admin/subscriptions",
         "/admin/payments/",
+        "/admin/customer-controls/",
     )
     assert {path for path in paths if not path.startswith(management)} == {
         "/webhooks/sms/{device_id}",

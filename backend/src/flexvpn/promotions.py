@@ -330,7 +330,13 @@ def allocate_promotional(session: Session, hold: WalletHold) -> None:
     session.flush()
 
 
-def adjust_promotional(session: Session, user_id: UUID, *, expired_only: bool) -> int:
+def adjust_promotional(
+    session: Session,
+    user_id: UUID,
+    *,
+    expired_only: bool,
+    journal_references: list[UUID] | None = None,
+) -> int:
     """Internal locked adjustment. Active order reservations survive expiry/zeroing."""
     wallets = {w.source: w for w in lock_wallets(session, user_id)}
     grants = list(
@@ -375,6 +381,8 @@ def adjust_promotional(session: Session, user_id: UUID, *, expired_only: bool) -
         )
     session.flush()
     post_entry(session, entry.id)
+    if journal_references is not None:
+        journal_references.append(entry.id)
     return total
 
 
