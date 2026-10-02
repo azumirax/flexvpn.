@@ -154,3 +154,14 @@ and admin/bot separation above are unchanged.
 
 All financial and lifecycle invariants from the specification remain in force. There is
 one coordinated public release after all Q/F gates, not a public Phase 1 launch.
+
+## Phase 3-D.1 financial and customer policy boundaries
+
+`promotions.py`, `referrals.py` and `customer_controls.py` extend the existing transaction,
+ledger, idempotency and durable outbox primitives. Discount policies/snapshots, promotional
+buckets/allocations/adjustments and referral policies/commissions are retained records;
+`0010_promotions_controls` extends PostgreSQL guards without editing older migrations.
+Financial effects join `settle_order`; notifications never perform financial effects.
+`require_customer` centrally enforces silent blocking; membership verification uses separate
+short database transactions around external I/O. Management reuses cookie/session/CSRF/RBAC.
+See `PHASE3D1.md` for locking, legacy provenance, accounting and transport contracts.

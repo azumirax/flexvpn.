@@ -1,0 +1,585 @@
+"""Audited management and customer access policy. Network checks run without DB locks."""
+
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model_validator
+from sqlalchemy import exists, false, select, true
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.selectable import Exists
+
+from flexvpn.access import PermissionCode
+from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
+from flexvpn.idempotency import Outcome, execute_once
+from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
+from flexvpn.ledger import LineInput, create_entry, post_entry
+from flexvpn.models import (
+    BroadcastJob,
+    CustomerBlock,
+    CustomerConfiguration,
+    CustomerControlEvent,
+    MembershipCheck,
+    OrderSettlement,
+    OutboxEvent,
+    PromotionalGrant,
+    ServiceOrder,
+    TelegramIdentity,
+    User,
+    WalletAccount,
+)
+from flexvpn.outbox import enqueue
+from flexvpn.payment_settlement import accounting_account
+from flexvpn.promotions import adjust_promotional, now, promotional_available
+from flexvpn.wallet import balance, lock_wallets
+
+
+class WalletAdjustmentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    user_id: UUID
+    action: Literal["cash_grant", "promotional_grant", "zero_cash", "zero_promotional", "zero_all"]
+    amount_rial: int | None = Field(default=None, strict=True, gt=0, le=2**63 - 1)
+    reason: str = Field(min_length=1, max_length=1000)
+    source: Literal["manual", "campaign", "compensation"] = "manual"
+    expires_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def valid(self) -> "WalletAdjustmentInput":
+        if (self.action.endswith("grant")) != (self.amount_rial is not None):
+            raise ValueError("Only grants require an amount")
+        if self.expires_at and self.action != "promotional_grant":
+            raise ValueError("Only promotional grants may expire")
+        if not self.reason.strip():
+            raise ValueError("Reason is required")
+        return self
+
+
+def adjust_wallet(
+    session: Session, actor: AuthenticatedAdmin, *, key: str, data: WalletAdjustmentInput
+) -> UUID:
+    permission = (
+        PermissionCode.PROMOTIONAL_GRANT
+        if data.action == "promotional_grant"
+        else PermissionCode.WALLET_ADMIN_ADJUST
+    )
+    require_admin_permission(session, actor, permission)
+    data = WalletAdjustmentInput.model_validate(data)
+
+    def effect() -> Outcome:
+        require_verified_user(session, data.user_id)
+        wallets = {w.source: w for w in lock_wallets(session, data.user_id)}
+        details: dict[str, object] = {"source": data.source}
+        if data.action.endswith("grant"):
+            assert data.amount_rial is not None
+            if data.expires_at and data.expires_at <= now(session):
+                raise ValueError("Grant expiration must be in the future")
+            source = "promotional" if data.action == "promotional_grant" else "cash"
+            entry = create_entry(
+                session,
+                description="Authorized wallet credit",
+                lines=[
+                    LineInput(
+                        account_id=accounting_account(
+                            session, "admin.wallet_adjustments", "expense"
+                        ),
+                        side="debit",
+                        amount_rials=data.amount_rial,
+                    ),
+                    LineInput(
+                        account_id=wallets[source].account_id,
+                        side="credit",
+                        amount_rials=data.amount_rial,
+                    ),
+                ],
+            )
+            if source == "promotional":
+                session.add(
+                    PromotionalGrant(
+                        user_id=data.user_id,
+                        amount_rial=data.amount_rial,
+                        source=data.source,
+                        reason=data.reason,
+                        actor_admin_id=actor.admin_id,
+                        journal_entry_id=entry.id,
+                        expires_at=data.expires_at,
+                    )
+                )
+                session.flush()
+            post_entry(session, entry.id)
+            details.update({"amount_rial": data.amount_rial, "journal_entry_id": str(entry.id)})
+        else:
+            if data.action in {"zero_cash", "zero_all"}:
+                cash = balance(session, wallets["cash"]).available_balance_rial
+                details["cash_rial"] = cash
+                if cash:
+                    entry = create_entry(
+                        session,
+                        description="Authorized cash availability zeroing",
+                        lines=[
+                            LineInput(
+                                account_id=wallets["cash"].account_id,
+                                side="debit",
+                                amount_rials=cash,
+                            ),
+                            LineInput(
+                                account_id=accounting_account(
+                                    session, "admin.wallet_adjustments", "expense"
+                                ),
+                                side="credit",
+                                amount_rials=cash,
+                            ),
+                        ],
+                    )
+                    post_entry(session, entry.id)
+                    details["cash_journal_entry_id"] = str(entry.id)
+            if data.action in {"zero_promotional", "zero_all"}:
+                details["promotional_rial"] = adjust_promotional(
+                    session, data.user_id, expired_only=False
+                )
+        event = CustomerControlEvent(
+            user_id=data.user_id,
+            actor_admin_id=actor.admin_id,
+            action=data.action,
+            reason=data.reason,
+            details=details,
+        )
+        session.add(event)
+        session.flush()
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.CUSTOMER_CONTROLLED,
+            target_type=AuditTarget.CUSTOMER_CONTROL,
+            target_id=event.id,
+        )
+        return Outcome("customer_control", event.id)
+
+    return execute_once(
+        session,
+        scope=f"wallet.adjust.{actor.admin_id}",
+        key=key,
+        request=data.model_dump(mode="json"),
+        effect=effect,
+    ).result_id
+
+
+def set_block(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    *,
+    key: str,
+    user_id: UUID,
+    blocked: bool,
+    reason: str,
+) -> UUID:
+    require_admin_permission(session, actor, PermissionCode.USERS_BLOCK)
+    if type(blocked) is not bool or not reason.strip() or len(reason) > 1000:
+        raise ValueError("Boolean state and bounded reason required")
+
+    def effect() -> Outcome:
+        session.execute(select(User.id).where(User.id == user_id).with_for_update())
+        if session.get(User, user_id) is None:
+            raise LookupError("User not found")
+        event = CustomerControlEvent(
+            user_id=user_id,
+            actor_admin_id=actor.admin_id,
+            action="block" if blocked else "unblock",
+            reason=reason,
+            details={"blocked": blocked},
+        )
+        session.add(event)
+        session.flush()
+        session.execute(
+            insert(CustomerBlock)
+            .values(user_id=user_id, blocked=blocked, event_id=event.id)
+            .on_conflict_do_update(
+                index_elements=["user_id"], set_={"blocked": blocked, "event_id": event.id}
+            )
+        )
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.CUSTOMER_CONTROLLED,
+            target_type=AuditTarget.CUSTOMER_CONTROL,
+            target_id=event.id,
+        )
+        return Outcome("customer_control", event.id)
+
+    return execute_once(
+        session,
+        scope=f"customer.block.{actor.admin_id}",
+        key=key,
+        request={"user_id": str(user_id), "blocked": blocked, "reason": reason},
+        effect=effect,
+    ).result_id
+
+
+class BalanceView(BaseModel):
+    user_id: UUID
+    cash_rial: int
+    promotional_rial: int
+    cash_held_rial: int
+    promotional_held_rial: int
+
+
+def list_balances(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    *,
+    after: UUID | None = None,
+    search: str | None = None,
+    limit: int = 100,
+) -> list[BalanceView]:
+    require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)
+    if not 1 <= limit <= 500:
+        raise ValueError("Bounded page required")
+    query = (
+        select(User.id)
+        .join(TelegramIdentity)
+        .where(User.id > after if after else true())
+        .order_by(User.id)
+    )
+    if search:
+        query = query.where(
+            (TelegramIdentity.username.ilike(f"%{search[:64]}%"))
+            | (
+                TelegramIdentity.telegram_id == int(search)
+                if search.isascii() and search.isdigit() and len(search) < 19
+                else false()
+            )
+        )
+    result = []
+    for user in session.scalars(query):
+        wallets = {
+            w.source: balance(session, w)
+            for w in session.scalars(select(WalletAccount).where(WalletAccount.user_id == user))
+        }
+        if not any(w.posted_balance_rial for w in wallets.values()):
+            continue
+        cash, promo = wallets.get("cash"), wallets.get("promotional")
+        result.append(
+            BalanceView(
+                user_id=user,
+                cash_rial=cash.available_balance_rial if cash else 0,
+                promotional_rial=promotional_available(session, user),
+                cash_held_rial=cash.held_amount_rial if cash else 0,
+                promotional_held_rial=promo.held_amount_rial if promo else 0,
+            )
+        )
+        if len(result) == limit:
+            break
+    return result
+
+
+class Channel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    chat_id: int = Field(strict=True, lt=0)
+    title: str = Field(min_length=1, max_length=200)
+    join_url: HttpUrl
+    enabled: bool = True
+    archived: bool = False
+    display_order: int = Field(default=0, ge=0)
+
+
+class ChannelConfiguration(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: bool = False
+    message: str = Field(
+        default="برای اطلاع از اخبار و تخفیف‌ها ابتدا عضو کانال شوید", min_length=1, max_length=2000
+    )
+    channels: list[Channel] = Field(default_factory=list, max_length=20)
+    cache_seconds: int = Field(default=60, strict=True, ge=0, le=120)
+
+    @model_validator(mode="after")
+    def unique(self) -> "ChannelConfiguration":
+        if len({c.chat_id for c in self.channels}) != len(self.channels):
+            raise ValueError("Duplicate channels")
+        return self
+
+
+class GuideApp(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    name: str = Field(min_length=1, max_length=200)
+    download_url: HttpUrl
+    instructions: str = Field(max_length=10000)
+    import_template: str | None = Field(default=None, max_length=2048)
+
+
+class PlatformGuide(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    platform: Literal["android", "ios", "windows", "macos"]
+    recommended: GuideApp
+    alternatives: list[GuideApp] = Field(default_factory=list, max_length=10)
+    enabled: bool = True
+    display_order: int = Field(default=0, ge=0)
+
+
+class GuideConfiguration(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    platforms: list[PlatformGuide] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def unique(self) -> "GuideConfiguration":
+        if len({p.platform for p in self.platforms}) != len(self.platforms):
+            raise ValueError("Duplicate guide platforms")
+        return self
+
+
+class SupportConfiguration(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    label: str = Field(default="ارتباط با پشتیبانی", min_length=1, max_length=200)
+    message: str = Field(default="", max_length=4000)
+    contact_url: HttpUrl | None = None
+
+
+Configuration = ChannelConfiguration | GuideConfiguration | SupportConfiguration
+CONFIG_TYPES = {
+    "channels": ChannelConfiguration,
+    "guides": GuideConfiguration,
+    "support": SupportConfiguration,
+}
+CONFIG_PERMISSIONS = {
+    "channels": PermissionCode.CHANNELS_MANAGE,
+    "guides": PermissionCode.GUIDES_MANAGE,
+    "support": PermissionCode.SUPPORT_MANAGE,
+}
+
+
+def latest_configuration(session: Session, kind: str) -> CustomerConfiguration | None:
+    return session.scalar(
+        select(CustomerConfiguration)
+        .where(CustomerConfiguration.kind == kind)
+        .order_by(CustomerConfiguration.created_at.desc(), CustomerConfiguration.id.desc())
+        .limit(1)
+    )
+
+
+def save_configuration(
+    session: Session, actor: AuthenticatedAdmin, *, key: str, data: Configuration
+) -> UUID:
+    kind = next(k for k, cls in CONFIG_TYPES.items() if isinstance(data, cls))
+    require_admin_permission(session, actor, CONFIG_PERMISSIONS[kind])
+
+    def effect() -> Outcome:
+        config = CustomerConfiguration(
+            kind=kind, settings=data.model_dump(mode="json"), actor_admin_id=actor.admin_id
+        )
+        session.add(config)
+        session.flush()
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.CUSTOMER_CONFIGURED,
+            target_type=AuditTarget.CUSTOMER_CONFIGURATION,
+            target_id=config.id,
+        )
+        return Outcome("customer_configuration", config.id)
+
+    return execute_once(
+        session,
+        scope=f"customer.config.{kind}.{actor.admin_id}",
+        key=key,
+        request=data.model_dump(mode="json"),
+        effect=effect,
+    ).result_id
+
+
+def require_membership(session: Session, user_id: UUID) -> None:
+    row = latest_configuration(session, "channels")
+    if row is None:
+        return
+    config = ChannelConfiguration.model_validate(row.settings)
+    if not config.enabled or not any(c.enabled and not c.archived for c in config.channels):
+        return
+    check = session.scalar(
+        select(MembershipCheck.id)
+        .where(
+            MembershipCheck.user_id == user_id,
+            MembershipCheck.configuration_id == row.id,
+            MembershipCheck.verified.is_(True),
+            MembershipCheck.valid_until > now(session),
+        )
+        .order_by(MembershipCheck.checked_at.desc())
+        .limit(1)
+    )
+    latest = session.scalar(
+        select(MembershipCheck)
+        .where(MembershipCheck.user_id == user_id, MembershipCheck.configuration_id == row.id)
+        .order_by(MembershipCheck.checked_at.desc())
+        .limit(1)
+    )
+    if check is None or latest is None or not latest.verified:
+        raise PermissionError("Membership verification required")
+
+
+def verify_membership(
+    engine: Engine, actor: VerifiedCustomerPrincipal, checker: Callable[[int, int], bool]
+) -> bool:
+    """Call on /start, explicit recheck and purchase/renewal checkpoints.
+
+    checker is a trusted Telegram transport adapter (member/admin/creator or restricted
+    with is_member). Exceptions fail closed. No caller-supplied membership booleans.
+    """
+    with Session(engine) as session, session.begin():
+        user = require_customer(session, actor)
+        row = latest_configuration(session, "channels")
+        if row is None:
+            return True
+        config_id, config = row.id, ChannelConfiguration.model_validate(row.settings)
+        if not config.enabled:
+            return True
+        telegram_id = session.scalar(
+            select(TelegramIdentity.telegram_id).where(TelegramIdentity.user_id == user)
+        )
+        assert telegram_id is not None
+        checked_at = now(session)
+    failed = False
+    try:
+        verified = all(
+            checker(c.chat_id, telegram_id) is True
+            for c in sorted(config.channels, key=lambda c: (c.display_order, c.chat_id))
+            if c.enabled and not c.archived
+        )
+    except Exception:
+        verified, failed = False, True
+    with Session(engine) as session, session.begin():
+        require_customer(session, actor)
+        current = latest_configuration(session, "channels")
+        if current is None or current.id != config_id:
+            return False
+        # A zero-cache setting still gives the immediately following transaction a bounded handoff.
+        valid_until = checked_at + timedelta(seconds=max(1, config.cache_seconds))
+        session.add(
+            MembershipCheck(
+                user_id=user,
+                configuration_id=config_id,
+                verified=verified,
+                checked_at=checked_at,
+                valid_until=valid_until,
+            )
+        )
+        if failed:
+            from uuid import uuid4
+
+            dedup = f"membership.error.{config_id}.{checked_at.strftime('%Y%m%d%H')}"
+            session.execute(
+                insert(OutboxEvent)
+                .values(
+                    id=uuid4(),
+                    event_type="membership.operational_error",
+                    aggregate_type="configuration",
+                    aggregate_id=config_id,
+                    payload={"reason": "verification_unavailable"},
+                    deduplication_key=dedup,
+                )
+                .on_conflict_do_nothing(index_elements=["deduplication_key"])
+            )
+        return verified and valid_until > now(session)
+
+
+def buyer_predicate(cutoff: datetime | None = None) -> Exists:
+    # Historical successful orders, including free campaigns; no subscription/wallet test.
+    return exists(
+        select(ServiceOrder.id)
+        .join(OrderSettlement)
+        .where(
+            ServiceOrder.purchaser_user_id == User.id,
+            OrderSettlement.created_at <= cutoff if cutoff is not None else true(),
+        )
+    )
+
+
+def create_broadcast(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    *,
+    key: str,
+    audience: Literal["all", "buyers"],
+    message: str,
+) -> UUID:
+    require_admin_permission(session, actor, PermissionCode.BROADCASTS_MANAGE)
+    if audience not in {"all", "buyers"} or not message.strip() or len(message) > 4096:
+        raise ValueError("Valid audience and bounded message required")
+
+    def effect() -> Outcome:
+        job = BroadcastJob(actor_admin_id=actor.admin_id, audience=audience, message=message)
+        session.add(job)
+        session.flush()
+        enqueue(
+            session,
+            event_type="broadcast.expand",
+            aggregate_type="broadcast",
+            aggregate_id=job.id,
+            payload={"job_id": str(job.id)},
+            deduplication_key=f"broadcast.expand.{job.id}",
+        )
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.BROADCAST_CREATED,
+            target_type=AuditTarget.BROADCAST,
+            target_id=job.id,
+        )
+        return Outcome("broadcast", job.id)
+
+    return execute_once(
+        session,
+        scope=f"broadcast.create.{actor.admin_id}",
+        key=key,
+        request={"audience": audience, "message": message},
+        effect=effect,
+    ).result_id
+
+
+def expand_broadcast(session: Session, job_id: UUID, *, limit: int = 100) -> bool:
+    if not 1 <= limit <= 1000:
+        raise ValueError("Bounded batch required")
+    job = session.get(BroadcastJob, job_id, with_for_update=True, populate_existing=True)
+    if job is None:
+        raise LookupError("Broadcast not found")
+    if job.complete:
+        return True
+    query = (
+        select(User.id)
+        .join(TelegramIdentity)
+        .where(User.created_at <= job.created_at, User.id > job.cursor if job.cursor else true())
+        .order_by(User.id)
+        .limit(limit)
+    )
+    if job.audience == "buyers":
+        query = query.where(buyer_predicate(job.created_at))
+    users = list(session.scalars(query))
+    for user in users:
+        enqueue(
+            session,
+            event_type="broadcast.deliver",
+            aggregate_type="user",
+            aggregate_id=user,
+            payload={"job_id": str(job.id)},
+            deduplication_key=f"broadcast.deliver.{job.id}.{user}",
+        )
+    if users:
+        job.cursor = users[-1]
+    job.complete = len(users) < limit
+    if not job.complete:
+        enqueue(
+            session,
+            event_type="broadcast.expand",
+            aggregate_type="broadcast",
+            aggregate_id=job.id,
+            payload={"job_id": str(job.id)},
+            deduplication_key=f"broadcast.expand.{job.id}.{job.cursor}",
+        )
+    return job.complete
+
+
+def customer_content(
+    session: Session, actor: VerifiedCustomerPrincipal, kind: Literal["guides", "support"]
+) -> dict[str, object]:
+    require_customer(session, actor)
+    row = latest_configuration(session, kind)
+    return dict(row.settings) if row else CONFIG_TYPES[kind]().model_dump(mode="json")

@@ -184,3 +184,109 @@ See `docs/REQUIREMENTS_TRACEABILITY.md` for an item-by-item mapping of **initial
 - All plans, pricing, traffic, duration and rules are administered from the separate admin dashboard; the bot only consumes configuration. There are no hard-coded product seed values.
 - The backend is authoritative for payment completion. Mini App client messages or closing the webview cannot mark an order paid. Future handoff requires verified Telegram identity, order ownership and a short-lived order-scoped session.
 - This clarification supersedes older independent-storefront wording. It does not expand the Mini App into a general customer app or authorize implementation beyond Phase 1.
+
+## 11. Phase 3-D.1 approved promotions and customer controls (2026-10-02)
+
+This section supersedes older ambiguous economics/UI wording. It specifies backend
+foundations now and hard requirements for the later Bot/Admin UI; it does not authorize
+Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deployment.
+
+### Discounts and funding
+- Percentage and fixed-rial codes support all/specified plans, purchase/renewal/both,
+  start inclusive/end exclusive, total uses and per-purchaser uses. Eligible gifts use
+  **purchaser** attribution. “New user” means no previous successful **paid** purchase
+  or renewal, never registration/account age. No geography/device/reseller expressions.
+- Preview, remove and replace codes before funding. Invalid/ineligible/expired/exhausted
+  attempts preserve the order. Applying does not consume usage; authoritative settlement
+  consumes once, with database concurrency protection. Frozen history retains code, type,
+  configured value, calculated amount, policy version and eligibility basis.
+- Calculation: list price → discount → promotional credit → cash wallet → bank base
+  remainder → separate exact-payment uplift. Uplift is real bank cash, never service base,
+  promotional value or referral base. Combined funding consumes promotional credit first.
+- Integer rials are canonical. Percentages use integer basis points (100 bps = 1%). Both
+  discounts and commissions round **down to whole rials**, consistently. Fixed discount
+  is capped at price; fully discounted orders are supported. Ordinary bot/admin money is
+  displayed in tomans, preserving fractional tomans exactly where necessary.
+- Manual codes never silently carry into automatic renewal. A future auto-renew campaign
+  needs explicit eligibility; no auto-renew engine is included here.
+
+### Promotional credit and future reversals
+- Separate ledger-backed promotional grants are service-only, non-transferable and not
+  refundable as cash. Sources: manual admin, campaign, customer-care/service compensation;
+  retain source/reason/actor/time and journal linkage. Optional explicit expiry or no expiry.
+- Consume earliest expiry, then oldest grant, then stable ID; non-expiring grants last.
+  Immutable allocations retain which buckets funded each hold/order. Expired unreserved
+  value is unavailable and is removed through posted adjustments. Existing reservations
+  survive expiry and zeroing until settled/released; released expired value cannot be reused.
+- Old anonymous Phase 3-C balances are explicitly marked as legacy ledger checkpoints,
+  not fabricated historical grants. Original ledger/hold history is preserved.
+- Future refunds restore cash contribution to cash, promotional contribution with original
+  restrictions/provenance where feasible, and bank-funded service value through manual
+  bank refund. Exact-payment uplift is not automatically refunded. No refund execution now.
+
+### One-level referrals
+- One immutable effective referrer per customer. Use an opaque invitation at onboarding;
+  customers cannot reassign, self-refer or form cycles. No recursive/multilevel payouts.
+  Any future administrative correction must be privileged, explicit and fully audited.
+- One global versioned percentage applies to all eligible successful purchases and renewals,
+  including later ones. No per-plan/tier/per-admin matrices. Commission base excludes
+  discounts, promotional value and uplift. Only proven real-money service contribution counts.
+- Commission becomes available immediately at authoritative financial settlement, **before
+  provider fulfillment**, as a ledger credit to the referrer's **cash** wallet. Settlement,
+  redemption, commission, allocation, wallet debit and durable intents commit atomically.
+  Retry/concurrent processing cannot create another financial effect.
+- Unknown-origin/admin/referral cash remains spendable; conservatively exclude it from
+  referral base. Proven bank-to-wallet credits minus all cash debits and existing holds form
+  a safe lower bound, snapshotted in funding. This may undercount eligible mixed cash rather
+  than fabricate provenance; a later cash-lot model may refine it without rewriting history.
+- Notify through durable intent: «یکی از زیرمجموعه‌های شما ...» with percentage and exact
+  toman amount. Never disclose referred name, username, Telegram ID, subscription or payment
+  identifier. Telegram failure cannot undo committed settlement; sends occur outside locks.
+- Future refunds may reverse unspent commission. Spent commission must never create a
+  negative customer wallet or debt recovery; record the accounting correction separately.
+
+### Main management and access
+- Granular authorized management: discount policies, promotional grants/expiry, global referral
+  rate; non-zero wallet user list/search; separate cash/promo inspection; cash grant and promo
+  grant; zero cash/promo/both; block/unblock; broadcasts; channels; guides and support content.
+- Zeroing adjusts **available** value through balancing journal entries and retained grant
+  adjustments. Keep active holds, posted history and consumption provenance. Record actor,
+  target, amount, source, reason/note, timestamp and journal references; retry safely. Future
+  UI requires explicit confirmation before zeroing. Never hard-delete wallet history.
+- Blocking applies to every customer boundary: bot, purchase, renewal, checkout, customer
+  Payment Mini App/API, wallet and other customer actions. Keep admin/internal access and
+  all historical records. Customer handling is silent/neutral: no block notice, suspension
+  message or reason disclosure. Unblock restores customer authorization without deletion.
+- Broadcast audiences: ALL users and historical BUYERS (at least one successful purchase or
+  renewal, independent of active subscription/current wallet/bot visits). Expand in bounded
+  durable batches; per-recipient intents support retries, rate limits and partial failures.
+  Real Telegram delivery remains a separate transport consumer; no bulk sends in requests.
+- **PER-ADMIN ACCOUNTING/P&L DASHBOARDS WERE DROPPED AND MUST NOT BE IMPLEMENTED.** No
+  admin salesperson attribution, per-admin sales dashboards or commission accounting.
+
+### Required channels, guides and future customer UI
+- Support multiple required Telegram channels from the start, configured without deployment:
+  chat ID, join URL, public title, ordering, enabled/disabled and archived/removed entries.
+  When enabled, /start with unmet memberships shows a gate instead of the normal menu:
+  «برای اطلاع از اخبار و تخفیف‌ها ابتدا عضو کانال شوید», join buttons and «عضو شدم».
+- Recheck membership server-side; button click is never proof. Approval is not permanent.
+  Check /start, explicit recheck, before purchase and renewal. A short bounded cache avoids
+  per-button API calls; configuration changes invalidate checks. Leaving gates the next
+  checkpoint. The bot must have Telegram permissions needed for reliable checks.
+- API failure, invalid channel or lost bot permission fails closed and creates a deduplicated
+  admin operational intent without user spam. Never hold database locks during Telegram calls.
+- Main menu must include **آموزش اتصال و دانلود برنامه** and **ارتباط با پشتیبانی**.
+  Admin-editable Android/iPhone(iOS)/Windows/macOS guides hold recommended app/download link,
+  alternatives, connection/import instructions, optional import template, order and enablement.
+  Editable direction: Android v2rayNG/HAPP, iOS Streisand/HAPP, Windows NetMod, macOS HAPP or
+  configured options; avoid Hiddify as default. Do not freeze an app list into the schema.
+- Payment support remains available during active/expired checkout, late window, pending
+  manual review, rejected/problem states and after the late window. Preserve §4.2 opaque
+  handoff, verified Telegram identity/attempt ownership and server-side sensitive context.
+  Payment Mini App hands off to bot support; it gets no separate support dashboard.
+- Hard later-UI requirements: supported **colored Telegram buttons**, **premium/custom emoji
+  on buttons**, polished iconography, distinctive menus, restrained hierarchy, obvious primary
+  actions, predictable Back navigation, minimal clicks/confirmations and clean Persian RTL.
+  Do not replace this with generic plain keyboards for convenience. Native colors are limited
+  by Telegram capabilities, never arbitrary HEX; owned web surfaces retain London Blue
+  #164B69/#367FA7/#D7E9F4/#F5F9FC. Final UI polish is deferred, these requirements are not.

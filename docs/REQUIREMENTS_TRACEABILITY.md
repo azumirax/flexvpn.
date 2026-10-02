@@ -291,3 +291,35 @@ No claim of referral commissions, refunds, transfers, bonus grants, reseller rul
 auto-renew, live PasarGuard fulfillment, full support, backups or deployment is made.
 F19's previous blanket delayed-SMS wording is superseded only by the precise timely-receipt
 grace in §4.1; it never allows a late receipt or unsafe/reused amount to auto-settle.
+
+## Phase 3-D.1 requirement map
+
+Authoritative approved choices: `FLEXVPN_SPEC.md` §11. This phase contributes backend
+parts of **Q13/Q22/Q33–Q35/Q38–Q41/Q44/Q46/Q48/Q50–Q54/Q60/Q62–Q64,
+F20/F21/F22/F25**, preserving refund design **Q37/F23** without executing refunds.
+Hard future UI requirements extend **Q03–Q08/Q21/Q43/Q44/Q47/Q50, F01/F05/F07/F13/I04**.
+No whole product/UI requirement is marked complete by backend work.
+
+| Requirement | Implementation / remaining boundary |
+| --- | --- |
+| Percentage/fixed discount, plan/type/time eligibility, purchaser limits, new paid buyer definition | `promotions.py`; immutable policies/snapshots and settlement-only redemptions; PostgreSQL guards; final code-entry UI deferred |
+| Discount → promo → cash → bank → separate uplift | `orders.py`, `payment_settlement.py`; floor-to-rial integer basis-point calculations; funding provenance retained |
+| Manual code never carried into auto-renew | §11 hard future rule; engine intentionally deferred |
+| Manual/campaign/care promotional grant, optional expiry, earliest expiry then age | `promotions.py`, grant/allocation/adjustment models and ledger; legacy provenance explicitly limited |
+| One-level immutable referral, no self/cycle/reassignment; one global rate | `referrals.py`, opaque invitation and retained policy/relationship guards |
+| Each eligible purchase/renewal, real-money-only cash commission immediately at settlement | Atomic settlement integration; conservative bank cash provenance; no discount/promo/uplift base |
+| Private referral message | Durable rate/amount/template intent, referrer recipient only; no referred identity; Telegram delivery deferred |
+| Future refunds, commission reversal only when available, no negative cash | Provenance preserved and §11 specified; **Phase 3-D.2 not implemented** |
+| Wallet non-zero list/search, cash/promo grants, zero each/both | `customer_controls.py`, protected management API, retained adjustments/audit; final destructive-action confirmation UI required |
+| Silent global block/unblock | Shared `require_customer`; new customer handlers must use it and silently ignore denied bot actions; admin access retained |
+| ALL and historical BUYERS broadcasts | Durable bounded expansion/per-recipient outbox, cursor/retry state; final Telegram consumer/rate-limit transport deferred |
+| Multiple configurable mandatory channels | Versioned channel settings, out-of-transaction verifier, short checks and invalidation; gate joins + «عضو شدم» are hard later UI |
+| Recheck after leaving, /start and purchase/renewal checkpoints, conservative failures | Persisted bounded verification, fail-closed policy, deduplicated operational intents; trusted Telegram adapter contract |
+| Android/iOS/Windows/macOS configurable guides/downloads/imports/alternatives | Typed versioned content and management API; final rendering deferred; menu **آموزش اتصال و دانلود برنامه** required |
+| Easy **ارتباط با پشتیبانی** and all payment-state support | Versioned support content; §4.2/§11 opaque verified bot handoff and active/expired/late/manual/rejected/after-late entry points remain required |
+| Colored native buttons/custom premium emoji, distinctive minimal-click Persian RTL | §1/§8.1/§11 hard future acceptance, Telegram capability limits preserved; not optional plain-keyboard downgrade |
+| Main management only; no per-admin accounting/P&L | **Explicitly dropped and prohibited** in §11, including salesperson attribution and per-admin sales/commissions |
+
+Existing older “deferred” phase entries above are historical checkpoints, not the current
+D.1 status. Current verification, limitations and remaining release gates are tracked in
+`IMPLEMENTATION_STATUS.md`; exact commands and implementation semantics in `PHASE3D1.md`.
