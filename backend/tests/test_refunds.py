@@ -109,10 +109,24 @@ def observe(s, sub, used=0, fresh=True, remaining=None):
     )
 
 
-def bank_order(engine, setup, data, owner, *, cash=0, promo=0):
+def bank_order(engine, setup, data, owner, *, cash=0, promo=0, target=None):
     with Session(engine) as s, s.begin():
         credit(s, data, cash=cash, promotional=promo)
-        order = make_order(s, data)
+        order = (
+            make_order(s, data)
+            if target is None
+            else orders.create_order(
+                s,
+                data.actor,
+                key=str(uuid4()),
+                data=orders.OrderInput(
+                    product_id=data.product_id,
+                    beneficiary_user_id=data.actor.user_id,
+                    kind="renewal",
+                    target_subscription_id=target,
+                ),
+            )
+        )
         orders.reserve_funding(s, data.actor, order.id, key=str(uuid4()), mode="combined")
         attempt = payments.create_attempt(s, data.actor, order.id, key=str(uuid4()))
     submit(engine, setup, data, attempt)
@@ -597,3 +611,404 @@ def test_management_api_privacy_csrf_and_server_actor(
         )
         assert forged.status_code == 422
     assert "0000000000000001" not in caplog.text
+
+
+@pytest.mark.parametrize("competitor", ["delete", "renewal", "wallet_spend", "promo_zero"])
+def test_refund_competing_customer_and_wallet_actions(engine, data, phase2_owner, competitor):
+    from flexvpn.customer_controls import WalletAdjustmentInput, adjust_wallet
+
+    with Session(engine) as s, s.begin():
+        policy(s, phase2_owner)
+        oid = wallet_order(
+            s,
+            data,
+            cash=1000002
+            if competitor == "renewal"
+            else 0
+            if competitor == "promo_zero"
+            else 500001,
+            promo=500001 if competitor == "promo_zero" else 0,
+        )
+        sub = deliver(s, phase2_owner, data, oid)
+        sid = sub.id
+    barrier = Barrier(2)
+
+    def run(i):
+        barrier.wait()
+        try:
+            with Session(engine) as s, s.begin():
+                if i == 0:
+                    refunds.request_refund(s, data.actor, oid, key="refund")
+                elif competitor == "delete":
+                    refunds.voluntarily_delete(s, data.actor, sid)
+                elif competitor == "renewal":
+                    renewal(s, data, s.get(Subscription, sid))
+                elif competitor == "promo_zero":
+                    adjust_wallet(
+                        s,
+                        phase2_owner.principal,
+                        key="zero",
+                        data=WalletAdjustmentInput(
+                            user_id=data.actor.user_id, action="zero_promotional", reason="fixture"
+                        ),
+                    )
+                else:
+                    spend = make_order(s, data)
+                    orders.reserve_funding(s, data.actor, spend.id, key="spend", mode="cash")
+                return True
+        except ValueError:
+            return False
+
+    with ThreadPoolExecutor(2) as pool:
+        result = list(pool.map(run, range(2)))
+    assert any(result)
+    if competitor in {"delete", "renewal"}:
+        assert sum(result) == 1
+    with Session(engine) as s:
+        assert all(w.available_balance_rial >= 0 for w in read_wallets(s, data.actor))
+        assert s.scalar(select(func.count()).select_from(RefundCase)) <= 1
+
+
+@pytest.mark.parametrize("stage", ["creation", "dispatch", "late_success"])
+def test_refund_vs_fulfillment_fence(engine, data, phase2_owner, stage):
+    with Session(engine) as s, s.begin():
+        oid = wallet_order(s, data)
+        connection = provider_config.create_connection(
+            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
+        )
+        group = provider_config.create_group(
+            s,
+            phase2_owner.principal,
+            connection.id,
+            provider_config.GroupInput(name="all", external_id="fixture"),
+        )
+        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
+        op_id = None
+        if stage != "creation":
+            subscriptions.prepare_paid_subscription(
+                s, user_id=data.actor.user_id, product_id=data.product_id, source_ref=oid
+            )
+            op_id = s.scalar(
+                select(ProviderOperation.id).where(ProviderOperation.business_key == oid)
+            )
+        connection_id = connection.id
+    barrier = Barrier(2)
+
+    def run(i):
+        barrier.wait()
+        try:
+            with Session(engine) as s, s.begin():
+                if i == 0:
+                    refunds.request_refund(
+                        s,
+                        phase2_owner.principal,
+                        oid,
+                        key="refund",
+                        category="SERVICE_NOT_DELIVERED",
+                    )
+                elif stage == "creation":
+                    subscriptions.prepare_paid_subscription(
+                        s, user_id=data.actor.user_id, product_id=data.product_id, source_ref=oid
+                    )
+                elif stage == "dispatch":
+                    subscriptions.start_operation(s, op_id)
+                else:
+                    subscriptions.apply_verified_operation_success(
+                        s,
+                        VerifiedOperationSuccess(
+                            op_id, connection_id, "fixture", datetime.now(UTC), "late"
+                        ),
+                    )
+                return True
+        except ValueError:
+            return False
+
+    with ThreadPoolExecutor(2) as pool:
+        assert any(pool.map(run, range(2)))
+    with Session(engine) as s, s.begin():
+        case = s.scalar(select(RefundCase).where(RefundCase.order_id == oid))
+        if case:
+            assert case.state == "COMPLETED"
+            op = s.scalar(select(ProviderOperation).where(ProviderOperation.business_key == oid))
+            if op:
+                assert op.status == "refunded"
+                assert s.get(Subscription, op.subscription_id).provider_account_id is None
+                with pytest.raises(ValueError, match="fences"):
+                    subscriptions.apply_verified_operation_success(
+                        s,
+                        VerifiedOperationSuccess(
+                            op.id, connection_id, "fixture", datetime.now(UTC), "late"
+                        ),
+                    )
+
+
+def test_referral_refund_vs_referrer_spend(engine, setup, data, phase2_owner):
+    from flexvpn.customer_controls import WalletAdjustmentInput, adjust_wallet
+
+    with Session(engine) as s, s.begin():
+        referrals.assign_referrer(s, data.actor, referrals.invitation(s, data.recipient))
+        referrals.publish_rate(
+            s, phase2_owner.principal, key="rate", data=referrals.ReferralRateInput(rate_bps=1000)
+        )
+    oid = bank_order(engine, setup, data, phase2_owner)
+    with Session(engine) as s, s.begin():
+        rid = refunds.request_refund(
+            s,
+            phase2_owner.principal,
+            oid,
+            key="request",
+            card=CARD,
+            category="SERVICE_NOT_DELIVERED",
+        )
+    barrier = Barrier(2)
+
+    def run(i):
+        barrier.wait()
+        with Session(engine) as s, s.begin():
+            if i == 0:
+                refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
+            else:
+                adjust_wallet(
+                    s,
+                    phase2_owner.principal,
+                    key="spend",
+                    data=WalletAdjustmentInput(
+                        user_id=data.recipient.user_id, action="zero_cash", reason="fixture"
+                    ),
+                )
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(run, range(2)))
+    with Session(engine) as s:
+        assert read_wallets(s, data.recipient)[0].available_balance_rial == 0
+        assert (
+            sum(
+                s.scalars(
+                    select(RefundEffect.amount_rial).where(
+                        RefundEffect.kind.in_(["referral_recovered", "referral_unrecovered"])
+                    )
+                )
+            )
+            == 50000
+        )
+
+
+def test_expired_prior_entitlement_and_failure_exception(engine, data, phase2_owner, monkeypatch):
+    with Session(engine) as s, s.begin():
+        policy(s, phase2_owner, time_seconds=90 * 86400)
+        oid = wallet_order(s, data, cash=1000002)
+        sub = deliver(s, phase2_owner, data, oid)
+        observe(s, sub, remaining=2000000000)
+        previous = sub.expiry_at
+        renewed, _ = renewal(s, data, sub)
+        # Evidence remains fresh at review time in this deterministic clock fixture.
+        with monkeypatch.context() as clock:
+            clock.setattr(refunds, "now", lambda _: previous + timedelta(seconds=1))
+            # Ordinary stale evidence must fail; approved prior evidence governs later approval.
+            assert (
+                refunds.customer_eligibility(s, data.actor, renewed)["reason"]
+                == "USAGE_UNVERIFIABLE"
+            )
+        rid = refunds.request_refund(s, data.actor, renewed, key="refund")
+        assert s.get(RefundCase, rid).state == "COMPLETED"
+    # Undelivered service has no traffic evidence and can be corrected after the normal window.
+    with Session(engine) as s, s.begin():
+        oid = wallet_order(s, data)
+        settled = s.get(OrderSettlement, oid).created_at
+        monkeypatch.setattr(refunds, "now", lambda _: settled + timedelta(days=100))
+        rid = refunds.request_refund(
+            s, phase2_owner.principal, oid, key="failure", category="SERVICE_NOT_DELIVERED"
+        )
+        assert s.get(RefundCase, rid).state == "COMPLETED"
+
+
+def test_refund_permissions_revoked_session(engine, setup, data, phase2_owner):
+    from flexvpn.access import PermissionDenied
+    from flexvpn.models import AdminRole
+
+    oid = bank_order(engine, setup, data, phase2_owner)
+    with Session(engine) as s, s.begin():
+        rid = refunds.request_refund(
+            s,
+            phase2_owner.principal,
+            oid,
+            key="request",
+            card=CARD,
+            category="SERVICE_NOT_DELIVERED",
+        )
+        s.query(AdminRole).filter(AdminRole.admin_id == phase2_owner.principal.admin_id).delete()
+    with Session(engine) as s, s.begin():
+        for action in [
+            lambda: refunds.claimed_card(s, phase2_owner.principal, rid),
+            lambda: refunds.review_refund(
+                s, phase2_owner.principal, rid, key="approve", approve=True
+            ),
+            lambda: refunds.mark_payout_paid(s, phase2_owner.principal, rid, key="paid"),
+            lambda: refunds.publish_policy(
+                s, phase2_owner.principal, key="policy", data=refunds.PolicyInput()
+            ),
+        ]:
+            with pytest.raises(PermissionDenied):
+                action()
+
+
+def test_bank_renewal_restores_expired_previous_entitlement(
+    engine, setup, data, phase2_owner, monkeypatch
+):
+    with Session(engine) as s, s.begin():
+        policy(s, phase2_owner)
+        oid = wallet_order(s, data)
+        sub = deliver(s, phase2_owner, data, oid)
+        observe(s, sub, remaining=2000000000)
+        sid, expiry, old_term = sub.id, sub.expiry_at, sub.confirmed_term_id
+    oid = bank_order(engine, setup, data, phase2_owner, target=sid)
+    with Session(engine) as s, s.begin():
+        sub = s.get(Subscription, sid)
+        op = subscriptions.prepare_renewal(
+            s,
+            subscription_id=sid,
+            product_id=data.product_id,
+            source_ref=oid,
+            effective_at=datetime.now(UTC),
+        )
+        subscriptions.start_operation(s, op.id)
+        subscriptions.apply_verified_operation_success(
+            s,
+            VerifiedOperationSuccess(
+                op.id,
+                sub.provider_connection_id,
+                sub.provider_account_id,
+                datetime.now(UTC),
+                "renewed",
+            ),
+        )
+        observe(s, sub)
+        rid = refunds.request_refund(s, data.actor, oid, key="request", card=CARD)
+    with Session(engine) as s, s.begin():
+        monkeypatch.setattr(refunds, "now", lambda _: expiry + timedelta(seconds=1))
+        refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
+        sub = s.get(Subscription, sid)
+        assert (
+            sub.state == "expired" and sub.expiry_at == expiry and sub.confirmed_term_id == old_term
+        )
+        assert s.get(SubscriptionRestriction, sid).remaining_bytes == 2000000000
+        with pytest.raises(ValueError, match="expired"):
+            refunds.assert_service_available(s, sid)
+
+
+def test_partial_referral_recovery(engine, setup, data, phase2_owner):
+    from flexvpn.ledger import LineInput, create_entry, post_entry
+    from flexvpn.wallet import lock_wallets
+
+    with Session(engine) as s, s.begin():
+        referrals.assign_referrer(s, data.actor, referrals.invitation(s, data.recipient))
+        referrals.publish_rate(
+            s, phase2_owner.principal, key="rate", data=referrals.ReferralRateInput(rate_bps=1000)
+        )
+    oid = bank_order(engine, setup, data, phase2_owner)
+    with Session(engine) as s, s.begin():
+        cash = next(w for w in lock_wallets(s, data.recipient.user_id) if w.source == "cash")
+        entry = create_entry(
+            s,
+            description="Synthetic partial spend",
+            lines=[
+                LineInput(account_id=cash.account_id, side="debit", amount_rials=10000),
+                LineInput(account_id=data.asset, side="credit", amount_rials=10000),
+            ],
+        )
+        post_entry(s, entry.id)
+        rid = refunds.request_refund(
+            s,
+            phase2_owner.principal,
+            oid,
+            key="request",
+            card=CARD,
+            category="SERVICE_NOT_DELIVERED",
+        )
+        refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
+    with Session(engine) as s:
+        amounts = {
+            e.kind: e.amount_rial
+            for e in s.scalars(select(RefundEffect).where(RefundEffect.refund_id == rid))
+        }
+        assert amounts["referral_recovered"] == 40000
+        assert amounts["referral_unrecovered"] == 10000
+        assert read_wallets(s, data.recipient)[0].available_balance_rial == 0
+
+
+def test_trial_target_has_no_refund(engine, data, phase2_owner):
+    with Session(engine) as s, s.begin():
+        connection = provider_config.create_connection(
+            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
+        )
+        group = provider_config.create_group(
+            s,
+            phase2_owner.principal,
+            connection.id,
+            provider_config.GroupInput(name="all", external_id="fixture"),
+        )
+        trial_policy = provider_config.create_trial_policy(
+            s,
+            phase2_owner.principal,
+            provider_config.TrialPolicyInput(
+                name="historical trial", traffic_bytes=1000000000, duration_days=1, max_per_user=1
+            ),
+        )
+        trial = subscriptions.issue_trial(
+            s,
+            phase2_owner.principal,
+            user_id=data.actor.user_id,
+            policy_id=trial_policy.id,
+            group_id=group.id,
+            source_ref=uuid4(),
+        )
+        credit(s, data, cash=500001)
+        order = orders.create_order(
+            s,
+            data.actor,
+            key="renewal",
+            data=orders.OrderInput(
+                product_id=data.product_id,
+                beneficiary_user_id=data.actor.user_id,
+                kind="renewal",
+                target_subscription_id=trial.subscription_id,
+            ),
+        )
+        orders.reserve_funding(s, data.actor, order.id, key="fund", mode="cash")
+        settle_wallet_order(s, data.actor, order.id, key="settle")
+        with pytest.raises(ValueError, match="TRIAL"):
+            refunds.request_refund(
+                s, phase2_owner.principal, order.id, key="refund", category="SERVICE_NOT_DELIVERED"
+            )
+
+
+def test_refund_vs_promo_expiry(engine, data, phase2_owner, monkeypatch):
+    with Session(engine) as s, s.begin():
+        grant(
+            s,
+            phase2_owner,
+            data.actor.user_id,
+            600000,
+            expires_at=datetime.now(UTC) + timedelta(days=3),
+        )
+        oid = wallet_order(s, data, cash=0)
+    # Exercise expiry selection deterministically without sleeping or rewriting grants.
+    real_now = promotions.now
+    monkeypatch.setattr(promotions, "now", lambda s: real_now(s) + timedelta(days=4))
+    barrier = Barrier(2)
+
+    def run(i):
+        barrier.wait()
+        with Session(engine) as s, s.begin():
+            if i == 0:
+                refunds.request_refund(
+                    s, phase2_owner.principal, oid, key="refund", category="SERVICE_NOT_DELIVERED"
+                )
+            else:
+                promotions.expire_promotional_batch(s)
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(run, range(2)))
+    with Session(engine) as s:
+        assert all(w.posted_balance_rial >= 0 for w in read_wallets(s, data.actor))
+        assert s.scalar(select(func.count()).select_from(RefundEffect)) == 1

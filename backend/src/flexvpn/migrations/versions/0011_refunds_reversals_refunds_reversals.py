@@ -286,6 +286,7 @@ def upgrade() -> None:
     op.execute(SUBSCRIPTION_GUARD)
     op.execute(GUARDS)
     op.execute(EXTRA_GUARDS)
+    op.execute(APPLICATION_FENCE)
     op.execute(
         "CREATE TRIGGER retain_refund_policies BEFORE UPDATE OR DELETE ON "
         "refund_policies FOR EACH ROW EXECUTE FUNCTION flexvpn_reject_audit_mutation()"
@@ -341,6 +342,8 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION check_refund_financials()")
     op.execute("DROP FUNCTION guard_subscription_restriction()")
     op.execute("DROP FUNCTION guard_renewal_rollback()")
+    op.execute("DROP TRIGGER refund_subscription_fence ON subscriptions")
+    op.execute("DROP FUNCTION refund_subscription_application_fence()")
 
 
 PREVIOUS_SUBSCRIPTION_GUARD = """
@@ -583,6 +586,15 @@ DISTINCT FROM
  ELSE
   SELECT * INTO o FROM service_orders WHERE id=NEW.order_id FOR UPDATE;
   SELECT * INTO f FROM order_funding WHERE order_id=NEW.order_id;
+  IF (o.kind='renewal' AND NEW.subscription_id IS DISTINCT FROM o.target_subscription_id) OR
+     (NEW.subscription_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM subscriptions
+      WHERE id=NEW.subscription_id AND user_id=o.beneficiary_user_id)) OR
+     (o.kind='purchase' AND NEW.subscription_id IS NOT DISTINCT FROM NULL AND EXISTS
+       (SELECT 1 FROM subscription_terms WHERE source_ref=o.id)) OR
+     (o.kind='purchase' AND NEW.subscription_id IS NOT NULL AND NOT EXISTS
+       (SELECT 1 FROM subscription_terms WHERE source_ref=o.id
+        AND subscription_id=NEW.subscription_id))
+  THEN RAISE EXCEPTION 'Refund subscription provenance invalid'; END IF;
   IF NEW.state!='PENDING_REVIEW' OR o.status!='paid' OR NEW.user_id!=o.purchaser_user_id OR
      NEW.cash_rial!=f.cash_contribution_rial OR NEW.promo_rial!=f.promotional_contribution_rial
 OR
@@ -716,6 +728,14 @@ BEGIN
    RAISE EXCEPTION 'Pending refund suspension retained'; END IF;
  END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+ IF NEW.reason='ROLLBACK' AND NOT EXISTS(
+  SELECT 1 FROM refund_cases r JOIN subscription_terms t ON t.source_ref=r.order_id
+   JOIN renewal_rollbacks rb ON rb.term_id=t.id
+   JOIN subscriptions sub ON sub.id=r.subscription_id
+  WHERE r.subscription_id=NEW.subscription_id AND r.state IN ('COMPLETED','BANK_PAYOUT_PENDING')
+   AND rb.remaining_bytes=NEW.remaining_bytes AND rb.previous_term_id=sub.confirmed_term_id
+   AND rb.previous_expiry_at=sub.expiry_at)
+ THEN RAISE EXCEPTION 'Rollback requires exact retained entitlement'; END IF;
  IF NEW.reason IN ('REFUND_PENDING','REFUNDED') AND NOT EXISTS
   (SELECT 1 FROM refund_cases WHERE id=NEW.refund_id AND subscription_id=NEW.subscription_id
    AND CASE NEW.reason WHEN 'REFUND_PENDING' THEN state='PENDING_REVIEW'
@@ -738,6 +758,24 @@ BEGIN
 END $$;
 CREATE TRIGGER renewal_rollback_guard BEFORE INSERT ON renewal_rollbacks
 FOR EACH ROW EXECUTE FUNCTION guard_renewal_rollback();"""
+
+APPLICATION_FENCE = """
+CREATE FUNCTION refund_subscription_application_fence() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ PERFORM pg_advisory_xact_lock(830009);
+ IF (NEW.state,NEW.confirmed_term_id,NEW.expiry_at,NEW.provider_account_id) IS DISTINCT FROM
+    (OLD.state,OLD.confirmed_term_id,OLD.expiry_at,OLD.provider_account_id) AND (
+  EXISTS(SELECT 1 FROM subscription_terms t JOIN refund_cases r ON r.order_id=t.source_ref
+   WHERE t.id=NEW.confirmed_term_id AND r.state!='REJECTED') OR
+  EXISTS(SELECT 1 FROM subscription_restrictions sr LEFT JOIN refund_cases r ON r.id=sr.refund_id
+   WHERE sr.subscription_id=NEW.id AND (sr.reason IN ('REFUNDED','VOLUNTARY_DELETE') OR
+      (sr.reason='REFUND_PENDING' AND r.state='PENDING_REVIEW'))))
+ THEN RAISE EXCEPTION 'Refund fences subscription application'; END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER refund_subscription_fence BEFORE UPDATE ON subscriptions
+FOR EACH ROW EXECUTE FUNCTION refund_subscription_application_fence();
+"""
 
 PREVIOUS_CHECKS = [
     (
