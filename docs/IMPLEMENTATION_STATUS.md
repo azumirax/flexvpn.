@@ -782,7 +782,7 @@ refusal, wheel build and isolated wheel import/API/PostgreSQL/schema/Redis readi
 Only the existing Starlette/httpx deprecation warning remains. This is backend review readiness,
 not a production launch claim; detailed constraints and deferred work are in PHASE3D2.md.
 
-## Phase 3-D.3 — gift backend in validation
+## Phase 3-D.3 — verified backend foundation
 
 Base `0aa8ce4b3e9101760e8633626813dd3b258e99ac`; feature branch
 `feat/phase3-d3-gifts-beneficiaries`; sole new migration `0012_gift_flows`.
@@ -790,11 +790,23 @@ See [PHASE3D3.md](PHASE3D3.md) for contracts and exact validation evidence.
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| Exact recipient resolution, confirmation snapshots, gift purchase | In progress — validation | `gifts.py`, retained gift history and PostgreSQL guards |
-| Gift renewal after trusted current-link resolution | In progress — validation | Owner/version boundary; existing renewal and refund rollback |
-| Funding, ownership/privacy, purchaser financial attribution | In progress — validation | Existing order/settlement/refund integration; safe per-party views |
-| Durable notices and safe admin visibility | In progress — validation | Deduplicated gift intents; `gifts.read` protected routes |
+| Exact recipient resolution, confirmation snapshots, gift purchase | Verified backend | `gifts.py`, retained gift history and PostgreSQL guards |
+| Gift renewal after trusted current-link resolution | Verified backend | Owner/version boundary; existing renewal and refund rollback |
+| Funding, ownership/privacy, purchaser financial attribution | Verified backend | Existing order/settlement/refund integration; safe per-party views |
+| Durable notices and safe admin visibility | Verified backend | Deduplicated gift intents; `gifts.read` protected routes |
 | Raw current-link resolver, live provider operations, final UI | Deferred | No authoritative current-link registry or provider mutation contract yet |
 | D.4 auto-renew and TestOffer provisioning | Deferred | Outside D.3 |
 
 No main merge or deployment. Readiness requires exact final-SHA backend/web/container CI.
+
+
+Final local D.3 evidence: **65 dedicated gift/migration tests**, **124** gift/refund/migration
+focus, **8** corrected migration/admin security regressions, and **814 passed, 0 failed,
+0 skipped** in the single final-tree complete backend run (141.95 seconds). Ruff/formatting,
+strict mypy, sole migration head, 0011/empty/disposable round-trips, metadata drift and history
+retention passed. Final wheel built and installed outside checkout; PostgreSQL/schema/Redis
+readiness all passed. Safety checkpoint `17379395d2a3d0dbd95866994f001f7e5008736a` was pushed
+and remote-verified. Exact final-SHA CI is checked after push; required jobs are backend,
+web and containers. Detailed evidence and corrected checkpoint CI failures: PHASE3D3.md.
+The refund race guard now orders later paid renewals by authoritative settlement time,
+covering tied transaction-start quote timestamps. No final UI/provider/auto-renew claims.

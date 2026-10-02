@@ -228,10 +228,11 @@ def _eligibility(
             reason = "LATER_ENTITLEMENT"
     if sub and session.scalar(
         select(ServiceOrder.id)
+        .join(OrderSettlement, OrderSettlement.order_id == ServiceOrder.id)
         .where(
             ServiceOrder.target_subscription_id == sub.id,
             ServiceOrder.id != order.id,
-            ServiceOrder.created_at > order.created_at,
+            OrderSettlement.created_at > settlement.created_at,
             ServiceOrder.status == "paid",
             ~ServiceOrder.id.in_(
                 select(RefundCase.order_id).where(

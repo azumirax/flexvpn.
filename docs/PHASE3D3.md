@@ -130,3 +130,51 @@ packages into /tmp. CI remains the required container gate.
 
 Explicit deferrals: raw current-link resolver/rotation storage, real PasarGuard/provider
 operations, final Telegram/Admin/Payment UI, D.4 auto-renew and TestOffer provisioning.
+
+## Final local evidence
+
+Safety checkpoint **17379395d2a3d0dbd95866994f001f7e5008736a** was committed,
+pushed and verified against origin after 209 focused gift/migration/refund/subscription
+tests passed. Earlier integrated order/promotion/admin run reached 213 passes with one
+legacy migration-fixture failure; its missing promotional bucket evidence was corrected.
+
+| Gate | Result |
+| --- | --- |
+| Dedicated gift and gift-migration tests | **65 passed** in final suite |
+| Expanded gift/refund/migration focus | **124 passed** |
+| Migration snapshot + generic protected-admin regressions | **8 passed** |
+| Complete final backend suite | **814 passed, 0 failed, 0 skipped**, 141.95 seconds |
+| Ruff / formatting | Passed; 90 files formatted |
+| Strict mypy | Passed; 57 source files |
+| Migration | Sole head 0012; 0011 -> head; empty base -> head; disposable downgrade/re-upgrade and drift passed |
+| Historical retention | Gift-history downgrade refused; pre-D.3 promo allocations preserved; direct SQL confirmation/funding guards pass |
+| Wheel | Rebuilt final wheel, isolated frozen-dependency installation and imports outside checkout passed |
+| Readiness | Installed-wheel PostgreSQL, schema and Redis probes all true; protected gift API present |
+| Old migrations | 0001–0011 unchanged against required base |
+
+The gift race coverage discovered a pre-existing refund ordering edge: transaction-start
+order timestamps can tie or precede another transaction's earlier financial settlement.
+The later-paid-renewal refund guard now compares authoritative settlement times. A
+same-transaction deterministic regression and concurrent refund/renewal test both pass.
+Blocked-recipient tests also prove failure reconciliation and exact prior-gift renewal
+rollback remain available without permitting delivery to a blocked account.
+
+Gift tests cover cash/bank/mixed/COMBINED without promo, BONUS rejection, purchaser-only
+referrals and recovered/unrecovered refund correction, purchaser discount usage/history,
+per-party privacy, available alternative plans, target rotation/owner checks, frozen paid
+quotes, deletion/pending review, and duplicate confirmation/funding/settlement. Races include
+two gift renewals, gift versus ordinary renewal, refund versus renewal/deletion,
+settlement versus block/cancellation, and confirmation versus username/block changes.
+
+Checkpoint Actions run **37071983133** passed web but reported two old migration snapshot
+comparisons including the new removable username-freshness column (794 passed, 2 failed).
+Both snapshot tests now compare retained historical fields across their older schema
+revisions; their focused regressions and the final 814-test suite pass. No authentication
+allowlist was weakened and no test was skipped. CI continues to use its separate disposable
+migration database. Exactly one complete local backend suite was run on the final code tree;
+only documentation changed afterward. The existing Starlette/httpx deprecation warning remains.
+
+Exact final-SHA **backend / web / containers** Actions results are checked after push and
+reported with the final commit. Local Docker image pulls were rate-limited; container smoke
+must pass in Actions before this phase is declared ready. No live provider or UI completion
+is inferred from backend validation.

@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.6 (Phase 3-D.2 refunds and approved Test Offer contract) | Updated: 2026-10-02
+Version: 1.7 (Phase 3-D.3 gifts and beneficiaries) | Updated: 2026-10-03
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
