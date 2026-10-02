@@ -103,7 +103,8 @@ class AdminAuditLog(Base):
                 "'receipt.submitted', 'late_claim.created', 'sms.configured', "
                 "'parser.configured', 'review.decided', 'parser.suspended', "
                 "'promotion.configured', 'customer.controlled', 'customer.configured', "
-                "'broadcast.created', 'order.discounted')"
+                "'broadcast.created', 'order.discounted', 'refund.configured', "
+                "'refund.reviewed', 'refund.paid', 'refund.card_read', 'refund.created')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -116,7 +117,7 @@ class AdminAuditLog(Base):
                 "'payment_policy', 'attempt', 'receipt', 'late_claim', 'sms_device', "
                 "'sms_policy', 'sms_sender', 'sms_mapping', 'bank_parser', "
                 "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
-                "customer_config', 'broadcast')"
+                "customer_config', 'broadcast', 'refund', 'refund_policy')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -485,7 +486,7 @@ class ProviderOperation(Base):
             "operation_type IN ('provision', 'renew', 'disable')", name="ck_operation_type"
         ),
         CheckConstraint(
-            "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain')",
+            "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain', 'refunded')",
             name="ck_operation_status",
         ),
         CheckConstraint(
@@ -499,7 +500,7 @@ class ProviderOperation(Base):
             (
                 "(status = 'pending' AND started_at IS NULL AND completed_at IS NULL) "
                 "OR (status IN ('running', 'uncertain') AND started_at IS NOT NULL AND "
-                "completed_at IS NULL) OR (status IN ('succeeded', 'failed') AND "
+                "completed_at IS NULL) OR (status IN ('succeeded', 'failed', 'refunded') AND "
                 "started_at IS NOT NULL AND completed_at IS NOT NULL)"
             ),
             name="ck_operation_times",
@@ -546,7 +547,7 @@ class ProviderOperationEvent(Base):
     __tablename__ = "provider_operation_events"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain')",
+            "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain', 'refunded')",
             name="ck_operation_event_status",
         ),
         Index("ix_operation_event_time", "operation_id", "created_at"),
@@ -1349,7 +1350,9 @@ class OrderSettlement(Base):
     order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
     payment_id: Mapped[UUID | None] = mapped_column(ForeignKey("accepted_payments.id"), unique=True)
     journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class SmsEvidenceConsumption(Base):
@@ -1556,3 +1559,130 @@ class ReferralInvite(Base):
     __tablename__ = "referral_invites"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     token: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class RefundPolicy(Base):
+    __tablename__ = "refund_policies"
+    __table_args__ = (
+        CheckConstraint("time_seconds >= 0 AND traffic_bytes >= 0", name="ck_refund_policy_limits"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    enabled: Mapped[bool] = mapped_column(server_default=text("false"))
+    time_seconds: Mapped[int] = mapped_column(BigInteger, server_default="86400")
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger, server_default="200000000")
+    policy_text: Mapped[str] = mapped_column(String(2000), server_default="")
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class RefundCase(Base):
+    __tablename__ = "refund_cases"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('PENDING_REVIEW','REJECTED','BANK_PAYOUT_PENDING','COMPLETED')",
+            name="ck_refund_state",
+        ),
+        CheckConstraint(
+            "category IN ('ORDINARY','SERVICE_NOT_DELIVERED')", name="ck_refund_category"
+        ),
+        CheckConstraint(
+            "cash_rial >= 0 AND promo_rial >= 0 AND bank_rial >= 0", name="ck_refund_amounts"
+        ),
+        CheckConstraint(
+            "(state = 'REJECTED') = (rejection_reason IS NOT NULL)", name="ck_refund_rejection"
+        ),
+        CheckConstraint("state != 'BANK_PAYOUT_PENDING' OR bank_rial > 0", name="ck_refund_bank"),
+        Index("ix_refund_state_time", "state", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("order_settlements.order_id"), unique=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    subscription_id: Mapped[UUID | None] = mapped_column(ForeignKey("subscriptions.id"))
+    policy_id: Mapped[UUID] = mapped_column(ForeignKey("refund_policies.id"))
+    category: Mapped[str] = mapped_column(String(32))
+    state: Mapped[str] = mapped_column(String(24))
+    evidence: Mapped[dict[str, object]] = mapped_column(JSONB)
+    cash_rial: Mapped[int] = mapped_column(BigInteger)
+    promo_rial: Mapped[int] = mapped_column(BigInteger)
+    bank_rial: Mapped[int] = mapped_column(BigInteger)
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    reviewer_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    rejection_reason: Mapped[str | None] = mapped_column(String(1000))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class RefundCard(Base):
+    """Restricted financial data; never serialize this model into general case views."""
+
+    __tablename__ = "refund_cards"
+    __table_args__ = (CheckConstraint("card_number ~ '^[0-9]{16}$'", name="ck_refund_card"),)
+    refund_id: Mapped[UUID] = mapped_column(ForeignKey("refund_cases.id"), primary_key=True)
+    card_number: Mapped[str] = mapped_column(String(16))
+
+
+class RefundEffect(Base):
+    __tablename__ = "refund_effects"
+    __table_args__ = (
+        CheckConstraint("amount_rial > 0", name="ck_refund_effect_amount"),
+        CheckConstraint(
+            "kind IN ('cash','promo','bank','discount',"
+            "'referral_recovered','referral_unrecovered')",
+            name="ck_refund_effect_kind",
+        ),
+        UniqueConstraint("refund_id", "source_key", name="uq_refund_effect_source"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    refund_id: Mapped[UUID] = mapped_column(ForeignKey("refund_cases.id"))
+    kind: Mapped[str] = mapped_column(String(24))
+    source_key: Mapped[str] = mapped_column(String(100))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
+    restored_grant_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("promotional_grants.id"), unique=True
+    )
+
+
+class RefundPayout(Base):
+    __tablename__ = "refund_payouts"
+    refund_id: Mapped[UUID] = mapped_column(ForeignKey("refund_cases.id"), primary_key=True)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
+    reference: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class RenewalRollback(Base):
+    __tablename__ = "renewal_rollbacks"
+    term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"), primary_key=True)
+    previous_term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
+    previous_expiry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    previous_state: Mapped[str] = mapped_column(String(16))
+    remaining_bytes: Mapped[int] = mapped_column(BigInteger)
+    usage_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("usage_snapshots.id"))
+
+
+class SubscriptionRestriction(Base):
+    """Operational overlay; preserves provider-confirmed history during suspension."""
+
+    __tablename__ = "subscription_restrictions"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('REFUND_PENDING','REFUNDED','VOLUNTARY_DELETE','ROLLBACK')",
+            name="ck_restriction_reason",
+        ),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
+    refund_id: Mapped[UUID | None] = mapped_column(ForeignKey("refund_cases.id"), unique=True)
+    reason: Mapped[str] = mapped_column(String(24))
+    remaining_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )

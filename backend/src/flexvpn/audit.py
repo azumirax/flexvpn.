@@ -9,6 +9,11 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    REFUND_CONFIGURED = "refund.configured"
+    REFUND_REVIEWED = "refund.reviewed"
+    REFUND_PAID = "refund.paid"
+    REFUND_CARD_READ = "refund.card_read"
+    REFUND_CREATED = "refund.created"
     PROMOTION_CONFIGURED = "promotion.configured"
     CUSTOMER_CONTROLLED = "customer.controlled"
     CUSTOMER_CONFIGURED = "customer.configured"
@@ -59,6 +64,8 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    REFUND = "refund"
+    REFUND_POLICY = "refund_policy"
     DISCOUNT_POLICY = "discount_policy"
     REFERRAL_POLICY = "referral_policy"
     CUSTOMER_CONTROL = "customer_control"
