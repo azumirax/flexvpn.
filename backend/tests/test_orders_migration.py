@@ -46,7 +46,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(engine, data):  # n
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0010_promotions_controls"})
+        assert migration_heads() == frozenset({"0011_refunds_reversals"})
         assert snapshot() == before
         for table in ("service_orders", "order_funding", "wallet_holds"):
             for column in inspect(engine).get_columns(table):

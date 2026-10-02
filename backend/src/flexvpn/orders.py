@@ -133,6 +133,12 @@ def create_order(
     data = OrderInput.model_validate(data)
 
     def effect() -> Outcome:
+        from flexvpn.refunds import assert_service_available
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
+        if data.target_subscription_id:
+            assert_service_available(session, data.target_subscription_id)
         require_verified_user(session, data.beneficiary_user_id)
         if (
             data.kind == OrderKind.RENEWAL
@@ -199,7 +205,13 @@ def reserve_funding(
         raise TypeError("use_wallet must be boolean")
 
     def effect() -> Outcome:
+        from flexvpn.refunds import assert_service_available
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
         order = _owned(session, user_id, order_id, lock=True)
+        if order.target_subscription_id:
+            assert_service_available(session, order.target_subscription_id)
         if order.status != "pending":
             raise ValueError("Only an unfunded pending order can reserve funding")
         wallets = {w.source: w for w in lock_wallets(session, user_id)}

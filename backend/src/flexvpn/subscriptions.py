@@ -14,8 +14,10 @@ from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.models import (
     ProviderOperation,
     ProviderOperationEvent,
+    RenewalRollback,
     Subscription,
     SubscriptionEvent,
+    SubscriptionRestriction,
     SubscriptionTerm,
     TrialGrant,
     TrialPolicy,
@@ -80,6 +82,11 @@ def _bytes(value: int, *, positive: bool = False) -> int:
 
 def _subscription(session: Session, subscription_id: UUID) -> Subscription:
     _transaction(session)
+    from flexvpn.refunds import assert_service_available
+    from flexvpn.sms_config import pipeline_lock
+
+    pipeline_lock(session)
+    assert_service_available(session, subscription_id)
     subscription = session.scalar(
         select(Subscription)
         .where(Subscription.id == subscription_id)
@@ -103,9 +110,16 @@ def _user(session: Session, user_id: UUID) -> None:
 
 
 def _unresolved(session: Session, subscription_id: UUID) -> None:
+    from flexvpn.models import RefundCase
+
     if (
         session.scalar(
             select(ProviderOperation.id).where(
+                ~ProviderOperation.business_key.in_(
+                    select(RefundCase.order_id).where(
+                        RefundCase.state.in_(["COMPLETED", "BANK_PAYOUT_PENDING"])
+                    )
+                ),
                 ProviderOperation.subscription_id == subscription_id,
                 ProviderOperation.status.in_(
                     [OperationStatus.PENDING, OperationStatus.RUNNING, OperationStatus.UNCERTAIN]
@@ -179,6 +193,9 @@ def _create_grant(
     product_version_id: UUID | None = None,
     mapping_id: UUID | None = None,
 ) -> Subscription:
+    from flexvpn.refunds import assert_fulfillable
+
+    assert_fulfillable(session, source_ref)
     _business_key(session, source_ref)
     group = enabled_group(session, group_id)
     now = datetime.now(UTC)
@@ -232,6 +249,9 @@ def prepare_paid_subscription(
 ) -> Subscription:
     """Internal future fulfillment primitive; it does not provision or activate."""
     _transaction(session)
+    from flexvpn.refunds import assert_fulfillable
+
+    assert_fulfillable(session, source_ref)
     _user(session, user_id)
     version, mapping, group = resolve_mapping(session, product_id)
     return _create_grant(
@@ -341,6 +361,9 @@ def prepare_renewal(
     No confirmation/expiry change occurs here. on_hold/expired provider-backed renewal
     and counter translation are deliberately pending.
     """
+    from flexvpn.refunds import assert_fulfillable
+
+    assert_fulfillable(session, source_ref)
     subscription = _subscription(session, subscription_id)
     effective_at = _time(effective_at)
     if (
@@ -364,6 +387,16 @@ def prepare_renewal(
         or snapshot.observed_at < max(term.effective_at, subscription.activation_at)
     ):
         raise ValueError("Fresh confirmed usage since the current grant/activation required")
+    restriction = session.get(SubscriptionRestriction, subscription_id)
+    if (
+        restriction
+        and restriction.reason == "ROLLBACK"
+        and (
+            restriction.remaining_bytes is None
+            or snapshot.remaining_bytes > restriction.remaining_bytes
+        )
+    ):
+        raise ValueError("Provider must reconcile restored entitlement first")
     version, mapping, group = resolve_mapping(session, product_id)
     if group.id != subscription.provider_group_id:
         raise ValueError("Provider/group migration during renewal is pending")
@@ -389,6 +422,17 @@ def prepare_renewal(
     )
     session.add(renewal)
     session.flush()
+    assert subscription.confirmed_term_id is not None and subscription.expiry_at is not None
+    session.add(
+        RenewalRollback(
+            term_id=renewal.id,
+            previous_term_id=subscription.confirmed_term_id,
+            previous_expiry_at=subscription.expiry_at,
+            previous_state=subscription.state,
+            remaining_bytes=snapshot.remaining_bytes,
+            usage_snapshot_id=snapshot.id,
+        )
+    )
     operation = ProviderOperation(
         business_key=source_ref,
         subscription_id=subscription_id,
@@ -480,6 +524,9 @@ def _locked_operation(
     reference = session.get(ProviderOperation, operation_id)
     if reference is None:
         raise LookupError("Provider operation not found")
+    from flexvpn.refunds import assert_fulfillable
+
+    assert_fulfillable(session, reference.business_key)
     subscription = _subscription(session, reference.subscription_id)
     operation = session.scalar(
         select(ProviderOperation)
@@ -569,6 +616,9 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
         subscription.confirmed_term_id, subscription.expiry_at = term.id, term.intended_expiry_at
         # Old usage remains readable but cannot be reused for another additive intent.
         subscription.sync_status = "stale"
+        restriction = session.get(SubscriptionRestriction, subscription.id)
+        if restriction and restriction.reason == "ROLLBACK":
+            session.delete(restriction)
         session.add(
             SubscriptionEvent(
                 subscription_id=subscription.id,
