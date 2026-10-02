@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.5 (Phase 3-D.1 promotions and customer controls) | Updated: 2026-10-02
+Version: 1.6 (Phase 3-D.2 refunds and approved Test Offer contract) | Updated: 2026-10-02
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -29,9 +29,40 @@ tracked in docs/IMPLEMENTATION_STATUS.md; section 4.1 governs Phase 3-C payment 
 - Show user's Telegram numeric ID in suitable relevant screens (notably wallet transfer) with convenient copying. Do not require phone number. Telegram username is optional.
 - All available native UI must remain usable on mobile and desktop; the payment-only Mini App and admin website are responsive.
 
+### 1.1 Semantic emoji and formatting — permanent native-bot contract
+
+All customer bot surfaces default to ordinary Unicode emoji. One centralized semantic
+Emoji Registry provides semantic key, Unicode fallback, optional custom_emoji_id, enabled,
+message/button availability and optional description/display order. Templates use semantic
+references such as `{{emoji:wallet}}` and `{{emoji:refund}}`; business logic never embeds
+Premium IDs. Registry keys include wallet 💰, service 🛡️, buy 🛒, renew 🔄, traffic 📦,
+time ⏳, support 🎧, refund ↩️, success ✅, warning ⚠️, error ❌, gift 🎁, referral 👥,
+download 📥, payment 💳, receipt 🧾, guide 📚, account 👤, home 🏠, copy 📋, security 🔐,
+bank 🏦, channel 📢 and test 🧪. The registry may evolve.
+
+Future **ظاهر ربات → ایموجی‌ها** provides the master option **استفاده از ایموجی‌های پرمیوم
+در ربات**, per-key mappings/fallback edits/removal, previews, messages-only/buttons-only/both,
+default reset and semantic usage inspection. OFF always uses Unicode; ON uses configured
+custom emoji only where officially supported. Missing mappings/client support never break
+messages/buttons; readable labels survive missing icons. Use official button icon support
+and primary/success/danger styles after checking CURRENT Telegram documentation; do not
+invent arbitrary native colors. This applies to every menu, dashboard, purchase, service,
+renewal, wallet/transfer, referral, gift, discount, payment/receipt/result, refund, support,
+guide, channel gate, warning/error/success, maintenance, test offer, auto-renew, link and
+delete confirmation screen.
+
+Use bold for important statuses/amounts/actions; restrained italic, underline, block quotes,
+expandable details and safe links where supported. Keep messages concise, easy to scan and
+few-click. Preserve ONE dynamic main dashboard image with RTL wallet RIGHT, ACTIVE services
+CENTER, referrals LEFT from real database state, excluding expired/deleted/disabled and refund-suspended/terminated services.
+London Blue / deep petroleum/navy identity remains mandatory; final rendering is deferred.
+Native menu retains prominent buying, سرویس‌های من / تمدید, کیف پول / شارژ حساب,
+حساب کاربری, زیرمجموعه‌ها, آموزش اتصال و دانلود برنامه, ارتباط با پشتیبانی,
+required-channel gate, silent block, maintenance, support continuity and Back/Main navigation.
+
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard master in v1. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
-- One trial per verified Telegram account. Admin configures duration/traffic and abuse controls. Phase 2 provides a generic concurrency-safe lifetime allowance primitive; verified customer eligibility and the single-trial product rule remain deferred to the customer flow.
+- Test configurations follow the approved extensible Test Offer contract in §2.1: each verified customer may claim each individual offer once by default. This supersedes the former global one-trial-per-account rule. The existing Phase 2 lifetime allowance foundation remains historical evidence, not an implementation of TestOffer.
 - **On Hold**: purchased new subscription validity starts upon first successful connection, with state modeled and tested against actual PasarGuard API behavior. Do not guess provider endpoint names.
 - Renewal: purchaser chooses from the regular existing plans only. **New time validity is the new plan duration (e.g. 30 days), NOT current remaining days + 30**. **Unused traffic is carried forward and added to newly purchased traffic**. If the subscription is active, reset duration from renewal activation time; clearly model pending/on-hold edge cases and document any unresolved provider behavior.
 - Renewals and provisioning must be idempotent. Payment accepted but temporary PasarGuard failure => durable job/retry and manual review; never lose money, double-create accounts, or mark fulfilled prematurely.
@@ -41,9 +72,27 @@ tracked in docs/IMPLEMENTATION_STATUS.md; section 4.1 governs Phase 3-C payment 
 - Gift purchases and renewals require an existing verified recipient account, displayed verified identity and purchaser confirmation. Resolve gift renewal from the recipient's FlexVPN subscription link without exposing secret configuration; any currently available plan may be selected. Purchaser error after confirming the wrong recipient has no refund.
 - Support volume-and-duration products, reseller-specific catalogs/prices, admin-controlled discounts and stock/configuration validity.
 
+### 2.1 Future Test Offers — APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE
+
+The native bot entry is **🧪 دریافت کانفیگ تست**. Admin may define ANY NUMBER of test offers.
+Use generic **TestOffer**, **ProvisioningProfile** and **TestGrant** domain concepts. Do not
+hard-code DIRECT/TUNNEL infrastructure categories or a closed ConfigType enum. TestOffer
+supports display name, short description, enabled state, order, traffic, duration, semantic
+emoji, provisioning profile and limits/policy. A generic ProvisioningProfile maps delivery
+configuration without exposing infrastructure names to customers; management may remap
+an offer without changing its customer-facing identity/name.
+
+Default claim allowance: each verified customer may claim **each individual TestOffer once**.
+A customer can receive A once, B once and C once. Another claim of A requires an explicit
+management reset for that customer/offer. Admin supports reset of one selected offer for one
+user and reset of all test offers for one user. A reset appends an audited allowance/reset
+effect; it never deletes earlier TestGrant/history. Existing Phase 2 TrialPolicy/TrialGrant
+lifetime allowance remains historical implementation evidence and does not already implement
+this per-offer model. D.2 adds no TestOffer schema, migration or claim/reset execution.
+
 ## 3. Wallet, money, profit, commission
 - User wallet with history of top-ups, spending, gifts/bonus, transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.
-- Wallet-to-wallet transfer is cash-only, by recipient Telegram numeric ID, with recipient confirmation, adequate-balance checks, limits/rate limits and reversible administrative audit. Display own numeric ID with easy copy. Promotional/bonus balance is neither transferable nor refundable and is usable only for service purchases.
+- Wallet-to-wallet transfer is cash-only, by recipient Telegram numeric ID, with recipient confirmation, adequate-balance checks, limits/rate limits and reversible administrative audit. Display own numeric ID with easy copy. Promotional/bonus balance is non-transferable, cannot be refunded as cash, and is service-only. An eligible service refund restores its promotional contribution as promotional credit under §5.
 - Top-ups can be arbitrary amounts within admin-configured boundaries. Admin may define tiered percentage **bonus credit** based on deposited amount. Track bonus separately from cash funds.
 - Service purchase funding may be cash, bonus, or combined, selected by the user. Combined funding automatically consumes selected available balances; applicable bonus smaller than the price may all be consumed. Allocate the normal unique exact-payment amount for any remaining bank portion; prevent duplicate debits. Payment-matching uplift is not credited back to the wallet.
 - Direct referral links; main dashboard shows count only. Admin-configured commission applies to the real-money portion of all eligible purchases AND renewals, excluding promotional/bonus-funded value. On refund reverse available/unspent commission; spent commission creates neither negative cash nor later debt recovery. No multi-level referral network.
@@ -106,9 +155,25 @@ secrets, unrelated SMS or another customer's information. Full support flow/UI i
 | Rejected/problem | Clear reason/state and support |
 
 ## 5. Refunds
-- User can request a refund for eligible purchases with reason and a card claimed as original source; requests go to admin for review/approve/reject with a reason. Refund is processed/recorded **manually by admins**; do not perform a bank payout automatically.
-- Refund eligibility requires BOTH admin-configured conditions: time measured from purchase and traffic consumed. An eligible refund is full under this policy, with manual final payout. Do not show/enable the option once ineligible; always enforce eligibility server-side.
-- Bank deposit SMS generally cannot verify origin card; require separate evidence/verification before refunding to any claimed card. Record review, actual refund amount, time, admin and proof. Refund/chargeback should reverse ledger and referral/profit recognition consistently; never mutate history destructively.
+- Defaults: customer self-service OFF, time limit **24 hours / 86,400 integer seconds**, traffic limit **200 MB decimal / 200,000,000 integer bytes**. Ordinary eligibility requires **BOTH <= limits**. Time starts at authoritative successful financial settlement of the target purchase/renewal, never order creation, registration, /start or first connection. Policies are admin-configurable/versioned; each request freezes its governing policy and evidence.
+- Measure traffic for the purchased entitlement; renewal calculations retain pre-renewal usage and measure only subsequent consumption. Stale, missing or contradictory evidence is unverifiable/manual operational status, never assumed zero. Free trials/test grants have no cash refund merely because they have a subscription record.
+- Native bot action **درخواست بازپرداخت** appears only when enabled, eligible, attached to a paid purchase/renewal, without a conflicting case or voluntary-deletion forfeiture. Backend enforces the same gate, verified identity, silent blocking and required-channel checks. Authorized management correction remains available while self-service is OFF. Refunds never become a customer payment Mini App dashboard.
+- For a bank service contribution, ask for the FULL card number the customer claims funded the original transfer. Normalize Persian/Arabic/ASCII digits and ordinary separators to 16 digits. Management checks the claimed source card **manually in mobile banking**. Do not infer it from SMS, require SMS source-card data, invent a bank/ownership API, or automatically verify ownership.
+- Full claimed cards are sensitive: restricted storage/retrieval, masked ordinary views, no card values in logs, URLs, general audit or outbox/customer messages. Authorized review management may retrieve the full value where necessary. Future bot acknowledgement: **درخواست بازپرداخت شما ثبت شد. نتیجه نهایی از طریق ربات اطلاع‌رسانی می‌شود.** Ineligible actions show a concise Persian reason; blocked users remain silent.
+- Eligible wallet-only refunds complete automatically and atomically: refund snapshot, cash restoration, promotional restoration, referral correction, entitlement rollback/termination, fulfillment fence and durable notification. No manual approval solely for internal sources.
+- Any bank contribution enters **PENDING_REVIEW** and suspends service with an explicit refund restriction and case link. APPROVE restores cash and promo immediately and creates the bank SERVICE BASE liability: **BANK_PAYOUT_PENDING**. REJECT requires a reason, has no financial effects, resumes the prior entitlement, and gives **NO time compensation or expiry extension**.
+- Bank payout is manual. Management uses **بازپرداخت بانکی انجام شد** after transferring funds, producing **COMPLETED**. Tracking/reference code and internal note are optional; never require fabricated tracking. Mixed refunds do not wait for bank transfer to restore internal funds. Payout completion never repeats wallet restoration.
+- Refund exact settled provenance: cash-wallet contribution to CASH, promotional contribution to PROMOTIONAL, bank service-base contribution to bank liability. **Discount and unique matching uplift are NOT refunded.** Uplift remains historical bank cash in its separate accounting component, excluded from refund/referral bases. Original orders, receipts, SMS evidence and journals remain immutable history; a refund is a new financial event.
+- Discount redemption/use count and per-customer allowance remain consumed. A previously successful buyer does not become “new” after a refund. Historical successful purchases remain part of buyer audiences and new-user eligibility.
+- Restore every promotional bucket separately with its original source/provenance/restrictions and remaining lifetime at consumption. Five days remaining means five days from restoration; three means three; no expiry stays no expiry. Insufficient legacy evidence is recorded as unverifiable instead of inventing provenance. Promotional credit never becomes cash or transferable value.
+- Reverse referral commission only to the extent provably recoverable/unspent. Spent or uncertain value becomes an explicit linked **unrecovered referral commission cost/correction**. No negative wallet, debt, seizure of future earnings or unrelated future cash. Conservative lower bounds may under-recover rather than fabricate cash lots.
+- **SERVICE_NOT_DELIVERED / PROVISIONING_FAILURE** is an explicit correction category when payment succeeded but delivery did not. Normal time/traffic thresholds may be bypassed; wallet-only can complete automatically, while bank contribution still requires manual review/payout. Running/uncertain external mutations must reconcile before financial finalization.
+- Voluntary permanent deletion/revocation forfeits ordinary refund rights, preserves a tombstone and financial history, and is distinct from refund termination/provider failure. Before deletion the bot must prominently warn: **حذف سرویس باعث از بین رفتن حق بازپرداخت می‌شود.**
+- Approved purchase refund terminates only that purchased entitlement; it must never remain usable. Preserve subscription history. If service is absent, fence creation; if present, create a durable revocation intention. Review suspension/revocation failures remain operationally visible; internal normal operations are blocked even when the provider cannot immediately disable service. Live PasarGuard execution is a later phase.
+- Approved renewal refund restores **exact pre-renewal remaining bytes, original expiry/time, prior term and lifecycle**. Example: 2 GB / 2026-10-20 -> +50 GB -> 52 GB -> refund restores exactly 2 GB / 2026-10-20. Still-valid prior entitlement remains usable; elapsed/exhausted prior entitlement expires normally. For A then B, refund B restores the state before B and does not undo A. Historical non-latest/insufficient rollback evidence must not silently overwrite later entitlement. The refunded operation is final; a distinct future renewal remains possible.
+- Every provisioning/renewal creation, claim/dispatch, pre-mutation check and result/state application must recheck authoritative finality. At-least-once outbox retries cannot resurrect refunded work. Database uniqueness, immutable effects, balanced journals, deterministic short locks and backend authorization are non-configurable invariants. No external provider/Telegram calls occur under financial locks.
+- Management lists/searches/filters cases and inspects original customer/order/subscription, policy/time/traffic evidence, source amounts, original payment/receipts under their own permissions, referral recovery, payout and audit timeline. Actors come from server sessions; read/review/payout/policy permissions are separate. Durable intents cover submission, rejection, wallet completion, bank approval/payout and provider reconciliation/operational visibility.
+- Global reporting must retain gross revenue, discounts, promo/cash/bank funding, uplift, refund amounts, recovered/unrecovered commission and recognized net effect. Final reporting UI remains deferred; **per-admin P&L/salesperson accounting remains prohibited**.
 
 ## 6. Administration — separate Telegram Mini App
 - Administration is Telegram Mini App only, without username/password login. Installer numeric ID seeds owner authorization, never authentication. Before issuing an admin session, validate Telegram Mini App initData server-side and resolve an authenticated identity in active authorized admin/owner records. Phase 2 has an internal handoff/session boundary only; the external verifier remains deferred.
@@ -117,7 +182,7 @@ secrets, unrelated SMS or another customer's information. Full support flow/UI i
 - Admin-editable without code: plan names/groups/volume/duration/price/costs/currencies, trials, provider mappings, bank cards and SMS formats/settings, manual/SMS review mode, unique increments, reseller rights, referral percentage, wallet bonus tiers, notifications, guides/client imports, premium emoji defaults/fallbacks, bot message templates, images/banner, site copy, terms/privacy/refund policies, campaigns/coupons/gifts/lotteries and abusive behavior rules.
 - Dashboard highlights: active users, today's sales, current month's sales, **net profit**, and highest-spending customers descending. Do **not** put pending-payment or soon-expiring lists on the main dashboard (these belong in operational subsections).
 - Separate operations screens: customers & statuses, subscriptions, orders, finance/ledger, receipt moderation, refunds, support tickets, products/categories, provider & groups, bank accounts, promo/referrals/resellers, admins/roles, notifications, logs and backup.
-- Support ticket + direct messaging including text/media/files; message history and admin assignment. Broadcast segmentation for buyers, non-buyers and resellers (respect Telegram rate limits/consent).
+- Support ticket + direct messaging including text/media/files; message history and admin assignment. Current D.1 broadcast foundations support **ALL users** and **historical BUYERS**; delivery respects Telegram rate limits/consent. Non-buyer/reseller segmentation is not currently implemented; reseller audiences are deferred with reseller support.
 - Notification thresholds for traffic/time expirations configurable from admin.
 - Global user-bot availability switch shows an editable maintenance message to ordinary users and pauses/disables auto-renew. Authorized admins retain management access to re-enable it; infrastructure needed to preserve state safely continues.
 - Reasonably changeable business/operational values use typed/versioned admin configuration: payment timeout/unique amounts, renewal/refund thresholds, referral/bonus policy, backup intervals/retention/receipt count, messages/templates and similar settings. Balanced ledger, idempotency, Telegram verification, backend authorization, immutable financial history and duplicate-settlement prevention remain code/database invariants, never mutable settings.
@@ -125,6 +190,16 @@ secrets, unrelated SMS or another customer's information. Full support flow/UI i
 - Preserve user and financial records in DB per owner's requested retention policy, but implement data security, access audit, defined backup retention and a future compliance/erasure workflow as required by applicable law.
 - Admin Mini App manages scheduled backup intervals, local retention count and a restorable ZIP package, optionally sent via a dedicated Telegram backup bot/destination. No application-level ZIP password/encryption is required. Include DB and required restoration/configuration material plus a configurable recent receipt-image count (currently roughly 20–30); older images may be absent after restore but transaction/DB history remains. Exclude caches, Docker images, logs and replaceable bulk. Simple restore workflow must create an emergency current-state backup and validate compatibility/integrity before destructive steps. Store credentials outside git.
 - Abuse prevention for discount codes and unusual order patterns; no unnecessary AI-agent customer support features.
+
+### 6.1 Simple Persian management language
+
+Keep backend names precise, but use simple Persian admin labels with one-sentence
+explanations for every non-obvious option. Example: **ریست کانفیگ تست کاربر** —
+**با این گزینه کاربر می‌تواند دوباره از پلن تست انتخاب‌شده استفاده کند.**
+Do not expose “Reset User Test”, “Eligibility Reset” or “Provisioning Eligibility Override”.
+Admin login remains verified Telegram Mini App initData → authorized numeric identity →
+server session, with no username/password replacement. Admin is a separate Telegram Mini App;
+customer web remains payment-only, including no refund/account/wallet/service dashboard.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.
@@ -163,7 +238,7 @@ These points clarify user decisions already captured above and are mandatory, no
 - Personal service labels affect FlexVPN/Telegram only; URL rotation requires verified provider support. The buyer cannot suspend/pause their service; permanent revocation retains the admin tombstone and financial history described in section 1.
 - Admin-set cost basis **per GB** must be used in **net profit**, with plan-specific selling price, actual discounts, promotional bonus liabilities, referral payouts and appropriate costs. Cost-reporting method for bundle duration and rollover usage should be clearly disclosed, not guessed.
 - Eligible direct referrers earn admin-configured commissions on **each** eligible subsequent purchase and renewal. No obligatory tracking list of referred users in buyer UI; dashboard count is enough.
-- Refund entry is **shown only while BOTH admin-set purchase-time and traffic-consumption constraints are met**, as defined in section 5. Server separately enforces eligibility even if a hidden button is called. Collect rationale and asserted source card, verify separately from deposit SMS, and record manual full payout/refusal with reason and evidence; **never auto-transfer bank funds**.
+- Refund entry follows §5: self-service toggle, BOTH settlement-time/traffic conditions, claimed source card only for bank funding, wallet-only automatic completion, bank/mixed manual review/payout, explicit suspension and exact renewal rollback. Enforce backend eligibility and finality; **never auto-transfer bank funds**.
 
 ### 8.4 Scope discipline and configuration
 - Explicitly no mandatory referral for card payments; no referrals-per-person ceiling, no multi-level commission scheme. Resellers/wholesale have special pricing only for admin-authorized individuals.
@@ -210,7 +285,7 @@ Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deploy
 - Manual codes never silently carry into automatic renewal. A future auto-renew campaign
   needs explicit eligibility; no auto-renew engine is included here.
 
-### Promotional credit and future reversals
+### Promotional credit and reversals
 - Separate ledger-backed promotional grants are service-only, non-transferable and not
   refundable as cash. Sources: manual admin, campaign, customer-care/service compensation;
   retain source/reason/actor/time and journal linkage. Optional explicit expiry or no expiry.
@@ -220,9 +295,7 @@ Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deploy
   survive expiry and zeroing until settled/released; released expired value cannot be reused.
 - Old anonymous Phase 3-C balances are explicitly marked as legacy ledger checkpoints,
   not fabricated historical grants. Original ledger/hold history is preserved.
-- Future refunds restore cash contribution to cash, promotional contribution with original
-  restrictions/provenance where feasible, and bank-funded service value through manual
-  bank refund. Exact-payment uplift is not automatically refunded. No refund execution now.
+- D.2 refunds restore cash to cash, each promotional contribution with original restrictions/provenance and remaining lifetime, and bank service value through manual payout (§5). Exact-payment uplift is never refunded. D.1 did not execute refunds; D.2 adds the refund foundation.
 
 ### One-level referrals
 - One immutable effective referrer per customer. Use an opaque invitation at onboarding;
@@ -242,8 +315,7 @@ Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deploy
 - Notify through durable intent: «یکی از زیرمجموعه‌های شما ...» with percentage and exact
   toman amount. Never disclose referred name, username, Telegram ID, subscription or payment
   identifier. Telegram failure cannot undo committed settlement; sends occur outside locks.
-- Future refunds may reverse unspent commission. Spent commission must never create a
-  negative customer wallet or debt recovery; record the accounting correction separately.
+- D.2 reverses provably recoverable commission and records unrecovered commission cost separately. Spent commission never creates negative cash, debt or future recovery (§5).
 
 ### Main management and access
 - Granular authorized management: discount policies, promotional grants/expiry, global referral

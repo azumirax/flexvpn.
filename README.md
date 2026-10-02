@@ -178,4 +178,11 @@ expiry-aware promotional buckets, direct referral commissions, wallet adjustment
 silent customer blocking, broadcasts, required channels and guides/support settings.
 Celery beat schedules `flexvpn.customer_operations` every 60 seconds for grant expiry
 and bounded broadcast expansion. Telegram delivery remains a separate future consumer.
-No refunds, gift/auto-renew engine, provider fulfillment or production deployment is added.
+D.1 added no refund execution. D.2 refund foundations are documented in [docs/PHASE3D2.md](docs/PHASE3D2.md); gift/auto-renew, live provider fulfillment and production deployment remain deferred.
+
+
+Phase 3-D.2 adds refund policy/cases, source-specific wallet reversals, manual bank review/payout,
+referral cost corrections, entitlement rollback and fulfillment fencing. Use the protected
+`/admin/refunds` management API and trusted bot domain services; final interfaces are deferred.
+See [the D.2 contract and validation](docs/PHASE3D2.md). The approved future TestOffer model
+(each user once per offer with audited admin resets) is documentation only in D.2.

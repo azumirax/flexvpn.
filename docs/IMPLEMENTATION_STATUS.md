@@ -398,7 +398,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q12 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | First-VPN-use domain handoff/on_hold NULL timestamps verified; real provider detection and Telegram pending |
 | Q13 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Immutable active-renewal intent carries bytes and resets duration; provider mutation/edge cases and order/bot flow pending |
 | Q14 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q15 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Versioned policy/grant snapshots and concurrent allowance verified; provider provisioning and customer trial flow pending |
+| Q15 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Versioned policy/grant snapshots and concurrent allowance verified; TestOffer/per-offer resets approved and deferred; Phase 2 lifetime allowance is historical only |
 | Q16 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
 | Q17 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Existing provider boundary extended with internal verified observations; live PasarGuard adapter pending |
 | Q18 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Database partial unique index enforces one enabled PasarGuard master; live integration pending |
@@ -420,8 +420,8 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q34 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
 | Q35 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
 | Q36 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
-| Q37 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
-| Q38 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
+| Q37 | Payments / refunds | 3, 5 | In progress | D.2 policy/eligibility, source restoration, review/payout and rollback backend; final UI/live provider deferred |
+| Q38 | Wallet / economics / resellers | 2, 3, 5 | In progress | D.1 direct commissions; D.2 conservative refund recovery/unrecovered cost; final UI/reporting deferred |
 | Q39 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
 | Q40 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | Q41 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
@@ -467,10 +467,10 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | F17 | Payment-only Mini App boundary | 3, 4, 6 | Not started | Verified bot order handoff; no customer dashboard or account views |
 | F18 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F19 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
-| F20 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
+| F20 | Wallet / economics / resellers | 2, 3, 5 | In progress | Repeated purchase/renewal commissions and D.2 recovery/correction backend; final UI deferred |
 | F21 | Wallet / economics / resellers | 2, 3, 5 | In progress | Immutable cost-per-GB rial snapshot verified; profit recognition and reporting pending |
 | F22 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Pure active-renewal intent: 12+50 GB=62 GB and expiry=effective time+30 days verified; provider integration pending |
-| F23 | Refunds | 3, 5 | Not started | Server eligibility, source-card verification, manual payout and accounting reversals |
+| F23 | Refunds | 3, 5 | In progress | D.2 backend eligibility, manual claimed-card review, wallet/bank reversals and rollback; final UI/live provider deferred |
 | F24 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F25 | Operations / release gates | 1, 2, 7 | In progress | Concurrent integration tests, privacy, load, HTTPS and isolated backup/restore evidence |
 
@@ -747,3 +747,37 @@ Lint/format and strict mypy pass at this checkpoint. Final complete-suite/canoni
 are recorded in the completion commit/report; no launch-readiness claim follows from this phase.
 Migration coverage includes empty base round-trip, seeded Phase 3-C legacy balance/hold
 backfill, metadata drift and refusal to downgrade retained D.1 financial history.
+
+
+## Phase 3-D.2 — verified backend foundation
+
+Base `50ecbe953e917ab13d40809c13e0aa55015b5938`; feature branch
+`feat/phase3-d2-refunds-reversals`; safety checkpoint
+`a86ff5cc7fcf4e84f3f5df030df1f01c629d08fc` verified on origin.
+No main edits or merges. Current detailed evidence and limitations: [PHASE3D2.md](PHASE3D2.md).
+Earlier phase statements about absent refunds describe those historical checkpoints.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Refund policy, evidence, cash/promo/bank effects and bank review/payout | Verified backend | Refund services, protected API and migration 0011; 749-test final suite and package/migration gates passed |
+| Subscription suspension/termination, renewal restoration, retry/result fencing | Verified backend | Explicit restrictions, immutable renewal snapshots, PostgreSQL guards and concurrency regressions |
+| Referral recovery and unrecovered cost | Verified backend | Conservative provenance, posted expense reclassification, no debt/future seizure |
+| Final bot/Admin refund UI and live provider reconciliation | Deferred | Hard product contract in specification §5; no live provider or Telegram sends claimed |
+| Unicode/Premium registry, formatting and dynamic dashboard image | Approved/deferred UI | Specification §1.1; all surfaces and admin configuration retained |
+| Generic TestOffer/ProvisioningProfile/TestGrant and management resets | APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE | §2.1; each user gets each offer once by default; selected/all-offer resets append audited allowance, retain history; simple Persian labels |
+
+The existing Phase 2 TrialPolicy/TrialGrant global lifetime allowance is retained as historical
+implementation evidence. It does not implement the new TestOffer model. D.2 introduces no
+TestOffer migration or claim/reset behavior. Per-admin P&L remains prohibited; global
+management reporting remains approved. Current broadcast foundation is ALL/historical BUYERS.
+
+
+Final D.2 evidence: **59 refund/migration tests passed**, focused integration runs **355**
+and **173 passed**, and the final complete backend suite **749 passed, 0 failed, 0 skipped**.
+The first full run had one stale route-inventory test failure (748 passed); its one-test
+regression and exactly one complete rerun passed after adding `/admin/refunds` to the existing
+unauthenticated-access inventory. Ruff lint, formatting (84 files), strict mypy (54 source
+files), sole-head/upgrade/empty round-trip/metadata-drift checks, retained-history downgrade
+refusal, wheel build and isolated wheel import/API/PostgreSQL/schema/Redis readiness all pass.
+Only the existing Starlette/httpx deprecation warning remains. This is backend review readiness,
+not a production launch claim; detailed constraints and deferred work are in PHASE3D2.md.

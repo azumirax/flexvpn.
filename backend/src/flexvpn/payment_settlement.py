@@ -127,6 +127,10 @@ def settle_order(
         existing = session.get(OrderSettlement, order.id)
         if existing:
             return existing
+        from flexvpn.refunds import assert_service_available
+
+        if order.target_subscription_id:
+            assert_service_available(session, order.target_subscription_id)
         if order.status != "reserved":
             raise ValueError("Only reserved unpaid orders may settle")
         funding = session.get(OrderFunding, order.id)
