@@ -8,8 +8,8 @@ Migration: `0011_refunds_reversals`, following retained revisions 0001–0010.
 
 Refund policy/case snapshots, cash and per-bucket promotional restoration, manual bank
 review/payout, referral reversal/cost reclassification, subscription restrictions and
-renewal rollback are implemented. Final phase validation, remaining concurrency/security
-regressions and canonical documentation synchronization are still in progress.
+renewal rollback were implemented at the safety checkpoint. Final phase validation, remaining
+concurrency/security regressions and canonical documentation synchronization were then in progress.
 
 Bank test recovery uses the existing payment-review `DecisionInput(action, note,
 actual_amount_rial)` contract and resolves internal attempt UUID from the order instead
@@ -171,5 +171,52 @@ Continuation checkpoint: final refund/migration focus **59 passed**. The first f
 reported **748 passed, 1 failed**: the existing management-route inventory omitted
 `/admin/refunds`. Adding that prefix also makes its unauthenticated-access loop cover every
 new refund route; the focused authentication regression passes (**1 passed**). The corrected
-full-suite rerun is the final pending gate at this checkpoint; no application behavior was
+full-suite rerun was still pending at that checkpoint; no application behavior was
 changed for the inventory correction.
+
+
+## Final validation and repository evidence
+
+| Gate | Result |
+| --- | --- |
+| Bank fixture/integration recovery | 11 passed; existing API unchanged; reviewer/final-state autoflush corrected |
+| Initial safety checkpoint | 43 refund/migration tests passed; a86ff5cc7fcf4e84f3f5df030df1f01c629d08fc pushed and remote SHA verified |
+| Integrated focused regressions | 355 passed across refund, subscription, order, promotion and settlement modules |
+| Additional lifecycle/migration regressions | 173 passed |
+| Final refund/migration focus | 59 passed, 0 skipped, 0 failed |
+| Management-route authentication regression | 1 passed; every refund route rejects unauthenticated access |
+| First full backend run | 748 passed, 1 failed (stale management-route inventory, corrected) |
+| Final full backend run | **749 passed, 0 skipped, 0 failed**, 209.14 seconds |
+| Ruff lint / formatting | Passed; 84 files formatted |
+| Strict mypy | Passed; 54 source files |
+| Migration graph | Sole head 0011_refunds_reversals; migrations 0001–0010 unchanged |
+| Migration validation | Empty base -> 0010 -> head; head -> 0010 -> head; head -> base -> head; drift checks pass on separate disposable database |
+| Retained history / SQL guards | Downgrade refusal, immutable journals/effects/cases, direct refunded-term replay and fabricated rollback-byte rejection tested |
+| Wheel | flexvpn-0.1.0-py3-none-any.whl built; frozen runtime dependencies installed into an isolated venv outside checkout |
+| Installed wheel smoke | Package imports resolved inside isolated venv; policy/card primitives, packaged head, refund API schema and actual PostgreSQL/schema/Redis readiness passed |
+| Continuation checkpoint | 0aaaf14299e71bb4aeb2e12b253b32bb1e0f4da9 pushed and remote SHA verified |
+
+Full suite execution discipline: one complete run exposed the route-inventory test mismatch;
+its focused regression passed, then exactly one further complete run validated the corrected
+final source/test tree. Only documentation/evidence changed afterward. The existing
+Starlette/httpx deprecation warning remains; no checks were disabled or skipped.
+
+Race coverage includes double request/approval, approve-vs-reject, duplicate payout,
+refund-vs-wallet-spend, referral spend, promo zero/expiry, deletion, renewal and provider
+intent/dispatch. Late success and SQL application cannot resurrect finally refunded work.
+Boundary and lifecycle coverage includes inclusive limits, disabled self-service, policy
+snapshots, stale/missing usage, non-delivery beyond normal limits, trial exclusion, separate
+promo lifetimes/no expiry, spent/partial referral recovery, active/exhausted/expired prior
+entitlement, multiple renewals and later legitimate renewal.
+
+Known limitations are explicit product boundaries: no live provider suspension/revocation,
+Telegram notification transport, polished bot/Admin/Payment UI, final revenue/cost reporting,
+gift/auto-renew engine, TestOffer implementation, backups or deployment. Missing historical
+usage/rollback/promo evidence fails conservatively; uncertain cash provenance may under-recover
+commission. Card source verification and outward bank transfer remain manual. No external
+provider/API fields, production access or automated bank verification were invented.
+
+Canonical synchronization covers FLEXVPN_SPEC.md, REQUIREMENTS_TRACEABILITY.md,
+IMPLEMENTATION_STATUS.md, ARCHITECTURE.md and README.md. PHASE2_EXIT_AUDIT.md retains its
+historical allowance evidence while pointing to the later approved TestOffer contract.
+No Phase 3-D.3 work, main merge or production deployment is part of this branch.

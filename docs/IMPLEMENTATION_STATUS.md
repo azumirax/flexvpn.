@@ -749,7 +749,7 @@ Migration coverage includes empty base round-trip, seeded Phase 3-C legacy balan
 backfill, metadata drift and refusal to downgrade retained D.1 financial history.
 
 
-## Phase 3-D.2 — current work
+## Phase 3-D.2 — verified backend foundation
 
 Base `50ecbe953e917ab13d40809c13e0aa55015b5938`; feature branch
 `feat/phase3-d2-refunds-reversals`; safety checkpoint
@@ -759,9 +759,9 @@ Earlier phase statements about absent refunds describe those historical checkpoi
 
 | Capability | Status | Evidence |
 | --- | --- | --- |
-| Refund policy, evidence, cash/promo/bank effects and bank review/payout | In progress — focused tests pass | Refund services, protected API and migration 0011; final integrated validation pending |
-| Subscription suspension/termination, renewal restoration, retry/result fencing | In progress — focused tests pass | Explicit restrictions, immutable renewal snapshots, PostgreSQL guards and concurrency regressions |
-| Referral recovery and unrecovered cost | In progress — focused tests pass | Conservative provenance, posted expense reclassification, no debt/future seizure |
+| Refund policy, evidence, cash/promo/bank effects and bank review/payout | Verified backend | Refund services, protected API and migration 0011; 749-test final suite and package/migration gates passed |
+| Subscription suspension/termination, renewal restoration, retry/result fencing | Verified backend | Explicit restrictions, immutable renewal snapshots, PostgreSQL guards and concurrency regressions |
+| Referral recovery and unrecovered cost | Verified backend | Conservative provenance, posted expense reclassification, no debt/future seizure |
 | Final bot/Admin refund UI and live provider reconciliation | Deferred | Hard product contract in specification §5; no live provider or Telegram sends claimed |
 | Unicode/Premium registry, formatting and dynamic dashboard image | Approved/deferred UI | Specification §1.1; all surfaces and admin configuration retained |
 | Generic TestOffer/ProvisioningProfile/TestGrant and management resets | APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE | §2.1; each user gets each offer once by default; selected/all-offer resets append audited allowance, retain history; simple Persian labels |
@@ -770,3 +770,14 @@ The existing Phase 2 TrialPolicy/TrialGrant global lifetime allowance is retaine
 implementation evidence. It does not implement the new TestOffer model. D.2 introduces no
 TestOffer migration or claim/reset behavior. Per-admin P&L remains prohibited; global
 management reporting remains approved. Current broadcast foundation is ALL/historical BUYERS.
+
+
+Final D.2 evidence: **59 refund/migration tests passed**, focused integration runs **355**
+and **173 passed**, and the final complete backend suite **749 passed, 0 failed, 0 skipped**.
+The first full run had one stale route-inventory test failure (748 passed); its one-test
+regression and exactly one complete rerun passed after adding `/admin/refunds` to the existing
+unauthenticated-access inventory. Ruff lint, formatting (84 files), strict mypy (54 source
+files), sole-head/upgrade/empty round-trip/metadata-drift checks, retained-history downgrade
+refusal, wheel build and isolated wheel import/API/PostgreSQL/schema/Redis readiness all pass.
+Only the existing Starlette/httpx deprecation warning remains. This is backend review readiness,
+not a production launch claim; detailed constraints and deferred work are in PHASE3D2.md.
