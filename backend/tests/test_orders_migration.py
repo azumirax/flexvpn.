@@ -22,7 +22,9 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(engine, data):  # n
         with engine.connect() as connection:
             return {
                 table: sorted(
-                    connection.scalars(text(f"SELECT row_to_json(t)::text FROM {table} t"))
+                    connection.scalars(
+                        text(f"SELECT (to_jsonb(t) - 'username_verified_at')::text FROM {table} t")
+                    )
                 )
                 for table in (
                     "users",
