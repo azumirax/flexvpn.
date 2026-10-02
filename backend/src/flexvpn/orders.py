@@ -54,6 +54,15 @@ class FundingView(BaseModel):
     bank_base_remainder_rial: int
 
 
+class DiscountView(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    code: str
+    kind: str
+    configured_value: int
+    amount_rial: int
+    policy_version: UUID
+
+
 class OrderView(BaseModel):
     model_config = ConfigDict(from_attributes=True, frozen=True)
     id: UUID
@@ -67,6 +76,9 @@ class OrderView(BaseModel):
     traffic_bytes: int
     duration_days: int
     service_amount_rial: int
+    discount: DiscountView | None = None
+    discount_amount_rial: int = 0
+    discount_snapshot_id: UUID | None = None
     funding: FundingView | None = None
 
 
@@ -85,9 +97,27 @@ def _owned(session: Session, user_id: UUID, order_id: UUID, *, lock: bool = Fals
 def read_order(session: Session, actor: VerifiedCustomerPrincipal, order_id: UUID) -> OrderView:
     order = _owned(session, require_customer(session, actor), order_id)
     funding = session.get(OrderFunding, order.id)
+    discount = None
+    if order.discount_snapshot_id:
+        from flexvpn.models import DiscountPolicy, DiscountSnapshot
+        from flexvpn.promotions import DiscountInput
+
+        snapshot = session.get(DiscountSnapshot, order.discount_snapshot_id)
+        assert snapshot is not None
+        policy = session.get(DiscountPolicy, snapshot.policy_id)
+        assert policy is not None
+        settings = DiscountInput.model_validate(policy.settings)
+        discount = DiscountView(
+            code=settings.code,
+            kind=settings.kind,
+            configured_value=settings.value,
+            amount_rial=snapshot.amount_rial,
+            policy_version=policy.id,
+        )
     return OrderView.model_validate(order).model_copy(
         update={
             "funding": FundingView.model_validate(funding) if funding else None,
+            "discount": discount,
         }
     )
 
@@ -97,6 +127,9 @@ def create_order(
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
+    from flexvpn.customer_controls import require_membership
+
+    require_membership(session, user_id)
     data = OrderInput.model_validate(data)
 
     def effect() -> Outcome:
@@ -157,6 +190,10 @@ def reserve_funding(
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
+    from flexvpn.customer_controls import require_membership
+    from flexvpn.promotions import allocate_promotional, eligible_cash, promotional_available
+
+    require_membership(session, user_id)
     mode = FundingMode(mode)
     if type(use_wallet) is not bool:
         raise TypeError("use_wallet must be boolean")
@@ -169,7 +206,11 @@ def reserve_funding(
         remaining = order.service_amount_rial
         promotional = cash = 0
         if use_wallet and mode in (FundingMode.BONUS, FundingMode.COMBINED):
-            promotional = min(remaining, spendable(session, wallets["promotional"]))
+            promotional = min(
+                remaining,
+                spendable(session, wallets["promotional"]),
+                promotional_available(session, user_id),
+            )
             remaining -= promotional
         if use_wallet and mode in (FundingMode.CASH, FundingMode.COMBINED):
             cash = min(remaining, spendable(session, wallets["cash"]))
@@ -181,15 +222,18 @@ def reserve_funding(
             cash_contribution_rial=cash,
             promotional_contribution_rial=promotional,
             bank_base_remainder_rial=remaining,
+            cash_real_money_rial=min(cash, eligible_cash(session, wallets["cash"])),
         )
         session.add(funding)
         for source, amount in (("cash", cash), ("promotional", promotional)):
             if amount:
-                session.add(
-                    WalletHold(
-                        order_id=order.id, user_id=user_id, source=source, amount_rial=amount
-                    )
+                hold = WalletHold(
+                    order_id=order.id, user_id=user_id, source=source, amount_rial=amount
                 )
+                session.add(hold)
+                session.flush()
+                if source == "promotional":
+                    allocate_promotional(session, hold)
         order.status = "reserved"
         session.flush()
         record_order_action(

@@ -102,10 +102,24 @@ def read_wallets(session: Session, actor: VerifiedCustomerPrincipal) -> list[Wal
         w.source: w
         for w in session.scalars(select(WalletAccount).where(WalletAccount.user_id == user_id))
     }
-    return [
-        balance(session, wallets[source]) if source in wallets else WalletBalance(source, 0, 0, 0)
-        for source in WalletSource
-    ]
+    from flexvpn.promotions import promotional_available
+
+    result = []
+    for source in WalletSource:
+        value = (
+            balance(session, wallets[source])
+            if source in wallets
+            else WalletBalance(source, 0, 0, 0)
+        )
+        if source == WalletSource.PROMOTIONAL:
+            value = WalletBalance(
+                source,
+                value.posted_balance_rial,
+                value.held_amount_rial,
+                min(value.available_balance_rial, promotional_available(session, user_id)),
+            )
+        result.append(value)
+    return result
 
 
 def spendable(session: Session, wallet: WalletAccount) -> int:

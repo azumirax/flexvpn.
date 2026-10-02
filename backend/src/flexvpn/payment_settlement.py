@@ -182,11 +182,19 @@ def settle_order(
                         amount_rials=attempt.uplift_rial,
                     )
                 )
+        if order.discount_amount_rial:
+            lines.append(
+                LineInput(
+                    account_id=accounting_account(session, "orders.discounts", "expense"),
+                    side="debit",
+                    amount_rials=order.discount_amount_rial,
+                )
+            )
         lines.append(
             LineInput(
                 account_id=accounting_account(session, "orders.awaiting_fulfillment", "liability"),
                 side="credit",
-                amount_rials=order.service_amount_rial,
+                amount_rials=order.selling_price_rial,
             )
         )
         entry = create_entry(
@@ -228,6 +236,11 @@ def settle_order(
             hold.status, hold.closed_at, hold.consumed_entry_id = "consumed", now(session), entry.id
         session.flush()
         post_entry(session, entry.id)
+        from flexvpn.promotions import redeem_discount
+        from flexvpn.referrals import commission_at_settlement
+
+        redeem_discount(session, order)
+        commission_at_settlement(session, order, funding)
         if attempt and review:
             attempt.status, attempt.closed_at = "accepted", now(session)
             session.flush()
@@ -314,6 +327,9 @@ def settle_wallet_order(session: Session, actor: object, order_id: UUID, *, key:
     if not isinstance(actor, VerifiedCustomerPrincipal):
         raise TypeError("Verified customer required")
     user = require_customer(session, actor)
+    from flexvpn.customer_controls import require_membership
+
+    require_membership(session, user)
     order = lock_order(session, order_id)
     if order.purchaser_user_id != user:
         raise LookupError("Order not found")
