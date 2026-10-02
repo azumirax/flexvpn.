@@ -327,6 +327,9 @@ def settle_wallet_order(session: Session, actor: object, order_id: UUID, *, key:
     if not isinstance(actor, VerifiedCustomerPrincipal):
         raise TypeError("Verified customer required")
     user = require_customer(session, actor)
+    from flexvpn.customer_controls import require_membership
+
+    require_membership(session, user)
     order = lock_order(session, order_id)
     if order.purchaser_user_id != user:
         raise LookupError("Order not found")

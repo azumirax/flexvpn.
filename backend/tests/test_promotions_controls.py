@@ -352,8 +352,9 @@ def accept_bank(engine, data, setup, owner, view):
 
 
 @pytest.mark.parametrize("repeat", [1, 2])
+@pytest.mark.parametrize("order_kind", ["purchase", "renewal"])
 def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
-    engine, data, setup, phase2_owner, repeat
+    engine, data, setup, phase2_owner, repeat, order_kind
 ):
     with Session(engine) as s, s.begin():
         token = referrals.invitation(s, data.recipient)
@@ -364,10 +365,32 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             s, phase2_owner.principal, key="rate", data=referrals.ReferralRateInput(rate_bps=1000)
         )
         discount(s, phase2_owner)
+        renewal_target = None
+        if order_kind == "renewal":
+            from test_subscriptions import provision, seed
+
+            seeded = seed(s, phase2_owner)
+            renewal_target = provision(s, seeded).id
+            s.add(TelegramIdentity(user_id=seeded.user, telegram_id=444))
+            beneficiary = seeded.user
     for _ in range(repeat):
         with Session(engine) as s, s.begin():
             grant(s, phase2_owner, data.actor.user_id, 100000)
-            order = make_order(s, data)
+            order = (
+                make_order(s, data)
+                if order_kind == "purchase"
+                else orders.create_order(
+                    s,
+                    data.actor,
+                    key=str(uuid4()),
+                    data=orders.OrderInput(
+                        product_id=data.product_id,
+                        beneficiary_user_id=beneficiary,
+                        kind="renewal",
+                        target_subscription_id=renewal_target,
+                    ),
+                )
+            )
             apply(s, data, order.id)
             fund(s, data, order.id)
             view = payments.create_attempt(s, data.actor, order.id, key=str(uuid4()))
@@ -891,3 +914,88 @@ def test_referral_notification_exact_toman_rate_and_no_customer_context():
     message = referrals.notification_text(rate_bps=1250, amount_rial=12345)
     assert "12.5%" in message and "1234.5 تومان" in message
     assert "یکی از زیرمجموعه‌های شما" in message
+
+
+def test_read_discount_returns_historical_policy_and_delivery_respects_block(
+    engine, data, phase2_owner
+):
+    with Session(engine) as s, s.begin():
+        policy = discount(s, phase2_owner)
+        order = make_order(s, data)
+        apply(s, data, order.id)
+        view = orders.read_order(s, data.actor, order.id)
+        assert view.discount.code == "SAVE" and view.discount.configured_value == 1000
+        assert view.discount.policy_version == policy and view.discount.amount_rial == 50000
+        assert controls.delivery_allowed(s, data.actor.user_id)
+        controls.set_block(
+            s,
+            phase2_owner.principal,
+            key="block",
+            user_id=data.actor.user_id,
+            blocked=True,
+            reason="Private",
+        )
+        assert not controls.delivery_allowed(s, data.actor.user_id)
+
+
+@pytest.mark.parametrize(
+    "status,allowed",
+    [
+        ("member", True),
+        ("administrator", True),
+        ("creator", True),
+        ("restricted_member", True),
+        ("restricted_left", False),
+        ("left", False),
+        ("kicked", False),
+        ("failure", False),
+    ],
+)
+def test_telegram_membership_adapter(engine, data, phase2_owner, monkeypatch, status, allowed):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from aiogram import Bot
+    from aiogram.types import ChatMemberLeft, ChatMemberRestricted, User
+
+    from flexvpn.channel_membership import verify_telegram_membership
+
+    with Session(engine) as s, s.begin():
+        controls.save_configuration(
+            s, phase2_owner.principal, key="channels", data=channel_config()
+        )
+    bot = Bot("123456:" + "synthetic_test_token_" * 2)
+    member = ChatMemberLeft(user=User(id=111, is_bot=False, first_name="Synthetic"))
+    if status.startswith("restricted"):
+        member = ChatMemberRestricted.model_construct(
+            user=member.user, is_member=status == "restricted_member"
+        )
+    elif status != "failure":
+        member = member.model_copy(update={"status": status})
+
+    async def response(**kwargs):
+        # A second connection can acquire these rows while the SDK awaits a response.
+        with engine.begin() as connection:
+            connection.execute(text("SET LOCAL lock_timeout='100ms'"))
+            connection.execute(text("SELECT id FROM users FOR UPDATE"))
+        assert kwargs["user_id"] == 111 and kwargs["request_timeout"] == 10
+        if status == "failure":
+            raise RuntimeError("Synthetic Telegram permissions failure")
+        return member
+
+    transport = AsyncMock(side_effect=response)
+    monkeypatch.setattr(bot, "get_chat_member", transport)
+    assert asyncio.run(verify_telegram_membership(engine, data.actor, bot)) is allowed
+    assert transport.await_count == (2 if allowed else 1)
+    with Session(engine) as s:
+        if allowed:
+            controls.require_membership(s, data.actor.user_id)
+        else:
+            with pytest.raises(PermissionError):
+                controls.require_membership(s, data.actor.user_id)
+        if status == "failure":
+            assert s.scalar(
+                select(OutboxEvent.id).where(
+                    OutboxEvent.event_type == "membership.operational_error"
+                )
+            )

@@ -137,9 +137,11 @@ def adjust_wallet(
                     post_entry(session, entry.id)
                     details["cash_journal_entry_id"] = str(entry.id)
             if data.action in {"zero_promotional", "zero_all"}:
+                journal_references: list[UUID] = []
                 details["promotional_rial"] = adjust_promotional(
-                    session, data.user_id, expired_only=False
+                    session, data.user_id, expired_only=False, journal_references=journal_references
                 )
+                details["promotional_journal_entry_ids"] = [str(ref) for ref in journal_references]
         event = CustomerControlEvent(
             user_id=data.user_id,
             actor_admin_id=actor.admin_id,
@@ -583,3 +585,12 @@ def customer_content(
     require_customer(session, actor)
     row = latest_configuration(session, kind)
     return dict(row.settings) if row else CONFIG_TYPES[kind]().model_dump(mode="json")
+
+
+def delivery_allowed(session: Session, user_id: UUID) -> bool:
+    """Future Telegram consumers recheck this immediately before sending, then close the DB."""
+    try:
+        require_customer(session, VerifiedCustomerPrincipal(user_id))
+    except PermissionError:
+        return False
+    return True

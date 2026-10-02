@@ -314,7 +314,7 @@ No whole product/UI requirement is marked complete by backend work.
 | Silent global block/unblock | Shared `require_customer`; new customer handlers must use it and silently ignore denied bot actions; admin access retained |
 | ALL and historical BUYERS broadcasts | Durable bounded expansion/per-recipient outbox, cursor/retry state; final Telegram consumer/rate-limit transport deferred |
 | Multiple configurable mandatory channels | Versioned channel settings, out-of-transaction verifier, short checks and invalidation; gate joins + «عضو شدم» are hard later UI |
-| Recheck after leaving, /start and purchase/renewal checkpoints, conservative failures | Persisted bounded verification, fail-closed policy, deduplicated operational intents; trusted Telegram adapter contract |
+| Recheck after leaving, /start and purchase/renewal checkpoints, conservative failures | Persisted bounded verification, fail-closed policy, deduplicated operational intents; `channel_membership.py` aiogram adapter with mocked SDK/real DB tests |
 | Android/iOS/Windows/macOS configurable guides/downloads/imports/alternatives | Typed versioned content and management API; final rendering deferred; menu **آموزش اتصال و دانلود برنامه** required |
 | Easy **ارتباط با پشتیبانی** and all payment-state support | Versioned support content; §4.2/§11 opaque verified bot handoff and active/expired/late/manual/rejected/after-late entry points remain required |
 | Colored native buttons/custom premium emoji, distinctive minimal-click Persian RTL | §1/§8.1/§11 hard future acceptance, Telegram capability limits preserved; not optional plain-keyboard downgrade |
