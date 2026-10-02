@@ -165,3 +165,44 @@ Financial effects join `settle_order`; notifications never perform financial eff
 `require_customer` centrally enforces silent blocking; membership verification uses separate
 short database transactions around external I/O. Management reuses cookie/session/CSRF/RBAC.
 See `PHASE3D1.md` for locking, legacy provenance, accounting and transport contracts.
+
+
+## Phase 3-D.2 refund boundary
+
+RefundPolicy and RefundCase freeze policy/evidence and original settlement source totals.
+RefundEffect records new immutable posted entries per cash, promotional bucket, bank liability,
+discount correction and referral recovery/unrecovered cost. RefundPayout is a unique manual
+liability discharge. Original ServiceOrder remains paid and its discounts, payments, receipts,
+SMS evidence and journals remain unchanged. Each promo bucket uses immutable grant expiry and
+consumed hold closure to reproduce remaining lifetime. No cash-lot provenance is fabricated.
+
+Lock order: existing payment pipeline fence → order/subscription → wallet write fences.
+All local effects and outbox intents commit together; no network calls run under locks.
+In-flight running/uncertain provider mutations require reconciliation before refund.
+SubscriptionRestriction is an operational overlay, preserving provider-confirmed history:
+refund pending, refund termination, voluntary deletion and exact rollback remaining bytes.
+RenewalRollback captures prior term/expiry/state/usage; usable prior entitlement survives.
+Provider creation, start/dispatch, result acceptance and PostgreSQL term/state guards enforce
+finality. Later adapters must check before external mutation and resolve stale reconciliation
+intents against current authoritative state. Live PasarGuard suspension/revocation is deferred.
+
+Admin refund routes reuse authenticated sessions, granular permissions and CSRF. Full claimed
+cards are restricted financial data; list/detail views mask them and audited review retrieval
+is separate. No card belongs in notifications/audit/logs or automatic banking checks. Durable
+customer/provider intents remain independent of monetary commit and future Telegram transport.
+
+## Deferred presentation and Test Offer architecture
+
+The bot uses Unicode emoji by default with one semantic registry and optional globally enabled
+Premium mappings, message/button capability flags and fallback. The future admin editor manages
+mappings, previews and reset. All surfaces, rich formatting, native official button styles and
+the real-data London Blue/petroleum-blue RTL dashboard image remain required (§1.1).
+
+TestOffer, ProvisioningProfile and TestGrant are generic future concepts, not D.2 tables.
+There may be unlimited configurable offers and remappable generic provisioning profiles;
+no DIRECT/TUNNEL ConfigType enum or customer-facing infrastructure vocabulary. Default is
+one claim per verified user per individual offer. Authorized reset of a selected offer or
+all offers for a user appends audited allowance/history instead of deleting grants.
+APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE. The historical Phase 2 lifetime
+allowance is not this model. Human admin options use simple Persian titles and one-sentence
+explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminology stays precise.
