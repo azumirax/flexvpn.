@@ -351,3 +351,20 @@ and evidence are in PHASE3D2.md. Earlier phase “not implemented” entries are
   PHASE. No D.2 TestOffer tables or implementation claim.
 - ALL/historical BUYERS are the current broadcast foundation. Reseller segmentation is
   deferred. Global reporting remains approved; per-admin P&L remains prohibited.
+
+## Phase 3-D.3 gift foundation
+
+Scope: **Q13/Q20/Q35/Q36/Q37/Q38/Q42/Q46/Q48/Q51/Q52/Q53/Q54/Q63/Q64** and
+**F20/F22/F23/F24**. Backend implementation/evidence: `PHASE3D3.md`.
+
+- Exact recipient and immutable confirmation: Q42/Q46/Q53/Q54.
+- Beneficiary ownership, safe per-party projections and session-protected management:
+  Q20/Q36/Q48/Q52/Q53; final configuration/QR/UI remains deferred.
+- Cash/bank-only gifts, purchaser pricing/discount/history/referral attribution:
+  Q35/Q38/Q46/Q51/Q63 and F20.
+- Purchaser-source refund, deletion forfeiture, exact renewal rollback and fences:
+  Q13/Q20/Q37/Q53 and F22/F23/F24.
+- Trusted current-link target only: Q13/Q46/Q64. Raw-link registry/resolver and real
+  provider mutations are explicitly deferred to 3-E; no URL support is claimed.
+
+Whole product/UI requirements remain In progress; no D.4 or TestOffer implementation.

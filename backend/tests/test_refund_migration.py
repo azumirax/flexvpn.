@@ -25,7 +25,7 @@ def test_refund_disposable_roundtrip_and_metadata(engine):
     assert "refund_cases" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0011_refunds_reversals"})
+    assert migration_heads() == frozenset({"0012_gift_flows"})
     command.downgrade(config(), "0010_promotions_controls")
     command.upgrade(config(), "head")
     command.check(config())

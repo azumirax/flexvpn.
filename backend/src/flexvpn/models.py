@@ -36,6 +36,7 @@ class TelegramIdentity(Base):
     telegram_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), unique=True)
     username: Mapped[str | None] = mapped_column(String(32))
+    username_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -104,7 +105,8 @@ class AdminAuditLog(Base):
                 "'parser.configured', 'review.decided', 'parser.suspended', "
                 "'promotion.configured', 'customer.controlled', 'customer.configured', "
                 "'broadcast.created', 'order.discounted', 'refund.configured', "
-                "'refund.reviewed', 'refund.paid', 'refund.card_read', 'refund.created')"
+                "'refund.reviewed', 'refund.paid', 'refund.card_read', 'refund.created', "
+                "'gift.confirmed')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -126,7 +128,7 @@ class AdminAuditLog(Base):
                 "(actor_admin_id IS NOT NULL AND actor_user_id IS NULL) OR "
                 "(actor_admin_id IS NULL AND actor_user_id IS NOT NULL AND ((action "
                 "IN "
-                "('order.discounted','order.created','order.funded','order.cancelled','order.invalidated"
+                "('gift.confirmed','order.discounted','order.created','order.funded','order.cancelled','order.invalidated"
                 "') AND target_type = 'order') OR (action IN "
                 "('attempt.created','attempt.expired','attempt.cancelled') AND "
                 "target_type = 'attempt') OR (action = 'receipt.submitted' AND "
@@ -1684,5 +1686,30 @@ class SubscriptionRestriction(Base):
     reason: Mapped[str] = mapped_column(String(24))
     remaining_bytes: Mapped[int | None] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class GiftConfirmation(Base):
+    """Immutable evidence; ownership/kind/payment state remain on ServiceOrder."""
+
+    __tablename__ = "gift_confirmations"
+    __table_args__ = (
+        CheckConstraint("recipient_telegram_id > 0 AND sender_telegram_id > 0", name="ck_gift_ids"),
+        CheckConstraint(
+            "method IN ('telegram_id','username','current_link')", name="ck_gift_method"
+        ),
+        CheckConstraint(
+            "(method = 'current_link') = (locator_version IS NOT NULL)", name="ck_gift_locator"
+        ),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    recipient_telegram_id: Mapped[int] = mapped_column(BigInteger)
+    recipient_username: Mapped[str | None] = mapped_column(String(32))
+    sender_telegram_id: Mapped[int] = mapped_column(BigInteger)
+    sender_username: Mapped[str | None] = mapped_column(String(32))
+    method: Mapped[str] = mapped_column(String(16))
+    locator_version: Mapped[UUID | None] = mapped_column()
+    confirmed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

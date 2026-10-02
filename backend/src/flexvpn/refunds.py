@@ -128,12 +128,20 @@ def assert_service_available(session: Session, subscription_id: UUID) -> None:
             raise ValueError("Restored entitlement expired")
 
 
-def assert_fulfillable(session: Session, source_ref: UUID) -> None:
+def assert_fulfillable(
+    session: Session, source_ref: UUID, *, check_beneficiary: bool = True
+) -> None:
     """Call before intent creation, dispatch and accepting provider success."""
     pipeline_lock(session)
     case = session.scalar(select(RefundCase).where(RefundCase.order_id == source_ref))
     if case and case.state != "REJECTED":
         raise ValueError("Refund fences fulfillment")
+    order = session.get(ServiceOrder, source_ref)
+    if check_beneficiary and order and order.purchaser_user_id != order.beneficiary_user_id:
+        from flexvpn.gifts import recipient_available
+
+        if not recipient_available(session, order.beneficiary_user_id):
+            raise ValueError("Gift delivery unavailable; non-delivery review required")
 
 
 def _target(
@@ -294,6 +302,9 @@ def customer_eligibility(
 
 
 def _notify(session: Session, case: RefundCase, event: str) -> None:
+    from flexvpn.gifts import notify_gift
+
+    notify_gift(session, case.order_id, f"refund_{event}")
     enqueue(
         session,
         event_type=f"refund.{event}",

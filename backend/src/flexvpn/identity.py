@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from aiogram.types import User as TelegramUser
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from flexvpn.models import CustomerBlock, TelegramIdentity, User
@@ -29,6 +29,9 @@ def link_telegram_identity(
         raise ValueError("Invalid Telegram numeric ID")
     if username is not None and not re.fullmatch(r"[A-Za-z0-9_]{1,32}", username):
         raise ValueError("Invalid Telegram username")
+    from flexvpn.sms_config import pipeline_lock
+
+    pipeline_lock(session)
     # Negative keys cannot collide with the installer's positive advisory key.
     session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": -telegram_id})
     identity = session.scalar(
@@ -44,6 +47,7 @@ def link_telegram_identity(
         session.add(identity)
     else:
         identity.username = username
+    identity.username_verified_at = session.scalar(select(func.clock_timestamp()))
     session.flush()
     return identity
 

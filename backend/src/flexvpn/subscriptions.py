@@ -12,6 +12,9 @@ from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin
 from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.models import (
+    ProductProviderMapping,
+    ProductVersion,
+    ProviderGroup,
     ProviderOperation,
     ProviderOperationEvent,
     RenewalRollback,
@@ -257,7 +260,7 @@ def prepare_paid_subscription(
 
     assert_fulfillable(session, source_ref)
     _user(session, user_id)
-    version, mapping, group = resolve_mapping(session, product_id)
+    version, mapping, group = _order_mapping(session, source_ref, product_id, user_id=user_id)
     return _create_grant(
         session,
         user_id=user_id,
@@ -401,7 +404,13 @@ def prepare_renewal(
         )
     ):
         raise ValueError("Provider must reconcile restored entitlement first")
-    version, mapping, group = resolve_mapping(session, product_id)
+    version, mapping, group = _order_mapping(
+        session,
+        source_ref,
+        product_id,
+        user_id=subscription.user_id,
+        target_subscription_id=subscription.id,
+    )
     if group.id != subscription.provider_group_id:
         raise ValueError("Provider/group migration during renewal is pending")
     total, expiry = calculate_renewal(
@@ -522,7 +531,7 @@ def mark_sync_problem(
 
 
 def _locked_operation(
-    session: Session, operation_id: UUID
+    session: Session, operation_id: UUID, *, check_beneficiary: bool = True
 ) -> tuple[Subscription, ProviderOperation]:
     _transaction(session)
     reference = session.get(ProviderOperation, operation_id)
@@ -530,7 +539,7 @@ def _locked_operation(
         raise LookupError("Provider operation not found")
     from flexvpn.refunds import assert_fulfillable
 
-    assert_fulfillable(session, reference.business_key)
+    assert_fulfillable(session, reference.business_key, check_beneficiary=check_beneficiary)
     subscription = _subscription(session, reference.subscription_id)
     operation = session.scalar(
         select(ProviderOperation)
@@ -562,7 +571,7 @@ def record_operation_problem(
     error_code: str,
     reconciled: bool = False,
 ) -> None:
-    subscription, operation = _locked_operation(session, operation_id)
+    subscription, operation = _locked_operation(session, operation_id, check_beneficiary=False)
     if status not in {OperationStatus.FAILED, OperationStatus.UNCERTAIN}:
         raise ValueError("Only confirmed failure or uncertain outcome accepted here")
     if operation.status != OperationStatus.RUNNING and not (
@@ -633,6 +642,9 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
         )
     else:
         _transition(session, subscription, SubscriptionState.DISABLED, when, reference)
+    from flexvpn.gifts import notify_gift
+
+    notify_gift(session, operation.business_key, "delivered")
     operation.status, operation.completed_at = OperationStatus.SUCCEEDED.value, datetime.now(UTC)
     operation.evidence_ref, operation.error_code = reference, None
     _operation_event(session, operation)
@@ -675,3 +687,38 @@ def expire_subscription(session: Session, subscription_id: UUID, *, effective_at
         raise ValueError("Confirmed expiry has not elapsed")
     _transition(session, subscription, SubscriptionState.EXPIRED, when, "confirmed_expiry")
     session.flush()
+
+
+def _order_mapping(
+    session: Session,
+    source_ref: UUID,
+    product_id: UUID,
+    *,
+    user_id: UUID,
+    target_subscription_id: UUID | None = None,
+) -> tuple[ProductVersion, ProductProviderMapping, ProviderGroup]:
+    """Use the paid order's immutable quote; a newer catalog price cannot change delivery."""
+    from flexvpn.models import ServiceOrder
+
+    order = session.get(ServiceOrder, source_ref)
+    if order is None:
+        return resolve_mapping(session, product_id)
+    if (
+        order.status != "paid"
+        or order.beneficiary_user_id != user_id
+        or order.product_id != product_id
+        or order.target_subscription_id != target_subscription_id
+    ):
+        raise ValueError("Fulfillment must match paid order beneficiary and target")
+    version = session.get(ProductVersion, order.product_version_id)
+    mapping = session.scalar(
+        select(ProductProviderMapping)
+        .where(
+            ProductProviderMapping.product_version_id == order.product_version_id,
+            ProductProviderMapping.enabled.is_(True),
+        )
+        .with_for_update()
+    )
+    if version is None or mapping is None:
+        raise ValueError("Frozen order provider mapping unavailable")
+    return version, mapping, enabled_group(session, mapping.provider_group_id)

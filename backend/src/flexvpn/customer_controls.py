@@ -183,6 +183,9 @@ def set_block(
         raise ValueError("Boolean state and bounded reason required")
 
     def effect() -> Outcome:
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
         session.execute(select(User.id).where(User.id == user_id).with_for_update())
         if session.get(User, user_id) is None:
             raise LookupError("User not found")

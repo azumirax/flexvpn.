@@ -25,7 +25,7 @@ def test_empty_migration_upgrade_downgrade_and_drift(engine):
     command.upgrade(config(), "0009_sms_settlement")
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0011_refunds_reversals"})
+    assert migration_heads() == frozenset({"0012_gift_flows"})
     assert {"discount_redemptions", "promotional_allocations", "referral_commissions"} <= set(
         inspect(engine).get_table_names()
     )

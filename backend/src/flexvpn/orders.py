@@ -5,6 +5,7 @@ never a beneficiary subscription, provider account, configuration or cost basis.
 """
 
 from enum import StrEnum
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -18,6 +19,9 @@ from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, requir
 from flexvpn.ledger import require_transaction
 from flexvpn.models import OrderFunding, ServiceOrder, Subscription, WalletHold
 from flexvpn.wallet import lock_wallets, spendable
+
+if TYPE_CHECKING:
+    from flexvpn.gifts import ConfirmedGift
 
 
 class OrderKind(StrEnum):
@@ -116,6 +120,11 @@ def read_order(session: Session, actor: VerifiedCustomerPrincipal, order_id: UUI
         )
     return OrderView.model_validate(order).model_copy(
         update={
+            "target_subscription_id": (
+                order.target_subscription_id
+                if order.purchaser_user_id == order.beneficiary_user_id
+                else None
+            ),
             "funding": FundingView.model_validate(funding) if funding else None,
             "discount": discount,
         }
@@ -123,7 +132,12 @@ def read_order(session: Session, actor: VerifiedCustomerPrincipal, order_id: UUI
 
 
 def create_order(
-    session: Session, actor: VerifiedCustomerPrincipal, *, key: str, data: OrderInput
+    session: Session,
+    actor: VerifiedCustomerPrincipal,
+    *,
+    key: str,
+    data: OrderInput,
+    confirmation: "ConfirmedGift | None" = None,
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -140,6 +154,18 @@ def create_order(
         if data.target_subscription_id:
             assert_service_available(session, data.target_subscription_id)
         require_verified_user(session, data.beneficiary_user_id)
+        if user_id != data.beneficiary_user_id:
+            from flexvpn.gifts import validate_confirmation
+
+            validate_confirmation(
+                session,
+                user_id,
+                data.beneficiary_user_id,
+                data.target_subscription_id,
+                confirmation,
+            )
+        elif confirmation is not None:
+            raise PermissionError("Self gifts are unavailable")
         if (
             data.kind == OrderKind.RENEWAL
             and session.scalar(
@@ -155,6 +181,13 @@ def create_order(
         version = resolve_current_version(session, data.product_id)
         if version is None:
             raise ValueError("Product is unavailable")
+        if confirmation is not None and confirmation.target is not None:
+            from flexvpn.provider_config import resolve_mapping
+
+            _, _, group = resolve_mapping(session, data.product_id)
+            target = session.get(Subscription, data.target_subscription_id)
+            if target is None or target.provider_group_id != group.id:
+                raise ValueError("Gift renewal provider/group is unavailable")
         order = ServiceOrder(
             purchaser_user_id=user_id,
             beneficiary_user_id=data.beneficiary_user_id,
@@ -173,13 +206,20 @@ def create_order(
         record_order_action(
             session, actor_user_id=user_id, action=AuditAction.ORDER_CREATED, order_id=order.id
         )
+        if confirmation is not None:
+            from flexvpn.gifts import save_confirmation
+
+            save_confirmation(session, order, confirmation)
         return Outcome("service_order", order.id)
 
     result = execute_once(
         session,
         scope=f"order.create.{user_id}",
         key=key,
-        request=data.model_dump(mode="json"),
+        request={
+            **data.model_dump(mode="json"),
+            **({"gift": confirmation.fingerprint()} if confirmation else {}),
+        },
         effect=effect,
     )
     return read_order(session, actor, result.result_id)
@@ -214,10 +254,13 @@ def reserve_funding(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "pending":
             raise ValueError("Only an unfunded pending order can reserve funding")
+        is_gift = order.purchaser_user_id != order.beneficiary_user_id
+        if is_gift and mode == FundingMode.BONUS:
+            raise ValueError("Gifts require cash or bank funding")
         wallets = {w.source: w for w in lock_wallets(session, user_id)}
         remaining = order.service_amount_rial
         promotional = cash = 0
-        if use_wallet and mode in (FundingMode.BONUS, FundingMode.COMBINED):
+        if use_wallet and not is_gift and mode in (FundingMode.BONUS, FundingMode.COMBINED):
             promotional = min(
                 remaining,
                 spendable(session, wallets["promotional"]),
@@ -287,6 +330,9 @@ def close_order(
     status = "invalidated" if invalidate else "cancelled"
 
     def effect() -> Outcome:
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
         order = _owned(session, user_id, order_id, lock=True)
         if order.status in ("cancelled", "invalidated"):
             return Outcome("service_order", order.id)
