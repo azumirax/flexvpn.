@@ -258,25 +258,19 @@ def test_customer_cookie_headers_and_payloads_cannot_authenticate(
     # There is no login/issuance/linking HTTP route, regardless of ID claims.
     assert client.post("/admin/session", json={"telegram_id": 100000001}).status_code == 404
     paths = client.get("/openapi.json").json()["paths"]
-    management = (
-        "/admin/catalog/",
-        "/admin/providers/",
-        "/admin/trials/",
-        "/admin/subscriptions",
-        "/admin/payments/",
-        "/admin/customer-controls/",
-        "/admin/refunds",
-    )
-    assert {path for path in paths if not path.startswith(management)} == {
+    # New admin namespaces must authenticate; new public routes require explicit review.
+    assert {path for path in paths if not path.startswith("/admin/")} == {
         "/webhooks/sms/{device_id}",
         "/health/live",
         "/health/ready",
+    }
+    assert {path for path in paths if path.startswith("/admin/session/")} == {
         "/admin/session/current",
         "/admin/session/logout",
         "/admin/session/{session_id}",
     }
     for path, methods in paths.items():
-        if path.startswith(management):
+        if path.startswith("/admin/"):
             concrete = re.sub(r"\{[^}]+\}", str(uuid4()), path)
             for method in methods:
                 assert (
