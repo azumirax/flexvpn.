@@ -47,6 +47,7 @@ class SubscriptionState(StrEnum):
 
 
 class OperationStatus(StrEnum):
+    REFUNDED = "refunded"
     PENDING = "pending"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
@@ -99,6 +100,9 @@ def _subscription(session: Session, subscription_id: UUID) -> Subscription:
 
 
 def _user(session: Session, user_id: UUID) -> None:
+    from flexvpn.sms_config import pipeline_lock
+
+    pipeline_lock(session)
     user = session.scalar(
         select(User)
         .where(User.id == user_id)

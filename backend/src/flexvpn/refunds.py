@@ -117,6 +117,15 @@ def assert_service_available(session: Session, subscription_id: UUID) -> None:
     restriction = session.get(SubscriptionRestriction, subscription_id, populate_existing=True)
     if restriction and (restriction.reason != "ROLLBACK" or restriction.remaining_bytes == 0):
         raise ValueError("Service unavailable")
+    if restriction and restriction.reason == "ROLLBACK":
+        sub = session.get(Subscription, subscription_id, populate_existing=True)
+        if (
+            sub is None
+            or sub.state != "active"
+            or sub.expiry_at is None
+            or sub.expiry_at <= now(session)
+        ):
+            raise ValueError("Restored entitlement expired")
 
 
 def assert_fulfillable(session: Session, source_ref: UUID) -> None:
@@ -209,6 +218,22 @@ def _eligibility(
             reason = "ROLLBACK_UNVERIFIABLE"
         elif sub and sub.confirmed_term_id not in {term.id, snapshot.previous_term_id}:
             reason = "LATER_ENTITLEMENT"
+    if sub and session.scalar(
+        select(ServiceOrder.id)
+        .where(
+            ServiceOrder.target_subscription_id == sub.id,
+            ServiceOrder.id != order.id,
+            ServiceOrder.created_at > order.created_at,
+            ServiceOrder.status == "paid",
+            ~ServiceOrder.id.in_(
+                select(RefundCase.order_id).where(
+                    RefundCase.state.in_(["COMPLETED", "BANK_PAYOUT_PENDING"])
+                )
+            ),
+        )
+        .limit(1)
+    ):
+        reason = "LATER_ENTITLEMENT"
     # Do not invent legacy grant provenance. Expiry at consumed hold closure is immutable.
     allocations = session.execute(
         select(PromotionalAllocation, PromotionalGrant, WalletHold)

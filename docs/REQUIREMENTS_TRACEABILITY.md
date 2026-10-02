@@ -26,7 +26,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | In progress — on_hold timestamps and trusted actual-VPN-use domain handoff verified; provider detection pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | In progress — immutable regular-version renewal intent, byte carryover/duration reset verified; live mutation and edge cases pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q14 | هیچ محدودیت تعداد دستگاه اعمال نشود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q15 | یک آزمایش برای هر حساب تأییدشده تلگرام؛ حجم/زمان و کنترل سوءاستفاده قابل تنظیم. | `FLEXVPN_SPEC.md` §2 | In progress — generic policy/grant snapshots and concurrency-safe allowance verified; verified customer single-trial rule/live trials deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q15 | یک دریافت برای هر پلن تست مجزا به‌ازای هر کاربر تأییدشده؛ پلن‌های نامحدود، ریست مدیریتی با حفظ سوابق. | `FLEXVPN_SPEC.md` §2 | In progress — generic policy/grant snapshots and concurrency-safe allowance verified; TestOffer/ProvisioningProfile/TestGrant and per-offer audited reset APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q16 | کشورها معمولاً همه در یک لینک Subscription قرار می‌گیرند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; live PasarGuard adapter pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | In progress — one enabled PasarGuard master enforced by DB partial unique index; integration pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
@@ -48,8 +48,8 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — frozen cash/promotional funding consumed atomically with exact bank remainder settlement; customer UI deferred |
 | Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | In progress — D.2 backend refund foundation; exact validation in PHASE3D2.md; final Telegram/Admin UI and live provider deferred |
+| Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |
 | Q39 | پاداش اضافیِ جدا از برنامه کمیسیون درصدی لازم نیست؛ پاسخ ۲۰ تکمیلی مبنا است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q40 | محدودیت الزام معرف برای کارت‌به‌کارت حذف شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -100,10 +100,10 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B typed/versioned toman policy, integer-rial conversion and atomic exact reservations verified; Admin UI deferred |
 | F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | In progress — §4.1 timely-receipt SMS grace exception, manual-only one-hour late claim, retained evidence and immediate new purchase verified; UI deferred |
-| F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |
 | F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | In progress — separate immutable cost-per-GB integer-rial snapshot verified; net-profit reporting/recognition pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | In progress — domain regression 12+50 GB=62 GB and new expiry=effective time+30 days verified; provider-backed renewal pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
-| F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | In progress — D.2 backend refund foundation; exact validation in PHASE3D2.md; final Telegram/Admin UI and live provider deferred |
 | F24 | سایر مدیران وضعیت بررسی‌شده ببینند و دکمه‌های تأیید/رد حذف یا غیرفعال و اعتبارسنجی سرور اجرا شود. | `FLEXVPN_SPEC.md` | In progress — immutable final review and stale-action prevention verified; cross-admin Telegram/UI refresh deferred |
 | F25 | تحویل انتشار عمومی یکجای همه امکانات، با توسعه داخلی مرحله‌ای و تست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 
@@ -149,9 +149,9 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Compact renewal preview | Q13, F22 | §2 | PLANNED/DEFERRED — local byte carryover/time reset exists; preview and fulfillment do not |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
 | Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — Phase 3-A verified-recipient orders and renewal-owner checks verified; link resolution, confirmation UI and purchaser-error policy deferred |
-| Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | PLANNED/DEFERRED — exclude bonus; reverse unspent commission without spent-commission debt |
-| Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | PLANNED/DEFERRED — purchase-time/traffic thresholds, separate source-card proof, manual payout |
-| One trial per verified Telegram account | Q15/Q42 | §2 | PLANNED/DEFERRED — generic allowance primitive exists; verified customer rule does not |
+| Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |
+| Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | D.2 backend — BOTH 24h from settlement / 200 MB, disabled-by-default toggle, manual claimed-card check, automatic wallet restoration, manual bank/mixed payout; UI/live provider deferred |
+| Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE — unlimited generic offers/profiles, audited per-offer or all-offer user resets retain history; Phase 2 lifetime allowance is historical evidence only |
 | Telegram Mini App-only admin and authorized membership | Q47/Q48/Q53, I01/I02 | §6 | PLANNED/DEFERRED — internal session/RBAC boundary exists; initData verification/admin editor/menu/UI do not |
 | Global bot switch with retained admin/infrastructure access | Q50/Q56/Q64 | §6 | PLANNED/DEFERRED — editable maintenance response and auto-renew pause |
 | Typed/versioned business settings; fixed integrity invariants | Q50/Q55/Q56 | §6 | PLANNED/DEFERRED — broader configuration; Phase 2 catalog/policy snapshots and integrity guards exist |
@@ -309,7 +309,7 @@ No whole product/UI requirement is marked complete by backend work.
 | One-level immutable referral, no self/cycle/reassignment; one global rate | `referrals.py`, opaque invitation and retained policy/relationship guards |
 | Each eligible purchase/renewal, real-money-only cash commission immediately at settlement | Atomic settlement integration; conservative bank cash provenance; no discount/promo/uplift base |
 | Private referral message | Durable rate/amount/template intent, referrer recipient only; no referred identity; Telegram delivery deferred |
-| Future refunds, commission reversal only when available, no negative cash | Provenance preserved and §11 specified; **Phase 3-D.2 not implemented** |
+| Future refunds, commission reversal only when available, no negative cash | Provenance preserved by D.1; D.2 implements recoverable reversal and explicit unrecovered cost (see PHASE3D2.md) |
 | Wallet non-zero list/search, cash/promo grants, zero each/both | `customer_controls.py`, protected management API, retained adjustments/audit; final destructive-action confirmation UI required |
 | Silent global block/unblock | Shared `require_customer`; new customer handlers must use it and silently ignore denied bot actions; admin access retained |
 | ALL and historical BUYERS broadcasts | Durable bounded expansion/per-recipient outbox, cursor/retry state; final Telegram consumer/rate-limit transport deferred |
@@ -323,3 +323,31 @@ No whole product/UI requirement is marked complete by backend work.
 Existing older “deferred” phase entries above are historical checkpoints, not the current
 D.1 status. Current verification, limitations and remaining release gates are tracked in
 `IMPLEMENTATION_STATUS.md`; exact commands and implementation semantics in `PHASE3D1.md`.
+
+
+## Phase 3-D.2 and continuation decisions
+
+Scope: Q13/Q20/Q33–Q39/Q48/Q52–Q54/Q56/Q62/Q64 and F20/F21/F22/F23/F24;
+future UI contracts Q01–Q08/Q43/Q47 and F01/F13 remain preserved. Refund implementation
+and evidence are in PHASE3D2.md. Earlier phase “not implemented” entries are historical.
+
+- Refunds: immutable version/evidence, default disabled self-service, BOTH settlement-time
+  24h and decimal 200 MB, conservative unavailable traffic; trusted customer identity,
+  membership/block checks; admin correction for non-delivery; trials not cash refundable.
+- Finance: automatic cash/promo restoration; bank/mixed review and manual liability/payout;
+  optional reference; uplift excluded; discount uses and paid-buyer history retained;
+  per-bucket remaining lifetime; referral recovery/unrecovered cost with no debt.
+- Lifecycle: pending suspension, rejection without time compensation, purchase termination,
+  exact target-renewal rollback, usable prior entitlement retained, permanently fenced retries
+  and late results, new legitimate future renewal, voluntary-deletion warning/forfeiture.
+- Security: granular session/RBAC/CSRF, masked claimed cards/private retrieval, manual source
+  check only, append-only audit, durable notification/provider intents and PostgreSQL guards.
+- Unicode emoji defaults and semantic registry cover ALL native-bot surfaces; future admin
+  master Premium switch/mappings/preview/reset/message-button controls, official button icons
+  and styles, rich formatting and bold important values. Dynamic RTL dashboard image retained.
+- TestOffer/ProvisioningProfile/TestGrant: generic unlimited offers, no DIRECT/TUNNEL enum;
+  per-user per-offer once by default; audited reset selected/all offers preserving history;
+  simple Persian admin label/explanation. APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION
+  PHASE. No D.2 TestOffer tables or implementation claim.
+- ALL/historical BUYERS are the current broadcast foundation. Reseller segmentation is
+  deferred. Global reporting remains approved; per-admin P&L remains prohibited.
