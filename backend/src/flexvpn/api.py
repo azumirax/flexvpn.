@@ -12,6 +12,7 @@ from sqlalchemy.engine import Engine
 
 from flexvpn.admin_auth import router as admin_session_router
 from flexvpn.catalog_api import router as catalog_router
+from flexvpn.customer_admin_api import router as customer_admin_router
 from flexvpn.payment_api import router as payment_router
 from flexvpn.schema import migration_heads
 from flexvpn.settings import Settings
@@ -67,6 +68,7 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
     )
     app.include_router(admin_session_router)
     app.include_router(catalog_router)
+    app.include_router(customer_admin_router)
     app.include_router(subscription_router)
     app.include_router(payment_router)
     check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())

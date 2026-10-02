@@ -1,11 +1,11 @@
 # FlexVPN
 
-Phase 1 and Phase 2 identity/RBAC, admin sessions, versioned catalog, subscription/trial
-intent and core reliability foundations for the Telegram customer bot, payment-only
-Mini App and separate admin Telegram Mini App. The API exposes health checks and
-session-protected management primitives. Web applications remain minimal Persian RTL
-shells; external Telegram admin login, customer flows, live provider operations and
-purchase/payment/wallet business workflows remain deferred.
+Backend foundations now include identity/RBAC, admin sessions, versioned catalog,
+subscription intents, ledger/outbox, orders/wallet funding, secure SMS settlement,
+and Phase 3-D.1 discounts, promotional grants, referrals and customer controls.
+The API exposes health checks and session-protected management primitives. Web
+applications remain minimal Persian RTL shells; external Telegram login/customer
+flows, live provider fulfillment and final Bot/Admin/payment interfaces remain deferred.
 
 Read [the specification](FLEXVPN_SPEC.md), [contributor instructions](AGENTS.md),
 [architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
@@ -147,7 +147,8 @@ preserves named volumes; do not remove volumes containing data you need.
 
 ## Current validation limits
 
-The cloud instance can run native PostgreSQL/Redis and application checks. Previous container
+Current D.1 validation uses disposable PostgreSQL 17.11 and Redis 8.0.2 containers.
+Earlier environments ran native services; previous container
 pulls returned `Forbidden`; the exit audit's one pull hit Docker Hub's unauthenticated rate
 limit. Image builds and end-to-end Compose boot require a registry-enabled host.
 See the status document and exit audit for the exact checks run.
@@ -168,3 +169,13 @@ heartbeat, sender/mapping, OFF/SHADOW/AUTO and TEST setup. Run Celery beat along
 the worker to schedule `flexvpn.payment_operations` every 30 seconds. PostgreSQL retains
 processing, alert and fulfillment intents; Telegram delivery and provider fulfillment
 consumers remain deferred. Do not enable live customer checkout from this phase alone.
+
+
+### Phase 3-D.1 promotions and customer controls
+
+See [the implementation contract](docs/PHASE3D1.md) for versioned discounts,
+expiry-aware promotional buckets, direct referral commissions, wallet adjustments,
+silent customer blocking, broadcasts, required channels and guides/support settings.
+Celery beat schedules `flexvpn.customer_operations` every 60 seconds for grant expiry
+and bounded broadcast expansion. Telegram delivery remains a separate future consumer.
+No refunds, gift/auto-renew engine, provider fulfillment or production deployment is added.
