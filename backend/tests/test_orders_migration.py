@@ -10,7 +10,11 @@ from flexvpn import orders
 from flexvpn.schema import migration_heads
 
 
-def test_phase3a_roundtrip_retains_ledger_and_customer_audit(engine, data):  # noqa: F811
+def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
+    engine,
+    data,  # noqa: F811
+    legacy_inventory_schema,
+):
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     with Session(engine) as session, session.begin():
         credit(session, data, cash=500_001)

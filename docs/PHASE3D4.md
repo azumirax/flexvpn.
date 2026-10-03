@@ -2,6 +2,8 @@
 
 Base main: `4007011129c2f56f8e88d0c227aab95f0d49dacb`.
 Branch: `feat/phase3-d4-auto-renew-inventory-notifications`.
+Safety checkpoint: `e1b6eb597f8c6b663e72be3b25d5092103fa78cc`, pushed and verified against
+the remote feature HEAD before final-suite work.
 Migration: `0013_renew_inventory_alerts` (normalized to fit Alembic's 32-character revision
 column). Migrations 0001–0012 are unchanged. No PR, merge, deployment or 3-E work.
 
@@ -46,7 +48,9 @@ and stock-event history. New versions do not reset policy/stock. Funding reserve
 consumes, cancellation/expiry releases. Existing holds survive disablement. Released orders
 must reacquire using current policy before late/manual settlement. Sold out raises a safe
 conflict, preserving unresolved financial review; management can restock or use the existing
-cash-credit/manual resolution. Refund never auto-restocks consumed capacity.
+cash-credit/manual resolution. Rejected and cash-credit payment resolutions release stock.
+Payment mutation and stock/settlement use the same lock order. Refund never auto-restocks
+consumed capacity. Restocking cannot revive an expired traffic-only charging trigger.
 
 New purchases and new gifts count when finite; renewal counting defaults OFF, independently
 per plan. ON includes ordinary, gift and auto-renew. Admin configuration/restock is audited
@@ -70,7 +74,7 @@ Each pass selects at most 100 services, oldest evaluation first, then uses short
 transactions. PostgreSQL is authoritative; Redis only schedules work. Telegram notification
 delivery and real provider consumers remain deferred.
 
-## Validation in progress
+## Validation evidence
 
 Cloud startup uses the published `/workspace/flexvpn-cloud/start.sh` database/Redis/schema
 steps; ordinary development starts only db/redis. The environment exposes that script but
@@ -82,7 +86,6 @@ second-settlement expectations. D.4 now rejects that second financial acceptance
 tests preserve their provider single-renewal check and assert the financial fence too.
 First dedicated D.4 functional/concurrency run after notification dedup correction:
 **65 passed**. Ruff and strict mypy pass for the first implementation body.
-Remaining final gates are not claimed complete here; evidence will be updated after execution.
 
 Recovery inspection confirmed the complete persisted implementation and required feature
 branch. Immediate recovery validation: **31 passed, 98 deselected**, covering inventory
@@ -94,6 +97,37 @@ The separate migration/security run had 50 passes before that test-only correcti
 Every migration test now receives a separate disposable database, including historical
 round-trips/backfills. Protected-history refusal tests never weaken immutable guards. The
 shared pytest financial database is not downgraded by migration tests.
+
+Expanded affected regression: **290 passed**, with three legacy migration fixtures failing
+because they created D.4 stock history before requesting a historical downgrade. Their
+corrected, separate **4-test** regression passes: seed revision 0012, omit the then-nonexistent
+stock hooks, and retain all real legacy financial assertions. D.4 history refusal remains
+tested. This expanded run also covered all inventory/auto-renew races, payment/refund/gift
+regressions and the remaining historical migrations.
+
+Checkpoint CI run `37142255685` exposed these three fixture failures, a barrier waiting
+inside the financial lock, and a referral fixture accepting two renewals without delivery
+between them. The race synchronizes concurrent callers before acquiring the lock; the
+referral fixture now confirms each provider operation using synthetic verified evidence
+before buying the next cycle. Production guards were not relaxed. No blind CI rerun.
+The final focused referral, cycle-reset and Admin/security regression passes **48 tests**
+(117 deselected). Ruff, formatting (100 files) and strict mypy (63 source files) pass.
+
+Single final-source complete backend run: **912 passed, 0 failed, 0 skipped**, 501.44 seconds.
+No implementation or test source changed afterward. Sole Alembic head and metadata drift
+checks pass; tests validate 0012-to-head, empty-to-head and downgrade/re-upgrade in separate
+disposable databases, plus retained D.3 history. Migrations 0001–0012 are unchanged.
+Final feature push and required backend/web/containers Actions checks are verified against
+the exact commit SHA after this local evidence is committed; no CI success is inferred.
+
+Final runtime via the published startup script: API database/schema/Redis readiness,
+Admin/Payment health, both Persian RTL pages, Celery ping and payment/customer/subscription
+schedule registration pass. Worker/beat logs contain no unexpected errors. Wheel built and
+installed under `/tmp/flexvpn-d4-wheel-venv`; outside-checkout import, packaged migration head
+and all dependency readiness checks pass. Web lint, typecheck, both production builds and
+Compose configuration pass. Existing Starlette/httpx test deprecation warning remains.
+API/worker/beat/web processes started for validation were stopped afterward; db/redis remain
+healthy. No production integrations were contacted.
 
 ## Permanent deferrals
 

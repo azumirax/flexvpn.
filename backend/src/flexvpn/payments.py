@@ -110,6 +110,10 @@ def _now(session: Session) -> datetime:
 def _owned(
     session: Session, actor: VerifiedCustomerPrincipal, token: str, *, lock: bool = False
 ) -> PaymentAttempt:
+    if lock:
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
     user_id = require_customer(session, actor)
     query = (
         select(PaymentAttempt)

@@ -11,7 +11,9 @@ from flexvpn.models import PaymentReceipt
 from flexvpn.schema import migration_heads
 
 
-def test_phase3c_checkpoint_retains_payment_receipts_and_prior_history(engine, setup, data):
+def test_phase3c_checkpoint_retains_payment_receipts_and_prior_history(
+    engine, setup, data, legacy_inventory_schema
+):
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     with Session(engine) as session, session.begin():
         _, view = attempt(session, data)
