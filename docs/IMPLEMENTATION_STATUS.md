@@ -814,3 +814,21 @@ and remote-verified. Exact final-SHA CI is checked after push; required jobs are
 web and containers. Detailed evidence and corrected checkpoint CI failures: PHASE3D3.md.
 The refund race guard now orders later paid renewals by authoritative settlement time,
 covering tied transaction-start quote timestamps. No final UI/provider/auto-renew claims.
+
+## Phase 3-D.4 — backend implementation in progress
+
+Base `4007011129c2f56f8e88d0c227aab95f0d49dacb`; branch
+`feat/phase3-d4-auto-renew-inventory-notifications`; migration `0013_renew_inventory_alerts`.
+Authoritative approved contract: specification §13. Details/evidence: [PHASE3D4.md](PHASE3D4.md).
+
+| Capability | Status | Evidence / remaining gate |
+| --- | --- | --- |
+| Per-service preference, triggers, wallet-only renewal, recovery | In progress | Domain implemented; dedicated functional/race tests pass; expanded/final gates pending |
+| Stable-plan stock, reservations, restock, counted renewals | In progress | Integrated funding/settlement/expiry; PostgreSQL final-unit races pass |
+| Usage/time highest-only cycle warnings and typed settings | In progress | Implemented; initial warning tests pass |
+| Protected Admin APIs and bounded schedule | In progress | Implemented; security/migration checks running |
+| Final UI, Telegram/provider consumers, 3-E TestOffers | Deferred | Permanent requirements retained in spec/traceability; no implementation claim |
+| Support tickets and final send/copy/forward messaging | Planned/deferred | Native Telegram full text/media/file history, assignment/reply/status; ALL/historical BUYERS preserved |
+
+Initial D.4 focus: **65 passed**. Current code passes Ruff and strict mypy. No complete
+backend suite, final wheel, runtime or exact-final-SHA CI result is claimed at this checkpoint.

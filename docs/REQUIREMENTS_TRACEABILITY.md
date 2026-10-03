@@ -145,7 +145,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Destination and amount copying | Q23/Q37, F15/F17 | §4 | PLANNED/DEFERRED — clean values, mobile targets, unobtrusive feedback |
 | Configurable payment window, late evidence and multiple receipts | Q26/Q29/Q31/Q32, F15/F18/F19 | §4/§8.2 | PLANNED/DEFERRED — timely-receipt grace plus manual-only late claims; evidence retention (§4.1) |
 | Cash/bonus/combined funding and bank remainder | Q33–Q35, F18 | §3 | In progress — Phase 3-A cash/bonus/combined funding and source-separated holds verified; Phase 3-C exact uplift and settlement verified; transfers and bonus grants deferred |
-| Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2 | PLANNED/DEFERRED — opt-in, configurable thresholds, insufficient-funds disablement, no silent recharge/discount application |
+| Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2/§13 | D.4 backend in progress — desired preference preserved, wallet-only funding, cycle-bound recovery; final UI/provider deferred |
 | Compact renewal preview | Q13, F22 | §2 | PLANNED/DEFERRED — local byte carryover/time reset exists; preview and fulfillment do not |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
 | Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; raw current-link resolver and final UI deferred; PHASE3D3.md |
@@ -368,3 +368,31 @@ Scope: **Q13/Q20/Q35/Q36/Q37/Q38/Q42/Q46/Q48/Q51/Q52/Q53/Q54/Q63/Q64** and
   provider mutations are explicitly deferred to 3-E; no URL support is claimed.
 
 Whole product/UI requirements remain In progress; no D.4 or TestOffer implementation.
+
+## Phase 3-D.4 requirement map
+
+§13 supersedes earlier auto-renew disablement wording. Backend work covers
+**Q09/Q10/Q13/Q20/Q29/Q33–Q35/Q37/Q38/Q45/Q46/Q48/Q50/Q52–Q54/Q59/Q60/Q62/Q64**,
+**F18/F19/F20/F22/F23/F24/F25**. Earlier phase deferrals above describe historical checkpoints.
+
+- Q09/Q10/Q50: immutable positive volume AND duration, current price/version per new sale;
+  stable Product inventory and audited restock, optional renewal consumption.
+- Q13/Q33–Q35: default-off preference separate from operations; promo-first complete wallet
+  renewal, no bank/manual discount, insufficient-balance and exact owner/cycle recovery.
+- Q20/Q45: trusted resulting-entitlement percentage and authoritative time; highest/most
+  urgent only, immutable cycle history, editable bounded independent thresholds.
+- Q29/F18/F19: funding-time stock reservation, settlement consumption, expiry/cancel release,
+  late acceptance reacquisition without weakening payment amount/evidence safety.
+- Q37/Q38/Q46/F20/F22/F23: ordinary financial orders reuse D.2 refund and D.3 gift rules;
+  beneficiary is future payer, no auto-restock on refund, no provider success claim.
+- Q48/Q52/Q53/Q54/Q59/Q60/Q62/Q64: session/RBAC/CSRF APIs, PostgreSQL concurrency, retained
+  state/events, outbox intents, bounded scheduler and disposable migration validation.
+- Q44: **PLANNED/DEFERRED** native Telegram ticket creation, text/photo/media/files, full
+  history, Admin assignment/reply, open/closed states, attachments and notifications.
+- Q51: ALL and historical BUYERS foundation retained; final safe text/media/file clean
+  send/copy and original Telegram forward (where supported) **PLANNED/DEFERRED**.
+- Q15/Q17/Q19: TestOffer/TestGrant/ProvisioningProfile and actual PasarGuard traffic/time
+  mapping remain **DEFERRED TO 3-E**, without provider-default replacement of plan terms.
+
+Implementation and executed evidence: `PHASE3D4.md`. Final UI, Telegram transport, raw-link
+resolution, provider mutations, backups and deployment are not marked implemented.
