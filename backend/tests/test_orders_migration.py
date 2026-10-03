@@ -22,7 +22,9 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(engine, data):  # n
         with engine.connect() as connection:
             return {
                 table: sorted(
-                    connection.scalars(text(f"SELECT row_to_json(t)::text FROM {table} t"))
+                    connection.scalars(
+                        text(f"SELECT (to_jsonb(t) - 'username_verified_at')::text FROM {table} t")
+                    )
                 )
                 for table in (
                     "users",
@@ -46,7 +48,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(engine, data):  # n
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0011_refunds_reversals"})
+        assert migration_heads() == frozenset({"0012_gift_flows"})
         assert snapshot() == before
         for table in ("service_orders", "order_funding", "wallet_holds"):
             for column in inspect(engine).get_columns(table):

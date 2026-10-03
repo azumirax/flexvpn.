@@ -9,6 +9,7 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    GIFT_CONFIRMED = "gift.confirmed"
     REFUND_CONFIGURED = "refund.configured"
     REFUND_REVIEWED = "refund.reviewed"
     REFUND_PAID = "refund.paid"
@@ -137,6 +138,7 @@ def record_order_action(
     if not session.in_transaction():
         raise ValueError("Audit logging requires a caller-owned transaction")
     if action not in {
+        AuditAction.GIFT_CONFIRMED,
         AuditAction.ORDER_DISCOUNTED,
         AuditAction.ORDER_CREATED,
         AuditAction.ORDER_FUNDED,

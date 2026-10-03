@@ -274,6 +274,9 @@ def settle_order(
             payload={"order_id": str(order.id)},
             deduplication_key=f"order.fulfill.{order.id}",
         )
+        from flexvpn.gifts import notify_gift
+
+        notify_gift(session, order.id, "settled")
         session.flush()
         return result
 

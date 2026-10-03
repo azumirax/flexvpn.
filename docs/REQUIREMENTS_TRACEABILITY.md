@@ -57,7 +57,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Specified — §4.2 payment-support opaque handoff, identity/ownership checks and all payment-state entry points approved; full support flow/UI deferred |
 | Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and D.3 gift purchase/renewal foundation; current-link resolver, final UI and other campaign features deferred; `PHASE3D3.md` |
 | Q47 | مدیریت فقط در مینی‌اپ تلگرام با اعتبارسنجی initData در سرور؛ شناسه عددی مجوز است، نه احراز هویت؛ بدون نام کاربری/رمز عبور. | `FLEXVPN_SPEC.md` §6 | In progress — separate admin session API foundation; Telegram initData verifier and management UI deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -148,7 +148,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2 | PLANNED/DEFERRED — opt-in, configurable thresholds, insufficient-funds disablement, no silent recharge/discount application |
 | Compact renewal preview | Q13, F22 | §2 | PLANNED/DEFERRED — local byte carryover/time reset exists; preview and fulfillment do not |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
-| Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — Phase 3-A verified-recipient orders and renewal-owner checks verified; link resolution, confirmation UI and purchaser-error policy deferred |
+| Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; raw current-link resolver and final UI deferred; PHASE3D3.md |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |
 | Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | D.2 backend — BOTH 24h from settlement / 200 MB, disabled-by-default toggle, manual claimed-card check, automatic wallet restoration, manual bank/mixed payout; UI/live provider deferred |
 | Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE — unlimited generic offers/profiles, audited per-offer or all-offer user resets retain history; Phase 2 lifetime allowance is historical evidence only |
@@ -351,3 +351,20 @@ and evidence are in PHASE3D2.md. Earlier phase “not implemented” entries are
   PHASE. No D.2 TestOffer tables or implementation claim.
 - ALL/historical BUYERS are the current broadcast foundation. Reseller segmentation is
   deferred. Global reporting remains approved; per-admin P&L remains prohibited.
+
+## Phase 3-D.3 gift foundation
+
+Scope: **Q13/Q20/Q35/Q36/Q37/Q38/Q42/Q46/Q48/Q51/Q52/Q53/Q54/Q63/Q64** and
+**F20/F22/F23/F24**. Backend implementation/evidence: `PHASE3D3.md`.
+
+- Exact recipient and immutable confirmation: Q42/Q46/Q53/Q54.
+- Beneficiary ownership, safe per-party projections and session-protected management:
+  Q20/Q36/Q48/Q52/Q53; final configuration/QR/UI remains deferred.
+- Cash/bank-only gifts, purchaser pricing/discount/history/referral attribution:
+  Q35/Q38/Q46/Q51/Q63 and F20.
+- Purchaser-source refund, deletion forfeiture, exact renewal rollback and fences:
+  Q13/Q20/Q37/Q53 and F22/F23/F24.
+- Trusted current-link target only: Q13/Q46/Q64. Raw-link registry/resolver and real
+  provider mutations are explicitly deferred to 3-E; no URL support is claimed.
+
+Whole product/UI requirements remain In progress; no D.4 or TestOffer implementation.
