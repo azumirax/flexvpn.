@@ -4,10 +4,14 @@ This is implementation evidence, not a production-readiness claim. Phase 1 and t
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
 and validated natively. Phase 3-A order/wallet funding and Phase 3-B payment-attempt/receipt
-foundation and Phase 3-C payment confirmation/settlement evidence are recorded below. Historical phase results are below; the integrated baseline and
-current limitations are in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). Container startup
-remains unverified: previous pulls returned `Forbidden`; the exit audit encountered Docker
-Hub's unauthenticated pull rate limit. No production services or real credentials were used.
+foundation and Phase 3-C payment confirmation/settlement evidence are recorded below.
+The latest scoped result is the Phase 3-D.3 backend foundation below. Implementation commit
+`45a37d50817fda7c0cdef03752509420051cbb31` passed backend, web and containers in
+[Actions run 37073225154](https://github.com/azumirax/flexvpn./actions/runs/37073225154),
+including 814 backend tests and container startup/readiness. Earlier phase results and
+[PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md) retain historical evidence, including the
+then-blocked local image pulls; those are not current CI blockers. No production services
+or real credentials were used.
 
 ## Phase 1 evidence
 
@@ -429,7 +433,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q43 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
 | Q44 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q45 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q46 | Campaigns / gifts / lotteries | 3, 5 | Not started | Configured eligibility, atomic redemption and auditable grants/draws/cancellation |
+| Q46 | Campaigns / gifts / lotteries | 3, 5 | In progress | D.1 discounts and D.3 gift purchase/renewal backend verified; raw current-link resolver, final UI and other campaign/lottery features deferred |
 | Q47 | Admin / access / reports | 2, 5 | In progress | Admin session boundary verified; external login, dashboard and exports remain |
 | Q48 | Admin / access / reports | 2, 5 | In progress | Authenticated session revocation and live RBAC verified; owner role editor and UI visibility remain |
 | Q49 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
