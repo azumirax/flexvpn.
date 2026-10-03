@@ -4,7 +4,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from threading import Barrier, local
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -325,21 +325,13 @@ def test_real_postgres_race_reservations_and_retry(engine, setup, data, same_key
             )
             orders.reserve_funding(session, actor, order.id, key=str(uuid4()), mode="cash")
             order_ids.append(order.id)
-    barrier, state = Barrier(2), local()
-
-    def before(connection, cursor, statement, parameters, context, executemany):
-        if (
-            not same_key
-            and statement.startswith("INSERT INTO amount_reservations")
-            and not getattr(state, "met", False)
-        ):
-            state.met = True
-            barrier.wait(timeout=10)
+    barrier = Barrier(2)
 
     def run(index):
         with Session(engine) as session, session.begin():
-            if same_key:
-                barrier.wait(timeout=10)
+            # D.4 serializes funding/amount/stock under the financial pipeline lock.
+            # Synchronize entry, never wait for a peer while holding that DB lock.
+            barrier.wait(timeout=10)
             return payments.create_attempt(
                 session,
                 actors[index],
@@ -347,12 +339,8 @@ def test_real_postgres_race_reservations_and_retry(engine, setup, data, same_key
                 key="same" if same_key else str(index),
             )
 
-    event.listen(engine, "before_cursor_execute", before)
-    try:
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            views = list(pool.map(run, range(2)))
-    finally:
-        event.remove(engine, "before_cursor_execute", before)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        views = list(pool.map(run, range(2)))
     with Session(engine) as session:
         rows = list(session.scalars(select(AmountReservation)))
         assert len(rows) == (1 if same_key else 2)

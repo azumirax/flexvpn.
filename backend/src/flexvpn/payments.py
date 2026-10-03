@@ -110,6 +110,10 @@ def _now(session: Session) -> datetime:
 def _owned(
     session: Session, actor: VerifiedCustomerPrincipal, token: str, *, lock: bool = False
 ) -> PaymentAttempt:
+    if lock:
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
     user_id = require_customer(session, actor)
     query = (
         select(PaymentAttempt)
@@ -160,6 +164,9 @@ def _close(
     assert reservation is not None
     reservation.status, reservation.released_at = "released", now
     session.flush()
+    from flexvpn.inventory import release
+
+    release(session, attempt.order_id)
     _event(
         session,
         user_id,
@@ -191,6 +198,10 @@ def create_attempt(
     user_id = require_customer(session, actor)
 
     def effect() -> Outcome:
+        from flexvpn.inventory import reserve
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
         order = session.scalar(
             select(ServiceOrder)
             .where(ServiceOrder.id == order_id, ServiceOrder.purchaser_user_id == user_id)
@@ -214,6 +225,7 @@ def create_attempt(
             if _now(session) < existing.deadline:
                 return Outcome("payment_attempt", existing.id)
             _close(session, existing, user_id, "expired", force_manual=True)
+        reserve(session, order)
         policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
         if policy is None:
             raise PaymentUnavailable("Payment policy is not configured")

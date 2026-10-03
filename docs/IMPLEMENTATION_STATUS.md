@@ -814,3 +814,27 @@ and remote-verified. Exact final-SHA CI is checked after push; required jobs are
 web and containers. Detailed evidence and corrected checkpoint CI failures: PHASE3D3.md.
 The refund race guard now orders later paid renewals by authoritative settlement time,
 covering tied transaction-start quote timestamps. No final UI/provider/auto-renew claims.
+
+## Phase 3-D.4 — locally verified backend foundation
+
+Base `4007011129c2f56f8e88d0c227aab95f0d49dacb`; branch
+`feat/phase3-d4-auto-renew-inventory-notifications`; migration `0013_renew_inventory_alerts`.
+Authoritative approved contract: specification §13. Details/evidence: [PHASE3D4.md](PHASE3D4.md).
+
+| Capability | Status | Evidence / remaining gate |
+| --- | --- | --- |
+| Per-service preference, triggers, wallet-only renewal, recovery | Implemented | Dedicated functional/race and recovery tests pass |
+| Stable-plan stock, reservations, restock, counted renewals | Implemented | Funding/settlement/expiry/review integration; PostgreSQL final-unit races pass |
+| Usage/time highest-only cycle warnings and typed settings | Implemented | Resulting-entitlement basis, fresh usage and cycle reset tested |
+| Protected Admin APIs and bounded schedule | Implemented | RBAC/CSRF, immutable settings/history and bounded scheduled evaluation |
+| Final UI, Telegram/provider consumers, 3-E TestOffers | Deferred | Permanent requirements retained in spec/traceability; no implementation claim |
+| Support tickets and final send/copy/forward messaging | Planned/deferred | Native Telegram full text/media/file history, assignment/reply/status; ALL/historical BUYERS preserved |
+
+Safety checkpoint `e1b6eb597f8c6b663e72be3b25d5092103fa78cc` pushed and remote-verified.
+Initial D.4 focus: **65 passed**; immediate recovery **31 passed**. Expanded financial,
+concurrency and migration regressions: **290 passed**, then **4 passed** for corrected
+historical migration fixtures. Ruff, formatting, strict mypy, packaged-wheel readiness,
+web gates and full-stack health/RTL/worker/schedules pass. Final focused correction/security
+regression: **48 passed**. Single final-source complete backend run: **912 passed, 0 failed,
+0 skipped** (501.44 seconds). Exact final-SHA backend/web/containers CI remains a release
+gate checked after push; see [PHASE3D4.md](PHASE3D4.md) for evidence and limitations.

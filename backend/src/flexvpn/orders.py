@@ -138,12 +138,14 @@ def create_order(
     key: str,
     data: OrderInput,
     confirmation: "ConfirmedGift | None" = None,
+    _automatic: bool = False,
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
     from flexvpn.customer_controls import require_membership
 
-    require_membership(session, user_id)
+    if not _automatic:
+        require_membership(session, user_id)
     data = OrderInput.model_validate(data)
 
     def effect() -> Outcome:
@@ -203,6 +205,10 @@ def create_order(
         )
         session.add(order)
         session.flush()
+        if order.target_subscription_id:
+            from flexvpn.auto_renew import bind_order_cycle
+
+            bind_order_cycle(session, order)
         record_order_action(
             session, actor_user_id=user_id, action=AuditAction.ORDER_CREATED, order_id=order.id
         )
@@ -233,13 +239,15 @@ def reserve_funding(
     key: str,
     mode: FundingMode,
     use_wallet: bool = True,
+    _automatic: bool = False,
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
     from flexvpn.customer_controls import require_membership
     from flexvpn.promotions import allocate_promotional, eligible_cash, promotional_available
 
-    require_membership(session, user_id)
+    if not _automatic:
+        require_membership(session, user_id)
     mode = FundingMode(mode)
     if type(use_wallet) is not bool:
         raise TypeError("use_wallet must be boolean")
@@ -257,6 +265,9 @@ def reserve_funding(
         is_gift = order.purchaser_user_id != order.beneficiary_user_id
         if is_gift and mode == FundingMode.BONUS:
             raise ValueError("Gifts require cash or bank funding")
+        from flexvpn.inventory import reserve
+
+        reserve(session, order)
         wallets = {w.source: w for w in lock_wallets(session, user_id)}
         remaining = order.service_amount_rial
         promotional = cash = 0
@@ -339,6 +350,9 @@ def close_order(
         from flexvpn.payments import close_order_attempts
 
         close_order_attempts(session, order.id, user_id)
+        from flexvpn.inventory import release
+
+        release(session, order.id)
         lock_wallets(session, user_id)
         now = session.scalar(select(func.clock_timestamp()))
         for hold in session.scalars(select(WalletHold).where(WalletHold.order_id == order.id)):

@@ -1,6 +1,7 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -26,13 +27,25 @@ def bootstrap_config() -> BootstrapConfig:
 
 
 @pytest.fixture
-def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
+def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Engine]:
     url = os.environ.get("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL to run PostgreSQL integration tests")
     database = make_url(url).database
     if not database or not database.endswith("_test"):
         pytest.fail("Refusing destructive integration tests: database name must end in _test")
+    migration_admin = None
+    migration_database = None
+    if request.path.name.endswith("_migration.py"):
+        # Historical-schema tests must never downgrade the shared financial test DB.
+        migration_database = f"flexvpn_migration_{uuid4().hex}_test"
+        migration_admin = create_engine(
+            make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+        )
+        with migration_admin.connect() as connection:
+            connection.exec_driver_sql(f"CREATE DATABASE {migration_database}")
+        url = make_url(url).set(database=migration_database).render_as_string(hide_password=False)
+        monkeypatch.setenv("TEST_DATABASE_URL", url)
     monkeypatch.setenv("FLEXVPN_DATABASE_URL", url)
     command.upgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "head")
     db = create_engine(url)
@@ -42,8 +55,26 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
         connection.execute(
             Permission.__table__.insert(), [{"key": code.value} for code in PermissionCode]
         )
-    yield db
-    db.dispose()
+    try:
+        yield db
+    finally:
+        db.dispose()
+        if migration_admin is not None:
+            with migration_admin.connect() as connection:
+                connection.exec_driver_sql(f"DROP DATABASE {migration_database} WITH (FORCE)")
+            migration_admin.dispose()
+
+
+@pytest.fixture
+def legacy_inventory_schema(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seed pre-D.4 history without inventing stock history on a newer schema."""
+    from flexvpn import inventory
+
+    assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
+    command.downgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "0012_gift_flows")
+    # These hooks did not exist at 0012; all legacy financial behavior stays real.
+    monkeypatch.setattr(inventory, "reserve", lambda *args, **kwargs: None)
+    monkeypatch.setattr(inventory, "release", lambda *args, **kwargs: None)
 
 
 @pytest.fixture
