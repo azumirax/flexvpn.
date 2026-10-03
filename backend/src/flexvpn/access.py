@@ -10,6 +10,12 @@ from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission,
 
 
 class PermissionCode(StrEnum):
+    AUTO_RENEW_READ = "auto_renew.read"
+    AUTO_RENEW_MANAGE = "auto_renew.manage"
+    INVENTORY_READ = "inventory.read"
+    INVENTORY_MANAGE = "inventory.manage"
+    NOTIFICATION_SETTINGS_READ = "notification_settings.read"
+    NOTIFICATION_SETTINGS_MANAGE = "notification_settings.manage"
     GIFTS_READ = "gifts.read"
     REFUNDS_READ = "refunds.read"
     REFUNDS_REVIEW = "refunds.review"

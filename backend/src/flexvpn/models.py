@@ -106,7 +106,7 @@ class AdminAuditLog(Base):
                 "'promotion.configured', 'customer.controlled', 'customer.configured', "
                 "'broadcast.created', 'order.discounted', 'refund.configured', "
                 "'refund.reviewed', 'refund.paid', 'refund.card_read', 'refund.created', "
-                "'gift.confirmed')"
+                "'gift.confirmed', 'inventory.configured', 'renewal.configured')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -1711,5 +1711,176 @@ class GiftConfirmation(Base):
     method: Mapped[str] = mapped_column(String(16))
     locator_version: Mapped[UUID | None] = mapped_column()
     confirmed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProductInventory(Base):
+    __tablename__ = "product_inventory"
+    __table_args__ = (
+        CheckConstraint(
+            "available >= 0 AND reserved >= 0 AND consumed >= 0", name="ck_inventory_counts"
+        ),
+    )
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    count_renewals: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    available: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    reserved: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    consumed: Mapped[int] = mapped_column(BigInteger, server_default="0")
+
+
+class InventoryReservation(Base):
+    __tablename__ = "inventory_reservations"
+    __table_args__ = (
+        CheckConstraint("units IN (0,1)", name="ck_inventory_units"),
+        CheckConstraint("state IN ('reserved','released','consumed')", name="ck_inventory_state"),
+        Index("ix_inventory_reservation_product", "product_id", "state"),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("product_inventory.product_id"))
+    units: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(16), server_default="reserved")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class InventoryEvent(Base):
+    __tablename__ = "inventory_events"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('configured','reserved','released','consumed')", name="ck_inventory_event"
+        ),
+        Index("ix_inventory_event_product", "product_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("product_inventory.product_id"))
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("service_orders.id"))
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    added: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    available: Mapped[int] = mapped_column(BigInteger)
+    reserved: Mapped[int] = mapped_column(BigInteger)
+    consumed: Mapped[int] = mapped_column(BigInteger)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    count_renewals: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class RenewalSettings(Base):
+    __tablename__ = "renewal_settings"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    settings: Mapped[dict[str, object]] = mapped_column(JSONB)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class AutoRenewPreference(Base):
+    __tablename__ = "auto_renew_preferences"
+    __table_args__ = (
+        CheckConstraint(
+            "operational_state IN ('ACTIVE','WAITING_BALANCE','WAITING_TOPUP_CONFIRMATION',"
+            "'PLAN_UNAVAILABLE','SOLD_OUT','ADMIN_PAUSED','SERVICE_UNAVAILABLE',"
+            "'DISABLED_BY_USER','AWAITING_FULFILLMENT','CYCLE_COMPLETED')",
+            name="ck_auto_renew_state",
+        ),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
+    desired_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    admin_paused: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    operational_state: Mapped[str] = mapped_column(String(32), server_default="DISABLED_BY_USER")
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str | None] = mapped_column(String(64))
+
+
+class AutoRenewAttempt(Base):
+    __tablename__ = "auto_renew_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["cycle_id", "subscription_id"],
+            ["subscription_terms.id", "subscription_terms.subscription_id"],
+            name="fk_auto_attempt_cycle",
+        ),
+        UniqueConstraint("cycle_id", name="uq_auto_attempt_cycle"),
+        CheckConstraint(
+            "state IN ('eligible','waiting_balance','confirmation','declined','stale','accepted')",
+            name="ck_auto_attempt_state",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    cycle_id: Mapped[UUID] = mapped_column()
+    state: Mapped[str] = mapped_column(String(24), server_default="eligible")
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("service_orders.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class AutoRenewEvent(Base):
+    __tablename__ = "auto_renew_events"
+    __table_args__ = (Index("ix_auto_event_subscription", "subscription_id", "created_at"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    cycle_id: Mapped[UUID | None] = mapped_column(ForeignKey("subscription_terms.id"))
+    attempt_id: Mapped[UUID | None] = mapped_column(ForeignKey("auto_renew_attempts.id"))
+    state: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class RenewalCycleOrder(Base):
+    __tablename__ = "renewal_cycle_orders"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["cycle_id", "subscription_id"],
+            ["subscription_terms.id", "subscription_terms.subscription_id"],
+            name="fk_renewal_order_cycle",
+        ),
+        Index(
+            "uq_renewal_cycle_accepted", "cycle_id", unique=True, postgresql_where=text("accepted")
+        ),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    cycle_id: Mapped[UUID] = mapped_column()
+    accepted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+
+
+class AlertDelivery(Base):
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["cycle_id", "subscription_id"],
+            ["subscription_terms.id", "subscription_terms.subscription_id"],
+            name="fk_alert_cycle",
+        ),
+        UniqueConstraint("cycle_id", "kind", "threshold", name="uq_alert_threshold"),
+        CheckConstraint(
+            "kind IN ('usage','time') AND threshold > 0 AND (kind != 'usage' OR threshold < 100)",
+            name="ck_alert_threshold",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    cycle_id: Mapped[UUID] = mapped_column()
+    kind: Mapped[str] = mapped_column(String(8))
+    threshold: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class SubscriptionEvaluation(Base):
+    __tablename__ = "subscription_evaluations"
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
+    evaluated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.7 (Phase 3-D.3 gifts and beneficiaries) | Updated: 2026-10-03
+Version: 1.8 (Phase 3-D.4 auto-renew, inventory and alerts) | Updated: 2026-10-03
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -68,7 +68,7 @@ required-channel gate, silent block, maintenance, support continuity and Back/Ma
 - Renewals and provisioning must be idempotent. Payment accepted but temporary PasarGuard failure => durable job/retry and manual review; never lose money, double-create accounts, or mark fulfilled prematurely.
 - Keep paid/trial subscription kind separate from operational states provisioning/on_hold/active/expired/disabled/error, with provider reconciliation and audit trail.
 - Before confirming renewal, show a compact preview of remaining, added and resulting traffic, replacement time entitlement, price and funding summary.
-- Auto-renew is independently opt-in per subscription. Trigger at the admin-configured remaining-time threshold OR remaining-traffic threshold. Insufficient balance disables it for that service and sends a prominent account-top-up action. After top-up, ask whether to purchase/renew the prior plan; never silently re-enable or charge. Manually entered discount codes are not automatically applied. Global user-bot disablement also pauses/disables auto-renew.
+- Auto-renew is independently opt-in per eligible paid subscription, default OFF. Desired preference survives temporary operational failures. Trigger at the configurable remaining-time OR fresh remaining-traffic threshold. Insufficient funds pauses charging and creates one top-up action; sufficient funds after that failure require explicit cycle-bound confirmation before charging. Manually entered discount codes never carry over. Global user-bot disablement pauses charging without erasing preferences. §13 is authoritative.
 - Gift purchases and renewals require an existing verified recipient account, displayed verified identity and purchaser confirmation. Resolve gift renewal from the recipient's FlexVPN subscription link without exposing secret configuration; any currently available plan may be selected. Purchaser error after confirming the wrong recipient has no refund.
 - Support volume-and-duration products, reseller-specific catalogs/prices, admin-controlled discounts and stock/configuration validity.
 
@@ -184,7 +184,7 @@ secrets, unrelated SMS or another customer's information. Full support flow/UI i
 - Separate operations screens: customers & statuses, subscriptions, orders, finance/ledger, receipt moderation, refunds, support tickets, products/categories, provider & groups, bank accounts, promo/referrals/resellers, admins/roles, notifications, logs and backup.
 - Support ticket + direct messaging including text/media/files; message history and admin assignment. Current D.1 broadcast foundations support **ALL users** and **historical BUYERS**; delivery respects Telegram rate limits/consent. Non-buyer/reseller segmentation is not currently implemented; reseller audiences are deferred with reseller support.
 - Notification thresholds for traffic/time expirations configurable from admin.
-- Global user-bot availability switch shows an editable maintenance message to ordinary users and pauses/disables auto-renew. Authorized admins retain management access to re-enable it; infrastructure needed to preserve state safely continues.
+- Global user-bot availability switch shows an editable maintenance message to ordinary users and pauses auto-renew charging while preserving desired preferences. Authorized admins retain management access to re-enable it; infrastructure needed to preserve state safely continues. D.4 supplies the backend charging gate; final native-bot maintenance rendering remains deferred.
 - Reasonably changeable business/operational values use typed/versioned admin configuration: payment timeout/unique amounts, renewal/refund thresholds, referral/bonus policy, backup intervals/retention/receipt count, messages/templates and similar settings. Balanced ledger, idempotency, Telegram verification, backend authorization, immutable financial history and duplicate-settlement prevention remain code/database invariants, never mutable settings.
 - Export finance/user data to CSV/XLSX; paginate large tables and provide search/filtering.
 - Preserve user and financial records in DB per owner's requested retention policy, but implement data security, access audit, defined backup retention and a future compliance/erasure workflow as required by applicable law.
@@ -392,3 +392,69 @@ fulfillment; paid financial history remains visible for non-delivery/manual refu
 
 Implementation details and validation: `docs/PHASE3D3.md`. Final UI, D.4 and TestOffers are
 not part of this phase. These locked gift decisions supersede earlier generic funding text.
+
+## 13. Phase 3-D.4 approved renewal, stock and warning contract
+
+Every normal paid sales version MUST contain positive `traffic_bytes` AND `duration_days`.
+Purchase, gift, renewal and refund history retains frozen version, traffic, duration,
+price and financial-policy evidence. Phase 3-E must map those exact entitlements to the
+verified PasarGuard traffic/time fields; provider defaults never replace FlexVPN terms.
+
+Per-service `desired_enabled` defaults false and is separate from ACTIVE, WAITING_BALANCE,
+WAITING_TOPUP_CONFIRMATION, PLAN_UNAVAILABLE, SOLD_OUT, ADMIN_PAUSED,
+SERVICE_UNAVAILABLE and DISABLED_BY_USER operational states. Paid active entitlement,
+owner/block eligibility, restrictions, current confirmed SubscriptionTerm and unresolved
+operations fence charging. Trial/TestOffer, deleted, final-refunded and invalid services
+cannot auto-renew. D.4 creates financial acceptance and durable fulfillment intent, never
+claims a live provider renewal has succeeded.
+
+Independent triggers default to remaining time **<86,400 seconds** OR remaining traffic
+**<1,000,000,000 decimal bytes**. Thresholds and enable flags are typed/versioned Admin
+configuration. Stale/invalid traffic never fires; authoritative expiry may independently
+fire. Same stable Product as the latest confirmed successful entitlement, current selectable
+ProductVersion and current price govern each new order. Price changes require no additional
+confirmation. Unavailable category/product/version means no debit, one notification, and
+manual selection of a new plan. New successful manual entitlement supplies the next plan.
+
+Funding is eligible promotional credit first, cash second, complete coverage only. No bank
+attempt, SMS, receipt, manual payment review or manual discount is initiated by auto-renew.
+Insufficiency preserves desire, makes no partial debit and sends one **شارژ حساب** intent.
+Once funds suffice, one **موجودی حساب کافی است. آیا می‌خواهید سرویس با همان پلن قبلی تمدید
+شود؟** confirmation offers **تمدید با پلن قبلی**. Authenticated owner/cycle/request checks
+and revalidation of current price, funds, stock and service precede acceptance. Declining
+preserves desire and ends recovery for that cycle without a prompt loop. Manual financial
+acceptance fences the old automatic attempt; later confirmed term resets future evaluation.
+PostgreSQL cycle claims prevent a second accepted renewal charge for the same cycle.
+Final refund may release the financial claim for a distinct legitimate manual renewal.
+
+Usage warnings default **80% / 90%**, independently enabled and editable in a bounded list.
+Compute `(confirmed resulting entitlement - remaining) / resulting entitlement`, including
+carryover. Send only the highest crossed threshold; time warnings independently default
+**24h / 6h**, sending only the most urgent crossed threshold. Both operate with auto-renew
+OFF. Durable per-term history and monotonic urgency prevent duplicate/lower-priority warning
+spam, including configuration changes. New confirmed terms start fresh histories.
+
+Inventory belongs to stable Product, defaults unlimited, and survives version publication.
+Finite new purchases and new gifts reserve one unit during funding, consume at settlement,
+and release on cancellation/payment expiry. Renewal counting defaults OFF independently per
+plan; ON counts ordinary/gift/automatic renewal. Sold out blocks counted sales before money
+loss; non-counted renewals remain allowed. Safe audited restock or disabling the limit
+reopens sales, keeps valid reservations and retains append-only history. Stock restoration
+alone requires no confirmation; a preceding insufficient-balance recovery still does.
+Late/manual acceptance must reacquire released stock or remain unresolved for safe manual
+financial handling. Successful financial refunds do not automatically replenish stock.
+
+Global engine pause, per-service Admin pause and global user-bot availability gate charging
+without erasing desire. Background work uses bounded batches and PostgreSQL locks; no
+Telegram/provider/HTTP calls occur under financial locks. Interactive membership checks
+remain required; background renewal does not perform inline network membership checks.
+Admin settings, operational counts/details and stock management use sessions, granular RBAC,
+CSRF, safe transactions and retained audit. Final Admin/Bot UI and transports are deferred.
+
+Permanent deferrals remain explicit: native Telegram support tickets with text/photo/media/
+files, full message history, Admin assignment/reply, open/closed status, safe attachments and
+notifications; broadcast ALL/historical BUYERS with clean send/copy and true original-message
+forward where Telegram permits (text/media/files); generic TestOffer/ProvisioningProfile/
+TestGrant real provisioning and per-offer grants/resets in 3-E. No raw-link resolver, real
+PasarGuard mutation, final provisioning worker, payment UI redesign, backups or deployment
+is part of D.4. Evidence and limitations: `docs/PHASE3D4.md`.

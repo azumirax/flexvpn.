@@ -9,6 +9,8 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    INVENTORY_CONFIGURED = "inventory.configured"
+    RENEWAL_CONFIGURED = "renewal.configured"
     GIFT_CONFIRMED = "gift.confirmed"
     REFUND_CONFIGURED = "refund.configured"
     REFUND_REVIEWED = "refund.reviewed"
