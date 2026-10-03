@@ -231,6 +231,10 @@ def decide_review(
                 bank_reference=data.bank_reference,
             )
         session.flush()
+        if data.action in {"REJECT", "CASH_CREDIT"}:
+            from flexvpn.inventory import release
+
+            release(session, order.id)
         record_admin_action(
             session,
             actor_admin_id=actor.admin_id,

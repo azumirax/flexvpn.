@@ -18,7 +18,21 @@ app.conf.update(
 app.conf.beat_schedule = {
     "payment-operations": {"task": "flexvpn.payment_operations", "schedule": 30.0},
     "customer-operations": {"task": "flexvpn.customer_operations", "schedule": 60.0},
+    "subscription-operations": {"task": "flexvpn.subscription_operations", "schedule": 60.0},
 }
+
+
+@app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]
+def subscription_operations() -> None:
+    from sqlalchemy import create_engine
+
+    from flexvpn.subscription_alerts import maintenance
+
+    engine = create_engine(settings.database_url.get_secret_value())
+    try:
+        maintenance(engine)
+    finally:
+        engine.dispose()
 
 
 @app.task(name="flexvpn.payment_operations")  # type: ignore[untyped-decorator]

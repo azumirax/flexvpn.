@@ -133,6 +133,11 @@ def settle_order(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "reserved":
             raise ValueError("Only reserved unpaid orders may settle")
+        from flexvpn.auto_renew import accept_order_cycle
+        from flexvpn.inventory import consume
+
+        accept_order_cycle(session, order)
+        consume(session, order)
         funding = session.get(OrderFunding, order.id)
         assert funding is not None
         attempt = (

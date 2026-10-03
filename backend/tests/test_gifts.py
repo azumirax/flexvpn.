@@ -705,7 +705,9 @@ def test_concurrent_gift_renewal_vs_gift_or_normal(engine, data, phase2_owner, o
             ),
         )
         orders.reserve_funding(s, other, second_id, key="fund", mode="cash")
-        settle_wallet_order(s, other, second_id, key="settle")
+        with pytest.raises(ValueError, match="already accepted"):
+            settle_wallet_order(s, other, second_id, key="settle")
+        assert s.get(ServiceOrder, second_id).status == "reserved"
         sid = sub.id
     results = race(
         engine,

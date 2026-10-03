@@ -367,10 +367,13 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
         discount(s, phase2_owner)
         renewal_target = None
         if order_kind == "renewal":
-            from test_subscriptions import provision, seed
+            from test_subscriptions import activate, seed
+
+            from flexvpn import provider_config
 
             seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
-            renewal_target = provision(s, seeded).id
+            renewal_target = activate(s, seeded).id
+            provider_config.create_mapping(s, phase2_owner.principal, data.version_id, seeded.group)
             beneficiary = data.actor.user_id
     for _ in range(repeat):
         with Session(engine) as s, s.begin():
@@ -394,6 +397,35 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             fund(s, data, order.id)
             view = payments.create_attempt(s, data.actor, order.id, key=str(uuid4()))
         accept_bank(engine, data, setup, phase2_owner, view)
+        if order_kind == "renewal":
+            from test_refunds import observe
+
+            from flexvpn import subscriptions
+            from flexvpn.models import Subscription
+            from flexvpn.providers.base import VerifiedOperationSuccess
+
+            # Confirm delivery before paying for the next entitlement cycle.
+            with Session(engine) as s, s.begin():
+                sub = s.get(Subscription, renewal_target)
+                observe(s, sub)
+                op = subscriptions.prepare_renewal(
+                    s,
+                    subscription_id=sub.id,
+                    product_id=data.product_id,
+                    source_ref=order.id,
+                    effective_at=datetime.now(UTC),
+                )
+                subscriptions.start_operation(s, op.id)
+                subscriptions.apply_verified_operation_success(
+                    s,
+                    VerifiedOperationSuccess(
+                        op.id,
+                        sub.provider_connection_id,
+                        sub.provider_account_id,
+                        datetime.now(UTC),
+                        str(uuid4()),
+                    ),
+                )
     with Session(engine) as s, s.begin():
         rows = list(s.scalars(select(ReferralCommission)))
         assert len(rows) == repeat

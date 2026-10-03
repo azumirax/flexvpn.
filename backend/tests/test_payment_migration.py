@@ -10,7 +10,9 @@ from test_payments import attempt, data, setup, submit  # noqa: F401
 from flexvpn.schema import migration_heads
 
 
-def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(engine, setup, data):
+def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
+    engine, setup, data, legacy_inventory_schema
+):
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     with Session(engine) as session, session.begin():
         _, view = attempt(session, data)
@@ -60,7 +62,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(engine, se
         command.upgrade(config, "head")
         command.check(config)
         assert snapshot() == before
-        assert migration_heads() == frozenset({"0012_gift_flows"})
+        assert migration_heads() == frozenset({"0013_renew_inventory_alerts"})
         for table in new_tables:
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):
