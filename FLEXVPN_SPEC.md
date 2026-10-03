@@ -436,11 +436,13 @@ spam, including configuration changes. New confirmed terms start fresh histories
 
 Inventory belongs to stable Product, defaults unlimited, and survives version publication.
 Finite new purchases and new gifts reserve one unit during funding, consume at settlement,
-and release on cancellation/payment expiry. Renewal counting defaults OFF independently per
+and release on cancellation/payment expiry or rejected/cash-credit payment resolution.
+Renewal counting defaults OFF independently per
 plan; ON counts ordinary/gift/automatic renewal. Sold out blocks counted sales before money
 loss; non-counted renewals remain allowed. Safe audited restock or disabling the limit
 reopens sales, keeps valid reservations and retains append-only history. Stock restoration
-alone requires no confirmation; a preceding insufficient-balance recovery still does.
+alone requires no confirmation, but a fresh current trigger must still authorize charging;
+a preceding insufficient-balance recovery still requires confirmation.
 Late/manual acceptance must reacquire released stock or remain unresolved for safe manual
 financial handling. Successful financial refunds do not automatically replenish stock.
 

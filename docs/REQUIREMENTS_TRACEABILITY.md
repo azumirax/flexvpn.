@@ -367,7 +367,8 @@ Scope: **Q13/Q20/Q35/Q36/Q37/Q38/Q42/Q46/Q48/Q51/Q52/Q53/Q54/Q63/Q64** and
 - Trusted current-link target only: Q13/Q46/Q64. Raw-link registry/resolver and real
   provider mutations are explicitly deferred to 3-E; no URL support is claimed.
 
-Whole product/UI requirements remain In progress; no D.4 or TestOffer implementation.
+At the D.3 checkpoint, whole product/UI requirements remained In progress; D.4 was next
+and TestOffer provisioning remained deferred. Current D.4 evidence follows below.
 
 ## Phase 3-D.4 requirement map
 
@@ -382,7 +383,8 @@ Whole product/UI requirements remain In progress; no D.4 or TestOffer implementa
 - Q20/Q45: trusted resulting-entitlement percentage and authoritative time; highest/most
   urgent only, immutable cycle history, editable bounded independent thresholds.
 - Q29/F18/F19: funding-time stock reservation, settlement consumption, expiry/cancel release,
-  late acceptance reacquisition without weakening payment amount/evidence safety.
+  reject/cash-credit release and late acceptance reacquisition without weakening payment
+  amount/evidence safety; PostgreSQL reservation/settlement races tested.
 - Q37/Q38/Q46/F20/F22/F23: ordinary financial orders reuse D.2 refund and D.3 gift rules;
   beneficiary is future payer, no auto-restock on refund, no provider success claim.
 - Q48/Q52/Q53/Q54/Q59/Q60/Q62/Q64: session/RBAC/CSRF APIs, PostgreSQL concurrency, retained

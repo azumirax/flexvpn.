@@ -300,6 +300,47 @@ def test_sold_out_policy_restock(engine, data, active, phase2_owner, counted):
             assert auto_renew.evaluate(s, active).operational_state == "AWAITING_FULFILLMENT"
 
 
+def test_restock_cannot_charge_from_an_expired_traffic_trigger(engine, data, active, phase2_owner):
+    with Session(engine) as s, s.begin():
+        enable(s, data, active)
+        configure(s, phase2_owner, time_enabled=False)
+        trigger(s, active)
+        credit(s, data, cash=500001)
+        inventory.configure(
+            s,
+            phase2_owner.principal,
+            data.product_id,
+            key="empty",
+            data=inventory.InventoryInput(enabled=True, count_renewals=True),
+        )
+        assert auto_renew.evaluate(s, active).operational_state == "SOLD_OUT"
+        observe(s, s.get(Subscription, active), remaining=0, fresh=False)
+        inventory.configure(
+            s,
+            phase2_owner.principal,
+            data.product_id,
+            key="restock",
+            data=inventory.InventoryInput(enabled=True, count_renewals=True, add_units=1),
+        )
+        assert auto_renew.evaluate(s, active).operational_state == "ACTIVE"
+        assert attempt(s, active).order_id is None
+        assert s.scalar(select(func.count()).select_from(OrderSettlement)) == 1
+        trigger(s, active)
+        assert auto_renew.evaluate(s, active).operational_state == "AWAITING_FULFILLMENT"
+
+
+@pytest.mark.parametrize("remaining", [999_999_999, 1_000_000_000, 1_000_000_001])
+def test_default_decimal_gb_trigger_strict_boundary(engine, data, active, phase2_owner, remaining):
+    with Session(engine) as s, s.begin():
+        enable(s, data, active)
+        configure(s, phase2_owner, time_enabled=False)
+        trigger(s, active, remaining=remaining)
+        credit(s, data, cash=500001)
+        assert auto_renew.evaluate(s, active).operational_state == (
+            "AWAITING_FULFILLMENT" if remaining < 1_000_000_000 else "ACTIVE"
+        )
+
+
 @pytest.mark.parametrize("opponent", ["worker", "manual", "block", "delete", "refund"])
 def test_auto_renew_races(engine, data, active, phase2_owner, opponent):
     with Session(engine) as s, s.begin():
@@ -428,3 +469,190 @@ def test_worker_registration_and_bounded_selection(engine, active):
     assert subscription_alerts.maintenance(engine, limit=1) == 1
     with pytest.raises(ValueError):
         subscription_alerts.maintenance(engine, limit=501)
+
+
+@pytest.mark.parametrize("kind", ["product", "category", "version"])
+def test_unavailable_plan_requires_manual_selection(engine, data, active, phase2_owner, kind):
+    from flexvpn.models import Product
+
+    with Session(engine) as s, s.begin():
+        enable(s, data, active)
+        trigger(s, active)
+        credit(s, data, cash=500001)
+        if kind == "product":
+            catalog.set_product_state(
+                s, phase2_owner.principal, data.product_id, catalog.Availability.DISABLED
+            )
+        elif kind == "category":
+            product = s.get(Product, data.product_id)
+            catalog.set_category_state(
+                s, phase2_owner.principal, product.category_id, catalog.Availability.DISABLED
+            )
+        else:
+            catalog.publish_version(
+                s,
+                phase2_owner.principal,
+                data.product_id,
+                catalog.VersionInput(
+                    traffic_bytes=10**10,
+                    duration_days=30,
+                    selling_price_rials=500001,
+                    cost_per_gb_rials=0,
+                    availability=catalog.Availability.DISABLED,
+                ),
+            )
+        for _ in range(2):
+            assert auto_renew.evaluate(s, active).operational_state == "PLAN_UNAVAILABLE"
+        assert len(notices(s, "auto_renew.plan_unavailable")) == 1
+        assert s.scalar(select(func.count()).select_from(OrderSettlement)) == 1
+
+
+@pytest.mark.parametrize("kind", ["usage", "time"])
+@pytest.mark.parametrize(
+    "thresholds,expected", [([], []), ([80], [80]), ([90], [90]), ([65, 85], [85])]
+)
+def test_warning_custom_and_independent_flags(
+    engine, active, phase2_owner, monkeypatch, kind, thresholds, expected
+):
+    with Session(engine) as s, s.begin():
+        sub = s.get(Subscription, active)
+        term = s.get(SubscriptionTerm, sub.confirmed_term_id)
+        observe(s, sub, remaining=term.resulting_bytes * 7 // 100)
+        settings = renewal_settings.AlertConfiguration(
+            usage=[renewal_settings.UsageThreshold(percentage=t) for t in thresholds]
+            + [renewal_settings.UsageThreshold(percentage=99, enabled=False)],
+            time=[renewal_settings.TimeThreshold(seconds=t * 3600) for t in thresholds]
+            + [renewal_settings.TimeThreshold(seconds=1, enabled=False)],
+        )
+        renewal_settings.configure(s, phase2_owner.principal, key="custom", data=settings)
+        if kind == "time":
+            monkeypatch.setattr(
+                subscription_alerts, "now", lambda s: sub.expiry_at - timedelta(hours=1)
+            )
+        subscription_alerts.evaluate_alerts(s, active)
+        found = [e.payload["threshold"] for e in notices(s, f"subscription.{kind}_warning")]
+        assert found == (
+            expected if kind == "usage" else [min(thresholds) * 3600] if thresholds else []
+        )
+
+
+def test_cycle_reset_carryover_and_future_auto_renew(
+    engine, data, active, phase2_owner, monkeypatch
+):
+    with Session(engine) as s, s.begin():
+        sub = s.get(Subscription, active)
+        original = sub.confirmed_term_id
+        observe(s, sub, remaining=2_000_000_000)
+        subscription_alerts.evaluate_alerts(s, active)
+        with monkeypatch.context() as clock:
+            clock.setattr(subscription_alerts, "now", lambda s: sub.expiry_at - timedelta(hours=5))
+            assert subscription_alerts.evaluate_alerts(s, active) == 1
+        enable(s, data, active)
+        credit(s, data, cash=1_000_002)
+        renewal(s, data, sub)
+        assert sub.confirmed_term_id != original
+        term = s.get(SubscriptionTerm, sub.confirmed_term_id)
+        assert term.resulting_bytes == 12_000_000_001
+        # 75% of the carried result is below 80%, even though it exceeds 80% of new traffic.
+        observe(s, sub, remaining=3_000_000_001)
+        assert subscription_alerts.evaluate_alerts(s, active) == 0
+        observe(s, sub, remaining=2_000_000_000)
+        assert subscription_alerts.evaluate_alerts(s, active) == 1
+        assert len(notices(s, "subscription.usage_warning")) == 2
+        monkeypatch.setattr(
+            subscription_alerts, "now", lambda s: sub.expiry_at - timedelta(hours=5)
+        )
+        assert subscription_alerts.evaluate_alerts(s, active) == 1
+        assert len(notices(s, "subscription.time_warning")) == 2
+        monkeypatch.undo()
+        trigger(s, active)
+        assert auto_renew.evaluate(s, active).operational_state == "AWAITING_FULFILLMENT"
+
+
+def test_time_midcycle_changes_do_not_repeat_lower_urgency(
+    engine, active, phase2_owner, monkeypatch
+):
+    with Session(engine) as s, s.begin():
+        sub = s.get(Subscription, active)
+        monkeypatch.setattr(
+            subscription_alerts, "now", lambda s: sub.expiry_at - timedelta(hours=5)
+        )
+        assert subscription_alerts.evaluate_alerts(s, active) == 1
+        renewal_settings.configure(
+            s,
+            phase2_owner.principal,
+            key="changed",
+            data=renewal_settings.AlertConfiguration(
+                time=[renewal_settings.TimeThreshold(seconds=8 * 3600)]
+            ),
+        )
+        assert subscription_alerts.evaluate_alerts(s, active) == 0
+        assert len(notices(s, "subscription.time_warning")) == 1
+
+
+def test_price_increase_after_prompt_requires_sufficient_current_funds(
+    engine, data, active, phase2_owner
+):
+    with Session(engine) as s, s.begin():
+        waiting(s, data, active)
+        catalog.publish_version(
+            s,
+            phase2_owner.principal,
+            data.product_id,
+            catalog.VersionInput(
+                traffic_bytes=10**10,
+                duration_days=30,
+                selling_price_rials=2_000_004,
+                cost_per_gb_rials=0,
+            ),
+        )
+        with pytest.raises(ValueError, match="conditions changed"):
+            confirm(s, data, active)
+        assert s.scalar(select(func.count()).select_from(OrderSettlement)) == 1
+        credit(s, data, cash=1_000_002)
+        assert confirm(s, data, active).state == "accepted"
+        assert len(notices(s, "auto_renew.topup_confirmation_required")) == 1
+
+
+def test_recovery_after_block_then_unblock_is_still_stale(engine, data, active, phase2_owner):
+    with Session(engine) as s, s.begin():
+        waiting(s, data, active)
+        for blocked in (True, False):
+            set_block(
+                s,
+                phase2_owner.principal,
+                key=str(uuid4()),
+                user_id=data.actor.user_id,
+                blocked=blocked,
+                reason="fixture",
+            )
+        with pytest.raises(ValueError, match="stale"):
+            confirm(s, data, active)
+
+
+def test_gift_beneficiary_funds_their_automatic_renewal(engine, data, phase2_owner):
+    from dataclasses import replace
+
+    from test_gifts import delivered
+
+    from flexvpn.customer_controls import WalletAdjustmentInput, adjust_wallet
+
+    with Session(engine) as s, s.begin():
+        _, sub = delivered(s, phase2_owner, data)
+        recipient_data = replace(data, actor=data.recipient)
+        enable(s, recipient_data, sub.id)
+        trigger(s, sub.id)
+        adjust_wallet(
+            s,
+            phase2_owner.principal,
+            key="recipient-cash",
+            data=WalletAdjustmentInput(
+                user_id=data.recipient.user_id,
+                action="cash_grant",
+                amount_rial=500001,
+                reason="fixture",
+            ),
+        )
+        auto_renew.evaluate(s, sub.id)
+        order = s.get(ServiceOrder, attempt(s, sub.id).order_id)
+        assert order.purchaser_user_id == order.beneficiary_user_id == data.recipient.user_id

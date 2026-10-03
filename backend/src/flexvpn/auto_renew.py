@@ -299,6 +299,13 @@ def _evaluate(
     if attempt is None and not (time_trigger or traffic_trigger):
         _state(session, sub, pref, "ACTIVE", "threshold_not_reached")
         return pref
+    if (
+        attempt is not None
+        and attempt.state == "eligible"
+        and not (time_trigger or traffic_trigger)
+    ):
+        _state(session, sub, pref, "ACTIVE", "current_trigger_unavailable", attempt)
+        return pref
     if attempt is None:
         attempt = AutoRenewAttempt(subscription_id=sub.id, cycle_id=term.id)
         session.add(attempt)

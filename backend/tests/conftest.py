@@ -66,6 +66,18 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
 
 
 @pytest.fixture
+def legacy_inventory_schema(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seed pre-D.4 history without inventing stock history on a newer schema."""
+    from flexvpn import inventory
+
+    assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
+    command.downgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "0012_gift_flows")
+    # These hooks did not exist at 0012; all legacy financial behavior stays real.
+    monkeypatch.setattr(inventory, "reserve", lambda *args, **kwargs: None)
+    monkeypatch.setattr(inventory, "release", lambda *args, **kwargs: None)
+
+
+@pytest.fixture
 def phase2_owner(engine: Engine, bootstrap_config: BootstrapConfig, tmp_path: Path):
     from sqlalchemy import select
     from sqlalchemy.orm import Session

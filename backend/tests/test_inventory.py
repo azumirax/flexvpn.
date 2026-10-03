@@ -10,7 +10,7 @@ from test_gifts import confirm
 from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_payments import setup, submit  # noqa: F401
 
-from flexvpn import auto_renew, catalog, inventory, orders, refunds
+from flexvpn import auto_renew, catalog, inventory, orders, payments, refunds
 from flexvpn.models import (
     InventoryEvent,
     InventoryReservation,
@@ -173,3 +173,116 @@ def test_history_and_counter_guards(engine, data, phase2_owner):
     with pytest.raises(DBAPIError):
         with engine.begin() as conn:
             conn.execute(text("UPDATE product_inventory SET available=999"))
+
+
+@pytest.mark.parametrize("counted", [False, True])
+def test_gift_renewal_counting(engine, data, phase2_owner, counted):
+    from gift_helpers import renewal_confirmation
+    from test_gifts import delivered
+
+    from flexvpn import gifts
+
+    with Session(engine) as s, s.begin():
+        _, sub = delivered(s, phase2_owner, data)
+        configure(s, phase2_owner, data, count_renewals=counted)
+        credit(s, data, cash=500001)
+        gift = gifts.create_gift_order(
+            s,
+            data.actor,
+            key="gift-renew",
+            product_id=data.product_id,
+            confirmation=renewal_confirmation(s, data.actor, sub),
+        )
+        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="cash")
+        settle_wallet_order(s, data.actor, gift.order_id, key="settle")
+        row = s.get(ProductInventory, data.product_id)
+        assert (
+            (row.available, row.consumed) == (0, 1)
+            if counted
+            else (row.available, row.consumed) == (1, 0)
+        )
+
+
+@pytest.mark.parametrize("resolution", ["ACCEPT", "REJECT", "CASH_CREDIT"])
+def test_payment_resolution_consumes_or_releases_stock(
+    engine, data, setup, phase2_owner, resolution
+):
+    from flexvpn.models import PaymentAttempt, PaymentReview
+    from flexvpn.payment_matching import reevaluate_attempt
+    from flexvpn.payment_review import DecisionInput, decide_review
+
+    with Session(engine) as s, s.begin():
+        configure(s, phase2_owner, data)
+        oid = sale(s, data, settle=False)
+        payment = payments.create_attempt(s, data.actor, oid, key="bank")
+    submit(engine, setup, data, payment)
+    with Session(engine) as s, s.begin():
+        aid = s.scalar(select(PaymentAttempt.id).where(PaymentAttempt.order_id == oid))
+        reevaluate_attempt(s, aid)
+        review = s.scalar(select(PaymentReview).where(PaymentReview.attempt_id == aid))
+        fields = (
+            {"actual_amount_rial": payment.expected_amount_rial}
+            if resolution == "ACCEPT"
+            else {"actual_amount_toman": 50000}
+            if resolution == "CASH_CREDIT"
+            else {}
+        )
+        decide_review(
+            s,
+            phase2_owner.principal,
+            review.id,
+            key="resolve",
+            data=DecisionInput(action=resolution, note="synthetic bank verification", **fields),
+        )
+        row = s.get(ProductInventory, data.product_id)
+        assert row.reserved == 0
+        assert (row.available, row.consumed) == ((0, 1) if resolution == "ACCEPT" else (1, 0))
+
+
+def test_expiry_releases_and_late_acceptance_cannot_oversell(engine, data, setup, phase2_owner):
+    from test_payments import expired
+
+    from flexvpn.models import PaymentAttempt, PaymentReview
+    from flexvpn.payment_matching import reevaluate_attempt
+    from flexvpn.payment_review import DecisionInput, decide_review
+
+    with Session(engine) as s, s.begin():
+        configure(s, phase2_owner, data)
+    order, payment = expired(engine, data, phase2_owner)
+    with Session(engine) as s, s.begin():
+        assert s.get(ProductInventory, data.product_id).available == 1
+        payments.create_late_claim(s, data.actor, payment.public_token, key="late")
+        credit(s, data, cash=500001)
+        sale(s, data)
+    submit(engine, setup, data, payment, kind="late")
+    with Session(engine) as s, s.begin():
+        aid = s.scalar(select(PaymentAttempt.id).where(PaymentAttempt.order_id == order.id))
+        reevaluate_attempt(s, aid)
+        review = s.scalar(select(PaymentReview).where(PaymentReview.attempt_id == aid))
+        with pytest.raises(inventory.SoldOut):
+            decide_review(
+                s,
+                phase2_owner.principal,
+                review.id,
+                key="accept",
+                data=DecisionInput(
+                    action="ACCEPT",
+                    note="verified late bank transfer",
+                    actual_amount_rial=payment.expected_amount_rial,
+                ),
+            )
+        assert review.decision is None
+        assert s.get(ServiceOrder, order.id).status == "reserved"
+        configure(s, phase2_owner, data)
+        decide_review(
+            s,
+            phase2_owner.principal,
+            review.id,
+            key="accept",
+            data=DecisionInput(
+                action="ACCEPT",
+                note="verified late bank transfer",
+                actual_amount_rial=payment.expected_amount_rial,
+            ),
+        )
+        assert s.get(ProductInventory, data.product_id).consumed == 2
