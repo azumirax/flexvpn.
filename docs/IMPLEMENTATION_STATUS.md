@@ -4,10 +4,14 @@ This is implementation evidence, not a production-readiness claim. Phase 1 and t
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
 and validated natively. Phase 3-A order/wallet funding and Phase 3-B payment-attempt/receipt
-foundation and Phase 3-C payment confirmation/settlement evidence are recorded below. Historical phase results are below; the integrated baseline and
-current limitations are in [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md). Container startup
-remains unverified: previous pulls returned `Forbidden`; the exit audit encountered Docker
-Hub's unauthenticated pull rate limit. No production services or real credentials were used.
+foundation and Phase 3-C payment confirmation/settlement evidence are recorded below.
+The latest scoped result is the Phase 3-D.3 backend foundation below. Implementation commit
+`45a37d50817fda7c0cdef03752509420051cbb31` passed backend, web and containers in
+[Actions run 37073225154](https://github.com/azumirax/flexvpn./actions/runs/37073225154),
+including 814 backend tests and container startup/readiness. Earlier phase results and
+[PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md) retain historical evidence, including the
+then-blocked local image pulls; those are not current CI blockers. No production services
+or real credentials were used.
 
 ## Phase 1 evidence
 
@@ -429,7 +433,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q43 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
 | Q44 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q45 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q46 | Campaigns / gifts / lotteries | 3, 5 | Not started | Configured eligibility, atomic redemption and auditable grants/draws/cancellation |
+| Q46 | Campaigns / gifts / lotteries | 3, 5 | In progress | D.1 discounts and D.3 gift purchase/renewal backend verified; raw current-link resolver, final UI and other campaign/lottery features deferred |
 | Q47 | Admin / access / reports | 2, 5 | In progress | Admin session boundary verified; external login, dashboard and exports remain |
 | Q48 | Admin / access / reports | 2, 5 | In progress | Authenticated session revocation and live RBAC verified; owner role editor and UI visibility remain |
 | Q49 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
@@ -781,3 +785,32 @@ files), sole-head/upgrade/empty round-trip/metadata-drift checks, retained-histo
 refusal, wheel build and isolated wheel import/API/PostgreSQL/schema/Redis readiness all pass.
 Only the existing Starlette/httpx deprecation warning remains. This is backend review readiness,
 not a production launch claim; detailed constraints and deferred work are in PHASE3D2.md.
+
+## Phase 3-D.3 — verified backend foundation
+
+Base `0aa8ce4b3e9101760e8633626813dd3b258e99ac`; feature branch
+`feat/phase3-d3-gifts-beneficiaries`; sole new migration `0012_gift_flows`.
+See [PHASE3D3.md](PHASE3D3.md) for contracts and exact validation evidence.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Exact recipient resolution, confirmation snapshots, gift purchase | Verified backend | `gifts.py`, retained gift history and PostgreSQL guards |
+| Gift renewal after trusted current-link resolution | Verified backend | Owner/version boundary; existing renewal and refund rollback |
+| Funding, ownership/privacy, purchaser financial attribution | Verified backend | Existing order/settlement/refund integration; safe per-party views |
+| Durable notices and safe admin visibility | Verified backend | Deduplicated gift intents; `gifts.read` protected routes |
+| Raw current-link resolver, live provider operations, final UI | Deferred | No authoritative current-link registry or provider mutation contract yet |
+| D.4 auto-renew and TestOffer provisioning | Deferred | Outside D.3 |
+
+No main merge or deployment. Readiness requires exact final-SHA backend/web/container CI.
+
+
+Final local D.3 evidence: **65 dedicated gift/migration tests**, **124** gift/refund/migration
+focus, **8** corrected migration/admin security regressions, and **814 passed, 0 failed,
+0 skipped** in the single final-tree complete backend run (141.95 seconds). Ruff/formatting,
+strict mypy, sole migration head, 0011/empty/disposable round-trips, metadata drift and history
+retention passed. Final wheel built and installed outside checkout; PostgreSQL/schema/Redis
+readiness all passed. Safety checkpoint `17379395d2a3d0dbd95866994f001f7e5008736a` was pushed
+and remote-verified. Exact final-SHA CI is checked after push; required jobs are backend,
+web and containers. Detailed evidence and corrected checkpoint CI failures: PHASE3D3.md.
+The refund race guard now orders later paid renewals by authoritative settlement time,
+covering tied transaction-start quote timestamps. No final UI/provider/auto-renew claims.

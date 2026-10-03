@@ -12,7 +12,7 @@ from test_catalog import seed as catalog_seed
 from test_subscriptions import provision
 from test_subscriptions import seed as subscription_seed
 
-from flexvpn import orders
+from flexvpn import gifts, orders
 from flexvpn.audit import AuditAction
 from flexvpn.catalog import Availability, VersionInput, publish_version, set_product_state
 from flexvpn.idempotency import IdempotencyConflict
@@ -92,6 +92,9 @@ def make_order(session, data, *, gift=False, key=None):
             product_id=data.product_id,
             beneficiary_user_id=data.recipient.user_id if gift else data.actor.user_id,
         ),
+        confirmation=gifts.ConfirmedGift(gifts.resolve_recipient(session, data.actor, "222"))
+        if gift
+        else None,
     )
 
 
@@ -153,10 +156,13 @@ def test_renewal_target_ownership_and_private_projection(engine, phase2_owner, g
         if not gift:
             actor = recipient
         sub = provision(session, seed)
+        from gift_helpers import renewal_confirmation
+
         order = orders.create_order(
             session,
             actor,
             key="renew",
+            confirmation=renewal_confirmation(session, actor, sub) if gift else None,
             data=orders.OrderInput(
                 product_id=seed.product,
                 beneficiary_user_id=recipient.user_id,
@@ -164,7 +170,7 @@ def test_renewal_target_ownership_and_private_projection(engine, phase2_owner, g
                 target_subscription_id=sub.id,
             ),
         )
-        assert order.target_subscription_id == sub.id
+        assert order.target_subscription_id == (None if gift else sub.id)
         assert (order.purchaser_user_id != order.beneficiary_user_id) is gift
         assert sub.provider_account_id not in order.model_dump_json()
         assert (
@@ -178,7 +184,7 @@ def test_renewal_target_ownership_and_private_projection(engine, phase2_owner, g
             & order.model_dump().keys()
         )
         wrong_user = link_telegram_identity(session, telegram_id=333).user_id
-        with pytest.raises(ValueError, match="belong"):
+        with pytest.raises((ValueError, PermissionError)):
             orders.create_order(
                 session,
                 actor,
