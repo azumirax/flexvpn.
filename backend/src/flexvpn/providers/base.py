@@ -1,7 +1,10 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
+
+from pydantic import SecretStr
 
 
 @dataclass(frozen=True)
@@ -64,3 +67,85 @@ class VerifiedOperationSuccess:
     observed_at: datetime
     evidence_ref: str
     reconciled: bool = False
+
+
+class ProviderErrorCode(StrEnum):
+    AUTH_CONFIGURATION = "auth_configuration"
+    TIMEOUT = "timeout"
+    NETWORK = "network"
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
+    NOT_FOUND = "not_found"
+    INVALID_REQUEST = "invalid_request"
+    CONFLICT = "conflict"
+    MALFORMED_RESPONSE = "malformed_response"
+    RETRYABLE_READ = "retryable_read"
+    UNSUPPORTED = "unsupported"
+    UNCERTAIN_MUTATION = "uncertain_mutation"
+
+
+class ProviderError(Exception):
+    def __init__(self, code: ProviderErrorCode) -> None:
+        self.code = code
+        super().__init__(code.value)
+
+
+@dataclass(frozen=True)
+class ProviderHealth:
+    version: str
+    uptime_seconds: int
+
+
+@dataclass(frozen=True)
+class ProviderGroupDescriptor:
+    external_id: str
+    label: str
+    enabled: bool
+
+
+@dataclass(frozen=True)
+class ProviderGroupPage:
+    groups: tuple[ProviderGroupDescriptor, ...]
+    total: int
+    offset: int
+
+
+@dataclass(frozen=True)
+class ProviderUsageObservation:
+    limit_bytes: int | None
+    used_bytes: int
+    lifetime_used_bytes: int
+    remaining_bytes: int | None
+    reset_strategy: str
+
+
+@dataclass(frozen=True)
+class ProviderConnectionObservation:
+    latest_traffic_at: datetime | None
+    # Collection time proves activity, not the first session's exact start.
+    first_connected_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class ProviderSubscriptionDescriptor:
+    url: SecretStr = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ProviderAccountSnapshot:
+    external_id: str
+    state: str
+    usage: ProviderUsageObservation
+    connection: ProviderConnectionObservation
+    subscription: ProviderSubscriptionDescriptor
+    expires_at: datetime | None
+    created_at: datetime
+    on_hold_duration_seconds: int | None
+    on_hold_timeout: datetime | None
+    observed_at: datetime
+
+
+class VPNProviderAdapter(Protocol):
+    async def health(self) -> ProviderHealth: ...
+    async def list_groups(self, *, offset: int = 0, limit: int = 100) -> ProviderGroupPage: ...
+    async def read_account(self, external_id: str) -> ProviderAccountSnapshot: ...
+    async def mutate(self, operation: str) -> None: ...
