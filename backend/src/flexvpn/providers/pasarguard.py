@@ -1,0 +1,249 @@
+"""Read-only Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
+
+import asyncio
+import re
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Annotated, Literal, TypeVar
+from urllib.parse import urlsplit
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+
+from flexvpn.providers.base import (
+    ProviderAccountSnapshot,
+    ProviderConnectionObservation,
+    ProviderError,
+    ProviderGroupDescriptor,
+    ProviderGroupPage,
+    ProviderHealth,
+    ProviderSubscriptionDescriptor,
+    ProviderUsageObservation,
+)
+from flexvpn.providers.base import (
+    ProviderErrorCode as Code,
+)
+
+Count = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
+ID = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+
+class _Health(_Model):
+    version: str
+    uptime_seconds: Count
+
+
+class _Group(_Model):
+    id: ID
+    name: str
+    is_disabled: bool
+
+
+class _Groups(_Model):
+    groups: list[_Group]
+    total: Count
+
+
+class _User(_Model):
+    id: ID
+    status: Literal["active", "disabled", "limited", "expired", "on_hold"]
+    used_traffic: Count
+    lifetime_used_traffic: Count
+    data_limit: Count | None
+    data_limit_reset_strategy: Literal["no_reset", "day", "week", "month", "year"]
+    expire: str | int | None
+    created_at: str
+    online_at: str | None
+    on_hold_expire_duration: Count | None
+    on_hold_timeout: str | int | None
+    subscription_url: SecretStr
+
+
+T = TypeVar("T", bound=_Model)
+
+
+def _time(value: str | int | None) -> datetime | None:
+    if value is None:
+        return None
+    if type(value) is int:
+        return datetime.fromtimestamp(value, UTC)
+    if not isinstance(value, str):
+        raise ValueError("Invalid time")
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if result.tzinfo is None:
+        raise ValueError("Timezone required")
+    return result.astimezone(UTC)
+
+
+def _base(value: str) -> str:
+    parsed = urlsplit(value)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in ("", "/")
+        or any(c.isspace() or ord(c) < 32 for c in value)
+        or "\\" in value
+        or "%" in value
+        or not 0 < (parsed.port or 443) <= 65535
+    ):
+        raise ValueError("HTTPS panel origin required")
+    return value.rstrip("/")
+
+
+class PasarGuardAdapter:
+    """Admin-configured origin; secrets resolved only at the outbound boundary.
+
+    No caller-controlled URLs, redirects, cookies, raw JSON or mutation retries.
+    An optional transport supports deterministic tests without panel access.
+    """
+
+    def __init__(
+        self,
+        endpoint: str,
+        secret_ref: str,
+        resolve_secret: Callable[[str], SecretStr],
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        attempts: int = 3,
+        max_response_bytes: int = 1_048_576,
+    ) -> None:
+        try:
+            self._origin = _base(endpoint)
+            if not re.fullmatch(r"secret://[A-Za-z0-9_/-]+", secret_ref):
+                raise ValueError
+            if type(attempts) is not int or not 1 <= attempts <= 3:
+                raise ValueError
+            if type(max_response_bytes) is not int or not 1024 <= max_response_bytes <= 1_048_576:
+                raise ValueError
+        except ValueError:
+            raise ProviderError(Code.AUTH_CONFIGURATION) from None
+        self._secret_ref, self._resolve = secret_ref, resolve_secret
+        self._transport, self._attempts, self._max_bytes = transport, attempts, max_response_bytes
+
+    async def _read(self, path: str, model: type[T], params: dict[str, int] | None = None) -> T:
+        try:
+            secret = self._resolve(self._secret_ref)
+            raw = secret.get_secret_value()
+            if not re.fullmatch(r"pg_key_[0-9a-fA-F-]{36}", raw):
+                raise ValueError
+        except Exception:
+            raise ProviderError(Code.AUTH_CONFIGURATION) from None
+        failure = Code.NETWORK
+        for attempt in range(self._attempts):
+            try:
+                async with httpx.AsyncClient(
+                    transport=self._transport,
+                    timeout=httpx.Timeout(10, connect=3, read=10, write=3, pool=3),
+                    follow_redirects=False,
+                ) as client:
+                    async with client.stream(
+                        "GET",
+                        self._origin + path,
+                        params=params,
+                        headers={
+                            "X-Api-Key": raw,
+                            "Accept": "application/json",
+                            "Accept-Encoding": "identity",
+                        },
+                    ) as response:
+                        status = response.status_code
+                        if status in (401, 403):
+                            raise ProviderError(Code.AUTH_CONFIGURATION)
+                        if status == 404:
+                            raise ProviderError(Code.NOT_FOUND)
+                        if status == 409:
+                            raise ProviderError(Code.CONFLICT)
+                        if status == 429 or 500 <= status < 600:
+                            failure = (
+                                Code.RETRYABLE_READ if status == 429 else Code.PROVIDER_UNAVAILABLE
+                            )
+                        elif status != 200:
+                            raise ProviderError(Code.INVALID_REQUEST)
+                        else:
+                            if response.headers.get("content-encoding", "identity") != "identity":
+                                raise ProviderError(Code.MALFORMED_RESPONSE)
+                            data = bytearray()
+                            async for chunk in response.aiter_bytes(chunk_size=8192):
+                                data.extend(chunk)
+                                if len(data) > self._max_bytes:
+                                    raise ProviderError(Code.MALFORMED_RESPONSE)
+                            try:
+                                return model.model_validate_json(data)
+                            except (ValueError, ValidationError):
+                                raise ProviderError(Code.MALFORMED_RESPONSE) from None
+            except httpx.TimeoutException:
+                failure = Code.TIMEOUT
+            except httpx.RequestError:
+                failure = Code.NETWORK
+            if attempt + 1 < self._attempts:
+                await asyncio.sleep(0.1 * 2**attempt)
+        raise ProviderError(failure) from None
+
+    async def health(self) -> ProviderHealth:
+        result = await self._read("/api/system/resources", _Health)
+        if result.version not in {"5.4.1", "v5.4.1"}:
+            raise ProviderError(Code.UNSUPPORTED)
+        return ProviderHealth(result.version, result.uptime_seconds)
+
+    async def list_groups(self, *, offset: int = 0, limit: int = 100) -> ProviderGroupPage:
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
+            raise ProviderError(Code.INVALID_REQUEST)
+        result = await self._read("/api/groups", _Groups, {"offset": offset, "limit": limit})
+        if len(result.groups) > limit or len({g.id for g in result.groups}) != len(result.groups):
+            raise ProviderError(Code.MALFORMED_RESPONSE)
+        return ProviderGroupPage(
+            tuple(
+                ProviderGroupDescriptor(str(g.id), g.name, not g.is_disabled) for g in result.groups
+            ),
+            result.total,
+            offset,
+        )
+
+    async def read_account(self, external_id: str) -> ProviderAccountSnapshot:
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", external_id) or int(external_id) > 2**63 - 1:
+            raise ProviderError(Code.INVALID_REQUEST)
+        user = await self._read(f"/api/user/by-id/{external_id}", _User)
+        try:
+            if str(user.id) != external_id or user.lifetime_used_traffic < user.used_traffic:
+                raise ValueError
+            created = _time(user.created_at)
+            assert created is not None
+            observed = datetime.now(UTC)
+            online = _time(user.online_at)
+            if created > observed or (online and (online < created or online > observed)):
+                raise ValueError
+            link = urlsplit(user.subscription_url.get_secret_value())
+            if link.scheme != "https" or not link.hostname or link.username or link.password:
+                raise ValueError
+            limit = user.data_limit or None
+            return ProviderAccountSnapshot(
+                external_id,
+                user.status,
+                ProviderUsageObservation(
+                    limit,
+                    user.used_traffic,
+                    user.lifetime_used_traffic,
+                    max(limit - user.used_traffic, 0) if limit is not None else None,
+                    user.data_limit_reset_strategy,
+                ),
+                ProviderConnectionObservation(online),
+                ProviderSubscriptionDescriptor(user.subscription_url),
+                _time(user.expire),
+                created,
+                user.on_hold_expire_duration,
+                _time(user.on_hold_timeout),
+                observed,
+            )
+        except (ValueError, OverflowError, OSError):
+            raise ProviderError(Code.MALFORMED_RESPONSE) from None
+
+    async def mutate(self, operation: str) -> None:
+        raise ProviderError(Code.UNSUPPORTED)

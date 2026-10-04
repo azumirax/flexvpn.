@@ -20,6 +20,7 @@ from flexvpn.renewal_admin_api import router as renewal_admin_router
 from flexvpn.schema import migration_heads
 from flexvpn.settings import Settings
 from flexvpn.subscription_api import router as subscription_router
+from flexvpn.test_offer_api import router as test_offer_router
 
 
 def dependency_probe(engine: Engine, redis_url: str) -> Callable[[], dict[str, bool]]:
@@ -78,6 +79,7 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
     app.include_router(refund_router)
     app.include_router(gift_router)
     app.include_router(renewal_admin_router)
+    app.include_router(test_offer_router)
     check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())
 
     @app.get("/health/live")

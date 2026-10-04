@@ -838,3 +838,11 @@ web gates and full-stack health/RTL/worker/schedules pass. Final focused correct
 regression: **48 passed**. Single final-source complete backend run: **912 passed, 0 failed,
 0 skipped** (501.44 seconds). Exact final-SHA backend/web/containers CI remains a release
 gate checked after push; see [PHASE3D4.md](PHASE3D4.md) for evidence and limitations.
+
+## Phase 3-E.1 — in progress
+
+Q12/Q13/Q15–Q21/Q42/Q48/Q50/Q52–Q54/Q58/Q62/Q64 and F08/F10/F13/F22:
+read-only exact PasarGuard Panel v5.4.1 adapter and generic TestOffer foundation implemented;
+validation in progress. See `PHASE3E1.md` and `PASARGUARD_CONTRACT.md` for scoped evidence.
+Provider mutations, actual TestOffer delivery, first-use activation and final interfaces
+remain DEFERRED TO E.2 or later UI phases. No completed full-product requirement is claimed.
