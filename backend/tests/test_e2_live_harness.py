@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from sqlalchemy import create_engine
 from test_live_provisioning import Panel
 
 from flexvpn.e2_live import ORIGIN, LiveRun
@@ -18,6 +19,12 @@ def run(engine, tmp_path, monkeypatch):
 
 def test_run_manifest_precedes_creation_and_link_is_private(run):
     harness, panel = run
+    shared = create_engine(harness.engine.url.set(database="flexvpn_test"))
+    try:
+        with pytest.raises(ValueError, match="Dedicated E.2 test database required"):
+            LiveRun(shared, harness.directory, panel.factory)
+    finally:
+        shared.dispose()
     assert panel.posts == 0
     before = harness.read()
     assert before["status"] == "prepared" and "provider_id" not in before
