@@ -16,6 +16,7 @@ LINK = "https://sub.example.test/sub/synthetic-access"
 USER = dict(
     id=12,
     username="synthetic",
+    group_ids=[7],
     status="on_hold",
     used_traffic=300,
     lifetime_used_traffic=500,
@@ -106,6 +107,11 @@ def test_time_and_actual_activity_are_not_first_session():
         ("online_at", "2030-01-01T00:00:00Z"),
         ("created_at", "bad"),
         ("subscription_url", "http://sub.test/token"),
+        ("subscription_url", "//untrusted.test/token"),
+        ("subscription_url", "/\\untrusted.test/token"),
+        ("subscription_url", "/\n/token"),
+        ("subscription_url", "token"),
+        ("subscription_url", ""),
     ],
 )
 def test_invalid_provider_fields_fail_closed(field, value):
@@ -113,6 +119,14 @@ def test_invalid_provider_fields_fail_closed(field, value):
         read({**USER, field: value})
     assert error.value.code == Code.MALFORMED_RESPONSE
     assert KEY not in str(error.value) and LINK not in str(error.value)
+
+
+def test_root_relative_subscription_uses_verified_panel_origin():
+    snapshot = read({**USER, "subscription_url": "/sub/synthetic-token"})
+    assert snapshot.subscription.url.get_secret_value() == (
+        "https://panel.example.test/sub/synthetic-token"
+    )
+    assert "synthetic-token" not in repr(snapshot)
 
 
 def test_missing_field_and_malformed_json():

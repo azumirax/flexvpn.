@@ -261,7 +261,7 @@ def test_kind_is_not_an_operational_state(
     [
         ("active", "on_hold"),
         ("expired", "active"),
-        ("disabled", "active"),
+        ("disabled", "provisioning"),
         ("provisioning", "active"),
         ("error", "active"),
     ],
@@ -999,11 +999,18 @@ def test_admin_mutations_require_session_permission_csrf_and_emit_audit(
         json={"name": "all", "external_id": "fixture-group"},
         headers=CSRF,
     )
-    assert response.status_code == 201
+    assert response.status_code == 410
+    from test_live_provisioning import Panel
+
+    phase2_browser.app.state.provider_factory = Panel().factory
+    response = phase2_browser.post(
+        f"/admin/providers/connections/{connection_id}/groups/refresh", headers=CSRF
+    )
+    assert response.status_code == 200 and response.json()[0]["external_id"] == "9"
     response = phase2_browser.post("/admin/trials/policies", json=POLICY, headers=CSRF)
     assert response.status_code == 201
     with Session(engine) as session:
-        assert {"provider.created", "group.created", "trial_policy.created"} <= set(
+        assert {"provider.created", "provider.groups_refreshed", "trial_policy.created"} <= set(
             session.scalars(select(AdminAuditLog.action))
         )
         assert session.scalar(select(func.count()).select_from(ProviderConnection)) == 1

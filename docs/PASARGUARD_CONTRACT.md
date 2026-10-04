@@ -131,6 +131,12 @@ closed for use. Link rotation and old-token rejection need controlled testing in
 Groups select enabled inbound sets; nodes and their coefficients are separate infrastructure.
 No DIRECT/TUNNEL taxonomy or node provisioning semantics are inferred.
 
+E.2 live correction: `generate_subscription_url` returns a root-relative path when the
+configured prefix is empty. The approved test panel returned this documented shape.
+The adapter resolves a single-leading-slash path against its verified HTTPS panel origin;
+scheme-relative, backslash, whitespace/control-character and insecure URLs remain invalid.
+The resolved link remains a redacted secret and is never used as account identity.
+
 ## E.2 handoff
 
 | Capability | Readiness | Prerequisites |

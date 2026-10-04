@@ -419,3 +419,18 @@ resolution, provider mutations, backups and deployment are not marked implemente
 `FLEXVPN_SPEC.md` §14 supersedes older conflicting product wording. Historical D.1–D.4
 phase evidence remains historical; E.1 backend implementation does not claim final UI,
 real VPN delivery or full-project completion (F25).
+
+## Phase 3-E.2 scoped implementation
+
+Q12/Q13/Q15–Q21/Q42/Q48/Q50/Q52–Q54/Q58/Q62/Q64 and F08/F10/F13/F22:
+canonical service seconds with day-based commercial inputs, fetched/revalidated Groups,
+TestGrant/manual-service delivery, durable provider reconciliation, observed activation,
+preserved expiry, disable/re-enable and manual inventory accounting are implemented in
+the backend. Executed checks and controlled live outcomes are tracked in `PHASE3E2.md`;
+both owned live accounts were validated and cleaned up. This does not complete the
+broader requirements.
+
+Owner explicitly deferred selector UI, browser sign-in and ordinary paid-order provider
+dispatch. Reverse On Hold is harness-only, exhausted re-enable is blocked, and missing
+provider expiry has no fallback. Final Admin/Telegram UX, E.3 and deployment remain outside
+this slice.

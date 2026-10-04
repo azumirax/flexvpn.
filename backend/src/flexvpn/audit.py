@@ -9,6 +9,11 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    PROVIDER_GROUPS_REFRESHED = "provider.groups_refreshed"
+    SUBSCRIPTION_MANUAL_CREATED = "subscription.manual_created"
+    SUBSCRIPTION_ENABLE_REQUESTED = "subscription.enable_requested"
+    PROVIDER_TEST_ON_HOLD = "provider.test_on_hold"
+    PROVIDER_TEST_DELETED = "provider.test_deleted"
     PROFILE_SAVED = "profile.saved"
     TEST_OFFER_SAVED = "test_offer.saved"
     TEST_OFFER_RESET = "test_offer.reset"

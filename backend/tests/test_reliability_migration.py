@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -42,10 +43,17 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
     ]
 
     def snapshot():
+        def canonical(table, raw):
+            row = json.loads(raw)
+            if table == "subscription_terms" and "duration_days" in row:
+                row["duration_seconds"] = row.pop("duration_days") * 86400
+            return json.dumps(row, sort_keys=True)
+
         with engine.connect() as connection:
             return {
                 table: sorted(
-                    connection.execute(
+                    canonical(table, raw)
+                    for raw in connection.execute(
                         text(f"SELECT row_to_json(t)::text FROM {table} t")
                     ).scalars()
                 )
@@ -68,7 +76,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0014_testoffers_provider"})
+        assert migration_heads() == frozenset({"0015_live_provisioning"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)

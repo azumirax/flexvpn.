@@ -14,6 +14,7 @@ from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.models import (
     ProductProviderMapping,
     ProductVersion,
+    ProviderBinding,
     ProviderGroup,
     ProviderOperation,
     ProviderOperationEvent,
@@ -152,7 +153,11 @@ def validate_transition(current: SubscriptionState | str, target: SubscriptionSt
         SubscriptionState.ACTIVE: {SubscriptionState.EXPIRED, SubscriptionState.DISABLED},
         SubscriptionState.EXPIRED: {SubscriptionState.DISABLED},
         SubscriptionState.ERROR: {SubscriptionState.DISABLED},
-        SubscriptionState.DISABLED: set(),
+        SubscriptionState.DISABLED: {
+            SubscriptionState.ON_HOLD,
+            SubscriptionState.ACTIVE,
+            SubscriptionState.EXPIRED,
+        },
     }
     if target not in allowed[SubscriptionState(current)]:
         raise ValueError("Invalid subscription state transition")
@@ -195,7 +200,9 @@ def _create_grant(
     kind: SubscriptionKind,
     group_id: UUID,
     traffic_bytes: int,
-    duration_days: int,
+    duration_days: int | None = None,
+    duration_seconds: int | None = None,
+    grant_kind: str | None = None,
     source_ref: UUID,
     product_version_id: UUID | None = None,
     mapping_id: UUID | None = None,
@@ -215,14 +222,17 @@ def _create_grant(
     )
     session.add(subscription)
     session.flush()
+    if (duration_days is None) == (duration_seconds is None):
+        raise ValueError("Exactly one duration input required")
+    seconds = duration_seconds if duration_seconds is not None else duration_days * 86400  # type: ignore[operator]
     term = SubscriptionTerm(
         subscription_id=subscription.id,
-        grant_kind="trial" if kind == SubscriptionKind.TRIAL else "initial",
+        grant_kind=grant_kind or ("trial" if kind == SubscriptionKind.TRIAL else "initial"),
         source_ref=source_ref,
         product_version_id=product_version_id,
         mapping_id=mapping_id,
         traffic_bytes=traffic_bytes,
-        duration_days=duration_days,
+        duration_seconds=seconds,
         carried_bytes=0,
         resulting_bytes=traffic_bytes,
         effective_at=now,
@@ -472,16 +482,21 @@ def apply_verified_first_connection(
         or subscription.provider_account_id != evidence.external_id
     ):
         raise ValueError("Provider observation does not match subscription account")
+    if subscription.state != SubscriptionState.ON_HOLD:
+        raise ValueError("Invalid subscription state transition: first activation requires On Hold")
     validate_transition(subscription.state, SubscriptionState.ACTIVE)
     term = session.get(SubscriptionTerm, subscription.confirmed_term_id)
     if term is None or when < term.effective_at:
         raise ValueError("Confirmed applicable duration entitlement required")
-    _, expiry = calculate_renewal(
-        remaining_bytes=0,
-        traffic_bytes=term.traffic_bytes,
-        duration_days=term.duration_days,
-        effective_at=when,
-    )
+    if session.get(ProviderBinding, subscription.id) is not None:
+        expiry = evidence.provider_expires_at
+        if expiry is None or expiry.tzinfo is None or expiry <= when:
+            raise ValueError(
+                "Reliable provider-confirmed expiry required; owner clarification needed"
+            )
+    else:
+        # Historical trusted domain integrations retain their established calculation.
+        expiry = when + timedelta(seconds=term.duration_seconds)
     subscription.activation_at, subscription.expiry_at = when, expiry
     _transition(session, subscription, SubscriptionState.ACTIVE, when, reference)
     session.flush()
@@ -640,6 +655,17 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
                 evidence_ref=reference,
             )
         )
+    elif operation.operation_type == "enable":
+        target = (
+            SubscriptionState.ON_HOLD
+            if subscription.activation_at is None
+            else (
+                SubscriptionState.EXPIRED
+                if subscription.expiry_at and subscription.expiry_at <= when
+                else SubscriptionState.ACTIVE
+            )
+        )
+        _transition(session, subscription, target, when, reference)
     else:
         _transition(session, subscription, SubscriptionState.DISABLED, when, reference)
     from flexvpn.gifts import notify_gift
@@ -657,6 +683,13 @@ def request_disable(
     """Audited intent only; the last confirmed state survives until verified success."""
     authorize(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
     subscription = _subscription(session, subscription_id)
+    existing = session.scalar(
+        select(ProviderOperation).where(ProviderOperation.business_key == business_key)
+    )
+    if existing:
+        if existing.subscription_id != subscription_id or existing.operation_type != "disable":
+            raise ValueError("Operation identity conflict")
+        return existing
     validate_transition(subscription.state, SubscriptionState.DISABLED)
     _unresolved(session, subscription_id)
     _business_key(session, business_key)
@@ -676,6 +709,46 @@ def request_disable(
         AuditTarget.SUBSCRIPTION,
         subscription_id,
     )
+    from flexvpn.provisioning import queue_operation
+
+    queue_operation(session, operation)
+    return operation
+
+
+def request_enable(
+    session: Session, actor: AuthenticatedAdmin, subscription_id: UUID, business_key: UUID
+) -> ProviderOperation:
+    authorize(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
+    subscription = _subscription(session, subscription_id)
+    existing = session.scalar(
+        select(ProviderOperation).where(ProviderOperation.business_key == business_key)
+    )
+    if existing:
+        if existing.subscription_id != subscription_id or existing.operation_type != "enable":
+            raise ValueError("Operation identity conflict")
+        return existing
+    if subscription.state != SubscriptionState.DISABLED:
+        raise ValueError("Only disabled services can be re-enabled")
+    _unresolved(session, subscription_id)
+    operation = ProviderOperation(
+        subscription_id=subscription_id,
+        business_key=business_key,
+        operation_type="enable",
+        status="pending",
+    )
+    session.add(operation)
+    session.flush()
+    _operation_event(session, operation)
+    audit(
+        session,
+        actor,
+        AuditAction.SUBSCRIPTION_ENABLE_REQUESTED,
+        AuditTarget.SUBSCRIPTION,
+        subscription_id,
+    )
+    from flexvpn.provisioning import queue_operation
+
+    queue_operation(session, operation)
     return operation
 
 

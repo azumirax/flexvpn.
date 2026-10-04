@@ -6,10 +6,9 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
-from test_subscriptions import seed
 from test_test_offers import foundation  # noqa: F401
 
-from flexvpn import subscriptions, test_offers
+from flexvpn import test_offers
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.schema import migration_heads
 
@@ -20,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0014_testoffers_provider"})
+    assert migration_heads() == frozenset({"0015_live_provisioning"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -35,26 +34,122 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
     from uuid import uuid4
 
     command.downgrade(config(), "0013_renew_inventory_alerts")
-    with Session(engine) as s, s.begin():
-        data = seed(s, phase2_owner)
-        subscriptions.issue_trial(
-            s,
-            actor=phase2_owner.principal,
-            user_id=data.user,
-            policy_id=data.policy,
-            group_id=data.group,
-            source_ref=uuid4(),
+    # Historical schema fixtures use reflected tables, never the current ORM schema.
+    from datetime import UTC, datetime
+
+    from sqlalchemy import MetaData
+
+    metadata = MetaData()
+    metadata.reflect(engine)
+    ids = {
+        name: uuid4()
+        for name in (
+            "user",
+            "connection",
+            "group",
+            "policy",
+            "sub",
+            "source",
+            "term",
+            "op",
+            "grant",
+        )
+    }
+    with engine.begin() as c:
+
+        def insert(table, **values):
+            c.execute(metadata.tables[table].insert().values(**values))
+
+        insert("users", id=ids["user"])
+        insert(
+            "provider_connections",
+            id=ids["connection"],
+            provider_type="pasarguard",
+            name="legacy",
+            endpoint="https://example.test",
+            secret_ref="secret://legacy",
+        )
+        insert(
+            "provider_groups",
+            id=ids["group"],
+            provider_connection_id=ids["connection"],
+            external_id="9",
+            name="legacy",
+        )
+        insert(
+            "trial_policies",
+            id=ids["policy"],
+            name="legacy",
+            traffic_bytes=1000,
+            duration_days=2,
+            max_per_user=1,
+        )
+        insert(
+            "subscriptions",
+            id=ids["sub"],
+            user_id=ids["user"],
+            kind="trial",
+            state="provisioning",
+            provider_connection_id=ids["connection"],
+            provider_group_id=ids["group"],
+        )
+        insert(
+            "subscription_terms",
+            id=ids["term"],
+            subscription_id=ids["sub"],
+            grant_kind="trial",
+            source_ref=ids["source"],
+            traffic_bytes=1000,
+            duration_days=2,
+            carried_bytes=0,
+            resulting_bytes=1000,
+            effective_at=datetime.now(UTC),
+        )
+        insert(
+            "provider_operations",
+            id=ids["op"],
+            subscription_id=ids["sub"],
+            business_key=ids["source"],
+            term_id=ids["term"],
+            operation_type="provision",
+            status="pending",
+        )
+        insert(
+            "trial_grants",
+            id=ids["grant"],
+            user_id=ids["user"],
+            policy_id=ids["policy"],
+            policy_version=1,
+            traffic_bytes=1000,
+            duration_days=2,
+            max_per_user=1,
+            issuance_number=1,
+            source_ref=ids["source"],
+            subscription_id=ids["sub"],
         )
     tables = [t for t in inspect(engine).get_table_names() if t != "alembic_version"]
 
     def snapshot():
         with engine.connect() as c:
-            return {
-                t: c.execute(
-                    text(f'SELECT to_jsonb(t) FROM "{t}" t ORDER BY to_jsonb(t)::text')
-                ).all()
-                for t in tables
-            }
+            result = {}
+            for table in tables:
+                rows = (
+                    c.execute(
+                        text(f'SELECT to_jsonb(t) FROM "{table}" t ORDER BY to_jsonb(t)::text')
+                    )
+                    .scalars()
+                    .all()
+                )
+                for row in rows:
+                    if table == "subscription_terms" and "duration_days" in row:
+                        row["duration_seconds"] = row.pop("duration_days") * 86400
+                    if table == "provider_groups":
+                        row.pop("verified_at", None)
+                        row.pop("verified_origin", None)
+                    if table == "inventory_events":
+                        row.pop("manual_service_id", None)
+                result[table] = rows
+            return result
 
     before = snapshot()
     command.upgrade(config(), "head")
