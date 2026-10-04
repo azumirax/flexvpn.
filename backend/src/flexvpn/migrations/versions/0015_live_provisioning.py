@@ -135,71 +135,71 @@ OLD_CHECKS = {
 
 TABLES = """
 CREATE TABLE provider_bindings (
-	subscription_id UUID NOT NULL, 
-	operation_id UUID NOT NULL, 
-	provider_connection_id UUID NOT NULL, 
-	endpoint VARCHAR(2048) NOT NULL, 
-	group_external_id VARCHAR(200) NOT NULL, 
-	username VARCHAR(32) NOT NULL, 
-	ownership_marker VARCHAR(44) NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL, 
-	PRIMARY KEY (subscription_id), 
-	CONSTRAINT uq_binding_username UNIQUE (provider_connection_id, username), 
-	FOREIGN KEY(subscription_id) REFERENCES subscriptions (id), 
-	UNIQUE (operation_id), 
-	FOREIGN KEY(operation_id) REFERENCES provider_operations (id), 
+	subscription_id UUID NOT NULL,
+	operation_id UUID NOT NULL,
+	provider_connection_id UUID NOT NULL,
+	endpoint VARCHAR(2048) NOT NULL,
+	group_external_id VARCHAR(200) NOT NULL,
+	username VARCHAR(32) NOT NULL,
+	ownership_marker VARCHAR(44) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL,
+	PRIMARY KEY (subscription_id),
+	CONSTRAINT uq_binding_username UNIQUE (provider_connection_id, username),
+	FOREIGN KEY(subscription_id) REFERENCES subscriptions (id),
+	UNIQUE (operation_id),
+	FOREIGN KEY(operation_id) REFERENCES provider_operations (id),
 	FOREIGN KEY(provider_connection_id) REFERENCES provider_connections (id)
 )
 
 ;
 
 CREATE TABLE provider_observations (
-	id UUID NOT NULL, 
-	subscription_id UUID NOT NULL, 
-	external_id VARCHAR(200) NOT NULL, 
-	state VARCHAR(16) NOT NULL, 
-	used_bytes BIGINT NOT NULL, 
-	lifetime_bytes BIGINT NOT NULL, 
-	limit_bytes BIGINT, 
-	observed_traffic_at TIMESTAMP WITH TIME ZONE, 
-	expires_at TIMESTAMP WITH TIME ZONE, 
-	observed_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	PRIMARY KEY (id), 
-	CONSTRAINT uq_provider_observation UNIQUE (subscription_id, observed_at), 
-	CONSTRAINT ck_observed_usage CHECK (used_bytes >= 0 AND lifetime_bytes >= used_bytes), 
+	id UUID NOT NULL,
+	subscription_id UUID NOT NULL,
+	external_id VARCHAR(200) NOT NULL,
+	state VARCHAR(16) NOT NULL,
+	used_bytes BIGINT NOT NULL,
+	lifetime_bytes BIGINT NOT NULL,
+	limit_bytes BIGINT,
+	observed_traffic_at TIMESTAMP WITH TIME ZONE,
+	expires_at TIMESTAMP WITH TIME ZONE,
+	observed_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT uq_provider_observation UNIQUE (subscription_id, observed_at),
+	CONSTRAINT ck_observed_usage CHECK (used_bytes >= 0 AND lifetime_bytes >= used_bytes),
 	FOREIGN KEY(subscription_id) REFERENCES provider_bindings (subscription_id)
 )
 
 ;
 
 CREATE TABLE provider_polls (
-	subscription_id UUID NOT NULL, 
-	next_poll_at TIMESTAMP WITH TIME ZONE NOT NULL, 
-	last_observed_at TIMESTAMP WITH TIME ZONE, 
-	observed_activation_at TIMESTAMP WITH TIME ZONE, 
-	PRIMARY KEY (subscription_id), 
+	subscription_id UUID NOT NULL,
+	next_poll_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	last_observed_at TIMESTAMP WITH TIME ZONE,
+	observed_activation_at TIMESTAMP WITH TIME ZONE,
+	PRIMARY KEY (subscription_id),
 	FOREIGN KEY(subscription_id) REFERENCES provider_bindings (subscription_id)
 )
 
 ;
 
 CREATE TABLE manual_services (
-	id UUID NOT NULL, 
-	subscription_id UUID NOT NULL, 
-	product_id UUID NOT NULL, 
-	profile_id UUID NOT NULL, 
-	actor_admin_id UUID NOT NULL, 
-	reason VARCHAR(1000) NOT NULL, 
-	units INTEGER NOT NULL, 
-	inventory_state VARCHAR(16) DEFAULT 'reserved' NOT NULL, 
-	created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL, 
-	PRIMARY KEY (id), 
-	CONSTRAINT ck_manual_units CHECK (units IN (0,1)), 
-	CONSTRAINT ck_manual_inventory CHECK (inventory_state IN ('reserved','released','consumed')), 
-	UNIQUE (subscription_id), 
-	FOREIGN KEY(subscription_id) REFERENCES subscriptions (id), 
-	FOREIGN KEY(product_id) REFERENCES product_inventory (product_id), 
-	FOREIGN KEY(profile_id) REFERENCES provisioning_profiles (id), 
+	id UUID NOT NULL,
+	subscription_id UUID NOT NULL,
+	product_id UUID NOT NULL,
+	profile_id UUID NOT NULL,
+	actor_admin_id UUID NOT NULL,
+	reason VARCHAR(1000) NOT NULL,
+	units INTEGER NOT NULL,
+	inventory_state VARCHAR(16) DEFAULT 'reserved' NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL,
+	PRIMARY KEY (id),
+	CONSTRAINT ck_manual_units CHECK (units IN (0,1)),
+	CONSTRAINT ck_manual_inventory CHECK (inventory_state IN ('reserved','released','consumed')),
+	UNIQUE (subscription_id),
+	FOREIGN KEY(subscription_id) REFERENCES subscriptions (id),
+	FOREIGN KEY(product_id) REFERENCES product_inventory (product_id),
+	FOREIGN KEY(profile_id) REFERENCES provisioning_profiles (id),
 	FOREIGN KEY(actor_admin_id) REFERENCES admins (id)
 )
 
