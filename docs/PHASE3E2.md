@@ -105,6 +105,12 @@ all other historical fields exactly. The subsequent full run passed **1050 tests
 0 skipped** (2 dependency/reflection warnings). The final URL normalization and six new
 contract cases were verified separately in the **80-passed** provider run; final-head CI
 will collect 1056 tests. No skipped integration tests are reported as passing.
+The harness fixture also passed **7 tests** with CI's shared database configuration:
+it creates separate disposable E.2 databases and verifies the runtime rejects the shared
+database. Runtime provider code was unchanged by this fixture correction.
+
+Published for review as draft PR [#15](https://github.com/azumirax/flexvpn./pull/15).
+CI results are attached to the current PR head; no merge is authorized by this phase.
 
 Ruff lint and format: passed (114 files). Mypy: passed (70 source files). Disposable
 empty migration upgrade/check/downgrade-base/upgrade/check: passed. Seeded historical
