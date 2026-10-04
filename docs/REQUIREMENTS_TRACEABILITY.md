@@ -26,9 +26,9 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q12 | اعتبار سرویس تازه On Hold تا اولین اتصال معتبر. | `FLEXVPN_SPEC.md` | In progress — on_hold timestamps and trusted actual-VPN-use domain handoff verified; provider detection pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q13 | تمدید فقط از بسته‌های اصلی؛ زمان پلن جدید جایگزین، حجم مصرف‌نشده افزوده شود. | `FLEXVPN_SPEC.md` | In progress — immutable regular-version renewal intent, byte carryover/duration reset verified; live mutation and edge cases pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q14 | هیچ محدودیت تعداد دستگاه اعمال نشود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q15 | یک دریافت برای هر پلن تست مجزا به‌ازای هر کاربر تأییدشده؛ پلن‌های نامحدود، ریست مدیریتی با حفظ سوابق. | `FLEXVPN_SPEC.md` §2 | In progress — generic policy/grant snapshots and concurrency-safe allowance verified; TestOffer/ProvisioningProfile/TestGrant and per-offer audited reset APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q15 | یک دریافت برای هر پلن تست مجزا به‌ازای هر کاربر تأییدشده؛ پلن‌های نامحدود، ریست مدیریتی با حفظ سوابق. | `FLEXVPN_SPEC.md` §2 | In progress — generic policy/grant snapshots and concurrency-safe allowance verified; E.1 TestOffer/ProvisioningProfile/TestGrant and per-offer audited reset implemented; VPN delivery deferred to E.2; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q16 | کشورها معمولاً همه در یک لینک Subscription قرار می‌گیرند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; live PasarGuard adapter pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
+| Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; E.1 exact v5.4.1 read adapter implemented; mutations pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | In progress — one enabled PasarGuard master enforced by DB partial unique index; integration pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q19 | نقشه گروه‌ها/نودها/پلن‌ها در پنل مدیریت قابل ویرایش. | `FLEXVPN_SPEC.md` | In progress — authenticated group/product-version mapping management verified; nodes/templates/admin UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | In progress — immutable usage observations and stale/error retention verified; customer rename/display/URL rotation pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
@@ -151,7 +151,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; raw current-link resolver and final UI deferred; PHASE3D3.md |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |
 | Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | D.2 backend — BOTH 24h from settlement / 200 MB, disabled-by-default toggle, manual claimed-card check, automatic wallet restoration, manual bank/mixed payout; UI/live provider deferred |
-| Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE — unlimited generic offers/profiles, audited per-offer or all-offer user resets retain history; Phase 2 lifetime allowance is historical evidence only |
+| Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | E.1 backend implemented — unlimited generic offers/profiles, audited per-offer or all-offer resets retain history; actual VPN delivery deferred to E.2; Phase 2 lifetime allowance remains separate historical evidence |
 | Telegram Mini App-only admin and authorized membership | Q47/Q48/Q53, I01/I02 | §6 | PLANNED/DEFERRED — internal session/RBAC boundary exists; initData verification/admin editor/menu/UI do not |
 | Global bot switch with retained admin/infrastructure access | Q50/Q56/Q64 | §6 | PLANNED/DEFERRED — editable maintenance response and auto-renew pause |
 | Typed/versioned business settings; fixed integrity invariants | Q50/Q55/Q56 | §6 | PLANNED/DEFERRED — broader configuration; Phase 2 catalog/policy snapshots and integrity guards exist |
@@ -398,3 +398,24 @@ and TestOffer provisioning remained deferred. Current D.4 evidence follows below
 
 Implementation and executed evidence: `PHASE3D4.md`. Final UI, Telegram transport, raw-link
 resolution, provider mutations, backups and deployment are not marked implemented.
+
+
+## Phase 3-E.1 owner decisions and scoped implementation
+
+| Requirement | IDs | Current contract / evidence |
+| --- | --- | --- |
+| Generic profiles, immutable offer versions/grants, once-per-offer allowance and audited selected/all reset | Q15/Q19/Q42/Q48/Q52–Q54/Q64 | IMPLEMENTED backend; `PHASE3E1.md`; VPN provisioning DEFERRED TO E.2 |
+| Exact Panel v5.4.1 ID-based reads, normalized traffic/time, API-key safety | Q12/Q13/Q17–Q20/Q53/Q58/Q62/F22 | VERIFIED CONTRACT and read adapter; `PASARGUARD_CONTRACT.md`; real first-use workflow and mutations E.2 |
+| Personal name, supported link rotation, QR, remaining bytes and Jalali expiry | Q20/Q21/F10 | APPROVED final My Services contract; UI/rotation deferred |
+| Separate add-traffic and add-days purchases | Q13/F22 | CANCELLED; neither remains planned; renewal-only purchased extension |
+| Duration-first renewal selection, then ordinary plans | Q09–Q11/Q13/F08/F22 | APPROVED; native Telegram UI deferred |
+| Admin-editable display names and optionally hidden finite fair-use bytes | Q09/Q10/Q50/F21 | APPROVED; internal immutable bytes govern provider/enforcement/cost/lifecycle; display never implies unlimited |
+| Admin-created service for confirmed verified Telegram identity via normal pipeline | Q19/Q42/Q48/Q52/Q53 | APPROVED; finite inventory consumes one, unlimited inventory no decrement; actual creation E.2 |
+| GLOBAL MANUAL_REVIEW / SMS_ASSISTED | Q24–Q32/Q53/F15/F19 | APPROVED; manual disables matcher financial effects, retains mappings and optional evidence ingestion; switching back needs no phone remap |
+| Ticket direct customer/profile/services/orders/wallet/status shortcuts | Q44/Q48 | APPROVED; reply/assign/close/reopen plus text/media/files/history/safe attachments/notifications; final UI deferred |
+| Editable expired/exhausted/TestOffer-expired-or-removed/renewed/link-replaced templates | Q45/Q50/F13 | APPROVED; safe variables, confirmed lifecycle facts; final transport Phase 4 |
+| Logical Back and Main menu in long flows | Q07/F08/F10 | APPROVED; Back from plans goes to durations; not every Back returns to root |
+
+`FLEXVPN_SPEC.md` §14 supersedes older conflicting product wording. Historical D.1–D.4
+phase evidence remains historical; E.1 backend implementation does not claim final UI,
+real VPN delivery or full-project completion (F25).

@@ -68,7 +68,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0013_renew_inventory_alerts"})
+        assert migration_heads() == frozenset({"0014_testoffers_provider"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)
