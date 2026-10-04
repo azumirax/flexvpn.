@@ -188,14 +188,20 @@ def test_real_postgresql_different_offer_race(engine, foundation):
     assert all(results) and len(set(results)) == 3
 
 
-def test_real_postgresql_reset_claim_race(engine, phase2_owner, foundation):
+@pytest.mark.parametrize("all_offers", [False, True])
+def test_real_postgresql_reset_claim_race(engine, phase2_owner, foundation, all_offers):
     user, _, offers = foundation
     claim(engine, user, offers[0])
 
     def reset():
         with Session(engine) as s, s.begin():
             return domain.reset(
-                s, phase2_owner.principal, user, offer_id=offers[0], reason="Race", key="race"
+                s,
+                phase2_owner.principal,
+                user,
+                offer_id=None if all_offers else offers[0],
+                reason="Race",
+                key="race",
             )
 
     results = parallel([reset] + [lambda: claim(engine, user, offers[0]) for _ in range(4)])
@@ -364,3 +370,26 @@ def test_admin_reads_csrf_and_reset_api(engine, phase2_owner, phase2_browser, fo
     assert len(phase2_browser.get(f"/admin/test-offer-resets/{user}").json()) == 1
     assert len(phase2_browser.get("/admin/test-grants").json()) == 1
     claim(engine, user, offers[0])
+
+
+def test_disabled_provider_profile_can_be_disabled(engine, phase2_owner, foundation):
+    from flexvpn.models import ProviderConnection
+
+    user, profile, offers = foundation
+    with Session(engine) as s, s.begin():
+        p = s.get(ProvisioningProfile, profile)
+        s.get(ProviderConnection, p.provider_connection_id).enabled = False
+        s.flush()
+        domain.save_profile(
+            s,
+            phase2_owner.principal,
+            domain.ProfileInput(
+                label="Disabled",
+                enabled=False,
+                provider_connection_id=p.provider_connection_id,
+                provider_group_id=p.provider_group_id,
+            ),
+            profile,
+        )
+    with pytest.raises(ValueError):
+        claim(engine, user, offers[0])

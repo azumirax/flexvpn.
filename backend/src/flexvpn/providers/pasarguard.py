@@ -1,11 +1,13 @@
 """Read-only Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
 
 import asyncio
+import ipaddress
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal, TypeVar
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -95,6 +97,22 @@ def _base(value: str) -> str:
         or not 0 < (parsed.port or 443) <= 65535
     ):
         raise ValueError("HTTPS panel origin required")
+    hostname = parsed.hostname
+    if hostname.lower() == "localhost" or hostname.lower().endswith(".localhost"):
+        raise ValueError("Invalid panel host")
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?", hostname):
+            raise ValueError("Invalid panel host") from None
+    else:
+        if (
+            address.is_loopback
+            or address.is_link_local
+            or address.is_unspecified
+            or address.is_multicast
+        ):
+            raise ValueError("Invalid panel host")
     return value.rstrip("/")
 
 
@@ -130,9 +148,18 @@ class PasarGuardAdapter:
 
     async def _read(self, path: str, model: type[T], params: dict[str, int] | None = None) -> T:
         try:
+            async with asyncio.timeout(40):
+                return await self._read_bounded(path, model, params)
+        except TimeoutError:
+            raise ProviderError(Code.TIMEOUT) from None
+
+    async def _read_bounded(
+        self, path: str, model: type[T], params: dict[str, int] | None = None
+    ) -> T:
+        try:
             secret = self._resolve(self._secret_ref)
             raw = secret.get_secret_value()
-            if not re.fullmatch(r"pg_key_[0-9a-fA-F-]{36}", raw):
+            if not raw.startswith("pg_key_") or UUID(raw[7:]).version != 4:
                 raise ValueError
         except Exception:
             raise ProviderError(Code.AUTH_CONFIGURATION) from None
@@ -208,7 +235,11 @@ class PasarGuardAdapter:
         )
 
     async def read_account(self, external_id: str) -> ProviderAccountSnapshot:
-        if not re.fullmatch(r"[1-9][0-9]{0,18}", external_id) or int(external_id) > 2**63 - 1:
+        if (
+            not isinstance(external_id, str)
+            or not re.fullmatch(r"[1-9][0-9]{0,18}", external_id)
+            or int(external_id) > 2**63 - 1
+        ):
             raise ProviderError(Code.INVALID_REQUEST)
         user = await self._read(f"/api/user/by-id/{external_id}", _User)
         try:
