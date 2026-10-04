@@ -861,3 +861,20 @@ See [PHASE3E1.md](PHASE3E1.md) and [PASARGUARD_CONTRACT.md](PASARGUARD_CONTRACT.
 
 Provider mutations, actual TestOffer delivery, first-use activation and final interfaces
 remain DEFERRED TO E.2 or later UI phases. No completed full-product requirement is claimed.
+
+## Phase 3-E.2 — controlled live validation verified
+
+The owner-approved API-only integration implements TestGrant/manual-service delivery,
+fetched and revalidated Groups, canonical service seconds, observed activation with
+provider expiry, state controls and inventory reservation/reconciliation. See
+[PHASE3E2.md](PHASE3E2.md) for the exact decisions, validation matrix, migration 0015,
+live evidence and remaining publication checks. Two owned Test Group users were created,
+one owner connection was confirmed, and both users were deleted with 404 verification.
+No real customer was mutated. Manual delivery consumed one unit with zero wallet journals,
+holds or paid orders. Full regression: 1050 passed, 0 failed, 0 skipped; final provider
+contracts including URL normalization: 80 passed. Lint, format, mypy, migrations, wheel,
+web checks and Compose config passed. Local container build/startup is blocked by Docker
+Hub access restrictions. Publication/CI status is reported with the feature commit.
+
+Selector UI, browser sign-in, ordinary paid-order dispatch, final Admin/Telegram UI and
+E.3 remain deferred. No merge, deployment or full-product completion is claimed.

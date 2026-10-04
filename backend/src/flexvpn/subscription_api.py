@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +16,7 @@ from flexvpn import subscriptions
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
 from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permission
+from flexvpn.customer_admin_api import Key
 from flexvpn.models import (
     ProductProviderMapping,
     ProviderConnection,
@@ -29,6 +30,7 @@ from flexvpn.models import (
     TrialPolicy,
     UsageSnapshot,
 )
+from flexvpn.provisioning import ManualServiceInput
 
 router = APIRouter(prefix="/admin", tags=["subscriptions/providers"])
 Limit = Annotated[int, Query(ge=1, le=200)]
@@ -76,6 +78,8 @@ class GroupView(View):
     external_id: str
     name: str
     enabled: bool
+    verified_at: datetime | None
+    verified_origin: str | None
     created_at: datetime
     updated_at: datetime
 
@@ -142,7 +146,8 @@ class TermView(View):
     mapping_id: UUID | None
     usage_snapshot_id: UUID | None
     traffic_bytes: int
-    duration_days: int
+    duration_seconds: int
+    duration_days: int | None
     carried_bytes: int
     resulting_bytes: int
     effective_at: datetime
@@ -269,14 +274,16 @@ def groups(
 def create_group(
     connection_id: UUID, data: config.GroupInput, session: Database, actor: CurrentAdmin
 ) -> ProviderGroup:
-    return config.create_group(session, actor, connection_id, data)
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    raise HTTPException(410, "Refresh provider Groups and select a fetched Group")
 
 
 @router.post("/providers/groups/{group_id}/details", response_model=GroupView)
 def update_group(
     group_id: UUID, data: config.GroupDetails, session: Database, actor: CurrentAdmin
 ) -> ProviderGroup:
-    return config.update_group(session, actor, group_id, data)
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    raise HTTPException(410, "Group properties come from provider refresh")
 
 
 @router.get("/providers/mappings", response_model=list[MappingView])
@@ -497,3 +504,44 @@ def operation_history(
             .offset(offset)
         )
     )
+
+
+@router.post(
+    "/providers/connections/{connection_id}/groups/refresh", response_model=list[GroupView]
+)
+async def refresh_provider_groups(
+    connection_id: UUID, session: Database, actor: CurrentAdmin, request: Request
+) -> list[ProviderGroup]:
+    from flexvpn.providers.base import ProviderError
+    from flexvpn.provisioning import refresh_groups, runtime_adapter
+
+    try:
+        return await refresh_groups(
+            session,
+            actor,
+            connection_id,
+            getattr(request.app.state, "provider_factory", runtime_adapter),
+        )
+    except ProviderError as error:
+        raise HTTPException(503, error.code.value) from None
+
+
+@router.post("/subscriptions/manual", response_model=SubscriptionView, status_code=201)
+def create_manual(
+    data: ManualServiceInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Subscription:
+    from flexvpn.provisioning import create_manual_service
+
+    identity = create_manual_service(session, actor, key=key, data=data)
+    result = session.get(Subscription, identity)
+    assert result is not None
+    return result
+
+
+@router.post(
+    "/subscriptions/{subscription_id}/enable-intent", response_model=OperationView, status_code=201
+)
+def enable_intent(
+    subscription_id: UUID, data: OperationInput, session: Database, actor: CurrentAdmin
+) -> ProviderOperation:
+    return subscriptions.request_enable(session, actor, subscription_id, data.business_key)

@@ -31,6 +31,12 @@ def subscription_operations() -> None:
     engine = create_engine(settings.database_url.get_secret_value())
     try:
         maintenance(engine)
+        import os
+
+        from flexvpn.provisioning import maintenance as provider_maintenance
+
+        if os.environ.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1":
+            provider_maintenance(engine)
     finally:
         engine.dispose()
 
