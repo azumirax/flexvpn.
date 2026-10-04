@@ -106,7 +106,8 @@ class AdminAuditLog(Base):
                 "'promotion.configured', 'customer.controlled', 'customer.configured', "
                 "'broadcast.created', 'order.discounted', 'refund.configured', "
                 "'refund.reviewed', 'refund.paid', 'refund.card_read', 'refund.created', "
-                "'gift.confirmed', 'inventory.configured', 'renewal.configured')"
+                "'gift.confirmed', 'inventory.configured', 'renewal.configured', "
+                "'profile.saved', 'test_offer.saved', 'test_offer.reset')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -119,7 +120,8 @@ class AdminAuditLog(Base):
                 "'payment_policy', 'attempt', 'receipt', 'late_claim', 'sms_device', "
                 "'sms_policy', 'sms_sender', 'sms_mapping', 'bank_parser', "
                 "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
-                "customer_config', 'broadcast', 'refund', 'refund_policy')"
+                "customer_config', 'broadcast', 'refund', 'refund_policy', "
+                "'profile', 'test_offer', 'test_reset')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -1882,5 +1884,123 @@ class SubscriptionEvaluation(Base):
     __tablename__ = "subscription_evaluations"
     subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
     evaluated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProvisioningProfile(Base):
+    __tablename__ = "provisioning_profiles"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["provider_group_id", "provider_connection_id"],
+            ["provider_groups.id", "provider_groups.provider_connection_id"],
+            name="fk_profile_group_connection",
+        ),
+        CheckConstraint("length(trim(label)) > 0", name="ck_profile_label"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    label: Mapped[str] = mapped_column(String(200))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    provider_group_id: Mapped[UUID | None] = mapped_column()
+    display_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TestOffer(Base):
+    __tablename__ = "test_offers"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    display_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class TestOfferVersion(Base):
+    __tablename__ = "test_offer_versions"
+    __table_args__ = (
+        UniqueConstraint("offer_id", "version_number", name="uq_test_offer_version"),
+        UniqueConstraint("id", "offer_id", name="uq_test_version_offer"),
+        CheckConstraint(
+            "traffic_bytes > 0 AND duration_seconds > 0 AND version_number > 0",
+            name="ck_test_terms",
+        ),
+        CheckConstraint("length(trim(display_name)) > 0", name="ck_test_name"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    offer_id: Mapped[UUID] = mapped_column(ForeignKey("test_offers.id"))
+    version_number: Mapped[int] = mapped_column(Integer)
+    display_name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(String(1000))
+    emoji_key: Mapped[str | None] = mapped_column(String(64))
+    profile_id: Mapped[UUID] = mapped_column(ForeignKey("provisioning_profiles.id"))
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_seconds: Mapped[int] = mapped_column(Integer)
+    policy: Mapped[dict[str, object]] = mapped_column(JSONB)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class TestOfferReset(Base):
+    __tablename__ = "test_offer_resets"
+    __table_args__ = (Index("ix_test_reset_user", "user_id", "offer_id"),)
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    offer_id: Mapped[UUID | None] = mapped_column(ForeignKey("test_offers.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class TestGrant(Base):
+    __tablename__ = "test_grants"
+    __table_args__ = (
+        UniqueConstraint("user_id", "offer_id", "reset_generation", name="uq_test_grant_allowance"),
+        ForeignKeyConstraint(
+            ["version_id", "offer_id"],
+            ["test_offer_versions.id", "test_offer_versions.offer_id"],
+            name="fk_test_grant_version",
+        ),
+        ForeignKeyConstraint(
+            ["provider_group_id", "provider_connection_id"],
+            ["provider_groups.id", "provider_groups.provider_connection_id"],
+            name="fk_test_grant_group",
+        ),
+        CheckConstraint(
+            "reset_generation >= 0 AND traffic_bytes > 0 AND duration_seconds > 0",
+            name="ck_test_grant_terms",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    offer_id: Mapped[UUID] = mapped_column(ForeignKey("test_offers.id"))
+    version_id: Mapped[UUID] = mapped_column()
+    profile_id: Mapped[UUID] = mapped_column(ForeignKey("provisioning_profiles.id"))
+    provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    provider_group_id: Mapped[UUID | None] = mapped_column()
+    traffic_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_seconds: Mapped[int] = mapped_column(Integer)
+    policy: Mapped[dict[str, object]] = mapped_column(JSONB)
+    reset_generation: Mapped[int] = mapped_column(BigInteger)
+    source_id: Mapped[UUID] = mapped_column(unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class TestGrantOperation(Base):
+    __tablename__ = "test_grant_operations"
+    grant_id: Mapped[UUID] = mapped_column(ForeignKey("test_grants.id"), primary_key=True)
+    operation_id: Mapped[UUID] = mapped_column(ForeignKey("provider_operations.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

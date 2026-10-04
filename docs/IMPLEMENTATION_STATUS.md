@@ -5,7 +5,9 @@ Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog
 Phase 2-C subscription/provider and Phase 2-D core reliability foundations are implemented
 and validated natively. Phase 3-A order/wallet funding and Phase 3-B payment-attempt/receipt
 foundation and Phase 3-C payment confirmation/settlement evidence are recorded below.
-The latest scoped result is the Phase 3-D.3 backend foundation below. Implementation commit
+The latest scoped implementation is Phase 3-E.1, documented below and in
+[PHASE3E1.md](PHASE3E1.md). Its final validation and exact-SHA CI gate are recorded separately
+from historical results. The Phase 3-D.3 implementation commit
 `45a37d50817fda7c0cdef03752509420051cbb31` passed backend, web and containers in
 [Actions run 37073225154](https://github.com/azumirax/flexvpn./actions/runs/37073225154),
 including 814 backend tests and container startup/readiness. Earlier phase results and
@@ -838,3 +840,24 @@ web gates and full-stack health/RTL/worker/schedules pass. Final focused correct
 regression: **48 passed**. Single final-source complete backend run: **912 passed, 0 failed,
 0 skipped** (501.44 seconds). Exact final-SHA backend/web/containers CI remains a release
 gate checked after push; see [PHASE3D4.md](PHASE3D4.md) for evidence and limitations.
+
+## Phase 3-E.1 — locally verified backend foundation
+
+Q12/Q13/Q15–Q21/Q42/Q48/Q50/Q52–Q54/Q58/Q62/Q64 and F08/F10/F13/F22:
+read-only exact PasarGuard Panel v5.4.1 adapter and generic TestOffer foundation implemented.
+See [PHASE3E1.md](PHASE3E1.md) and [PASARGUARD_CONTRACT.md](PASARGUARD_CONTRACT.md) for evidence.
+
+| Capability | Status | Evidence / remaining gate |
+| --- | --- | --- |
+| Exact v5.4.1 contract and bounded, normalized read adapter | Verified | 52 synthetic provider tests; immutable upstream source references |
+| Generic profiles, versioned offers and immutable per-offer grants | Verified | PostgreSQL eligibility, replay, retained terms and target checks |
+| Selected/all-offer audited resets and claim races | Verified | Same/different offer and selected/all reset concurrency tests |
+| Protected Admin primitives; no public storage/ledger exposure | Verified | Resumed 151-test focus including generic unauthenticated/customer/session/RBAC/CSRF checks and public-route regressions |
+| Sole migration 0014 and preservation of existing history | Verified | Disposable round trip, 0013 upgrade/all-old-row comparison and retained-history downgrade refusal |
+| Latest product decisions | Verified contract | Specification §14 and traceability W1–W7; implementation deferred where stated |
+| Complete backend suite | Verified | Single final-source run: 999 passed, 0 failed, 0 skipped in 391.86 seconds |
+| Ruff/format, strict mypy, wheel, web and runtime | Verified | 107 formatted files, 67 typed/packaged source files, isolated wheel readiness, web builds and native runtime smoke |
+| Exact final-SHA CI | In progress | Final report must record the pushed SHA and successful backend, web and containers jobs before review readiness |
+
+Provider mutations, actual TestOffer delivery, first-use activation and final interfaces
+remain DEFERRED TO E.2 or later UI phases. No completed full-product requirement is claimed.

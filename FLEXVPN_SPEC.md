@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.8 (Phase 3-D.4 auto-renew, inventory and alerts) | Updated: 2026-10-03
+Version: 1.9 (Phase 3-E.1 provider reads and TestOffer foundation) | Updated: 2026-10-04
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -72,7 +72,7 @@ required-channel gate, silent block, maintenance, support continuity and Back/Ma
 - Gift purchases and renewals require an existing verified recipient account, displayed verified identity and purchaser confirmation. Resolve gift renewal from the recipient's FlexVPN subscription link without exposing secret configuration; any currently available plan may be selected. Purchaser error after confirming the wrong recipient has no refund.
 - Support volume-and-duration products, reseller-specific catalogs/prices, admin-controlled discounts and stock/configuration validity.
 
-### 2.1 Future Test Offers — APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE
+### 2.1 Test Offers — backend foundation in E.1; delivery deferred to E.2
 
 The native bot entry is **🧪 دریافت کانفیگ تست**. Admin may define ANY NUMBER of test offers.
 Use generic **TestOffer**, **ProvisioningProfile** and **TestGrant** domain concepts. Do not
@@ -88,7 +88,8 @@ management reset for that customer/offer. Admin supports reset of one selected o
 user and reset of all test offers for one user. A reset appends an audited allowance/reset
 effect; it never deletes earlier TestGrant/history. Existing Phase 2 TrialPolicy/TrialGrant
 lifetime allowance remains historical implementation evidence and does not already implement
-this per-offer model. D.2 adds no TestOffer schema, migration or claim/reset execution.
+this per-offer model. E.1 implements the per-offer backend; actual delivery remains E.2.
+D.2 itself added no TestOffer schema, migration or claim/reset execution.
 
 ## 3. Wallet, money, profit, commission
 - User wallet with history of top-ups, spending, gifts/bonus, transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.
@@ -247,7 +248,7 @@ These points clarify user decisions already captured above and are mandatory, no
 - User wants full launch readiness in a single coordinated rollout, not incremental public launches; incremental development/PRs are allowed and encouraged.
 - Backup interval, retention, receipt-image count and safe restore follow section 6; ZIP password/encryption is not required. Restore must be operator-confirmed and tested.
 - Sensitive administrative data remains restricted; persistent account/transaction records do not override applicable retention/privacy obligations. Scope of a buyer’s Mini App must remain restricted to payment for an existing order.
-- There are **no production credentials or verified PasarGuard endpoint schemas** in this specification. Mock only until explicitly provided/verified.
+- There are **no production credentials** in this specification. The exact Panel v5.4.1 source contract is verified in `docs/PASARGUARD_CONTRACT.md`; E.1 uses synthetic tests only.
 - At live integration, discover the installed PasarGuard version and inspect its actual OpenAPI/Swagger/official source through the provider adapter. Authorized controlled tests on the owner's real panel/test account are permitted later; do not guess endpoints or quota semantics.
 
 ## 9. Traceability
@@ -460,3 +461,74 @@ forward where Telegram permits (text/media/files); generic TestOffer/Provisionin
 TestGrant real provisioning and per-offer grants/resets in 3-E. No raw-link resolver, real
 PasarGuard mutation, final provisioning worker, payment UI redesign, backups or deployment
 is part of D.4. Evidence and limitations: `docs/PHASE3D4.md`.
+
+## 14. Phase 3-E.1 owner-approved product contract (2026-10-04)
+
+This section supersedes conflicting older planned wording. Backend E.1 scope is recorded in
+`docs/PHASE3E1.md`; final Bot/Admin interfaces and provider mutations remain deferred.
+
+### My Services and renewal
+
+The service screen includes personal/display-name change, provider-supported reset/rotation
+of the access link, QR, remaining traffic, Jalali/Persian expiry display and Renew.
+**Separate add-traffic purchase: CANCELLED. Separate add-days purchase: CANCELLED.**
+Renewal is the only purchased extension path and uses ordinary sales plans. It carries
+unused traffic forward, never carries remaining days forward, and replaces validity with
+new plan duration from the renewal effective time.
+
+Native Telegram path: My Services → Service → Renew → duration category → plans for that
+duration. Examples: «یک ماهه», «دو ماهه», then «۳۰ گیگ یک ماهه — price» or
+«نامحدود یک ماهه — price». All customer-facing category/plan names are Admin-editable.
+A display name such as «نامحدود یک ماهه» may represent a finite internal fair-use entitlement
+such as 300 decimal GB; that value need not appear in customer display. Frozen real integer
+bytes remain authoritative for provisioning, usage enforcement, cost/accounting and lifecycle.
+Never infer unlimited traffic or inventory from a display name.
+
+### Authorized Admin-created services
+
+Future flow: enter Telegram numeric ID → resolve verified FlexVPN user → confirm identity →
+choose normal sales plan → choose generic provisioning profile → confirm → normal service/
+provisioning pipeline. Require RBAC and retained actor/time/reason audit; no secret backdoor.
+A finite plan consumes ONE inventory unit (100 → 99); unlimited inventory has no unit
+count to decrement. Inventory policy, independently of any «نامحدود» display label, controls
+this behavior. Actual provider creation and this flow's integration belong to E.2 or later UI.
+
+### Global payment mode
+
+Card-to-card mode is GLOBAL: SMS_ASSISTED or MANUAL_REVIEW. No per-card modes.
+MANUAL_REVIEW requires human review for every receipt and prohibits SMS automatic settlement
+or matcher financial side effects. Retain device/account/phone mappings; do not unmap or
+delete the phone. SMS ingestion may remain active as evidence. Switching back to SMS_ASSISTED
+reuses existing mappings without phone reconfiguration. Existing financial/idempotency and
+ambiguous-evidence safeguards continue to apply.
+
+### Ticket context, lifecycle templates and navigation
+
+Future ticket detail gives direct Admin access to user profile, services, orders, wallet,
+active/blocked status, reply, assignment and close/reopen. Admin need not leave the ticket
+and search for the customer. Preserve text/photo/media/files, full history, safe attachments
+and notifications. E.1 implements no final support-ticket UI.
+
+Preserve Admin-editable Telegram templates for service expired, traffic exhausted,
+TestOffer expired/removed, renewal succeeded and subscription link replaced. Safe variables
+may include user name, service label, plan display name, expiry and remaining traffic.
+Success notifications require confirmed delivery/lifecycle evidence, not merely a queued
+provider operation. Final Telegram transport remains Phase 4.
+
+Every interactive multi-step Telegram flow provides logical Back; longer flows also provide
+Main menu. Back from plans returns to duration selection, not root. Retain existing semantic
+emoji, supported native button styles, Persian RTL and uncluttered messages.
+
+### TestOffer foundation and provider boundary
+
+E.1 implements generic ProvisioningProfile/TestOffer/version/TestGrant, each verified customer's
+once-per-offer default allowance, audited selected/all-offer resets with retained history,
+and mandatory active/unblocked customer plus required-channel gates. No finite number of
+infrastructure categories is baked into the model. Claims record immutable entitlements and
+future fulfillment intent; they do not deliver a VPN or start validity. Legacy TrialPolicy/
+TrialGrant data is retained separately, with no invented TestOffer migration.
+
+The exact target is PasarGuard **Panel v5.4.1**, official commit
+`b56ffe369f542152c52c69733205baeaf3f6e4cd`. Verified source/read semantics and unresolved
+E.2 prerequisites are in `docs/PASARGUARD_CONTRACT.md`. Only verified reads are implemented.
+Real mutations, actual TestOffer provisioning and final first-use activation remain E.2.
