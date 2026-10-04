@@ -256,3 +256,30 @@ def test_resolver_error_is_sanitized():
     with pytest.raises(ProviderError, match="auth_configuration") as exc:
         asyncio.run(client.health())
     assert KEY not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    ["https://localhost", "https://127.0.0.1", "https://169.254.169.254", "https://[::1]"],
+)
+def test_local_metadata_and_loopback_hosts_rejected(endpoint):
+    with pytest.raises(ProviderError, match="auth_configuration"):
+        PasarGuardAdapter(endpoint, "secret://test", lambda ref: SecretStr(KEY))
+
+
+def test_version_mismatch_and_malformed_groups_rejected():
+    with pytest.raises(ProviderError, match="unsupported"):
+        asyncio.run(
+            adapter(
+                lambda r: httpx.Response(200, json={"version": "5.5.0", "uptime_seconds": 1})
+            ).health()
+        )
+    with pytest.raises(ProviderError, match="malformed_response"):
+        asyncio.run(
+            adapter(
+                lambda r: httpx.Response(
+                    200,
+                    json={"groups": [{"id": 1, "name": "x", "is_disabled": "false"}], "total": 1},
+                )
+            ).list_groups()
+        )

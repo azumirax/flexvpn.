@@ -206,9 +206,31 @@ def test_failed_delete_is_unavailable_and_resumable(engine, local, monkeypatch):
     assert service.metadata(file_id).status == "deleted"
 
 
+def assert_public_surface(paths):
+    # Every new public business endpoint requires review, regardless of its name.
+    # Admin authentication is independently exercised across all routes in
+    # test_admin_sessions and test_test_offers; "profiles" is not file exposure.
+    public_paths = {path for path in paths if not path.startswith("/admin/")}
+    assert public_paths <= {"/health/live", "/health/ready", "/webhooks/sms/{device_id}"}
+
+
 def test_no_public_storage_or_ledger_endpoints():
-    paths = create_app().openapi()["paths"]
-    assert not any("file" in path or "storage" in path or "ledger" in path for path in paths)
+    assert_public_surface(create_app().openapi()["paths"])
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/files/{file_id}", "/storage/{key}", "/ledger", "/api/v1/ledger/entries", "/downloads"],
+)
+def test_public_surface_guard_rejects_added_data_routes(path):
+    app = create_app()
+
+    @app.get(path)
+    def accidentally_public():
+        return {"data": "synthetic"}
+
+    with pytest.raises(AssertionError):
+        assert_public_surface(app.openapi()["paths"])
 
 
 def test_hardlink_and_special_file_read_rejected(local, tmp_path):

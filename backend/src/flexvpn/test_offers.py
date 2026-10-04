@@ -65,14 +65,16 @@ class CreateOfferInput(OfferInput):
     terms: TermsInput
 
 
-def _target(session: Session, connection_id: UUID, group_id: UUID | None) -> None:
+def _target(
+    session: Session, connection_id: UUID, group_id: UUID | None, *, enabled: bool = True
+) -> None:
     connection = session.scalar(
         select(ProviderConnection)
         .where(ProviderConnection.id == connection_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if connection is None or not connection.enabled:
+    if connection is None or (enabled and not connection.enabled):
         raise ValueError("Provider unavailable")
     if group_id is not None:
         group = session.scalar(
@@ -81,7 +83,11 @@ def _target(session: Session, connection_id: UUID, group_id: UUID | None) -> Non
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if group is None or not group.enabled or group.provider_connection_id != connection_id:
+        if (
+            group is None
+            or (enabled and not group.enabled)
+            or group.provider_connection_id != connection_id
+        ):
             raise ValueError("Provider group unavailable")
 
 
@@ -90,7 +96,7 @@ def save_profile(
 ) -> ProvisioningProfile:
     authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
     pipeline_lock(session)
-    _target(session, data.provider_connection_id, data.provider_group_id)
+    _target(session, data.provider_connection_id, data.provider_group_id, enabled=data.enabled)
     profile = (
         session.get(ProvisioningProfile, profile_id, with_for_update=True) if profile_id else None
     )
