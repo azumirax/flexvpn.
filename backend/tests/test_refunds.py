@@ -963,6 +963,7 @@ def test_trial_target_has_no_refund(engine, data, phase2_owner):
             source_ref=uuid4(),
         )
         credit(s, data, cash=500001)
+        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
         order = orders.create_order(
             s,
             data.actor,

@@ -157,13 +157,25 @@ def update_group(
 
 
 def create_mapping(
-    session: Session, actor: AuthenticatedAdmin, version_id: UUID, group_id: UUID
+    session: Session,
+    actor: AuthenticatedAdmin,
+    version_id: UUID,
+    group_id: UUID,
+    *,
+    profile_id: UUID | None = None,
 ) -> ProductProviderMapping:
     authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
     if session.get(ProductVersion, version_id) is None:
         raise LookupError("Product version not found")
     enabled_group(session, group_id)
-    mapping = ProductProviderMapping(product_version_id=version_id, provider_group_id=group_id)
+    if profile_id is not None:
+        from flexvpn.provisioning import _profile
+
+        if _profile(session, profile_id).provider_group_id != group_id:
+            raise ValueError("Selected profile must match the provider Group")
+    mapping = ProductProviderMapping(
+        product_version_id=version_id, provider_group_id=group_id, profile_id=profile_id
+    )
     session.add(mapping)
     session.flush()
     audit(session, actor, AuditAction.MAPPING_CREATED, AuditTarget.PROVIDER_MAPPING, mapping.id)

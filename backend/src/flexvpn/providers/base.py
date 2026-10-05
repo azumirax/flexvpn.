@@ -82,6 +82,7 @@ class ProviderErrorCode(StrEnum):
     RETRYABLE_READ = "retryable_read"
     UNSUPPORTED = "unsupported"
     UNCERTAIN_MUTATION = "uncertain_mutation"
+    REENABLE_MANUAL_REVIEW = "reenable_manual_review"
 
 
 class ProviderError(Exception):
@@ -132,6 +133,14 @@ class ProviderSubscriptionDescriptor:
 
 
 @dataclass(frozen=True)
+class ProviderNextPlan:
+    limit_bytes: int | None
+    duration_seconds: int | None
+    add_remaining_traffic: bool
+    template_id: int | None
+
+
+@dataclass(frozen=True)
 class ProviderAccountSnapshot:
     external_id: str
     state: str
@@ -146,6 +155,8 @@ class ProviderAccountSnapshot:
     username: str = field(default="", repr=False)
     group_ids: tuple[str, ...] = ()
     ownership_marker: str | None = field(default=None, repr=False)
+    next_plan: ProviderNextPlan | None = None
+    next_plan_observed: bool = False
 
 
 class VPNProviderAdapter(Protocol):

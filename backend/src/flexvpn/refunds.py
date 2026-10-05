@@ -595,9 +595,17 @@ def _finalize(
                     snapshot.previous_term_id,
                     snapshot.previous_expiry_at,
                 )
+                sub.activation_at = snapshot.previous_activation_at
                 sub.state = (
                     "expired"
-                    if snapshot.previous_expiry_at <= at or snapshot.remaining_bytes == 0
+                    if snapshot.previous_state in ("active", "expired")
+                    and (
+                        (
+                            snapshot.previous_expiry_at is not None
+                            and snapshot.previous_expiry_at <= at
+                        )
+                        or snapshot.remaining_bytes == 0
+                    )
                     else snapshot.previous_state
                 )
                 restriction.remaining_bytes = snapshot.remaining_bytes

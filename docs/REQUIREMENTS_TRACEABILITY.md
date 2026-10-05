@@ -434,3 +434,14 @@ Owner explicitly deferred selector UI, browser sign-in and ordinary paid-order p
 dispatch. Reverse On Hold is harness-only, exhausted re-enable is blocked, and missing
 provider expiry has no fallback. Final Admin/Telegram UX, E.3 and deployment remain outside
 this slice.
+
+## Phase 3-E.3 — Task 1 / Part A, in progress
+
+Q13/Q35/Q53/Q64 and F22: ordinary cross-Group renewal is rejected before quotation,
+wallet reservation or a new payment attempt. The selected immutable version is checked
+again at financial entry points; no service remapping is performed. Four dedicated
+regressions plus existing order/payment coverage passed (126 tests). Cross-Group service
+migration requires separate design and testing and remains deferred. Remaining E.3A
+fulfillment integration remains incomplete. Durable disabled-renewal activation and the
+approved narrow manual-review fallback are implemented with deterministic lifecycle
+tests; no live acceptance is claimed. See [PHASE3E3.md](PHASE3E3.md).

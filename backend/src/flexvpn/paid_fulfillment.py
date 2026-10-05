@@ -1,0 +1,336 @@
+"""Paid-order delivery; provider trouble never changes accepted financial history."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from flexvpn import subscriptions
+from flexvpn.models import (
+    AutoRenewAttempt,
+    OrderProviderSelection,
+    PaidFulfillment,
+    PaidProviderIntent,
+    ProviderBinding,
+    ProviderConnection,
+    ProviderOperation,
+    RenewalRollback,
+    ServiceOrder,
+    Subscription,
+    SubscriptionTerm,
+)
+from flexvpn.outbox import acknowledge, claim_events
+from flexvpn.paid_provider_contract import plan_renewal
+from flexvpn.payment_matching import notify
+from flexvpn.providers.base import (
+    ProviderAccountSnapshot,
+    ProviderError,
+    VerifiedUsageObservation,
+)
+from flexvpn.provisioning import (
+    AdapterFactory,
+    _execute_operation,
+    _observation,
+    _owned,
+    bind_operation,
+    runtime_adapter,
+)
+from flexvpn.sms_config import pipeline_lock
+
+DELAYED_MESSAGE = (
+    "پرداختت با موفقیت ثبت شده، اما آماده‌سازی سرویس کمی بیشتر طول کشیده. "
+    "نیازی به پرداخت دوباره نیست؛ سرویس در حال پیگیریه."
+)
+ON_HOLD_WARNING = (
+    "هنوز از این سرویس استفاده‌ای نشده. اگر الان تمدیدش کنی، "
+    "فقط حجم بیشتری اضافه میشه و زمان سرویس تغییری نمی‌کنه."
+)
+DISABLED_WARNING = (
+    "تمدید با موفقیت ثبت شد، اما سرویس هنوز غیرفعاله. "
+    "برای بررسی و فعال‌سازی لطفاً با پشتیبانی در ارتباط باش."
+)
+
+
+def _ordinary(session: Session, order_id: UUID) -> ServiceOrder:
+    order = session.get(ServiceOrder, order_id, with_for_update=True, populate_existing=True)
+    if (
+        order is None
+        or order.status != "paid"
+        or order.purchaser_user_id != order.beneficiary_user_id
+        or session.scalar(select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == order_id))
+    ):
+        raise ValueError("Ordinary accepted paid order required")
+    return order
+
+
+def _delivery(session: Session, order_id: UUID) -> PaidFulfillment:
+    pipeline_lock(session)
+    _ordinary(session, order_id)
+    row = session.get(PaidFulfillment, order_id, with_for_update=True, populate_existing=True)
+    if row is None:
+        row = PaidFulfillment(order_id=order_id)
+        session.add(row)
+        session.flush()
+    return row
+
+
+def _admin_notice(session: Session, order_id: UUID, kind: str) -> None:
+    notify(
+        session,
+        f"provider.fulfillment_{kind}",
+        order_id,
+        f"paid.provider:{order_id}:{kind}",
+        order_id=str(order_id),
+        audience="owner_or_service_provider_managers",
+        permission_any="subscriptions.manage,providers.manage",
+    )
+
+
+def record_problem(
+    session: Session, order_id: UUID, *, definitive: bool = False, at: datetime | None = None
+) -> bool:
+    """Return True when normal retry processing has ended; retain all money and evidence."""
+    row = _delivery(session, order_id)
+    if row.state in ("delivered", "manual_review"):
+        return True
+    current = at or datetime.now(UTC)
+    if row.first_problem_at is None:
+        row.first_problem_at = current
+        order = session.get(ServiceOrder, order_id)
+        assert order is not None
+        notify(
+            session,
+            "customer.fulfillment_delayed",
+            order_id,
+            f"paid.provider:{order_id}:customer_delayed",
+            recipient_user_id=str(order.purchaser_user_id),
+            text=DELAYED_MESSAGE,
+        )
+    elapsed = current - row.first_problem_at
+    if elapsed >= timedelta(minutes=2):
+        _admin_notice(session, order_id, "delayed")
+    if definitive or elapsed >= timedelta(hours=1):
+        row.state = "manual_review"
+        _admin_notice(session, order_id, "manual_review")
+        return True
+    return False
+
+
+def _prepare_renewal(
+    session: Session, order: ServiceOrder, snapshot: ProviderAccountSnapshot
+) -> ProviderOperation:
+    assert order.target_subscription_id is not None
+    sub = subscriptions._subscription(session, order.target_subscription_id)
+    subscriptions._unresolved(session, sub.id)
+    subscriptions._business_key(session, order.id)
+    current = session.get(SubscriptionTerm, sub.confirmed_term_id)
+    if (
+        current is None
+        or sub.kind != "paid"
+        or sub.state not in ("active", "on_hold", "expired", "disabled")
+    ):
+        raise ValueError("Confirmed paid service required")
+    if (sub.state == "disabled") != (snapshot.state == "disabled"):
+        raise ValueError("Disabled state must be reconciled first")
+    version, mapping, group = subscriptions._order_mapping(
+        session,
+        order.id,
+        order.product_id,
+        user_id=sub.user_id,
+        target_subscription_id=sub.id,
+    )
+    if group.id != sub.provider_group_id:
+        raise ValueError("Paid renewal Group differs from the retained service")
+    at = datetime.now(UTC)
+    intent = plan_renewal(
+        snapshot,
+        purchased_bytes=order.traffic_bytes,
+        duration_seconds=order.duration_days * 86400,
+        waiting_duration_seconds=current.duration_seconds,
+        now=at,
+    )
+    observation = _observation(session, sub, snapshot)
+    usage = subscriptions.append_verified_usage(
+        session,
+        VerifiedUsageObservation(
+            sub.id,
+            sub.provider_connection_id,
+            snapshot.external_id,
+            intent.carried_bytes,
+            snapshot.observed_at,
+            snapshot.observed_at + timedelta(seconds=120),
+            str(observation.id),
+            snapshot.usage.used_bytes,
+        ),
+    )
+    term = SubscriptionTerm(
+        subscription_id=sub.id,
+        grant_kind="renewal",
+        source_ref=order.id,
+        product_version_id=version.id,
+        mapping_id=mapping.id,
+        usage_snapshot_id=usage.id,
+        traffic_bytes=order.traffic_bytes,
+        duration_seconds=intent.duration_seconds,
+        validity_start=intent.validity_start,
+        carried_bytes=intent.carried_bytes,
+        resulting_bytes=intent.resulting_bytes,
+        effective_at=at,
+        intended_expiry_at=intent.expires_at,
+    )
+    session.add(term)
+    session.flush()
+    session.add(
+        RenewalRollback(
+            term_id=term.id,
+            previous_term_id=current.id,
+            previous_expiry_at=sub.expiry_at,
+            previous_activation_at=sub.activation_at,
+            previous_state=sub.state,
+            remaining_bytes=intent.carried_bytes,
+            usage_snapshot_id=usage.id,
+        )
+    )
+    operation = ProviderOperation(
+        business_key=order.id,
+        subscription_id=sub.id,
+        term_id=term.id,
+        operation_type="renew",
+        status="pending",
+    )
+    session.add(operation)
+    session.flush()
+    subscriptions._operation_event(session, operation)
+    session.add(
+        PaidProviderIntent(
+            operation_id=operation.id,
+            term_id=term.id,
+            kind="renew",
+            payload=intent.model_dump(mode="json"),
+        )
+    )
+    session.flush()
+    return operation
+
+
+async def execute_paid_order(
+    engine: Engine, order_id: UUID, factory: AdapterFactory = runtime_adapter
+) -> None:
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        order = _ordinary(session, order_id)
+        mutex_id = order.target_subscription_id or order.id
+    key = int.from_bytes(mutex_id.bytes[:8], "big", signed=True)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
+        if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
+            raise ValueError("Paid fulfillment is already in progress")
+        try:
+            await _execute_paid_order(engine, order_id, factory)
+        finally:
+            mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+
+
+async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFactory) -> None:
+    with Session(engine, expire_on_commit=False) as session, session.begin():
+        row = _delivery(session, order_id)
+        if row.state != "pending":
+            return
+        if row.first_problem_at and datetime.now(UTC) - row.first_problem_at >= timedelta(hours=1):
+            record_problem(session, order_id)
+            return
+        order = _ordinary(session, order_id)
+        operation = session.scalar(
+            select(ProviderOperation).where(ProviderOperation.business_key == order_id)
+        )
+        selection = session.get(OrderProviderSelection, order_id)
+        if selection is None:
+            record_problem(session, order_id, definitive=True)
+            return
+        operation_id = operation.id if operation else None
+        if operation is None and order.kind == "purchase":
+            subscriptions.prepare_paid_subscription(
+                session,
+                user_id=order.beneficiary_user_id,
+                product_id=order.product_id,
+                source_ref=order.id,
+            )
+            operation = session.scalar(
+                select(ProviderOperation).where(ProviderOperation.business_key == order_id)
+            )
+            assert operation is not None
+            bind_operation(session, operation)
+            row.operation_id = operation_id = operation.id
+        elif operation is None:
+            assert order.target_subscription_id is not None
+            sub = session.get(Subscription, order.target_subscription_id)
+            binding = session.get(ProviderBinding, order.target_subscription_id)
+            if sub is None or binding is None or sub.provider_account_id is None:
+                record_problem(session, order_id, definitive=True)
+                return
+            connection = session.get(ProviderConnection, binding.provider_connection_id)
+            if (
+                connection is None
+                or not connection.enabled
+                or connection.endpoint != binding.endpoint
+            ):
+                raise ValueError("Provider configuration requires review")
+            endpoint, secret_ref = connection.endpoint, connection.secret_ref
+    if operation_id is None:
+        assert sub is not None and sub.provider_account_id is not None and binding is not None
+        adapter = factory(endpoint, secret_ref)
+        await adapter.health()
+        snapshot = await adapter.read_account(sub.provider_account_id)
+        _owned(snapshot, binding, sub.provider_account_id)
+        with Session(engine) as session, session.begin():
+            row = _delivery(session, order_id)
+            order = _ordinary(session, order_id)
+            operation = _prepare_renewal(session, order, snapshot)
+            row.operation_id = operation_id = operation.id
+    await _execute_operation(engine, operation_id, factory)
+    with Session(engine) as session, session.begin():
+        row = _delivery(session, order_id)
+        operation = session.get(ProviderOperation, operation_id)
+        assert operation is not None
+        if operation.status == "failed":
+            record_problem(session, order_id, definitive=True)
+        elif operation.status == "succeeded":
+            row.state = "delivered"
+            if row.first_problem_at is not None:
+                _admin_notice(session, order_id, "resolved")
+            term = session.get(SubscriptionTerm, operation.term_id)
+            if term is not None and term.validity_start == "re_enable":
+                order = _ordinary(session, order_id)
+                notify(
+                    session,
+                    "customer.renewed_disabled",
+                    order_id,
+                    f"paid.provider:{order_id}:disabled",
+                    recipient_user_id=str(order.purchaser_user_id),
+                    text=DISABLED_WARNING,
+                )
+
+
+def maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> None:
+    for claim in claim_events(
+        engine,
+        limit=20,
+        lease=timedelta(minutes=5),
+        event_types=("order.fulfillment_requested",),
+        ordinary_paid_orders=True,
+    ):
+        try:
+            asyncio.run(execute_paid_order(engine, claim.aggregate_id, factory))
+        except (ProviderError, ValueError):
+            with Session(engine) as session, session.begin():
+                finished = record_problem(session, claim.aggregate_id)
+            if not finished:
+                acknowledge(
+                    engine,
+                    claim,
+                    failure="provider_pending",
+                    retry_at=datetime.now(UTC) + timedelta(seconds=60),
+                )
+                continue
+        acknowledge(engine, claim)
