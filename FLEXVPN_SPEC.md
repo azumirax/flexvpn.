@@ -532,3 +532,28 @@ The exact target is PasarGuard **Panel v5.4.1**, official commit
 `b56ffe369f542152c52c69733205baeaf3f6e4cd`. Verified source/read semantics and unresolved
 E.2 prerequisites are in `docs/PASARGUARD_CONTRACT.md`. Only verified reads are implemented.
 Real mutations, actual TestOffer provisioning and final first-use activation remain E.2.
+
+### Phase 3-E.2 approved implementation decisions
+
+Canonical service-term duration is seconds. Admin subscription terms expose
+`duration_seconds` and retain `duration_days` only as an exact whole-day compatibility
+value, otherwise null. Commercial/customer plans and their inputs remain day-based;
+hourly terms are technical tests only.
+
+Disable/re-enable preserves provider quota and expiry. Exhausted-service re-enable is
+blocked. Moving an activated service back to On Hold is permitted only in the controlled
+E.2 test harness, never as an Admin/customer pause feature. First qualifying observed
+traffic time is observed activation evidence, not an exact session-start timestamp.
+Activation uses provider-confirmed expiry unchanged. Missing reliable provider expiry
+requires owner clarification before any fallback calculation.
+
+Manual Admin service acceptance reserves one finite inventory unit. Verified provider
+success consumes it, definitive failure releases it, and uncertain outcomes retain it
+until reconciliation. Unlimited inventory does not decrement. Manual services create no
+wallet debit or hold. Existing identity, authorization and immutable-history rules apply.
+
+E.2 is API-only: fetched Group/profile selector UI and browser sign-in are deferred.
+Ordinary paid purchase/renewal provider dispatch also remains deferred; preserve existing
+financial/domain behavior and verify the adapter terms-update contract. Controlled live
+work is limited to positively owned accounts on the approved panel and active Test Group.
+Executed evidence and remaining live gates are recorded in `docs/PHASE3E2.md`.

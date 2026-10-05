@@ -37,6 +37,7 @@ class VerifiedFirstConnection:
     external_id: str
     connected_at: datetime
     evidence_ref: str
+    provider_expires_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,9 @@ class ProviderAccountSnapshot:
     on_hold_duration_seconds: int | None
     on_hold_timeout: datetime | None
     observed_at: datetime
+    username: str = field(default="", repr=False)
+    group_ids: tuple[str, ...] = ()
+    ownership_marker: str | None = field(default=None, repr=False)
 
 
 class VPNProviderAdapter(Protocol):

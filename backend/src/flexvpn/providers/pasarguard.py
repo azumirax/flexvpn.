@@ -1,4 +1,4 @@
-"""Read-only Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
+"""Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
 
 import asyncio
 import ipaddress
@@ -7,7 +7,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal, TypeVar
 from urllib.parse import urlsplit
-from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
@@ -52,6 +51,9 @@ class _Groups(_Model):
 
 class _User(_Model):
     id: ID
+    username: str
+    group_ids: list[ID]
+    note: str | None = None
     status: Literal["active", "disabled", "limited", "expired", "on_hold"]
     used_traffic: Count
     lifetime_used_traffic: Count
@@ -146,6 +148,16 @@ class PasarGuardAdapter:
         self._secret_ref, self._resolve = secret_ref, resolve_secret
         self._transport, self._attempts, self._max_bytes = transport, attempts, max_response_bytes
 
+    def _credential(self) -> str:
+        try:
+            raw = self._resolve(self._secret_ref).get_secret_value()
+            # Runtime network credentials may be opaque proxy placeholders.
+            if not raw or len(raw) > 512 or any(c.isspace() or ord(c) < 32 for c in raw):
+                raise ValueError
+            return raw
+        except Exception:
+            raise ProviderError(Code.AUTH_CONFIGURATION) from None
+
     async def _read(self, path: str, model: type[T], params: dict[str, int] | None = None) -> T:
         try:
             async with asyncio.timeout(40):
@@ -156,13 +168,7 @@ class PasarGuardAdapter:
     async def _read_bounded(
         self, path: str, model: type[T], params: dict[str, int] | None = None
     ) -> T:
-        try:
-            secret = self._resolve(self._secret_ref)
-            raw = secret.get_secret_value()
-            if not raw.startswith("pg_key_") or UUID(raw[7:]).version != 4:
-                raise ValueError
-        except Exception:
-            raise ProviderError(Code.AUTH_CONFIGURATION) from None
+        raw = self._credential()
         failure = Code.NETWORK
         for attempt in range(self._attempts):
             try:
@@ -242,6 +248,9 @@ class PasarGuardAdapter:
         ):
             raise ProviderError(Code.INVALID_REQUEST)
         user = await self._read(f"/api/user/by-id/{external_id}", _User)
+        return self._snapshot(user, external_id)
+
+    def _snapshot(self, user: _User, external_id: str) -> ProviderAccountSnapshot:
         try:
             if str(user.id) != external_id or user.lifetime_used_traffic < user.used_traffic:
                 raise ValueError
@@ -251,7 +260,13 @@ class PasarGuardAdapter:
             online = _time(user.online_at)
             if created > observed or (online and (online < created or online > observed)):
                 raise ValueError
-            link = urlsplit(user.subscription_url.get_secret_value())
+            subscription_url = user.subscription_url.get_secret_value()
+            if any(c.isspace() or ord(c) < 32 or c == "\\" for c in subscription_url):
+                raise ValueError
+            # v5.4.1 returns a root-relative URL when its configured prefix is empty.
+            if subscription_url.startswith("/") and not subscription_url.startswith("//"):
+                subscription_url = self._origin + subscription_url
+            link = urlsplit(subscription_url)
             if link.scheme != "https" or not link.hostname or link.username or link.password:
                 raise ValueError
             limit = user.data_limit or None
@@ -266,15 +281,181 @@ class PasarGuardAdapter:
                     user.data_limit_reset_strategy,
                 ),
                 ProviderConnectionObservation(online),
-                ProviderSubscriptionDescriptor(user.subscription_url),
+                ProviderSubscriptionDescriptor(SecretStr(subscription_url)),
                 _time(user.expire),
                 created,
                 user.on_hold_expire_duration,
                 _time(user.on_hold_timeout),
                 observed,
+                user.username,
+                tuple(str(g) for g in user.group_ids),
+                user.note,
             )
         except (ValueError, OverflowError, OSError):
             raise ProviderError(Code.MALFORMED_RESPONSE) from None
 
     async def mutate(self, operation: str) -> None:
         raise ProviderError(Code.UNSUPPORTED)
+
+    async def read_group(self, external_id: str) -> ProviderGroupDescriptor:
+        self._identity(external_id)
+        group = await self._read(f"/api/group/{external_id}", _Group)
+        if str(group.id) != external_id:
+            raise ProviderError(Code.MALFORMED_RESPONSE)
+        return ProviderGroupDescriptor(str(group.id), group.name, not group.is_disabled)
+
+    @staticmethod
+    def _identity(external_id: str) -> None:
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", external_id) or int(external_id) > 2**63 - 1:
+            raise ProviderError(Code.INVALID_REQUEST)
+
+    async def find_account(self, username: str) -> ProviderAccountSnapshot | None:
+        if not re.fullmatch(r"[a-z0-9_]{3,32}", username):
+            raise ProviderError(Code.INVALID_REQUEST)
+        try:
+            user = await self._read(f"/api/user/by-username/{username}", _User)
+        except ProviderError as error:
+            if error.code == Code.NOT_FOUND:
+                return None
+            raise
+        if user.username != username:
+            raise ProviderError(Code.MALFORMED_RESPONSE)
+        return self._snapshot(user, str(user.id))
+
+    async def _write(
+        self, method: str, path: str, payload: dict[str, object] | None, expected: int
+    ) -> _User | None:
+        raw = self._credential()
+        try:
+            async with (
+                asyncio.timeout(20),
+                httpx.AsyncClient(
+                    transport=self._transport,
+                    timeout=httpx.Timeout(10, connect=3),
+                    follow_redirects=False,
+                ) as client,
+            ):
+                async with client.stream(
+                    method,
+                    self._origin + path,
+                    json=payload,
+                    headers={
+                        "X-Api-Key": raw,
+                        "Accept": "application/json",
+                        "Accept-Encoding": "identity",
+                    },
+                ) as response:
+                    status = response.status_code
+                    if status in (401, 403):
+                        raise ProviderError(Code.AUTH_CONFIGURATION)
+                    if status == 404:
+                        raise ProviderError(Code.NOT_FOUND)
+                    if status == 409:
+                        raise ProviderError(Code.CONFLICT)
+                    if status in (400, 422):
+                        raise ProviderError(Code.INVALID_REQUEST)
+                    if status != expected:
+                        raise ProviderError(Code.UNCERTAIN_MUTATION)
+                    if expected == 204:
+                        return None
+                    if response.headers.get("content-encoding", "identity") != "identity":
+                        raise ProviderError(Code.UNCERTAIN_MUTATION)
+                    data = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=8192):
+                        data.extend(chunk)
+                        if len(data) > self._max_bytes:
+                            raise ProviderError(Code.UNCERTAIN_MUTATION)
+                    return _User.model_validate_json(data)
+        except (TimeoutError, httpx.RequestError, ValueError):
+            raise ProviderError(Code.UNCERTAIN_MUTATION) from None
+
+    async def create_account(
+        self,
+        *,
+        username: str,
+        group_id: str,
+        traffic_bytes: int,
+        duration_seconds: int,
+        ownership_marker: str,
+    ) -> ProviderAccountSnapshot:
+        self._identity(group_id)
+        if (
+            not re.fullmatch(r"[a-z0-9_]{3,32}", username)
+            or type(traffic_bytes) is not int
+            or not 0 < traffic_bytes <= 2**63 - 1
+            or type(duration_seconds) is not int
+            or not 0 < duration_seconds <= 2**31 - 1
+            or not re.fullmatch(r"flexvpn:[0-9a-f-]{36}", ownership_marker)
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        user = await self._write(
+            "POST",
+            "/api/user",
+            {
+                "username": username,
+                "status": "on_hold",
+                "group_ids": [int(group_id)],
+                "data_limit": traffic_bytes,
+                "data_limit_reset_strategy": "no_reset",
+                "on_hold_expire_duration": duration_seconds,
+                "on_hold_timeout": None,
+                "expire": None,
+                "note": ownership_marker,
+                "auto_delete_in_days": -1,
+                "hwid_limit": 0,
+            },
+            201,
+        )
+        assert user is not None
+        try:
+            return self._snapshot(user, str(user.id))
+        except ProviderError:
+            raise ProviderError(Code.UNCERTAIN_MUTATION) from None
+
+    async def set_disabled(self, external_id: str, *, disabled: bool) -> None:
+        self._identity(external_id)
+        if type(disabled) is not bool:
+            raise ProviderError(Code.INVALID_REQUEST)
+        await self._write(
+            "PUT", f"/api/user/by-id/{external_id}/disabled", {"disabled": disabled}, 200
+        )
+
+    async def update_terms(
+        self, external_id: str, *, limit_bytes: int, expires_at: datetime
+    ) -> None:
+        self._identity(external_id)
+        if (
+            type(limit_bytes) is not int
+            or not 0 < limit_bytes <= 2**63 - 1
+            or expires_at.tzinfo is None
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        await self._write(
+            "PUT",
+            f"/api/user/by-id/{external_id}",
+            {
+                "data_limit": limit_bytes,
+                "expire": expires_at.astimezone(UTC).isoformat(),
+                "data_limit_reset_strategy": "no_reset",
+            },
+            200,
+        )
+
+    async def set_on_hold_for_test(self, external_id: str, *, duration_seconds: int) -> None:
+        self._identity(external_id)
+        if type(duration_seconds) is not int or not 0 < duration_seconds <= 2**31 - 1:
+            raise ProviderError(Code.INVALID_REQUEST)
+        await self._write(
+            "PUT",
+            f"/api/user/by-id/{external_id}",
+            {
+                "status": "on_hold",
+                "on_hold_expire_duration": duration_seconds,
+                "on_hold_timeout": 0,
+            },
+            200,
+        )
+
+    async def delete_account(self, external_id: str) -> None:
+        self._identity(external_id)
+        await self._write("DELETE", f"/api/user/by-id/{external_id}", None, 204)

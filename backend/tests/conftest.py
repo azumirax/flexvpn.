@@ -36,9 +36,11 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
         pytest.fail("Refusing destructive integration tests: database name must end in _test")
     migration_admin = None
     migration_database = None
-    if request.path.name.endswith("_migration.py"):
-        # Historical-schema tests must never downgrade the shared financial test DB.
-        migration_database = f"flexvpn_migration_{uuid4().hex}_test"
+    harness = request.path.name == "test_e2_live_harness.py"
+    if request.path.name.endswith("_migration.py") or harness:
+        # Historical migrations and the live harness must use disposable isolated databases.
+        prefix = "flexvpn_e2_harness" if harness else "flexvpn_migration"
+        migration_database = f"{prefix}_{uuid4().hex}_test"
         migration_admin = create_engine(
             make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT"
         )
