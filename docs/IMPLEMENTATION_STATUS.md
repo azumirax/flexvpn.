@@ -878,3 +878,23 @@ Hub access restrictions. Publication/CI status is reported with the feature comm
 
 Selector UI, browser sign-in, ordinary paid-order dispatch, final Admin/Telegram UI and
 E.3 remain deferred. No merge, deployment or full-product completion is claimed.
+
+## Phase 3-E.3 — Task 1 / Part A, paused WIP checkpoint
+
+The ordinary renewal same-Group guard is implemented at quotation, wallet reservation
+and new bank-attempt creation, including a safe Persian error contract. The focused
+orders/payment regression passed 126 tests; lint, formatting and strict mypy passed.
+The owner approved the pending-renewal next-plan activation strategy. Durable provider
+execution and a narrowly evidenced manual-review fallback for affected later re-enables
+are implemented; broader paid-order integration remains incomplete. Draft migration
+0016 applied to the isolated local database. Live validation is blocked by the lack of
+a protected chat-to-runtime credential transfer channel, not by a missing credential.
+No E.3 live mutation, publication or completion is claimed.
+See [PHASE3E3.md](PHASE3E3.md) for owner decisions, exact boundaries and source findings.
+
+Owner requested a preservation-only WIP commit and feature-branch push. Latest focused
+result: **294 passed**; subsequent source edits have structural checks only and are not
+fully behaviorally retested. The approved later-re-enable fallback does not block E.3A.
+The approved live pre-financial check and 120-second handoff remain unimplemented.
+See [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md) for the exact handoff and validation
+boundary. No additional tests or implementation are authorized during this pause.

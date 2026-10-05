@@ -55,7 +55,12 @@ def enqueue(
 
 
 def claim_events(
-    engine: Engine, *, limit: int, lease: timedelta, event_types: tuple[str, ...] | None = None
+    engine: Engine,
+    *,
+    limit: int,
+    lease: timedelta,
+    event_types: tuple[str, ...] | None = None,
+    ordinary_paid_orders: bool = False,
 ) -> list[Claim]:
     """Returns detached claims only AFTER commit, releasing all database locks.
 
@@ -66,12 +71,22 @@ def claim_events(
     if type(limit) is not int or not 1 <= limit <= 1000 or lease <= timedelta(0):
         raise ValueError("Positive bounded batch size and lease required")
     with Session(engine) as session, session.begin():
+        from flexvpn.models import AutoRenewAttempt, ServiceOrder
+
+        eligible = select(ServiceOrder.id).where(
+            ServiceOrder.status == "paid",
+            ServiceOrder.purchaser_user_id == ServiceOrder.beneficiary_user_id,
+            ~ServiceOrder.id.in_(
+                select(AutoRenewAttempt.order_id).where(AutoRenewAttempt.order_id.is_not(None))
+            ),
+        )
         now = session.scalar(select(func.clock_timestamp()))
         assert now is not None
         events = session.scalars(
             select(OutboxEvent)
             .where(
                 OutboxEvent.event_type.in_(event_types) if event_types is not None else true(),
+                OutboxEvent.aggregate_id.in_(eligible) if ordinary_paid_orders else true(),
                 or_(
                     and_(
                         OutboxEvent.status.in_(["pending", "failed"]),

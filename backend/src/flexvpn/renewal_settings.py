@@ -1,5 +1,6 @@
 """Versioned, typed operational settings; integrity rules are never configurable."""
 
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -58,10 +59,23 @@ class AlertConfiguration(BaseModel):
         return self
 
 
+class ValidityConfiguration(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    new_service: Literal["START_ON_FIRST_CONNECTION"] = Field(
+        default="START_ON_FIRST_CONNECTION",
+        description="زمان سرویس جدید از اولین اتصال شروع میشه، نه از زمان پرداخت.",
+    )
+    expired_renewal: Literal["START_ON_FIRST_CONNECTION"] = Field(
+        default="START_ON_FIRST_CONNECTION",
+        description="زمان سرویس منقضی‌شده بعد از تمدید، از اولین اتصال دوباره شروع میشه.",
+    )
+
+
 class Configuration(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     auto: AutoRenewConfiguration = Field(default_factory=AutoRenewConfiguration)
     alerts: AlertConfiguration = Field(default_factory=AlertConfiguration)
+    validity: ValidityConfiguration = Field(default_factory=ValidityConfiguration)
 
 
 def current(session: Session) -> tuple[UUID | None, Configuration]:
@@ -78,14 +92,22 @@ def configure(
     actor: AuthenticatedAdmin,
     *,
     key: str,
-    data: AutoRenewConfiguration | AlertConfiguration,
+    data: AutoRenewConfiguration | AlertConfiguration | ValidityConfiguration,
 ) -> UUID:
-    kind = "auto" if isinstance(data, AutoRenewConfiguration) else "alerts"
+    kind = (
+        "auto"
+        if isinstance(data, AutoRenewConfiguration)
+        else "validity"
+        if isinstance(data, ValidityConfiguration)
+        else "alerts"
+    )
     require_admin_permission(
         session,
         actor,
         PermissionCode.AUTO_RENEW_MANAGE
         if kind == "auto"
+        else PermissionCode.SUBSCRIPTIONS_MANAGE
+        if kind == "validity"
         else PermissionCode.NOTIFICATION_SETTINGS_MANAGE,
     )
     pipeline_lock(session)

@@ -438,6 +438,7 @@ def prepare_renewal(
         usage_snapshot_id=snapshot.id,
         traffic_bytes=version.traffic_bytes,
         duration_days=version.duration_days,
+        validity_start="renewal",
         carried_bytes=snapshot.remaining_bytes,
         resulting_bytes=total,
         effective_at=effective_at,
@@ -451,6 +452,7 @@ def prepare_renewal(
             term_id=renewal.id,
             previous_term_id=subscription.confirmed_term_id,
             previous_expiry_at=subscription.expiry_at,
+            previous_activation_at=subscription.activation_at,
             previous_state=subscription.state,
             remaining_bytes=snapshot.remaining_bytes,
             usage_snapshot_id=snapshot.id,
@@ -628,7 +630,31 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
     ):
         raise ValueError("Provider account is immutable once confirmed")
     term = session.get(SubscriptionTerm, operation.term_id) if operation.term_id else None
-    if operation.operation_type == "provision":
+    from flexvpn.models import PaidMutationResult
+
+    paid_result = session.get(PaidMutationResult, operation.id)
+    if paid_result is not None:
+        if (
+            operation.operation_type not in ("renew", "enable")
+            or str(paid_result.observation_id) != reference
+        ):
+            raise ValueError("Paid mutation requires matching read-back evidence")
+        subscription.confirmed_term_id = paid_result.term_id
+        subscription.state = paid_result.state
+        subscription.activation_at = paid_result.activation_at
+        subscription.expiry_at = paid_result.expiry_at
+        subscription.sync_status = "stale"
+        session.add(
+            SubscriptionEvent(
+                subscription_id=subscription.id,
+                state=subscription.state,
+                effective_at=when,
+                evidence_ref=reference,
+            )
+        )
+        # The database guard verifies the retained result while the operation is running.
+        session.flush()
+    elif operation.operation_type == "provision":
         validate_transition(subscription.state, SubscriptionState.ON_HOLD)
         if term is None:
             raise ValueError("Provisioning entitlement required")
@@ -771,7 +797,7 @@ def _order_mapping(
     target_subscription_id: UUID | None = None,
 ) -> tuple[ProductVersion, ProductProviderMapping, ProviderGroup]:
     """Use the paid order's immutable quote; a newer catalog price cannot change delivery."""
-    from flexvpn.models import ServiceOrder
+    from flexvpn.models import OrderProviderSelection, ServiceOrder
 
     order = session.get(ServiceOrder, source_ref)
     if order is None:
@@ -784,14 +810,25 @@ def _order_mapping(
     ):
         raise ValueError("Fulfillment must match paid order beneficiary and target")
     version = session.get(ProductVersion, order.product_version_id)
-    mapping = session.scalar(
-        select(ProductProviderMapping)
-        .where(
-            ProductProviderMapping.product_version_id == order.product_version_id,
-            ProductProviderMapping.enabled.is_(True),
+    selection = session.get(OrderProviderSelection, order.id)
+    mapping = (
+        session.get(ProductProviderMapping, selection.mapping_id)
+        if selection
+        else session.scalar(
+            select(ProductProviderMapping)
+            .where(
+                ProductProviderMapping.product_version_id == order.product_version_id,
+                ProductProviderMapping.enabled.is_(True),
+            )
+            .with_for_update()
         )
-        .with_for_update()
     )
     if version is None or mapping is None:
         raise ValueError("Frozen order provider mapping unavailable")
+    if selection and (
+        mapping.product_version_id != version.id
+        or mapping.provider_group_id != selection.provider_group_id
+        or mapping.profile_id != selection.profile_id
+    ):
+        raise ValueError("Frozen order provider selection conflict")
     return version, mapping, enabled_group(session, mapping.provider_group_id)
