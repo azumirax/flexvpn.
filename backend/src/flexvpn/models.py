@@ -107,7 +107,9 @@ class AdminAuditLog(Base):
                 "'broadcast.created', 'order.discounted', 'refund.configured', "
                 "'refund.reviewed', 'refund.paid', 'refund.card_read', 'refund.created', "
                 "'gift.confirmed', 'inventory.configured', 'renewal.configured', "
-                "'profile.saved', 'test_offer.saved', 'test_offer.reset')"
+                "'profile.saved', 'test_offer.saved', 'test_offer.reset', "
+                "'provider.groups_refreshed', 'subscription.manual_created', "
+                "'subscription.enable_requested', 'provider.test_on_hold', 'provider.test_deleted')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -130,7 +132,8 @@ class AdminAuditLog(Base):
                 "(actor_admin_id IS NOT NULL AND actor_user_id IS NULL) OR "
                 "(actor_admin_id IS NULL AND actor_user_id IS NOT NULL AND ((action "
                 "IN "
-                "('gift.confirmed','order.discounted','order.created','order.funded','order.cancelled','order.invalidated"
+                "('gift.confirmed','order.discounted','order.created','order.funded',"
+                "'order.cancelled','order.invalidated"
                 "') AND target_type = 'order') OR (action IN "
                 "('attempt.created','attempt.expired','attempt.cancelled') AND "
                 "target_type = 'attempt') OR (action = 'receipt.submitted' AND "
@@ -290,6 +293,8 @@ class ProviderGroup(Base):
     external_id: Mapped[str] = mapped_column(String(200))
     name: Mapped[str] = mapped_column(String(200))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified_origin: Mapped[str | None] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -439,9 +444,12 @@ class SubscriptionTerm(Base):
             ["product_provider_mappings.id", "product_provider_mappings.product_version_id"],
             name="fk_term_mapping_version",
         ),
-        CheckConstraint("grant_kind IN ('initial', 'renewal', 'trial')", name="ck_term_kind"),
         CheckConstraint(
-            "traffic_bytes > 0 AND duration_days > 0 AND carried_bytes >= 0", name="ck_term_grant"
+            "grant_kind IN ('initial', 'renewal', 'trial', 'manual')", name="ck_term_kind"
+        ),
+        CheckConstraint(
+            "traffic_bytes > 0 AND duration_seconds > 0 AND carried_bytes >= 0",
+            name="ck_term_grant",
         ),
         CheckConstraint(
             "resulting_bytes = carried_bytes + traffic_bytes AND resulting_bytes > 0",
@@ -450,7 +458,8 @@ class SubscriptionTerm(Base):
         CheckConstraint(
             (
                 "(grant_kind = 'trial' AND product_version_id IS NULL AND mapping_id "
-                "IS NULL) OR (grant_kind IN ('initial', 'renewal') AND "
+                "IS NULL) OR (grant_kind = 'manual' AND product_version_id IS NOT NULL "
+                "AND mapping_id IS NULL) OR (grant_kind IN ('initial', 'renewal') AND "
                 "product_version_id IS NOT NULL AND mapping_id IS NOT NULL)"
             ),
             name="ck_term_source",
@@ -459,8 +468,8 @@ class SubscriptionTerm(Base):
             (
                 "(grant_kind = 'renewal' AND usage_snapshot_id IS NOT NULL AND "
                 "intended_expiry_at IS NOT NULL AND "
-                "intended_expiry_at = effective_at + duration_days * interval '24 "
-                "hours') OR (grant_kind IN ('initial', 'trial') AND usage_snapshot_id "
+                "intended_expiry_at = effective_at + duration_seconds * interval '1 "
+                "second') OR (grant_kind IN ('initial', 'trial', 'manual') AND usage_snapshot_id "
                 "IS NULL AND carried_bytes = 0 AND intended_expiry_at IS NULL)"
             ),
             name="ck_term_time",
@@ -475,7 +484,18 @@ class SubscriptionTerm(Base):
     mapping_id: Mapped[UUID | None] = mapped_column()
     usage_snapshot_id: Mapped[UUID | None] = mapped_column()
     traffic_bytes: Mapped[int] = mapped_column(BigInteger)
-    duration_days: Mapped[int] = mapped_column(Integer)
+    duration_seconds: Mapped[int] = mapped_column(BigInteger)
+
+    @property
+    def duration_days(self) -> int | None:
+        return self.duration_seconds // 86400 if self.duration_seconds % 86400 == 0 else None
+
+    @duration_days.setter
+    def duration_days(self, value: int) -> None:
+        if type(value) is not int or value <= 0:
+            raise ValueError("Positive whole-day duration required")
+        self.duration_seconds = value * 86400
+
     carried_bytes: Mapped[int] = mapped_column(BigInteger)
     resulting_bytes: Mapped[int] = mapped_column(BigInteger)
     effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -487,7 +507,8 @@ class ProviderOperation(Base):
     __tablename__ = "provider_operations"
     __table_args__ = (
         CheckConstraint(
-            "operation_type IN ('provision', 'renew', 'disable')", name="ck_operation_type"
+            "operation_type IN ('provision', 'renew', 'disable', 'enable')",
+            name="ck_operation_type",
         ),
         CheckConstraint(
             "status IN ('pending', 'running', 'succeeded', 'failed', 'uncertain', 'refunded')",
@@ -496,7 +517,7 @@ class ProviderOperation(Base):
         CheckConstraint(
             (
                 "(operation_type IN ('provision', 'renew') AND term_id IS NOT NULL) OR "
-                "(operation_type = 'disable' AND term_id IS NULL)"
+                "(operation_type IN ('disable', 'enable') AND term_id IS NULL)"
             ),
             name="ck_operation_term",
         ),
@@ -1759,6 +1780,7 @@ class InventoryEvent(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     product_id: Mapped[UUID] = mapped_column(ForeignKey("product_inventory.product_id"))
     order_id: Mapped[UUID | None] = mapped_column(ForeignKey("service_orders.id"))
+    manual_service_id: Mapped[UUID | None] = mapped_column(ForeignKey("manual_services.id"))
     actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
     kind: Mapped[str] = mapped_column(String(16))
     added: Mapped[int] = mapped_column(BigInteger, server_default="0")
@@ -2001,6 +2023,78 @@ class TestGrantOperation(Base):
     __tablename__ = "test_grant_operations"
     grant_id: Mapped[UUID] = mapped_column(ForeignKey("test_grants.id"), primary_key=True)
     operation_id: Mapped[UUID] = mapped_column(ForeignKey("provider_operations.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProviderBinding(Base):
+    """Frozen create identity; retained independently of a lost provider response."""
+
+    __tablename__ = "provider_bindings"
+    __table_args__ = (
+        UniqueConstraint("provider_connection_id", "username", name="uq_binding_username"),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
+    operation_id: Mapped[UUID] = mapped_column(ForeignKey("provider_operations.id"), unique=True)
+    provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    group_external_id: Mapped[str] = mapped_column(String(200))
+    username: Mapped[str] = mapped_column(String(32))
+    ownership_marker: Mapped[str] = mapped_column(String(44))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProviderObservation(Base):
+    """Append-only, secret-free provider evidence, including observed activation."""
+
+    __tablename__ = "provider_observations"
+    __table_args__ = (
+        UniqueConstraint("subscription_id", "observed_at", name="uq_provider_observation"),
+        CheckConstraint(
+            "used_bytes >= 0 AND lifetime_bytes >= used_bytes", name="ck_observed_usage"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("provider_bindings.subscription_id"))
+    external_id: Mapped[str] = mapped_column(String(200))
+    state: Mapped[str] = mapped_column(String(16))
+    used_bytes: Mapped[int] = mapped_column(BigInteger)
+    lifetime_bytes: Mapped[int] = mapped_column(BigInteger)
+    limit_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    observed_traffic_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ProviderPoll(Base):
+    __tablename__ = "provider_polls"
+    subscription_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_bindings.subscription_id"), primary_key=True
+    )
+    next_poll_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    observed_activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ManualService(Base):
+    __tablename__ = "manual_services"
+    __table_args__ = (
+        CheckConstraint("units IN (0,1)", name="ck_manual_units"),
+        CheckConstraint(
+            "inventory_state IN ('reserved','released','consumed')", name="ck_manual_inventory"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), unique=True)
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("product_inventory.product_id"))
+    profile_id: Mapped[UUID] = mapped_column(ForeignKey("provisioning_profiles.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(String(1000))
+    units: Mapped[int] = mapped_column(Integer)
+    inventory_state: Mapped[str] = mapped_column(String(16), server_default="reserved")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

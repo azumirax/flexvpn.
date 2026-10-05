@@ -14,6 +14,7 @@ from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
     InventoryEvent,
     InventoryReservation,
+    ManualService,
     Product,
     ProductInventory,
     ServiceOrder,
@@ -55,9 +56,11 @@ def _event(
     order_id: UUID | None = None,
     actor_id: UUID | None = None,
     added: int = 0,
+    manual_service_id: UUID | None = None,
 ) -> InventoryEvent:
     event = InventoryEvent(
         product_id=row.product_id,
+        manual_service_id=manual_service_id,
         kind=kind,
         order_id=order_id,
         actor_admin_id=actor_id,
@@ -162,3 +165,42 @@ def view(session: Session, product_id: UUID) -> dict[str, object]:
         "consumed": row.consumed if row else 0,
         "sold_out": bool(row and row.enabled and row.available == 0),
     }
+
+
+def reserve_manual(session: Session, service: ManualService) -> None:
+    """Same product lock/accounting as orders, without creating a paid order."""
+    row = locked_inventory(session, service.product_id)
+    units = int(row.enabled)
+    if units and row.available == 0:
+        raise SoldOut("Plan stock is exhausted")
+    service.units, service.inventory_state = units, "reserved"
+    row.available -= units
+    row.reserved += units
+    session.add(service)
+    session.flush()
+    _event(session, row, "reserved", actor_id=service.actor_admin_id, manual_service_id=service.id)
+
+
+def finish_manual(session: Session, subscription_id: UUID, *, success: bool) -> None:
+    service = session.scalar(
+        select(ManualService)
+        .where(ManualService.subscription_id == subscription_id)
+        .with_for_update()
+    )
+    if service is None or service.inventory_state != "reserved":
+        return
+    row = locked_inventory(session, service.product_id)
+    row.reserved -= service.units
+    if success:
+        row.consumed += service.units
+        service.inventory_state = "consumed"
+    else:
+        row.available += service.units
+        service.inventory_state = "released"
+    _event(
+        session,
+        row,
+        service.inventory_state,
+        actor_id=service.actor_admin_id,
+        manual_service_id=service.id,
+    )
