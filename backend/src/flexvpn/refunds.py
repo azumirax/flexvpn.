@@ -30,7 +30,6 @@ from flexvpn.models import (
     RefundEffect,
     RefundPayout,
     RefundPolicy,
-    RenewalRollback,
     ServiceOrder,
     Subscription,
     SubscriptionEvent,
@@ -203,7 +202,9 @@ def _eligibility(
         else:
             # The trusted observation describes remaining bytes for the confirmed term.
             # Renewal resulting_bytes includes carryover, so lifetime counters are never used.
-            consumed = term.resulting_bytes - usage.remaining_bytes
+            from flexvpn.paid_mutations import resulting_bytes
+
+            consumed = resulting_bytes(session, term) - usage.remaining_bytes
             evidence.update(
                 {
                     "usage_id": str(usage.id),
@@ -221,7 +222,9 @@ def _eligibility(
             elif consumed > policy.traffic_bytes:
                 reason = "TRAFFIC_LIMIT"
     if order.kind == "renewal" and term:
-        snapshot = session.get(RenewalRollback, term.id)
+        from flexvpn.paid_mutations import renewal_rollback
+
+        snapshot = renewal_rollback(session, term.id)
         if snapshot is None:
             reason = "ROLLBACK_UNVERIFIABLE"
         elif sub and sub.confirmed_term_id not in {term.id, snapshot.previous_term_id}:
@@ -589,7 +592,9 @@ def _finalize(
         restriction = session.get(SubscriptionRestriction, sub.id)
         assert restriction is not None
         if order.kind == "renewal":
-            snapshot = session.get(RenewalRollback, term.id) if term else None
+            from flexvpn.paid_mutations import renewal_rollback
+
+            snapshot = renewal_rollback(session, term.id) if term else None
             if snapshot:
                 sub.confirmed_term_id, sub.expiry_at = (
                     snapshot.previous_term_id,

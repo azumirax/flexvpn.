@@ -83,6 +83,7 @@ class ProviderErrorCode(StrEnum):
     UNSUPPORTED = "unsupported"
     UNCERTAIN_MUTATION = "uncertain_mutation"
     REENABLE_MANUAL_REVIEW = "reenable_manual_review"
+    RENEWAL_MANUAL_REVIEW = "renewal_manual_review"
 
 
 class ProviderError(Exception):

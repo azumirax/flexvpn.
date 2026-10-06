@@ -1,8 +1,7 @@
-from paid_fixtures import create_order
 from uuid import uuid4
 
 import pytest
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_subscriptions import provision, seed

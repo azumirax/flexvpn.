@@ -1,11 +1,10 @@
-from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order, prepare_version
 from pydantic import ValidationError
 from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -601,6 +600,7 @@ def test_concurrent_funding_never_double_reserves(engine, data, mode):
 def test_concurrent_same_key_has_one_business_effect(engine, data):
     with Session(engine) as session, session.begin():
         credit(session, data, cash=500_001)
+        prepare_version(session, data.version_id)
     barrier = Barrier(4)
 
     def request(_):
@@ -878,11 +878,11 @@ def test_concurrent_close_and_funding_cannot_orphan_holds(engine, data):
 
 def test_database_validates_renewal_owner_and_quote_on_insert(engine, data, phase2_owner):
     with Session(engine) as session, session.begin():
+        seed = subscription_seed(session, phase2_owner)
+        sub = provision(session, seed)
         original = make_order(session, data)
         row = session.get(ServiceOrder, original.id)
         values = {c.name: getattr(row, c.name) for c in ServiceOrder.__table__.columns}
-        seed = subscription_seed(session, phase2_owner)
-        sub = provision(session, seed)
         target_id = sub.id
     for patch in (
         {"cost_per_gb_rial": 1},

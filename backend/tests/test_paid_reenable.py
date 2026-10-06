@@ -1,7 +1,6 @@
 # ruff: noqa: F811
 """Owned synthetic v5.4.1 lifecycle with real immutable PostgreSQL evidence."""
 
-from paid_fixtures import create_order
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
@@ -9,7 +8,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_live_provisioning import Panel

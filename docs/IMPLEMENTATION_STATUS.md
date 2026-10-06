@@ -910,3 +910,54 @@ passed. No full regression, live acceptance or E.3A completion is claimed.
 
 The owner clarified that valid incoming bank settlement remains independent of provider
 availability after an initially verified payment attempt; see `PHASE3E3.md`.
+
+Resume from `3362e071cf5ab7b0e11a9359f1147858db6fe97c`: the eight import-order errors
+and shared financial fixture regressions are repaired. Expired-checkout replacement
+purchase now has an external verification orchestration and explicit evidence at both
+new financial boundaries. Full paid checkout: **18 passed**; the preceding affected
+regression had **168 passed / 1 new test-setup failure**, subsequently corrected in that
+18-test run. Ruff/changed-file format/mypy (75 files)/diff checks pass. Full backend and
+live acceptance remain unrun. Uncommitted progress and exact intermediate results are in
+`PHASE3E3_CHECKPOINT.md`. Work pauses for the owner to decide stale undispatched active
+renewal handling: manual review versus a retained superseding intent with a fresh expiry
+anchor. No new renewal policy has been implemented.
+
+
+## E.3A continuation — 2026-10-06 lifecycle safety
+
+Work remains uncommitted atop `3362e071`; E.3A is in progress. Owner-approved
+undispatched active-renewal supersession, frozen selection checks, and renewed-cycle
+usage baselines have targeted coverage. Additional waiting-cycle renewals preserve the
+original pending duration and add each purchased traffic entitlement exactly once;
+replayed/concurrent workers and later first-use activation are covered with a different
+purchased plan duration. Persian warning refers to the pending cycle.
+
+Confirmed combined paid focus: **131 passed, 1 warning**. Provider/subscription/settings
+focus: **213 passed, 1 warning**. Ruff, changed-file formatting and mypy (75 source files)
+passed. Full backend regression, final migrations/wheel/container/CI and live acceptance
+remain outstanding. See `PHASE3E3_CHECKPOINT.md` for earlier evidence and remaining scope.
+
+Owner resolved manual-service policy: the exact product mapping/Profile/Group is mandatory;
+independent overrides are rejected. Implemented mapped creation, retained term mapping and
+existing frozen provider binding, with historical term preservation and downgrade rejection.
+Expanded manual/outbox-exclusion focus: 12 passed. Final combined E.3A focus: 353 passed.
+No live access or credential reuse occurred.
+
+
+Final local validation progress (2026-10-07): financial focus 334 passed; migration focus
+13 passed; empty migration round trip and Alembic drift checks passed; Ruff/format/mypy
+passed. Installed wheel verified outside checkout. Backend image/API readiness/worker ping
+and non-root UID 10001 passed; Compose config passed. Container source readability was
+fixed for restrictive checkout permissions. The first full regression had 1142 passed and
+one manual-harness failure; that harness now configures an explicit product mapping and
+its seven mocked tests pass. The final full rerun passed: **1143 passed, 2 warnings**, 533.93s. No live
+credentials have been requested/reused and no provider account was mutated. Live acceptance
+and Draft PR CI remain outstanding; E.3A is not complete.
+
+
+**IMPLEMENTATION READY FOR CONTROLLED LIVE VALIDATION** (2026-10-07). The checkpoint
+on `feat/phase3-e3a-paid-provider-fulfillment` directly follows `3362e071` and preserves
+the validated deterministic changes. All final local checks are recorded in
+`PHASE3E3_CHECKPOINT.md`. The owner requested checkpoint-only commit/push and a stop;
+no provider credential is requested or used during preservation.
+E.3A completion, controlled live lifecycle acceptance/cleanup and Draft PR CI are pending.

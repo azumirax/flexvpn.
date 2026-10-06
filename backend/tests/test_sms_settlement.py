@@ -671,7 +671,14 @@ def test_late_window_new_purchase_and_old_sms_cannot_settle(
             payments.create_late_claim(session, data.actor, old.public_token, key="other").id
             == claim.id
         )
-        fresh = payments.new_purchase(session, data.actor, old.public_token, key="new")
+        fresh_id = payments.prepare_new_purchase(session, data.actor, old.public_token, key="new")
+        fresh = payments.new_purchase(
+            session,
+            data.actor,
+            old.public_token,
+            key="new",
+            verification=availability(session, fresh_id),
+        )
         assert fresh.expected_amount_rial != old.expected_amount_rial
         assert fresh.public_token != old.public_token
         assert payments.new_purchase(session, data.actor, old.public_token, key="new") == fresh
@@ -1089,7 +1096,16 @@ def test_new_bank_purchase_keeps_available_wallet_funds(engine, setup, data, pha
     _, old = expired(engine, data, phase2_owner)
     with Session(engine) as session, session.begin():
         credit(session, data, cash=900000, promotional=900000)
-        fresh = payments.new_purchase(session, data.actor, old.public_token, key="fresh-bank")
+        fresh_id = payments.prepare_new_purchase(
+            session, data.actor, old.public_token, key="fresh-bank"
+        )
+        fresh = payments.new_purchase(
+            session,
+            data.actor,
+            old.public_token,
+            key="fresh-bank",
+            verification=availability(session, fresh_id),
+        )
         row = session.scalar(
             select(PaymentAttempt).where(PaymentAttempt.public_token == fresh.public_token)
         )

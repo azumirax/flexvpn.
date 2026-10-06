@@ -13,9 +13,11 @@ from flexvpn.models import (
     AutoRenewAttempt,
     OrderProviderSelection,
     PaidFulfillment,
+    PaidMutationResult,
     PaidProviderIntent,
     ProviderBinding,
     ProviderConnection,
+    ProviderObservation,
     ProviderOperation,
     RenewalRollback,
     ServiceOrder,
@@ -45,7 +47,7 @@ DELAYED_MESSAGE = (
     "نیازی به پرداخت دوباره نیست؛ سرویس در حال پیگیریه."
 )
 ON_HOLD_WARNING = (
-    "هنوز از این سرویس استفاده‌ای نشده. اگر الان تمدیدش کنی، "
+    "دورهٔ جدید این سرویس هنوز شروع نشده. اگر الان تمدیدش کنی، "
     "فقط حجم بیشتری اضافه میشه و زمان سرویس تغییری نمی‌کنه."
 )
 DISABLED_WARNING = (
@@ -144,6 +146,17 @@ def _prepare_renewal(
     )
     if group.id != sub.provider_group_id:
         raise ValueError("Paid renewal Group differs from the retained service")
+    baseline = None
+    if sub.state == "on_hold" and current.validity_start == "first_connection":
+        baseline = session.scalar(
+            select(ProviderObservation)
+            .join(PaidMutationResult, PaidMutationResult.observation_id == ProviderObservation.id)
+            .where(
+                PaidMutationResult.term_id == current.id,
+                PaidMutationResult.state == "on_hold",
+                ProviderObservation.subscription_id == sub.id,
+            )
+        )
     at = datetime.now(UTC)
     intent = plan_renewal(
         snapshot,
@@ -151,6 +164,9 @@ def _prepare_renewal(
         duration_seconds=order.duration_days * 86400,
         waiting_duration_seconds=current.duration_seconds,
         now=at,
+        waiting_usage_baseline=(baseline.used_bytes, baseline.lifetime_bytes)
+        if baseline is not None
+        else None,
     )
     observation = _observation(session, sub, snapshot)
     usage = subscriptions.append_verified_usage(
@@ -248,9 +264,13 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
         if selection is None:
             record_problem(session, order_id, definitive=True)
             return
-        from flexvpn.paid_checkout import selected
+        from flexvpn.paid_checkout import SelectionChanged, selected
 
-        selected(session, order, lock=True)
+        try:
+            selected(session, order, lock=True)
+        except SelectionChanged:
+            record_problem(session, order_id, definitive=True)
+            return
         operation_id = operation.id if operation else None
         if operation is None and order.kind == "purchase":
             subscriptions.prepare_paid_subscription(

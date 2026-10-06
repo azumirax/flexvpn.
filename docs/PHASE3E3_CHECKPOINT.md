@@ -1,15 +1,195 @@
 # Phase 3-E.3A continuation checkpoint
 
-**Owner-requested stop for a usage reset. This is an incomplete WIP checkpoint, not a
-release or completion claim. Do not enable this branch against production.** The owner
-explicitly authorized a checkpoint commit and push, with no merge, deployment, E.3B work,
-or additional implementation. The only source edits after the initial stop were whitespace
-formatting for structural validation. After the owner's subsequent hard-stop correction,
-only checkpoint documentation, git review/secret checks, commit and push are authorized.
-No further tests, behavioral investigation or implementation are authorized in this turn.
-Resume from this saved branch, preserving all work.
+**IMPLEMENTATION READY FOR CONTROLLED LIVE VALIDATION; E.3A is not complete.**
+This checkpoint preserves the validated implementation on top of
+`3362e071cf5ab7b0e11a9359f1147858db6fe97c`, preserving
+`2c6e3fe` in history. The current continuation section below supersedes historical
+stop/ambiguity instructions. No E.3B, merge, deployment, live credential reuse or
+Telegram delivery is authorized. A new credential is required at the live boundary.
+
+## Current continuation after owner lifecycle decisions (2026-10-07)
+
+This section supersedes earlier stop/ambiguity text below. This checkpoint contains the
+validated work on `feat/phase3-e3a-paid-provider-fulfillment`, with parent
+`3362e071cf5ab7b0e11a9359f1147858db6fe97c`; no history rewrite, deployment or live access.
+
+- Owner approved append-only supersession for undispatched active renewals. A new
+  `paid_renewal_replans` row retains fresh evidence and the full purchased entitlement;
+  the revision and dispatch marker commit atomically before network mutation. The
+  original intent/term stays immutable. Marker-bearing operations reconcile instead
+  of replanning/repeating. Refund rollback uses the superseding evidence.
+- Frozen selection changes now route to durable manual review, including a change
+  detected inside the executor after provider health/read. Later catalog versions
+  cannot change accepted order terms.
+- Renewed first-use polling requires usage beyond the confirmed cycle baseline and
+  matching current/lifetime counter lineage. Historical traffic and reset lineage do
+  not activate the pending cycle. Activation is deduplicated per confirmed term.
+- Owner approved additional renewals for previously used services waiting after expired
+  renewal: traffic only, preserving the first renewal's pending duration and validity.
+  Planning requires retained result evidence and unchanged current/lifetime counters;
+  every purchase gets its own immutable renewal history. Tests use a different 90-day
+  purchased plan, three additional renewals, replay and concurrent workers, historical
+  traffic rejection, then exactly one activation of the original pending duration.
+- The Persian renewal warning now describes the pending cycle rather than claiming
+  the service has never been used. Settings/RBAC/help coverage passed in the provider/settings focus.
+
+Confirmed validation on isolated `flexvpn_e3a_replan_test` (edited draft migration 0016):
+
+- Recovery plus frozen selection: **21 passed, 1 warning**.
+- Initial renewed-cycle focus: **3 passed, 1 warning**.
+- Additional waiting renewals plus provider contract: **29 passed, 1 warning**, 13.09s.
+- Paid cycle/recovery/selection/contract/re-enable/checkout/fulfillment/refunds combined:
+  **131 passed, 1 warning**, 77.31s.
+- Provider/subscription/settings focus: **213 passed, 1 warning**, 39.43s.
+  Final full/static/package/container results below supersede this intermediate evidence.
+
+Owner resolved manual provisioning: a product-based manual service must use its exact
+mapped Profile/Group; no independent override or custom workflow in E.3A. Creation now
+resolves the active mapping, checks its Profile/Group/connection/origin, and freezes the
+mapping on the immutable term alongside the existing immutable manual Profile and provider
+binding. Historical unmapped manual terms are preserved; new mapped history blocks
+unsafe downgrade. No wallet effects were introduced; finite inventory behavior is retained.
+Initial manual focus: **8 passed, 17 deselected, 1 warning**, 5.15s. Expanded manual and
+worker-exclusion focus: **12 passed, 17 deselected, 1 warning**, 7.09s, after correcting
+two test setup mistakes. Creation locks mapping/Profile/Group/connection before freezing.
+Ruff and full backend format check passed (128 files); mypy passed (75 source files).
+Financial focus: **334 passed, 1 warning**, 169.85s. Migration focus: **13 passed,
+2 warnings**, 47.06s. Empty database upgrade/check/downgrade-base/upgrade/check passed.
+Final combined E.3A focus: **353 passed, 1 warning**, 128.69s. The first full regression
+exposed the legacy manual harness creating an unmapped product. The harness now
+creates its explicit mapping; isolated mocked harness tests: **7 passed, 1 warning**,
+17.77s. First full run: **1142 passed, 1 failed, 2 warnings**, 548.87s; the sole
+failure was that corrected manual harness. Final full regression: **1143 passed,
+2 warnings, zero failures**, 533.93s. No actual live access occurred.
+
+Installed wheel built and installed into `/tmp/flexvpn-e3a-wheel-install`, then validated
+outside the checkout: package location, migration head and PostgreSQL/schema/Redis
+readiness all passed. Backend image validation initially exposed source mode 0700 copied
+from this workspace, preventing UID 10001 from importing the app. Dockerfile now grants
+read/traverse permission to application files; runtime remains non-root. Rebuilt image,
+API readiness, worker ping and UID 10001 check passed. Compose config passed. The temporary
+validation Dockerfile only adds per-step proxy CA secret mounts; no session CA is copied
+into an image/repository. Owned API/worker validation containers were removed afterwards.
+No Web files changed or Web build was run. Final live acceptance and Draft PR CI remain
+outstanding; this is not E.3A completion.
+
+### Checkpoint preservation and live boundary
+
+The owner authorized checkpoint preservation only: review, secret scan, commit on top of
+`3362e071`, push the existing feature branch, verify the remote SHA and clean working tree,
+then STOP. No credential request or provider access is part of this checkpoint step.
+Deterministic/local implementation is green. A NEW temporary credential through the
+approved secure runtime mechanism is required when live validation is resumed. Existing runtime
+binding names are `PASARGUARD_E2_TEST_API_KEY` and `PASARGUARD_E2_TEST_PANEL_ORIGIN`;
+only the approved test origin is allowed. Do not recover an earlier credential.
+
+Required live work remains: freshly discover the unique active Test Group; synthetic
+ordinary paid purchase through the real worker and replay; owner-coordinated first use
+and provider-confirmed expiry; active, On Hold, expired and Disabled renewals; renewed
+first use; narrow next-plan re-enable; exact finite traffic/current/lifetime reconciliation;
+later-re-enable manual-review fallback; cleanup of positively owned current-run accounts
+and independent absence verification. No real bank/SMS payment or customer mutation.
+The v5.4.1 later-re-enable provider limitation remains the approved non-blocking fallback.
+No live accounts have been created, no real customer was mutated, and no provider cleanup
+is pending. Draft PR/remote CI and final live acceptance remain outstanding.
+
+The checkpoint commit containing this document directly follows
+`3362e071cf5ab7b0e11a9359f1147858db6fe97c`; both previous checkpoints remain in history.
+Source migration head is `0016_paid_fulfillment`. The manifest below records the changes
+being preserved (its status prefixes describe the pre-commit tree). Complete diff review,
+added-content credential scanning and `git diff --check` passed. Only checkpoint
+documentation changed after the recorded final validation; no behavioral tests were
+repeated for this preservation step. No PR, merge or deployment is part of this step.
+Local PostgreSQL/Redis hold only synthetic data. Final test log is
+`/tmp/flexvpn-e3a-full-backend-final.log`; focused log is `/tmp/flexvpn-e3a-final-focus.log`.
+These `/tmp` artifacts may not survive an environment replacement.
+
+```text
+ M backend/Dockerfile
+ M backend/src/flexvpn/e2_live.py
+ M backend/src/flexvpn/migrations/versions/0016_paid_fulfillment.py
+ M backend/src/flexvpn/models.py
+ M backend/src/flexvpn/paid_checkout.py
+ M backend/src/flexvpn/paid_fulfillment.py
+ M backend/src/flexvpn/paid_mutations.py
+ M backend/src/flexvpn/paid_provider_contract.py
+ M backend/src/flexvpn/payments.py
+ M backend/src/flexvpn/providers/base.py
+ M backend/src/flexvpn/provisioning.py
+ M backend/src/flexvpn/refunds.py
+ M backend/src/flexvpn/subscription_alerts.py
+ M backend/tests/test_gifts.py
+ M backend/tests/test_inventory.py
+ M backend/tests/test_live_provisioning.py
+ M backend/tests/test_orders_wallet.py
+ M backend/tests/test_paid_checkout.py
+ M backend/tests/test_paid_fulfillment.py
+ M backend/tests/test_paid_reenable.py
+ M backend/tests/test_payments.py
+ M backend/tests/test_promotions_controls.py
+ M backend/tests/test_refund_migration.py
+ M backend/tests/test_refunds.py
+ M backend/tests/test_renewal_admin.py
+ M backend/tests/test_sms_settlement.py
+ M docs/IMPLEMENTATION_STATUS.md
+ M docs/PHASE3E3.md
+ M docs/PHASE3E3_CHECKPOINT.md
+ M docs/REQUIREMENTS_TRACEABILITY.md
+?? backend/tests/test_paid_cycle.py
+?? backend/tests/test_paid_outbox.py
+?? backend/tests/test_paid_renewal_recovery.py
+?? backend/tests/test_paid_selection.py
+```
 
 ## 2026-10-06 preservation checkpoint (work after `2c6e3fe`)
+
+### Subsequent resume from `3362e071` — owner decision pending
+
+Verified exact HEAD `3362e071cf5ab7b0e11a9359f1147858db6fe97c`, the required feature
+branch, a clean starting tree, preserved `2c6e3fe` ancestry and source migration head
+`0016_paid_fulfillment`. The following continuation changes are uncommitted:
+
+- Corrected only the eight known Ruff import-order errors.
+- Corrected shared financial fixtures: initialize provider configuration before the
+  concurrent same-key order test; reuse the single configured master in the raw order
+  constraint test; retain synthetic deferred gift delivery when no ordinary paid selection
+  exists. Production same-Group and frozen-selection guards remain enforced.
+- Fixed the existing expired-checkout replacement-purchase path, which omitted required
+  verification at its new funding/attempt boundaries. `prepare_new_purchase` persists the
+  idempotent quote; `paid_checkout.new_bank_purchase` verifies outside the financial
+  transaction and passes evidence to both financial boundaries. Offline rejection creates
+  no new funding/attempt/ledger effects; successful replay works during an outage. Bank
+  settlement of previously transferred money is unchanged.
+
+Completed validation against isolated `flexvpn_e3a_oct6_test`:
+
+- First combined focus stopped on a fixture race: **126 passed, 1 failed, 1 warning**
+  in 55.28s. The race fixture was corrected.
+- Financial focus (orders/wallet, payments, promotions, SMS settlement, gifts, inventory):
+  **315 passed, 19 failed, 1 warning** in 150.20s. Failures were the raw-order fixture's
+  second provider master, the two replacement-purchase calls missing verification, and
+  sixteen gift/inventory cases sharing the missing-selection fixture assumption.
+- Rerun of full paid checkout, paid fulfillment, refunds, gifts, inventory and the four
+  affected order/SMS cases: **168 passed, 1 failed, 1 warning** in 90.67s. All previous
+  failures in that selection passed; the sole failure was the new replacement-purchase
+  test attempting to insert an already-expired attempt, correctly rejected by the DB.
+- After advancing the test clock only after valid attempt creation, full
+  `tests/test_paid_checkout.py`: **18 passed, 1 warning** in 11.15s.
+- Ruff on `src tests`, changed-file format, strict mypy (**75 source files**) and
+  `git diff --check` pass. No full backend regression or live validation was run.
+- An initial test run against an existing database encountered fixture deadlocks and
+  was interrupted without a summary. Its orphaned pytest process was identified and
+  terminated; subsequent runs used the new isolated database above.
+
+Unresolved owner decision discovered during safety review: active renewal freezes expiry
+as preparation time plus purchased duration (`plan_renewal`). A durable intent may survive
+a delay/crash before any dispatch marker. On resume, `renew` compares provider fields but
+can dispatch that old expiry if they still match, consuming part of the purchased duration
+before delivery. The contract does not specify whether to stop that undispatched stale
+intent for manual review or append a superseding intent with a fresh time anchor while
+retaining its history. No policy was chosen and no renewal behavior was changed. The three
+safety areas, remaining configuration/gating/worker requirements and final validation
+remain unfinished. Resume only after the owner's decision.
 
 The continuation started from checkpoint
 `2c6e3fe298b104ec51e41437d222324de9a7efe2` on the existing feature branch. The owner

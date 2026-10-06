@@ -1,6 +1,7 @@
 """Reconciled paid mutations, including at-most-once next-plan activation dispatch."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.engine import Engine
@@ -10,11 +11,13 @@ from flexvpn.models import (
     PaidMutationDispatch,
     PaidMutationResult,
     PaidProviderIntent,
+    PaidRenewalReplan,
     ProviderBinding,
     ProviderObservation,
     ProviderOperation,
     ProviderPoll,
     RenewalRollback,
+    ServiceOrder,
     Subscription,
     SubscriptionTerm,
 )
@@ -22,11 +25,12 @@ from flexvpn.paid_provider_contract import (
     ReenableIntent,
     RenewalIntent,
     plan_reenable,
+    plan_renewal,
     staged_reenable_matches,
     verify_reenable,
     verify_renewal,
 )
-from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError
+from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError, VerifiedUsageObservation
 from flexvpn.providers.base import ProviderErrorCode as Code
 from flexvpn.providers.pasarguard import PasarGuardAdapter
 
@@ -107,6 +111,111 @@ def _dispatch(engine: Engine, operation: ProviderOperation, action: str) -> date
         return row.dispatched_at
 
 
+def renewal_intent(session: Session, operation_id: UUID) -> RenewalIntent:
+    revision = session.get(PaidRenewalReplan, operation_id)
+    original = session.get(PaidProviderIntent, operation_id)
+    if original is None or original.kind != "renew":
+        raise ProviderError(Code.UNSUPPORTED)
+    return RenewalIntent.model_validate(revision.payload if revision else original.payload)
+
+
+def renewal_rollback(session: Session, term_id: UUID) -> PaidRenewalReplan | RenewalRollback | None:
+    return session.scalar(
+        select(PaidRenewalReplan).where(PaidRenewalReplan.term_id == term_id)
+    ) or session.get(RenewalRollback, term_id)
+
+
+def resulting_bytes(session: Session, term: SubscriptionTerm) -> int:
+    revision = session.scalar(select(PaidRenewalReplan).where(PaidRenewalReplan.term_id == term.id))
+    return (
+        RenewalIntent.model_validate(revision.payload).resulting_bytes
+        if revision is not None
+        else term.resulting_bytes
+    )
+
+
+def _active_dispatch(
+    engine: Engine,
+    operation: ProviderOperation,
+    binding: ProviderBinding,
+    snapshot: ProviderAccountSnapshot,
+) -> RenewalIntent:
+    from flexvpn import subscriptions
+    from flexvpn.paid_checkout import selected
+    from flexvpn.provisioning import _observation, _owned
+
+    with Session(engine) as session, session.begin():
+        sub, current = subscriptions._locked_operation(session, operation.id)
+        if session.get(PaidMutationDispatch, (operation.id, "renew")) is not None:
+            raise ProviderError(Code.UNCERTAIN_MUTATION)
+        original = renewal_intent(session, operation.id)
+        order = session.get(ServiceOrder, current.business_key)
+        term = session.get(SubscriptionTerm, current.term_id)
+        rollback = session.get(RenewalRollback, current.term_id)
+        try:
+            if order is None or term is None or rollback is None:
+                raise ValueError("Missing paid renewal evidence")
+            selection = selected(session, order, lock=True)
+            _owned(snapshot, binding, sub.provider_account_id)
+            if (
+                selection.endpoint != binding.endpoint
+                or selection.provider_connection_id != binding.provider_connection_id
+                or selection.group_external_id != binding.group_external_id
+                or sub.state != "active"
+                or snapshot.state != "active"
+                or sub.confirmed_term_id != rollback.previous_term_id
+                or snapshot.usage.limit_bytes != original.previous_limit
+                or snapshot.usage.used_bytes < original.previous_used
+                or snapshot.usage.lifetime_used_bytes - snapshot.usage.used_bytes
+                != original.previous_lifetime - original.previous_used
+                or original.purchased_bytes != order.traffic_bytes
+                or original.duration_seconds != order.duration_days * 86400
+            ):
+                raise ValueError("Changed renewal evidence")
+            intent = plan_renewal(
+                snapshot,
+                purchased_bytes=order.traffic_bytes,
+                duration_seconds=order.duration_days * 86400,
+                waiting_duration_seconds=term.duration_seconds,
+                now=datetime.now(UTC),
+            )
+        except (ValueError, ProviderError):
+            raise ProviderError(Code.RENEWAL_MANUAL_REVIEW) from None
+        observation = _observation(session, sub, snapshot)
+        usage = subscriptions.append_verified_usage(
+            session,
+            VerifiedUsageObservation(
+                sub.id,
+                sub.provider_connection_id,
+                snapshot.external_id,
+                intent.carried_bytes,
+                snapshot.observed_at,
+                snapshot.observed_at + timedelta(seconds=120),
+                str(observation.id),
+                snapshot.usage.used_bytes,
+            ),
+        )
+        assert snapshot.expires_at is not None
+        session.add(
+            PaidRenewalReplan(
+                operation_id=operation.id,
+                term_id=term.id,
+                observation_id=observation.id,
+                usage_snapshot_id=usage.id,
+                previous_term_id=rollback.previous_term_id,
+                previous_expiry_at=snapshot.expires_at,
+                previous_activation_at=sub.activation_at,
+                previous_state="active",
+                remaining_bytes=intent.carried_bytes,
+                payload=intent.model_dump(mode="json"),
+            )
+        )
+        session.flush()
+        session.add(PaidMutationDispatch(operation_id=operation.id, action="renew"))
+        session.flush()
+        return intent
+
+
 async def renew(
     engine: Engine,
     operation: ProviderOperation,
@@ -120,14 +229,31 @@ async def renew(
         row = session.get(PaidProviderIntent, operation.id)
         if row is None or row.kind != "renew":
             raise ProviderError(Code.UNSUPPORTED)
-        intent = RenewalIntent.model_validate(row.payload)
+        intent = renewal_intent(session, operation.id)
         dispatched = session.get(PaidMutationDispatch, (operation.id, "renew")) is not None
     if dispatched:
         # No additive recalculation: reconcile the exact frozen absolute limit and expiry.
         verify_renewal(intent, snapshot)
         return snapshot
+    if intent.state == "active":
+        await _fresh_group(adapter, binding)
+        intent = _active_dispatch(engine, operation, binding, snapshot)
+        await adapter.renew_account(
+            snapshot.external_id,
+            limit_bytes=intent.limit_bytes,
+            state=intent.state,
+            expires_at=intent.expires_at,
+            duration_seconds=None,
+        )
+        result = await adapter.read_account(snapshot.external_id)
+        _owned(result, binding, snapshot.external_id)
+        verify_renewal(intent, result)
+        return result
     if (
         snapshot.state != intent.previous_state
+        or (
+            intent.previous_state == "on_hold" and snapshot.usage.used_bytes != intent.previous_used
+        )
         or snapshot.expires_at != intent.previous_expiry
         or snapshot.on_hold_duration_seconds != intent.previous_on_hold_duration
         or snapshot.usage.limit_bytes != intent.previous_limit
@@ -223,7 +349,7 @@ def retain_result(
     if row is None:
         return
     if row.kind == "renew":
-        intent = RenewalIntent.model_validate(row.payload)
+        intent = renewal_intent(session, operation.id)
         verify_renewal(intent, snapshot)
         activation = sub.activation_at if intent.state == "active" else None
     else:
@@ -262,7 +388,7 @@ def confirmed_limit(session: Session, sub: Subscription) -> int:
     )
     if row is not None:
         return (
-            RenewalIntent.model_validate(row.payload).limit_bytes
+            renewal_intent(session, row.operation_id).limit_bytes
             if row.kind == "renew"
             else ReenableIntent.model_validate(row.payload).remaining_bytes
         )

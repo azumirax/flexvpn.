@@ -16,12 +16,10 @@ from flexvpn import inventory, subscriptions
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
-from flexvpn.catalog import resolve_current_version
 from flexvpn.gifts import recipient_available
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
     ManualService,
-    Product,
     ProviderBinding,
     ProviderConnection,
     ProviderGroup,
@@ -131,12 +129,21 @@ async def refresh_groups(
     return list(rows.values())
 
 
-def _profile(session: Session, profile_id: UUID) -> ProvisioningProfile:
-    profile = session.get(ProvisioningProfile, profile_id)
+def _profile(session: Session, profile_id: UUID, *, lock: bool = False) -> ProvisioningProfile:
+    profile = session.get(
+        ProvisioningProfile, profile_id, with_for_update=lock, populate_existing=lock
+    )
     if profile is None or not profile.enabled or profile.provider_group_id is None:
         raise ValueError("Enabled profile with a fetched provider Group required")
-    group = session.get(ProviderGroup, profile.provider_group_id)
-    connection = session.get(ProviderConnection, profile.provider_connection_id)
+    group = session.get(
+        ProviderGroup, profile.provider_group_id, with_for_update=lock, populate_existing=lock
+    )
+    connection = session.get(
+        ProviderConnection,
+        profile.provider_connection_id,
+        with_for_update=lock,
+        populate_existing=lock,
+    )
     if (
         group is None
         or not group.enabled
@@ -252,11 +259,17 @@ def create_manual_service(
             is None
         ):
             raise ValueError("Verified Telegram customer required")
-        profile = _profile(session, data.profile_id)
-        version = resolve_current_version(session, data.product_id)
-        product = session.get(Product, data.product_id)
-        if version is None or product is None:
-            raise ValueError("Available normal sales plan required")
+        from flexvpn.provider_config import resolve_mapping
+
+        version, mapping, group = resolve_mapping(session, data.product_id)
+        if mapping.profile_id is None or mapping.profile_id != data.profile_id:
+            raise ValueError("Manual service requires the product's exact mapped Profile")
+        profile = _profile(session, mapping.profile_id, lock=True)
+        if (profile.provider_group_id, profile.provider_connection_id) != (
+            group.id,
+            group.provider_connection_id,
+        ):
+            raise ValueError("Mapped Profile and Group must match")
         stock = inventory.locked_inventory(session, data.product_id)
         if stock.enabled and stock.available == 0:
             raise inventory.SoldOut("Plan stock is exhausted")
@@ -272,6 +285,7 @@ def create_manual_service(
             source_ref=source,
             product_version_id=version.id,
             grant_kind="manual",
+            mapping_id=mapping.id,
         )
         op = session.scalar(
             select(ProviderOperation).where(ProviderOperation.subscription_id == sub.id)
@@ -372,6 +386,9 @@ async def _execute_operation(
 ) -> None:
     from flexvpn import paid_mutations
 
+    if not _paid_selection_safe(engine, operation_id):
+        return
+
     # Only pending -> running acquires permission to start a new external intent.
     # Recovered running/uncertain work always looks up its durable create identity first.
     with Session(engine, expire_on_commit=False) as session, session.begin():
@@ -413,6 +430,8 @@ async def _execute_operation(
             if snapshot is None:
                 # The same unique username is used even after a lost response: never a new identity.
                 await _fresh_group(adapter, binding)
+                if not _paid_selection_safe(engine, operation_id):
+                    return
                 try:
                     mutation_possible = True
                     snapshot = await adapter.create_account(
@@ -450,6 +469,8 @@ async def _execute_operation(
             if snapshot is None or sub.provider_account_id is None:
                 raise ProviderError(Code.NOT_FOUND)
             _owned(snapshot, binding, sub.provider_account_id)
+            if not _paid_selection_safe(engine, operation_id):
+                return
             mutation_possible = True
             snapshot = await (
                 paid_mutations.reenable(engine, op, binding, adapter, snapshot)
@@ -534,6 +555,10 @@ async def _execute_operation(
                     Code.REENABLE_MANUAL_REVIEW,
                 )
             )
+            if error.code == Code.RENEWAL_MANUAL_REVIEW:
+                from flexvpn.models import PaidMutationDispatch
+
+                definitive = session.get(PaidMutationDispatch, (operation_id, "renew")) is None
             status = (
                 subscriptions.OperationStatus.FAILED
                 if definitive
@@ -576,6 +601,29 @@ async def _execute_operation(
                     next_poll_at=datetime.now(UTC) + timedelta(seconds=60),
                 )
             )
+
+
+def _paid_selection_safe(engine: Engine, operation_id: UUID) -> bool:
+    from flexvpn.models import OrderProviderSelection, PaidFulfillment, ServiceOrder
+    from flexvpn.paid_checkout import SelectionChanged, selected
+    from flexvpn.paid_fulfillment import record_problem
+
+    with Session(engine) as session, session.begin():
+        operation = session.get(ProviderOperation, operation_id)
+        if operation is None:
+            raise LookupError("Provider operation not found")
+        order = session.get(ServiceOrder, operation.business_key)
+        if order is None or session.get(OrderProviderSelection, order.id) is None:
+            return True
+        delivery = session.get(PaidFulfillment, order.id)
+        if delivery is not None and delivery.state == "manual_review":
+            return False
+        try:
+            selected(session, order, lock=True)
+        except SelectionChanged:
+            record_problem(session, order.id, definitive=True)
+            return False
+        return True
 
 
 async def poll_subscription(

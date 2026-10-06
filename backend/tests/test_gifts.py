@@ -1,5 +1,4 @@
 # ruff: noqa: F811
-from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -8,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from gift_helpers import CurrentLinkFixture, renewal_confirmation
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session

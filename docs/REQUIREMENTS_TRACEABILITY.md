@@ -445,3 +445,14 @@ migration requires separate design and testing and remains deferred. Remaining E
 fulfillment integration remains incomplete. Durable disabled-renewal activation and the
 approved narrow manual-review fallback are implemented with deterministic lifecycle
 tests; no live acceptance is claimed. See [PHASE3E3.md](PHASE3E3.md).
+
+E.3A continuation (2026-10-07), still awaiting complete acceptance: Q09/Q10/Q13/Q17–Q20,
+Q29/Q35/Q48/Q50/Q52–Q54/Q58/Q60/Q62/Q64 and F08/F13/F22/F24/F25 have additional
+backend evidence for fresh pre-financial verification, external-payment recognition during
+outage, frozen provider selection, append-only undispatched renewal supersession, retained
+pending-cycle duration across traffic-only renewals, product-mapped manual provisioning,
+and durable retry/notification intents. Final focused regression: 353 passed; financial
+focus: 334 passed; migration focus: 13 passed. These are bounded local results, not full
+feature or live-acceptance completion. Final full regression: 1143 passed, zero failures. Static, migration, installed-wheel and
+backend-container validation passed; details are in PHASE3E3_CHECKPOINT.md. Gift/automatic renewal fulfillment and Telegram
+management delivery remain outside E.3A.

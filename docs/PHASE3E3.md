@@ -201,3 +201,25 @@ The latest recorded focused regression passed **294 tests in 118.02 seconds**; t
 command, subsequent untested edits, structural checks and remaining work are recorded in
 [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md). No full regression or live acceptance
 is claimed. Implementation stopped at the owner's checkpoint request.
+
+## Owner-approved continuation decisions (2026-10-07)
+
+An undispatched active-renewal intent may be superseded using fresh, owned provider
+identity/state/expiry/usage evidence and the original paid entitlement. Retain the original
+intent and append the revision; commit its dispatch marker before network mutation. A
+marker-bearing operation must reconcile first and cannot be replanned merely because a
+result is missing. Replanning replaces validity with the full purchased duration according
+to the active-renewal contract; it does not stack the previous remaining time. Unprovable
+lifecycle/configuration changes require durable manual review without a provider write.
+
+After expired renewal, additional purchases before qualifying new-cycle usage add traffic
+only. They preserve the first pending renewal duration and first-connection validity state.
+Each purchase retains append-only history; historical usage cannot start that cycle, and
+its pending duration activates once using qualifying new usage and provider expiry evidence.
+
+Product-based manual provisioning must use the selected version's exact active mapping,
+Profile and Group. The explicit API Profile must match; no custom override workflow is
+included. Retain version/mapping on the immutable term, Profile on the immutable manual
+record, and Group/connection/origin in subscription/binding evidence. Incomplete or invalid
+configuration is rejected. Manual creation has no wallet effects; inventory reservation,
+consumption and definitive-failure release retain their existing semantics.
