@@ -62,6 +62,7 @@ def plan_renewal(
     duration_seconds: int,
     waiting_duration_seconds: int,
     now: datetime,
+    waiting_usage_baseline: tuple[int, int] | None = None,
 ) -> RenewalIntent:
     _finite(snapshot, now)
     if snapshot.next_plan is not None:
@@ -84,8 +85,13 @@ def plan_renewal(
         state, validity, expiry = "on_hold", "first_connection", None
         if snapshot.state == "on_hold":
             if (
-                snapshot.usage.used_bytes != 0
-                or snapshot.connection.latest_traffic_at is not None
+                (
+                    (snapshot.usage.used_bytes, snapshot.usage.lifetime_used_bytes)
+                    != waiting_usage_baseline
+                    if waiting_usage_baseline is not None
+                    else snapshot.usage.used_bytes != 0
+                    or snapshot.connection.latest_traffic_at is not None
+                )
                 or snapshot.expires_at is not None
                 or snapshot.on_hold_timeout is not None
                 or snapshot.on_hold_duration_seconds != waiting_duration_seconds

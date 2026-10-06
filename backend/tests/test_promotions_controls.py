@@ -1,5 +1,4 @@
 # ruff: noqa: F811
-from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -7,7 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session

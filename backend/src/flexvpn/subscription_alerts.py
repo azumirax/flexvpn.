@@ -14,6 +14,7 @@ from flexvpn.models import (
     UsageSnapshot,
 )
 from flexvpn.outbox import enqueue
+from flexvpn.paid_mutations import resulting_bytes
 from flexvpn.renewal_settings import current
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.subscriptions import latest_usage
@@ -30,7 +31,7 @@ def trusted_usage(
         or sub.activation_at is None
         or usage.observed_at < max(term.effective_at, sub.activation_at)
         or not usage.observed_at <= at <= usage.fresh_until
-        or not 0 <= usage.remaining_bytes <= term.resulting_bytes
+        or not 0 <= usage.remaining_bytes <= resulting_bytes(session, term)
     ):
         return None
     return usage
@@ -51,12 +52,12 @@ def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
     time_thresholds = [d.threshold for d in history if d.kind == "time"]
     chosen: list[tuple[str, int]] = []
     if usage:
+        entitlement = resulting_bytes(session, term)
         crossed = [
             t.percentage
             for t in config.usage
             if t.enabled
-            and (term.resulting_bytes - usage.remaining_bytes) * 100
-            >= t.percentage * term.resulting_bytes
+            and (entitlement - usage.remaining_bytes) * 100 >= t.percentage * entitlement
         ]
         if crossed and max(crossed) > max(used_thresholds, default=0):
             chosen.append(("usage", max(crossed)))

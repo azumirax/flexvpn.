@@ -460,7 +460,7 @@ class SubscriptionTerm(Base):
             (
                 "(grant_kind = 'trial' AND product_version_id IS NULL AND mapping_id "
                 "IS NULL) OR (grant_kind = 'manual' AND product_version_id IS NOT NULL "
-                "AND mapping_id IS NULL) OR (grant_kind IN ('initial', 'renewal') AND "
+                ") OR (grant_kind IN ('initial', 'renewal') AND "
                 "product_version_id IS NOT NULL AND mapping_id IS NOT NULL)"
             ),
             name="ck_term_source",
@@ -2131,6 +2131,29 @@ class PaidProviderIntent(Base):
     )
     term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
     kind: Mapped[str] = mapped_column(String(16))
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class PaidRenewalReplan(Base):
+    """One final pre-dispatch revision; original intent and term remain immutable."""
+
+    __tablename__ = "paid_renewal_replans"
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("paid_provider_intents.operation_id"), primary_key=True
+    )
+    term_id: Mapped[UUID] = mapped_column(ForeignKey("renewal_rollbacks.term_id"), unique=True)
+    observation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_observations.id"), unique=True
+    )
+    usage_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("usage_snapshots.id"))
+    previous_term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
+    previous_expiry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    previous_activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    previous_state: Mapped[str] = mapped_column(String(16))
+    remaining_bytes: Mapped[int] = mapped_column(BigInteger)
     payload: Mapped[dict[str, object]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()

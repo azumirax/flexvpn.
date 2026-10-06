@@ -14,7 +14,12 @@ def routes(browser):
         path: methods
         for path, methods in browser.get("/openapi.json").json()["paths"].items()
         if path.startswith(
-            ("/admin/auto-renew", "/admin/inventory", "/admin/notification-settings")
+            (
+                "/admin/auto-renew",
+                "/admin/inventory",
+                "/admin/notification-settings",
+                "/admin/service-validity",
+            )
         )
     }
 
@@ -63,3 +68,31 @@ def test_configuration_csrf_versioned_and_stock_replay(engine, data, phase2_brow
         response = phase2_browser.post(endpoint, json={}, headers=headers)
         assert response.status_code == 200, response.text
         assert phase2_browser.get(endpoint).json()["version"]
+
+
+def test_validity_settings_help_replay_and_unsupported_modes(engine, phase2_browser):
+    url = "/admin/service-validity/settings"
+    initial = phase2_browser.get(url)
+    assert initial.status_code == 200
+    body = initial.json()
+    assert body["settings"] == {
+        "new_service": "START_ON_FIRST_CONNECTION",
+        "expired_renewal": "START_ON_FIRST_CONNECTION",
+    }
+    assert all(item["description"] for item in body["help"].values())
+    assert phase2_browser.post(url, json={}).status_code == 403
+    headers = {**CSRF, "Idempotency-Key": "validity"}
+    first = phase2_browser.post(url, json={}, headers=headers)
+    assert first.status_code == 200
+    assert phase2_browser.post(url, json={}, headers=headers).json() == first.json()
+    assert phase2_browser.get(url).json()["version"] == first.json()["id"]
+    for field in ("new_service", "expired_renewal"):
+        assert (
+            phase2_browser.post(
+                url,
+                json={field: "START_ON_PAYMENT"},
+                headers={**CSRF, "Idempotency-Key": str(uuid4())},
+            ).status_code
+            == 422
+        )
+    assert phase2_browser.get(url).json()["version"] == first.json()["id"]

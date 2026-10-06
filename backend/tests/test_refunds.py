@@ -1,12 +1,11 @@
 # ruff: noqa: F811
-from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order, prepare_version
 from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
@@ -74,7 +73,15 @@ def wallet_order(s, data, cash=500001, promo=0):
 
 def deliver(s, owner, data, order_id):
     selection = s.get(OrderProviderSelection, order_id)
-    connection = s.get(ProviderConnection, selection.provider_connection_id)
+    if selection is None:
+        # Gift fulfillment remains a synthetic deferred-domain fixture.
+        order = s.get(ServiceOrder, order_id)
+        assert order.purchaser_user_id != order.beneficiary_user_id
+        prepare_version(s, order.product_version_id)
+        _, _, group = provider_config.resolve_mapping(s, order.product_id)
+        connection = s.get(ProviderConnection, group.provider_connection_id)
+    else:
+        connection = s.get(ProviderConnection, selection.provider_connection_id)
     sub = subscriptions.prepare_paid_subscription(
         s, user_id=data.actor.user_id, product_id=data.product_id, source_ref=order_id
     )

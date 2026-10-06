@@ -1,5 +1,4 @@
 # ruff: noqa: F811
-from paid_fixtures import create_order
 import io
 import re
 import time
@@ -9,7 +8,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
-from paid_fixtures import availability
+from paid_fixtures import availability, create_order
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import DBAPIError

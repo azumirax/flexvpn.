@@ -40,6 +40,10 @@ class VerificationExpired(ProviderUnavailable):
     pass
 
 
+class SelectionChanged(ProviderUnavailable):
+    """Frozen fulfillment configuration can no longer be used safely."""
+
+
 @dataclass(frozen=True)
 class Selection:
     order_id: UUID
@@ -84,7 +88,7 @@ def selected(session: Session, order: ServiceOrder, *, lock: bool = False) -> Se
         query = query.with_for_update()
     row = session.execute(query).one_or_none()
     if row is None:
-        raise ProviderUnavailable()
+        raise SelectionChanged()
     mapping, profile, group, connection = row
     result = Selection(
         order.id,
@@ -101,7 +105,7 @@ def selected(session: Session, order: ServiceOrder, *, lock: bool = False) -> Se
     if frozen is not None and any(
         getattr(frozen, field) != value for field, value in asdict(result).items()
     ):
-        raise ProviderUnavailable()
+        raise SelectionChanged()
     if order.target_subscription_id is not None:
         target = session.get(Subscription, order.target_subscription_id, populate_existing=True)
         if target is None or target.provider_group_id != group.id:
@@ -252,6 +256,44 @@ async def create_bank_attempt(
         key=key,
         effect=lambda session, evidence: create_attempt(
             session, actor, order_id, key=key, verification=evidence
+        ),
+        factory=factory,
+    )
+
+
+async def new_bank_purchase(
+    engine: Engine,
+    actor: VerifiedCustomerPrincipal,
+    token: str,
+    *,
+    key: str,
+    factory: AdapterFactory = runtime_adapter,
+) -> "AttemptView":
+    from flexvpn import payments
+
+    scope = f"payment.new.{actor.user_id}"
+    with Session(engine) as session, session.begin():
+        require_customer(session, actor)
+        if (
+            session.scalar(
+                select(IdempotencyRecord.id).where(
+                    IdempotencyRecord.scope == scope,
+                    IdempotencyRecord.key == key,
+                    IdempotencyRecord.status == "completed",
+                )
+            )
+            is not None
+        ):
+            return payments.new_purchase(session, actor, token, key=key)
+        order_id = payments.prepare_new_purchase(session, actor, token, key=key)
+    return await _financial_action(
+        engine,
+        actor,
+        order_id,
+        scope=scope,
+        key=key,
+        effect=lambda session, evidence: payments.new_purchase(
+            session, actor, token, key=key, verification=evidence
         ),
         factory=factory,
     )

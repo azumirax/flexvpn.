@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from test_pasarguard import KEY, LINK
 from test_test_offers import claim, foundation  # noqa: F401
 
-from flexvpn import inventory, subscriptions, test_offers
+from flexvpn import inventory, provider_config, subscriptions, test_offers
 from flexvpn import provisioning as p
 from flexvpn.catalog import (
     CategoryInput,
@@ -27,6 +27,7 @@ from flexvpn.catalog import (
 )
 from flexvpn.models import (
     AdminAuditLog,
+    JournalEntry,
     ManualService,
     ProductInventory,
     ProviderBinding,
@@ -310,7 +311,7 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
         product = create_product(
             s, phase2_owner.principal, category.id, ProductInput(name="Day based")
         )
-        publish_version(
+        version = publish_version(
             s,
             phase2_owner.principal,
             product.id,
@@ -320,6 +321,13 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
                 selling_price_rials=10000,
                 cost_per_gb_rials=100,
             ),
+        )
+        provider_config.create_mapping(
+            s,
+            phase2_owner.principal,
+            version.id,
+            s.get(ProvisioningProfile, profile).provider_group_id,
+            profile_id=profile,
         )
         product_id = product.id
         inventory.configure(
@@ -335,6 +343,19 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
         sid = p.create_manual_service(s, phase2_owner.principal, key="manual", data=data)
         assert p.create_manual_service(s, phase2_owner.principal, key="manual", data=data) == sid
         op = s.scalar(select(ProviderOperation.id).where(ProviderOperation.subscription_id == sid))
+    # Later mapping selection cannot rewrite the immutable manual-service target.
+    with Session(engine) as s, s.begin():
+        from flexvpn.models import ProductProviderMapping
+
+        term = s.scalar(select(SubscriptionTerm).where(SubscriptionTerm.subscription_id == sid))
+        mapping = s.get(ProductProviderMapping, term.mapping_id)
+        assert mapping.profile_id == profile
+        binding = s.get(ProviderBinding, sid)
+        assert (
+            binding.provider_connection_id
+            == s.get(ProvisioningProfile, profile).provider_connection_id
+        )
+        mapping.enabled = False
     if outcome == "rejected":
         panel.reject = 422
     if outcome == "lost":
@@ -351,6 +372,7 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
             "rejected": (1, 0, 0),
             "lost": (0, 1, 0),
         }[outcome]
+        assert s.scalar(select(func.count()).select_from(JournalEntry)) == 0
         assert s.scalar(select(func.count()).select_from(ServiceOrder)) == 0
         assert s.scalar(select(func.count()).select_from(WalletHold)) == 0
         assert s.scalar(select(func.count()).select_from(ManualService)) == 1
@@ -543,3 +565,86 @@ def test_new_admin_routes_require_session_csrf_and_manage_permission(
             ).status_code
             == 403
         )
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "profile",
+        "group",
+        "inactive_group",
+        "missing_group",
+        "mapping",
+        "missing_profile",
+        "inactive_profile",
+    ],
+)
+def test_manual_rejects_incompatible_product_selection(engine, phase2_owner, prepared, problem):
+    from flexvpn.models import ProductProviderMapping
+
+    _, _, _, user, profile_id, *_ = prepared
+    with Session(engine) as s, s.begin():
+        profile = s.get(ProvisioningProfile, profile_id)
+        category = create_category(s, phase2_owner.principal, CategoryInput(name="Mapped"))
+        product = create_product(
+            s, phase2_owner.principal, category.id, ProductInput(name="Manual")
+        )
+        version = publish_version(
+            s,
+            phase2_owner.principal,
+            product.id,
+            VersionInput(
+                duration_days=30,
+                traffic_bytes=1000000,
+                selling_price_rials=10000,
+                cost_per_gb_rials=0,
+            ),
+        )
+        mapping = provider_config.create_mapping(
+            s,
+            phase2_owner.principal,
+            version.id,
+            profile.provider_group_id,
+            profile_id=None if problem == "missing_profile" else profile.id,
+        )
+        product_id, mapping_id, group_id = product.id, mapping.id, profile.provider_group_id
+        other = ProvisioningProfile(
+            label="Other",
+            provider_connection_id=profile.provider_connection_id,
+            provider_group_id=group_id,
+        )
+        s.add(other)
+        s.flush()
+        supplied = other.id if problem == "profile" else profile_id
+        if problem == "inactive_profile":
+            profile.enabled = False
+        elif problem == "mapping":
+            mapping.enabled = False
+        elif problem == "inactive_group":
+            s.get(ProviderGroup, group_id).enabled = False
+        elif problem == "missing_group":
+            profile.provider_group_id = None
+        elif problem == "group":
+            group = ProviderGroup(
+                provider_connection_id=profile.provider_connection_id,
+                name="Different",
+                external_id="different",
+                verified_origin="https://vpn.example.test",
+                verified_at=datetime.now(UTC),
+            )
+            s.add(group)
+            s.flush()
+            profile.provider_group_id = group.id
+    with Session(engine) as s, pytest.raises(ValueError), s.begin():
+        p.create_manual_service(
+            s,
+            phase2_owner.principal,
+            key="reject-manual",
+            data=p.ManualServiceInput(
+                user_id=user, product_id=product_id, profile_id=supplied, reason="Synthetic"
+            ),
+        )
+    with Session(engine) as s:
+        assert s.scalar(select(func.count()).select_from(ManualService)) == 0
+        assert s.scalar(select(func.count()).select_from(WalletHold)) == 0
+        assert s.get(ProductProviderMapping, mapping_id) is not None

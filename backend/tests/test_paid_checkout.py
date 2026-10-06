@@ -334,3 +334,44 @@ def test_definitive_create_failure_enters_manual_review_without_waiting(engine, 
             == 1
         )
     assert panel.posts == 1 and not panel.users
+
+
+def test_replacement_purchase_verifies_before_finance_and_replays_offline(
+    engine, setup, data, configured, monkeypatch
+):
+    panel, _ = configured
+    old = bank_attempt(engine, data, configured)
+    original_clock = payments._now
+    monkeypatch.setattr(
+        payments, "_now", lambda session: original_clock(session) + timedelta(hours=1)
+    )
+    panel.offline = True
+    with pytest.raises(checkout.ProviderUnavailable):
+        asyncio.run(
+            checkout.new_bank_purchase(
+                engine, data.actor, old.public_token, key="replacement", factory=panel.factory
+            )
+        )
+    with Session(engine) as s:
+        assert count(s, PaymentAttempt) == count(s, OrderFunding) == 1
+        assert count(s, WalletHold) == count(s, OrderSettlement) == count(s, JournalEntry) == 0
+    panel.offline = False
+    fresh = asyncio.run(
+        checkout.new_bank_purchase(
+            engine, data.actor, old.public_token, key="replacement", factory=panel.factory
+        )
+    )
+    assert fresh.public_token != old.public_token
+    assert fresh.expected_amount_rial != old.expected_amount_rial
+    panel.offline = True
+    assert (
+        asyncio.run(
+            checkout.new_bank_purchase(
+                engine, data.actor, old.public_token, key="replacement", factory=panel.factory
+            )
+        )
+        == fresh
+    )
+    with Session(engine) as s:
+        assert count(s, PaymentAttempt) == count(s, OrderFunding) == 2
+        assert count(s, WalletHold) == count(s, OrderSettlement) == count(s, JournalEntry) == 0

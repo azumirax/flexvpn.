@@ -74,7 +74,22 @@ MAPPING_GUARD = """
 """
 
 
+OLD_SOURCE = (
+    "(grant_kind = 'trial' AND product_version_id IS NULL AND mapping_id IS NULL) OR "
+    "(grant_kind = 'manual' AND product_version_id IS NOT NULL AND mapping_id IS NULL) OR "
+    "(grant_kind IN ('initial', 'renewal') AND product_version_id IS NOT NULL "
+    "AND mapping_id IS NOT NULL)"
+)
+NEW_SOURCE = OLD_SOURCE.replace(
+    "grant_kind = 'manual' AND product_version_id IS NOT NULL AND mapping_id IS NULL",
+    "grant_kind = 'manual' AND product_version_id IS NOT NULL",
+)
+
+
 def upgrade() -> None:
+    # Historical manual terms remain unchanged; new product grants retain their mapping.
+    op.drop_constraint("ck_term_source", "subscription_terms", type_="check")
+    op.create_check_constraint("ck_term_source", "subscription_terms", NEW_SOURCE)
     op.add_column("product_provider_mappings", sa.Column("profile_id", sa.Uuid()))
     op.create_foreign_key(
         "fk_mapping_profile",
@@ -113,6 +128,7 @@ def upgrade() -> None:
         "paid_provider_intents",
         "paid_mutation_dispatches",
         "paid_mutation_results",
+        "paid_renewal_replans",
         "order_provider_selections",
     ):
         op.execute(
@@ -142,6 +158,9 @@ def upgrade() -> None:
         "rb.previous_expiry_at=sub.expiry_at",
         "rb.previous_expiry_at IS NOT DISTINCT FROM sub.expiry_at",
     )
+    op.execute(REPLAN_GUARDS)
+    for function in ("protect_phase2c_record", "guard_subscription_restriction"):
+        _replace_function(function, "renewal_rollbacks rb", "effective_renewal_rollbacks rb")
 
 
 def downgrade() -> None:
@@ -149,9 +168,17 @@ def downgrade() -> None:
         OR EXISTS(SELECT 1 FROM order_provider_selections)
         OR EXISTS(SELECT 1 FROM product_provider_mappings WHERE profile_id IS NOT NULL)
         OR EXISTS(SELECT 1 FROM paid_provider_intents)
+        OR EXISTS(SELECT 1 FROM subscription_terms
+                  WHERE grant_kind='manual' AND mapping_id IS NOT NULL)
         OR EXISTS(SELECT 1 FROM subscription_terms WHERE grant_kind='renewal'
                   AND validity_start!='renewal')
         THEN RAISE EXCEPTION 'Paid provider history prevents downgrade'; END IF; END $$""")
+    for function in ("protect_phase2c_record", "guard_subscription_restriction"):
+        _replace_function(function, "effective_renewal_rollbacks rb", "renewal_rollbacks rb")
+    op.execute("DROP VIEW effective_renewal_rollbacks")
+    op.execute("DROP TABLE paid_renewal_replans")
+    op.execute("DROP FUNCTION guard_paid_replan()")
+    op.execute("DROP FUNCTION require_replan_dispatch()")
     _replace_function("protect_phase2c_record", PAID_RESULT_GUARD, "")
     _replace_function("protect_phase2c_record", MAPPING_GUARD, "")
     _replace_function("protect_phase2c_record", ROLLBACK_EQUALITY_NEW, ROLLBACK_EQUALITY)
@@ -183,6 +210,8 @@ def downgrade() -> None:
     op.drop_column("subscription_terms", "validity_start")
     op.drop_constraint("fk_mapping_profile", "product_provider_mappings", type_="foreignkey")
     op.drop_column("product_provider_mappings", "profile_id")
+    op.drop_constraint("ck_term_source", "subscription_terms", type_="check")
+    op.create_check_constraint("ck_term_source", "subscription_terms", OLD_SOURCE)
 
 
 TABLES = """
@@ -252,4 +281,72 @@ CREATE TABLE order_provider_selections (
 	FOREIGN KEY(provider_group_id) REFERENCES provider_groups (id),
 	FOREIGN KEY(provider_connection_id) REFERENCES provider_connections (id)
 );
+CREATE TABLE paid_renewal_replans (
+    operation_id UUID PRIMARY KEY REFERENCES paid_provider_intents(operation_id),
+    term_id UUID NOT NULL UNIQUE REFERENCES renewal_rollbacks(term_id),
+    observation_id UUID NOT NULL UNIQUE REFERENCES provider_observations(id),
+    usage_snapshot_id UUID NOT NULL REFERENCES usage_snapshots(id),
+    previous_term_id UUID NOT NULL REFERENCES subscription_terms(id),
+    previous_expiry_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    previous_activation_at TIMESTAMP WITH TIME ZONE,
+    previous_state VARCHAR(16) NOT NULL,
+    remaining_bytes BIGINT NOT NULL,
+    payload JSONB NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL
+);
+"""
+
+REPLAN_GUARDS = """
+CREATE FUNCTION guard_paid_replan() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM 1 FROM provider_operations WHERE id=NEW.operation_id FOR UPDATE;
+    IF EXISTS (SELECT 1 FROM paid_mutation_dispatches WHERE operation_id=NEW.operation_id)
+       OR NOT EXISTS (
+        SELECT 1 FROM paid_provider_intents i
+        JOIN provider_operations p ON p.id=i.operation_id
+        JOIN subscription_terms t ON t.id=p.term_id
+        JOIN renewal_rollbacks r ON r.term_id=t.id
+        JOIN subscriptions s ON s.id=p.subscription_id
+        JOIN provider_observations o ON o.id=NEW.observation_id
+        JOIN usage_snapshots u ON u.id=NEW.usage_snapshot_id
+        WHERE i.operation_id=NEW.operation_id AND i.kind='renew'
+          AND p.status IN ('running','uncertain') AND p.operation_type='renew'
+          AND i.term_id=NEW.term_id AND i.payload->>'state'='active'
+          AND NEW.payload->>'state'='active' AND NEW.previous_state='active'
+          AND s.confirmed_term_id=r.previous_term_id
+          AND NEW.previous_term_id=r.previous_term_id
+          AND NEW.previous_activation_at IS NOT DISTINCT FROM s.activation_at
+          AND o.subscription_id=s.id AND o.external_id=s.provider_account_id
+          AND o.state='active' AND o.expires_at=NEW.previous_expiry_at
+          AND o.expires_at>clock_timestamp()
+          AND o.observed_at<=clock_timestamp()
+          AND o.observed_at>=clock_timestamp()-interval '120 seconds'
+          AND u.subscription_id=s.id AND u.observed_at=o.observed_at
+          AND u.remaining_bytes=NEW.remaining_bytes
+          AND (NEW.payload->>'purchased_bytes')::bigint=t.traffic_bytes
+          AND (NEW.payload->>'duration_seconds')::bigint=t.duration_seconds
+       ) THEN RAISE EXCEPTION 'Unsafe paid renewal supersession'; END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER guard_paid_replan BEFORE INSERT ON paid_renewal_replans
+FOR EACH ROW EXECUTE FUNCTION guard_paid_replan();
+CREATE FUNCTION require_replan_dispatch() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM paid_mutation_dispatches
+        WHERE operation_id=NEW.operation_id AND action='renew') THEN
+        RAISE EXCEPTION 'Renewal supersession and dispatch must commit together';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE CONSTRAINT TRIGGER require_replan_dispatch AFTER INSERT ON paid_renewal_replans
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION require_replan_dispatch();
+CREATE VIEW effective_renewal_rollbacks AS
+SELECT r.term_id, COALESCE(n.previous_term_id,r.previous_term_id) AS previous_term_id,
+    COALESCE(n.previous_expiry_at,r.previous_expiry_at) AS previous_expiry_at,
+    CASE WHEN n.operation_id IS NULL THEN r.previous_activation_at
+         ELSE n.previous_activation_at END AS previous_activation_at,
+    COALESCE(n.previous_state,r.previous_state) AS previous_state,
+    COALESCE(n.remaining_bytes,r.remaining_bytes) AS remaining_bytes,
+    COALESCE(n.usage_snapshot_id,r.usage_snapshot_id) AS usage_snapshot_id
+FROM renewal_rollbacks r LEFT JOIN paid_renewal_replans n ON n.term_id=r.term_id;
 """
