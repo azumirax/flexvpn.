@@ -9,6 +9,135 @@ only checkpoint documentation, git review/secret checks, commit and push are aut
 No further tests, behavioral investigation or implementation are authorized in this turn.
 Resume from this saved branch, preserving all work.
 
+## 2026-10-06 preservation checkpoint (work after `2c6e3fe`)
+
+The continuation started from checkpoint
+`2c6e3fe298b104ec51e41437d222324de9a7efe2` on the existing feature branch. The owner
+then stopped implementation because the prior run reached its usage limit with substantial
+uncommitted work. This section records that work exactly as found. It is an incomplete WIP,
+and its presence in the next checkpoint commit is not a claim that the implementation or
+tests are complete.
+
+Where this dated section conflicts with older status text later in this document, this
+section is authoritative for the work preserved after `2c6e3fe`.
+
+### Confirmed regression repair and decisions
+
+- GitHub Actions run `37312896175` had **13 failed, 1076 passed, 2 warnings** in backend
+  pytest. The exact 13 failures were reproduced and repaired: eight upgrade-to-current-head
+  assertions now expect `0016_paid_fulfillment`; migration snapshots explicitly preserve
+  and validate the new `validity_start` backfill; and the two promotion renewal fixtures
+  now use the target subscription's same provider Group. The targeted rerun completed with
+  **13 passed, 2 warnings in 30.33 seconds**. Historical downgrade targets, immutable term
+  safety, and the production same-Group guard were not weakened.
+- The established E.3A focus covering paid re-enable, paid fulfillment, provider contract,
+  live provisioning, provider mutations, PasarGuard, subscriptions, and refunds completed
+  with **295 passed, 1 warning in 62.76 seconds**. This included the previously unexecuted
+  fourth lost-staging paid re-enable case. It predates the uncommitted continuation edits
+  described below and therefore does not validate them.
+- The owner clarified bank settlement semantics: after a payment attempt was validly
+  created using fresh provider health and exact-Group verification, a valid external
+  transfer becomes **PAID** exactly once even if settlement occurs after 120 seconds or
+  while the provider is unavailable. Accepted-payment ledger effects and the durable
+  `fulfillment_requested` event are retained; fulfillment stays pending and follows the
+  approved retry/alert/manual-review policy. There is no automatic refund, repayment,
+  duplicate attempt, or fabricated fulfillment success. Fresh verification remains
+  mandatory when starting a new funding/payment action.
+- The deterministic duplicate SMS followed by manual acceptance case completed with
+  **1 passed, 1 warning in 1.56 seconds** after its final correction. It verified one
+  accepted payment, settlement, journal entry, fulfillment request, subscription,
+  provider operation, and provider account across duplicate settlement and replay.
+
+### Uncommitted implementation preserved by this checkpoint
+
+The work freezes the paid product version/mapping/Profile/Group/connection/origin evidence,
+adds an out-of-transaction live verification orchestration with a 120-second handoff for
+new financial actions, keeps later bank settlement independent from provider availability,
+revalidates the frozen selection before fulfillment, carries additional renewal snapshot
+evidence, distinguishes definitive fulfillment failure, and begins renewed-cycle usage
+baseline handling. Historical financial tests received explicit synthetic provider
+configuration/evidence fixtures so the new production guards are exercised rather than
+bypassed. The mapping API now carries `profile_id`; migration 0016 and its model include
+the added immutable selection fields.
+
+Three safety validation tracks remain in progress and are not proven by this checkpoint:
+
+1. Frozen paid selection versus provider/Profile/connection/origin changes before worker
+   dispatch, including exact behavior under concurrent configuration changes.
+2. Provider state, expiry and On Hold duration changes between renewal preparation and
+   dispatch, including crash recovery around operation/dispatch markers.
+3. A trustworthy renewed-cycle usage baseline so historical usage or provider counter
+   resets cannot falsely activate an expired renewal, including refund reconciliation.
+
+### Test state at preservation
+
+- `/tmp/flexvpn-e3a-paid-focus.log` is absent. The last intended focused pytest command
+  therefore has no completed pytest summary and **must be treated as completion unknown**.
+- An intermediate paid-checkout run reached **16 passed, 1 failed**; the remaining failure
+  was a test `NameError`, after which the import was corrected and only the duplicate
+  SMS/manual case was rerun successfully. The complete paid-checkout file has not been
+  confirmed green after that correction.
+- An intermediate paid-fulfillment/refund focus had **58 passed, 1 failed** before the
+  expected cross-Group rejection fixture was adjusted. No completed post-adjustment summary
+  is available.
+- An intermediate financial focus had **58 passed, 22 failed** while the new fixture was
+  still creating conflicting provider configuration. Fixture changes followed, but no
+  completed post-change summary is available.
+- Strict mypy completed successfully for **75 source files** during this continuation.
+  At preservation, `git diff --check`, Python byte-compilation, Ruff format check for all
+  changed Python files, and `alembic heads` passed; the head is
+  `0016_paid_fulfillment`. Ruff lint reports **8 import-order errors** in changed tests.
+  Those errors are deliberately recorded rather than edited after the owner's stop.
+- No full backend regression, final migration round trip/downgrade safety run,
+  installed-wheel validation, container validation, GitHub CI rerun, or live provider
+  validation has completed for these continuation changes.
+
+### Exact pre-documentation working-tree manifest
+
+Before this section was added, the working tree had **32 modified tracked files** with
+**855 insertions and 172 deletions**, plus **3 untracked files** containing 691 lines.
+The complete set was:
+
+```text
+backend/src/flexvpn/migrations/versions/0016_paid_fulfillment.py
+backend/src/flexvpn/models.py
+backend/src/flexvpn/orders.py
+backend/src/flexvpn/paid_checkout.py (new)
+backend/src/flexvpn/paid_fulfillment.py
+backend/src/flexvpn/paid_mutations.py
+backend/src/flexvpn/paid_provider_contract.py
+backend/src/flexvpn/payment_settlement.py
+backend/src/flexvpn/payments.py
+backend/src/flexvpn/provisioning.py
+backend/src/flexvpn/subscription_api.py
+backend/tests/conftest.py
+backend/tests/paid_fixtures.py (new)
+backend/tests/test_gift_migration.py
+backend/tests/test_gifts.py
+backend/tests/test_inventory.py
+backend/tests/test_live_provisioning_migration.py
+backend/tests/test_orders_migration.py
+backend/tests/test_orders_wallet.py
+backend/tests/test_paid_checkout.py (new)
+backend/tests/test_paid_fulfillment.py
+backend/tests/test_paid_reenable.py
+backend/tests/test_payment_migration.py
+backend/tests/test_payments.py
+backend/tests/test_promotions_controls.py
+backend/tests/test_promotions_migration.py
+backend/tests/test_refund_migration.py
+backend/tests/test_refunds.py
+backend/tests/test_reliability_migration.py
+backend/tests/test_renewal_migration.py
+backend/tests/test_sms_migration.py
+backend/tests/test_sms_settlement.py
+backend/tests/test_test_offer_migration.py
+docs/IMPLEMENTATION_STATUS.md
+docs/PHASE3E3.md
+```
+
+This checkpoint document is the only additional file changed during the preservation turn.
+
 ## Repository and verified baseline
 
 - Repository: `/workspace/flexvpn.`

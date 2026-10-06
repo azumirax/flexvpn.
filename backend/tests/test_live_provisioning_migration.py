@@ -57,6 +57,7 @@ def test_main_to_e2_seconds_preserves_immutable_terms(engine):
             text("SELECT to_jsonb(t) FROM subscription_terms t WHERE id=:term"), params
         ).scalar()
     assert after.pop("duration_seconds") == before.pop("duration_days") * 86400
+    before["validity_start"] = "first_connection"
     assert before == after
     assert "duration_days" not in {
         c["name"] for c in inspect(engine).get_columns("subscription_terms")

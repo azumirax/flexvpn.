@@ -9,7 +9,7 @@ import hashlib
 import io
 import secrets
 from datetime import datetime, timedelta
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -17,6 +17,9 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from flexvpn.paid_checkout import VerifiedAvailability
 
 from flexvpn.audit import AuditAction, AuditTarget, record_payment_action
 from flexvpn.idempotency import IdempotencyConflict, Outcome, execute_once, fingerprint
@@ -193,6 +196,7 @@ def create_attempt(
     *,
     key: str,
     avoid_amount: tuple[UUID, int] | None = None,
+    verification: "VerifiedAvailability | None" = None,
 ) -> AttemptView:
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -232,6 +236,9 @@ def create_attempt(
                 version_id=order.product_version_id,
                 subscription_id=order.target_subscription_id,
             )
+            from flexvpn.paid_checkout import require_verification
+
+            require_verification(session, order, verification)
         if existing:
             _close(session, existing, user_id, "expired", force_manual=True)
         reserve(session, order)

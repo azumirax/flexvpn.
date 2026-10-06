@@ -1,6 +1,8 @@
+from paid_fixtures import create_order
 from uuid import uuid4
 
 import pytest
+from paid_fixtures import availability
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_subscriptions import provision, seed
@@ -35,12 +37,22 @@ def test_cross_group_renewal_blocked_before_new_financial_effects(engine, phase2
         )
         order = None
         if boundary != "quote":
-            order = orders.create_order(session, actor, key="quote", data=request)
+            order = create_order(session, actor, key="quote", data=request)
         if boundary == "payment":
             orders.reserve_funding(
-                session, actor, order.id, key="fund", mode=orders.FundingMode.CASH
+                session,
+                actor,
+                order.id,
+                key="fund",
+                mode=orders.FundingMode.CASH,
+                verification=availability(session, order.id),
             )
-        old = session.get(ProductProviderMapping, data.mapping)
+        old = session.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == data.version,
+                ProductProviderMapping.enabled.is_(True),
+            )
+        )
         old.enabled = False
         session.flush()
         other = provider_config.create_group(
@@ -52,13 +64,22 @@ def test_cross_group_renewal_blocked_before_new_financial_effects(engine, phase2
         provider_config.create_mapping(session, phase2_owner.principal, data.version, other.id)
         with pytest.raises(orders.RenewalGroupUnavailable) as error, session.begin_nested():
             if boundary == "quote":
-                orders.create_order(session, actor, key=str(uuid4()), data=request)
+                create_order(session, actor, key=str(uuid4()), data=request)
             elif boundary == "funding":
                 orders.reserve_funding(
-                    session, actor, order.id, key="fund", mode=orders.FundingMode.CASH
+                    session,
+                    actor,
+                    order.id,
+                    key="fund",
+                    mode=orders.FundingMode.CASH,
                 )
             else:
-                payments.create_attempt(session, actor, order.id, key="attempt")
+                payments.create_attempt(
+                    session,
+                    actor,
+                    order.id,
+                    key="attempt",
+                )
         assert error.value.code == "renewal_group_unavailable"
         assert "این طرح برای تمدید سرویس فعلی قابل استفاده نیست" in str(error.value)
         assert sub.provider_group_id == data.group
@@ -79,7 +100,7 @@ def test_same_group_renewal_keeps_frozen_version(engine, phase2_owner):
         ensure_wallets(session, data.user)
         sub = provision(session, data)
         actor = VerifiedCustomerPrincipal(data.user)
-        order = orders.create_order(
+        order = create_order(
             session,
             actor,
             key="quote",
@@ -91,7 +112,12 @@ def test_same_group_renewal_keeps_frozen_version(engine, phase2_owner):
             ),
         )
         result = orders.reserve_funding(
-            session, actor, order.id, key="fund", mode=orders.FundingMode.CASH
+            session,
+            actor,
+            order.id,
+            key="fund",
+            mode=orders.FundingMode.CASH,
+            verification=availability(session, order.id),
         )
         assert result.product_version_id == data.version
         assert result.target_subscription_id == sub.id

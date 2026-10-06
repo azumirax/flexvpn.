@@ -1,4 +1,5 @@
 # ruff: noqa: F811
+from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -6,6 +7,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from paid_fixtures import availability
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -66,7 +68,14 @@ def grant(session, owner, user, amount=1000000, **values):
 
 
 def fund(session, data, order_id):
-    return orders.reserve_funding(session, data.actor, order_id, key=str(uuid4()), mode="combined")
+    return orders.reserve_funding(
+        session,
+        data.actor,
+        order_id,
+        key=str(uuid4()),
+        mode="combined",
+        verification=availability(session, order_id),
+    )
 
 
 def apply(session, data, order_id, code="SAVE"):
@@ -74,7 +83,13 @@ def apply(session, data, order_id, code="SAVE"):
 
 
 def settle(session, data, order_id):
-    return settle_wallet_order(session, data.actor, order_id, key=str(uuid4()))
+    return settle_wallet_order(
+        session,
+        data.actor,
+        order_id,
+        key=str(uuid4()),
+        verification=availability(session, order_id),
+    )
 
 
 @pytest.mark.parametrize(
@@ -381,7 +396,7 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             order = (
                 make_order(s, data)
                 if order_kind == "purchase"
-                else orders.create_order(
+                else create_order(
                     s,
                     data.actor,
                     key=str(uuid4()),
@@ -395,7 +410,9 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             )
             apply(s, data, order.id)
             fund(s, data, order.id)
-            view = payments.create_attempt(s, data.actor, order.id, key=str(uuid4()))
+            view = payments.create_attempt(
+                s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
+            )
         accept_bank(engine, data, setup, phase2_owner, view)
         if order_kind == "renewal":
             from test_refunds import observe
@@ -536,7 +553,9 @@ def test_silent_block_unblock_across_customer_boundary(
         calls = {
             "order": lambda: make_order(s, data),
             "wallet": lambda: read_wallets(s, data.actor),
-            "checkout": lambda: payments.create_attempt(s, data.actor, order.id, key="attempt"),
+            "checkout": lambda: payments.create_attempt(
+                s, data.actor, order.id, key="attempt", verification=availability(s, order.id)
+            ),
             "discount": lambda: apply(s, data, order.id),
             "referral": lambda: referrals.invitation(s, data.actor),
             "content": lambda: controls.customer_content(s, data.actor, "support"),
@@ -720,7 +739,9 @@ def test_proven_bank_cash_wallet_commission_and_concurrent_settlement(
         )
         old = make_order(s, data)
         fund(s, data, old.id)
-        view = payments.create_attempt(s, data.actor, old.id, key="attempt")
+        view = payments.create_attempt(
+            s, data.actor, old.id, key="attempt", verification=availability(s, old.id)
+        )
     submit(engine, setup, data, view)
     with Session(engine) as s, s.begin():
         attempt = s.scalar(select(PaymentAttempt))
@@ -799,14 +820,20 @@ def test_discount_purchase_renewal_eligibility_and_commission_snapshot(
 ):
     from test_subscriptions import provision, seed
 
+    from flexvpn import provider_config
+
     with Session(engine) as s, s.begin():
         seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
         sub = provision(s, seeded)
+        mapping = provider_config.create_mapping(
+            s, phase2_owner.principal, data.version_id, seeded.group
+        )
+        assert mapping.provider_group_id == sub.provider_group_id
         s.flush()
         recipient = VerifiedCustomerPrincipal(seeded.user)
         discount(s, phase2_owner, order_kind=kind)
         credit(s, data, cash=600000)
-        order = orders.create_order(
+        order = create_order(
             s,
             data.actor,
             key=str(uuid4()),

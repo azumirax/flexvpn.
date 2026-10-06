@@ -1,4 +1,5 @@
 # ruff: noqa: F811
+from paid_fixtures import create_order
 import io
 import re
 import time
@@ -8,6 +9,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from paid_fixtures import availability
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import event, func, select, text
 from sqlalchemy.exc import DBAPIError
@@ -83,8 +85,21 @@ def setup(engine, phase2_owner, tmp_path):
 
 def attempt(session, data, *, key=None):
     order = make_order(session, data)
-    orders.reserve_funding(session, data.actor, order.id, key=str(uuid4()), mode="cash")
-    return order, payments.create_attempt(session, data.actor, order.id, key=key or str(uuid4()))
+    orders.reserve_funding(
+        session,
+        data.actor,
+        order.id,
+        key=str(uuid4()),
+        mode="cash",
+        verification=availability(session, order.id),
+    )
+    return order, payments.create_attempt(
+        session,
+        data.actor,
+        order.id,
+        key=key or str(uuid4()),
+        verification=availability(session, order.id),
+    )
 
 
 def configure(engine, phase2_owner, **kwargs):
@@ -190,10 +205,23 @@ def test_policy_conversion_candidates_maximum_and_exhaustion(engine, setup, data
         assert [v.expected_amount_rial for v in views] == [500071, 500101, 500131]
         assert len({v.public_token for v in views}) == 3
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         before = session.scalar(select(func.count()).select_from(IdempotencyRecord))
         with pytest.raises(payments.PaymentUnavailable, match="temporarily"):
-            payments.create_attempt(session, data.actor, order.id, key="unavailable")
+            payments.create_attempt(
+                session,
+                data.actor,
+                order.id,
+                key="unavailable",
+                verification=availability(session, order.id),
+            )
         assert session.scalar(select(func.count()).select_from(PaymentAttempt)) == 3
         assert session.scalar(select(func.count()).select_from(AmountReservation)) == 3
         assert session.scalar(select(func.count()).select_from(IdempotencyRecord)) == before
@@ -257,7 +285,14 @@ def test_ineligible_destination_not_allocated(
 def test_catalog_and_policy_edits_keep_historical_attempt_terms(engine, setup, data, phase2_owner):  # noqa: F811
     with Session(engine) as session, session.begin():
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         publish_version(
             session,
             phase2_owner.principal,
@@ -269,7 +304,13 @@ def test_catalog_and_policy_edits_keep_historical_attempt_terms(engine, setup, d
                 cost_per_gb_rials=0,
             ),
         )
-        view = payments.create_attempt(session, data.actor, order.id, key="create")
+        view = payments.create_attempt(
+            session,
+            data.actor,
+            order.id,
+            key="create",
+            verification=availability(session, order.id),
+        )
     configure(
         engine, phase2_owner, window_seconds=30, initial_uplift_toman=100, max_uplift_toman=100
     )
@@ -288,22 +329,58 @@ def test_fully_wallet_funded_and_unfunded_order_rejected(engine, setup, data):  
         credit(session, data, cash=500001)
         order = make_order(session, data)
         with pytest.raises(ValueError, match="funding"):
-            payments.create_attempt(session, data.actor, order.id, key="unfunded")
-        funded = orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+            payments.create_attempt(
+                session,
+                data.actor,
+                order.id,
+                key="unfunded",
+                verification=availability(session, order.id),
+            )
+        funded = orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         assert funded.funding.bank_base_remainder_rial == 0
         with pytest.raises(ValueError, match="wallet-funded"):
-            payments.create_attempt(session, data.actor, order.id, key="unnecessary")
+            payments.create_attempt(
+                session,
+                data.actor,
+                order.id,
+                key="unnecessary",
+                verification=availability(session, order.id),
+            )
         assert session.scalar(select(func.count()).select_from(PaymentAttempt)) == 0
 
 
 def test_attempt_idempotency_and_changed_request_conflict(engine, setup, data):  # noqa: F811
     with Session(engine) as session, session.begin():
         order, first = attempt(session, data, key="same")
-        retry = payments.create_attempt(session, data.actor, order.id, key="same")
+        retry = payments.create_attempt(
+            session, data.actor, order.id, key="same", verification=availability(session, order.id)
+        )
         assert first == retry
-        assert payments.create_attempt(session, data.actor, order.id, key="another") == first
+        assert (
+            payments.create_attempt(
+                session,
+                data.actor,
+                order.id,
+                key="another",
+                verification=availability(session, order.id),
+            )
+            == first
+        )
         with pytest.raises(IdempotencyConflict):
-            payments.create_attempt(session, data.actor, uuid4(), key="same")
+            payments.create_attempt(
+                session,
+                data.actor,
+                uuid4(),
+                key="same",
+                verification=availability(session, uuid4()),
+            )
         assert session.scalar(select(func.count()).select_from(PaymentAttempt)) == 1
         assert session.scalar(select(func.count()).select_from(AmountReservation)) == 1
 
@@ -315,7 +392,7 @@ def test_real_postgres_race_reservations_and_retry(engine, setup, data, same_key
         order_ids = []
         for index in range(1 if same_key else 2):
             actor = actors[index]
-            order = orders.create_order(
+            order = create_order(
                 session,
                 actor,
                 key=str(uuid4()),
@@ -323,7 +400,14 @@ def test_real_postgres_race_reservations_and_retry(engine, setup, data, same_key
                     product_id=data.product_id, beneficiary_user_id=actor.user_id
                 ),
             )
-            orders.reserve_funding(session, actor, order.id, key=str(uuid4()), mode="cash")
+            orders.reserve_funding(
+                session,
+                actor,
+                order.id,
+                key=str(uuid4()),
+                mode="cash",
+                verification=availability(session, order.id),
+            )
             order_ids.append(order.id)
     barrier = Barrier(2)
 
@@ -337,6 +421,7 @@ def test_real_postgres_race_reservations_and_retry(engine, setup, data, same_key
                 actors[index],
                 order_ids[0 if same_key else index],
                 key="same" if same_key else str(index),
+                verification=availability(session, order_ids[0 if same_key else index]),
             )
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -358,10 +443,21 @@ def test_expiration_reuse_history_and_idempotent_release(engine, setup, data, ph
                 payments.expire_attempt(session, data.actor, old.public_token, key=key).status
                 == "expired"
             )
-        fresh = payments.create_attempt(session, data.actor, order.id, key="new")
+        fresh = payments.create_attempt(
+            session, data.actor, order.id, key="new", verification=availability(session, order.id)
+        )
         assert fresh.expected_amount_rial == old.expected_amount_rial
         assert fresh.public_token != old.public_token
-        assert payments.create_attempt(session, data.actor, order.id, key="unused-new-key") == fresh
+        assert (
+            payments.create_attempt(
+                session,
+                data.actor,
+                order.id,
+                key="unused-new-key",
+                verification=availability(session, order.id),
+            )
+            == fresh
+        )
         reservations = list(session.scalars(select(AmountReservation)))
         assert len(reservations) == 2 and {r.status for r in reservations} == {"held", "released"}
         assert session.scalar(select(func.count()).select_from(PaymentAttempt)) == 2
@@ -565,7 +661,13 @@ def test_other_customer_denied(engine, setup, data, operation):  # noqa: F811
         elif operation == "late":
             payments.create_late_claim(session, data.recipient, view.public_token, key="other")
         elif operation == "create":
-            payments.create_attempt(session, data.recipient, order.id, key="other")
+            payments.create_attempt(
+                session,
+                data.recipient,
+                order.id,
+                key="other",
+                verification=availability(session, order.id),
+            )
         else:
             payments.expire_attempt(session, data.recipient, view.public_token, key="other")
 
@@ -612,7 +714,14 @@ def test_receipt_and_claim_are_immutable(engine, setup, data, phase2_owner):  # 
 def test_failed_allocation_rolls_back_attempt_reservation_and_audit(engine, setup, data):  # noqa: F811
     with Session(engine) as session, session.begin():
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
 
     def fail(connection, cursor, statement, parameters, context, executemany):
         if statement.startswith("INSERT INTO admin_audit_logs"):
@@ -621,7 +730,13 @@ def test_failed_allocation_rolls_back_attempt_reservation_and_audit(engine, setu
     event.listen(engine, "before_cursor_execute", fail)
     try:
         with Session(engine) as session, session.begin(), pytest.raises(RuntimeError):
-            payments.create_attempt(session, data.actor, order.id, key="failed")
+            payments.create_attempt(
+                session,
+                data.actor,
+                order.id,
+                key="failed",
+                verification=availability(session, order.id),
+            )
     finally:
         event.remove(engine, "before_cursor_execute", fail)
     with Session(engine) as session:
@@ -747,7 +862,14 @@ def test_database_requires_reservation_at_commit(engine, setup, data):
         )
         values = {c.name: getattr(row, c.name) for c in PaymentAttempt.__table__.columns}
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="other-fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="other-fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         values.update(
             id=uuid4(), order_id=order.id, public_token=payments.secrets.token_urlsafe(32)
         )

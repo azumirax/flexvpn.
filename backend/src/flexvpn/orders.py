@@ -22,6 +22,7 @@ from flexvpn.wallet import lock_wallets, spendable
 
 if TYPE_CHECKING:
     from flexvpn.gifts import ConfirmedGift
+    from flexvpn.paid_checkout import VerifiedAvailability
 
 
 class OrderKind(StrEnum):
@@ -250,6 +251,10 @@ def create_order(
         )
         session.add(order)
         session.flush()
+        if user_id == data.beneficiary_user_id and not _automatic:
+            from flexvpn.paid_checkout import freeze_selection
+
+            freeze_selection(session, order)
         if order.target_subscription_id:
             from flexvpn.auto_renew import bind_order_cycle
 
@@ -285,6 +290,7 @@ def reserve_funding(
     mode: FundingMode,
     use_wallet: bool = True,
     _automatic: bool = False,
+    verification: "VerifiedAvailability | None" = None,
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -313,6 +319,9 @@ def reserve_funding(
                 version_id=order.product_version_id,
                 subscription_id=order.target_subscription_id,
             )
+            from flexvpn.paid_checkout import require_verification
+
+            require_verification(session, order, verification)
         is_gift = order.purchaser_user_id != order.beneficiary_user_id
         if is_gift and mode == FundingMode.BONUS:
             raise ValueError("Gifts require cash or bank funding")
