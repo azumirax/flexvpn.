@@ -182,6 +182,21 @@ begins, check the provider and exact Group again. Failure blocks payment/funding
 any new payment attempt. Verify again before the eventual fulfillment mutation. This rule
 is approved but not implemented at the checkpoint.
 
+### Bank settlement after a verified attempt
+
+The owner clarified during continuation that the 120-second handoff gates **new funding
+and payment initiation**, not recognition of an external transfer. Once a bank attempt
+was validly created and presented, valid SMS/manual settlement records PAID and the normal
+financial effects exactly once even after 120 seconds or during a provider outage.
+Settlement retains the existing durable fulfillment request. Provider failure affects
+delivery only: pending reconciliation/retry, one approximately two-minute management
+alert, recovery intent, or one-hour/definitive-failure manual review. No repayment,
+automatic refund, duplicate attempt or fabricated delivery is permitted.
+
+Deterministic acceptance must cover settlement before/after 120 seconds with an unavailable
+provider, settlement after 120 seconds with an available provider, duplicate SMS/manual
+settlement, recovery after PAID/pending, and outage through the manual-review threshold.
+
 The latest recorded focused regression passed **294 tests in 118.02 seconds**; the exact
 command, subsequent untested edits, structural checks and remaining work are recorded in
 [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md). No full regression or live acceptance

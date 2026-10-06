@@ -1,10 +1,12 @@
 # ruff: noqa: F811
+from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from paid_fixtures import availability
 from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
@@ -19,10 +21,12 @@ from flexvpn.customer_controls import set_block
 from flexvpn.models import (
     DiscountRedemption,
     JournalEntry,
+    OrderProviderSelection,
     OrderSettlement,
     PaymentAttempt,
     PaymentReview,
     PromotionalGrant,
+    ProviderConnection,
     ProviderOperation,
     RefundCase,
     RefundEffect,
@@ -54,22 +58,23 @@ def policy(s, owner, **kwargs):
 def wallet_order(s, data, cash=500001, promo=0):
     credit(s, data, cash=cash, promotional=promo)
     order = make_order(s, data)
-    orders.reserve_funding(s, data.actor, order.id, key=str(uuid4()), mode="combined")
-    settle_wallet_order(s, data.actor, order.id, key=str(uuid4()))
+    orders.reserve_funding(
+        s,
+        data.actor,
+        order.id,
+        key=str(uuid4()),
+        mode="combined",
+        verification=availability(s, order.id),
+    )
+    settle_wallet_order(
+        s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
+    )
     return order.id
 
 
 def deliver(s, owner, data, order_id):
-    connection = provider_config.create_connection(
-        s, owner.principal, provider_config.ConnectionInput(**CONNECTION)
-    )
-    group = provider_config.create_group(
-        s,
-        owner.principal,
-        connection.id,
-        provider_config.GroupInput(name="all", external_id="fixture"),
-    )
-    provider_config.create_mapping(s, owner.principal, data.version_id, group.id)
+    selection = s.get(OrderProviderSelection, order_id)
+    connection = s.get(ProviderConnection, selection.provider_connection_id)
     sub = subscriptions.prepare_paid_subscription(
         s, user_id=data.actor.user_id, product_id=data.product_id, source_ref=order_id
     )
@@ -115,7 +120,7 @@ def bank_order(engine, setup, data, owner, *, cash=0, promo=0, target=None):
         order = (
             make_order(s, data)
             if target is None
-            else orders.create_order(
+            else create_order(
                 s,
                 data.actor,
                 key=str(uuid4()),
@@ -127,8 +132,17 @@ def bank_order(engine, setup, data, owner, *, cash=0, promo=0, target=None):
                 ),
             )
         )
-        orders.reserve_funding(s, data.actor, order.id, key=str(uuid4()), mode="combined")
-        attempt = payments.create_attempt(s, data.actor, order.id, key=str(uuid4()))
+        orders.reserve_funding(
+            s,
+            data.actor,
+            order.id,
+            key=str(uuid4()),
+            mode="combined",
+            verification=availability(s, order.id),
+        )
+        attempt = payments.create_attempt(
+            s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
+        )
     submit(engine, setup, data, attempt)
     with Session(engine) as s, s.begin():
         attempt_id = s.scalar(select(PaymentAttempt.id).where(PaymentAttempt.order_id == order.id))
@@ -355,8 +369,12 @@ def test_discount_stays_consumed_buyer_history(engine, data, phase2_owner):
         credit(s, data, cash=400000)
         order = make_order(s, data)
         promotions.apply_discount(s, data.actor, order.id, key="apply", code="TEST")
-        orders.reserve_funding(s, data.actor, order.id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, order.id, key="settle")
+        orders.reserve_funding(
+            s, data.actor, order.id, key="fund", mode="cash", verification=availability(s, order.id)
+        )
+        settle_wallet_order(
+            s, data.actor, order.id, key="settle", verification=availability(s, order.id)
+        )
         refunds.request_refund(
             s, phase2_owner.principal, order.id, key="refund", category="SERVICE_NOT_DELIVERED"
         )
@@ -416,16 +434,6 @@ def test_referral_recovery_no_future_cash_capture(engine, setup, data, phase2_ow
 def test_pending_provision_permanently_fenced(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         oid = wallet_order(s, data)
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
-        )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
         sub = subscriptions.prepare_paid_subscription(
             s, user_id=data.actor.user_id, product_id=data.product_id, source_ref=oid
         )
@@ -498,7 +506,7 @@ def test_concurrent_refund_actions(engine, setup, data, phase2_owner, action):
 
 
 def renewal(s, data, sub):
-    order = orders.create_order(
+    order = create_order(
         s,
         data.actor,
         key=str(uuid4()),
@@ -509,8 +517,17 @@ def renewal(s, data, sub):
             target_subscription_id=sub.id,
         ),
     )
-    orders.reserve_funding(s, data.actor, order.id, key=str(uuid4()), mode="cash")
-    settle_wallet_order(s, data.actor, order.id, key=str(uuid4()))
+    orders.reserve_funding(
+        s,
+        data.actor,
+        order.id,
+        key=str(uuid4()),
+        mode="cash",
+        verification=availability(s, order.id),
+    )
+    settle_wallet_order(
+        s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
+    )
     op = subscriptions.prepare_renewal(
         s,
         subscription_id=sub.id,
@@ -654,7 +671,14 @@ def test_refund_competing_customer_and_wallet_actions(engine, data, phase2_owner
                     )
                 else:
                     spend = make_order(s, data)
-                    orders.reserve_funding(s, data.actor, spend.id, key="spend", mode="cash")
+                    orders.reserve_funding(
+                        s,
+                        data.actor,
+                        spend.id,
+                        key="spend",
+                        mode="cash",
+                        verification=availability(s, spend.id),
+                    )
                 return True
         except ValueError:
             return False
@@ -673,16 +697,7 @@ def test_refund_competing_customer_and_wallet_actions(engine, data, phase2_owner
 def test_refund_vs_fulfillment_fence(engine, data, phase2_owner, stage):
     with Session(engine) as s, s.begin():
         oid = wallet_order(s, data)
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
-        )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
+        selection = s.get(OrderProviderSelection, oid)
         op_id = None
         if stage != "creation":
             subscriptions.prepare_paid_subscription(
@@ -691,7 +706,7 @@ def test_refund_vs_fulfillment_fence(engine, data, phase2_owner, stage):
             op_id = s.scalar(
                 select(ProviderOperation.id).where(ProviderOperation.business_key == oid)
             )
-        connection_id = connection.id
+        connection_id = selection.provider_connection_id
     barrier = Barrier(2)
 
     def run(i):
@@ -964,7 +979,7 @@ def test_trial_target_has_no_refund(engine, data, phase2_owner):
         )
         credit(s, data, cash=500001)
         provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
-        order = orders.create_order(
+        order = create_order(
             s,
             data.actor,
             key="renewal",
@@ -975,8 +990,12 @@ def test_trial_target_has_no_refund(engine, data, phase2_owner):
                 target_subscription_id=trial.subscription_id,
             ),
         )
-        orders.reserve_funding(s, data.actor, order.id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, order.id, key="settle")
+        orders.reserve_funding(
+            s, data.actor, order.id, key="fund", mode="cash", verification=availability(s, order.id)
+        )
+        settle_wallet_order(
+            s, data.actor, order.id, key="settle", verification=availability(s, order.id)
+        )
         with pytest.raises(ValueError, match="TRIAL"):
             refunds.request_refund(
                 s, phase2_owner.principal, order.id, key="refund", category="SERVICE_NOT_DELIVERED"

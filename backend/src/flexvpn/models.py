@@ -2109,11 +2109,15 @@ class PaidFulfillment(Base):
 class OrderProviderSelection(Base):
     __tablename__ = "order_provider_selections"
     order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    product_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
     mapping_id: Mapped[UUID] = mapped_column(ForeignKey("product_provider_mappings.id"))
     profile_id: Mapped[UUID] = mapped_column(ForeignKey("provisioning_profiles.id"))
     provider_group_id: Mapped[UUID] = mapped_column(ForeignKey("provider_groups.id"))
     provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
     endpoint: Mapped[str] = mapped_column(String(2048))
+    group_external_id: Mapped[str] = mapped_column(String(200))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

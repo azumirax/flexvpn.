@@ -248,6 +248,9 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
         if selection is None:
             record_problem(session, order_id, definitive=True)
             return
+        from flexvpn.paid_checkout import selected
+
+        selected(session, order, lock=True)
         operation_id = operation.id if operation else None
         if operation is None and order.kind == "purchase":
             subscriptions.prepare_paid_subscription(
@@ -324,7 +327,16 @@ def maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> No
             asyncio.run(execute_paid_order(engine, claim.aggregate_id, factory))
         except (ProviderError, ValueError):
             with Session(engine) as session, session.begin():
-                finished = record_problem(session, claim.aggregate_id)
+                operation = session.scalar(
+                    select(ProviderOperation).where(
+                        ProviderOperation.business_key == claim.aggregate_id
+                    )
+                )
+                finished = record_problem(
+                    session,
+                    claim.aggregate_id,
+                    definitive=operation is not None and operation.status == "failed",
+                )
             if not finished:
                 acknowledge(
                     engine,

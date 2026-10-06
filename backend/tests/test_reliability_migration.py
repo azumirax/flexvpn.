@@ -47,6 +47,10 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
             row = json.loads(raw)
             if table == "subscription_terms" and "duration_days" in row:
                 row["duration_seconds"] = row.pop("duration_days") * 86400
+            if table == "subscription_terms":
+                # Older schemas encode initial versus renewal timing in grant_kind.
+                expected_start = "renewal" if row["grant_kind"] == "renewal" else "first_connection"
+                assert row.setdefault("validity_start", expected_start) == expected_start
             return json.dumps(row, sort_keys=True)
 
         with engine.connect() as connection:
@@ -76,7 +80,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0015_live_provisioning"})
+        assert migration_heads() == frozenset({"0016_paid_fulfillment"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)

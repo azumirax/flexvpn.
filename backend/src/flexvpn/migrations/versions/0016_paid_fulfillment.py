@@ -235,11 +235,15 @@ CREATE TABLE paid_mutation_results (
 TABLES += """
 CREATE TABLE order_provider_selections (
 	order_id UUID NOT NULL,
+	product_version_id UUID NOT NULL REFERENCES product_versions(id),
 	mapping_id UUID NOT NULL,
 	profile_id UUID NOT NULL,
 	provider_group_id UUID NOT NULL,
 	provider_connection_id UUID NOT NULL,
 	endpoint VARCHAR(2048) NOT NULL,
+	group_external_id VARCHAR(200) NOT NULL,
+	secret_ref VARCHAR(512) NOT NULL,
+	verified_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL,
 	PRIMARY KEY (order_id),
 	FOREIGN KEY(order_id) REFERENCES service_orders (id),

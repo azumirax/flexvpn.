@@ -898,3 +898,15 @@ fully behaviorally retested. The approved later-re-enable fallback does not bloc
 The approved live pre-financial check and 120-second handoff remain unimplemented.
 See [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md) for the exact handoff and validation
 boundary. No additional tests or implementation are authorized during this pause.
+
+Continuation resumed on the exact saved checkpoint `2c6e3fe298b104ec51e41437d222324de9a7efe2`.
+Run `37312896175`'s 13 backend failures were reproduced locally, then all 13 passed after
+reviewed current-head expectations, explicit validity-start snapshot expectations, and a
+same-Group promotion renewal fixture correction. Production guards and historical downgrade
+targets were unchanged. Focused paid re-enable/fulfillment/contract, live provisioning,
+provider mutations, adapter, subscriptions and refunds: **295 passed**, including the
+previously unexecuted lost-staging case. Test-repair Ruff/format and diff whitespace checks
+passed. No full regression, live acceptance or E.3A completion is claimed.
+
+The owner clarified that valid incoming bank settlement remains independent of provider
+availability after an initially verified payment attempt; see `PHASE3E3.md`.

@@ -1,6 +1,7 @@
 # ruff: noqa: F811
 """Owned synthetic v5.4.1 lifecycle with real immutable PostgreSQL evidence."""
 
+from paid_fixtures import create_order
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
@@ -8,6 +9,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from paid_fixtures import availability
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_live_provisioning import Panel
@@ -148,7 +150,7 @@ def test_pending_renewal_activation_and_later_reenable_fallback(
     toggle(engine, phase2_owner, sid, panel, disabled=True)
     with Session(engine) as s, s.begin():
         credit(s, data, cash=500001)
-        order = orders.create_order(
+        order = create_order(
             s,
             data.actor,
             key=str(uuid4()),
@@ -159,8 +161,17 @@ def test_pending_renewal_activation_and_later_reenable_fallback(
                 target_subscription_id=sid,
             ),
         )
-        orders.reserve_funding(s, data.actor, order.id, key=str(uuid4()), mode="combined")
-        settle_wallet_order(s, data.actor, order.id, key=str(uuid4()))
+        orders.reserve_funding(
+            s,
+            data.actor,
+            order.id,
+            key=str(uuid4()),
+            mode="combined",
+            verification=availability(s, order.id),
+        )
+        settle_wallet_order(
+            s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
+        )
         renewal_order_id = order.id
     snapshot = asyncio.run(
         panel.factory(CONNECTION["endpoint"], CONNECTION["secret_ref"]).read_account("1")

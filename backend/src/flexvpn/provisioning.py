@@ -638,7 +638,7 @@ async def _poll_subscription(
             if current.state == "on_hold":
                 traffic_at = snapshot.connection.latest_traffic_at
                 if (
-                    snapshot.usage.used_bytes > 0
+                    paid_mutations.qualifying_cycle_usage(session, current, snapshot)
                     and traffic_at
                     and traffic_at >= max(binding.created_at, term.effective_at)
                 ):

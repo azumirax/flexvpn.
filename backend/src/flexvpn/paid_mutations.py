@@ -127,7 +127,10 @@ async def renew(
         verify_renewal(intent, snapshot)
         return snapshot
     if (
-        snapshot.usage.limit_bytes != intent.previous_limit
+        snapshot.state != intent.previous_state
+        or snapshot.expires_at != intent.previous_expiry
+        or snapshot.on_hold_duration_seconds != intent.previous_on_hold_duration
+        or snapshot.usage.limit_bytes != intent.previous_limit
         or snapshot.usage.used_bytes < intent.previous_used
         or snapshot.usage.lifetime_used_bytes - snapshot.usage.used_bytes
         != intent.previous_lifetime - intent.previous_used
@@ -267,3 +270,26 @@ def confirmed_limit(session: Session, sub: Subscription) -> int:
     if term is None:
         raise ProviderError(Code.CONFLICT)
     return term.resulting_bytes
+
+
+def qualifying_cycle_usage(
+    session: Session, sub: Subscription, snapshot: ProviderAccountSnapshot
+) -> bool:
+    """Renewed first use requires an increase beyond the confirmed new-cycle baseline."""
+    baseline = session.scalar(
+        select(ProviderObservation)
+        .join(PaidMutationResult, PaidMutationResult.observation_id == ProviderObservation.id)
+        .where(PaidMutationResult.term_id == sub.confirmed_term_id)
+        .order_by(ProviderObservation.observed_at.desc())
+        .limit(1)
+    )
+    if baseline is None:
+        term = session.get(SubscriptionTerm, sub.confirmed_term_id)
+        return term is not None and term.grant_kind != "renewal" and snapshot.usage.used_bytes > 0
+    return bool(
+        snapshot.usage.used_bytes > baseline.used_bytes
+        and snapshot.usage.lifetime_used_bytes - snapshot.usage.used_bytes
+        == baseline.lifetime_bytes - baseline.used_bytes
+        and snapshot.connection.latest_traffic_at is not None
+        and snapshot.connection.latest_traffic_at >= baseline.observed_at
+    )

@@ -1,9 +1,11 @@
+from paid_fixtures import create_order
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
+from paid_fixtures import availability
 from pydantic import ValidationError
 from sqlalchemy import event, func, select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -84,7 +86,7 @@ def credit(session, data, *, cash=0, promotional=0):
 
 
 def make_order(session, data, *, gift=False, key=None):
-    return orders.create_order(
+    return create_order(
         session,
         data.actor,
         key=key or str(uuid4()),
@@ -132,7 +134,7 @@ def test_unverified_or_inactive_recipient_rejected(engine, data, missing_identit
             recipient = data.recipient.user_id
             session.execute(update(User).where(User.id == recipient).values(is_active=False))
         with pytest.raises(PermissionError):
-            orders.create_order(
+            create_order(
                 session,
                 data.actor,
                 key="reject",
@@ -158,7 +160,7 @@ def test_renewal_target_ownership_and_private_projection(engine, phase2_owner, g
         sub = provision(session, seed)
         from gift_helpers import renewal_confirmation
 
-        order = orders.create_order(
+        order = create_order(
             session,
             actor,
             key="renew",
@@ -185,7 +187,7 @@ def test_renewal_target_ownership_and_private_projection(engine, phase2_owner, g
         )
         wrong_user = link_telegram_identity(session, telegram_id=333).user_id
         with pytest.raises((ValueError, PermissionError)):
-            orders.create_order(
+            create_order(
                 session,
                 actor,
                 key="bad",
@@ -235,7 +237,12 @@ def test_later_catalog_changes_never_reprice_order(engine, data, phase2_owner):
         set_product_state(session, phase2_owner.principal, data.product_id, Availability.ARCHIVED)
     with Session(engine) as session, session.begin():
         funded = orders.reserve_funding(
-            session, data.actor, original.id, key="fund", mode=orders.FundingMode.COMBINED
+            session,
+            data.actor,
+            original.id,
+            key="fund",
+            mode=orders.FundingMode.COMBINED,
+            verification=availability(session, original.id),
         )
         assert funded.service_amount_rial == 500_001
         assert funded.funding.bank_base_remainder_rial == 500_001
@@ -264,7 +271,12 @@ def test_funding_allocations_integer_rials_and_holds(engine, data, mode, cash, p
         credit(session, data, cash=cash, promotional=promo)
         order = make_order(session, data)
         result = orders.reserve_funding(
-            session, data.actor, order.id, key="fund", mode=orders.FundingMode(mode)
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode=orders.FundingMode(mode),
+            verification=availability(session, order.id),
         )
         funding = result.funding
         assert (
@@ -292,7 +304,14 @@ def test_release_idempotency_and_retained_history(engine, data, invalidate):
     with Session(engine) as session, session.begin():
         credit(session, data, cash=100_000, promotional=200_000)
         order = make_order(session, data)
-        funded = orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
+        funded = orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="combined",
+            verification=availability(session, order.id),
+        )
         assert amounts(session, data)["cash"].available_balance_rial == 0
     for key in ("close", "close", "another-close"):
         with Session(engine) as session, session.begin():
@@ -323,19 +342,55 @@ def test_idempotency_conflicts_and_replay(engine, data):
         assert make_order(session, data, key="create").id == order.id
         with pytest.raises(IdempotencyConflict):
             make_order(session, data, gift=True, key="create")
-        funded = orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        funded = orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         assert (
-            orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash") == funded
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="fund",
+                mode="cash",
+                verification=availability(session, order.id),
+            )
+            == funded
         )
         with pytest.raises(IdempotencyConflict):
-            orders.reserve_funding(session, data.actor, order.id, key="fund", mode="bonus")
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="fund",
+                mode="bonus",
+                verification=availability(session, order.id),
+            )
         with pytest.raises(ValueError, match="pending"):
-            orders.reserve_funding(session, data.actor, order.id, key="new-key", mode="cash")
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="new-key",
+                mode="cash",
+                verification=availability(session, order.id),
+            )
         orders.close_order(session, data.actor, order.id, key="close")
         with pytest.raises(IdempotencyConflict):
             orders.close_order(session, data.actor, order.id, key="close", invalidate=True)
         assert (
-            orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash").status
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="fund",
+                mode="cash",
+                verification=availability(session, order.id),
+            ).status
             == "cancelled"
         )
         assert session.scalar(select(func.count()).select_from(WalletHold)) == 1
@@ -349,7 +404,14 @@ def test_customer_cannot_access_another_purchasers_order(engine, data, operation
             if operation == "read":
                 orders.read_order(session, data.recipient, order.id)
             elif operation == "fund":
-                orders.reserve_funding(session, data.recipient, order.id, key="x", mode="cash")
+                orders.reserve_funding(
+                    session,
+                    data.recipient,
+                    order.id,
+                    key="x",
+                    mode="cash",
+                    verification=availability(session, order.id),
+                )
             else:
                 orders.close_order(session, data.recipient, order.id, key="x")
         with pytest.raises(TypeError):
@@ -388,7 +450,14 @@ def test_db_history_cannot_be_deleted(engine, data, table):
     with Session(engine) as session, session.begin():
         credit(session, data, cash=500_001)
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
     with engine.begin() as connection, pytest.raises(DBAPIError):
         connection.execute(text(f"DELETE FROM {table}"))
 
@@ -397,7 +466,14 @@ def test_wallet_posting_cannot_spend_active_holds(engine, data):
     with Session(engine) as session, session.begin():
         credit(session, data, cash=500_001)
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
     with Session(engine) as session, pytest.raises(DBAPIError), session.begin():
         entry = create_entry(
             session,
@@ -437,7 +513,14 @@ def test_partial_failure_rolls_back_plan_holds_audit_and_key(engine, data):
         """)
         )
         with pytest.raises(DBAPIError, match="fixture failure"):
-            orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="fund",
+                mode="combined",
+                verification=availability(session, order.id),
+            )
         assert session.scalar(select(func.count()).select_from(WalletHold)) == 0
         assert session.get(OrderFunding, order.id) is None
         assert orders.read_order(session, data.actor, order.id).status == "pending"
@@ -454,7 +537,14 @@ def test_partial_failure_rolls_back_plan_holds_audit_and_key(engine, data):
                 "DROP TRIGGER zz_fixture_fail ON wallet_holds; DROP FUNCTION fixture_reject_promo()"
             )
         )
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="combined",
+            verification=availability(session, order.id),
+        )
 
 
 def test_cancellation_only_releases_its_order(engine, data):
@@ -462,7 +552,14 @@ def test_cancellation_only_releases_its_order(engine, data):
         credit(session, data, cash=1_000_002)
         first, second = make_order(session, data), make_order(session, data)
         for order in (first, second):
-            orders.reserve_funding(session, data.actor, order.id, key=str(order.id), mode="cash")
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key=str(order.id),
+                mode="cash",
+                verification=availability(session, order.id),
+            )
         orders.close_order(session, data.actor, first.id, key="close")
         assert amounts(session, data)["cash"].available_balance_rial == 500_001
         assert (
@@ -482,7 +579,14 @@ def test_concurrent_funding_never_double_reserves(engine, data, mode):
         with Session(engine) as session, session.begin():
             session.execute(text("SET LOCAL lock_timeout='5s'"))
             barrier.wait(timeout=5)
-            return orders.reserve_funding(session, data.actor, oid, key=str(oid), mode=mode).funding
+            return orders.reserve_funding(
+                session,
+                data.actor,
+                oid,
+                key=str(oid),
+                mode=mode,
+                verification=availability(session, oid),
+            ).funding
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(reserve, order_ids))
@@ -503,7 +607,14 @@ def test_concurrent_same_key_has_one_business_effect(engine, data):
         with Session(engine) as session, session.begin():
             barrier.wait(timeout=5)
             order = make_order(session, data, key="same")
-            return orders.reserve_funding(session, data.actor, order.id, key="same", mode="cash").id
+            return orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="same",
+                mode="cash",
+                verification=availability(session, order.id),
+            ).id
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         assert len(set(pool.map(request, range(4)))) == 1
@@ -572,7 +683,14 @@ def test_wallet_lock_order_is_sorted_for_all_funding_modes(engine, data):
 
         event.listen(engine, "before_cursor_execute", capture)
         try:
-            orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="fund",
+                mode="combined",
+                verification=availability(session, order.id),
+            )
         finally:
             event.remove(engine, "before_cursor_execute", capture)
         assert seen == sorted([data.cash, data.promotional])
@@ -586,7 +704,14 @@ def test_db_rejects_incoherent_funding(engine, data, corruption):
         credit(session, data, cash=500_001)
         order = make_order(session, data)
         if corruption in ("release_active", "funding_edit"):
-            orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+            orders.reserve_funding(
+                session,
+                data.actor,
+                order.id,
+                key="fund",
+                mode="cash",
+                verification=availability(session, order.id),
+            )
     with Session(engine) as session, pytest.raises(DBAPIError), session.begin():
         if corruption == "missing_holds":
             session.add(
@@ -627,7 +752,14 @@ def test_outer_transaction_rolls_back_all_effects(engine, data):
     with Session(engine) as session, pytest.raises(RuntimeError), session.begin():
         credit(session, data, cash=500_001)
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         raise RuntimeError("abort caller")
     with Session(engine) as session:
         for model in (ServiceOrder, OrderFunding, WalletHold, IdempotencyRecord, JournalEntry):
@@ -695,7 +827,14 @@ def test_disabled_wallet_and_unposted_credit_are_not_spendable(engine, data):
             update(LedgerAccount).where(LedgerAccount.id == data.cash).values(enabled=False)
         )
         order = make_order(session, data)
-        funded = orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
+        funded = orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="combined",
+            verification=availability(session, order.id),
+        )
         assert funded.funding.bank_base_remainder_rial == 500_001
         assert amounts(session, data)["promotional"].posted_balance_rial == 0
 
@@ -713,7 +852,14 @@ def test_concurrent_close_and_funding_cannot_orphan_holds(engine, data):
                 orders.close_order(session, data.actor, oid, key="close")
             else:
                 try:
-                    orders.reserve_funding(session, data.actor, oid, key="fund", mode="cash")
+                    orders.reserve_funding(
+                        session,
+                        data.actor,
+                        oid,
+                        key="fund",
+                        mode="cash",
+                        verification=availability(session, oid),
+                    )
                 except ValueError as exc:
                     assert "pending" in str(exc)
 

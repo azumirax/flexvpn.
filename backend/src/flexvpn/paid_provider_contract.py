@@ -14,6 +14,9 @@ class RenewalIntent(BaseModel):
     state: Literal["active", "on_hold", "disabled"]
     validity_start: Literal["renewal", "first_connection", "re_enable"]
     observed_at: datetime
+    previous_state: str
+    previous_expiry: datetime | None
+    previous_on_hold_duration: int | None
     previous_limit: int = Field(strict=True, gt=0, le=2**63 - 1)
     previous_used: int = Field(strict=True, ge=0, le=2**63 - 1)
     previous_lifetime: int = Field(strict=True, ge=0, le=2**63 - 1)
@@ -105,6 +108,9 @@ def plan_renewal(
         state=state,
         validity_start=validity,
         observed_at=snapshot.observed_at,
+        previous_state=snapshot.state,
+        previous_expiry=snapshot.expires_at,
+        previous_on_hold_duration=snapshot.on_hold_duration_seconds,
         previous_limit=usage.limit_bytes,
         previous_used=usage.used_bytes,
         previous_lifetime=usage.lifetime_used_bytes,
