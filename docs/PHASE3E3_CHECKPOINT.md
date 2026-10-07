@@ -1,11 +1,244 @@
 # Phase 3-E.3A continuation checkpoint
 
-**IMPLEMENTATION READY FOR CONTROLLED LIVE VALIDATION; E.3A is not complete.**
+**E.3A LIVE VALIDATION PASSED. All owned accounts (2847, 2848, 2849) are independently verified absent. Full E.3A completion remains gated on green Draft PR/CI.**
 This checkpoint preserves the validated implementation on top of
 `3362e071cf5ab7b0e11a9359f1147858db6fe97c`, preserving
 `2c6e3fe` in history. The current continuation section below supersedes historical
-stop/ambiguity instructions. No E.3B, merge, deployment, live credential reuse or
-Telegram delivery is authorized. A new credential is required at the live boundary.
+stop/ambiguity instructions. The final live acceptance section below is authoritative;
+earlier sections retain historical progress, not current blockers or instructions.
+No E.3B, merge, deployment, further live mutations or Telegram delivery is authorized.
+
+## Final live acceptance and cleanup — 2026-10-07
+
+Validated application HEAD: `e3558ba90192aeb52826c43e91df067ff6620778`, branch
+`feat/phase3-e3a-paid-provider-fulfillment`. This final checkpoint changes documentation
+only. On resumption the only working-tree changes were the three retained status
+documents; source was unchanged. Credential availability was checked without exposing
+its value, injected proxies were preserved, and complete fresh Group discovery confirmed
+exactly one active `Test` (discovered ID 9, never a permanent configured constant).
+
+Run `88816538-ebf9-4eee-9bfa-1309d3f420e7` used only owned account **2849**, username
+`fx_0e85069b48abef7fb0e23278f77e2`, ownership marker
+`flexvpn:15549e63-15a9-45e6-9b7f-4633e2b24a46`, and isolated synthetic financial state.
+Frozen Profile `dfedfc08-27ea-45e2-8af0-4e9f0f179a8a`, connection
+`a5d59b23-4880-41ed-af81-8227171f16f4`, mapped Group and panel origin were retained and
+verified by production orchestration. No real customer, bank/SMS payment, or unrelated
+configuration was used. The owner generated both traffic samples and confirmed
+disconnection; Codex never acted as a VPN client. No further traffic was required.
+
+| Remaining live scenario | Result and retained evidence |
+| --- | --- |
+| Used expired-service renewal | PASS: provider-confirmed Expired fixture renewed to On Hold, null expiry, 86,400-second pending duration, retained 10,491,880-byte current/lifetime baseline. Fixture expiry preparation is disclosed in the historical section below. |
+| Historical-usage rejection | PASS: pre-traffic production polls rejected unchanged historical counters; no new activation/expiry or first-use event. |
+| Additional pending-cycle renewal | PASS: +50,000,000 bytes from a two-day plan raised quota to 250,000,000 while preserving the original 86,400-second pending duration and unset expiry. |
+| Renewed first qualifying use | PASS: owner traffic raised current/lifetime usage to 12,405,543, a 1,913,663-byte qualifying delta. Exactly one renewed-cycle activation; repeated polling retained expiry `2026-10-08T13:20:04.241017Z`. |
+| Nonzero reset accounting | PASS: the single owner-approved disabled-renewal/re-enable exception completed with exact arithmetic below, one reset, no duplicate renewal or activation, and provider-confirmed full duration. |
+| Delayed active renewal | PASS within bounded live scope: 15.015455 seconds of real undispatched delay, one append-only replan and one write; provider confirmed the freshly anchored full 172,800-second entitlement. |
+
+The renewed-cycle provider expiry implies start `2026-10-07T13:20:04.241017Z` for
+86,400 seconds. Application observed activation at latest provider traffic timestamp
+`2026-10-07T13:22:22.422718Z`; that observation is not an exact first-session timestamp.
+Polling did not silently extend provider expiry. Initial and renewed first-use events
+totalled two, with no duplicate new-cycle event.
+
+Delayed renewal was already complete before interruption and was not repeated. Order
+`e502ec9b-0c90-48f8-9a26-04106b310a2d`, operation
+`8eaad987-b0e4-4ee8-acf3-b1026ee1cf99` retained original intent expiry
+`2026-10-09T13:26:13.549183Z` and appended a replan with provider-confirmed expiry
+`2026-10-09T13:26:29.467247Z`. It added 50,000,000 bytes, yielding quota 300,000,000,
+usage/lifetime 12,405,543 and remaining 287,594,457. This preserved the full purchased
+duration from the fresh dispatch anchor; time did not stack onto the previous term.
+
+### Interrupted-sequence reconciliation and exact nonzero accounting
+
+Fresh provider read-back at `2026-10-07T20:35:11.511710Z` matched the delayed-renewal
+result. Durable operations, intents, dispatches and results showed the initial provision
+and three renewals succeeded, no uncertain dispatch, and **no start of the approved
+nonzero disable/renew/re-enable sequence**. Therefore exactly that one sequence was
+executed, without repeating prior purchase, replay, fallback, configuration or traffic
+tests. Synthetic renewal order: `4bf18256-1363-45ce-9bde-d75a4f981046`.
+
+| Provider evidence | Before sequence | After disabled renewal / before reset | After authorized re-enable/reset |
+| --- | ---: | ---: | ---: |
+| Lifecycle | Active | Disabled | Active |
+| Limit, bytes | 300,000,000 | 350,000,000 | 337,594,457 |
+| Current usage, bytes | 12,405,543 | 12,405,543 | 0 |
+| Lifetime usage, bytes | 12,405,543 | 12,405,543 | 12,405,543 |
+| Remaining traffic, bytes | 287,594,457 | 337,594,457 | 337,594,457 |
+
+Purchased entitlement was exactly **50,000,000 bytes and 172,800 seconds**:
+`287,594,457 + 50,000,000 = 337,594,457` and
+`350,000,000 - 12,405,543 = 337,594,457`. Resetting current usage preserved lifetime
+history and exact remaining bytes: no traffic loss or duplicate entitlement. Renewal
+stayed Disabled with expiry unset and full duration pending until authorized re-enable.
+Provider activation was `2026-10-07T20:37:34.321275Z`, expiry
+`2026-10-09T20:37:34.321275Z`: exactly 172,800 seconds. No next plan remained staged.
+
+Durable and instrumented request evidence confirmed one renewal settlement, one renewal
+term, one reset dispatch and one provider reset call. The three new operations
+(disable, renewal, enable) succeeded. Exactly four scenario writes targeted 2849:
+disable, renew, stage, activate-next/reset; no second reset or duplicate activation.
+First-connection event count stayed two. The earlier approved later-re-enable fallback
+remains PASS with one durable manual-review intent and zero unsafe writes; it was not
+rerun or falsely converted into success.
+
+### Final cleanup and targeted regression
+
+Ownership was checked immediately before deletion. Account **2849** / username
+`fx_0e85069b48abef7fb0e23278f77e2` was deleted with **HTTP 204**. Independent fresh
+queries by **ID returned HTTP 404** and by **username returned HTTP 404**, verified
+`2026-10-07T20:37:35.694053Z`. Accounts 2847/2848 remained previously cleaned and were
+not reused. All recorded writes were guarded by exact owned ID/username/marker/Group;
+there were no unrelated mutation targets. This establishes this validation's scope,
+not an assertion that other panel users performed no concurrent activity.
+
+Sanitized durable evidence outside Git: `manifest.json`, `renewed-cycle.json`,
+`completion.json`, and `nonzero-reset.json` under `/tmp/flexvpn-e3a-usage-I3cZi7oD/`,
+plus normalized application evidence in isolated `flexvpn_e3a_usage_test`. Manifest
+status is `live_validation_passed_cleaned`, cleanup pending is false. Runtime files,
+credentials, subscriptions and database contents are excluded from this checkpoint;
+this document preserves results if the temporary environment is replaced.
+
+Post-live regression on separate `flexvpn_e3a_postlive_test`, using the existing locked
+environment (from `backend/`, with `PYTHONDONTWRITEBYTECODE=1`):
+
+```text
+pytest -q -p no:cacheprovider tests/test_paid_cycle.py tests/test_paid_reenable.py tests/test_paid_renewal_recovery.py::test_undispatched_recovery_supersedes_once_and_preserves_full_duration tests/test_paid_provider_contract.py::test_disabled_reenable_balances_reset_and_starts_full_duration_after_five_days
+```
+
+**13 passed, 1 existing Starlette/httpx deprecation warning, 21.57 seconds.** No
+application source changed and no full-suite rerun is claimed. Documentation diff
+whitespace and credential-pattern scan passed; only the three status documents enter
+Git. The dedicated PostgreSQL container is stopped with synthetic evidence retained.
+
+Remaining limits: live delayed dispatch covered approximately 15 seconds, not multi-hour
+delay or concurrent consumption; longer-delay behavior has deterministic coverage.
+Payment acceptance used synthetic received-payment evidence and local adapter outage,
+not real bank/SMS or a real panel outage. Exact first-session timestamp is not exposed
+by the observed usage timestamp. These limits do not reopen the completed bounded live
+checks. **Draft PR/CI is not verified green; full E.3A is not marked complete.**
+No E.3B, merge or deployment occurred.
+
+## Historical owner-generated usage handoff — 2026-10-07 (superseded)
+
+The following records the earlier pause only; its pending traffic/cleanup instructions
+are superseded by final acceptance above and must not be repeated.
+
+HEAD remains `e3558ba90192aeb52826c43e91df067ff6620778` on the requested branch.
+The pre-existing three documentation edits are retained; application source is unchanged.
+Earlier PASS scenarios were not rerun. Old accounts 2847/2848 were not reused.
+
+One new owned manual fixture, account **2849**, username
+`fx_0e85069b48abef7fb0e23278f77e2`, was created for remaining usage-dependent tests.
+It used isolated database `flexvpn_e3a_usage_test`, fresh unique active Test Group
+discovery (ID 9), exact mapped Profile/connection, 100,000,000 bytes and a one-day
+initial term. No initial paid-purchase/payment scenario was rerun.
+
+After the owner explicitly confirmed initial traffic and disconnection, fresh provider
+reads showed Active with **10,491,880 bytes current and lifetime usage**, stable across
+reads. The original provider expiry was `2026-10-08T13:07:04.240935Z`. To prepare the
+expired-service fixture, only that manually seeded, unpaid account's provider expiry
+was shortened to `2026-10-07T13:16:56.723837Z`, with quota and counters unchanged.
+The production poller consumed real usage/provider expiry; PasarGuard subsequently
+reported Expired and the normal domain expiry transition was applied. This was explicit
+test-fixture setup, not natural one-day expiration or purchased-duration validation.
+
+Two isolated synthetic paid renewals then used the production checkout/fulfillment
+orchestration and frozen target verification:
+
+| Remaining acceptance | Current evidence |
+| --- | --- |
+| Expired renewal returns to first-connection waiting | PASS for preparation: On Hold, null expiry/timeout, 86,400-second pending duration, quota 200,000,000 bytes; historical counters retained. Actual new-cycle activation still awaits owner. |
+| Historical usage rejection | PASS at observed pre-traffic polls: counters remain 10,491,880/10,491,880, `qualifying_cycle_usage` false, local activation/expiry unset, no new activation event. |
+| Additional renewal before pending activation | PASS: a distinct 50,000,000-byte/two-day plan added traffic only; confirmed pending term/provider duration remains 86,400 seconds, not 172,800. |
+| Nonzero traffic accounting | PASS for renewal carryover: final quota 250,000,000 minus used 10,491,880 equals remaining 239,508,120; current/lifetime usage unchanged. A nonzero reset and its counter lineage have not been exercised. |
+| Delayed active-renewal timing | Not yet exercised in this continuation. |
+
+Final pre-owner evidence at `2026-10-07T13:17:38.977634Z`: provider and local state
+On Hold, expiry/activation unset, pending duration 86,400 seconds, counters as above.
+Only the initial cycle has an activation event. Current confirmed renewed term:
+see the private sanitized manifest and baseline in
+`/tmp/flexvpn-e3a-usage-I3cZi7oD/manifest.json` and `renewed-cycle.json` in that directory.
+They preserve ownership, frozen Profile/Group/connection/mapping, order/term IDs and
+observations without credentials or subscription URLs.
+
+**Owner handoff pending:** owner should generate a further 1–2 MB through this owned
+subscription, disconnect immediately and explicitly confirm before continuation.
+Codex did not act as a VPN client. Account 2849 must remain available for that step;
+ownership-checked deletion and independent absence verification are still mandatory
+when the remaining validation completes or is aborted. No cleanup success is claimed
+for 2849. E.3A/CI completion, E.3B, merge and deployment are not claimed.
+
+## Controlled live validation — 2026-10-07
+
+Historical first-run results below are superseded by final acceptance above where they
+describe missing traffic coverage or live blockers. Previously passed tests were retained.
+
+This section supersedes earlier statements that no E.3A live access has occurred.
+Validated source HEAD: `e3558ba90192aeb52826c43e91df067ff6620778`, branch
+`feat/phase3-e3a-paid-provider-fulfillment`. The workspace initially held older main;
+the exact remote checkpoint was fetched and checked out. Branch, HEAD, clean working
+tree and API-key availability were verified before mutation. No application source
+was changed. The injected proxy environment was preserved and outbound networking
+used the approved network permission. Production adapter health confirmed v5.4.1;
+complete Group discovery again returned exactly one enabled Group named `Test`, ID
+`9`. This is a runtime discovery, not a configured constant.
+
+Run `ddac0a38-2f13-475f-b715-af88869826a6` used isolated PostgreSQL 17.11 database
+`flexvpn_e3a_live_test`, synthetic identities/catalog/ledger/payment evidence, and
+the production paid-order outbox maintenance/executor. No real bank/SMS payment,
+customer account, Telegram delivery, merge or deployment was involved.
+
+| Requested scenario | Live result | Evidence / limitation |
+| --- | --- | --- |
+| 1. New paid purchase | PASS for delivery and waiting lifecycle | Frozen Profile/Group/connection/origin checked; one provider account, 10,000,000,001 bytes, 2,592,000-second On Hold duration, null expiry/timeout, zero usage. Actual first connection remains untested. |
+| 2. Replay/idempotency | PASS | Funding, worker and executor replay added no provider account, journal, settlement or term. |
+| 3. Reconciliation before retry | PASS for uncertain create | Locally discarded one successful create response after retaining ownership; worker recorded uncertainty then found the same owned account. Exactly one create request for that order; no provider corruption. |
+| 4. Expired renewal / qualifying new-cycle activation | BLOCKED | No safe qualifying VPN traffic source was available; no previously used expired lifecycle or historical-usage activation rejection was tested live. |
+| 5. Additional renewal before pending-cycle activation | BLOCKED for renewed expired cycle | Separate never-used On Hold renewal passed: 20,000,000,002 bytes, original 2,592,000-second pending duration, null expiry. This does not substitute for the previously used expired-cycle test. |
+| 6. Disabled renewal / authorized re-enable | PASS | Renewal retained Disabled/null expiry and 30,000,000,003 bytes. Approved next-plan activation started the full 2,592,000 seconds; provider expiry matched local evidence. Replayed operation did not activate again. |
+| 7. Exact later-re-enable fallback | PASS | Never-used → disabled → renewed → next-plan activation → disabled lifecycle verified. Two new enable attempts plus replays produced one durable `provider.reenable_manual_review` intent, failed operations, zero provider writes, unchanged expiry and Disabled state. |
+| 8. Traffic reconciliation | PARTIAL | Finite limits/remaining/current/lifetime counters balanced through renewal and next-plan reset with zero consumption. Nonzero historical usage, reset lineage and renewed-cycle baselines remain untested live. |
+| 9. Expiry reconciliation | PARTIAL | Re-enable retained full duration and provider-confirmed expiry; later fallback preserved it. Delayed active-renewal dispatch and expired-cycle first-use timing were not exercised live. |
+| 10. Payment settlement | PASS within isolated synthetic scenario | Fresh live verification preceded a synthetic bank attempt/receipt and manual acceptance. A local adapter outage left payment PAID and fulfillment pending; recovery created one provider account. Duplicate acceptance retained one settlement. This was not a real panel outage or real bank transfer; beyond-120-second settlement remains deterministic coverage. |
+
+The runtime had no Xray/sing-box/v2ray client, no configured VPN and no TCP destination
+grants. No subscription credentials were exported, provider usage fabricated, or live
+expiry shortened to imitate qualifying first use. Remaining acceptance requires a safe
+approved source of actual VPN traffic and the corresponding used/expired lifecycle.
+
+### Ownership and mandatory cleanup
+
+| Owned provider ID | Deterministic username | Deletion | Independent ID query | Independent username query |
+| --- | --- | --- | --- | --- |
+| 2847 | `fx_9caa13ec71c7c2764704b985c4580` | HTTP 204 | HTTP 404 | HTTP 404 |
+| 2848 | `fx_5b518f1bc1b6c3908f72c5290eecc` | HTTP 204 | HTTP 404 | HTTP 404 |
+
+Before create, the harness checked absence and retained the committed binding, operation
+ownership marker, synthetic order and fresh Test Group. Every later write required an
+exact owned ID/username/marker/Group match. All eight scenario mutation requests targeted
+these creations or ID 2847; cleanup deleted only 2847/2848 after independent ownership
+checks. There were zero unrelated mutation targets. Both accounts are independently
+verified absent; no provider cleanup remains pending. This verifies this run's requests,
+not a claim that unrelated panel activity elsewhere was frozen.
+
+Sanitized evidence and the execution-only harness remain outside Git at
+`/tmp/flexvpn-e3a-live-H2kvnavR/evidence.json` and
+`/tmp/flexvpn-e3a-live-H2kvnavR/validate.py`. They contain no API key, subscription URL,
+raw provider payload or other live credential. The isolated local database retains
+synthetic financial and normalized provider evidence. Runtime artifacts may not survive
+environment replacement; this summary preserves the cleanup facts.
+
+Post-live targeted regression used a separate `flexvpn_e3a_postlive_test` database:
+`pytest -q -p no:cacheprovider tests/test_paid_reenable.py
+tests/test_paid_checkout.py::test_bank_settlement_recognizes_received_money_independent_of_provider
+tests/test_paid_provider_contract.py::test_disabled_reenable_balances_reset_and_starts_full_duration_after_five_days`
+— **8 passed, 1 existing Starlette/httpx warning**, 9.29 seconds. Application source
+remained unchanged; no full-suite rerun is claimed. Diff whitespace and added-content
+credential-pattern checks passed; only the three status/checkpoint documents changed.
+The dedicated local PostgreSQL container was stopped after checks; its synthetic evidence
+was retained, not deleted. Draft PR/CI is not verified green by this run. E.3A remains
+incomplete; E.3B, merge and deployment have not started.
 
 ## Current continuation after owner lifecycle decisions (2026-10-07)
 

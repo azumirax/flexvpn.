@@ -1,7 +1,8 @@
 # Phase 3-E.3 — Task 1 / Part A
 
-Status: **Paused at owner-requested WIP checkpoint; E.3A is incomplete, unmerged and undeployed.**
+Status: **E.3A LIVE VALIDATION PASSED; accounts 2847/2848/2849 are verified deleted by ID and username. Full E.3A completion remains gated on green Draft PR/CI; unmerged and undeployed.**
 See [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md) for the exact continuation state.
+Its final live acceptance and cleanup section supersedes historical no-live, blocked and WIP statements below.
 Repository: `/workspace/flexvpn.`. Verified base main:
 `d36adbea9446f527d32e895ed6e7d7f70e8ac0a1` (fresh fetch and GitHub remote check).
 E.2 PR #15 is merged; post-merge main CI run `37246028152` succeeded.
