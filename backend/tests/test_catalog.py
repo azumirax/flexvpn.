@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from catalog_fixtures import publish_version
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select, update
@@ -29,7 +30,6 @@ from flexvpn.catalog import (
     create_product,
     list_enabled_categories,
     list_selectable_products,
-    publish_version,
     read_historical_version,
     resolve_current_version,
     select_version,
@@ -45,6 +45,7 @@ from flexvpn.models import (
     Installation,
     Product,
     ProductCategory,
+    ProductProviderMapping,
     ProductVersion,
     Role,
     RolePermission,
@@ -212,8 +213,8 @@ def test_selection_withdrawal_switching_and_cross_product_rejection(
         select_version(session, owner.principal, product.id, None)
         assert resolve_current_version(session, product.id) is None
         set_product_state(session, owner.principal, product.id, Availability.DISABLED)
-        with pytest.raises(ValueError):
-            select_version(session, owner.principal, product.id, old.id)
+        select_version(session, owner.principal, product.id, old.id)
+        assert resolve_current_version(session, product.id) is None
         set_product_state(session, owner.principal, product.id, Availability.AVAILABLE)
         select_version(session, owner.principal, product.id, new.id)
         assert resolve_current_version(session, product.id).id == new.id
@@ -405,9 +406,23 @@ def test_admin_api_and_immutable_http_surface(
     product = browser.post(f"{base}/categories/{cid}/products", headers=CSRF, json={"name": "plan"})
     assert product.status_code == 201
     pid = product.json()["id"]
-    version = browser.post(f"{base}/products/{pid}/versions", headers=CSRF, json=TERMS)
+    from catalog_fixtures import profile
+
+    with Session(engine) as session, session.begin():
+        profile_id = profile(session).id
+    version = browser.post(
+        f"{base}/products/{pid}/versions",
+        headers=CSRF,
+        json={**TERMS, "profile_id": str(profile_id)},
+    )
     assert version.status_code == 201 and version.json()["selling_price_rials"] == 500_001
     vid = version.json()["id"]
+    assert (
+        browser.post(
+            f"{base}/products/{pid}/state", headers=CSRF, json={"state": "available"}
+        ).status_code
+        == 200
+    )
     assert browser.get(f"{base}/products/{pid}/current").json()["id"] == vid
     assert browser.get(f"{base}/categories/{cid}/products").json()[0]["id"] == pid
     assert (
@@ -465,6 +480,11 @@ def test_granular_admin_permissions_at_service_and_http(
         role_id = role.id
         _, product, version = seed(session, owner)
         pid, vid = product.id, version.id
+        profile_id = session.scalar(
+            select(ProductProviderMapping.profile_id).where(
+                ProductProviderMapping.product_version_id == vid
+            )
+        )
         with pytest.raises(PermissionDenied):
             create_category(session, issued.principal, CategoryInput(name="denied"))
         with pytest.raises(PermissionDenied):
@@ -494,12 +514,18 @@ def test_granular_admin_permissions_at_service_and_http(
         session.add_all(
             [
                 RolePermission(role_id=role_id, permission_key=permission)
-                for permission in [PermissionCode.PRICING_MANAGE, PermissionCode.PRICING_READ]
+                for permission in [
+                    PermissionCode.PRICING_MANAGE,
+                    PermissionCode.PRICING_READ,
+                    PermissionCode.PROVIDERS_MANAGE,
+                ]
             ]
         )
     assert (
         browser.post(
-            f"/admin/catalog/products/{pid}/versions", headers=CSRF, json=TERMS
+            f"/admin/catalog/products/{pid}/versions",
+            headers=CSRF,
+            json={**TERMS, "profile_id": str(profile_id)},
         ).status_code
         == 201
     )
@@ -552,7 +578,9 @@ def test_failed_publication_restores_previous_version(
         assert session.scalar(select(func.count()).select_from(AdminAuditLog)) == events
 
 
-def test_api_selection_and_metadata_paths(owner: IssuedAdminSession, browser: TestClient) -> None:
+def test_api_selection_and_metadata_paths(
+    engine, owner: IssuedAdminSession, browser: TestClient
+) -> None:
     base = "/admin/catalog"
     cid = browser.post(f"{base}/categories", headers=CSRF, json={"name": "old"}).json()["id"]
     pid = browser.post(
@@ -572,7 +600,21 @@ def test_api_selection_and_metadata_paths(owner: IssuedAdminSession, browser: Te
         ]
         == "new"
     )
-    vid = browser.post(f"{base}/products/{pid}/versions", headers=CSRF, json=TERMS).json()["id"]
+    from catalog_fixtures import profile
+
+    with Session(engine) as session, session.begin():
+        profile_id = profile(session).id
+    vid = browser.post(
+        f"{base}/products/{pid}/versions",
+        headers=CSRF,
+        json={**TERMS, "profile_id": str(profile_id)},
+    ).json()["id"]
+    assert (
+        browser.post(
+            f"{base}/products/{pid}/state", headers=CSRF, json={"state": "available"}
+        ).status_code
+        == 200
+    )
     selection = f"{base}/products/{pid}/selection"
     assert browser.post(selection, headers=CSRF, json={"version_id": None}).json() is None
     assert browser.get(f"{base}/products/{pid}/current").status_code == 404

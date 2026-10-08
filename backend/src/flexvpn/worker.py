@@ -36,6 +36,9 @@ def subscription_operations() -> None:
         from flexvpn.provisioning import maintenance as provider_maintenance
 
         if os.environ.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1":
+            from flexvpn.paid_fulfillment import maintenance as paid_maintenance
+
+            paid_maintenance(engine)
             provider_maintenance(engine)
     finally:
         engine.dispose()

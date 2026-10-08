@@ -4,6 +4,7 @@ All mutations share the caller's transaction; nested rollback also protects call
 which catch an error. No storage, provider or other external I/O is performed here.
 """
 
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import select
@@ -31,6 +32,9 @@ from flexvpn.models import (
 from flexvpn.outbox import enqueue
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.wallet import lock_wallets
+
+if TYPE_CHECKING:
+    from flexvpn.paid_checkout import VerifiedAvailability
 
 
 def accounting_account(session: Session, code: str, classification: str) -> UUID:
@@ -121,6 +125,7 @@ def settle_order(
     event_id: UUID | None = None,
     actor_id: UUID | None = None,
     bank_reference: str | None = None,
+    verification: "VerifiedAvailability | None" = None,
 ) -> OrderSettlement:
     with session.begin_nested():
         order = lock_order(session, order_id)
@@ -133,6 +138,17 @@ def settle_order(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "reserved":
             raise ValueError("Only reserved unpaid orders may settle")
+        if attempt_id is None and order.purchaser_user_id == order.beneficiary_user_id:
+            from flexvpn.models import AutoRenewAttempt
+            from flexvpn.paid_checkout import require_verification
+
+            if (
+                session.scalar(
+                    select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == order.id)
+                )
+                is None
+            ):
+                require_verification(session, order, verification)
         from flexvpn.auto_renew import accept_order_cycle
         from flexvpn.inventory import consume
 
@@ -332,7 +348,14 @@ def credit_cash(
     return payment
 
 
-def settle_wallet_order(session: Session, actor: object, order_id: UUID, *, key: str) -> UUID:
+def settle_wallet_order(
+    session: Session,
+    actor: object,
+    order_id: UUID,
+    *,
+    key: str,
+    verification: "VerifiedAvailability | None" = None,
+) -> UUID:
     from flexvpn.idempotency import Outcome, execute_once
     from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 
@@ -353,6 +376,8 @@ def settle_wallet_order(session: Session, actor: object, order_id: UUID, *, key:
         scope=f"wallet.settle.{user}",
         key=key,
         request={"order_id": str(order_id)},
-        effect=lambda: Outcome("order_settlement", settle_order(session, order_id).order_id),
+        effect=lambda: Outcome(
+            "order_settlement", settle_order(session, order_id, verification=verification).order_id
+        ),
     )
     return result.result_id

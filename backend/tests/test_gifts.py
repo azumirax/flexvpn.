@@ -6,7 +6,9 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
 from gift_helpers import CurrentLinkFixture, renewal_confirmation
+from paid_fixtures import availability, create_order
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -55,8 +57,17 @@ def confirm(s, data, key=None):
 def paid(s, data, cash=500001):
     credit(s, data, cash=cash)
     gift = confirm(s, data)
-    orders.reserve_funding(s, data.actor, gift.order_id, key=str(uuid4()), mode="cash")
-    settle_wallet_order(s, data.actor, gift.order_id, key=str(uuid4()))
+    orders.reserve_funding(
+        s,
+        data.actor,
+        gift.order_id,
+        key=str(uuid4()),
+        mode="cash",
+        verification=availability(s, gift.order_id),
+    )
+    settle_wallet_order(
+        s, data.actor, gift.order_id, key=str(uuid4()), verification=availability(s, gift.order_id)
+    )
     return gift.order_id
 
 
@@ -70,8 +81,17 @@ def bank_gift(engine, setup, data, owner, cash=0):
     with Session(engine) as s, s.begin():
         credit(s, data, cash=cash, promotional=999999)
         gift = confirm(s, data)
-        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="combined")
-        attempt = payments.create_attempt(s, data.actor, gift.order_id, key="attempt")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode="combined",
+            verification=availability(s, gift.order_id),
+        )
+        attempt = payments.create_attempt(
+            s, data.actor, gift.order_id, key="attempt", verification=availability(s, gift.order_id)
+        )
     submit(engine, setup, data, attempt)
     with Session(engine) as s, s.begin():
         aid = s.scalar(select(PaymentAttempt.id).where(PaymentAttempt.order_id == gift.order_id))
@@ -217,7 +237,13 @@ def test_gift_cash_and_bank_never_promotional(engine, data, mode, wallet, cash):
         credit(s, data, cash=cash, promotional=999999)
         gift = confirm(s, data)
         view = orders.reserve_funding(
-            s, data.actor, gift.order_id, key="fund", mode=mode, use_wallet=wallet
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode=mode,
+            use_wallet=wallet,
+            verification=availability(s, gift.order_id),
         )
         assert view.funding.promotional_contribution_rial == 0
         assert view.funding.cash_contribution_rial == (cash if wallet else 0)
@@ -237,7 +263,13 @@ def test_bonus_rejected_even_bank_only(engine, data, wallet):
         gift = confirm(s, data)
         with pytest.raises(ValueError, match="cash or bank"):
             orders.reserve_funding(
-                s, data.actor, gift.order_id, key="fund", mode="bonus", use_wallet=wallet
+                s,
+                data.actor,
+                gift.order_id,
+                key="fund",
+                mode="bonus",
+                use_wallet=wallet,
+                verification=availability(s, gift.order_id),
             )
         assert s.get(OrderFunding, gift.order_id) is None
 
@@ -245,7 +277,7 @@ def test_bonus_rejected_even_bank_only(engine, data, wallet):
 def test_raw_ids_cannot_bypass_confirmation(engine, data):
     with Session(engine) as s, s.begin():
         with pytest.raises(PermissionError, match="confirmation"):
-            orders.create_order(
+            create_order(
                 s,
                 data.actor,
                 key="raw",
@@ -290,7 +322,7 @@ def test_paid_gift_buyer_privacy_ownership_outbox_and_refund(engine, data, phase
             "duration_days",
             "fulfillment_status",
         }
-        settle_wallet_order(s, data.actor, oid, key="retry")
+        settle_wallet_order(s, data.actor, oid, key="retry", verification=availability(s, oid))
         events = list(s.scalars(select(OutboxEvent).where(OutboxEvent.event_type.like("gift.%"))))
         assert len(events) == 4
         assert all(
@@ -398,8 +430,17 @@ def test_gift_renewal_entitlement_rollback_and_fence(engine, data, phase2_owner)
             s, data.actor, key="renew", product_id=data.product_id, confirmation=context
         )
         credit(s, data, cash=500001)
-        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="combined")
-        settle_wallet_order(s, data.actor, gift.order_id, key="settle")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode="combined",
+            verification=availability(s, gift.order_id),
+        )
+        settle_wallet_order(
+            s, data.actor, gift.order_id, key="settle", verification=availability(s, gift.order_id)
+        )
         effective = datetime.now(UTC)
         op = subscriptions.prepare_renewal(
             s,
@@ -458,10 +499,30 @@ def test_concurrent_duplicate_confirmation_funding_settlement(engine, data):
         credit(s, data, cash=500001)
     results = race(
         engine,
-        [lambda s: orders.reserve_funding(s, data.actor, oid, key="fund", mode="combined").id] * 4,
+        [
+            lambda s: (
+                orders.reserve_funding(
+                    s,
+                    data.actor,
+                    oid,
+                    key="fund",
+                    mode="combined",
+                    verification=availability(s, oid),
+                ).id
+            )
+        ]
+        * 4,
     )
     assert results == [oid] * 4
-    results = race(engine, [lambda s: settle_wallet_order(s, data.actor, oid, key="settle")] * 4)
+    results = race(
+        engine,
+        [
+            lambda s: settle_wallet_order(
+                s, data.actor, oid, key="settle", verification=availability(s, oid)
+            )
+        ]
+        * 4,
+    )
     assert results == [oid] * 4
     with Session(engine) as s:
         assert s.scalar(select(func.count()).select_from(GiftConfirmation)) == 1
@@ -496,11 +557,15 @@ def test_concurrent_settlement_block(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         credit(s, data, cash=500001)
         oid = confirm(s, data).order_id
-        orders.reserve_funding(s, data.actor, oid, key="fund", mode="cash")
+        orders.reserve_funding(
+            s, data.actor, oid, key="fund", mode="cash", verification=availability(s, oid)
+        )
     race(
         engine,
         [
-            lambda s: settle_wallet_order(s, data.actor, oid, key="settle"),
+            lambda s: settle_wallet_order(
+                s, data.actor, oid, key="settle", verification=availability(s, oid)
+            ),
             lambda s: set_block(
                 s,
                 phase2_owner.principal,
@@ -555,8 +620,12 @@ def test_gift_discount_referral_purchaser_only_and_refund(engine, setup, data, p
         )
         oid = confirm(s, data).order_id
         promotions.apply_discount(s, data.actor, oid, key="discount", code="GIFT")
-        orders.reserve_funding(s, data.actor, oid, key="fund", mode="cash")
-        attempt = payments.create_attempt(s, data.actor, oid, key="attempt")
+        orders.reserve_funding(
+            s, data.actor, oid, key="fund", mode="cash", verification=availability(s, oid)
+        )
+        attempt = payments.create_attempt(
+            s, data.actor, oid, key="attempt", verification=availability(s, oid)
+        )
     from test_promotions_controls import accept_bank
 
     accept_bank(engine, data, setup, phase2_owner, attempt)
@@ -622,8 +691,17 @@ def test_refund_renewal_restores_prior_gift_even_when_blocked(engine, data, phas
             s, data.actor, key="renew", product_id=data.product_id, confirmation=context
         )
         credit(s, data, cash=500001)
-        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, gift.order_id, key="settle")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode="cash",
+            verification=availability(s, gift.order_id),
+        )
+        settle_wallet_order(
+            s, data.actor, gift.order_id, key="settle", verification=availability(s, gift.order_id)
+        )
         op = subscriptions.prepare_renewal(
             s,
             subscription_id=sub.id,
@@ -669,8 +747,17 @@ def test_concurrent_gift_renewal_vs_gift_or_normal(engine, data, phase2_owner, o
             confirmation=renewal_confirmation(s, data.actor, sub),
         )
         credit(s, data, cash=500001)
-        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, gift.order_id, key="settle")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode="cash",
+            verification=availability(s, gift.order_id),
+        )
+        settle_wallet_order(
+            s, data.actor, gift.order_id, key="settle", verification=availability(s, gift.order_id)
+        )
         if other_gift:
             other = VerifiedCustomerPrincipal(link_telegram_identity(s, telegram_id=555).user_id)
             view = gifts.create_gift_order(
@@ -683,7 +770,7 @@ def test_concurrent_gift_renewal_vs_gift_or_normal(engine, data, phase2_owner, o
             second_id = view.order_id
         else:
             other = data.recipient
-            second_id = orders.create_order(
+            second_id = create_order(
                 s,
                 other,
                 key="renew",
@@ -704,9 +791,13 @@ def test_concurrent_gift_renewal_vs_gift_or_normal(engine, data, phase2_owner, o
                 user_id=other.user_id, action="cash_grant", amount_rial=500001, reason="synthetic"
             ),
         )
-        orders.reserve_funding(s, other, second_id, key="fund", mode="cash")
+        orders.reserve_funding(
+            s, other, second_id, key="fund", mode="cash", verification=availability(s, second_id)
+        )
         with pytest.raises(ValueError, match="already accepted"):
-            settle_wallet_order(s, other, second_id, key="settle")
+            settle_wallet_order(
+                s, other, second_id, key="settle", verification=availability(s, second_id)
+            )
         assert s.get(ServiceOrder, second_id).status == "reserved"
         sid = sub.id
     results = race(
@@ -751,11 +842,15 @@ def test_concurrent_gift_payment_cancellation(engine, data):
     with Session(engine) as s, s.begin():
         credit(s, data, cash=500001)
         oid = confirm(s, data).order_id
-        orders.reserve_funding(s, data.actor, oid, key="fund", mode="cash")
+        orders.reserve_funding(
+            s, data.actor, oid, key="fund", mode="cash", verification=availability(s, oid)
+        )
     results = race(
         engine,
         [
-            lambda s: settle_wallet_order(s, data.actor, oid, key="settle"),
+            lambda s: settle_wallet_order(
+                s, data.actor, oid, key="settle", verification=availability(s, oid)
+            ),
             lambda s: orders.close_order(s, data.actor, oid, key="cancel").id,
         ],
     )
@@ -788,22 +883,19 @@ def test_recipient_deletion_during_bank_review_denied(engine, setup, data, phase
 
 
 def test_blocked_running_gift_can_reconcile_failure(engine, data, phase2_owner):
-    from test_subscriptions import CONNECTION
-
-    from flexvpn import provider_config
 
     with Session(engine) as s, s.begin():
         oid = paid(s, data)
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
+        from flexvpn.models import ProductProviderMapping, ProviderConnection, ProviderGroup
+
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == data.version_id,
+                ProductProviderMapping.enabled,
+            )
         )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
+        group = s.get(ProviderGroup, mapping.provider_group_id)
+        connection = s.get(ProviderConnection, group.provider_connection_id)
         subscriptions.prepare_paid_subscription(
             s, user_id=data.recipient.user_id, product_id=data.product_id, source_ref=oid
         )
@@ -838,23 +930,12 @@ def test_blocked_running_gift_can_reconcile_failure(engine, data, phase2_owner):
 
 
 def test_frozen_gift_quote_and_wrong_owner_fulfillment(engine, data, phase2_owner):
-    from test_subscriptions import CONNECTION
 
-    from flexvpn import catalog, provider_config
+    from flexvpn import catalog
 
     with Session(engine) as s, s.begin():
         oid = paid(s, data)
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
-        )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
-        catalog.publish_version(
+        publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,
@@ -944,12 +1025,18 @@ def test_confirmation_vs_identity_or_block_change(engine, data, phase2_owner, ch
 def test_current_alternative_regular_plan_allowed(engine, data, phase2_owner):
     from test_catalog import seed
 
-    from flexvpn import provider_config
+    from flexvpn.models import ProductProviderMapping
 
     with Session(engine) as s, s.begin():
         _, sub = delivered(s, phase2_owner, data)
         _, product, version = seed(s, phase2_owner)
-        provider_config.create_mapping(s, phase2_owner.principal, version.id, sub.provider_group_id)
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == version.id,
+                ProductProviderMapping.enabled,
+            )
+        )
+        assert mapping.provider_group_id == sub.provider_group_id
         gift = gifts.create_gift_order(
             s,
             data.actor,
@@ -973,7 +1060,14 @@ def test_refund_vs_gift_renewal_fulfillment(engine, data, phase2_owner):
             confirmation=renewal_confirmation(s, data.actor, sub),
         )
         credit(s, data, cash=500001)
-        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="cash")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode="cash",
+            verification=availability(s, gift.order_id),
+        )
         sid = sub.id
     # If the original is refunded first, settlement is rejected by its service restriction.
     # If renewal settlement wins, D.2 denies refunding the earlier entitlement.
@@ -981,7 +1075,13 @@ def test_refund_vs_gift_renewal_fulfillment(engine, data, phase2_owner):
         engine,
         [
             lambda s: refunds.request_refund(s, data.actor, oid, key="refund"),
-            lambda s: settle_wallet_order(s, data.actor, gift.order_id, key="settle"),
+            lambda s: settle_wallet_order(
+                s,
+                data.actor,
+                gift.order_id,
+                key="settle",
+                verification=availability(s, gift.order_id),
+            ),
         ],
     )
     assert results.count("ValueError") == 1
@@ -1021,8 +1121,21 @@ def test_same_transaction_quotes_cannot_hide_later_paid_renewal(engine, data, ph
         )
         assert s.get(ServiceOrder, oid).created_at == s.get(ServiceOrder, later.order_id).created_at
         credit(s, data, cash=500001)
-        orders.reserve_funding(s, data.actor, later.order_id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, later.order_id, key="settle")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            later.order_id,
+            key="fund",
+            mode="cash",
+            verification=availability(s, later.order_id),
+        )
+        settle_wallet_order(
+            s,
+            data.actor,
+            later.order_id,
+            key="settle",
+            verification=availability(s, later.order_id),
+        )
         with pytest.raises(ValueError, match="LATER_ENTITLEMENT"):
             refunds.request_refund(s, data.actor, oid, key="refund")
         assert s.scalar(select(RefundCase)) is None

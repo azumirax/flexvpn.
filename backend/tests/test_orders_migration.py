@@ -2,6 +2,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
+from paid_fixtures import availability
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data, make_order  # noqa: F401
@@ -19,7 +20,14 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
     with Session(engine) as session, session.begin():
         credit(session, data, cash=500_001)
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="cash",
+            verification=availability(session, order.id),
+        )
         orders.close_order(session, data.actor, order.id, key="close")
 
     def snapshot():
@@ -52,7 +60,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0015_live_provisioning"})
+        assert migration_heads() == frozenset({"0016_paid_fulfillment"})
         assert snapshot() == before
         for table in ("service_orders", "order_funding", "wallet_holds"):
             for column in inspect(engine).get_columns(table):

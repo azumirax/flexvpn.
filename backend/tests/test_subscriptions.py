@@ -4,9 +4,10 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
+from catalog_fixtures import publish_version
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, inspect, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
@@ -22,7 +23,6 @@ from flexvpn.catalog import (
     VersionInput,
     create_category,
     create_product,
-    publish_version,
 )
 from flexvpn.models import (
     Admin,
@@ -34,6 +34,7 @@ from flexvpn.models import (
     ProviderGroup,
     ProviderOperation,
     ProviderOperationEvent,
+    ProvisioningProfile,
     Role,
     RolePermission,
     Subscription,
@@ -76,6 +77,30 @@ def seed(session: Session, owner: IssuedAdminSession, *, max_trials: int = 1) ->
     product = create_product(
         session, owner.principal, category.id, ProductInput(name="regular plan")
     )
+    connection = session.scalar(
+        select(ProviderConnection).where(ProviderConnection.enabled)
+    ) or config.create_connection(session, owner.principal, config.ConnectionInput(**CONNECTION))
+    group = config.create_group(
+        session,
+        owner.principal,
+        connection.id,
+        config.GroupInput(name="all", external_id="fixture-group"),
+    )
+    profile_id = None
+    modern = "profile_id" in {
+        c["name"] for c in inspect(session.connection()).get_columns("product_provider_mappings")
+    }
+    if modern:
+        group.verified_at = datetime.now(UTC)
+        group.verified_origin = connection.endpoint
+        profile = ProvisioningProfile(
+            label="Synthetic subscription",
+            provider_group_id=group.id,
+            provider_connection_id=connection.id,
+        )
+        session.add(profile)
+        session.flush()
+        profile_id = profile.id
     version = publish_version(
         session,
         owner.principal,
@@ -85,18 +110,18 @@ def seed(session: Session, owner: IssuedAdminSession, *, max_trials: int = 1) ->
             duration_days=30,
             selling_price_rials=500_000,
             cost_per_gb_rials=15_000,
+            profile_id=profile_id,
         ),
     )
-    connection = config.create_connection(
-        session, owner.principal, config.ConnectionInput(**CONNECTION)
+    mapping = (
+        session.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == version.id
+            )
+        )
+        if modern
+        else config.create_mapping(session, owner.principal, version.id, group.id)
     )
-    group = config.create_group(
-        session,
-        owner.principal,
-        connection.id,
-        config.GroupInput(name="all", external_id="fixture-group"),
-    )
-    mapping = config.create_mapping(session, owner.principal, version.id, group.id)
     policy = config.create_trial_policy(
         session, owner.principal, config.TrialPolicyInput(**{**POLICY, "max_per_user": max_trials})
     )
@@ -776,7 +801,18 @@ def test_mapping_changes_keep_entitlement_target_history(
             data.connection,
             config.GroupInput(name="new", external_id="fixture-new-group"),
         )
-        mapping = config.create_mapping(session, phase2_owner.principal, data.version, new_group.id)
+        new_group.verified_at = datetime.now(UTC)
+        new_group.verified_origin = "https://vpn.example.test"
+        profile = ProvisioningProfile(
+            label="New target",
+            provider_group_id=new_group.id,
+            provider_connection_id=data.connection,
+        )
+        session.add(profile)
+        session.flush()
+        mapping = config.create_mapping(
+            session, phase2_owner.principal, data.version, new_group.id, profile_id=profile.id
+        )
         new = domain.prepare_paid_subscription(
             session, user_id=data.user, product_id=data.product, source_ref=uuid4()
         )

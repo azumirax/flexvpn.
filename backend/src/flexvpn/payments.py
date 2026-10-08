@@ -9,7 +9,7 @@ import hashlib
 import io
 import secrets
 from datetime import datetime, timedelta
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -17,6 +17,9 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from flexvpn.paid_checkout import VerifiedAvailability
 
 from flexvpn.audit import AuditAction, AuditTarget, record_payment_action
 from flexvpn.idempotency import IdempotencyConflict, Outcome, execute_once, fingerprint
@@ -193,6 +196,7 @@ def create_attempt(
     *,
     key: str,
     avoid_amount: tuple[UUID, int] | None = None,
+    verification: "VerifiedAvailability | None" = None,
 ) -> AttemptView:
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -224,6 +228,18 @@ def create_attempt(
         if existing:
             if _now(session) < existing.deadline:
                 return Outcome("payment_attempt", existing.id)
+        if order.purchaser_user_id == order.beneficiary_user_id:
+            from flexvpn.orders import require_renewal_group
+
+            require_renewal_group(
+                session,
+                version_id=order.product_version_id,
+                subscription_id=order.target_subscription_id,
+            )
+            from flexvpn.paid_checkout import require_verification
+
+            require_verification(session, order, verification)
+        if existing:
             _close(session, existing, user_id, "expired", force_manual=True)
         reserve(session, order)
         policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
@@ -561,52 +577,73 @@ def submit_receipt(
         return ReceiptView.model_validate(session.get(PaymentReceipt, result.result_id))
 
 
-def new_purchase(
+def prepare_new_purchase(
     session: Session, actor: VerifiedCustomerPrincipal, token: str, *, key: str
+) -> UUID:
+    """Persist the replacement quote before the external provider verification."""
+    from flexvpn.orders import OrderInput, OrderKind, create_order
+
+    require_transaction(session)
+    require_customer(session, actor)
+    original = _owned(session, actor, token)
+    if _now(session) < original.deadline or original.status not in (*LIVE, "expired"):
+        raise ValueError("New purchase from an expired checkout required")
+    old_order = session.get(ServiceOrder, original.order_id)
+    assert old_order is not None
+    return create_order(
+        session,
+        actor,
+        key=f"new-purchase.{original.id}.{key}",
+        data=OrderInput(
+            product_id=old_order.product_id,
+            beneficiary_user_id=old_order.beneficiary_user_id,
+            kind=OrderKind(old_order.kind),
+            target_subscription_id=old_order.target_subscription_id,
+        ),
+    ).id
+
+
+def new_purchase(
+    session: Session,
+    actor: VerifiedCustomerPrincipal,
+    token: str,
+    *,
+    key: str,
+    verification: "VerifiedAvailability | None" = None,
 ) -> AttemptView:
     """Start a fresh current-price order immediately after the original normal deadline.
 
     The previous order/claim/evidence remains historical; no old wallet hold is stolen.
     Capacity exhaustion is explicit, never a reused exact amount for this action.
     """
-    from flexvpn.orders import FundingMode, OrderInput, OrderKind, create_order, reserve_funding
+    from flexvpn.orders import FundingMode, reserve_funding
     from flexvpn.sms_config import pipeline_lock
 
     require_transaction(session)
     require_customer(session, actor)
     pipeline_lock(session)
     original = _owned(session, actor, token)
-    old_order = session.get(ServiceOrder, original.order_id)
-    assert old_order is not None
 
     def effect() -> Outcome:
         if _now(session) < original.deadline or original.status not in (*LIVE, "expired"):
             raise ValueError("New purchase from an expired checkout required")
-        fresh_order = create_order(
-            session,
-            actor,
-            key=f"new-purchase.{original.id}.{key}",
-            data=OrderInput(
-                product_id=old_order.product_id,
-                beneficiary_user_id=old_order.beneficiary_user_id,
-                kind=OrderKind(old_order.kind),
-                target_subscription_id=old_order.target_subscription_id,
-            ),
-        )
+        fresh_order_id = prepare_new_purchase(session, actor, token, key=key)
         reserve_funding(
             session,
             actor,
-            fresh_order.id,
-            key=f"new-funding.{fresh_order.id}",
+            fresh_order_id,
+            key=f"new-funding.{fresh_order_id}",
             mode=FundingMode.CASH,
             use_wallet=False,
+            verification=verification,
         )
         view = create_attempt(
             session,
             actor,
-            fresh_order.id,
-            key=f"new-attempt.{fresh_order.id}",
+            fresh_order_id,
+            key=f"new-attempt.{fresh_order_id}",
             avoid_amount=(original.destination_id, original.expected_amount_rial),
+            verification=verification,
         )
         fresh = session.scalar(
             select(PaymentAttempt).where(PaymentAttempt.public_token == view.public_token)

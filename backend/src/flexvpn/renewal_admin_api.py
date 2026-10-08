@@ -24,6 +24,27 @@ from flexvpn.models import (
 router = APIRouter(prefix="/admin", tags=["renewal inventory alerts"])
 
 
+@router.get("/service-validity/settings")
+def validity_settings(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
+    revision, config = renewal_settings.current(session)
+    return {
+        "version": revision,
+        "settings": config.validity.model_dump(),
+        "help": renewal_settings.ValidityConfiguration.model_json_schema()["properties"],
+    }
+
+
+@router.post("/service-validity/settings", response_model=Reference)
+def save_validity_settings(
+    data: renewal_settings.ValidityConfiguration,
+    key: Key,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    return Reference(id=renewal_settings.configure(session, actor, key=key, data=data))
+
+
 @router.get("/inventory/{product_id}")
 def read_inventory(product_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
     require_admin_permission(session, actor, PermissionCode.INVENTORY_READ)

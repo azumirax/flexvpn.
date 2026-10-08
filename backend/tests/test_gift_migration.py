@@ -30,7 +30,7 @@ def test_gift_disposable_roundtrip_and_drift(engine, monkeypatch):
         command.upgrade(config(), "0011_refunds_reversals")
         assert "gift_confirmations" not in inspect(migration).get_table_names()
         command.upgrade(config(), "head")
-        assert migration_heads() == frozenset({"0015_live_provisioning"})
+        assert migration_heads() == frozenset({"0016_paid_fulfillment"})
         command.check(config())
         command.downgrade(config(), "0011_refunds_reversals")
         command.upgrade(config(), "head")
@@ -45,9 +45,10 @@ def test_gift_disposable_roundtrip_and_drift(engine, monkeypatch):
         admin.dispose()
 
 
-def test_gift_history_retained(engine, data):
+def test_gift_history_retained(engine, data, legacy_inventory_schema):
     with Session(engine) as s, s.begin():
         oid = confirm(s, data).order_id
+    command.upgrade(config(), "head")
     with pytest.raises(DBAPIError, match="history requires"):
         command.downgrade(config(), "0011_refunds_reversals")
     for query in [
@@ -62,7 +63,10 @@ def test_gift_history_retained(engine, data):
 
 
 def test_sql_gift_funding_guard(engine, data):
+    from paid_fixtures import prepare_version
+
     with Session(engine) as s, s.begin():
+        prepare_version(s, data.version_id)
         oid = confirm(s, data).order_id
     with pytest.raises(DBAPIError, match="promotional"), engine.begin() as c:
         c.execute(

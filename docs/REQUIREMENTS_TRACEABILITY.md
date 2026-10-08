@@ -434,3 +434,25 @@ Owner explicitly deferred selector UI, browser sign-in and ordinary paid-order p
 dispatch. Reverse On Hold is harness-only, exhausted re-enable is blocked, and missing
 provider expiry has no fallback. Final Admin/Telegram UX, E.3 and deployment remain outside
 this slice.
+
+## Phase 3-E.3 — Task 1 / Part A, in progress
+
+Q13/Q35/Q53/Q64 and F22: ordinary cross-Group renewal is rejected before quotation,
+wallet reservation or a new payment attempt. The selected immutable version is checked
+again at financial entry points; no service remapping is performed. Four dedicated
+regressions plus existing order/payment coverage passed (126 tests). Cross-Group service
+migration requires separate design and testing and remains deferred. Remaining E.3A
+fulfillment integration remains incomplete. Durable disabled-renewal activation and the
+approved narrow manual-review fallback are implemented with deterministic lifecycle
+tests; no live acceptance is claimed. See [PHASE3E3.md](PHASE3E3.md).
+
+E.3A continuation (2026-10-07), still awaiting complete acceptance: Q09/Q10/Q13/Q17–Q20,
+Q29/Q35/Q48/Q50/Q52–Q54/Q58/Q60/Q62/Q64 and F08/F13/F22/F24/F25 have additional
+backend evidence for fresh pre-financial verification, external-payment recognition during
+outage, frozen provider selection, append-only undispatched renewal supersession, retained
+pending-cycle duration across traffic-only renewals, product-mapped manual provisioning,
+and durable retry/notification intents. Final focused regression: 353 passed; financial
+focus: 334 passed; migration focus: 13 passed. These are bounded local results, not full
+feature or live-acceptance completion. Final full regression: 1143 passed, zero failures. Static, migration, installed-wheel and
+backend-container validation passed; details are in PHASE3E3_CHECKPOINT.md. Gift/automatic renewal fulfillment and Telegram
+management delivery remain outside E.3A.

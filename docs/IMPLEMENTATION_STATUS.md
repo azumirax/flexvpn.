@@ -878,3 +878,204 @@ Hub access restrictions. Publication/CI status is reported with the feature comm
 
 Selector UI, browser sign-in, ordinary paid-order dispatch, final Admin/Telegram UI and
 E.3 remain deferred. No merge, deployment or full-product completion is claimed.
+
+## Phase 3-E.3 — Task 1 / Part A, paused WIP checkpoint
+
+The ordinary renewal same-Group guard is implemented at quotation, wallet reservation
+and new bank-attempt creation, including a safe Persian error contract. The focused
+orders/payment regression passed 126 tests; lint, formatting and strict mypy passed.
+The owner approved the pending-renewal next-plan activation strategy. Durable provider
+execution and a narrowly evidenced manual-review fallback for affected later re-enables
+are implemented; broader paid-order integration remains incomplete. Draft migration
+0016 applied to the isolated local database. Live validation is blocked by the lack of
+a protected chat-to-runtime credential transfer channel, not by a missing credential.
+No E.3 live mutation, publication or completion is claimed.
+See [PHASE3E3.md](PHASE3E3.md) for owner decisions, exact boundaries and source findings.
+
+Owner requested a preservation-only WIP commit and feature-branch push. Latest focused
+result: **294 passed**; subsequent source edits have structural checks only and are not
+fully behaviorally retested. The approved later-re-enable fallback does not block E.3A.
+The approved live pre-financial check and 120-second handoff remain unimplemented.
+See [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md) for the exact handoff and validation
+boundary. No additional tests or implementation are authorized during this pause.
+
+Continuation resumed on the exact saved checkpoint `2c6e3fe298b104ec51e41437d222324de9a7efe2`.
+Run `37312896175`'s 13 backend failures were reproduced locally, then all 13 passed after
+reviewed current-head expectations, explicit validity-start snapshot expectations, and a
+same-Group promotion renewal fixture correction. Production guards and historical downgrade
+targets were unchanged. Focused paid re-enable/fulfillment/contract, live provisioning,
+provider mutations, adapter, subscriptions and refunds: **295 passed**, including the
+previously unexecuted lost-staging case. Test-repair Ruff/format and diff whitespace checks
+passed. No full regression, live acceptance or E.3A completion is claimed.
+
+The owner clarified that valid incoming bank settlement remains independent of provider
+availability after an initially verified payment attempt; see `PHASE3E3.md`.
+
+Resume from `3362e071cf5ab7b0e11a9359f1147858db6fe97c`: the eight import-order errors
+and shared financial fixture regressions are repaired. Expired-checkout replacement
+purchase now has an external verification orchestration and explicit evidence at both
+new financial boundaries. Full paid checkout: **18 passed**; the preceding affected
+regression had **168 passed / 1 new test-setup failure**, subsequently corrected in that
+18-test run. Ruff/changed-file format/mypy (75 files)/diff checks pass. Full backend and
+live acceptance remain unrun. Uncommitted progress and exact intermediate results are in
+`PHASE3E3_CHECKPOINT.md`. Work pauses for the owner to decide stale undispatched active
+renewal handling: manual review versus a retained superseding intent with a fresh expiry
+anchor. No new renewal policy has been implemented.
+
+
+## E.3A continuation — 2026-10-06 lifecycle safety
+
+Work remains uncommitted atop `3362e071`; E.3A is in progress. Owner-approved
+undispatched active-renewal supersession, frozen selection checks, and renewed-cycle
+usage baselines have targeted coverage. Additional waiting-cycle renewals preserve the
+original pending duration and add each purchased traffic entitlement exactly once;
+replayed/concurrent workers and later first-use activation are covered with a different
+purchased plan duration. Persian warning refers to the pending cycle.
+
+Confirmed combined paid focus: **131 passed, 1 warning**. Provider/subscription/settings
+focus: **213 passed, 1 warning**. Ruff, changed-file formatting and mypy (75 source files)
+passed. Full backend regression, final migrations/wheel/container/CI and live acceptance
+remain outstanding. See `PHASE3E3_CHECKPOINT.md` for earlier evidence and remaining scope.
+
+Owner resolved manual-service policy: the exact product mapping/Profile/Group is mandatory;
+independent overrides are rejected. Implemented mapped creation, retained term mapping and
+existing frozen provider binding, with historical term preservation and downgrade rejection.
+Expanded manual/outbox-exclusion focus: 12 passed. Final combined E.3A focus: 353 passed.
+No live access or credential reuse occurred.
+
+
+Final local validation progress (2026-10-07): financial focus 334 passed; migration focus
+13 passed; empty migration round trip and Alembic drift checks passed; Ruff/format/mypy
+passed. Installed wheel verified outside checkout. Backend image/API readiness/worker ping
+and non-root UID 10001 passed; Compose config passed. Container source readability was
+fixed for restrictive checkout permissions. The first full regression had 1142 passed and
+one manual-harness failure; that harness now configures an explicit product mapping and
+its seven mocked tests pass. The final full rerun passed: **1143 passed, 2 warnings**, 533.93s. No live
+credentials have been requested/reused and no provider account was mutated. Live acceptance
+and Draft PR CI remain outstanding; E.3A is not complete.
+
+
+**IMPLEMENTATION READY FOR CONTROLLED LIVE VALIDATION** (2026-10-07). The checkpoint
+on `feat/phase3-e3a-paid-provider-fulfillment` directly follows `3362e071` and preserves
+the validated deterministic changes. All final local checks are recorded in
+`PHASE3E3_CHECKPOINT.md`. The owner requested checkpoint-only commit/push and a stop;
+no provider credential is requested or used during preservation.
+E.3A completion, controlled live lifecycle acceptance/cleanup and Draft PR CI are pending.
+
+## E.3A controlled live validation — 2026-10-07
+
+Historical first-run snapshot; superseded by final live acceptance below.
+
+**E.3A LIVE VALIDATION BLOCKED**, with all owned provider accounts cleaned up.
+Validated HEAD `e3558ba90192aeb52826c43e91df067ff6620778` on
+`feat/phase3-e3a-paid-provider-fulfillment`; clean before mutation. Fresh production-adapter
+health and complete Group discovery confirmed v5.4.1 and unique active `Test` (runtime
+ID 9, not hard-coded). Only isolated synthetic financial state was used.
+
+Live PASS: new paid delivery/frozen selection/finite On Hold entitlement, replay,
+uncertain-create reconciliation before retry, never-used On Hold traffic-only renewal,
+Disabled renewal/full-duration next-plan re-enable, exact later-re-enable manual-review
+fallback with one durable intent and zero writes, and synthetic received-payment
+settlement during a locally injected adapter outage followed by real provider recovery.
+
+Live BLOCKED: used expired-cycle renewal, historical-usage rejection, additional renewal
+of that pending cycle, qualifying new-cycle activation. No safe actual VPN traffic source
+was available. Traffic/reset checks cover zero consumption only; delayed active-renewal
+expiry remains untested live. These gaps prevent full live acceptance.
+
+Owned provider accounts 2847 and 2848 were deleted with HTTP 204; independent GETs by
+both ID and username returned HTTP 404 for each. All mutation targets were ownership
+checked; no unrelated account was mutated. No live credential or runtime artifact was
+added to Git. Detailed matrix and sanitized cleanup evidence:
+[PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md#controlled-live-validation--2026-10-07).
+Application source is unchanged; Draft PR/CI remains an unverified completion gate.
+No E.3B, merge or deployment.
+Targeted post-live re-enable/payment/contract regression: **8 passed, 1 existing warning**
+in 9.29 seconds, on a separate disposable test database. Diff/added-content checks passed;
+only documentation changed. The dedicated local database container was stopped with
+synthetic evidence retained.
+
+### Historical owner traffic handoff — superseded
+
+One newly owned manual fixture, provider ID **2849**, now has owner-generated real
+usage of **10,491,880 bytes**. No earlier PASS scenario was rerun. Its unpaid fixture
+expiry was explicitly shortened, verified by the provider, and allowed to expire
+without altering counters. Production renewal returned it to On Hold with historical
+usage retained; pre-traffic polling rejected that history as new-cycle activation.
+A further 50 MB/two-day renewal added traffic only and retained the original one-day
+pending duration. Final limit/used/lifetime/remaining bytes:
+**250,000,000 / 10,491,880 / 10,491,880 / 239,508,120**.
+
+Account 2849 awaits an explicit owner-generated second traffic sample; **cleanup is
+pending**, unlike the previous run's deleted accounts 2847/2848. Renewed first-use
+activation, nonzero reset-lineage checks and delayed active-renewal timing remain
+open. Current evidence and handoff are in `PHASE3E3_CHECKPOINT.md`. Source and HEAD
+are unchanged; no actual VPN traffic was generated by Codex.
+
+## E.3A final live acceptance — 2026-10-07
+
+**E.3A LIVE VALIDATION PASSED.** Application source remains at validated checkpoint
+`e3558ba90192aeb52826c43e91df067ff6620778`; this final checkpoint is documentation-only.
+All earlier live PASS results were retained, not rerun. On resumption, durable operations
+and fresh provider read-back established that the owner-approved nonzero sequence had
+not started; no uncertain dispatch needed retry. Exactly one bounded disabled-renewal
+and authorized re-enable sequence then completed on owned account 2849.
+
+| Remaining acceptance | Final status |
+| --- | --- |
+| Used expired-service renewed first-use activation | Verified: owner traffic added 1,913,663 bytes beyond the 10,491,880-byte baseline; one renewed activation and unchanged provider-confirmed one-day expiry. |
+| Historical-usage rejection / additional pending renewal | Verified: historical counters did not activate; +50,000,000 bytes preserved the original 86,400-second pending duration despite the additional plan's two-day duration. |
+| Nonzero reset accounting | Verified: current usage 12,405,543 → 0, lifetime 12,405,543 → 12,405,543; one reset, one renewal, no duplicate activation. |
+| Exact remaining entitlement | Verified: 287,594,457 remaining + 50,000,000 purchased = 337,594,457 before and after reset; limit changed from 350,000,000 before reset to 337,594,457 after reset. |
+| Expiry / delayed active renewal | Verified within bounded scope: 15.015455-second real undispatched delay, retained superseding intent and fresh provider-confirmed full duration. Final authorized re-enable started exactly 172,800 seconds, expiring `2026-10-09T20:37:34.321275Z`. |
+| Cleanup | Verified: account 2849 DELETE 204, independent ID 404 and username 404 at `2026-10-07T20:37:35.694053Z`; 2847/2848 previously cleaned, not reused; zero unrelated mutation targets. |
+
+Codex never acted as a VPN client and did not request repeat owner traffic. No real
+bank/SMS payment or unrelated customer resource was used. Earlier later-re-enable
+manual-review fallback remains verified (one durable intent, no unsafe write), not rerun.
+Exact snapshots, ownership and cleanup evidence are retained in
+[PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md#final-live-acceptance-and-cleanup--2026-10-07).
+
+Targeted post-live cycle/re-enable/delayed-recovery/provider-contract checks: **13 passed,
+1 existing warning, 21.57 seconds**, using separate synthetic PostgreSQL state. Source
+unchanged; whitespace and diff credential-pattern checks passed. Only the three status
+documents enter Git; runtime artifacts and secrets are excluded. The dedicated database
+container is stopped with synthetic evidence retained.
+
+Live delay coverage is approximately 15 seconds, not multi-hour/concurrent-consumption
+coverage; synthetic payment outage coverage is not a real bank/panel outage. Draft PR/CI
+remains an unverified completion gate: **full E.3A is not marked complete**. No E.3B,
+merge or deployment.
+
+## Historical E.3A continuity audit — decision pending (superseded)
+
+The focused audit of `6123e39` found a resumed later-re-enable fallback operation could
+remain uncertain and retry indefinitely after a crash. A narrow uncommitted fix makes
+the proven no-write manual-review fallback terminal on recovery. Two new regressions
+failed before the fix; all six focused re-enable cases then passed (one existing warning,
+8.95 seconds). No live scenario or broad regression suite was repeated.
+
+Configuration completeness remains open: catalog activation/publication does not enforce
+the earlier recorded mapping requirement, although checkout/manual creation do; rejected
+pre-sale verification also lacks its required durable Admin alert. Owner clarification
+on catalog activation versus independent publication is pending before changing that
+workflow. Final Draft PR preparation is paused. Full audit chronology and precise scope
+are recorded in `PHASE3E3_CHECKPOINT.md` under "Focused continuity audit".
+
+## E.3A continuity/configuration closure — 2026-10-08
+
+**E.3A CONTINUITY AUDIT: PASS.** The owner decision is implemented: incomplete
+configuration remains Disabled/unpublished; publication/activation requires the exact
+valid Profile/Group/connection/origin and explicit mapping. Fresh rejected pre-sale
+verification records one durable Admin outage intent per incident and a resolved intent
+on recovery, without changing existing services or sending Telegram messages. Recovered
+later-re-enable manual-review fallback terminates safely with zero provider writes.
+
+Remaining explicit-mapping fixture/harness adaptations and draft 0016 integration are
+complete. Retained pre-interruption validation: **146 passed, 3 deselected**. Resumed
+validation: **19 distinct targeted checks passed** (14 initial passes plus five corrective/
+new checks); existing warning only. Mypy passed for five edited application modules;
+changed-file Ruff checks/formatting passed. No broad suite or live scenario was repeated.
+Both continuity gaps and the recovery omission are closed. Full chronology and migration
+integration limits are in `PHASE3E3_CHECKPOINT.md`. Safe to proceed to Draft PR/CI;
+full E.3A completion still requires that gate. No PR, E.3B, merge or deployment started.
