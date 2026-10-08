@@ -32,8 +32,7 @@ def test_disposable_empty_upgrade_roundtrip_and_drift(engine):
     command.check(config())
 
 
-def test_upgrade_preserves_d3_financial_gift_audit_history(engine, data):
-    command.downgrade(config(), "0012_gift_flows")
+def test_upgrade_preserves_d3_financial_gift_audit_history(engine, data, legacy_inventory_schema):
     with Session(engine) as s, s.begin():
         credit(s, data, cash=500001)
         oid = confirm(s, data).order_id

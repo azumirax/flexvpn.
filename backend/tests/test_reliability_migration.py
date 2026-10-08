@@ -29,6 +29,25 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
             evidence_ref="fixture:uncertain",
             error_code="provider.timeout",
         )
+        # This fixture represents history created before 0016. Current helpers
+        # create a valid Profile mapping, so remove only that newly introduced
+        # field before exercising the historical downgrade/upgrade path.
+        session.execute(
+            text(
+                "ALTER TABLE product_provider_mappings "
+                "DISABLE TRIGGER protect_product_provider_mappings"
+            )
+        )
+        session.execute(text("UPDATE product_provider_mappings SET profile_id = NULL"))
+        session.execute(
+            text(
+                "ALTER TABLE product_provider_mappings "
+                "ENABLE TRIGGER protect_product_provider_mappings"
+            )
+        )
+        session.execute(text("ALTER TABLE provisioning_profiles DISABLE TRIGGER guard_e1_profile"))
+        session.execute(text("DELETE FROM provisioning_profiles"))
+        session.execute(text("ALTER TABLE provisioning_profiles ENABLE TRIGGER guard_e1_profile"))
     previous = [
         "users",
         "admins",

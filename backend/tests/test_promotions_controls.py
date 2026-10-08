@@ -365,6 +365,32 @@ def accept_bank(engine, data, setup, owner, view):
         )
 
 
+def mapped_renewal_seed(session, owner, data):
+    """Build a subscription target on the catalog fixture's authoritative mapping."""
+    from test_subscriptions import seed
+
+    from flexvpn.models import ProductProviderMapping, ProviderGroup
+
+    mapping = session.scalar(
+        select(ProductProviderMapping).where(
+            ProductProviderMapping.product_version_id == data.version_id,
+            ProductProviderMapping.enabled,
+        )
+    )
+    assert mapping is not None
+    group = session.get(ProviderGroup, mapping.provider_group_id)
+    assert group is not None
+    return replace(
+        seed(session, owner),
+        user=data.actor.user_id,
+        product=data.product_id,
+        version=data.version_id,
+        connection=group.provider_connection_id,
+        group=group.id,
+        mapping=mapping.id,
+    )
+
+
 @pytest.mark.parametrize("repeat", [1, 2])
 @pytest.mark.parametrize("order_kind", ["purchase", "renewal"])
 def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
@@ -381,13 +407,10 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
         discount(s, phase2_owner)
         renewal_target = None
         if order_kind == "renewal":
-            from test_subscriptions import activate, seed
+            from test_subscriptions import activate
 
-            from flexvpn import provider_config
-
-            seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
+            seeded = mapped_renewal_seed(s, phase2_owner, data)
             renewal_target = activate(s, seeded).id
-            provider_config.create_mapping(s, phase2_owner.principal, data.version_id, seeded.group)
             beneficiary = data.actor.user_id
     for _ in range(repeat):
         with Session(engine) as s, s.begin():
@@ -817,17 +840,12 @@ def test_settlement_failure_rolls_back_all_promotion_effects(
 def test_discount_purchase_renewal_eligibility_and_commission_snapshot(
     engine, data, phase2_owner, kind
 ):
-    from test_subscriptions import provision, seed
-
-    from flexvpn import provider_config
+    from test_subscriptions import provision
 
     with Session(engine) as s, s.begin():
-        seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
+        seeded = mapped_renewal_seed(s, phase2_owner, data)
         sub = provision(s, seeded)
-        mapping = provider_config.create_mapping(
-            s, phase2_owner.principal, data.version_id, seeded.group
-        )
-        assert mapping.provider_group_id == sub.provider_group_id
+        assert seeded.group == sub.provider_group_id
         s.flush()
         recipient = VerifiedCustomerPrincipal(seeded.user)
         discount(s, phase2_owner, order_kind=kind)
