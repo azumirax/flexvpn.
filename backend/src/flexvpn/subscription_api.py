@@ -88,6 +88,7 @@ class MappingView(View):
     id: UUID
     product_version_id: UUID
     provider_group_id: UUID
+    profile_id: UUID | None
     enabled: bool
     created_at: datetime
     updated_at: datetime
@@ -202,6 +203,7 @@ class MappingInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     product_version_id: UUID
     provider_group_id: UUID
+    profile_id: UUID | None = None
 
 
 class EnabledInput(BaseModel):
@@ -305,7 +307,9 @@ def mappings(
 def create_mapping(
     data: MappingInput, session: Database, actor: CurrentAdmin
 ) -> ProductProviderMapping:
-    return config.create_mapping(session, actor, data.product_version_id, data.provider_group_id)
+    return config.create_mapping(
+        session, actor, data.product_version_id, data.provider_group_id, profile_id=data.profile_id
+    )
 
 
 @router.post("/providers/mappings/{mapping_id}/enabled", response_model=MappingView)

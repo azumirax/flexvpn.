@@ -18,6 +18,7 @@ from flexvpn.providers.base import (
     ProviderGroupDescriptor,
     ProviderGroupPage,
     ProviderHealth,
+    ProviderNextPlan,
     ProviderSubscriptionDescriptor,
     ProviderUsageObservation,
 )
@@ -49,6 +50,13 @@ class _Groups(_Model):
     total: Count
 
 
+class _NextPlan(_Model):
+    user_template_id: ID | None = None
+    data_limit: Count | None = None
+    expire: Count | None = None
+    add_remaining_traffic: bool = False
+
+
 class _User(_Model):
     id: ID
     username: str
@@ -65,6 +73,7 @@ class _User(_Model):
     on_hold_expire_duration: Count | None
     on_hold_timeout: str | int | None
     subscription_url: SecretStr
+    next_plan: _NextPlan | None = None
 
 
 T = TypeVar("T", bound=_Model)
@@ -290,6 +299,15 @@ class PasarGuardAdapter:
                 user.username,
                 tuple(str(g) for g in user.group_ids),
                 user.note,
+                ProviderNextPlan(
+                    user.next_plan.data_limit,
+                    user.next_plan.expire,
+                    user.next_plan.add_remaining_traffic,
+                    user.next_plan.user_template_id,
+                )
+                if user.next_plan is not None
+                else None,
+                "next_plan" in user.model_fields_set,
             )
         except (ValueError, OverflowError, OSError):
             raise ProviderError(Code.MALFORMED_RESPONSE) from None
@@ -455,6 +473,71 @@ class PasarGuardAdapter:
             },
             200,
         )
+
+    async def renew_account(
+        self,
+        external_id: str,
+        *,
+        limit_bytes: int,
+        state: Literal["active", "on_hold", "disabled"],
+        expires_at: datetime | None,
+        duration_seconds: int | None,
+    ) -> None:
+        self._identity(external_id)
+        if (
+            type(limit_bytes) is not int
+            or not 0 < limit_bytes <= 2**63 - 1
+            or state not in ("active", "on_hold", "disabled")
+            or (state == "active") != (expires_at is not None)
+            or (expires_at is not None and expires_at.tzinfo is None)
+            or (state == "on_hold") != (duration_seconds is not None)
+            or (
+                duration_seconds is not None
+                and (type(duration_seconds) is not int or not 0 < duration_seconds <= 2**31 - 1)
+            )
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        payload: dict[str, object] = {
+            "data_limit": limit_bytes,
+            "data_limit_reset_strategy": "no_reset",
+            "status": state,
+            "expire": expires_at.astimezone(UTC).isoformat() if expires_at else 0,
+            "on_hold_timeout": 0,
+        }
+        if duration_seconds is not None:
+            payload["on_hold_expire_duration"] = duration_seconds
+        await self._write("PUT", f"/api/user/by-id/{external_id}", payload, 200)
+
+    async def stage_disabled_renewal_activation(
+        self, external_id: str, *, remaining_bytes: int, duration_seconds: int
+    ) -> None:
+        """Only the domain's authorized disabled + pending-renewal flow may use this."""
+        self._identity(external_id)
+        if (
+            type(remaining_bytes) is not int
+            or not 0 < remaining_bytes <= 2**63 - 1
+            or type(duration_seconds) is not int
+            or not 0 < duration_seconds <= 2**31 - 1
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        await self._write(
+            "PUT",
+            f"/api/user/by-id/{external_id}",
+            {
+                "next_plan": {
+                    "user_template_id": None,
+                    "data_limit": remaining_bytes,
+                    "expire": duration_seconds,
+                    "add_remaining_traffic": False,
+                }
+            },
+            200,
+        )
+
+    async def activate_disabled_renewal(self, external_id: str) -> None:
+        """One attempt only; a lost response requires read-back, never automatic retry."""
+        self._identity(external_id)
+        await self._write("POST", f"/api/user/by-id/{external_id}/active_next", None, 200)
 
     async def delete_account(self, external_id: str) -> None:
         self._identity(external_id)

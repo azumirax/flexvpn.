@@ -5,6 +5,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -238,7 +239,7 @@ def test_current_price_version_used(engine, data, active, phase2_owner):
     with Session(engine) as s, s.begin():
         enable(s, data, active)
         trigger(s, active)
-        v = catalog.publish_version(
+        v = publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,
@@ -489,7 +490,7 @@ def test_unavailable_plan_requires_manual_selection(engine, data, active, phase2
                 s, phase2_owner.principal, product.category_id, catalog.Availability.DISABLED
             )
         else:
-            catalog.publish_version(
+            publish_mapped_version(
                 s,
                 phase2_owner.principal,
                 data.product_id,
@@ -595,7 +596,7 @@ def test_price_increase_after_prompt_requires_sufficient_current_funds(
 ):
     with Session(engine) as s, s.begin():
         waiting(s, data, active)
-        catalog.publish_version(
+        publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,

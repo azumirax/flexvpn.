@@ -266,14 +266,21 @@ class LiveRun:
 
         from flexvpn import inventory
         from flexvpn.catalog import (
+            Availability,
             CategoryInput,
             ProductInput,
             VersionInput,
             create_category,
             create_product,
             publish_version,
+            set_product_state,
         )
-        from flexvpn.models import ManualService, ProductInventory, ServiceOrder, WalletHold
+        from flexvpn.models import (
+            ManualService,
+            ProductInventory,
+            ServiceOrder,
+            WalletHold,
+        )
 
         data = self.read()
         await self.guard()
@@ -298,8 +305,10 @@ class LiveRun:
                         duration_days=30,
                         selling_price_rials=10000,
                         cost_per_gb_rials=100,
+                        profile_id=UUID(data["profile_id"]),
                     ),
                 )
+                set_product_state(session, actor, product.id, Availability.AVAILABLE)
                 inventory.configure(
                     session,
                     actor,

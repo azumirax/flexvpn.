@@ -2,6 +2,8 @@
 from uuid import uuid4
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
+from paid_fixtures import availability, create_order
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -37,7 +39,7 @@ def sale(s, data, *, kind="purchase", sub=None, settle=True):
     if kind == "gift":
         oid = confirm(s, data).order_id
     elif kind == "renewal":
-        oid = orders.create_order(
+        oid = create_order(
             s,
             data.actor,
             key=str(uuid4()),
@@ -50,9 +52,11 @@ def sale(s, data, *, kind="purchase", sub=None, settle=True):
         ).id
     else:
         oid = make_order(s, data).id
-    orders.reserve_funding(s, data.actor, oid, key=str(uuid4()), mode="cash")
+    orders.reserve_funding(
+        s, data.actor, oid, key=str(uuid4()), mode="cash", verification=availability(s, oid)
+    )
     if settle:
-        settle_wallet_order(s, data.actor, oid, key=str(uuid4()))
+        settle_wallet_order(s, data.actor, oid, key=str(uuid4()), verification=availability(s, oid))
     return oid
 
 
@@ -66,7 +70,7 @@ def test_counting_and_idempotent_consumption(
         configure(s, phase2_owner, data, enabled=enabled, count_renewals=counted)
         credit(s, data, cash=500001)
         oid = sale(s, data, kind=kind, sub=active)
-        settle_wallet_order(s, data.actor, oid, key="again")
+        settle_wallet_order(s, data.actor, oid, key="again", verification=availability(s, oid))
         row = s.get(ProductInventory, data.product_id)
         units = int(enabled and (kind != "renewal" or counted))
         assert (row.available, row.reserved, row.consumed) == (1 - units, 0, units)
@@ -82,7 +86,9 @@ def test_drafts_dont_reserve_cancel_releases_and_disable_preserves_history(
         draft = make_order(s, data)
         assert s.get(ProductInventory, data.product_id).available == 1
         assert s.get(InventoryReservation, draft.id) is None
-        orders.reserve_funding(s, data.actor, draft.id, key="fund", mode="cash")
+        orders.reserve_funding(
+            s, data.actor, draft.id, key="fund", mode="cash", verification=availability(s, draft.id)
+        )
         configure(s, phase2_owner, data, enabled=False, units=0)
         row = s.get(ProductInventory, data.product_id)
         assert (row.enabled, row.available, row.reserved) == (False, 0, 1)
@@ -97,10 +103,17 @@ def test_zero_stock_no_money_loss_restock_and_version_independence(engine, data,
         credit(s, data, cash=500001)
         draft = make_order(s, data)
         with pytest.raises(inventory.SoldOut):
-            orders.reserve_funding(s, data.actor, draft.id, key="fund", mode="cash")
+            orders.reserve_funding(
+                s,
+                data.actor,
+                draft.id,
+                key="fund",
+                mode="cash",
+                verification=availability(s, draft.id),
+            )
         assert s.get(ServiceOrder, draft.id).status == "pending"
         configure(s, phase2_owner, data, units=3)
-        catalog.publish_version(
+        publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,
@@ -112,8 +125,12 @@ def test_zero_stock_no_money_loss_restock_and_version_independence(engine, data,
             ),
         )
         assert s.get(ProductInventory, data.product_id).available == 3
-        orders.reserve_funding(s, data.actor, draft.id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, draft.id, key="settle")
+        orders.reserve_funding(
+            s, data.actor, draft.id, key="fund", mode="cash", verification=availability(s, draft.id)
+        )
+        settle_wallet_order(
+            s, data.actor, draft.id, key="settle", verification=availability(s, draft.id)
+        )
         refunds.request_refund(
             s, phase2_owner.principal, draft.id, key="refund", category="SERVICE_NOT_DELIVERED"
         )
@@ -134,7 +151,15 @@ def test_final_unit_races(engine, data, active, phase2_owner, opponent):
             auto_renew.evaluate(s, active)
         elif opponent == "bank":
             oid = make_order(s, data).id
-            orders.reserve_funding(s, data.actor, oid, key="bank", mode="cash", use_wallet=False)
+            orders.reserve_funding(
+                s,
+                data.actor,
+                oid,
+                key="bank",
+                mode="cash",
+                use_wallet=False,
+                verification=availability(s, oid),
+            )
         else:
             sale(s, data, kind=opponent, sub=active)
 
@@ -193,8 +218,17 @@ def test_gift_renewal_counting(engine, data, phase2_owner, counted):
             product_id=data.product_id,
             confirmation=renewal_confirmation(s, data.actor, sub),
         )
-        orders.reserve_funding(s, data.actor, gift.order_id, key="fund", mode="cash")
-        settle_wallet_order(s, data.actor, gift.order_id, key="settle")
+        orders.reserve_funding(
+            s,
+            data.actor,
+            gift.order_id,
+            key="fund",
+            mode="cash",
+            verification=availability(s, gift.order_id),
+        )
+        settle_wallet_order(
+            s, data.actor, gift.order_id, key="settle", verification=availability(s, gift.order_id)
+        )
         row = s.get(ProductInventory, data.product_id)
         assert (
             (row.available, row.consumed) == (0, 1)
@@ -214,7 +248,9 @@ def test_payment_resolution_consumes_or_releases_stock(
     with Session(engine) as s, s.begin():
         configure(s, phase2_owner, data)
         oid = sale(s, data, settle=False)
-        payment = payments.create_attempt(s, data.actor, oid, key="bank")
+        payment = payments.create_attempt(
+            s, data.actor, oid, key="bank", verification=availability(s, oid)
+        )
     submit(engine, setup, data, payment)
     with Session(engine) as s, s.begin():
         aid = s.scalar(select(PaymentAttempt.id).where(PaymentAttempt.order_id == oid))

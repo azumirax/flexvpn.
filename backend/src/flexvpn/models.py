@@ -316,6 +316,7 @@ class ProductProviderMapping(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     product_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
     provider_group_id: Mapped[UUID] = mapped_column(ForeignKey("provider_groups.id"))
+    profile_id: Mapped[UUID | None] = mapped_column(ForeignKey("provisioning_profiles.id"))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -459,7 +460,7 @@ class SubscriptionTerm(Base):
             (
                 "(grant_kind = 'trial' AND product_version_id IS NULL AND mapping_id "
                 "IS NULL) OR (grant_kind = 'manual' AND product_version_id IS NOT NULL "
-                "AND mapping_id IS NULL) OR (grant_kind IN ('initial', 'renewal') AND "
+                ") OR (grant_kind IN ('initial', 'renewal') AND "
                 "product_version_id IS NOT NULL AND mapping_id IS NOT NULL)"
             ),
             name="ck_term_source",
@@ -467,12 +468,18 @@ class SubscriptionTerm(Base):
         CheckConstraint(
             (
                 "(grant_kind = 'renewal' AND usage_snapshot_id IS NOT NULL AND "
-                "intended_expiry_at IS NOT NULL AND "
-                "intended_expiry_at = effective_at + duration_seconds * interval '1 "
-                "second') OR (grant_kind IN ('initial', 'trial', 'manual') AND usage_snapshot_id "
+                "((validity_start = 'renewal' AND intended_expiry_at IS NOT NULL AND "
+                "intended_expiry_at = effective_at + duration_seconds * interval '1 second') "
+                "OR (validity_start IN ('first_connection','re_enable') AND "
+                "intended_expiry_at IS NULL))) OR (grant_kind IN ('initial', 'trial', 'manual') "
+                "AND validity_start='first_connection' AND usage_snapshot_id "
                 "IS NULL AND carried_bytes = 0 AND intended_expiry_at IS NULL)"
             ),
             name="ck_term_time",
+        ),
+        CheckConstraint(
+            "validity_start IN ('first_connection','renewal','re_enable')",
+            name="ck_term_validity_start",
         ),
         Index("ix_term_subscription_time", "subscription_id", "effective_at", "created_at"),
     )
@@ -485,6 +492,7 @@ class SubscriptionTerm(Base):
     usage_snapshot_id: Mapped[UUID | None] = mapped_column()
     traffic_bytes: Mapped[int] = mapped_column(BigInteger)
     duration_seconds: Mapped[int] = mapped_column(BigInteger)
+    validity_start: Mapped[str] = mapped_column(String(24), server_default="first_connection")
 
     @property
     def duration_days(self) -> int | None:
@@ -1688,7 +1696,8 @@ class RenewalRollback(Base):
     __tablename__ = "renewal_rollbacks"
     term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"), primary_key=True)
     previous_term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
-    previous_expiry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    previous_expiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    previous_activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     previous_state: Mapped[str] = mapped_column(String(16))
     remaining_bytes: Mapped[int] = mapped_column(BigInteger)
     usage_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("usage_snapshots.id"))
@@ -2077,6 +2086,113 @@ class ProviderPoll(Base):
     next_poll_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     observed_activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PaidFulfillment(Base):
+    __tablename__ = "paid_fulfillments"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('pending','delivered','manual_review')", name="ck_paid_delivery"
+        ),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    operation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("provider_operations.id"), unique=True
+    )
+    state: Mapped[str] = mapped_column(String(24), server_default="pending")
+    first_problem_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class OrderProviderSelection(Base):
+    __tablename__ = "order_provider_selections"
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    product_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
+    mapping_id: Mapped[UUID] = mapped_column(ForeignKey("product_provider_mappings.id"))
+    profile_id: Mapped[UUID] = mapped_column(ForeignKey("provisioning_profiles.id"))
+    provider_group_id: Mapped[UUID] = mapped_column(ForeignKey("provider_groups.id"))
+    provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    group_external_id: Mapped[str] = mapped_column(String(200))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class PaidProviderIntent(Base):
+    __tablename__ = "paid_provider_intents"
+    __table_args__ = (CheckConstraint("kind IN ('renew','re_enable')", name="ck_paid_intent_kind"),)
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_operations.id"), primary_key=True
+    )
+    term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class PaidRenewalReplan(Base):
+    """One final pre-dispatch revision; original intent and term remain immutable."""
+
+    __tablename__ = "paid_renewal_replans"
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("paid_provider_intents.operation_id"), primary_key=True
+    )
+    term_id: Mapped[UUID] = mapped_column(ForeignKey("renewal_rollbacks.term_id"), unique=True)
+    observation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_observations.id"), unique=True
+    )
+    usage_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("usage_snapshots.id"))
+    previous_term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
+    previous_expiry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    previous_activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    previous_state: Mapped[str] = mapped_column(String(16))
+    remaining_bytes: Mapped[int] = mapped_column(BigInteger)
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProviderSaleHealth(Base):
+    __tablename__ = "provider_sale_health"
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    incident_id: Mapped[UUID | None] = mapped_column(ForeignKey("outbox_events.id"))
+
+
+class PaidMutationDispatch(Base):
+    __tablename__ = "paid_mutation_dispatches"
+    __table_args__ = (
+        CheckConstraint("action IN ('renew','stage','activate')", name="ck_paid_dispatch_action"),
+    )
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("paid_provider_intents.operation_id"), primary_key=True
+    )
+    action: Mapped[str] = mapped_column(String(16), primary_key=True)
+    dispatched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class PaidMutationResult(Base):
+    __tablename__ = "paid_mutation_results"
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("paid_provider_intents.operation_id"), primary_key=True
+    )
+    observation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_observations.id"), unique=True
+    )
+    term_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"))
+    state: Mapped[str] = mapped_column(String(16))
+    activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ManualService(Base):

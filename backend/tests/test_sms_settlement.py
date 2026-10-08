@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import jdatetime
 import pytest
+from paid_fixtures import availability
 from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -359,10 +360,29 @@ def test_wallet_funding_provenance_and_wallet_only(engine, setup, data, phase2_o
     with Session(engine) as session, session.begin():
         credit(session, data, cash=300001, promotional=200000)
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
-        settle_wallet_order(session, data.actor, order.id, key="settle")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="combined",
+            verification=availability(session, order.id),
+        )
+        settle_wallet_order(
+            session,
+            data.actor,
+            order.id,
+            key="settle",
+            verification=availability(session, order.id),
+        )
     with Session(engine) as session, session.begin():
-        settle_wallet_order(session, data.actor, order.id, key="settle")
+        settle_wallet_order(
+            session,
+            data.actor,
+            order.id,
+            key="settle",
+            verification=availability(session, order.id),
+        )
         assert count(session, AcceptedPayment) == 0
         assert count(session, OrderSettlement) == 1
         holds = list(session.scalars(select(WalletHold)))
@@ -383,8 +403,21 @@ def test_partial_wallet_and_uplift_balanced(
     with Session(engine) as session, session.begin():
         credit(session, data, cash=100000, promotional=100000)
         order = make_order(session, data)
-        orders.reserve_funding(session, data.actor, order.id, key="fund", mode="combined")
-        view = payments.create_attempt(session, data.actor, order.id, key="attempt")
+        orders.reserve_funding(
+            session,
+            data.actor,
+            order.id,
+            key="fund",
+            mode="combined",
+            verification=availability(session, order.id),
+        )
+        view = payments.create_attempt(
+            session,
+            data.actor,
+            order.id,
+            key="attempt",
+            verification=availability(session, order.id),
+        )
     submit(engine, setup, data, view)
     with Session(engine) as session, session.begin():
         reevaluate_attempt(session, session.scalar(select(PaymentAttempt.id)))
@@ -638,7 +671,14 @@ def test_late_window_new_purchase_and_old_sms_cannot_settle(
             payments.create_late_claim(session, data.actor, old.public_token, key="other").id
             == claim.id
         )
-        fresh = payments.new_purchase(session, data.actor, old.public_token, key="new")
+        fresh_id = payments.prepare_new_purchase(session, data.actor, old.public_token, key="new")
+        fresh = payments.new_purchase(
+            session,
+            data.actor,
+            old.public_token,
+            key="new",
+            verification=availability(session, fresh_id),
+        )
         assert fresh.expected_amount_rial != old.expected_amount_rial
         assert fresh.public_token != old.public_token
         assert payments.new_purchase(session, data.actor, old.public_token, key="new") == fresh
@@ -1056,7 +1096,16 @@ def test_new_bank_purchase_keeps_available_wallet_funds(engine, setup, data, pha
     _, old = expired(engine, data, phase2_owner)
     with Session(engine) as session, session.begin():
         credit(session, data, cash=900000, promotional=900000)
-        fresh = payments.new_purchase(session, data.actor, old.public_token, key="fresh-bank")
+        fresh_id = payments.prepare_new_purchase(
+            session, data.actor, old.public_token, key="fresh-bank"
+        )
+        fresh = payments.new_purchase(
+            session,
+            data.actor,
+            old.public_token,
+            key="fresh-bank",
+            verification=availability(session, fresh_id),
+        )
         row = session.scalar(
             select(PaymentAttempt).where(PaymentAttempt.public_token == fresh.public_token)
         )

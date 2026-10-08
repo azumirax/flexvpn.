@@ -6,6 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from paid_fixtures import availability, create_order
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -66,7 +67,14 @@ def grant(session, owner, user, amount=1000000, **values):
 
 
 def fund(session, data, order_id):
-    return orders.reserve_funding(session, data.actor, order_id, key=str(uuid4()), mode="combined")
+    return orders.reserve_funding(
+        session,
+        data.actor,
+        order_id,
+        key=str(uuid4()),
+        mode="combined",
+        verification=availability(session, order_id),
+    )
 
 
 def apply(session, data, order_id, code="SAVE"):
@@ -74,7 +82,13 @@ def apply(session, data, order_id, code="SAVE"):
 
 
 def settle(session, data, order_id):
-    return settle_wallet_order(session, data.actor, order_id, key=str(uuid4()))
+    return settle_wallet_order(
+        session,
+        data.actor,
+        order_id,
+        key=str(uuid4()),
+        verification=availability(session, order_id),
+    )
 
 
 @pytest.mark.parametrize(
@@ -351,6 +365,32 @@ def accept_bank(engine, data, setup, owner, view):
         )
 
 
+def mapped_renewal_seed(session, owner, data):
+    """Build a subscription target on the catalog fixture's authoritative mapping."""
+    from test_subscriptions import seed
+
+    from flexvpn.models import ProductProviderMapping, ProviderGroup
+
+    mapping = session.scalar(
+        select(ProductProviderMapping).where(
+            ProductProviderMapping.product_version_id == data.version_id,
+            ProductProviderMapping.enabled,
+        )
+    )
+    assert mapping is not None
+    group = session.get(ProviderGroup, mapping.provider_group_id)
+    assert group is not None
+    return replace(
+        seed(session, owner),
+        user=data.actor.user_id,
+        product=data.product_id,
+        version=data.version_id,
+        connection=group.provider_connection_id,
+        group=group.id,
+        mapping=mapping.id,
+    )
+
+
 @pytest.mark.parametrize("repeat", [1, 2])
 @pytest.mark.parametrize("order_kind", ["purchase", "renewal"])
 def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
@@ -367,13 +407,10 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
         discount(s, phase2_owner)
         renewal_target = None
         if order_kind == "renewal":
-            from test_subscriptions import activate, seed
+            from test_subscriptions import activate
 
-            from flexvpn import provider_config
-
-            seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
+            seeded = mapped_renewal_seed(s, phase2_owner, data)
             renewal_target = activate(s, seeded).id
-            provider_config.create_mapping(s, phase2_owner.principal, data.version_id, seeded.group)
             beneficiary = data.actor.user_id
     for _ in range(repeat):
         with Session(engine) as s, s.begin():
@@ -381,7 +418,7 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             order = (
                 make_order(s, data)
                 if order_kind == "purchase"
-                else orders.create_order(
+                else create_order(
                     s,
                     data.actor,
                     key=str(uuid4()),
@@ -395,7 +432,9 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             )
             apply(s, data, order.id)
             fund(s, data, order.id)
-            view = payments.create_attempt(s, data.actor, order.id, key=str(uuid4()))
+            view = payments.create_attempt(
+                s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
+            )
         accept_bank(engine, data, setup, phase2_owner, view)
         if order_kind == "renewal":
             from test_refunds import observe
@@ -536,7 +575,9 @@ def test_silent_block_unblock_across_customer_boundary(
         calls = {
             "order": lambda: make_order(s, data),
             "wallet": lambda: read_wallets(s, data.actor),
-            "checkout": lambda: payments.create_attempt(s, data.actor, order.id, key="attempt"),
+            "checkout": lambda: payments.create_attempt(
+                s, data.actor, order.id, key="attempt", verification=availability(s, order.id)
+            ),
             "discount": lambda: apply(s, data, order.id),
             "referral": lambda: referrals.invitation(s, data.actor),
             "content": lambda: controls.customer_content(s, data.actor, "support"),
@@ -720,7 +761,9 @@ def test_proven_bank_cash_wallet_commission_and_concurrent_settlement(
         )
         old = make_order(s, data)
         fund(s, data, old.id)
-        view = payments.create_attempt(s, data.actor, old.id, key="attempt")
+        view = payments.create_attempt(
+            s, data.actor, old.id, key="attempt", verification=availability(s, old.id)
+        )
     submit(engine, setup, data, view)
     with Session(engine) as s, s.begin():
         attempt = s.scalar(select(PaymentAttempt))
@@ -797,16 +840,17 @@ def test_settlement_failure_rolls_back_all_promotion_effects(
 def test_discount_purchase_renewal_eligibility_and_commission_snapshot(
     engine, data, phase2_owner, kind
 ):
-    from test_subscriptions import provision, seed
+    from test_subscriptions import provision
 
     with Session(engine) as s, s.begin():
-        seeded = replace(seed(s, phase2_owner), user=data.actor.user_id)
+        seeded = mapped_renewal_seed(s, phase2_owner, data)
         sub = provision(s, seeded)
+        assert seeded.group == sub.provider_group_id
         s.flush()
         recipient = VerifiedCustomerPrincipal(seeded.user)
         discount(s, phase2_owner, order_kind=kind)
         credit(s, data, cash=600000)
-        order = orders.create_order(
+        order = create_order(
             s,
             data.actor,
             key=str(uuid4()),

@@ -25,7 +25,7 @@ def test_refund_disposable_roundtrip_and_metadata(engine):
     assert "refund_cases" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0015_live_provisioning"})
+    assert migration_heads() == frozenset({"0016_paid_fulfillment"})
     command.downgrade(config(), "0010_promotions_controls")
     command.upgrade(config(), "head")
     command.check(config())
@@ -37,8 +37,12 @@ def test_refund_history_cannot_downgrade_or_mutate(engine, data, phase2_owner):
         refunds.request_refund(
             s, phase2_owner.principal, oid, key="refund", category="SERVICE_NOT_DELIVERED"
         )
-    with pytest.raises(DBAPIError, match="history requires"):
+    # A current wallet order also retains a frozen provider selection: 0016 must
+    # reject the downgrade before the older refund-history guard is reached.
+    with pytest.raises(DBAPIError, match="Paid provider history prevents downgrade"):
         command.downgrade(config(), "0010_promotions_controls")
+    with engine.connect() as c:
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0016_paid_fulfillment"
     for statement in [
         "DELETE FROM refund_cases",
         "UPDATE refund_cases SET state='PENDING_REVIEW'",

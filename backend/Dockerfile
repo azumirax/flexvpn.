@@ -4,7 +4,7 @@ RUN pip install --no-cache-dir uv==0.12.19
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/ ./
-RUN uv sync --frozen --no-dev && useradd --uid 10001 --create-home flexvpn \
+RUN uv sync --frozen --no-dev && chmod -R a+rX /app/backend && useradd --uid 10001 --create-home flexvpn \
     && mkdir -p /run/flexvpn /var/lib/flexvpn/private \
     && chown flexvpn:flexvpn /run/flexvpn /var/lib/flexvpn/private \
     && chmod 0700 /var/lib/flexvpn/private
