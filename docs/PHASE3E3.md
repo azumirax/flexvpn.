@@ -1,3 +1,26 @@
+# Phase 3-E.3 — Current status (synchronized 2026-10-08)
+
+The Phase 3-E.3 work is complete and merged. PR #16 (E.3A) and PR #17 (E.3B)
+were merged successfully. E.3A post-merge CI, E.3B PR CI, and E.3B post-merge
+CI run `37827474431` succeeded. The current main SHA is
+`39497ede1bcfddc21bc3f80aea0897100efd3491`.
+
+E.3B extends the E.3A provider fulfillment pipeline to auto-renew and gift
+purchase/renewal while preserving exact Group/Profile and beneficiary ownership,
+reconciliation/idempotency/lifecycle/inventory rules, and no-new-migration scope.
+The migration head remains `0016_paid_fulfillment`. E.3B implementation commit:
+`25a8268c93931111cf6a917c04d9fc17de813299`. Focused validation recorded 2 focused
+E.3B tests plus 199 regression tests passed; branch CI `37822136028` and PR #17 CI
+`37824870958` succeeded.
+
+This documentation records implementation and CI status only. No production
+deployment has occurred. Final Telegram Bot/Admin UI, browser Admin sign-in, x-ui,
+and other separately deferred work remain deferred. Phase 4 is next; it has not
+started.
+
+The earlier checkpoint below is retained as historical evidence. Statements there
+that describe E.3A as awaiting PR/CI or unmerged are superseded by this section.
+
 # Phase 3-E.3 — Task 1 / Part A
 
 Status: **E.3A LIVE VALIDATION PASSED; accounts 2847/2848/2849 are verified deleted by ID and username. Full E.3A completion remains gated on green Draft PR/CI; unmerged and undeployed.**
