@@ -2160,6 +2160,13 @@ class PaidRenewalReplan(Base):
     )
 
 
+class ProviderSaleHealth(Base):
+    __tablename__ = "provider_sale_health"
+    product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"), primary_key=True)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    incident_id: Mapped[UUID | None] = mapped_column(ForeignKey("outbox_events.id"))
+
+
 class PaidMutationDispatch(Base):
     __tablename__ = "paid_mutation_dispatches"
     __table_args__ = (

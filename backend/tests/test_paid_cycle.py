@@ -3,6 +3,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
@@ -81,7 +82,7 @@ def test_additional_waiting_renewals(
         sid = s.get(ProviderOperation, op).subscription_id
         first_term = s.get(Subscription, sid).confirmed_term_id
         mapping = s.get(ProductProviderMapping, s.get(SubscriptionTerm, first_term).mapping_id)
-        version = catalog.publish_version(
+        version = publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,
@@ -92,12 +93,13 @@ def test_additional_waiting_renewals(
                 cost_per_gb_rials=0,
             ),
         )
-        s.add(
-            ProductProviderMapping(
-                product_version_id=version.id,
-                provider_group_id=mapping.provider_group_id,
-                profile_id=mapping.profile_id,
-            )
+        assert (
+            s.scalar(
+                select(ProductProviderMapping).where(
+                    ProductProviderMapping.product_version_id == version.id
+                )
+            ).profile_id
+            == mapping.profile_id
         )
     for index in range(3):
         with Session(engine) as s, s.begin():

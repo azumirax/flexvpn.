@@ -8,6 +8,131 @@ stop/ambiguity instructions. The final live acceptance section below is authorit
 earlier sections retain historical progress, not current blockers or instructions.
 No E.3B, merge, deployment, further live mutations or Telegram delivery is authorized.
 
+## Continuity/configuration closure — 2026-10-08
+
+**E.3A CONTINUITY AUDIT: PASS.** This closure supersedes the historical decision stop
+below, on parent HEAD `6123e3946ba936ab23237dd98b2f135c968dcc7d`.
+
+The owner required complete authoritative provisioning configuration for publication,
+activation and sale. Products start Disabled; incomplete disabled snapshots remain
+allowed. Available publication requires an explicit valid Profile and atomically creates
+its exact mapping. Activation, selection and sellable queries enforce the matching
+Profile, enabled Group, connection and verified origin. No replacement is inferred.
+Manual/E.2 harnesses and affected catalog, payment, subscription, gift and promotion
+fixtures now explicitly supply valid mappings. Historical migration fixtures retain
+historical setup and immutable-history assertions without weakening current gates.
+
+Rejected fresh pre-sale verification now commits a durable Admin unavailable intent
+outside the rolled-back financial transaction. Product-serialized incident state
+suppresses duplicate alerts, rejects older observations and emits one resolved intent
+on verified recovery. Existing subscriptions remain untouched; no Telegram delivery was
+added. The interrupted later-re-enable fallback remains terminal for running/uncertain
+recovery, with one manual-review intent and zero provider writes.
+
+The unreleased `0016_paid_fulfillment` remains the migration head and now includes
+`provider_sale_health`. Empty upgrade/downgrade/schema drift and retained incident-history
+protection are covered. A fresh disposable test database was used for the expanded draft;
+earlier synthetic live evidence was retained. An existing database stamped with the
+earlier draft 0016 is not automatically upgraded by this edited draft. No deployment
+was performed.
+
+Interruption reconciliation and validation:
+
+- The initial 34 configuration/alert/re-enable cases passed. The subsequent integration
+  attempt had 121 passes and 15 fixture failures; those failures were repaired.
+- The durable pre-interruption focused log confirms **146 passed, 3 deselected,
+  1 existing warning** in 62.89 seconds, including catalog configuration/publication,
+  alerts, re-enable recovery, fulfillment, manual provisioning, mocked E.2 harness and
+  empty migration roundtrip/drift. It was not rerun for reassurance.
+- Resumption completed **19 distinct targeted checks**: 14 passed initially; three
+  failures exposed two shadowed payment fixture imports and a historical gift fixture.
+  Those three passed after repair, together with current gift funding and the new
+  pre-sale incident downgrade guard: **5 passed, 1 existing warning**, 7.34 seconds.
+  The 14 covered gifts, refunds, mapping history, immutable order terms, inventory,
+  auto-renew pricing/availability, orders migration and promotion backfill.
+- Focused mypy passed for the five edited application modules. Ruff checks and formatting
+  passed for changed Python files. No full backend or live scenario was rerun. Formatting
+  and the final return-type annotation introduce no untested behavioral change.
+
+Focused command completed before interruption:
+
+```text
+pytest -q -p no:cacheprovider tests/test_catalog_provisioning.py tests/test_presale_health.py tests/test_paid_reenable.py tests/test_catalog.py tests/test_paid_fulfillment.py tests/test_live_provisioning.py tests/test_promotions_migration.py::test_empty_migration_upgrade_downgrade_and_drift tests/test_e2_live_harness.py -k 'not unknown' --tb=short
+```
+
+Final corrective/new checks:
+
+```text
+pytest -q -p no:cacheprovider tests/test_payments.py::test_catalog_and_policy_edits_keep_historical_attempt_terms tests/test_payments.py::test_checkout_example_has_two_exact_clean_units tests/test_gift_migration.py::test_gift_history_retained tests/test_gift_migration.py::test_sql_gift_funding_guard tests/test_promotions_migration.py::test_presale_incident_history_blocks_downgrade --tb=short
+```
+
+Both configuration gaps are closed and the crash-recovery fix is preserved and covered.
+Every identified interrupted workstream is completed or explicitly superseded by the
+retained results. No uncovered production drift remains within this closure. It is safe
+to proceed to Draft PR/CI, which remains required before full E.3A completion. No Draft
+PR, E.3B, merge or deployment was started. Earlier bounded live-coverage limits remain.
+
+## Historical focused continuity audit — 2026-10-07 (superseded)
+
+**ISSUES FOUND; final Draft PR preparation is paused for the owner's configuration
+boundary decision.** Audited checkpoint HEAD `6123e3946ba936ab23237dd98b2f135c968dcc7d`.
+This audit did not repeat live scenarios or the confirmed broad validation suites.
+
+Interruption closure reviewed:
+
+- `2c6e3fe`: incomplete checkout/selection/worker integration and a fourth unexecuted
+  lost-staging test. The later 295-case run included that case; checkout integration,
+  worker exclusions, settings and cycle tests subsequently entered the final focus/full run.
+- `3362e07`: usage-limit preservation with unknown/incomplete focused summaries and
+  fixture failures. The later isolated 18-case checkout, 334-case financial and final
+  353/1,143-case runs superseded those incomplete results. Interrupted/deadlocked test
+  execution was explicitly abandoned and replaced, not counted as passing evidence.
+- Owner pauses: undispatched renewal supersession, additional waiting-cycle renewal and
+  exact mapped manual provisioning are reflected in source and targeted tests. The
+  retained 0016 migration preserves history and rejects unsafe downgrade; historical
+  migration fixture repairs retain snapshot and immutable-history assertions.
+- `e3558ba`: final deterministic checkpoint. The late manual harness mapping correction
+  had seven mocked tests and the final 1,143-case run; Docker permission repair had
+  rebuilt non-root API/worker checks. The only committed changes from there to
+  `6123e39` were documentation, so there was no uncovered committed production drift.
+- Live/provider pauses: initial blocked traffic acceptance, both owner traffic handoffs,
+  delayed renewal and the interrupted approved nonzero reset were traced through the
+  retained JSON evidence and harness assertions. The latter had not started and then
+  completed exactly once. All three owned accounts have retained independent absence
+  evidence; no interrupted live dispatch or cleanup is left unresolved.
+
+One clear crash-recovery omission was reproduced and repaired during this audit:
+`provisioning._execute_operation` only made the approved later-re-enable fallback
+terminal when the previous status was pending. Recovery from running/uncertain preserved
+the no-write rule and one manual-review intent but retried indefinitely. The narrow
+fix treats the proven affected lifecycle's manual-review outcome as terminal on recovery
+too. Two new synthetic recovery cases failed before the fix; the entire relevant file
+then passed: `pytest -q -p no:cacheprovider tests/test_paid_reenable.py --tb=short`
+— **6 passed, 1 existing warning, 8.95 seconds**. No real provider calls occurred.
+This new production edit is covered by those tests and remains uncommitted pending
+audit resolution; the old full-suite count is not presented as validation of this edit.
+
+The configuration workstream is not fully closed:
+
+- `catalog.publish_version`, `select_version`, `set_product_state` and selectable-product
+  listing do not require a complete mapped Profile/Group. Checkout and manual creation
+  do enforce their provider gates. The earlier owner-decision record says incomplete
+  configuration cannot be activated, while the later summary describes sale/manual
+  creation gating. Current publication creates/selects a version before its mapping can
+  be added. Owner clarification is pending on whether E.3A must also gate catalog
+  activation or intentionally keep publication independent of sale eligibility; no new
+  publication workflow has been invented during this consistency audit.
+- The documented Admin alert for rejected pre-sale mapping/provider verification is
+  missing: `paid_checkout.verify` raises without a durable notification, and synchronous
+  quote selection failures roll back. Existing post-payment fulfillment notices do not
+  satisfy this separate requirement. This omission remains open at the decision stop.
+
+The remaining reviewed financial, selection, same-Group, renewal, cycle, reset, manual
+inventory and migration invariants are supported by source/tests and retained bounded
+live evidence. Existing limits remain: roughly 15 seconds of live delayed dispatch,
+synthetic received-payment/outage evidence, the approved provider manual-review fallback,
+and unverified Draft PR/CI. No Draft PR, E.3B, merge or deployment was started.
+
 ## Final live acceptance and cleanup — 2026-10-07
 
 Validated application HEAD: `e3558ba90192aeb52826c43e91df067ff6620778`, branch

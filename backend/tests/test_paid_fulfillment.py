@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -13,6 +14,7 @@ from flexvpn.models import (
     OrderFunding,
     PaymentAttempt,
     ProductProviderMapping,
+    ProvisioningProfile,
     ServiceOrder,
     TelegramIdentity,
     WalletHold,
@@ -60,7 +62,16 @@ def test_cross_group_renewal_blocked_before_new_financial_effects(engine, phase2
             data.connection,
             provider_config.GroupInput(external_id="another-group", name="Other"),
         )
-        provider_config.create_mapping(session, phase2_owner.principal, data.version, other.id)
+        other.verified_at = datetime.now(UTC)
+        other.verified_origin = "https://vpn.example.test"
+        profile = ProvisioningProfile(
+            label="Other target", provider_group_id=other.id, provider_connection_id=data.connection
+        )
+        session.add(profile)
+        session.flush()
+        provider_config.create_mapping(
+            session, phase2_owner.principal, data.version, other.id, profile_id=profile.id
+        )
         with pytest.raises(orders.RenewalGroupUnavailable) as error, session.begin_nested():
             if boundary == "quote":
                 create_order(session, actor, key=str(uuid4()), data=request)

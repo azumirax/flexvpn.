@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_payments import setup, submit  # noqa: F401
 from test_promotions_controls import grant
-from test_subscriptions import CONNECTION
 
 from flexvpn import orders, payments, promotions, provider_config, referrals, refunds, subscriptions
 from flexvpn.customer_controls import set_block
@@ -960,15 +959,15 @@ def test_partial_referral_recovery(engine, setup, data, phase2_owner):
 
 def test_trial_target_has_no_refund(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
+        from flexvpn.models import ProductProviderMapping, ProviderGroup
+
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == data.version_id,
+                ProductProviderMapping.enabled,
+            )
         )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
+        group = s.get(ProviderGroup, mapping.provider_group_id)
         trial_policy = provider_config.create_trial_policy(
             s,
             phase2_owner.principal,
@@ -985,7 +984,6 @@ def test_trial_target_has_no_refund(engine, data, phase2_owner):
             source_ref=uuid4(),
         )
         credit(s, data, cash=500001)
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
         order = create_order(
             s,
             data.actor,

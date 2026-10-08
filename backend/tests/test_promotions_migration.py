@@ -16,6 +16,24 @@ from flexvpn.models import PromotionalAllocation, PromotionalGrant
 from flexvpn.schema import migration_heads
 
 
+def test_presale_incident_history_blocks_downgrade(engine, data):
+    from datetime import UTC, datetime
+
+    from flexvpn.models import OutboxEvent, ProviderSaleHealth
+    from flexvpn.paid_checkout import _sale_health
+
+    _sale_health(engine, data.product_id, datetime.now(UTC), healthy=False)
+    with Session(engine) as s:
+        incident_id = s.get(ProviderSaleHealth, data.product_id).incident_id
+        assert s.get(OutboxEvent, incident_id).event_type == "provider.presale_unavailable"
+    with pytest.raises(DBAPIError, match="Paid provider history prevents downgrade"):
+        command.downgrade(config(), "0015_live_provisioning")
+    with Session(engine) as s:
+        assert s.get(ProviderSaleHealth, data.product_id).incident_id == incident_id
+        assert s.get(OutboxEvent, incident_id) is not None
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0016_paid_fulfillment"
+
+
 def config():
     return Config(str(Path(__file__).parents[1] / "alembic.ini"))
 

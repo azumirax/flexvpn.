@@ -34,6 +34,8 @@ from flexvpn.models import (
     PaidFulfillment,
     PaymentAttempt,
     PaymentReview,
+    ProductProviderMapping,
+    ProviderConnection,
     ProviderGroup,
     ProviderOperation,
     ProvisioningProfile,
@@ -47,7 +49,9 @@ from flexvpn.models import (
 def configured(engine, data, phase2_owner):
     panel = Panel()
     with Session(engine) as s, s.begin():
-        connection = provider_config.create_connection(
+        connection = s.scalar(
+            select(ProviderConnection).where(ProviderConnection.enabled)
+        ) or provider_config.create_connection(
             s,
             phase2_owner.principal,
             provider_config.ConnectionInput(
@@ -69,6 +73,15 @@ def configured(engine, data, phase2_owner):
         )
         s.add(profile)
         s.flush()
+        old_mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == data.version_id,
+                ProductProviderMapping.enabled,
+            )
+        )
+        if old_mapping is not None:
+            old_mapping.enabled = False
+            s.flush()
         provider_config.create_mapping(
             s, phase2_owner.principal, data.version_id, group.id, profile_id=profile.id
         )

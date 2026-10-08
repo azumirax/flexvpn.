@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from catalog_fixtures import publish_version
 from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -23,7 +24,6 @@ from flexvpn.catalog import (
     VersionInput,
     create_category,
     create_product,
-    publish_version,
 )
 from flexvpn.models import (
     AdminAuditLog,
@@ -311,7 +311,7 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
         product = create_product(
             s, phase2_owner.principal, category.id, ProductInput(name="Day based")
         )
-        version = publish_version(
+        publish_version(
             s,
             phase2_owner.principal,
             product.id,
@@ -321,13 +321,6 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
                 selling_price_rials=10000,
                 cost_per_gb_rials=100,
             ),
-        )
-        provider_config.create_mapping(
-            s,
-            phase2_owner.principal,
-            version.id,
-            s.get(ProvisioningProfile, profile).provider_group_id,
-            profile_id=profile,
         )
         product_id = product.id
         inventory.configure(
@@ -600,13 +593,18 @@ def test_manual_rejects_incompatible_product_selection(engine, phase2_owner, pre
                 cost_per_gb_rials=0,
             ),
         )
-        mapping = provider_config.create_mapping(
-            s,
-            phase2_owner.principal,
-            version.id,
-            profile.provider_group_id,
-            profile_id=None if problem == "missing_profile" else profile.id,
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == version.id,
+                ProductProviderMapping.enabled,
+            )
         )
+        if problem == "missing_profile":
+            mapping.enabled = False
+            s.flush()
+            mapping = provider_config.create_mapping(
+                s, phase2_owner.principal, version.id, profile.provider_group_id
+            )
         product_id, mapping_id, group_id = product.id, mapping.id, profile.provider_group_id
         other = ProvisioningProfile(
             label="Other",

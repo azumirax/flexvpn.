@@ -124,6 +124,12 @@ def upgrade() -> None:
         WHERE t.id=r.term_id""")
     op.execute("ALTER TABLE renewal_rollbacks ENABLE TRIGGER retain_renewal_rollbacks")
     op.execute(TABLES)
+    op.create_table(
+        "provider_sale_health",
+        sa.Column("product_id", sa.Uuid(), sa.ForeignKey("products.id"), primary_key=True),
+        sa.Column("checked_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("incident_id", sa.Uuid(), sa.ForeignKey("outbox_events.id")),
+    )
     for table in (
         "paid_provider_intents",
         "paid_mutation_dispatches",
@@ -166,6 +172,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("""DO $$ BEGIN IF EXISTS(SELECT 1 FROM paid_fulfillments)
         OR EXISTS(SELECT 1 FROM order_provider_selections)
+        OR EXISTS(SELECT 1 FROM provider_sale_health)
         OR EXISTS(SELECT 1 FROM product_provider_mappings WHERE profile_id IS NOT NULL)
         OR EXISTS(SELECT 1 FROM paid_provider_intents)
         OR EXISTS(SELECT 1 FROM subscription_terms
@@ -173,6 +180,7 @@ def downgrade() -> None:
         OR EXISTS(SELECT 1 FROM subscription_terms WHERE grant_kind='renewal'
                   AND validity_start!='renewal')
         THEN RAISE EXCEPTION 'Paid provider history prevents downgrade'; END IF; END $$""")
+    op.drop_table("provider_sale_health")
     for function in ("protect_phase2c_record", "guard_subscription_restriction"):
         _replace_function(function, "effective_renewal_rollbacks rb", "renewal_rollbacks rb")
     op.execute("DROP VIEW effective_renewal_rollbacks")

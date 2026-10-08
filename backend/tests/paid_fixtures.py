@@ -10,6 +10,7 @@ from sqlalchemy import inspect, select
 
 from flexvpn.models import (
     ProductProviderMapping,
+    ProductVersion,
     ProviderConnection,
     ProviderGroup,
     ProvisioningProfile,
@@ -79,11 +80,14 @@ def prepare_version(session, version_id):
 
 def create_order(session, actor, **kwargs):
     from flexvpn import orders
-    from flexvpn.catalog import resolve_current_version
 
     data = kwargs["data"]
     if isinstance(data, orders.OrderInput) and actor.user_id == data.beneficiary_user_id:
-        version = resolve_current_version(session, data.product_id)
+        version = session.scalar(
+            select(ProductVersion).where(
+                ProductVersion.product_id == data.product_id, ProductVersion.is_current
+            )
+        )
         if version is not None:
             prepare_version(session, version.id)
     return orders.create_order(session, actor, **kwargs)
