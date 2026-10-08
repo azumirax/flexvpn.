@@ -228,17 +228,16 @@ def create_attempt(
         if existing:
             if _now(session) < existing.deadline:
                 return Outcome("payment_attempt", existing.id)
-        if order.purchaser_user_id == order.beneficiary_user_id:
-            from flexvpn.orders import require_renewal_group
+        from flexvpn.orders import require_renewal_group
 
-            require_renewal_group(
-                session,
-                version_id=order.product_version_id,
-                subscription_id=order.target_subscription_id,
-            )
-            from flexvpn.paid_checkout import require_verification
+        require_renewal_group(
+            session,
+            version_id=order.product_version_id,
+            subscription_id=order.target_subscription_id,
+        )
+        from flexvpn.paid_checkout import require_verification
 
-            require_verification(session, order, verification)
+        require_verification(session, order, verification)
         if existing:
             _close(session, existing, user_id, "expired", force_manual=True)
         reserve(session, order)

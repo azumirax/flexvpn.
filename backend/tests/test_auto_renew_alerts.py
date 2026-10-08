@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
+from paid_fixtures import availability
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -13,8 +14,8 @@ from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_promotions_controls import grant
 from test_refunds import deliver, observe, renewal, wallet_order
 
+from flexvpn import auto_renew as auto_renew_domain
 from flexvpn import (
-    auto_renew,
     catalog,
     inventory,
     refunds,
@@ -33,6 +34,55 @@ from flexvpn.models import (
     Subscription,
     SubscriptionTerm,
 )
+
+
+class AutoRenewHarness:
+    """Complete the new provider-readiness handoff with synthetic local evidence."""
+
+    def __init__(self, domain):
+        object.__setattr__(self, "domain", domain)
+
+    def __getattr__(self, name):
+        return getattr(self.domain, name)
+
+    def __setattr__(self, name, value):
+        setattr(self.domain, name, value)
+
+    def evaluate(self, session, subscription_id, **kwargs):
+        result = self.domain.evaluate(session, subscription_id, **kwargs)
+        current = attempt(session, subscription_id)
+        order = (
+            session.get(ServiceOrder, current.order_id) if current and current.order_id else None
+        )
+        if (
+            "verification" not in kwargs
+            and current is not None
+            and current.state == "eligible"
+            and order is not None
+            and order.status == "pending"
+        ):
+            result = self.domain.evaluate(
+                session,
+                subscription_id,
+                **kwargs,
+                verification=availability(session, order.id),
+            )
+        return result
+
+    def confirm_recovery(self, session, actor, subscription_id, **kwargs):
+        result = self.domain.confirm_recovery(session, actor, subscription_id, **kwargs)
+        if kwargs["accept"] and result.state == "confirmation" and result.order_id is not None:
+            result = self.domain.confirm_recovery(
+                session,
+                actor,
+                subscription_id,
+                **kwargs,
+                verification=availability(session, result.order_id),
+            )
+        return result
+
+
+auto_renew = AutoRenewHarness(auto_renew_domain)
 
 
 @pytest.fixture

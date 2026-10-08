@@ -1,5 +1,6 @@
 """Trusted cycle observations and bounded durable warning generation."""
 
+import asyncio
 from uuid import UUID
 
 from sqlalchemy import select
@@ -104,7 +105,8 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
                 .limit(limit)
             )
         )
-    from flexvpn.auto_renew import evaluate
+    from flexvpn.auto_renew import process
+    from flexvpn.provisioning import runtime_adapter
 
     for subscription_id in ids:
         with Session(engine) as session, session.begin():
@@ -114,6 +116,6 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
                 marker = SubscriptionEvaluation(subscription_id=subscription_id)
                 session.add(marker)
             evaluate_alerts(session, subscription_id)
-            evaluate(session, subscription_id)
             marker.evaluated_at = now(session)
+        asyncio.run(process(engine, subscription_id, runtime_adapter))
     return len(ids)
