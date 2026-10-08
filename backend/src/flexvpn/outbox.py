@@ -71,14 +71,10 @@ def claim_events(
     if type(limit) is not int or not 1 <= limit <= 1000 or lease <= timedelta(0):
         raise ValueError("Positive bounded batch size and lease required")
     with Session(engine) as session, session.begin():
-        from flexvpn.models import AutoRenewAttempt, ServiceOrder
+        from flexvpn.models import ServiceOrder
 
         eligible = select(ServiceOrder.id).where(
             ServiceOrder.status == "paid",
-            ServiceOrder.purchaser_user_id == ServiceOrder.beneficiary_user_id,
-            ~ServiceOrder.id.in_(
-                select(AutoRenewAttempt.order_id).where(AutoRenewAttempt.order_id.is_not(None))
-            ),
         )
         now = session.scalar(select(func.clock_timestamp()))
         assert now is not None

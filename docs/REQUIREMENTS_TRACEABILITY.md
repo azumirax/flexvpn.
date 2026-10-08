@@ -456,3 +456,25 @@ focus: 334 passed; migration focus: 13 passed. These are bounded local results, 
 feature or live-acceptance completion. Final full regression: 1143 passed, zero failures. Static, migration, installed-wheel and
 backend-container validation passed; details are in PHASE3E3_CHECKPOINT.md. Gift/automatic renewal fulfillment and Telegram
 management delivery remain outside E.3A.
+
+## Phase 3-E.3 — Task 1 / Part B
+
+Backend scope: **Q09/Q10/Q12/Q13/Q17–Q20/Q29/Q35/Q42/Q46/Q48/Q50/Q52–Q54/
+Q58/Q60/Q62/Q64** and **F18/F20/F22/F24/F25**. E.3B reuses the E.3A paid-order
+provider selection, fulfillment, mutation-dispatch and reconciliation pipeline for
+automatic renewals, gifted purchases and gifted renewals.
+
+- Automatic renewal freezes the current compatible ProductVersion mapping, verifies
+  provider health and the exact enabled Group outside financial locks, then atomically
+  applies the existing promotional-first/cash-second wallet settlement. Failed readiness
+  creates no hold, debit, settlement or bank attempt; accepted settlement is never repeated
+  while provider delivery retries or reconciles independently.
+- Gift purchase and renewal financial entry points require the same fresh provider evidence.
+  Delivery uses the frozen exact Profile/Group and the beneficiary-owned subscription;
+  purchaser funding, settlement, referral, refund and history attribution remain unchanged.
+- Existing inventory reservation/consumption rules remain authoritative: purchases count
+  when finite, while ordinary/gift/automatic renewals count only when the Product's existing
+  `count_renewals` setting is enabled.
+- No new provider contract, parallel worker, schema migration, Admin/Telegram UI, live
+  PasarGuard mutation, x-ui integration or deployment is introduced. Migration head remains
+  `0016_paid_fulfillment`; focused evidence is recorded in `IMPLEMENTATION_STATUS.md`.
