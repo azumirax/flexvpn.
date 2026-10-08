@@ -138,17 +138,10 @@ def settle_order(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "reserved":
             raise ValueError("Only reserved unpaid orders may settle")
-        if attempt_id is None and order.purchaser_user_id == order.beneficiary_user_id:
-            from flexvpn.models import AutoRenewAttempt
+        if attempt_id is None:
             from flexvpn.paid_checkout import require_verification
 
-            if (
-                session.scalar(
-                    select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == order.id)
-                )
-                is None
-            ):
-                require_verification(session, order, verification)
+            require_verification(session, order, verification)
         from flexvpn.auto_renew import accept_order_cycle
         from flexvpn.inventory import consume
 

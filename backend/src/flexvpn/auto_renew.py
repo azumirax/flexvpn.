@@ -1,8 +1,10 @@
-"""Cycle-scoped financial renewal and recovery. Provider delivery remains asynchronous."""
+"""Cycle-scoped financial renewal, provider readiness, and recovery."""
 
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from flexvpn import orders
@@ -25,6 +27,10 @@ from flexvpn.models import (
 from flexvpn.outbox import enqueue
 from flexvpn.renewal_settings import current
 from flexvpn.sms_config import now, pipeline_lock
+
+if TYPE_CHECKING:
+    from flexvpn.paid_checkout import VerifiedAvailability
+    from flexvpn.provisioning import AdapterFactory
 
 
 def bind_order_cycle(session: Session, order: ServiceOrder) -> None:
@@ -221,14 +227,27 @@ def _funds(session: Session, user_id: UUID) -> int:
 
 
 def evaluate(
-    session: Session, subscription_id: UUID, *, confirmation_id: UUID | None = None
+    session: Session,
+    subscription_id: UUID,
+    *,
+    confirmation_id: UUID | None = None,
+    verification: "VerifiedAvailability | None" = None,
 ) -> AutoRenewPreference | None:
     with session.begin_nested():
-        return _evaluate(session, subscription_id, confirmation_id=confirmation_id)
+        return _evaluate(
+            session,
+            subscription_id,
+            confirmation_id=confirmation_id,
+            verification=verification,
+        )
 
 
 def _evaluate(
-    session: Session, subscription_id: UUID, *, confirmation_id: UUID | None = None
+    session: Session,
+    subscription_id: UUID,
+    *,
+    confirmation_id: UUID | None = None,
+    verification: "VerifiedAvailability | None" = None,
 ) -> AutoRenewPreference | None:
     sub = _subscription(session, subscription_id)
     pref = session.get(AutoRenewPreference, sub.id, populate_existing=True)
@@ -317,6 +336,13 @@ def _evaluate(
         _state(session, sub, pref, "PLAN_UNAVAILABLE", "plan_unavailable", attempt)
         _notify(session, sub, attempt, "plan_unavailable")
         return pref
+    try:
+        orders.require_renewal_group(session, version_id=version.id, subscription_id=sub.id)
+    except orders.RenewalGroupUnavailable:
+        attempt.state = "stale"
+        _state(session, sub, pref, "PLAN_UNAVAILABLE", "incompatible_provider_group", attempt)
+        _notify(session, sub, attempt, "plan_unavailable")
+        return pref
     from flexvpn.inventory import locked_inventory
 
     stock = locked_inventory(session, version.product_id)
@@ -337,20 +363,42 @@ def _evaluate(
         _notify(session, sub, attempt, "topup_confirmation_required", action="renew_previous_plan")
         return pref
     actor = VerifiedCustomerPrincipal(sub.user_id)
-    order = orders.create_order(
-        session,
-        actor,
-        key=f"auto.{attempt.id}",
-        data=orders.OrderInput(
-            product_id=version.product_id,
-            beneficiary_user_id=sub.user_id,
-            kind=orders.OrderKind.RENEWAL,
-            target_subscription_id=sub.id,
-        ),
-        _automatic=True,
-    )
-    attempt.order_id = order.id
-    session.flush()
+    order = session.get(ServiceOrder, attempt.order_id) if attempt.order_id else None
+    if order is not None and (
+        order.product_version_id != version.id or order.status in {"cancelled", "invalidated"}
+    ):
+        if order.status not in {"pending", "cancelled", "invalidated"}:
+            raise ValueError("Automatic renewal order requires review")
+        if order.status == "pending":
+            orders.close_order(
+                session,
+                actor,
+                order.id,
+                key=f"auto.replace.{version.id}",
+                invalidate=True,
+            )
+        attempt.order_id = None
+        session.flush()
+        order = None
+    if order is None:
+        order_view = orders.create_order(
+            session,
+            actor,
+            key=f"auto.{attempt.id}.{version.id}",
+            data=orders.OrderInput(
+                product_id=version.product_id,
+                beneficiary_user_id=sub.user_id,
+                kind=orders.OrderKind.RENEWAL,
+                target_subscription_id=sub.id,
+            ),
+            _automatic=True,
+        )
+        attempt.order_id = order_view.id
+        session.flush()
+        order = session.get(ServiceOrder, order_view.id)
+        assert order is not None
+    if verification is None:
+        return pref
     orders.reserve_funding(
         session,
         actor,
@@ -358,6 +406,7 @@ def _evaluate(
         key=f"auto.{attempt.id}",
         mode=orders.FundingMode.COMBINED,
         _automatic=True,
+        verification=verification,
     )
     from flexvpn.models import OrderFunding
     from flexvpn.payment_settlement import settle_order
@@ -365,7 +414,7 @@ def _evaluate(
     funding = session.get(OrderFunding, order.id)
     if funding is None or funding.bank_base_remainder_rial:
         raise ValueError("Automatic renewal requires complete wallet funding")
-    settle_order(session, order.id)
+    settle_order(session, order.id, verification=verification)
     attempt.state = "accepted"
     _state(session, sub, pref, "AWAITING_FULFILLMENT", "financially_accepted", attempt)
     _notify(
@@ -379,6 +428,70 @@ def _evaluate(
     return pref
 
 
+def _provider_unavailable(session: Session, subscription_id: UUID) -> None:
+    sub = _subscription(session, subscription_id)
+    pref = session.get(AutoRenewPreference, sub.id, populate_existing=True)
+    if pref is None or not pref.desired_enabled:
+        return
+    attempt = session.scalar(
+        select(AutoRenewAttempt).where(AutoRenewAttempt.cycle_id == sub.confirmed_term_id)
+    )
+    _state(session, sub, pref, "SERVICE_UNAVAILABLE", "provider_unavailable", attempt)
+
+
+async def process(
+    engine: Engine,
+    subscription_id: UUID,
+    factory: "AdapterFactory",
+) -> None:
+    """Evaluate, verify provider readiness without locks, then atomically charge."""
+    from flexvpn.paid_checkout import ProviderUnavailable, verify
+
+    try:
+        with Session(engine) as session, session.begin():
+            evaluate(session, subscription_id)
+            sub = session.get(Subscription, subscription_id)
+            attempt = (
+                session.scalar(
+                    select(AutoRenewAttempt).where(
+                        AutoRenewAttempt.cycle_id == sub.confirmed_term_id
+                    )
+                )
+                if sub is not None and sub.confirmed_term_id is not None
+                else None
+            )
+            order_id = (
+                attempt.order_id if attempt is not None and attempt.state == "eligible" else None
+            )
+    except ProviderUnavailable:
+        with Session(engine) as session, session.begin():
+            _provider_unavailable(session, subscription_id)
+        return
+    if order_id is None:
+        return
+    with Session(engine) as session:
+        sub = session.get(Subscription, subscription_id)
+        if sub is None:
+            return
+        actor = VerifiedCustomerPrincipal(sub.user_id)
+    from flexvpn.paid_checkout import VerificationExpired
+
+    for _ in range(3):
+        try:
+            evidence = await verify(engine, actor, order_id, factory)
+            with Session(engine) as session, session.begin():
+                evaluate(session, subscription_id, verification=evidence)
+            return
+        except VerificationExpired:
+            continue
+        except ProviderUnavailable:
+            with Session(engine) as session, session.begin():
+                _provider_unavailable(session, subscription_id)
+            return
+    with Session(engine) as session, session.begin():
+        _provider_unavailable(session, subscription_id)
+
+
 def confirm_recovery(
     session: Session,
     actor: VerifiedCustomerPrincipal,
@@ -388,6 +501,7 @@ def confirm_recovery(
     request_id: UUID,
     accept: bool,
     key: str,
+    verification: "VerifiedAvailability | None" = None,
 ) -> AutoRenewAttempt:
     sub = _subscription(session, subscription_id)
     if require_customer(session, actor) != sub.user_id:
@@ -414,9 +528,20 @@ def confirm_recovery(
             raise ValueError("Recovery request already completed")
         return attempt
 
+    if accept and verification is None:
+        evaluate(session, sub.id, confirmation_id=attempt.id)
+        if attempt.order_id is None:
+            raise ValueError("Recovery conditions changed; no charge")
+        return attempt
+
     def effect() -> Outcome:
         if accept:
-            evaluate(session, sub.id, confirmation_id=attempt.id)
+            evaluate(
+                session,
+                sub.id,
+                confirmation_id=attempt.id,
+                verification=verification,
+            )
             if attempt.state != "accepted":
                 raise ValueError("Recovery conditions changed; no charge")
         else:
@@ -437,3 +562,59 @@ def confirm_recovery(
         effect=effect,
     )
     return attempt
+
+
+async def confirm_recovery_ready(
+    engine: Engine,
+    actor: VerifiedCustomerPrincipal,
+    subscription_id: UUID,
+    *,
+    cycle_id: UUID,
+    request_id: UUID,
+    accept: bool,
+    key: str,
+    factory: "AdapterFactory",
+) -> None:
+    """Interactive recovery with the same out-of-transaction provider handoff."""
+    from flexvpn.paid_checkout import ProviderUnavailable, verify
+
+    with Session(engine) as session, session.begin():
+        result = confirm_recovery(
+            session,
+            actor,
+            subscription_id,
+            cycle_id=cycle_id,
+            request_id=request_id,
+            accept=accept,
+            key=key,
+        )
+        order_id = result.order_id
+    if not accept or result.state in {"accepted", "declined"}:
+        return
+    assert order_id is not None
+    from flexvpn.paid_checkout import VerificationExpired
+
+    for _ in range(3):
+        try:
+            evidence = await verify(engine, actor, order_id, factory)
+            with Session(engine) as session, session.begin():
+                confirm_recovery(
+                    session,
+                    actor,
+                    subscription_id,
+                    cycle_id=cycle_id,
+                    request_id=request_id,
+                    accept=True,
+                    key=key,
+                    verification=evidence,
+                )
+            return
+        except VerificationExpired:
+            continue
+        except ProviderUnavailable:
+            with Session(engine) as session, session.begin():
+                _provider_unavailable(session, subscription_id)
+            raise
+    with Session(engine) as session, session.begin():
+        _provider_unavailable(session, subscription_id)
+    raise VerificationExpired()
