@@ -1,3 +1,26 @@
+# Current synchronization (2026-10-08)
+
+Phase 3-E.3A and Phase 3-E.3B are complete and merged. PR #16 and PR #17 merged
+successfully. E.3A post-merge CI and E.3B PR CI succeeded; E.3B post-merge main CI
+run `37827474431` succeeded. Current main is
+`39497ede1bcfddc21bc3f80aea0897100efd3491`.
+
+E.3B reuses the E.3A provider fulfillment pipeline for auto-renew and gift
+purchase/renewal, preserving exact Group/Profile and beneficiary ownership,
+reconciliation/idempotency/lifecycle/inventory rules. It adds no migration;
+`0016_paid_fulfillment` remains the migration head. Implementation commit:
+`25a8268c93931111cf6a917c04d9fc17de813299`. Validation: 2 focused E.3B tests plus
+199 regression tests passed; branch CI `37822136028`; PR #17 CI `37824870958`.
+
+No production deployment has occurred. Telegram delivery, final Bot/Admin UI,
+browser Admin sign-in, x-ui, and other genuinely deferred work remain deferred.
+Phase 4 is next and has not started.
+
+The continuation checkpoint below is historical evidence. Its earlier statements
+that E.3A remained gated on Draft PR/CI, that E.3B was not authorized, or that no
+merge had occurred are superseded by this section; the historical test/live records
+remain unchanged.
+
 # Phase 3-E.3A continuation checkpoint
 
 **E.3A LIVE VALIDATION PASSED. All owned accounts (2847, 2848, 2849) are independently verified absent. Full E.3A completion remains gated on green Draft PR/CI.**
