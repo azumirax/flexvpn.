@@ -1,5 +1,22 @@
 # FlexVPN — Requirements Traceability Register
 
+## Current Phase 3-E.3 status — 2026-10-08
+
+Phase 3-E.3A and E.3B are complete and merged (PR #16 and PR #17). Current main is
+`39497ede1bcfddc21bc3f80aea0897100efd3491`; E.3B post-merge CI run `37827474431`
+succeeded. E.3B reuses the E.3A provider fulfillment pipeline for auto-renew and
+gift purchase/renewal, preserving exact Group/Profile and beneficiary ownership,
+reconciliation/idempotency/lifecycle/inventory rules. No new migration was added;
+the migration head remains `0016_paid_fulfillment`. Evidence includes implementation
+commit `25a8268c93931111cf6a917c04d9fc17de813299`, 2 focused E.3B tests plus 199
+regression tests passed, branch CI `37822136028`, and PR #17 CI `37824870958`.
+
+This updates phase evidence only; it does not mark unrelated Q/F requirements
+complete. Production deployment remains NOT DONE. Telegram delivery, final Bot/Admin
+UI, browser Admin sign-in, x-ui, and other deferred work remain deferred; Phase 4
+is next and has not started. Historical status notes elsewhere in this register are
+retained and should be read as historical where they predate this synchronization.
+
 This is a **source-to-spec audit** of the user's 64 primary answers and 25 follow-up answers in the project discussion on 2026-09-30. This register is not a claim that any code exists. **All implementation statuses start as `Specified, not implemented`**. Agents must update `docs/IMPLEMENTATION_STATUS.md` separately with verified code/tests; do not falsify this audit.
 
 The latest Phase 1 clarification supersedes the earlier independent-website decision: the bot owns customer interactions and creates orders; a payment-only Telegram Mini App displays the destination/amount, collects a receipt and shows status; management remains in a separate admin dashboard. The backend alone confirms settlement. No Telegram Stars implementation was requested. Platform rules still apply to Telegram digital-service sales.
