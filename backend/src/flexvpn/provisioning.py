@@ -555,6 +555,9 @@ async def _execute_operation(
                     Code.REENABLE_MANUAL_REVIEW,
                 )
             )
+            if error.code == Code.REENABLE_MANUAL_REVIEW and affected_reenable:
+                # This proven lifecycle never dispatches a write, including on recovery.
+                definitive = True
             if error.code == Code.RENEWAL_MANUAL_REVIEW:
                 from flexvpn.models import PaidMutationDispatch
 

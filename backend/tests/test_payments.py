@@ -8,6 +8,7 @@ from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from catalog_fixtures import publish_version
 from paid_fixtures import availability, create_order
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import event, func, select, text
@@ -18,7 +19,7 @@ from test_orders_wallet import credit, data, make_order  # noqa: F401
 from flexvpn import orders, payments
 from flexvpn.access import PermissionDenied
 from flexvpn.audit import AuditAction
-from flexvpn.catalog import VersionInput, publish_version
+from flexvpn.catalog import VersionInput
 from flexvpn.idempotency import IdempotencyConflict
 from flexvpn.models import (
     AdminAuditLog,

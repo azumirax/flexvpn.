@@ -2,6 +2,7 @@
 from uuid import uuid4
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
 from paid_fixtures import availability, create_order
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
@@ -112,7 +113,7 @@ def test_zero_stock_no_money_loss_restock_and_version_independence(engine, data,
             )
         assert s.get(ServiceOrder, draft.id).status == "pending"
         configure(s, phase2_owner, data, units=3)
-        catalog.publish_version(
+        publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,

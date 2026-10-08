@@ -264,14 +264,16 @@ class LiveRun:
     async def manual(self) -> dict[str, str]:
         from sqlalchemy import func
 
-        from flexvpn import inventory, provider_config
+        from flexvpn import inventory
         from flexvpn.catalog import (
+            Availability,
             CategoryInput,
             ProductInput,
             VersionInput,
             create_category,
             create_product,
             publish_version,
+            set_product_state,
         )
         from flexvpn.models import (
             ManualService,
@@ -294,7 +296,7 @@ class LiveRun:
                 product = create_product(
                     session, actor, category.id, ProductInput(name="E2 30 day service")
                 )
-                version = publish_version(
+                publish_version(
                     session,
                     actor,
                     product.id,
@@ -303,13 +305,10 @@ class LiveRun:
                         duration_days=30,
                         selling_price_rials=10000,
                         cost_per_gb_rials=100,
+                        profile_id=UUID(data["profile_id"]),
                     ),
                 )
-                profile = provisioning._profile(session, UUID(data["profile_id"]))
-                assert profile.provider_group_id is not None
-                provider_config.create_mapping(
-                    session, actor, version.id, profile.provider_group_id, profile_id=profile.id
-                )
+                set_product_state(session, actor, product.id, Availability.AVAILABLE)
                 inventory.configure(
                     session,
                     actor,

@@ -28,6 +28,8 @@ from flexvpn.models import (
     OutboxEvent,
     PaidMutationResult,
     PaidProviderIntent,
+    ProductProviderMapping,
+    ProviderConnection,
     ProviderGroup,
     ProviderOperation,
     ProviderPoll,
@@ -108,21 +110,37 @@ def toggle(engine, owner, sid, panel, *, disabled):
 
 
 @pytest.mark.parametrize(
-    "never_used,lost", [(True, None), (True, "activation"), (True, "stage"), (False, "activation")]
+    "never_used,lost,recovery",
+    [
+        (True, None, None),
+        (True, "activation", None),
+        (True, "stage", None),
+        (False, "activation", None),
+        pytest.param(True, None, "running", id="fallback-recovered-running"),
+        pytest.param(True, None, "uncertain", id="fallback-recovered-uncertain"),
+    ],
 )
 def test_pending_renewal_activation_and_later_reenable_fallback(
-    engine, phase2_owner, data, never_used, lost
+    engine, phase2_owner, data, never_used, lost, recovery
 ):
     panel = RenewalPanel()
     with Session(engine) as s, s.begin():
-        connection = provider_config.create_connection(
+        connection = s.scalar(
+            select(ProviderConnection).where(ProviderConnection.enabled)
+        ) or provider_config.create_connection(
             s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
         )
         asyncio.run(
             provisioning.refresh_groups(s, phase2_owner.principal, connection.id, panel.factory)
         )
         group = s.scalar(select(ProviderGroup).where(ProviderGroup.external_id == "9"))
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == data.version_id,
+                ProductProviderMapping.enabled,
+            )
+        )
+        assert mapping.provider_group_id == group.id
         order_id = wallet_order(s, data)
         sub = subscriptions.prepare_paid_subscription(
             s, user_id=data.actor.user_id, product_id=data.product_id, source_ref=order_id
@@ -214,11 +232,21 @@ def test_pending_renewal_activation_and_later_reenable_fallback(
         assert (intent.previous_used, intent.previous_lifetime) == (used, lifetime)
     toggle(engine, phase2_owner, sid, panel, disabled=True)
     writes = panel.writes
-    for _ in range(2):
+    for attempt_index in range(2):
         with Session(engine) as s, s.begin():
             sub = s.get(Subscription, sid)
             assert paid_mutations.affected_later_reenable(s, sub) is never_used
             later = subscriptions.request_enable(s, phase2_owner.principal, sid, uuid4()).id
+            if recovery is not None and attempt_index == 0:
+                subscriptions.start_operation(s, later)
+                if recovery == "uncertain":
+                    subscriptions.record_operation_problem(
+                        s,
+                        later,
+                        status=subscriptions.OperationStatus.UNCERTAIN,
+                        evidence_ref="synthetic interrupted fallback",
+                        error_code="uncertain_mutation",
+                    )
         if never_used:
             with pytest.raises(ProviderError, match="reenable_manual_review"):
                 run(engine, later, panel)

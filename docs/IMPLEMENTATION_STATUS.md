@@ -1046,3 +1046,36 @@ Live delay coverage is approximately 15 seconds, not multi-hour/concurrent-consu
 coverage; synthetic payment outage coverage is not a real bank/panel outage. Draft PR/CI
 remains an unverified completion gate: **full E.3A is not marked complete**. No E.3B,
 merge or deployment.
+
+## Historical E.3A continuity audit — decision pending (superseded)
+
+The focused audit of `6123e39` found a resumed later-re-enable fallback operation could
+remain uncertain and retry indefinitely after a crash. A narrow uncommitted fix makes
+the proven no-write manual-review fallback terminal on recovery. Two new regressions
+failed before the fix; all six focused re-enable cases then passed (one existing warning,
+8.95 seconds). No live scenario or broad regression suite was repeated.
+
+Configuration completeness remains open: catalog activation/publication does not enforce
+the earlier recorded mapping requirement, although checkout/manual creation do; rejected
+pre-sale verification also lacks its required durable Admin alert. Owner clarification
+on catalog activation versus independent publication is pending before changing that
+workflow. Final Draft PR preparation is paused. Full audit chronology and precise scope
+are recorded in `PHASE3E3_CHECKPOINT.md` under "Focused continuity audit".
+
+## E.3A continuity/configuration closure — 2026-10-08
+
+**E.3A CONTINUITY AUDIT: PASS.** The owner decision is implemented: incomplete
+configuration remains Disabled/unpublished; publication/activation requires the exact
+valid Profile/Group/connection/origin and explicit mapping. Fresh rejected pre-sale
+verification records one durable Admin outage intent per incident and a resolved intent
+on recovery, without changing existing services or sending Telegram messages. Recovered
+later-re-enable manual-review fallback terminates safely with zero provider writes.
+
+Remaining explicit-mapping fixture/harness adaptations and draft 0016 integration are
+complete. Retained pre-interruption validation: **146 passed, 3 deselected**. Resumed
+validation: **19 distinct targeted checks passed** (14 initial passes plus five corrective/
+new checks); existing warning only. Mypy passed for five edited application modules;
+changed-file Ruff checks/formatting passed. No broad suite or live scenario was repeated.
+Both continuity gaps and the recovery omission are closed. Full chronology and migration
+integration limits are in `PHASE3E3_CHECKPOINT.md`. Safe to proceed to Draft PR/CI;
+full E.3A completion still requires that gate. No PR, E.3B, merge or deployment started.

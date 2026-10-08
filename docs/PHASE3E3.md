@@ -2,13 +2,14 @@
 
 Status: **E.3A LIVE VALIDATION PASSED; accounts 2847/2848/2849 are verified deleted by ID and username. Full E.3A completion remains gated on green Draft PR/CI; unmerged and undeployed.**
 See [PHASE3E3_CHECKPOINT.md](PHASE3E3_CHECKPOINT.md) for the exact continuation state.
-Its final live acceptance and cleanup section supersedes historical no-live, blocked and WIP statements below.
+Its final live acceptance and continuity/configuration closure sections supersede historical blocked and WIP statements below.
+**E.3A CONTINUITY AUDIT: PASS** (2026-10-08); Draft PR/CI remains required.
 Repository: `/workspace/flexvpn.`. Verified base main:
 `d36adbea9446f527d32e895ed6e7d7f70e8ac0a1` (fresh fetch and GitHub remote check).
 E.2 PR #15 is merged; post-merge main CI run `37246028152` succeeded.
 Feature branch: `feat/phase3-e3a-paid-provider-fulfillment`.
 Verified base migration head: `0015_live_provisioning`. Draft E.3 migration:
-`0016_paid_fulfillment` (pending integration and complete validation).
+`0016_paid_fulfillment` (local targeted integration validated; remote CI pending).
 
 Scope contributes to Q09/Q10/Q13/Q17–Q20/Q29/Q35/Q48/Q50/Q52–Q54/Q58/Q60/Q62/Q64,
 F08/F13/F22/F24/F25. No whole-project requirement is marked complete.
@@ -28,6 +29,12 @@ F08/F13/F22/F24/F25. No whole-project requirement is marked complete.
   Incomplete disabled/unpublished configuration may be saved; it is not sellable or
   usable for manual service creation. Mapping failures block new sales, alert Admin,
   and leave existing services unchanged. Never infer or select a replacement Group.
+- Owner configuration clarification: available publication requires an explicit valid
+  Profile and atomically creates its exact mapping. Activation/selection/sellability
+  enforce complete configuration; incomplete snapshots remain Disabled/unpublished.
+  Rejected fresh pre-sale verification commits a deduplicated durable Admin outage
+  intent outside financial rollback, with one resolved intent on verified recovery.
+  Existing subscriptions remain untouched; no Telegram delivery is implemented.
 - Service validity start is a global operational setting, default
   `START_ON_FIRST_CONNECTION`; no unspecified alternate mode is authorized. New
   subscriptions start On Hold with no fabricated expiry or timeout activation.

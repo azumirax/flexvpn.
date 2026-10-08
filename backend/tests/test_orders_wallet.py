@@ -4,6 +4,7 @@ from threading import Barrier, Event
 from uuid import UUID, uuid4
 
 import pytest
+from catalog_fixtures import publish_version
 from paid_fixtures import availability, create_order, prepare_version
 from pydantic import ValidationError
 from sqlalchemy import event, func, select, text, update
@@ -15,7 +16,7 @@ from test_subscriptions import seed as subscription_seed
 
 from flexvpn import gifts, orders
 from flexvpn.audit import AuditAction
-from flexvpn.catalog import Availability, VersionInput, publish_version, set_product_state
+from flexvpn.catalog import Availability, VersionInput, set_product_state
 from flexvpn.idempotency import IdempotencyConflict
 from flexvpn.identity import VerifiedCustomerPrincipal, link_telegram_identity
 from flexvpn.ledger import AccountClass, LineInput, create_account, create_entry, post_entry
@@ -45,9 +46,15 @@ class Data:
 
 
 @pytest.fixture
-def data(engine, phase2_owner):
+def data(engine, phase2_owner, request):
     with Session(engine) as session, session.begin():
-        _, product, version = catalog_seed(session, phase2_owner)
+        if request.path.name.endswith("_migration.py"):
+            from catalog_fixtures import historical_catalog
+            from test_catalog import TERMS
+
+            _, product, version = historical_catalog(session, TERMS)
+        else:
+            _, product, version = catalog_seed(session, phase2_owner)
         actor = VerifiedCustomerPrincipal(link_telegram_identity(session, telegram_id=111).user_id)
         recipient = VerifiedCustomerPrincipal(
             link_telegram_identity(session, telegram_id=222).user_id

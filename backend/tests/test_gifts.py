@@ -6,6 +6,7 @@ from threading import Barrier
 from uuid import uuid4
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
 from gift_helpers import CurrentLinkFixture, renewal_confirmation
 from paid_fixtures import availability, create_order
 from pydantic import ValidationError
@@ -882,22 +883,19 @@ def test_recipient_deletion_during_bank_review_denied(engine, setup, data, phase
 
 
 def test_blocked_running_gift_can_reconcile_failure(engine, data, phase2_owner):
-    from test_subscriptions import CONNECTION
-
-    from flexvpn import provider_config
 
     with Session(engine) as s, s.begin():
         oid = paid(s, data)
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
+        from flexvpn.models import ProductProviderMapping, ProviderConnection, ProviderGroup
+
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == data.version_id,
+                ProductProviderMapping.enabled,
+            )
         )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
+        group = s.get(ProviderGroup, mapping.provider_group_id)
+        connection = s.get(ProviderConnection, group.provider_connection_id)
         subscriptions.prepare_paid_subscription(
             s, user_id=data.recipient.user_id, product_id=data.product_id, source_ref=oid
         )
@@ -932,23 +930,12 @@ def test_blocked_running_gift_can_reconcile_failure(engine, data, phase2_owner):
 
 
 def test_frozen_gift_quote_and_wrong_owner_fulfillment(engine, data, phase2_owner):
-    from test_subscriptions import CONNECTION
 
-    from flexvpn import catalog, provider_config
+    from flexvpn import catalog
 
     with Session(engine) as s, s.begin():
         oid = paid(s, data)
-        connection = provider_config.create_connection(
-            s, phase2_owner.principal, provider_config.ConnectionInput(**CONNECTION)
-        )
-        group = provider_config.create_group(
-            s,
-            phase2_owner.principal,
-            connection.id,
-            provider_config.GroupInput(name="all", external_id="fixture"),
-        )
-        provider_config.create_mapping(s, phase2_owner.principal, data.version_id, group.id)
-        catalog.publish_version(
+        publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,
@@ -1038,12 +1025,18 @@ def test_confirmation_vs_identity_or_block_change(engine, data, phase2_owner, ch
 def test_current_alternative_regular_plan_allowed(engine, data, phase2_owner):
     from test_catalog import seed
 
-    from flexvpn import provider_config
+    from flexvpn.models import ProductProviderMapping
 
     with Session(engine) as s, s.begin():
         _, sub = delivered(s, phase2_owner, data)
         _, product, version = seed(s, phase2_owner)
-        provider_config.create_mapping(s, phase2_owner.principal, version.id, sub.provider_group_id)
+        mapping = s.scalar(
+            select(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == version.id,
+                ProductProviderMapping.enabled,
+            )
+        )
+        assert mapping.provider_group_id == sub.provider_group_id
         gift = gifts.create_gift_order(
             s,
             data.actor,

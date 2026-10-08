@@ -70,7 +70,9 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
 @pytest.fixture
 def legacy_inventory_schema(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     """Seed pre-D.4 history without inventing stock history on a newer schema."""
-    from flexvpn import inventory, paid_checkout
+    from sqlalchemy import true
+
+    from flexvpn import catalog, inventory, paid_checkout
 
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
     command.downgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "0012_gift_flows")
@@ -80,6 +82,8 @@ def legacy_inventory_schema(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> 
     # 0012 predates the paid provider gate; only this disposable historical fixture opts out.
     monkeypatch.setattr(paid_checkout, "require_verification", lambda *args, **kwargs: None)
     monkeypatch.setattr(paid_checkout, "freeze_selection", lambda *args, **kwargs: None)
+    # Historical 0012 catalogs predate provisioning-profile publication gates.
+    monkeypatch.setattr(catalog, "_configured_version", lambda: true())
 
 
 @pytest.fixture

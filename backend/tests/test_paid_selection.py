@@ -2,6 +2,7 @@
 import asyncio
 
 import pytest
+from catalog_fixtures import publish_version as publish_mapped_version
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
@@ -102,7 +103,7 @@ def test_new_catalog_version_cannot_change_accepted_terms(engine, data, configur
         order = s.get(ServiceOrder, oid)
         expected_bytes, expected_duration = order.traffic_bytes, order.duration_days * 86400
         original_version = order.product_version_id
-        catalog.publish_version(
+        publish_mapped_version(
             s,
             phase2_owner.principal,
             data.product_id,
