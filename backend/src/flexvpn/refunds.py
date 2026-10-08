@@ -789,6 +789,9 @@ def voluntarily_delete(
         restriction.reason, restriction.refund_id = "VOLUNTARY_DELETE", None
     else:
         session.add(SubscriptionRestriction(subscription_id=sub.id, reason="VOLUNTARY_DELETE"))
+    from flexvpn.service_labels import release_label
+
+    release_label(session, sub.id)
     session.add(
         SubscriptionEvent(
             subscription_id=sub.id,

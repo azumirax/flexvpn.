@@ -1,0 +1,364 @@
+"""Catalog, new purchase, new-gift purchase and payment handoff."""
+
+import asyncio
+from uuid import UUID
+
+from aiogram import Bot, F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+
+from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.telegram_bot.callbacks import callback as cb
+from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.domain import BotDomain, CategoryView, PlanView
+from flexvpn.telegram_bot.navigation import Navigation
+from flexvpn.telegram_bot.routers.common import ensure_current_membership
+from flexvpn.telegram_bot.ui import (
+    add_navigation,
+    button,
+    edit_or_send,
+    keyboard,
+    money_toman,
+    safe,
+)
+
+router = Router(name="commerce")
+
+
+class GiftPurchase(StatesGroup):
+    recipient = State()
+    selecting = State()
+
+
+def _message_key(callback: CallbackQuery, prefix: str, identity: UUID) -> str:
+    message_id = callback.message.message_id if isinstance(callback.message, Message) else 0
+    chat_id = callback.message.chat.id if isinstance(callback.message, Message) else 0
+    return f"{prefix}:{chat_id}:{message_id}:{identity}"
+
+
+def _categories_markup(
+    categories: list[CategoryView], prefix: str, back: str
+) -> InlineKeyboardMarkup:
+    rows = [[button(item.name, callback_data=cb(prefix, item.id))] for item in categories]
+    return keyboard(add_navigation(rows, Navigation(2, back)))
+
+
+def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboardMarkup:
+    rows = [
+        [
+            button(
+                f"{item.name} — {money_toman(item.price_rial)} تومان",
+                callback_data=cb(prefix, item.id),
+            )
+        ]
+        for item in plans
+    ]
+    return keyboard(add_navigation(rows, Navigation(3, back)))
+
+
+@router.callback_query(F.data == "menu:buy")
+async def buy_menu(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    rows = [
+        [button("خرید برای خودم", callback_data="buy:self", style="primary")],
+        [button("خرید هدیه", callback_data="gift:start")],
+    ]
+    await edit_or_send(
+        callback,
+        "<b>خرید سرویس</b>\nنوع خرید را انتخاب کنید.",
+        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+    )
+
+
+@router.callback_query(F.data == "buy:self")
+async def purchase_categories(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    categories = await asyncio.to_thread(bot_domain.categories, customer)
+    text = "<b>دسته‌بندی سرویس</b>\nیک دسته را انتخاب کنید."
+    if not categories:
+        text = "در حال حاضر سرویس قابل خریدی وجود ندارد."
+    await edit_or_send(callback, text, _categories_markup(categories, "cat", "menu:buy"))
+
+
+@router.callback_query(F.data.startswith("cat:"))
+async def purchase_plans(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        category_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+    except (ValueError, LookupError):
+        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    text = "<b>انتخاب پلن</b>\nپلن مناسب را انتخاب کنید."
+    if not plans:
+        text = "پلن فعالی در این دسته وجود ندارد."
+    await edit_or_send(callback, text, _plans_markup(plans, "plan", cb("cat", category_id)))
+
+
+@router.callback_query(F.data.startswith("plan:"))
+async def purchase_confirmation(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        plan = await asyncio.to_thread(bot_domain.plan, customer, product_id)
+    except (ValueError, LookupError):
+        await callback.answer("این پلن دیگر در دسترس نیست.", show_alert=True)
+        return
+    text = (
+        f"<b>{safe(plan.name)}</b>\n"
+        f"حجم: <b>{plan.traffic_bytes / 1_000_000_000:g} گیگابایت</b>\n"
+        f"مدت: <b>{plan.duration_days} روز</b>\n"
+        f"مبلغ: <b>{money_toman(plan.price_rial)} تومان</b>"
+    )
+    rows = [
+        [button("تأیید و ساخت سفارش", callback_data=cb("order-new", product_id), style="success")]
+    ]
+    await edit_or_send(
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("plans", product_id)))),
+    )
+
+
+@router.callback_query(F.data.startswith("plans:"))
+async def purchase_plans_from_product(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        category_id = await asyncio.to_thread(bot_domain.product_category, customer, product_id)
+        plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    await edit_or_send(
+        callback,
+        "<b>انتخاب پلن</b>\nپلن مناسب را انتخاب کنید.",
+        _plans_markup(plans, "plan", cb("cat", category_id)),
+    )
+
+
+@router.callback_query(F.data.startswith("order-new:"))
+async def create_purchase_order(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        order = await asyncio.to_thread(
+            bot_domain.create_order,
+            customer,
+            product_id,
+            key=_message_key(callback, "telegram-order", product_id),
+        )
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سفارش قابل ایجاد نیست؛ دوباره انتخاب کنید.", show_alert=True)
+        return
+    await _show_order(callback, order.id, order.service_amount_rial)
+
+
+async def _show_order(event: CallbackQuery, order_id: UUID, amount_rial: int) -> None:
+    rows = [
+        [button("پرداخت", callback_data=cb("pay", order_id), style="primary")],
+        [button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))],
+    ]
+    await edit_or_send(
+        event,
+        "<b>سفارش ساخته شد.</b>\n"
+        f"مبلغ: <b>{money_toman(amount_rial)} تومان</b>\n"
+        "برای ادامه، پرداخت را انتخاب کنید.",
+        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+    )
+
+
+@router.callback_query(F.data.startswith("pay:"))
+async def payment(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        handoff = await bot_domain.payment_handoff(customer, order_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
+        return
+    rows = []
+    text = "پرداخت تأیید شد و سرویس در حال آماده‌سازی است."
+    if not handoff.paid and handoff.url:
+        text = "برای پرداخت، مینی‌اپ مخصوص همین سفارش را باز کنید."
+        rows.append([button("باز کردن صفحه پرداخت", web_app_url=handoff.url, style="primary")])
+    rows.append([button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))])
+    await edit_or_send(
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+    )
+
+
+@router.callback_query(F.data.startswith("pay-status:"))
+async def payment_status(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        text = await asyncio.to_thread(bot_domain.payment_status, customer, order_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("وضعیت سفارش در دسترس نیست.", show_alert=True)
+        return
+    rows = [[button("بررسی دوباره", callback_data=cb("pay-status", order_id))]]
+    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+
+
+@router.callback_query(F.data == "gift:start")
+async def gift_start(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(GiftPurchase.recipient)
+    await edit_or_send(
+        callback,
+        "شناسه عددی تلگرام یا نام کاربری گیرنده را بفرستید.",
+        keyboard(add_navigation([], Navigation(2, "menu:buy"))),
+    )
+
+
+@router.message(GiftPurchase.recipient)
+async def gift_recipient(
+    message: Message,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    lookup = (message.text or "").strip()
+    try:
+        recipient = await asyncio.to_thread(bot_domain.resolve_gift, customer, lookup)
+    except (ValueError, LookupError, PermissionError):
+        await message.answer("گیرنده پیدا نشد یا امکان دریافت هدیه ندارد.")
+        return
+    await state.update_data(gift_lookup=lookup)
+    await state.set_state(GiftPurchase.selecting)
+    username = (
+        f"@{recipient.identity.username}" if recipient.identity.username else "بدون نام کاربری"
+    )
+    rows = [[button("تأیید گیرنده", callback_data="gift:categories", style="success")]]
+    await message.answer(
+        f"گیرنده: <b>{safe(username)}</b>\nشناسه: <code>{recipient.identity.telegram_id}</code>",
+        reply_markup=keyboard(add_navigation(rows, Navigation(2, "menu:buy"))),
+    )
+
+
+@router.callback_query(F.data == "gift:categories", GiftPurchase.selecting)
+async def gift_categories(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    categories = await asyncio.to_thread(bot_domain.categories, customer)
+    await edit_or_send(
+        callback,
+        "<b>پلن هدیه</b>\nدسته‌بندی را انتخاب کنید.",
+        _categories_markup(categories, "gift-cat", "menu:buy"),
+    )
+
+
+@router.callback_query(F.data.startswith("gift-cat:"), GiftPurchase.selecting)
+async def gift_plans(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        category_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+    except (ValueError, LookupError):
+        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    await state.update_data(gift_category=pack_uuid(category_id))
+    await edit_or_send(
+        callback,
+        "پلن هدیه را انتخاب کنید.",
+        _plans_markup(plans, "gift-plan", cb("gift-cat", category_id)),
+    )
+
+
+@router.callback_query(F.data.startswith("gift-plan:"), GiftPurchase.selecting)
+async def gift_plan_confirmation(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        plan = await asyncio.to_thread(bot_domain.plan, customer, product_id)
+    except (ValueError, LookupError):
+        await callback.answer("این پلن دیگر در دسترس نیست.", show_alert=True)
+        return
+    data = await state.get_data()
+    back = f"gift-cat:{data.get('gift_category', '')}"
+    rows = [[button("تأیید خرید هدیه", callback_data=cb("gift-buy", product_id), style="success")]]
+    await edit_or_send(
+        callback,
+        f"<b>{safe(plan.name)}</b>\nمبلغ: <b>{money_toman(plan.price_rial)} تومان</b>",
+        keyboard(add_navigation(rows, Navigation(3, back))),
+    )
+
+
+@router.callback_query(F.data.startswith("gift-buy:"), GiftPurchase.selecting)
+async def gift_create(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    data = await state.get_data()
+    lookup = data.get("gift_lookup")
+    if not isinstance(lookup, str):
+        await callback.answer("فرایند هدیه منقضی شده است.", show_alert=True)
+        return
+    try:
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        gift = await asyncio.to_thread(
+            bot_domain.create_gift_order,
+            customer,
+            lookup,
+            product_id,
+            key=_message_key(callback, "telegram-gift", product_id),
+        )
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("گیرنده یا پلن دیگر معتبر نیست؛ دوباره شروع کنید.", show_alert=True)
+        return
+    await state.clear()
+    await _show_order(callback, gift.order_id, gift.amount_rial)

@@ -1,0 +1,117 @@
+"""Shared membership and dashboard rendering for Telegram routers."""
+
+import asyncio
+from collections.abc import Mapping
+
+from aiogram import Bot
+from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
+
+from flexvpn.bot_appearance import EffectiveEmoji
+from flexvpn.channel_membership import verify_telegram_membership
+from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.telegram_bot.dashboard import render_png
+from flexvpn.telegram_bot.domain import BotDomain, DashboardView
+from flexvpn.telegram_bot.ui import button, dashboard_message, edit_or_send, keyboard, money_toman
+
+Event = Message | CallbackQuery
+MAIN_MENU_EMOJI_KEYS = (
+    "buy",
+    "service",
+    "wallet",
+    "test",
+    "account",
+    "referral",
+    "guide",
+    "support",
+)
+
+
+def main_menu_rows(
+    view: DashboardView, emoji: Mapping[str, EffectiveEmoji]
+) -> list[list[InlineKeyboardButton]]:
+    def item(
+        key: str, label: str, callback_data: str, *, style: str | None = None
+    ) -> InlineKeyboardButton:
+        value = emoji[key]
+        return button(
+            f"{value.fallback} {label}",
+            callback_data=callback_data,
+            custom_emoji_id=value.button_custom_emoji_id,
+            style=style,
+        )
+
+    rows = [[item("buy", "خرید سرویس", "menu:buy", style="primary")]]
+    rows.append(
+        [
+            item("service", "سرویس‌های من / تمدید", "menu:services"),
+            item("wallet", "کیف پول / شارژ", "menu:wallet"),
+        ]
+    )
+    optional = []
+    if view.test_available:
+        optional.append(item("test", "تست رایگان", "menu:test"))
+    optional.extend(
+        [
+            item("account", "حساب کاربری", "menu:account"),
+            item("referral", "زیرمجموعه‌ها", "menu:referrals"),
+            item("guide", "آموزش اتصال", "menu:guides"),
+            item("support", "پشتیبانی", "menu:support"),
+        ]
+    )
+    rows.extend(optional[index : index + 2] for index in range(0, len(optional), 2))
+    if view.emoji_admin:
+        rows.append([button("مدیریت ایموجی‌ها", callback_data="emoji:menu")])
+    return rows
+
+
+async def show_membership_gate(
+    event: Event, domain: BotDomain, actor: VerifiedCustomerPrincipal
+) -> None:
+    config = await asyncio.to_thread(domain.channel_configuration, actor)
+    rows = [
+        [button(channel.title, url=str(channel.join_url))]
+        for channel in sorted(config.channels, key=lambda item: (item.display_order, item.chat_id))
+        if channel.enabled and not channel.archived
+    ]
+    rows.append([button("عضو شدم", callback_data="membership:recheck", style="success")])
+    await edit_or_send(event, config.message, keyboard(rows))
+
+
+async def ensure_current_membership(
+    event: Event,
+    bot: Bot,
+    domain: BotDomain,
+    actor: VerifiedCustomerPrincipal,
+) -> bool:
+    verified = await verify_telegram_membership(domain.engine, actor, bot)
+    if not verified:
+        await show_membership_gate(event, domain, actor)
+    return verified
+
+
+async def show_dashboard(
+    event: Event,
+    domain: BotDomain,
+    actor: VerifiedCustomerPrincipal,
+    *,
+    first: bool = False,
+) -> None:
+    view = await asyncio.to_thread(domain.dashboard, actor)
+    emoji = await asyncio.to_thread(
+        domain.emojis,
+        MAIN_MENU_EMOJI_KEYS,
+    )
+    rows = main_menu_rows(view, emoji)
+    lead = "خوش آمدید!\n\n" if first else ""
+    caption = (
+        f"{lead}<b>داشبورد FlexVPN</b>\n"
+        f"کیف پول: <b>{money_toman(view.stats.wallet_rial)} تومان</b>\n"
+        f"سرویس فعال: <b>{view.stats.active_services}</b>\n"
+        f"زیرمجموعه‌ها: <b>{view.stats.referrals}</b>"
+    )
+    await dashboard_message(
+        event,
+        caption=caption,
+        image=render_png(view.stats),
+        reply_markup=keyboard(rows),
+    )
