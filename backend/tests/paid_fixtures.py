@@ -82,7 +82,7 @@ def create_order(session, actor, **kwargs):
     from flexvpn import orders
 
     data = kwargs["data"]
-    if isinstance(data, orders.OrderInput) and actor.user_id == data.beneficiary_user_id:
+    if isinstance(data, orders.OrderInput):
         version = session.scalar(
             select(ProductVersion).where(
                 ProductVersion.product_id == data.product_id, ProductVersion.is_current
@@ -95,7 +95,7 @@ def create_order(session, actor, **kwargs):
 
 def availability(session, order_id):
     order = session.get(ServiceOrder, order_id)
-    if order is None or order.purchaser_user_id != order.beneficiary_user_id:
+    if order is None:
         return None
     if "order_provider_selections" not in inspect(session.connection()).get_table_names():
         return None

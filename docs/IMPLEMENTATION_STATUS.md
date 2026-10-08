@@ -1079,3 +1079,26 @@ changed-file Ruff checks/formatting passed. No broad suite or live scenario was 
 Both continuity gaps and the recovery omission are closed. Full chronology and migration
 integration limits are in `PHASE3E3_CHECKPOINT.md`. Safe to proceed to Draft PR/CI;
 full E.3A completion still requires that gate. No PR, E.3B, merge or deployment started.
+
+## Phase 3-E.3B — automatic-renewal and gift provider fulfillment
+
+E.3B is implemented on top of the existing E.3A paid fulfillment architecture. Automatic
+renewal stages an immutable compatible order, performs fresh PasarGuard health and exact
+Group verification outside database/financial locks, then revalidates and settles with the
+existing promotional-first/cash-second wallet rules. Provider outage or stale evidence
+causes no financial effect; an accepted cycle cannot charge again while its existing
+fulfillment intent retries or reconciles.
+
+Gift purchases and gift renewals now freeze and revalidate the exact ProductVersion,
+ProvisioningProfile, Group and connection selection before new financial work. The same
+paid worker provisions or renews the beneficiary's service, preserving On Hold/first-use,
+renewal compatibility, lifecycle, dispatch-marker, uncertain-write reconciliation,
+inventory and purchaser-versus-beneficiary accounting/history rules. No parallel provider
+pipeline was added.
+
+No model/schema change is required; Alembic head remains `0016_paid_fulfillment`. Focused
+synthetic PostgreSQL/PasarGuard checks: **2 passed**. Necessary auto-renew/outbox,
+gift/inventory and E.3A fulfillment/reconciliation regressions: **199 passed**. Changed-file
+Ruff and focused mypy passed. One existing Starlette/httpx deprecation warning was retained.
+No full backend suite, container, live provider/bank/SMS test, UI, deployment, PR or later
+phase work was performed.

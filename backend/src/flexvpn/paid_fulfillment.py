@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from flexvpn import subscriptions
 from flexvpn.models import (
-    AutoRenewAttempt,
     OrderProviderSelection,
     PaidFulfillment,
     PaidMutationResult,
@@ -56,21 +55,16 @@ DISABLED_WARNING = (
 )
 
 
-def _ordinary(session: Session, order_id: UUID) -> ServiceOrder:
+def _accepted(session: Session, order_id: UUID) -> ServiceOrder:
     order = session.get(ServiceOrder, order_id, with_for_update=True, populate_existing=True)
-    if (
-        order is None
-        or order.status != "paid"
-        or order.purchaser_user_id != order.beneficiary_user_id
-        or session.scalar(select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == order_id))
-    ):
-        raise ValueError("Ordinary accepted paid order required")
+    if order is None or order.status != "paid":
+        raise ValueError("Accepted paid order required")
     return order
 
 
 def _delivery(session: Session, order_id: UUID) -> PaidFulfillment:
     pipeline_lock(session)
-    _ordinary(session, order_id)
+    _accepted(session, order_id)
     row = session.get(PaidFulfillment, order_id, with_for_update=True, populate_existing=True)
     if row is None:
         row = PaidFulfillment(order_id=order_id)
@@ -236,7 +230,7 @@ async def execute_paid_order(
     engine: Engine, order_id: UUID, factory: AdapterFactory = runtime_adapter
 ) -> None:
     with Session(engine, expire_on_commit=False) as session, session.begin():
-        order = _ordinary(session, order_id)
+        order = _accepted(session, order_id)
         mutex_id = order.target_subscription_id or order.id
     key = int.from_bytes(mutex_id.bytes[:8], "big", signed=True)
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
@@ -256,10 +250,18 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
         if row.first_problem_at and datetime.now(UTC) - row.first_problem_at >= timedelta(hours=1):
             record_problem(session, order_id)
             return
-        order = _ordinary(session, order_id)
+        order = _accepted(session, order_id)
         operation = session.scalar(
             select(ProviderOperation).where(ProviderOperation.business_key == order_id)
         )
+        if operation is None or operation.status == "pending":
+            from flexvpn.refunds import assert_fulfillable
+
+            try:
+                assert_fulfillable(session, order_id)
+            except ValueError:
+                record_problem(session, order_id, definitive=True)
+                return
         selection = session.get(OrderProviderSelection, order_id)
         if selection is None:
             record_problem(session, order_id, definitive=True)
@@ -308,7 +310,7 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
         _owned(snapshot, binding, sub.provider_account_id)
         with Session(engine) as session, session.begin():
             row = _delivery(session, order_id)
-            order = _ordinary(session, order_id)
+            order = _accepted(session, order_id)
             operation = _prepare_renewal(session, order, snapshot)
             row.operation_id = operation_id = operation.id
     await _execute_operation(engine, operation_id, factory)
@@ -324,13 +326,13 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
                 _admin_notice(session, order_id, "resolved")
             term = session.get(SubscriptionTerm, operation.term_id)
             if term is not None and term.validity_start == "re_enable":
-                order = _ordinary(session, order_id)
+                order = _accepted(session, order_id)
                 notify(
                     session,
                     "customer.renewed_disabled",
                     order_id,
                     f"paid.provider:{order_id}:disabled",
-                    recipient_user_id=str(order.purchaser_user_id),
+                    recipient_user_id=str(order.beneficiary_user_id),
                     text=DISABLED_WARNING,
                 )
 

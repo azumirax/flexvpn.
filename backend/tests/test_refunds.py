@@ -73,7 +73,7 @@ def wallet_order(s, data, cash=500001, promo=0):
 def deliver(s, owner, data, order_id):
     selection = s.get(OrderProviderSelection, order_id)
     if selection is None:
-        # Gift fulfillment remains a synthetic deferred-domain fixture.
+        # Retained historical migration fixtures predate frozen provider selections.
         order = s.get(ServiceOrder, order_id)
         assert order.purchaser_user_id != order.beneficiary_user_id
         prepare_version(s, order.product_version_id)

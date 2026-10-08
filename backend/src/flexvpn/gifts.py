@@ -20,6 +20,7 @@ from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     CustomerBlock,
     GiftConfirmation,
+    PaidFulfillment,
     ProviderOperation,
     RefundCase,
     ServiceOrder,
@@ -309,6 +310,9 @@ def fulfillment_status(session: Session, order: ServiceOrder) -> str:
         return "deleted"
     if not recipient_available(session, order.beneficiary_user_id):
         return "delivery_unavailable"
+    delivery = session.get(PaidFulfillment, order.id)
+    if delivery is not None and delivery.state == "manual_review":
+        return "delivery_review"
     operation = session.scalar(
         select(ProviderOperation).where(ProviderOperation.business_key == order.id)
     )
