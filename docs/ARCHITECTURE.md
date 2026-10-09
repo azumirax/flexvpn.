@@ -18,7 +18,9 @@ subscription information, wallet, account management or VPN configuration. There
 customer storefront or product catalogue inside it. The bot consumes admin-managed
 configuration; no product or financial defaults are seeded in Phase 1.
 
-Future handoff: bot creates order → order-scoped Mini App session → receipt/backend
+Phase 4-A handoff: bot creates order → server validates Telegram initData and exchanges the
+order bootstrap token for a short-lived order/attempt-scoped session → the Next.js BFF retains
+that credential only in a Secure HttpOnly cookie → receipt/backend
 processing → backend status → bot notification. Browser completion messages are never
 proof of payment. Validate Telegram init data, freshness and ownership server-side before
 exposing an order. Telegram platform compatibility must be resolved before live checkout;
@@ -32,7 +34,8 @@ no Stars implementation is included.
   minimal identity, owner-role and installation schema needed by the wizard. Both Alembic
   and readiness resolve this same graph, including when installed from a wheel.
 - `backend/tests`: isolated PostgreSQL integration tests and configuration/health tests.
-- `apps/payment`: payment-only Next.js shell; no order/receipt logic yet.
+- `apps/payment`: payment-only Next.js UI/BFF for checkout status and receipt submission; it has
+  no catalogue, service, wallet, referral or account dashboard.
 - `apps/admin`: separate Next.js shell; no external login or management UI yet. Protected management APIs exist in the backend.
 - `compose.yaml`: local PostgreSQL, Redis, migrations, API, worker and web services.
 - `.github/workflows/ci.yml`: locked installs, lint, formatting, types, tests, migration
@@ -77,7 +80,8 @@ rerunning bootstrap is not an ownership-transfer or configuration-edit mechanism
 The identity tables and owner grant are bootstrap authorization data, not authentication proof.
 Phase 2 implements separate admin sessions and server-side action permissions for protected
 management data. Its internal principal handoff performs no external proof verification;
-Telegram Mini App initData must be verified before any later public session issuer is exposed.
+Phase 4-A customer payment initData is verified before its narrowly scoped session is issued;
+the separate future Admin Mini App ingress remains deferred.
 An optional username never authenticates an administrator; a `*` grant must never be
 accepted from request input or assigned through ordinary role-editing paths.
 
@@ -147,7 +151,9 @@ and admin/bot separation above are unchanged.
    accounting primitives and durable operation/outbox records.
 3. Payment/wallet: bot-created order services, payment Mini App functionality, Android SMS,
    review/settlement, wallet, refunds, referral/reseller rules and provider operations.
-4. Telegram: actual handlers and all customer flows; frontend completion never settles funds.
+4. Telegram: Phase 4-A customer core/commerce handlers and payment-only transport are present;
+   Phase 4-B notification/ticket/config-lifecycle work remains, and frontend completion never
+   settles funds.
 5. Admin: full management UI and configuration; phase 3 review services gain their full UI.
 6. UI: Persian RTL polish, responsive states, graphics and supported client/emoji fallbacks.
 7. Release: end-to-end/concurrency/provider tests, backups and restore, deployment and rollout.

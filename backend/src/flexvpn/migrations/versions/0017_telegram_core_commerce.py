@@ -212,6 +212,18 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_bot_appearance_event_time", "bot_appearance_events", ["created_at"])
+    op.execute(
+        """
+CREATE FUNCTION retain_bot_appearance_event() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Bot appearance audit events are immutable';
+END;
+$$;
+CREATE TRIGGER retain_bot_appearance_event
+BEFORE UPDATE OR DELETE ON bot_appearance_events
+FOR EACH ROW EXECUTE FUNCTION retain_bot_appearance_event();
+"""
+    )
     op.execute("INSERT INTO bot_appearance_settings (id, premium_enabled) VALUES (1, false)")
     table = sa.table(
         "semantic_emojis",
@@ -244,6 +256,7 @@ def downgrade() -> None:
     op.execute("DELETE FROM permissions WHERE key='bot_appearance.manage'")
     op.drop_index("ix_bot_appearance_event_time", table_name="bot_appearance_events")
     op.drop_table("bot_appearance_events")
+    op.execute("DROP FUNCTION retain_bot_appearance_event()")
     op.drop_table("semantic_emojis")
     op.drop_table("bot_appearance_settings")
     op.drop_index("ix_service_label_proposal_user_time", table_name="service_label_proposals")
