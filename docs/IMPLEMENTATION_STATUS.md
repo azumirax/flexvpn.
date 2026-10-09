@@ -1,5 +1,47 @@
 # Implementation status
 
+## Phase 4-A release-candidate audit — 2026-10-09
+
+Audited from `5e33ab56b549f7e386aeef7ac9688513599ebbaa` against the code, Phase 2/3 invariants and
+the owner's settled A–T decision handoff. GitHub CI on that SHA ([run 37908222794](https://github.com/azumirax/flexvpn./actions/runs/37908222794))
+had backend and web green and **containers red**: the smoke step started real polling with the
+synthetic CI token (`TelegramUnauthorizedError`). The earlier "verified locally" claims below
+did not cover that job.
+
+| Defect | Fix |
+| --- | --- |
+| CI bot smoke polled Telegram with a synthetic token | CI runs the bot image with a command override that loads the read-only installed config, proves the volume is read-only and builds the routers; `python -m flexvpn.bot` is unchanged |
+| Payment BFF security test not run in CI | Added `npm run test:bff` to the web job |
+| Referral deep link lost when the first `/start` hit the channel gate | Attribution happens before the gate on first entry only; the welcome is not consumed |
+| Expired bank window replayed the same idempotency key forever (wallet stayed reserved) | Attempt key advances per closed/lapsed attempt; double taps still replay; an attempt with a submitted receipt is never replaced |
+| Back loops: single-service shortcut, plan lists, gift plan list | Services always open the compact list; plan lists return to their category lists |
+| Renewal preview claimed "new validity N days" for every state | State-aware wording mirroring the backend planner (active/On Hold/expired/disabled); order screen shows the backend renewal warning |
+| Stale buttons, free text and handler errors went unanswered; emoji `PermissionDenied` escaped | Fallback router, global error handler, explicit permission handling and navigation after saving a mapping |
+| Stale text-input flows consumed later messages | FSM is left on any callback outside the active flow |
+| Premium button icon duplicated the Unicode fallback | Fallback omitted when a custom icon is rendered |
+| Dashboard text sat below the image | Caption shown above media |
+| Refund termination kept the service label reserved | `REFUNDED` releases the label like voluntary deletion |
+| Referral "commission received" ignored refund recovery | Shows commission minus recovered amounts |
+| Receipt API returned 500 on lookup/access loss | Mapped to 401 with `no-store` |
+| Mini App action errors replaced the whole checkout; unhandled rejections | Inline retryable errors, guarded copy/refresh, expired-window hint, London Blue accents |
+| 1-in-64 flaky credential-tampering test | Tampering always changes the final character |
+
+Validation (PostgreSQL 17.11, Redis 8.0.2, Node 22 locally; CI uses Node 24):
+
+- Backend full suite: **1227 passed**, including 15 new audit regressions
+  (`test_phase4a_audit.py` and one receipt-API case). Ruff check/format and strict mypy
+  (95 source files) passed.
+- Alembic on an empty disposable database: upgrade → check → downgrade base → upgrade → check;
+  head `0017_telegram_core_commerce`, no drift. Installed-wheel readiness probe passed.
+- Web: `npm ci`, ESLint, TypeScript, both Next production builds and the BFF security test passed.
+- Compose: `docker compose config --quiet`; images built and `db redis api worker admin payment`
+  healthy; CI HTTP/RTL checks, installer and new bot config smoke passed; container probes
+  returned 401 for cookie-less checkout and forged initData and 403 for a cross-origin session.
+
+No migration was added or edited. Real Telegram polling, deployed HTTPS/cookies and live
+provider/payment operation remain environment-unverified; GitHub CI for the audit commit is
+verified separately.
+
 ## Phase 4-A stable checkpoint — 2026-10-09
 
 Phase 4-A native Telegram core and customer commerce is implemented on
@@ -29,15 +71,16 @@ Gift renewal remains deferred because no authoritative `CurrentGiftLink` lifecyc
 Wallet top-up remains support-assisted only and creates no financial state. Full tickets,
 generic Telegram outbox delivery, broadcasts, config/QR rotation/deletion/timeline, Admin web
 UI, general customer Mini App, x-ui, deployment and Phase 4-B/5 remain deferred. Real Telegram
-API/polling, deployed HTTPS, live provider/payment operation and broad CI/container smoke were
-not performed.
+API/polling, deployed HTTPS and live provider/payment operation were not performed. The
+container CI job was red at this checkpoint; see the audit section above.
 
 ## Historical status synchronization — 2026-10-08
 
 Phase 3-E.3A and Phase 3-E.3B are complete and merged. PR #16 and PR #17 merged
 successfully. E.3A post-merge CI, E.3B PR CI (`37824870958`), and E.3B post-merge
-main CI (`37827474431`) succeeded. Current main is
-`39497ede1bcfddc21bc3f80aea0897100efd3491`.
+main CI (`37827474431`) succeeded. Main at that snapshot was
+`39497ede1bcfddc21bc3f80aea0897100efd3491`; current main `17a16d3` adds only the PR #18
+status sync.
 
 E.3B extends the E.3A provider fulfillment pipeline to auto-renew and gift
 purchase/renewal, preserving exact Group/Profile and beneficiary ownership,
@@ -76,7 +119,7 @@ or real credentials were used.
 | Private configuration | Verified | 0600 atomic publication, no overwrite, runtime file/symlink checks, redacted CLI errors; DB failure retains complete config for retry |
 | Payment/admin web shells | Verified | Both Next.js production builds, TypeScript and ESLint; HTTP health and Persian RTL page requests |
 | Worker process | Verified | Celery worker responds to control ping through Redis; no business tasks claimed |
-| Bot process shell | In progress | Configuration reader only; polling deliberately disabled until Phase 4 |
+| Bot process shell | Superseded | Phase 1 configuration reader; Phase 4-A replaced it with the aiogram polling runtime |
 | Provider boundary | In progress | Application-side read protocol only; real API and mutation contract still required |
 | Local Compose | Blocked | YAML validation passes; image pulls/builds/startup unavailable under current registry access |
 | CI | In progress | Native checks and workflow syntax validated; installed-wheel and full container smoke gates configured; remote Actions not run |

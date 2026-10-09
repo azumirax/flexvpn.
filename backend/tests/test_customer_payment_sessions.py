@@ -64,6 +64,11 @@ def verified(bootstrap_config, telegram_id: int, *, query_id: str | None = None)
     )
 
 
+def tampered(credential: str) -> str:
+    # Always change the final character; a fixed replacement can equal it by chance.
+    return credential[:-1] + ("B" if credential.endswith("A") else "A")
+
+
 @pytest.fixture
 def payment_browser(
     engine,
@@ -198,7 +203,7 @@ def test_expired_or_tampered_session_credential_fails_closed(engine, setup, data
         with pytest.raises(PaymentAuthenticationRequired):
             authenticate_payment_session(session, credential)
         with pytest.raises(PaymentAuthenticationRequired):
-            authenticate_payment_session(session, credential[:-1] + "A")
+            authenticate_payment_session(session, tampered(credential))
 
 
 def test_payment_api_owner_scope_and_public_token_is_not_authorization(
@@ -267,7 +272,7 @@ def test_payment_api_wrong_owner_cannot_exchange_or_read_order(
     assert (
         payment_browser.get(
             "/customer/payment/checkout",
-            headers={"Authorization": f"Bearer {credential[:-1]}A"},
+            headers={"Authorization": f"Bearer {tampered(credential)}"},
         ).status_code
         == 401
     )
@@ -361,3 +366,32 @@ def test_receipt_api_uses_only_session_attempt_and_never_foreign_query_target(
         )
         assert receipts[0].attempt_id == owner_attempt
         assert receipts[0].attempt_id != foreign_attempt_id
+
+
+def test_receipt_api_lookup_or_access_loss_is_unauthorized_not_server_error(
+    engine, setup, data, bootstrap_config, payment_browser, monkeypatch
+):
+    from flexvpn import customer_payment_api
+
+    with Session(engine) as session, session.begin():
+        _, payment = attempt(session, data)
+    credential = exchange(payment_browser, bootstrap_config, payment.public_token).json()[
+        "credential"
+    ]
+    for failure in (LookupError("gone"), PermissionError("blocked")):
+
+        def fail(*args, failure=failure, **kwargs):
+            raise failure
+
+        monkeypatch.setattr(customer_payment_api, "submit_receipt", fail)
+        response = payment_browser.post(
+            "/customer/payment/receipt",
+            content=PDF,
+            headers={
+                "Authorization": f"Bearer {credential}",
+                "Content-Type": "application/pdf",
+                "Idempotency-Key": f"phase4-{type(failure).__name__}",
+            },
+        )
+        assert response.status_code == 401
+        assert response.headers["cache-control"] == "no-store"

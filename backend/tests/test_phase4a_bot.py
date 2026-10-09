@@ -211,7 +211,7 @@ def test_payment_handoff_is_scoped_to_one_order(monkeypatch, bootstrap_config):
         assert engine is sentinel
         assert principal == actor and selected_order == order_id
         assert kwargs["key"] == f"telegram-pay:{order_id}"
-        return SimpleNamespace(status="reserved")
+        return SimpleNamespace(status="reserved", funding=None)
 
     async def attempt(engine, principal, selected_order, **kwargs):
         assert engine is sentinel
@@ -222,6 +222,9 @@ def test_payment_handoff_is_scoped_to_one_order(monkeypatch, bootstrap_config):
     sentinel = object()
     monkeypatch.setattr(bot_domain_module.paid_checkout, "fund_order", fund)
     monkeypatch.setattr(bot_domain_module.paid_checkout, "create_bank_attempt", attempt)
+    monkeypatch.setattr(
+        BotDomain, "_attempt_key", lambda self, actor, order: f"telegram-attempt:{order}"
+    )
     handoff = asyncio.run(BotDomain(sentinel, bootstrap_config).payment_handoff(actor, order_id))
     assert handoff.order_id == order_id and not handoff.paid
     assert handoff.url == "https://pay.example.test/?checkout=opaque-order-session"

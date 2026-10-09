@@ -43,6 +43,7 @@ export default function Home() {
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
 
@@ -83,13 +84,29 @@ export default function Home() {
   }, [refresh]);
 
   const copy = async (value: string) => {
-    await navigator.clipboard.writeText(value);
-    setNotice("کپی شد.");
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice("کپی شد.");
+    } catch {
+      setNotice("کپی خودکار در دسترس نیست؛ مقدار را دستی کپی کنید.");
+    }
+  };
+
+  // Action failures stay beside the checkout so the customer can retry; only a failed
+  // launch replaces the whole page.
+  const recheck = async () => {
+    setActionError("");
+    try {
+      await refresh();
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : "وضعیت پرداخت در دسترس نیست.");
+    }
   };
 
   const submitReceipt = async (file: File) => {
     setUploading(true);
     setNotice("");
+    setActionError("");
     try {
       const response = await fetch("/api/receipt", {
         method: "POST",
@@ -103,7 +120,7 @@ export default function Home() {
       setNotice("رسید دریافت شد؛ نتیجه پس از بررسی اعلام می‌شود.");
       await refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "رسید ارسال نشد.");
+      setActionError(caught instanceof Error ? caught.message : "رسید ارسال نشد.");
     } finally {
       setUploading(false);
     }
@@ -122,7 +139,11 @@ export default function Home() {
           <section className="panel status">
             <small>وضعیت فعلی</small>
             <h1>{statusText[checkout.status] || "در حال بررسی"}</h1>
-            <p>نتیجه فقط بر اساس تأیید سامانه نمایش داده می‌شود.</p>
+            <p>
+              {checkout.status === "expired" || checkout.status === "cancelled"
+                ? "برای پرداخت دوباره، در ربات روی «پرداخت» همین سفارش بزنید."
+                : "نتیجه فقط بر اساس تأیید سامانه نمایش داده می‌شود."}
+            </p>
           </section>
           <section className="panel details">
             <h2>اطلاعات پرداخت</h2>
@@ -144,13 +165,15 @@ export default function Home() {
                   disabled={uploading}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
+                    event.target.value = "";
                     if (file) void submitReceipt(file);
                   }}
                 />
               </label>
             </section>
           )}
-          <button className="refresh" onClick={() => void refresh()}>بررسی دوباره وضعیت</button>
+          {actionError && <section className="panel error">{actionError}</section>}
+          <button className="refresh" onClick={() => void recheck()}>بررسی دوباره وضعیت</button>
           {notice && <p className="notice">{notice}</p>}
         </>
       )}

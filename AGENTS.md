@@ -33,7 +33,7 @@ Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIR
 4. Orders, wallet movements, provider provisioning, SMS processing and manual approvals MUST be idempotent. Two admins cannot simultaneously approve the same order. An SMS/receipt is not by itself conclusive evidence of payment.
 5. Match deposits only; bank withdrawals, card purchases, OTPs and balance messages do not constitute deposits. Ambiguity triggers manual review.
 6. Never assign the same reserved exact payment amount for concurrently matchable orders on the same destination card. Honor max uplift; don't reduce a configured price.
-7. Renewal resets the time entitlement to the new plan, never adds time; carry unused GB forward plus newly purchased GB. First connection starts new On Hold subscriptions.
+7. Renewal never adds time and its effect depends on service state, owned by the backend renewal planner: active renewal restarts validity at renewal for the new plan duration; never-used On Hold renewal adds traffic only and keeps first-connection validity; expired renewal returns to On Hold and starts at the next qualifying connection; disabled renewal stays disabled with traffic preserved and validity frozen until authorized re-enable. Unused GB carries forward plus newly purchased GB; Cross-Group renewal is blocked before payment. First connection starts new On Hold subscriptions.
 8. Maintain precise admin RBAC on both endpoints and visible UI. Hiding a control alone is not authorization.
 9. Do not manipulate, reset, restart or access production VPN services during development without explicit approval.
 10. All features must have appropriate Persian RTL UX, uncluttered Telegram interactions, and consistent error/success states.

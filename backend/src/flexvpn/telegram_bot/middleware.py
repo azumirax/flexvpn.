@@ -47,8 +47,17 @@ class TrustedIdentityMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
+# Callbacks that continue an active text-input flow; any other button leaves the flow so a
+# later free-text message is never consumed by a stale prompt.
+FLOW_CALLBACKS = {
+    "GiftPurchase": ("gift:", "gift-cat:", "gift-plan:", "gift-buy:"),
+    "RenameService": ("label-ok:",),
+    "EmojiInput": (),
+}
+
+
 class NavigationStateMiddleware(BaseMiddleware):
-    """Leave conversational input modes when centralized navigation exits a flow."""
+    """Leave conversational input modes when a callback exits their flow."""
 
     async def __call__(
         self,
@@ -59,11 +68,9 @@ class NavigationStateMiddleware(BaseMiddleware):
         callback_data = getattr(event, "data", None)
         state = data.get("state")
         if isinstance(state, FSMContext) and isinstance(callback_data, str):
-            if (
-                callback_data == "nav:home"
-                or callback_data.startswith("menu:")
-                or callback_data.startswith("svc:")
-                or callback_data.startswith("emoji:key:")
-            ):
-                await state.clear()
+            current = await state.get_state()
+            if current is not None:
+                group = current.split(":", 1)[0]
+                if not callback_data.startswith(FLOW_CALLBACKS.get(group, ())):
+                    await state.clear()
         return await handler(event, data)

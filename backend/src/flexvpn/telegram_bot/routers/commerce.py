@@ -105,7 +105,7 @@ async def purchase_plans(
     text = "<b>انتخاب پلن</b>\nپلن مناسب را انتخاب کنید."
     if not plans:
         text = "پلن فعالی در این دسته وجود ندارد."
-    await edit_or_send(callback, text, _plans_markup(plans, "plan", cb("cat", category_id)))
+    await edit_or_send(callback, text, _plans_markup(plans, "plan", "buy:self"))
 
 
 @router.callback_query(F.data.startswith("plan:"))
@@ -152,7 +152,7 @@ async def purchase_plans_from_product(
     await edit_or_send(
         callback,
         "<b>انتخاب پلن</b>\nپلن مناسب را انتخاب کنید.",
-        _plans_markup(plans, "plan", cb("cat", category_id)),
+        _plans_markup(plans, "plan", "buy:self"),
     )
 
 
@@ -179,18 +179,18 @@ async def create_purchase_order(
     await _show_order(callback, order.id, order.service_amount_rial)
 
 
-async def _show_order(event: CallbackQuery, order_id: UUID, amount_rial: int) -> None:
+async def _show_order(
+    event: CallbackQuery, order_id: UUID, amount_rial: int, warning: str | None = None
+) -> None:
     rows = [
         [button("پرداخت", callback_data=cb("pay", order_id), style="primary")],
         [button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))],
     ]
-    await edit_or_send(
-        event,
-        "<b>سفارش ساخته شد.</b>\n"
-        f"مبلغ: <b>{money_toman(amount_rial)} تومان</b>\n"
-        "برای ادامه، پرداخت را انتخاب کنید.",
-        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
-    )
+    text = f"<b>سفارش ساخته شد.</b>\nمبلغ: <b>{money_toman(amount_rial)} تومان</b>\n"
+    if warning:
+        text += f"{safe(warning)}\n"
+    text += "با انتخاب پرداخت، ابتدا موجودی کیف پول شما استفاده می‌شود."
+    await edit_or_send(event, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
 
 
 @router.callback_query(F.data.startswith("pay:"))
@@ -211,7 +211,13 @@ async def payment(
     rows = []
     text = "پرداخت تأیید شد و سرویس در حال آماده‌سازی است."
     if not handoff.paid and handoff.url:
-        text = "برای پرداخت، مینی‌اپ مخصوص همین سفارش را باز کنید."
+        text = ""
+        if handoff.wallet_rial:
+            text += f"پرداخت از کیف پول: <b>{money_toman(handoff.wallet_rial)} تومان</b>\n"
+        text += (
+            f"مبلغ پایه پرداخت بانکی: <b>{money_toman(handoff.bank_rial)} تومان</b>\n"
+            "مبلغ دقیق قابل واریز را در صفحه پرداخت ببینید."
+        )
         rows.append([button("باز کردن صفحه پرداخت", web_app_url=handoff.url, style="primary")])
     rows.append([button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))])
     await edit_or_send(
@@ -306,7 +312,7 @@ async def gift_plans(
     await edit_or_send(
         callback,
         "پلن هدیه را انتخاب کنید.",
-        _plans_markup(plans, "gift-plan", cb("gift-cat", category_id)),
+        _plans_markup(plans, "gift-plan", "gift:categories"),
     )
 
 

@@ -110,6 +110,7 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run test:bff --workspace=@flexvpn/payment
       - run: docker compose config --quiet
   containers:
     runs-on: ubuntu-latest
@@ -157,7 +158,23 @@ jobs:
           finally:
               engine.dispose()
           PY
-          docker compose --profile bot run --rm -T --no-deps bot
+          # The bot image validates the persisted read-only configuration and router wiring
+          # without polling Telegram; the synthetic token is never sent anywhere.
+          docker compose --profile bot run --rm -T --no-deps bot python - <<'PY'
+          from flexvpn.bootstrap import load_config
+          from flexvpn.settings import Settings
+          from flexvpn.telegram_bot.routers import build_router
+          settings = Settings()
+          config = load_config(settings.config_file)
+          assert config.owner_telegram_id == 100000001
+          try:
+              settings.config_file.open("a").close()
+          except OSError:
+              pass
+          else:
+              raise AssertionError("bot configuration volume must be read-only")
+          build_router()
+          PY
       - name: Collect logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100

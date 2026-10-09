@@ -12,6 +12,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flexvpn.access import PermissionDenied
 from flexvpn.bot_appearance import (
     EffectiveEmoji,
     extract_custom_emoji_id,
@@ -171,7 +172,11 @@ async def emoji_master(
             setting = session.get(BotAppearanceSetting, 1)
             set_master(session, admin_id, enabled=not bool(setting and setting.premium_enabled))
 
-    await asyncio.to_thread(change)
+    try:
+        await asyncio.to_thread(change)
+    except PermissionDenied:
+        await callback.answer("دسترسی ندارید.", show_alert=True)
+        return
     await emoji_menu(callback, customer, bot_domain)
 
 
@@ -234,6 +239,7 @@ async def emoji_set_message(
 ) -> None:
     admin_id = await _admin_id(message, bot_domain, customer)
     if admin_id is None:
+        await state.clear()
         return
     data = await state.get_data()
     key = data.get("emoji_key")
@@ -248,11 +254,18 @@ async def emoji_set_message(
                 update_mapping(session, admin_id, key, custom_emoji_id=custom_id)
 
         await asyncio.to_thread(save)
+    except PermissionDenied:
+        await state.clear()
+        await message.answer("دسترسی ندارید.")
+        return
     except (ValueError, LookupError, PermissionError):
         await message.answer("یک ایموجی سفارشی معتبر بفرستید.")
         return
     await state.clear()
-    await message.answer("نگاشت ایموجی ذخیره شد.")
+    await message.answer(
+        "نگاشت ایموجی ذخیره شد.",
+        reply_markup=keyboard(add_navigation([], Navigation(3, f"emoji:key:{key}"))),
+    )
 
 
 async def _mapping_action(
@@ -302,7 +315,10 @@ async def _mapping_action(
                     )
 
         await asyncio.to_thread(change)
-    except (ValueError, LookupError, PermissionError):
+    except PermissionDenied:
+        await callback.answer("دسترسی ندارید.", show_alert=True)
+        return
+    except (ValueError, TypeError, LookupError, PermissionError):
         await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
         return
     await _show_detail(callback, domain, customer, key)

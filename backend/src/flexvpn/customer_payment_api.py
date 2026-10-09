@@ -181,5 +181,7 @@ async def receipt(
             source=io.BytesIO(content),
             content_type=content_type,
         )
+    except (LookupError, PermissionError):
+        raise _auth_error() from None
     except ValueError:
         raise HTTPException(409, "Receipt cannot be submitted") from None

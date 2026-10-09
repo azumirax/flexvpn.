@@ -1,5 +1,6 @@
 """Telegram presentation facade over existing authoritative domain services."""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -30,6 +31,7 @@ from flexvpn.models import (
     Admin,
     AutoRenewPreference,
     PaidFulfillment,
+    PaymentAttempt,
     Product,
     ProductProviderMapping,
     ProductVersion,
@@ -38,6 +40,9 @@ from flexvpn.models import (
     ProvisioningProfile,
     ReferralCommission,
     ReferralRelationship,
+    RefundCase,
+    RefundEffect,
+    ServiceOrder,
     Subscription,
     SubscriptionRestriction,
     SubscriptionTerm,
@@ -130,6 +135,8 @@ class PaymentHandoff:
     paid: bool
     public_token: str | None
     url: str | None
+    wallet_rial: int = 0
+    bank_rial: int = 0
 
 
 @dataclass(frozen=True)
@@ -159,6 +166,16 @@ class BotDomain:
             if state is None:
                 session.add(TelegramCustomerState(user_id=user_id))
             return first
+
+    def attribute_referral(self, actor: VerifiedCustomerPrincipal, referral_token: str) -> None:
+        """Record an invitation only on the customer's first entry; welcome stays unconsumed."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            from flexvpn.models import User
+
+            session.execute(select(User.id).where(User.id == user_id).with_for_update())
+            if session.get(TelegramCustomerState, user_id) is None:
+                referrals.assign_referrer(session, actor, referral_token)
 
     def emojis(self, keys: tuple[str, ...]) -> dict[str, EffectiveEmoji]:
         with Session(self.engine) as session:
@@ -469,6 +486,32 @@ class BotDomain:
                 confirmation=gifts.ConfirmedGift(recipient),
             )
 
+    def _attempt_key(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
+        # One deterministic key per attempt generation: double taps replay the same attempt,
+        # while an expired window gets a fresh one instead of replaying the closed attempt.
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            at = now(session)
+            closed = sum(
+                1
+                for attempt in session.scalars(
+                    select(PaymentAttempt)
+                    .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                    .where(
+                        PaymentAttempt.order_id == order_id,
+                        ServiceOrder.purchaser_user_id == user_id,
+                    )
+                )
+                if attempt.status in {"expired", "cancelled"}
+                or (
+                    attempt.status == "awaiting_evidence"
+                    and attempt.evidence_submitted_at is None
+                    and attempt.deadline <= at
+                )
+            )
+        base = f"telegram-attempt:{order_id}"
+        return f"{base}:{closed}" if closed else base
+
     async def payment_handoff(
         self, actor: VerifiedCustomerPrincipal, order_id: UUID
     ) -> PaymentHandoff:
@@ -476,10 +519,17 @@ class BotDomain:
         view = await paid_checkout.fund_order(
             self.engine, actor, order_id, key=key, mode=orders.FundingMode.COMBINED
         )
+        funding = view.funding
+        wallet_rial = (
+            funding.cash_contribution_rial + funding.promotional_contribution_rial if funding else 0
+        )
         if view.status == "paid":
-            return PaymentHandoff(order_id, True, None, None)
+            return PaymentHandoff(order_id, True, None, None, wallet_rial, 0)
         attempt = await paid_checkout.create_bank_attempt(
-            self.engine, actor, order_id, key=f"telegram-attempt:{order_id}"
+            self.engine,
+            actor,
+            order_id,
+            key=await asyncio.to_thread(self._attempt_key, actor, order_id),
         )
         query = urlencode({"checkout": attempt.public_token})
         return PaymentHandoff(
@@ -487,6 +537,8 @@ class BotDomain:
             False,
             attempt.public_token,
             f"{self.config.payment_url}/?{query}",
+            wallet_rial,
+            funding.bank_base_remainder_rial if funding else 0,
         )
 
     def payment_status(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
@@ -676,7 +728,20 @@ class BotDomain:
                 )
                 or 0
             )
-            return ReferralView(token, int(count), int(earned))
+            # Refunds may claw back unspent commission; show what the referrer still holds.
+            recovered = (
+                session.scalar(
+                    select(func.coalesce(func.sum(RefundEffect.amount_rial), 0))
+                    .join(RefundCase, RefundCase.id == RefundEffect.refund_id)
+                    .join(ReferralCommission, ReferralCommission.order_id == RefundCase.order_id)
+                    .where(
+                        ReferralCommission.referrer_id == user_id,
+                        RefundEffect.kind == "referral_recovered",
+                    )
+                )
+                or 0
+            )
+            return ReferralView(token, int(count), int(earned) - int(recovered))
 
     def guides(self, actor: VerifiedCustomerPrincipal) -> GuideConfiguration:
         with Session(self.engine) as session:

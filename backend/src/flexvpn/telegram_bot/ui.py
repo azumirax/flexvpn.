@@ -74,7 +74,9 @@ async def edit_or_send(
         if isinstance(event.message, Message):
             try:
                 if event.message.photo:
-                    return await event.message.edit_caption(caption=text, reply_markup=reply_markup)
+                    return await event.message.edit_caption(
+                        caption=text, reply_markup=reply_markup, show_caption_above_media=True
+                    )
                 return await event.message.edit_text(text, reply_markup=reply_markup)
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
@@ -97,16 +99,22 @@ async def dashboard_message(
         if isinstance(event.message, Message):
             try:
                 return await event.message.edit_media(
-                    InputMediaPhoto(media=photo, caption=caption), reply_markup=reply_markup
+                    InputMediaPhoto(media=photo, caption=caption, show_caption_above_media=True),
+                    reply_markup=reply_markup,
                 )
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
                     return event.message
                 return await event.message.answer_photo(
-                    photo, caption=caption, reply_markup=reply_markup
+                    photo,
+                    caption=caption,
+                    reply_markup=reply_markup,
+                    show_caption_above_media=True,
                 )
         return None
-    return await event.answer_photo(photo, caption=caption, reply_markup=reply_markup)
+    return await event.answer_photo(
+        photo, caption=caption, reply_markup=reply_markup, show_caption_above_media=True
+    )
 
 
 def money_toman(rial: int) -> str:

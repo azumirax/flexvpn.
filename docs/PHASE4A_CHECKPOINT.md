@@ -7,7 +7,9 @@ Date: 2026-10-09
 - Resumed WIP checkpoint: `e03bd9295105317df43536d2c9c7100ca8d9ab7c`
 - Migration head: `0017_telegram_core_commerce`, directly after `0016_paid_fulfillment`
 - Scope: native Telegram customer core/commerce and its payment-only Mini App transport
-- Release state: stable source checkpoint; not deployed, merged, or production-polled
+- Release state: audited release candidate; not deployed, merged, or production-polled
+- Audit: see "Phase 4-A release-candidate audit" in `IMPLEMENTATION_STATUS.md` for the defects
+  fixed after `5e33ab5`, including the red container CI job this checkpoint did not record
 
 ## Completed
 
@@ -25,6 +27,10 @@ Date: 2026-10-09
   append-only appearance audit events.
 - Deterministic dashboard projection and synthetic light London Blue preview at
   `docs/phase4a_dashboard_preview.svg`.
+- Payment result: the customer checks status in the bot with «بررسی وضعیت پرداخت»; proactive
+  result notification needs the Phase 4-B delivery consumer. «پرداخت» funds wallet-first
+  (promotional, then cash, then bank remainder) and issues a fresh bank attempt after an
+  expired window.
 - Payment-only transport: server-side Telegram initData HMAC/freshness validation, existing
   verified customer resolution, purchaser ownership check, one-time proof exchange, short-lived
   order/payment-attempt session, digest-only persistence and revalidation on each operation.
@@ -101,7 +107,7 @@ remain authoritative.
 - Full QR/import/config rotation/delete/timeline features.
 - Admin web/Mini App management, general customer Mini App and x-ui.
 - Deployment, production polling, real Telegram-client/API tests, production payment/provider
-  operations, broad CI/container smoke, Phase 4-B and Phase 5.
+  operations, Phase 4-B and Phase 5.
 
 ## Environment-unverified items and blockers
 
