@@ -1,10 +1,16 @@
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from aiogram.types import MessageEntity
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import CallbackQuery, Chat, MessageEntity, TelegramObject
+from aiogram.types import User as TelegramUser
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_subscriptions import activate, observe
@@ -42,13 +48,14 @@ from flexvpn.models import (
     User,
 )
 from flexvpn.provisioning import bind_operation
-from flexvpn.service_labels import normalize_label
+from flexvpn.service_labels import LabelProposal, normalize_label
 from flexvpn.telegram_bot import domain as bot_domain_module
 from flexvpn.telegram_bot.callbacks import callback, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats, render_png, render_preview_svg
 from flexvpn.telegram_bot.domain import BotDomain, DashboardView
+from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
 from flexvpn.telegram_bot.navigation import Navigation, labels
-from flexvpn.telegram_bot.routers import common
+from flexvpn.telegram_bot.routers import admin_emoji, common, customer, services, start
 from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
 
 
@@ -98,6 +105,15 @@ def phase_data(engine, phase2_owner, bootstrap_config):
         assert product is not None and installation is not None
         owner = session.get(Admin, installation.owner_admin_id)
         assert owner is not None
+        session.add_all(
+            SemanticEmoji(
+                semantic_key=key,
+                unicode_fallback=fallback,
+                description=description,
+                display_order=index,
+            )
+            for index, (key, (fallback, description)) in enumerate(DEFAULT_EMOJIS.items())
+        )
         result = PhaseData(
             VerifiedCustomerPrincipal(seed.user),
             VerifiedCustomerPrincipal(owner.user_id),
@@ -227,6 +243,8 @@ def test_dashboard_preview_is_deterministic():
     assert png == render_png(DashboardStats(12_500_000, 3, 12))
     svg = render_preview_svg(DashboardStats(12_500_000, 3, 12))
     assert "داشبورد نمونهٔ FlexVPN" in svg and "#F5F9FC" in svg
+    artifact = Path(__file__).parents[2] / "docs" / "phase4a_dashboard_preview.svg"
+    assert artifact.read_text(encoding="utf-8").strip() == svg.strip()
 
 
 def test_service_label_conflict_confirmation_release_and_provider_identity(phase_data, engine):
@@ -289,8 +307,9 @@ def test_catalog_order_status_renewal_auto_renew_and_gift_purchase(phase_data, e
     assert enabled.auto_renew_enabled
     with Session(engine) as session, session.begin():
         recipient = link_telegram_identity(session, telegram_id=700000099, username="gift_target")
+        recipient_user_id = recipient.user_id
     resolved = phase_data.domain.resolve_gift(phase_data.actor, "@gift_target")
-    assert resolved.beneficiary_user_id == recipient.user_id
+    assert resolved.beneficiary_user_id == recipient_user_id
     gift = phase_data.domain.create_gift_order(
         phase_data.actor,
         "700000099",
@@ -417,3 +436,183 @@ def test_emoji_permission_fallback_master_and_durable_mapping(phase_data, engine
             )
             is None
         )
+
+
+def test_trusted_private_identity_ingress_rejects_bot_and_non_private(phase_data, engine):
+    middleware = TrustedIdentityMiddleware(engine)
+    handler = AsyncMock(return_value="accepted")
+
+    async def exercise():
+        base = TelegramUser(
+            id=700000001,
+            is_bot=False,
+            first_name="کاربر",
+            username="phase_user",
+        )
+        private = Chat(id=700000001, type="private")
+        data = {"event_from_user": base, "event_chat": private}
+        assert await middleware(handler, TelegramObject(), data) == "accepted"
+        assert data["customer"] == phase_data.actor
+
+        bot = base.model_copy(update={"is_bot": True})
+        assert (
+            await middleware(
+                handler,
+                TelegramObject(),
+                {"event_from_user": bot, "event_chat": private},
+            )
+            is None
+        )
+        group = Chat(id=-1001, type="group")
+        assert (
+            await middleware(
+                handler,
+                TelegramObject(),
+                {"event_from_user": base, "event_chat": group},
+            )
+            is None
+        )
+
+    asyncio.run(exercise())
+    handler.assert_awaited_once()
+
+
+def test_start_first_then_later_and_membership_gate_events(monkeypatch, phase_data):
+    membership = AsyncMock(side_effect=[True, True, False, False])
+    dashboard = AsyncMock()
+    monkeypatch.setattr(start, "ensure_current_membership", membership)
+    monkeypatch.setattr(start, "show_dashboard", dashboard)
+    domain = SimpleNamespace(onboarding=MagicMock(side_effect=[True, False]))
+    message = SimpleNamespace(text="/start")
+
+    async def exercise():
+        await start.command_start(message, object(), phase_data.actor, domain)
+        await start.command_start(message, object(), phase_data.actor, domain)
+        await start.command_start(message, object(), phase_data.actor, domain)
+
+    asyncio.run(exercise())
+    assert [call.kwargs["first"] for call in dashboard.await_args_list] == [True, False]
+    assert domain.onboarding.call_count == 2
+
+    stale_callback = SimpleNamespace()
+    asyncio.run(start.membership_recheck(stale_callback, object(), phase_data.actor, domain))
+    assert domain.onboarding.call_count == 2
+
+
+def test_membership_adapter_success_nonmember_and_error_fail_closed(monkeypatch, phase_data):
+    gate = AsyncMock()
+    verifier = AsyncMock(side_effect=[True, False, False])
+    monkeypatch.setattr(common, "verify_telegram_membership", verifier)
+    monkeypatch.setattr(common, "show_membership_gate", gate)
+
+    async def exercise():
+        assert await common.ensure_current_membership(
+            SimpleNamespace(), object(), phase_data.domain, phase_data.actor
+        )
+        assert not await common.ensure_current_membership(
+            SimpleNamespace(), object(), phase_data.domain, phase_data.actor
+        )
+        # Transport lookup errors are converted to False by the trusted membership adapter.
+        assert not await common.ensure_current_membership(
+            SimpleNamespace(), object(), phase_data.domain, phase_data.actor
+        )
+
+    asyncio.run(exercise())
+    assert gate.await_count == 2
+
+
+def test_stale_test_offer_and_membership_actions_do_not_mutate(monkeypatch, phase_data):
+    callback = SimpleNamespace(
+        data=f"test-claim:{pack_uuid(uuid4())}",
+        answer=AsyncMock(),
+    )
+    gated_domain = SimpleNamespace(claim_test_offer=MagicMock())
+    monkeypatch.setattr(customer, "ensure_current_membership", AsyncMock(return_value=False))
+    asyncio.run(customer.test_offer_claim(callback, object(), phase_data.actor, gated_domain))
+    gated_domain.claim_test_offer.assert_not_called()
+
+    stale_domain = SimpleNamespace(
+        test_offer_views=MagicMock(return_value=[]),
+        claim_test_offer=MagicMock(),
+    )
+    monkeypatch.setattr(customer, "ensure_current_membership", AsyncMock(return_value=True))
+    asyncio.run(customer.test_offer_claim(callback, object(), phase_data.actor, stale_domain))
+    stale_domain.claim_test_offer.assert_not_called()
+    callback.answer.assert_awaited_with("این تست دیگر در دسترس نیست.", show_alert=True)
+
+
+def test_navigation_home_clears_active_fsm_state():
+    storage = MemoryStorage()
+    state = FSMContext(storage=storage, key=StorageKey(bot_id=1, chat_id=2, user_id=2))
+    middleware = NavigationStateMiddleware()
+    handled = AsyncMock(return_value="done")
+
+    async def exercise():
+        await state.set_state("flow:waiting")
+        result = await middleware(handled, SimpleNamespace(data="nav:home"), {"state": state})
+        assert result == "done"
+        assert await state.get_state() is None
+        await storage.close()
+
+    asyncio.run(exercise())
+
+
+def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_data):
+    first = phase_data.domain.services(phase_data.actor)[0]
+    second = phase_data.domain.services(phase_data.actor)[1]
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    callback = SimpleNamespace(data="menu:services", answer=AsyncMock())
+    domain = SimpleNamespace(
+        services=MagicMock(return_value=[first, second]),
+        service=MagicMock(return_value=first),
+        propose_service_label=MagicMock(
+            return_value=LabelProposal(uuid4(), "خانه", "خانه-2", True)
+        ),
+        confirm_service_label=MagicMock(return_value=first),
+    )
+
+    async def exercise():
+        await services.services_list(callback, phase_data.actor, domain)
+        markup = rendered.await_args.args[2]
+        assert len(markup.inline_keyboard) == 3
+        callback.data = f"svc:{pack_uuid(first.id)}"
+        await services.service_detail(callback, phase_data.actor, domain)
+
+        callback.data = "svc:malformed"
+        callback.answer = AsyncMock()
+        await services.service_detail(callback, phase_data.actor, domain)
+        callback.answer.assert_awaited_with("این سرویس دیگر در دسترس نیست.", show_alert=True)
+
+        state = AsyncMock()
+        state.get_data.return_value = {"label_subscription": pack_uuid(first.id)}
+        message = SimpleNamespace(text="خانه", answer=AsyncMock())
+        await services.label_proposal(message, phase_data.actor, domain, state)
+        assert "خانه-2" in message.answer.await_args.args[0]
+
+        callback.data = f"label-ok:{pack_uuid(uuid4())}"
+        await services.label_confirm(callback, phase_data.actor, domain, state)
+        state.clear.assert_awaited_once()
+
+    asyncio.run(exercise())
+    assert domain.service.call_count == 2
+
+
+def test_emoji_management_event_rechecks_authorization(monkeypatch, phase_data):
+    callback = MagicMock(spec=CallbackQuery)
+    callback.answer = AsyncMock()
+    denied = SimpleNamespace(admin_id=MagicMock(return_value=None))
+    rendered = AsyncMock()
+    monkeypatch.setattr(admin_emoji, "edit_or_send", rendered)
+    asyncio.run(admin_emoji.emoji_menu(callback, phase_data.actor, denied))
+    callback.answer.assert_awaited_with("دسترسی ندارید.", show_alert=True)
+    rendered.assert_not_awaited()
+
+    allowed = SimpleNamespace(admin_id=MagicMock(return_value=phase_data.owner_admin_id))
+    monkeypatch.setattr(
+        admin_emoji,
+        "_menu_data",
+        MagicMock(return_value=(False, [("wallet", "💰", "کیف پول")])),
+    )
+    asyncio.run(admin_emoji.emoji_menu(callback, phase_data.owner_actor, allowed))
+    rendered.assert_awaited_once()

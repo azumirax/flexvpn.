@@ -154,6 +154,9 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
     before = snapshot()
     for term in before["subscription_terms"]:
         term["validity_start"] = "first_connection"
+    # Phase 4-A adds one permission key; every pre-existing row must remain byte-for-byte stable.
+    before["permissions"].append({"key": "bot_appearance.manage"})
+    before["permissions"].sort(key=lambda row: row["key"])
     command.upgrade(config(), "head")
     command.check(config())
     assert before == snapshot()

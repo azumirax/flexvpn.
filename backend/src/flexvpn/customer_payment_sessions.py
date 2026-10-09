@@ -92,12 +92,11 @@ def verify_telegram_init_data(
     if not hmac.compare_digest(supplied_hash, expected_hash):
         raise PaymentAuthenticationRequired("Payment authentication required")
     auth_date = values.get("auth_date", "")
-    query_id = values.get("query_id", "")
-    if (
-        not auth_date.isascii()
-        or not auth_date.isdigit()
-        or not 1 <= len(query_id) <= 128
-        or any(character.isspace() for character in query_id)
+    query_id = values.get("query_id")
+    if not auth_date.isascii() or not auth_date.isdigit():
+        raise PaymentAuthenticationRequired("Payment authentication required")
+    if query_id is not None and (
+        not 1 <= len(query_id) <= 128 or any(character.isspace() for character in query_id)
     ):
         raise PaymentAuthenticationRequired("Payment authentication required")
     try:

@@ -1,6 +1,27 @@
 # FlexVPN — Requirements Traceability Register
 
-## Current Phase 3-E.3 status — 2026-10-08
+## Current Phase 4-A status — 2026-10-09
+
+Phase 4-A is implemented and locally verified on
+`feat/phase4-a-telegram-core-commerce`, continuing from checkpoint
+`e03bd9295105317df43536d2c9c7100ca8d9ab7c`. It adds the native Persian customer bot and
+payment-only Mini App transport while reusing Phase 2/3 domain services and invariants.
+
+| Requirement set | Phase 4-A evidence | Remaining boundary |
+| --- | --- | --- |
+| Q03/Q04/Q07/Q08, F01/F03/F07/F10/F12/F13 | Native Persian aiogram runtime, first-only welcome, dynamic light London Blue dashboard, concise edited-message navigation, semantic emoji fallback/management | Real-client visual/polling validation and later polish |
+| Q09–Q13/Q15/Q20/Q23/Q33/Q35/Q36/Q38/Q42–Q46, F06/F08/F11/F15/F17/F20/F22 | Catalog→plan→order, payment handoff/status, compact services, presentation label, renewal/auto-renew, stale TestOffer checks, verified-recipient new gift, wallet/referral/account/guides/support | Gift renewal link lifecycle, direct wallet-funding backend, notifications/tickets/config lifecycle |
+| Q47/Q48/Q50/Q53/Q54/Q58/Q60/Q62/Q64 | Trusted Telegram ingress, current membership/ownership/permission checks, `bot_appearance.manage`, append-only appearance audit, bounded callbacks, payment initData/freshness/replay checks and order-scoped Secure HttpOnly session | Admin Mini App/web management remains Phase 5; production TLS/deployment not exercised |
+
+Migration head is `0017_telegram_core_commerce` after `0016_paid_fulfillment`. PostgreSQL
+upgrade/downgrade/model agreement and focused security/regression tests are recorded in
+`docs/IMPLEMENTATION_STATUS.md` and `docs/PHASE4A_CHECKPOINT.md`. This is not a production
+release claim. Phase 4-B/5 and the coordinated F25 release gate remain incomplete.
+
+The older row-level entries below are retained as historical source-to-spec snapshots; where
+they say Telegram/customer UI is pending, this Phase 4-A section is the current status.
+
+## Historical Phase 3-E.3 status — 2026-10-08
 
 Phase 3-E.3A and E.3B are complete and merged (PR #16 and PR #17). Current main is
 `39497ede1bcfddc21bc3f80aea0897100efd3491`; E.3B post-merge CI run `37827474431`
@@ -13,8 +34,8 @@ regression tests passed, branch CI `37822136028`, and PR #17 CI `37824870958`.
 
 This updates phase evidence only; it does not mark unrelated Q/F requirements
 complete. Production deployment remains NOT DONE. Telegram delivery, final Bot/Admin
-UI, browser Admin sign-in, x-ui, and other deferred work remain deferred; Phase 4
-is next and has not started. Historical status notes elsewhere in this register are
+UI, browser Admin sign-in, x-ui, and other deferred work were deferred at that checkpoint.
+Historical status notes elsewhere in this register are
 retained and should be read as historical where they predate this synchronization.
 
 This is a **source-to-spec audit** of the user's 64 primary answers and 25 follow-up answers in the project discussion on 2026-09-30. This register is not a claim that any code exists. **All implementation statuses start as `Specified, not implemented`**. Agents must update `docs/IMPLEMENTATION_STATUS.md` separately with verified code/tests; do not falsify this audit.

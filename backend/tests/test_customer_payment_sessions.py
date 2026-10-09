@@ -2,23 +2,29 @@
 import hashlib
 import hmac
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import urlencode
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
-from test_payments import attempt, setup  # noqa: F401
+from test_payments import PDF, attempt, setup  # noqa: F401
 
+from flexvpn.api import create_app
+from flexvpn.bootstrap import save_config
 from flexvpn.customer_payment_sessions import (
     PaymentAuthenticationRequired,
     authenticate_payment_session,
     issue_payment_session,
     verify_telegram_init_data,
 )
-from flexvpn.models import CustomerPaymentSession
+from flexvpn.models import CustomerPaymentSession, PaymentAttempt, PaymentReceipt
+from flexvpn.storage import LocalPrivateStorage
 
 
 def signed_init_data(
@@ -27,10 +33,10 @@ def signed_init_data(
     *,
     auth_date: datetime | None = None,
     query_id: str | None = None,
+    include_query_id: bool = True,
 ) -> str:
     values = {
         "auth_date": str(int((auth_date or datetime.now(UTC)).timestamp())),
-        "query_id": query_id or f"query-{uuid4()}",
         "user": json.dumps(
             {
                 "id": telegram_id,
@@ -42,6 +48,8 @@ def signed_init_data(
             separators=(",", ":"),
         ),
     }
+    if include_query_id:
+        values["query_id"] = query_id or f"query-{uuid4()}"
     check = "\n".join(f"{key}={values[key]}" for key in sorted(values))
     secret = hmac.new(b"WebAppData", bot_token.get_secret_value().encode(), hashlib.sha256).digest()
     values["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
@@ -53,6 +61,34 @@ def verified(bootstrap_config, telegram_id: int, *, query_id: str | None = None)
         signed_init_data(bootstrap_config.bot_token, telegram_id, query_id=query_id),
         bootstrap_config.bot_token,
         max_age_seconds=300,
+    )
+
+
+@pytest.fixture
+def payment_browser(
+    engine,
+    setup,
+    bootstrap_config,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    config_path = tmp_path / "payment-bootstrap.json"
+    save_config(bootstrap_config, config_path)
+    storage = setup.files.storage
+    assert isinstance(storage, LocalPrivateStorage)
+    monkeypatch.setenv("FLEXVPN_CONFIG_FILE", str(config_path))
+    monkeypatch.setenv("FLEXVPN_PRIVATE_STORAGE_ROOT", str(storage.root))
+    with TestClient(create_app(), base_url="https://api.example.test") as client:
+        yield client
+
+
+def exchange(payment_browser, bootstrap_config, token: str, *, telegram_id: int = 111):
+    return payment_browser.post(
+        "/customer/payment/session",
+        json={
+            "init_data": signed_init_data(bootstrap_config.bot_token, telegram_id),
+            "checkout": token,
+        },
     )
 
 
@@ -107,6 +143,19 @@ def test_invalid_or_expired_init_data_is_rejected(bootstrap_config):
         verify_telegram_init_data(old, bootstrap_config.bot_token, max_age_seconds=300)
 
 
+def test_init_data_without_optional_query_id_is_valid(bootstrap_config):
+    principal = verify_telegram_init_data(
+        signed_init_data(
+            bootstrap_config.bot_token,
+            111,
+            include_query_id=False,
+        ),
+        bootstrap_config.bot_token,
+        max_age_seconds=300,
+    )
+    assert principal.user.id == 111
+
+
 def test_init_data_replay_and_order_mismatch_fail_closed(engine, setup, data, bootstrap_config):
     proof = verified(bootstrap_config, 111, query_id="one-use-proof")
     with Session(engine) as session, session.begin():
@@ -150,3 +199,150 @@ def test_expired_or_tampered_session_credential_fails_closed(engine, setup, data
             authenticate_payment_session(session, credential)
         with pytest.raises(PaymentAuthenticationRequired):
             authenticate_payment_session(session, credential[:-1] + "A")
+
+
+def test_payment_api_owner_scope_and_public_token_is_not_authorization(
+    engine, setup, data, bootstrap_config, payment_browser
+):
+    with Session(engine) as session, session.begin():
+        first_order, first = attempt(session, data)
+        _, second = attempt(session, data)
+    response = exchange(payment_browser, bootstrap_config, first.public_token)
+    assert response.status_code == 200
+    credential = response.json()["credential"]
+    checkout = payment_browser.get(
+        f"/customer/payment/checkout?checkout={second.public_token}",
+        headers={"Authorization": f"Bearer {credential}"},
+    )
+    assert checkout.status_code == 200
+    assert checkout.headers["cache-control"] == "no-store"
+    body = checkout.json()
+    assert body["payable_amount_rial"] == first.expected_amount_rial
+    assert "public_token" not in body and "order_id" not in body
+    assert (
+        payment_browser.get(
+            "/customer/payment/checkout",
+            headers={"Authorization": f"Bearer {first.public_token}"},
+        ).status_code
+        == 401
+    )
+    with Session(engine) as session:
+        stored = session.scalar(
+            select(CustomerPaymentSession).where(CustomerPaymentSession.order_id == first_order.id)
+        )
+        assert stored is not None and credential not in stored.credential_digest
+
+
+def test_payment_api_wrong_owner_cannot_exchange_or_read_order(
+    engine, setup, data, bootstrap_config, payment_browser
+):
+    other = replace(data, actor=data.recipient, recipient=data.actor)
+    with Session(engine) as session, session.begin():
+        _, foreign_payment = attempt(session, other)
+    wrong_owner = exchange(payment_browser, bootstrap_config, foreign_payment.public_token)
+    assert wrong_owner.status_code == 401
+    rightful = exchange(
+        payment_browser,
+        bootstrap_config,
+        foreign_payment.public_token,
+        telegram_id=222,
+    )
+    assert rightful.status_code == 200
+    credential = rightful.json()["credential"]
+    assert (
+        payment_browser.get(
+            "/customer/payment/checkout",
+            headers={"Authorization": f"Bearer {credential[:-1]}A"},
+        ).status_code
+        == 401
+    )
+
+
+def test_payment_api_expiry_replay_and_attempt_mismatch_fail_closed(
+    engine, setup, data, bootstrap_config, payment_browser
+):
+    with Session(engine) as session, session.begin():
+        order, payment = attempt(session, data)
+    init_data = signed_init_data(bootstrap_config.bot_token, 111)
+    payload = {"init_data": init_data, "checkout": payment.public_token}
+    first = payment_browser.post("/customer/payment/session", json=payload)
+    assert first.status_code == 200
+    assert payment_browser.post("/customer/payment/session", json=payload).status_code == 401
+    credential = first.json()["credential"]
+    with Session(engine) as session:
+        with pytest.raises(PaymentAuthenticationRequired):
+            authenticate_payment_session(
+                session,
+                credential,
+                expected_attempt_id=uuid4(),
+            )
+    with Session(engine) as session, session.begin():
+        stored = session.scalar(
+            select(CustomerPaymentSession).where(CustomerPaymentSession.order_id == order.id)
+        )
+        assert stored is not None
+        stored.created_at = datetime.now(UTC) - timedelta(minutes=2)
+        stored.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    assert (
+        payment_browser.get(
+            "/customer/payment/checkout",
+            headers={"Authorization": f"Bearer {credential}"},
+        ).status_code
+        == 401
+    )
+
+
+def test_payment_api_invalid_signature_and_expired_init_data_fail_closed(
+    engine, setup, data, bootstrap_config, payment_browser
+):
+    with Session(engine) as session, session.begin():
+        _, payment = attempt(session, data)
+    invalid = signed_init_data(bootstrap_config.bot_token, 111).replace("user_111", "user_112")
+    expired = signed_init_data(
+        bootstrap_config.bot_token,
+        111,
+        auth_date=datetime.now(UTC) - timedelta(minutes=6),
+    )
+    for init_data in (invalid, expired, "not-valid-init-data"):
+        response = payment_browser.post(
+            "/customer/payment/session",
+            json={"init_data": init_data, "checkout": payment.public_token},
+        )
+        assert response.status_code == 401
+
+
+def test_receipt_api_uses_only_session_attempt_and_never_foreign_query_target(
+    engine, setup, data, bootstrap_config, payment_browser
+):
+    other = replace(data, actor=data.recipient, recipient=data.actor)
+    with Session(engine) as session, session.begin():
+        _, owner_payment = attempt(session, data)
+        _, foreign_payment = attempt(session, other)
+    session_response = exchange(payment_browser, bootstrap_config, owner_payment.public_token)
+    credential = session_response.json()["credential"]
+    response = payment_browser.post(
+        f"/customer/payment/receipt?checkout={foreign_payment.public_token}",
+        content=PDF,
+        headers={
+            "Authorization": f"Bearer {credential}",
+            "Content-Type": "application/pdf",
+            "Idempotency-Key": "phase4-owner-receipt",
+        },
+    )
+    assert response.status_code == 200
+    with Session(engine) as session:
+        receipts = list(session.scalars(select(PaymentReceipt)))
+        assert len(receipts) == 1
+        owner_attempt = session.scalar(
+            select(CustomerPaymentSession.attempt_id).where(
+                CustomerPaymentSession.credential_digest
+                == hashlib.sha256(credential.encode()).hexdigest()
+            )
+        )
+        foreign_attempt_id = session.scalar(
+            select(PaymentAttempt.id).where(
+                PaymentAttempt.public_token == foreign_payment.public_token
+            )
+        )
+        assert receipts[0].attempt_id == owner_attempt
+        assert receipts[0].attempt_id != foreign_attempt_id

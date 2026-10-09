@@ -1,6 +1,38 @@
 # Implementation status
 
-## Current status synchronization — 2026-10-08
+## Phase 4-A stable checkpoint — 2026-10-09
+
+Phase 4-A native Telegram core and customer commerce is implemented on
+`feat/phase4-a-telegram-core-commerce`, continuing from WIP checkpoint
+`e03bd9295105317df43536d2c9c7100ca8d9ab7c`. This is a source checkpoint, not a
+production release: no real bot polling, deployment, PR, merge, or Phase 4-B/5 work was done.
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Native customer bot | Verified locally | Modular aiogram polling runtime, trusted private-chat identity linking, first/later start, current channel gate, Persian dashboard/menu, shared Back/Home policy, bounded callbacks and stale-action revalidation |
+| Customer commerce | Verified locally | Existing catalog/order/payment, compact service/renewal/auto-renew, new-gift purchase, wallet/referral/account/guides/support and TestOffer services reused; no duplicate financial/provider pipeline |
+| Service labels | Verified locally | Presentation-only NFKC/case-insensitive labels, unique per customer across non-deleted services, conflict proposal/confirmation and tombstone release; deterministic provider `fx_<hash>` identity unchanged |
+| Payment-only Mini App | Verified locally | Telegram initData HMAC/freshness/replay checks, existing verified identity, purchaser ownership, short-lived order/attempt session, digest-only persistence, payment-only API and Secure HttpOnly BFF cookie; public token alone is not authorization |
+| Emoji registry/admin | Verified locally | 25 semantic fallbacks, retained premium mappings/master switch, trusted entity extraction, live `bot_appearance.manage` checks and append-only appearance events |
+| Migration | Verified on PostgreSQL 17.11 | `0017_telegram_core_commerce` directly follows `0016_paid_fulfillment`; focused 0016→0017, downgrade/re-upgrade, seed, permission, trigger and Alembic model-drift checks passed |
+| Dashboard preview | Verified locally | Deterministic synthetic London Blue artifact at `docs/phase4a_dashboard_preview.svg`; runtime projection uses authoritative wallet, active-service and referral values |
+
+Validation used a disposable PostgreSQL 17.11 database. There were **82 distinct focused
+backend/migration/regression tests passed**: 12 payment-session/schema tests, 21 Phase 4-A
+bot/domain/aiogram tests, 24 historical migration regressions, and 25 existing
+checkout/receipt/membership regressions. Ruff check and format check passed over 37 changed
+Python files; strict focused mypy passed 19 source files. The payment web app passed its focused
+BFF security integration, TypeScript check, ESLint, and production build. The existing
+Starlette/httpx deprecation warning remains non-failing.
+
+Gift renewal remains deferred because no authoritative `CurrentGiftLink` lifecycle exists.
+Wallet top-up remains support-assisted only and creates no financial state. Full tickets,
+generic Telegram outbox delivery, broadcasts, config/QR rotation/deletion/timeline, Admin web
+UI, general customer Mini App, x-ui, deployment and Phase 4-B/5 remain deferred. Real Telegram
+API/polling, deployed HTTPS, live provider/payment operation and broad CI/container smoke were
+not performed.
+
+## Historical status synchronization — 2026-10-08
 
 Phase 3-E.3A and Phase 3-E.3B are complete and merged. PR #16 and PR #17 merged
 successfully. E.3A post-merge CI, E.3B PR CI (`37824870958`), and E.3B post-merge
@@ -14,11 +46,9 @@ reconciliation/idempotency/lifecycle/inventory rules. Implementation commit:
 validation recorded 2 focused E.3B tests plus 199 regression tests passed. No new
 migration was added; migration head remains `0016_paid_fulfillment`.
 
-These completions do not complete unrelated requirements. No production deployment
-has occurred. Telegram delivery, the final Telegram Bot/Admin UI, browser Admin
-sign-in, x-ui, and other deferred work remain deferred. Phase 4 is next and has not
-started. Earlier phase sections and checkpoint links retain historical evidence;
-stale pre-merge E.3A/E.3B wording is superseded by this section.
+This was the pre-Phase-4 snapshot. The Phase 4-A section above supersedes its Telegram/customer
+UI status; no production deployment has occurred. Earlier phase sections and checkpoint links
+retain historical evidence.
 
 This is implementation evidence, not a production-readiness claim. Phase 1 and the scoped
 Phase 2-A.1 identity/access/audit, Phase 2-A.2 admin sessions, Phase 2-B catalog/pricing,

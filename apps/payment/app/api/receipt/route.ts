@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   backendUrl,
   bearer,
+  clearSession,
   privateHeaders,
   requireSameOrigin,
 } from "../_backend";
@@ -16,7 +17,12 @@ export async function POST(request: NextRequest) {
   const authorization = bearer(request);
   const idempotencyKey = request.headers.get("idempotency-key");
   if (!authorization || !idempotencyKey || !request.body) {
-    return NextResponse.json({ error: "نشست یا رسید معتبر نیست." }, { status: 401, headers: privateHeaders });
+    return clearSession(
+      NextResponse.json(
+        { error: "نشست یا رسید معتبر نیست." },
+        { status: 401, headers: privateHeaders },
+      ),
+    );
   }
   try {
     const init: RequestInit & { duplex: "half" } = {
@@ -39,7 +45,8 @@ export async function POST(request: NextRequest) {
           : status === 413
             ? "حجم رسید بیشتر از حد مجاز است."
             : "این رسید قابل ثبت نیست؛ وضعیت سفارش را بررسی کنید.";
-      return NextResponse.json({ error }, { status, headers: privateHeaders });
+      const response = NextResponse.json({ error }, { status, headers: privateHeaders });
+      return status === 401 ? clearSession(response) : response;
     }
     return NextResponse.json(await upstream.json(), { headers: privateHeaders });
   } catch {

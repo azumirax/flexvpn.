@@ -1,4 +1,4 @@
-import type { NextRequest } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
 
 export const SESSION_COOKIE = "__Host-flexvpn_payment_session";
 
@@ -34,7 +34,21 @@ export function requireSameOrigin(request: NextRequest): boolean {
 
 export function bearer(request: NextRequest): string | null {
   const credential = request.cookies.get(SESSION_COOKIE)?.value;
-  return credential ? `Bearer ${credential}` : null;
+  return credential && /^fvps_[A-Za-z0-9_-]{43}$/.test(credential)
+    ? `Bearer ${credential}`
+    : null;
+}
+
+export function clearSession(response: NextResponse): NextResponse {
+  response.cookies.set(SESSION_COOKIE, "", {
+    httpOnly: true,
+    secure: true,
+    sameSite: "strict",
+    path: "/",
+    expires: new Date(0),
+    maxAge: 0,
+  });
+  return response;
 }
 
 export const privateHeaders = {

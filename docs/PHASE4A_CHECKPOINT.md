@@ -1,111 +1,111 @@
-# Phase 4-A resumable checkpoint
+# Phase 4-A stable checkpoint
 
-Date: 2026-10-08
+Date: 2026-10-09
 
 - Branch: `feat/phase4-a-telegram-core-commerce`
 - Original verified base: `17a16d341b3fb60c98396be374bdbdc40dc142f4`
-- Checkpoint type: intentionally incomplete WIP; no production polling, deployment, PR, or merge
-- Intended migration head: `0017_telegram_core_commerce`, directly after `0016_paid_fulfillment`
+- Resumed WIP checkpoint: `e03bd9295105317df43536d2c9c7100ca8d9ab7c`
+- Migration head: `0017_telegram_core_commerce`, directly after `0016_paid_fulfillment`
+- Scope: native Telegram customer core/commerce and its payment-only Mini App transport
+- Release state: stable source checkpoint; not deployed, merged, or production-polled
 
-## Implemented so far
+## Completed
 
-- Replaced the configuration-only bot shell with an aiogram polling runtime, modular routers,
-  trusted private-chat identity middleware, graceful resource shutdown, bounded callbacks, and
-  a shared Persian navigation/UI policy.
-- Added first-start state, live mandatory-channel checks, a dynamic Persian main menu, a
-  database-backed dashboard projection, catalog/order/payment handoff, compact service views,
-  duration-first renewal entry, auto-renew controls, new-gift purchase, wallet/account/referral,
-  configured guides/support, and stale TestOffer revalidation. Existing domain services are
-  called instead of duplicating financial, provider, gift, renewal, or fulfillment pipelines.
-- Added durable customer-only service presentation labels with normalized per-customer live
-  uniqueness, conflict proposals requiring confirmation, random fallback labels, and release on
-  voluntary deletion. Provider bindings and deterministic `fx_<hash>` usernames are untouched.
-- Added the semantic emoji registry, master switch, Unicode fallbacks, Telegram Custom Emoji
-  entity extraction, granular `bot_appearance.manage` authorization, audit events, and the
-  Telegram-only authorized management flow.
-- Drafted the minimal payment-only Mini App transport: Telegram initData verification, existing
-  identity and order-owner checks, digest-only short-lived order/attempt sessions, payment-only
-  backend routes, and a Next.js BFF using a Secure HttpOnly order-session cookie. The Mini App
-  exposes checkout/status/receipt functions only and delegates to existing payment services.
+- Modular aiogram polling runtime with configuration checks, graceful shutdown, trusted
+  private-chat identity middleware, bot-account rejection and shared FSM/navigation policy.
+- First-only Persian welcome, live mandatory-channel gate/recheck, dynamic dashboard/menu,
+  conditional TestOffer and server-side stale callback revalidation.
+- Existing catalog/order/payment, compact services, renewal, auto-renew, new-gift purchase,
+  wallet, referral, account, configured guides and configured support services exposed without
+  duplicating provider, settlement, ledger, gift or fulfillment pipelines.
+- Presentation-only service labels with trim/NFKC/case-insensitive comparison, generated labels,
+  per-customer non-deleted uniqueness, adjusted proposal confirmation and tombstone release.
+- Semantic Emoji Registry with 25 keys, Unicode fallback, retained premium mapping/master
+  switch, Telegram entity extraction, `bot_appearance.manage` checks on every admin action and
+  append-only appearance audit events.
+- Deterministic dashboard projection and synthetic light London Blue preview at
+  `docs/phase4a_dashboard_preview.svg`.
+- Payment-only transport: server-side Telegram initData HMAC/freshness validation, existing
+  verified customer resolution, purchaser ownership check, one-time proof exchange, short-lived
+  order/payment-attempt session, digest-only persistence and revalidation on each operation.
+  The Next.js BFF stores the server credential in a Secure HttpOnly SameSite=Strict cookie;
+  checkout and receipt requests are pinned to that session and expose no credential to client
+  JavaScript. `public_token` is bootstrap material only and cannot authorize payment reads.
+- Migration/model agreement for `TelegramCustomerState`, `ServicePresentation`,
+  `ServiceLabelProposal`, `BotAppearanceSetting`, `SemanticEmoji`, `BotAppearanceEvent` and
+  `CustomerPaymentSession`.
 
-The secure payment transport is **not complete or checkpoint-verified yet**. Its PostgreSQL
-security tests were authored but could not be executed here, and the Next.js BFF/UI has not had
-TypeScript, lint, or production-build validation. Treat the transport as partial WIP until those
-checks and a focused security review pass.
+## Security behavior verified
 
-## Changed surface
+Focused tests cover valid owner, wrong Telegram user/owner, invalid and expired initData,
+one-time initData replay, expired/tampered session, order mismatch, payment-attempt mismatch,
+cross-customer checkout/receipt denial, session-pinned status/receipt behavior, public-token-only
+denial, Secure HttpOnly cookie attributes, cookie clearing on expiry/401, same-origin mutation
+checks and receipt forwarding without server-token disclosure. Browser state never settles or
+fabricates financial success; existing checkout, receipt, settlement and fulfillment services
+remain authoritative.
 
-- Runtime/presentation: `backend/src/flexvpn/bot.py`, `telegram_bot/`,
+## Schema and changed surfaces
+
+- Runtime/domain presentation: `backend/src/flexvpn/bot.py`, `telegram_bot/`,
   `bot_appearance.py`, `service_labels.py`, `access.py`, `refunds.py`.
 - Payment transport: `customer_payment_sessions.py`, `customer_payment_api.py`, `api.py`,
-  `settings.py`, `apps/payment/app/`, and `compose.yaml`.
-- Schema/models: `models.py` and new migration
-  `migrations/versions/0017_telegram_core_commerce.py`; models include
-  `TelegramCustomerState`, `ServicePresentation`, `ServiceLabelProposal`,
-  `BotAppearanceSetting`, `SemanticEmoji`, `BotAppearanceEvent`, and
-  `CustomerPaymentSession`. Migration-head assertions in affected migration tests now target
-  `0017_telegram_core_commerce`.
-- Focused tests: `test_phase4a_bot.py`, `test_customer_payment_sessions.py`, and
-  `test_telegram_migration.py`.
+  `settings.py`, `apps/payment/app/`, `apps/payment/tests/bff-security.mjs`, and `compose.yaml`.
+- Persistence: `models.py` and
+  `migrations/versions/0017_telegram_core_commerce.py`; old migrations were not edited.
+- Verification: `test_phase4a_bot.py`, `test_customer_payment_sessions.py`,
+  `test_telegram_migration.py` and migration-head compatibility assertions.
+- Documentation: this checkpoint, architecture/status/traceability updates and the SVG preview.
 
-## Checks run at checkpoint
+## Validation completed
 
-- Ruff check over the 23 directly changed/new Phase 4-A Python files: passed.
-- Ruff formatting check over the same 23 files: passed (`23 files already formatted`).
-- Focused mypy over 19 bot/payment/label source files: passed with no issues. A temporary local
-  `jdatetime` import stub outside the repository was needed because the locked package was not in
-  the local cache.
-- Eight dependency-light focused tests covering navigation, menu conditionals, membership
-  recheck behavior, malformed/bounded callbacks, payment handoff scoping, deterministic dashboard
-  rendering, Custom Emoji extraction, and invalid/expired initData: `8 passed`, one existing
-  Starlette/httpx deprecation warning.
-- PostgreSQL integration/migration/security tests were not run: this workspace has no local
-  PostgreSQL server or container image, and managed network/proxy access is unavailable.
-- Web lint/typecheck/build were not run because workspace Node dependencies are not installed and
-  network access is unavailable. No dependency or proxy workaround was attempted.
+- PostgreSQL 17.11 disposable database:
+  - payment-session and Phase 4-A migration tests: **12 passed**;
+  - Phase 4-A bot/domain/aiogram tests: **21 passed**;
+  - historical migration regressions: **24 passed**;
+  - existing checkout/receipt/membership regressions: **25 passed**.
+  - Total distinct focused backend/migration/regression tests: **82 passed**.
+- Migration validation included 0016→0017, downgrade/re-upgrade, seed/permission/trigger checks
+  and `alembic check` model agreement.
+- Ruff: changed Python scope **passed**; 37 files already formatted.
+- Mypy: strict focused validation **passed**, 19 source files.
+- Payment web: focused BFF security integration **passed**; TypeScript **passed**; ESLint
+  **passed**; production Next.js build **passed** with build-time type checking.
+- One existing Starlette/httpx deprecation warning remains non-failing.
 
-## Confirmed architecture decisions
+## Confirmed contracts preserved
 
-- A service display label is a FlexVPN presentation field. It is unique only among the same
-  customer's non-deleted services after trim/NFKC/case-insensitive normalization. Other customers
-  may reuse it; tombstoned services release it; conflicts receive a short suffixed proposal that
-  must be shown and confirmed. It never changes the deterministic PasarGuard/provider username,
-  reconciliation identity, idempotency, or history.
-- Phase 4-A includes only **new gift purchase** through verified Telegram numeric-ID/username
-  resolution. Gift renewal UI, placeholders, raw link registries, and a `CurrentGiftLink` resolver
-  are deferred because no authoritative current-link lifecycle exists. Raw URLs, UUIDs, provider
-  usernames, and stale links are never target proof.
-- Wallet cash and promotional balances remain ledger-backed and distinct. Phase 4-A invents no
-  wallet-funding/payment/settlement path. When configured, “درخواست شارژ حساب” only opens the
-  existing support contact; otherwise direct charging is reported unavailable.
-- The approved payment-only transport must validate Telegram initData server-side, resolve an
-  existing verified FlexVPN customer, verify order ownership, issue a short-lived session scoped
-  to exactly one order/payment attempt, permit payment-only operations, and reuse current checkout
-  and receipt services. `public_token` alone is never ownership or authorization. Invalid,
-  expired, replayed, wrong-owner, or mismatched proof/session combinations must fail closed.
-- Button visibility is not authorization. Membership, TestOffer availability, ownership, and
-  emoji-management permission must be revalidated against current backend state on actions.
-- Phase 4-A does not add a general customer Mini App, full ticketing, broad Telegram outbox
-  delivery, broadcasts, admin web UI, raw subscription-link lifecycle, or new financial/provider
-  pipelines.
+- Service labels are FlexVPN presentation only and unique only among the same customer's
+  non-deleted services. Different customers may reuse them. Deleted services release them.
+  Provider/PasarGuard deterministic usernames (`fx_<hash>`), reconciliation, idempotency and
+  financial/provider history never change.
+- Phase 4-A gift UI supports only a new gift purchase to an existing verified Telegram identity
+  resolved by numeric ID or username. Raw links, subscription UUIDs and provider usernames are
+  never target proof.
+- Gift renewal UI is deferred because no authoritative `CurrentGiftLink` registry/lifecycle
+  exists; `VerifiedGiftRenewalTarget` / `CurrentGiftLink` boundaries remain unchanged.
+- Wallet cash and promotional/gift balances remain ledger-backed and distinct. No direct wallet
+  funding/payment/settlement kind was invented. “درخواست شارژ حساب” only opens configured
+  support; without a valid contact the UI reports direct charging unavailable.
+- Membership, TestOffer availability, order ownership and emoji permission are checked against
+  current backend state; button visibility and stale callbacks are never authorization.
+- Cross-Group renewal, provider identity, inventory, holds, ledger, outbox, audit, settlement,
+  first-connection and fulfillment semantics remain owned by existing Phase 2/3 services.
 
-## Remaining work
+## Intentionally deferred
 
-- Execute and repair, if needed, the authored PostgreSQL Phase 4-A, payment-session security, and
-  migration tests; run only necessary affected-domain regressions.
-- Complete focused review/validation of the partial payment transport, including valid owner,
-  wrong user, expiry, invalid initData, replay, mismatch, BFF cookie behavior, receipt forwarding,
-  TypeScript/lint, and production build. It must remain payment-only.
-- Exercise handlers with mocked aiogram events for first/later `/start`, identity ingress,
-  membership error/stale callbacks, navigation/FSM exits, and malformed callbacks.
-- Generate the deterministic dashboard preview artifact and update status/traceability docs after
-  verified behavior is known.
-- Review all customer copy and callback flows end-to-end, then run the requested focused
-  regressions and create a non-WIP stable Phase 4-A checkpoint. Do not start Phase 4-B.
+- Gift renewal/current-link rotation/replacement/deletion lifecycle.
+- Direct wallet-funding backend.
+- Full support tickets/history/media/assignment/reply/close/reopen.
+- Generic Telegram outbox delivery consumer, notifications and broadcasts.
+- Full QR/import/config rotation/delete/timeline features.
+- Admin web/Mini App management, general customer Mini App and x-ui.
+- Deployment, production polling, real Telegram-client/API tests, production payment/provider
+  operations, broad CI/container smoke, Phase 4-B and Phase 5.
 
-## Exact blockers
+## Environment-unverified items and blockers
 
-The current environment has no usable PostgreSQL service/container image, lacks the locked
-`jdatetime` artifact and Node workspace installation, and managed network access is unavailable.
-Therefore database-backed security/migration tests and web validation cannot currently be run.
-No product ambiguity is being resolved in this checkpoint; implementation stopped on request.
+No material product/security/accounting/provider ambiguity remains for this checkpoint.
+Production Telegram behavior, deployed HTTPS/cookie behavior and live provider/payment
+integration remain intentionally environment-unverified. They are release/integration work, not
+silent assumptions or blockers to this local source checkpoint.
