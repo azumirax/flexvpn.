@@ -1,3 +1,26 @@
-:root { color-scheme: light; background: #f5f9fc; color: #164b69; }
-body { margin: 0; font-family: Tahoma, Arial, sans-serif; line-height: 1.8; }
-main { max-width: 30rem; margin: 10vh auto; padding: 1.5rem; }
+:root { color-scheme: light; background: #edf7fc; color: #123f59; font-family: Tahoma, Arial, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(circle at 50% -10%, #fff 0, #edf7fc 52%, #d9edf8 100%); line-height: 1.7; }
+main { width: min(100% - 2rem, 30rem); margin: 0 auto; padding: 1.25rem 0 3rem; }
+header { display: flex; align-items: center; gap: .75rem; padding: .5rem .25rem 1.25rem; }
+header div { display: grid; }
+header strong { letter-spacing: .04em; }
+header small { color: #598096; }
+.brand-mark { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .9rem; color: white; background: #1d5f86; font: 700 1.4rem Arial; box-shadow: 0 8px 20px #1d5f8633; }
+.panel { margin-bottom: .85rem; padding: 1.15rem; border: 1px solid #cae4f1; border-radius: 1.15rem; background: #ffffffdf; box-shadow: 0 8px 30px #315f7612; }
+.center { text-align: center; }
+.status { border-top: 4px solid #367fa7; }
+.status small, .details span { color: #5d8195; }
+h1 { margin: .2rem 0; font-size: 1.25rem; }
+h2 { margin: 0 0 .8rem; font-size: 1.05rem; }
+p { margin: .35rem 0; }
+.details div { display: flex; justify-content: space-between; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid #e5f0f5; }
+.details b { overflow-wrap: anywhere; text-align: left; }
+button, label.primary, label.disabled { display: block; width: 100%; margin-top: .7rem; padding: .7rem 1rem; border: 0; border-radius: .8rem; font: inherit; font-weight: 700; text-align: center; cursor: pointer; }
+button { color: #12668e; background: #e4f4fb; }
+label.primary { color: white; background: #1d5f86; }
+label.disabled { color: #7190a0; background: #e7eef1; cursor: wait; }
+input[type=file] { display: none; }
+.refresh { color: #35677f; background: transparent; border: 1px solid #b9dbe9; }
+.error { color: #8c2d35; border-color: #efc8cc; background: #fff7f7; }
+.notice { text-align: center; color: #16744d; }

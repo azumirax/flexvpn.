@@ -40,6 +40,16 @@ class TelegramIdentity(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class TelegramCustomerState(Base):
+    """Durable native-bot onboarding state; Telegram transport IDs are not auth proofs."""
+
+    __tablename__ = "telegram_customer_states"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    welcomed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class Admin(Base):
     __tablename__ = "admins"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -1052,6 +1062,7 @@ class PaymentPolicyVersion(Base):
 class PaymentAttempt(Base):
     __tablename__ = "payment_attempts"
     __table_args__ = (
+        UniqueConstraint("id", "order_id", name="uq_attempt_order"),
         UniqueConstraint("id", "destination_id", "expected_amount_rial", name="uq_attempt_amount"),
         CheckConstraint(
             (
@@ -1099,6 +1110,43 @@ class PaymentAttempt(Base):
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     evidence_submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerPaymentSession(Base):
+    """Short-lived browser authorization for exactly one owned payment attempt."""
+
+    __tablename__ = "customer_payment_sessions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["attempt_id", "order_id"],
+            ["payment_attempts.id", "payment_attempts.order_id"],
+            name="fk_customer_payment_session_attempt_order",
+        ),
+        CheckConstraint(
+            "credential_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_customer_payment_session_credential",
+        ),
+        CheckConstraint(
+            "init_data_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_customer_payment_session_init_data",
+        ),
+        CheckConstraint("expires_at > created_at", name="ck_customer_payment_session_expiry"),
+        CheckConstraint(
+            "revoked_at IS NULL OR revoked_at >= created_at",
+            name="ck_customer_payment_session_revocation",
+        ),
+        Index("ix_customer_payment_session_user_expiry", "user_id", "expires_at"),
+        Index("ix_customer_payment_session_expiry", "expires_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"))
+    attempt_id: Mapped[UUID] = mapped_column()
+    credential_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    init_data_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AmountReservation(Base):
@@ -1561,6 +1609,62 @@ class CustomerConfiguration(Base):
     )
 
 
+class BotAppearanceSetting(Base):
+    __tablename__ = "bot_appearance_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_bot_appearance_singleton"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    premium_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    updated_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+        onupdate=func.clock_timestamp(),
+    )
+
+
+class SemanticEmoji(Base):
+    __tablename__ = "semantic_emojis"
+    __table_args__ = (
+        CheckConstraint("semantic_key ~ '^[a-z][a-z0-9_]{0,63}$'", name="ck_semantic_emoji_key"),
+        CheckConstraint("length(trim(unicode_fallback)) > 0", name="ck_semantic_emoji_fallback"),
+        CheckConstraint("display_order >= 0", name="ck_semantic_emoji_order"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    semantic_key: Mapped[str] = mapped_column(String(64), unique=True)
+    unicode_fallback: Mapped[str] = mapped_column(String(32))
+    custom_emoji_id: Mapped[str | None] = mapped_column(String(64))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    message_available: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    button_available: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    description: Mapped[str | None] = mapped_column(String(300))
+    display_order: Mapped[int] = mapped_column(Integer, server_default="0")
+    updated_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+        onupdate=func.clock_timestamp(),
+    )
+
+
+class BotAppearanceEvent(Base):
+    __tablename__ = "bot_appearance_events"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('master_changed','mapping_changed','mapping_removed','mapping_reset')",
+            name="ck_bot_appearance_event_action",
+        ),
+        Index("ix_bot_appearance_event_time", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    semantic_key: Mapped[str | None] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(24))
+    details: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class MembershipCheck(Base):
     __tablename__ = "membership_checks"
     __table_args__ = (Index("ix_membership_user_time", "user_id", "checked_at"),)
@@ -1720,6 +1824,68 @@ class SubscriptionRestriction(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class ServicePresentation(Base):
+    """Customer-visible label only; provider identity is deliberately absent."""
+
+    __tablename__ = "service_presentations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["subscription_id", "user_id"],
+            ["subscriptions.id", "subscriptions.user_id"],
+            name="fk_service_presentation_owner",
+        ),
+        CheckConstraint("length(trim(label)) BETWEEN 1 AND 24", name="ck_service_label_length"),
+        CheckConstraint(
+            "length(trim(normalized_label)) BETWEEN 1 AND 96",
+            name="ck_service_label_normalized",
+        ),
+        Index(
+            "uq_service_label_customer_live",
+            "user_id",
+            "normalized_label",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    label: Mapped[str] = mapped_column(String(96))
+    normalized_label: Mapped[str] = mapped_column(String(96))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+        onupdate=func.clock_timestamp(),
+    )
+
+
+class ServiceLabelProposal(Base):
+    __tablename__ = "service_label_proposals"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["subscription_id", "user_id"],
+            ["subscriptions.id", "subscriptions.user_id"],
+            name="fk_service_label_proposal_owner",
+        ),
+        CheckConstraint("expires_at > created_at", name="ck_service_label_proposal_expiry"),
+        Index("ix_service_label_proposal_user_time", "user_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column()
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    requested_label: Mapped[str] = mapped_column(String(96))
+    proposed_label: Mapped[str] = mapped_column(String(96))
+    normalized_label: Mapped[str] = mapped_column(String(96))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class GiftConfirmation(Base):

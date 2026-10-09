@@ -64,10 +64,17 @@ Phase 2-A.1 reuses an existing user linked to the owner's numeric Telegram ID. A
 identity requires explicit recovery; bootstrap never reactivates it. First installation
 records one audit event in the same database transaction; reruns do not duplicate it.
 
-The optional `bot` Compose profile currently validates configuration and exits. Polling is
-disabled until Phase 4 so a scaffold cannot consume real customer updates. The worker starts
-but has no business tasks yet. Token authenticity, real Telegram behavior, DNS and HTTPS
-are not validated by the Phase 1 wizard.
+The optional `bot` Compose profile runs the Phase 4-A customer bot (`python -m flexvpn.bot`)
+with real aiogram long polling, so it needs the genuine bot token from the wizard; an invalid
+token fails at startup. Start it only against the intended bot:
+
+```sh
+docker compose --profile bot up -d bot
+```
+
+CI never polls Telegram: it runs the bot image with a command override that loads the
+read-only installed configuration and builds the routers. Token authenticity, real Telegram
+behavior, DNS and HTTPS are not validated by the wizard.
 
 ## Native development and checks
 
@@ -129,8 +136,10 @@ records and plan recovery before any downgrade of a database containing real dat
 
 Internal linking and RBAC services require trusted callers. Numeric IDs, usernames and
 admin UUIDs are not authentication proofs. See the Phase 2-A.1 section in the architecture
-document for transaction and authorization contracts. Admin sessions are implemented;
-external Telegram initData verification remains deferred, and no public session issuer exists.
+document for transaction and authorization contracts. Admin sessions are implemented. The
+only public customer session is the Phase 4-A payment session: Telegram Mini App initData is
+verified server-side and exchanged once for a short-lived order/attempt-scoped credential.
+Phase 5 Admin Web sign-in remains deferred.
 
 From the repository root:
 
@@ -138,6 +147,7 @@ From the repository root:
 npm run lint
 npm run typecheck
 npm run build
+npm run test:bff --workspace=@flexvpn/payment
 docker compose config --quiet
 ```
 

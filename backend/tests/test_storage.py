@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from public_surface_contract import REVIEWED_NON_ADMIN_OPERATIONS, non_admin_operations
 from pydantic import ValidationError
 from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -210,8 +211,7 @@ def assert_public_surface(paths):
     # Every new public business endpoint requires review, regardless of its name.
     # Admin authentication is independently exercised across all routes in
     # test_admin_sessions and test_test_offers; "profiles" is not file exposure.
-    public_paths = {path for path in paths if not path.startswith("/admin/")}
-    assert public_paths <= {"/health/live", "/health/ready", "/webhooks/sms/{device_id}"}
+    assert non_admin_operations(paths) <= REVIEWED_NON_ADMIN_OPERATIONS
 
 
 def test_no_public_storage_or_ledger_endpoints():
@@ -220,7 +220,15 @@ def test_no_public_storage_or_ledger_endpoints():
 
 @pytest.mark.parametrize(
     "path",
-    ["/files/{file_id}", "/storage/{key}", "/ledger", "/api/v1/ledger/entries", "/downloads"],
+    [
+        "/files/{file_id}",
+        "/storage/{key}",
+        "/ledger",
+        "/api/v1/ledger/entries",
+        "/downloads",
+        "/customer/profile",
+        "/customer/payment/history",
+    ],
 )
 def test_public_surface_guard_rejects_added_data_routes(path):
     app = create_app()

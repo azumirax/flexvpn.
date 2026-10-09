@@ -10,6 +10,7 @@ from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission,
 
 
 class PermissionCode(StrEnum):
+    BOT_APPEARANCE_MANAGE = "bot_appearance.manage"
     AUTO_RENEW_READ = "auto_renew.read"
     AUTO_RENEW_MANAGE = "auto_renew.manage"
     INVENTORY_READ = "inventory.read"

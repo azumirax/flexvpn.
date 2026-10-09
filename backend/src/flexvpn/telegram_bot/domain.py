@@ -1,0 +1,760 @@
+"""Telegram presentation facade over existing authoritative domain services."""
+
+import asyncio
+from dataclasses import dataclass
+from datetime import timedelta
+from urllib.parse import urlencode
+from uuid import UUID, uuid4
+
+from sqlalchemy import func, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from flexvpn import auto_renew, gifts, orders, paid_checkout, referrals, test_offers, wallet
+from flexvpn.access import PermissionCode, has_permission
+from flexvpn.bootstrap import BootstrapConfig
+from flexvpn.bot_appearance import EffectiveEmoji, effective
+from flexvpn.catalog import (
+    list_enabled_categories,
+    list_selectable_products,
+    resolve_current_version,
+)
+from flexvpn.customer_controls import (
+    ChannelConfiguration,
+    GuideConfiguration,
+    SupportConfiguration,
+    customer_content,
+    latest_configuration,
+)
+from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
+from flexvpn.models import (
+    Admin,
+    AutoRenewPreference,
+    PaidFulfillment,
+    PaymentAttempt,
+    Product,
+    ProductProviderMapping,
+    ProductVersion,
+    ProviderConnection,
+    ProviderGroup,
+    ProvisioningProfile,
+    ReferralCommission,
+    ReferralRelationship,
+    RefundCase,
+    RefundEffect,
+    ServiceOrder,
+    Subscription,
+    SubscriptionRestriction,
+    SubscriptionTerm,
+    TelegramCustomerState,
+    TelegramIdentity,
+    TestGrant,
+    TestOffer,
+    TestOfferReset,
+    TestOfferVersion,
+)
+from flexvpn.service_labels import LabelProposal, confirm_label, ensure_label, propose_label
+from flexvpn.sms_config import now
+from flexvpn.subscription_alerts import trusted_usage
+from flexvpn.telegram_bot.dashboard import DashboardStats
+
+
+@dataclass(frozen=True)
+class DashboardView:
+    stats: DashboardStats
+    test_available: bool
+    emoji_admin: bool
+
+
+@dataclass(frozen=True)
+class CategoryView:
+    id: UUID
+    name: str
+    description: str | None
+
+
+@dataclass(frozen=True)
+class PlanView:
+    id: UUID
+    name: str
+    traffic_bytes: int
+    duration_days: int
+    price_rial: int
+
+
+@dataclass(frozen=True)
+class TestOfferView:
+    id: UUID
+    name: str
+    description: str
+    traffic_bytes: int
+    duration_seconds: int
+
+
+@dataclass(frozen=True)
+class ServiceView:
+    id: UUID
+    label: str
+    kind: str
+    state: str
+    plan_name: str | None
+    remaining_bytes: int | None
+    purchased_bytes: int | None
+    expiry_at: object | None
+    auto_renew_enabled: bool
+    auto_renew_state: str | None
+    auto_renew_reason: str | None
+
+
+@dataclass(frozen=True)
+class RenewalPreview:
+    service: ServiceView
+    plan: PlanView
+    remaining_bytes: int | None
+    resulting_bytes: int | None
+    cash_available_rial: int
+    promotional_available_rial: int
+
+
+@dataclass(frozen=True)
+class AccountView:
+    telegram_id: int
+    username: str | None
+
+
+@dataclass(frozen=True)
+class ReferralView:
+    invite_token: str
+    count: int
+    earned_rial: int
+
+
+@dataclass(frozen=True)
+class PaymentHandoff:
+    order_id: UUID
+    paid: bool
+    public_token: str | None
+    url: str | None
+    wallet_rial: int = 0
+    bank_rial: int = 0
+
+
+@dataclass(frozen=True)
+class AutoRenewView:
+    service: ServiceView
+    time_enabled: bool
+    remaining_time_threshold_seconds: int
+    traffic_enabled: bool
+    remaining_traffic_threshold_bytes: int
+
+
+class BotDomain:
+    def __init__(self, engine: Engine, config: BootstrapConfig):
+        self.engine = engine
+        self.config = config
+
+    def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            from flexvpn.models import User
+
+            session.execute(select(User.id).where(User.id == user_id).with_for_update())
+            state = session.get(TelegramCustomerState, user_id, with_for_update=True)
+            first = state is None
+            if first and referral_token:
+                referrals.assign_referrer(session, actor, referral_token)
+            if state is None:
+                session.add(TelegramCustomerState(user_id=user_id))
+            return first
+
+    def attribute_referral(self, actor: VerifiedCustomerPrincipal, referral_token: str) -> None:
+        """Record an invitation only on the customer's first entry; welcome stays unconsumed."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            from flexvpn.models import User
+
+            session.execute(select(User.id).where(User.id == user_id).with_for_update())
+            if session.get(TelegramCustomerState, user_id) is None:
+                referrals.assign_referrer(session, actor, referral_token)
+
+    def emojis(self, keys: tuple[str, ...]) -> dict[str, EffectiveEmoji]:
+        with Session(self.engine) as session:
+            return {key: effective(session, key) for key in keys}
+
+    def channel_configuration(self, actor: VerifiedCustomerPrincipal) -> ChannelConfiguration:
+        with Session(self.engine) as session:
+            require_customer(session, actor)
+            row = latest_configuration(session, "channels")
+            return (
+                ChannelConfiguration.model_validate(row.settings) if row else ChannelConfiguration()
+            )
+
+    def dashboard(self, actor: VerifiedCustomerPrincipal) -> DashboardView:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            balances = wallet.read_wallets(session, actor)
+            total = sum(item.available_balance_rial for item in balances)
+            at = now(session)
+            blocked = (
+                select(SubscriptionRestriction.subscription_id)
+                .where(
+                    SubscriptionRestriction.subscription_id == Subscription.id,
+                    SubscriptionRestriction.reason.in_(
+                        ["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE"]
+                    ),
+                )
+                .exists()
+            )
+            active = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(Subscription)
+                    .where(
+                        Subscription.user_id == user_id,
+                        Subscription.state == "active",
+                        Subscription.expiry_at > at,
+                        ~blocked,
+                    )
+                )
+                or 0
+            )
+            referral_count = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(ReferralRelationship)
+                    .where(ReferralRelationship.referrer_id == user_id)
+                )
+                or 0
+            )
+            admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
+            return DashboardView(
+                DashboardStats(total, int(active), int(referral_count)),
+                bool(self._available_test_offers(session, user_id)),
+                bool(
+                    admin_id
+                    and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE)
+                ),
+            )
+
+    def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:
+        # Account age is defined by User.created_at in claim(); load it without duplicating policy.
+        from flexvpn.models import User
+
+        account = session.get(User, user_id)
+        if account is None:
+            return []
+        result: list[TestOfferView] = []
+        for offer in session.scalars(
+            select(TestOffer)
+            .where(TestOffer.enabled)
+            .order_by(TestOffer.display_order, TestOffer.id)
+        ):
+            terms = session.scalar(
+                select(TestOfferVersion)
+                .where(TestOfferVersion.offer_id == offer.id)
+                .order_by(TestOfferVersion.version_number.desc())
+                .limit(1)
+            )
+            if terms is None:
+                continue
+            profile = session.get(ProvisioningProfile, terms.profile_id)
+            connection = (
+                session.get(ProviderConnection, profile.provider_connection_id) if profile else None
+            )
+            group = (
+                session.get(ProviderGroup, profile.provider_group_id)
+                if profile and profile.provider_group_id
+                else None
+            )
+            if (
+                profile is None
+                or not profile.enabled
+                or connection is None
+                or not connection.enabled
+                or (profile.provider_group_id is not None and (group is None or not group.enabled))
+            ):
+                continue
+            policy = test_offers.Policy.model_validate(terms.policy)
+            if account.created_at + timedelta(seconds=policy.min_account_age_seconds) > now(
+                session
+            ):
+                continue
+            generation = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(TestOfferReset)
+                    .where(
+                        TestOfferReset.user_id == user_id,
+                        (TestOfferReset.offer_id == offer.id) | TestOfferReset.offer_id.is_(None),
+                    )
+                )
+                or 0
+            )
+            if session.scalar(
+                select(TestGrant.id).where(
+                    TestGrant.user_id == user_id,
+                    TestGrant.offer_id == offer.id,
+                    TestGrant.reset_generation == generation,
+                )
+            ):
+                continue
+            result.append(
+                TestOfferView(
+                    offer.id,
+                    terms.display_name,
+                    terms.description,
+                    terms.traffic_bytes,
+                    terms.duration_seconds,
+                )
+            )
+        return result
+
+    def test_offer_views(self, actor: VerifiedCustomerPrincipal) -> list[TestOfferView]:
+        with Session(self.engine) as session:
+            return self._available_test_offers(session, require_customer(session, actor))
+
+    def claim_test_offer(self, actor: VerifiedCustomerPrincipal, offer_id: UUID) -> UUID:
+        with Session(self.engine) as session, session.begin():
+            grant = test_offers.claim(session, actor, offer_id, source_id=uuid4())
+            return grant.id
+
+    def categories(
+        self, actor: VerifiedCustomerPrincipal, *, subscription_id: UUID | None = None
+    ) -> list[CategoryView]:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            group_id = None
+            if subscription_id:
+                sub = session.get(Subscription, subscription_id)
+                if sub is None or sub.user_id != user_id:
+                    raise LookupError("Service not found")
+                group_id = sub.provider_group_id
+            result = []
+            for category in list_enabled_categories(session):
+                plans = self._plans(session, category.id, group_id)
+                if plans:
+                    result.append(CategoryView(category.id, category.name, category.description))
+            return result
+
+    def _plans(self, session: Session, category_id: UUID, group_id: UUID | None) -> list[PlanView]:
+        result = []
+        for product in list_selectable_products(session, category_id):
+            version = resolve_current_version(session, product.id)
+            if version is None:
+                continue
+            if group_id is not None:
+                mapped_group = session.scalar(
+                    select(ProductProviderMapping.provider_group_id).where(
+                        ProductProviderMapping.product_version_id == version.id,
+                        ProductProviderMapping.enabled,
+                    )
+                )
+                if mapped_group != group_id:
+                    continue
+            result.append(
+                PlanView(
+                    product.id,
+                    product.name,
+                    version.traffic_bytes,
+                    version.duration_days,
+                    version.selling_price_rials,
+                )
+            )
+        return result
+
+    def plans(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        category_id: UUID,
+        *,
+        subscription_id: UUID | None = None,
+    ) -> list[PlanView]:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            group_id = None
+            if subscription_id:
+                sub = session.get(Subscription, subscription_id)
+                if sub is None or sub.user_id != user_id:
+                    raise LookupError("Service not found")
+                group_id = sub.provider_group_id
+            return self._plans(session, category_id, group_id)
+
+    def renewal_durations(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+    ) -> list[int]:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            subscription = session.get(Subscription, subscription_id)
+            if subscription is None or subscription.user_id != user_id:
+                raise LookupError("Service not found")
+            return sorted(
+                {
+                    plan.duration_days
+                    for category in list_enabled_categories(session)
+                    for plan in self._plans(session, category.id, subscription.provider_group_id)
+                }
+            )
+
+    def renewal_plans(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        subscription_id: UUID,
+        duration_days: int,
+    ) -> list[PlanView]:
+        if type(duration_days) is not int or not 1 <= duration_days <= 2**31 - 1:
+            raise ValueError("Invalid duration")
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            subscription = session.get(Subscription, subscription_id)
+            if subscription is None or subscription.user_id != user_id:
+                raise LookupError("Service not found")
+            return [
+                plan
+                for category in list_enabled_categories(session)
+                for plan in self._plans(session, category.id, subscription.provider_group_id)
+                if plan.duration_days == duration_days
+            ]
+
+    def plan(self, actor: VerifiedCustomerPrincipal, product_id: UUID) -> PlanView:
+        with Session(self.engine) as session:
+            require_customer(session, actor)
+            product = session.get(Product, product_id)
+            version = resolve_current_version(session, product_id)
+            if product is None or version is None:
+                raise ValueError("Plan unavailable")
+            return PlanView(
+                product.id,
+                product.name,
+                version.traffic_bytes,
+                version.duration_days,
+                version.selling_price_rials,
+            )
+
+    def product_category(self, actor: VerifiedCustomerPrincipal, product_id: UUID) -> UUID:
+        with Session(self.engine) as session:
+            require_customer(session, actor)
+            category_id = session.scalar(
+                select(Product.category_id).where(Product.id == product_id)
+            )
+            if category_id is None:
+                raise LookupError("Product not found")
+            return category_id
+
+    def create_order(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        product_id: UUID,
+        *,
+        subscription_id: UUID | None = None,
+        key: str | None = None,
+    ) -> orders.OrderView:
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            return orders.create_order(
+                session,
+                actor,
+                key=key or f"telegram:{uuid4()}",
+                data=orders.OrderInput(
+                    product_id=product_id,
+                    beneficiary_user_id=user_id,
+                    kind=orders.OrderKind.RENEWAL if subscription_id else orders.OrderKind.PURCHASE,
+                    target_subscription_id=subscription_id,
+                ),
+            )
+
+    def resolve_gift(
+        self, actor: VerifiedCustomerPrincipal, lookup: str
+    ) -> gifts.ResolvedGiftRecipient:
+        with Session(self.engine) as session, session.begin():
+            return gifts.resolve_recipient(session, actor, lookup)
+
+    def create_gift_order(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        lookup: str,
+        product_id: UUID,
+        *,
+        key: str | None = None,
+    ) -> gifts.GiftView:
+        with Session(self.engine) as session, session.begin():
+            recipient = gifts.resolve_recipient(session, actor, lookup)
+            return gifts.create_gift_order(
+                session,
+                actor,
+                key=key or f"telegram-gift:{uuid4()}",
+                product_id=product_id,
+                confirmation=gifts.ConfirmedGift(recipient),
+            )
+
+    def _attempt_key(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
+        # One deterministic key per attempt generation: double taps replay the same attempt,
+        # while an expired window gets a fresh one instead of replaying the closed attempt.
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            at = now(session)
+            closed = sum(
+                1
+                for attempt in session.scalars(
+                    select(PaymentAttempt)
+                    .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                    .where(
+                        PaymentAttempt.order_id == order_id,
+                        ServiceOrder.purchaser_user_id == user_id,
+                    )
+                )
+                if attempt.status in {"expired", "cancelled"}
+                or (
+                    attempt.status == "awaiting_evidence"
+                    and attempt.evidence_submitted_at is None
+                    and attempt.deadline <= at
+                )
+            )
+        base = f"telegram-attempt:{order_id}"
+        return f"{base}:{closed}" if closed else base
+
+    async def payment_handoff(
+        self, actor: VerifiedCustomerPrincipal, order_id: UUID
+    ) -> PaymentHandoff:
+        key = f"telegram-pay:{order_id}"
+        view = await paid_checkout.fund_order(
+            self.engine, actor, order_id, key=key, mode=orders.FundingMode.COMBINED
+        )
+        funding = view.funding
+        wallet_rial = (
+            funding.cash_contribution_rial + funding.promotional_contribution_rial if funding else 0
+        )
+        if view.status == "paid":
+            return PaymentHandoff(order_id, True, None, None, wallet_rial, 0)
+        attempt = await paid_checkout.create_bank_attempt(
+            self.engine,
+            actor,
+            order_id,
+            key=await asyncio.to_thread(self._attempt_key, actor, order_id),
+        )
+        query = urlencode({"checkout": attempt.public_token})
+        return PaymentHandoff(
+            order_id,
+            False,
+            attempt.public_token,
+            f"{self.config.payment_url}/?{query}",
+            wallet_rial,
+            funding.bank_base_remainder_rial if funding else 0,
+        )
+
+    def payment_status(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
+        with Session(self.engine) as session:
+            view = orders.read_order(session, actor, order_id)
+            if view.status == "paid":
+                delivery = session.get(PaidFulfillment, order_id)
+                if delivery and delivery.state == "delivered":
+                    return "پرداخت تأیید شده و سرویس آماده است."
+                return "پرداخت تأیید شده و سرویس در حال آماده‌سازی است."
+            if view.status in {"cancelled", "invalidated"}:
+                return "این سفارش دیگر قابل پرداخت نیست."
+            return "پرداخت هنوز تأیید نشده است."
+
+    def services(self, actor: VerifiedCustomerPrincipal) -> list[ServiceView]:
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            ids = list(
+                session.scalars(
+                    select(Subscription.id)
+                    .where(
+                        Subscription.user_id == user_id,
+                        ~select(SubscriptionRestriction.subscription_id)
+                        .where(
+                            SubscriptionRestriction.subscription_id == Subscription.id,
+                            SubscriptionRestriction.reason.in_(["VOLUNTARY_DELETE", "REFUNDED"]),
+                        )
+                        .exists(),
+                    )
+                    .order_by(Subscription.created_at.desc(), Subscription.id)
+                )
+            )
+            return [self._service(session, actor, subscription_id) for subscription_id in ids]
+
+    def _service(
+        self, session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+    ) -> ServiceView:
+        user_id = require_customer(session, actor)
+        sub = session.get(Subscription, subscription_id, populate_existing=True)
+        if sub is None or sub.user_id != user_id:
+            raise LookupError("Service not found")
+        restriction = session.get(SubscriptionRestriction, sub.id)
+        if restriction and restriction.reason in {"VOLUNTARY_DELETE", "REFUNDED"}:
+            raise LookupError("Service not found")
+        presentation = ensure_label(session, actor, sub.id)
+        term = (
+            session.get(SubscriptionTerm, sub.confirmed_term_id) if sub.confirmed_term_id else None
+        )
+        product = None
+        if term and term.product_version_id:
+            product = session.scalar(
+                select(Product)
+                .join(ProductVersion, ProductVersion.product_id == Product.id)
+                .where(ProductVersion.id == term.product_version_id)
+            )
+        usage = trusted_usage(session, sub, term) if term and sub.state == "active" else None
+        pref = session.get(AutoRenewPreference, sub.id)
+        return ServiceView(
+            sub.id,
+            presentation.label,
+            sub.kind,
+            sub.state,
+            product.name if product else None,
+            usage.remaining_bytes if usage else None,
+            term.resulting_bytes if term else None,
+            sub.expiry_at,
+            bool(pref and pref.desired_enabled),
+            pref.operational_state if pref else None,
+            pref.reason if pref else None,
+        )
+
+    def service(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> ServiceView:
+        with Session(self.engine) as session, session.begin():
+            return self._service(session, actor, subscription_id)
+
+    def renewal_preview(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, product_id: UUID
+    ) -> RenewalPreview:
+        with Session(self.engine) as session, session.begin():
+            service = self._service(session, actor, subscription_id)
+            product = session.get(Product, product_id)
+            version = resolve_current_version(session, product_id)
+            if product is None or version is None:
+                raise ValueError("Plan unavailable")
+            orders.require_renewal_group(
+                session, version_id=version.id, subscription_id=subscription_id
+            )
+            balances = {item.source.value: item for item in wallet.read_wallets(session, actor)}
+            remaining = service.remaining_bytes
+            return RenewalPreview(
+                service,
+                PlanView(
+                    product.id,
+                    product.name,
+                    version.traffic_bytes,
+                    version.duration_days,
+                    version.selling_price_rials,
+                ),
+                remaining,
+                remaining + version.traffic_bytes if remaining is not None else None,
+                balances["cash"].available_balance_rial,
+                balances["promotional"].available_balance_rial,
+            )
+
+    def auto_renew(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> AutoRenewView:
+        from flexvpn.renewal_settings import current
+
+        with Session(self.engine) as session, session.begin():
+            service = self._service(session, actor, subscription_id)
+            config = current(session)[1].auto
+            return AutoRenewView(
+                service,
+                config.time_enabled,
+                config.remaining_time_threshold_seconds,
+                config.traffic_enabled,
+                config.remaining_traffic_threshold_bytes,
+            )
+
+    def set_auto_renew(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, enabled: bool
+    ) -> ServiceView:
+        with Session(self.engine) as session, session.begin():
+            auto_renew.set_preference(
+                session,
+                actor,
+                subscription_id,
+                enabled=enabled,
+                key=f"telegram-auto:{subscription_id}:{enabled}:{uuid4()}",
+            )
+        return self.service(actor, subscription_id)
+
+    def propose_service_label(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        subscription_id: UUID,
+        requested: str,
+    ) -> LabelProposal:
+        with Session(self.engine) as session, session.begin():
+            return propose_label(session, actor, subscription_id, requested)
+
+    def confirm_service_label(
+        self, actor: VerifiedCustomerPrincipal, proposal_id: UUID
+    ) -> ServiceView:
+        with Session(self.engine) as session, session.begin():
+            presentation = confirm_label(session, actor, proposal_id)
+            subscription_id = presentation.subscription_id
+        return self.service(actor, subscription_id)
+
+    def wallet(self, actor: VerifiedCustomerPrincipal) -> tuple[int, int, SupportConfiguration]:
+        with Session(self.engine) as session:
+            balances = {item.source.value: item for item in wallet.read_wallets(session, actor)}
+            support = SupportConfiguration.model_validate(
+                customer_content(session, actor, "support")
+            )
+            return (
+                balances["cash"].available_balance_rial,
+                balances["promotional"].available_balance_rial,
+                support,
+            )
+
+    def account(self, actor: VerifiedCustomerPrincipal) -> AccountView:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            identity = session.scalar(
+                select(TelegramIdentity).where(TelegramIdentity.user_id == user_id)
+            )
+            assert identity is not None
+            return AccountView(identity.telegram_id, identity.username)
+
+    def referral(self, actor: VerifiedCustomerPrincipal) -> ReferralView:
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            token = referrals.invitation(session, actor)
+            count = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(ReferralRelationship)
+                    .where(ReferralRelationship.referrer_id == user_id)
+                )
+                or 0
+            )
+            earned = (
+                session.scalar(
+                    select(func.coalesce(func.sum(ReferralCommission.amount_rial), 0)).where(
+                        ReferralCommission.referrer_id == user_id
+                    )
+                )
+                or 0
+            )
+            # Refunds may claw back unspent commission; show what the referrer still holds.
+            recovered = (
+                session.scalar(
+                    select(func.coalesce(func.sum(RefundEffect.amount_rial), 0))
+                    .join(RefundCase, RefundCase.id == RefundEffect.refund_id)
+                    .join(ReferralCommission, ReferralCommission.order_id == RefundCase.order_id)
+                    .where(
+                        ReferralCommission.referrer_id == user_id,
+                        RefundEffect.kind == "referral_recovered",
+                    )
+                )
+                or 0
+            )
+            return ReferralView(token, int(count), int(earned) - int(recovered))
+
+    def guides(self, actor: VerifiedCustomerPrincipal) -> GuideConfiguration:
+        with Session(self.engine) as session:
+            return GuideConfiguration.model_validate(customer_content(session, actor, "guides"))
+
+    def support(self, actor: VerifiedCustomerPrincipal) -> SupportConfiguration:
+        with Session(self.engine) as session:
+            return SupportConfiguration.model_validate(customer_content(session, actor, "support"))
+
+    def admin_id(self, actor: VerifiedCustomerPrincipal) -> UUID | None:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
+            if admin_id and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE):
+                return admin_id
+            return None
