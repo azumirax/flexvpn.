@@ -233,6 +233,21 @@ def test_payment_api_owner_scope_and_public_token_is_not_authorization(
         assert stored is not None and credential not in stored.credential_digest
 
 
+def test_payment_api_checkout_and_receipt_require_scoped_session(payment_browser):
+    assert payment_browser.get("/customer/payment/checkout").status_code == 401
+    assert (
+        payment_browser.post(
+            "/customer/payment/receipt",
+            content=PDF,
+            headers={
+                "Content-Type": "application/pdf",
+                "Idempotency-Key": "phase4-missing-session",
+            },
+        ).status_code
+        == 401
+    )
+
+
 def test_payment_api_wrong_owner_cannot_exchange_or_read_order(
     engine, setup, data, bootstrap_config, payment_browser
 ):
