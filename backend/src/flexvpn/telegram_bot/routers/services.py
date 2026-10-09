@@ -1,0 +1,455 @@
+"""Compact service list, detail, label, renewal and auto-renew customer UI."""
+
+import asyncio
+from datetime import datetime
+from typing import cast
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import jdatetime
+from aiogram import Bot, F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+
+from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.telegram_bot.callbacks import callback as cb
+from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
+from flexvpn.telegram_bot.navigation import Navigation
+from flexvpn.telegram_bot.routers.commerce import _message_key, _show_order
+from flexvpn.telegram_bot.routers.common import ensure_current_membership
+from flexvpn.telegram_bot.ui import (
+    add_navigation,
+    button,
+    edit_or_send,
+    keyboard,
+    money_toman,
+    safe,
+)
+
+router = Router(name="services")
+
+
+class RenameService(StatesGroup):
+    waiting_label = State()
+
+
+STATE_LABELS = {
+    "provisioning": "در حال آماده‌سازی",
+    "on_hold": "آمادهٔ اولین اتصال",
+    "active": "فعال",
+    "expired": "منقضی",
+    "disabled": "غیرفعال",
+    "error": "نیازمند بررسی",
+}
+
+AUTO_STATES = {
+    "ACTIVE": "فعال",
+    "WAITING_BALANCE": "در انتظار موجودی",
+    "WAITING_TOPUP_CONFIRMATION": "در انتظار تأیید شما",
+    "PLAN_UNAVAILABLE": "پلن در دسترس نیست",
+    "SOLD_OUT": "موجودی پلن تمام شده",
+    "ADMIN_PAUSED": "موقتاً متوقف",
+    "SERVICE_UNAVAILABLE": "سرویس فعلاً واجد شرایط نیست",
+    "DISABLED_BY_USER": "خاموش",
+    "AWAITING_FULFILLMENT": "تمدید در حال آماده‌سازی",
+    "CYCLE_COMPLETED": "چرخه پایان یافته",
+}
+
+
+def _bytes(value: int | None) -> str:
+    if value is None:
+        return "اطلاعات تازه در دسترس نیست"
+    return f"{value / 1_000_000_000:.2f}".rstrip("0").rstrip(".") + " گیگابایت"
+
+
+def _expiry(value: object | None) -> str:
+    if not isinstance(value, datetime):
+        return "پس از اولین اتصال"
+    local = value.astimezone(ZoneInfo("Asia/Tehran"))
+    jalali = jdatetime.datetime.fromgregorian(datetime=local)
+    return cast(str, jalali.strftime("%Y/%m/%d - %H:%M"))
+
+
+def _service_text(service: ServiceView) -> str:
+    return (
+        f"<b>{safe(service.label)}</b>\n"
+        f"وضعیت: <b>{STATE_LABELS.get(service.state, 'نامشخص')}</b>\n"
+        f"پلن: <b>{safe(service.plan_name or '—')}</b>\n"
+        f"حجم باقی‌مانده: <b>{_bytes(service.remaining_bytes)}</b>\n"
+        f"اعتبار: <b>{_expiry(service.expiry_at)}</b>"
+    )
+
+
+async def _show_service(
+    callback: CallbackQuery,
+    domain: BotDomain,
+    actor: VerifiedCustomerPrincipal,
+    subscription_id_text: str,
+) -> None:
+    try:
+        subscription_id = unpack_uuid(subscription_id_text)
+        service = await asyncio.to_thread(domain.service, actor, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
+        return
+    rows = [
+        [button("تمدید", callback_data=cb("renew", service.id), style="primary")],
+        [
+            button("تمدید خودکار", callback_data=cb("auto", service.id)),
+            button("تغییر نام", callback_data=cb("label", service.id)),
+        ],
+    ]
+    await edit_or_send(
+        callback,
+        _service_text(service),
+        keyboard(add_navigation(rows, Navigation(2, "menu:services"))),
+    )
+
+
+@router.callback_query(F.data == "menu:services")
+async def services_list(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    services = await asyncio.to_thread(bot_domain.services, customer)
+    rows = [
+        [
+            button(
+                f"{item.label} — {STATE_LABELS.get(item.state, 'نامشخص')}",
+                callback_data=cb("svc", item.id),
+            )
+        ]
+        for item in services
+    ]
+    text = "<b>سرویس‌های من</b>\nیک سرویس را انتخاب کنید."
+    if not services:
+        text = "هنوز سرویسی ندارید."
+        rows.append([button("خرید سرویس", callback_data="menu:buy", style="primary")])
+    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+
+
+@router.callback_query(F.data.startswith("svc:"))
+async def service_detail(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    await _show_service(callback, bot_domain, customer, (callback.data or "").split(":", 1)[1])
+
+
+@router.callback_query(F.data.startswith("label:"))
+async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+    except ValueError:
+        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        return
+    await state.set_state(RenameService.waiting_label)
+    await state.update_data(label_subscription=pack_uuid(subscription_id))
+    await edit_or_send(
+        callback,
+        "یک نام کوتاه فارسی یا ایموجی‌دار برای سرویس بفرستید.",
+        keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+@router.message(RenameService.waiting_label)
+async def label_proposal(
+    message: Message,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    data = await state.get_data()
+    try:
+        subscription_id = unpack_uuid(str(data.get("label_subscription", "")))
+        proposal = await asyncio.to_thread(
+            bot_domain.propose_service_label,
+            customer,
+            subscription_id,
+            message.text or "",
+        )
+    except (ValueError, LookupError, PermissionError):
+        await message.answer("این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید.")
+        return
+    wording = (
+        f"این نام قبلاً استفاده شده است. پیشنهاد: <b>{safe(proposal.proposed)}</b>"
+        if proposal.adjusted
+        else f"نام جدید: <b>{safe(proposal.proposed)}</b>"
+    )
+    rows = [[button("تأیید نام", callback_data=cb("label-ok", proposal.id), style="success")]]
+    await message.answer(
+        wording,
+        reply_markup=keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+@router.callback_query(F.data.startswith("label-ok:"))
+async def label_confirm(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        proposal_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        service = await asyncio.to_thread(bot_domain.confirm_service_label, customer, proposal_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این پیشنهاد دیگر معتبر نیست؛ دوباره تلاش کنید.", show_alert=True)
+        return
+    await state.clear()
+    await _show_service(callback, bot_domain, customer, pack_uuid(service.id))
+
+
+@router.callback_query(F.data.startswith("renew:"))
+async def renewal_durations(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("تمدید این سرویس در دسترس نیست.", show_alert=True)
+        return
+    rows = [
+        [
+            button(
+                f"{duration} روز",
+                callback_data=cb("renew-days", subscription_id, duration),
+            )
+        ]
+        for duration in durations
+    ]
+    await edit_or_send(
+        callback,
+        "<b>مدت تمدید</b>\nمدت موردنظر را انتخاب کنید.",
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+def _renewal_validity(state: str, duration_days: int) -> str:
+    # Mirrors the backend renewal planner; the provider lifecycle remains authoritative.
+    if state == "on_hold":
+        return (
+            "این سرویس هنوز اولین اتصال را نداشته است؛ زمان سرویس تغییری نمی‌کند "
+            "و فقط حجم اضافه می‌شود."
+        )
+    if state == "expired":
+        return f"اعتبار جدید: <b>{duration_days} روز</b> از اولین اتصال بعدی"
+    if state == "disabled":
+        return (
+            "سرویس غیرفعال می‌ماند و حجم باقی‌مانده حفظ می‌شود؛ "
+            "اعتبار تمدید پس از فعال‌سازی مجدد توسط پشتیبانی شروع می‌شود."
+        )
+    return f"اعتبار جدید: <b>{duration_days} روز</b> از زمان تمدید"
+
+
+def _two_ids(data: str, prefix: str) -> tuple[UUID, UUID]:
+    parts = data.split(":")
+    if len(parts) != 3 or parts[0] != prefix:
+        raise ValueError("Malformed callback")
+    return unpack_uuid(parts[1]), unpack_uuid(parts[2])
+
+
+def _id_and_days(data: str, prefix: str) -> tuple[UUID, int]:
+    parts = data.split(":")
+    if len(parts) != 3 or parts[0] != prefix or not parts[2].isascii() or not parts[2].isdigit():
+        raise ValueError("Malformed callback")
+    days = int(parts[2])
+    if not 1 <= days <= 2**31 - 1:
+        raise ValueError("Malformed callback")
+    return unpack_uuid(parts[1]), days
+
+
+@router.callback_query(F.data.startswith("renew-days:"))
+async def renewal_plans(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        subscription_id, duration_days = _id_and_days(callback.data or "", "renew-days")
+        plans = await asyncio.to_thread(
+            bot_domain.renewal_plans,
+            customer,
+            subscription_id,
+            duration_days,
+        )
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    rows = [
+        [
+            button(
+                f"{plan.name} — {money_toman(plan.price_rial)} تومان",
+                callback_data=cb("renew-plan", subscription_id, plan.id),
+            )
+        ]
+        for plan in plans
+    ]
+    await edit_or_send(
+        callback,
+        "<b>انتخاب پلن تمدید</b>",
+        keyboard(add_navigation(rows, Navigation(4, cb("renew", subscription_id)))),
+    )
+
+
+@router.callback_query(F.data.startswith("renew-plan:"))
+async def renewal_confirmation(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        subscription_id, product_id = _two_ids(callback.data or "", "renew-plan")
+        preview = await asyncio.to_thread(
+            bot_domain.renewal_preview, customer, subscription_id, product_id
+        )
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این تمدید دیگر معتبر نیست.", show_alert=True)
+        return
+    text = (
+        f"<b>پیش‌نمایش تمدید {safe(preview.service.label)}</b>\n"
+        f"حجم خریداری‌شده: <b>{_bytes(preview.plan.traffic_bytes)}</b>\n"
+    )
+    if preview.resulting_bytes is not None:
+        text += (
+            f"حجم باقی‌مانده: <b>{_bytes(preview.remaining_bytes)}</b>\n"
+            f"حجم پس از تمدید: <b>{_bytes(preview.resulting_bytes)}</b>\n"
+        )
+    else:
+        text += "حجم باقی‌مانده سرویس حفظ می‌شود و حجم جدید به آن اضافه می‌شود.\n"
+    text += (
+        f"{_renewal_validity(preview.service.state, preview.plan.duration_days)}\n"
+        f"مبلغ: <b>{money_toman(preview.plan.price_rial)} تومان</b>\n"
+        f"کیف نقدی: {money_toman(preview.cash_available_rial)} تومان\n"
+        f"اعتبار هدیه‌ای: {money_toman(preview.promotional_available_rial)} تومان"
+    )
+    rows = [
+        [
+            button(
+                "تأیید و ساخت سفارش",
+                callback_data=cb("renew-buy", subscription_id, product_id),
+                style="success",
+            )
+        ]
+    ]
+    await edit_or_send(
+        callback,
+        text,
+        keyboard(
+            add_navigation(
+                rows,
+                Navigation(
+                    5,
+                    cb("renew-days", subscription_id, preview.plan.duration_days),
+                ),
+            )
+        ),
+    )
+
+
+@router.callback_query(F.data.startswith("renew-buy:"))
+async def renewal_create(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id, product_id = _two_ids(callback.data or "", "renew-buy")
+        order = await asyncio.to_thread(
+            bot_domain.create_order,
+            customer,
+            product_id,
+            subscription_id=subscription_id,
+            key=_message_key(callback, f"telegram-renew:{subscription_id}", product_id),
+        )
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer(
+            "تمدید قابل ایجاد نیست؛ شرایط سرویس را دوباره بررسی کنید.", show_alert=True
+        )
+        return
+    await _show_order(callback, order.id, order.service_amount_rial, order.renewal_warning)
+
+
+def _auto_text(view: AutoRenewView) -> str:
+    service = view.service
+    status = "روشن" if service.auto_renew_enabled else "خاموش"
+    operation = AUTO_STATES.get(service.auto_renew_state or "", "بدون وضعیت فعال")
+    triggers = []
+    if view.time_enabled:
+        triggers.append(f"زمان کمتر از {view.remaining_time_threshold_seconds // 3600} ساعت")
+    if view.traffic_enabled:
+        triggers.append(f"حجم کمتر از {_bytes(view.remaining_traffic_threshold_bytes)}")
+    trigger_text = " یا ".join(triggers) if triggers else "در حال حاضر غیرفعال"
+    return (
+        f"<b>تمدید خودکار — {safe(service.label)}</b>\n"
+        f"وضعیت انتخاب شما: <b>{status}</b>\n"
+        f"وضعیت عملیاتی: <b>{operation}</b>\n"
+        f"شرط اجرا: {trigger_text}\n\n"
+        "تمدید خودکار فقط از موجودی کیف پول انجام می‌شود و پرداخت بانکی خودکار ندارد."
+    )
+
+
+def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMarkup:
+    desired = not view.service.auto_renew_enabled
+    rows = [
+        [
+            button(
+                "روشن کردن" if desired else "خاموش کردن",
+                callback_data=cb("auto-set", subscription_id, int(desired)),
+                style="success" if desired else "danger",
+            )
+        ]
+    ]
+    return keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+
+
+@router.callback_query(F.data.startswith("auto:"))
+async def auto_page(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("تمدید خودکار برای این سرویس در دسترس نیست.", show_alert=True)
+        return
+    await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
+
+
+@router.callback_query(F.data.startswith("auto-set:"))
+async def auto_set(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        parts = (callback.data or "").split(":")
+        if len(parts) != 3 or parts[2] not in {"0", "1"}:
+            raise ValueError
+        subscription_id = unpack_uuid(parts[1])
+        await asyncio.to_thread(
+            bot_domain.set_auto_renew, customer, subscription_id, parts[2] == "1"
+        )
+        view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
+        return
+    await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))

@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from fastapi import Response
 from fastapi.testclient import TestClient
+from public_surface_contract import REVIEWED_NON_ADMIN_OPERATIONS, non_admin_operations
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -258,12 +259,8 @@ def test_customer_cookie_headers_and_payloads_cannot_authenticate(
     # There is no login/issuance/linking HTTP route, regardless of ID claims.
     assert client.post("/admin/session", json={"telegram_id": 100000001}).status_code == 404
     paths = client.get("/openapi.json").json()["paths"]
-    # New admin namespaces must authenticate; new public routes require explicit review.
-    assert {path for path in paths if not path.startswith("/admin/")} == {
-        "/webhooks/sms/{device_id}",
-        "/health/live",
-        "/health/ready",
-    }
+    # New admin namespaces must authenticate; new non-admin operations require explicit review.
+    assert non_admin_operations(paths) == REVIEWED_NON_ADMIN_OPERATIONS
     assert {path for path in paths if path.startswith("/admin/session/")} == {
         "/admin/session/current",
         "/admin/session/logout",

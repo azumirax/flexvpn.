@@ -1,17 +1,60 @@
-"""Bot process shell; customer handlers arrive in Phase 4."""
+"""Executable aiogram polling runtime for the native FlexVPN customer bot."""
 
-from flexvpn.bootstrap import load_config
+import asyncio
+import logging
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+from sqlalchemy import create_engine
+
+from flexvpn.bootstrap import BootstrapConfig, load_config
 from flexvpn.settings import Settings
+from flexvpn.telegram_bot.domain import BotDomain
+from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
+from flexvpn.telegram_bot.routers import build_router
+
+
+async def run(config: BootstrapConfig, settings: Settings) -> None:
+    engine = create_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+    bot = Bot(
+        token=config.bot_token.get_secret_value(),
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dispatcher = Dispatcher(storage=MemoryStorage())
+    router = build_router()
+    identity = TrustedIdentityMiddleware(engine)
+    router.message.outer_middleware(identity)
+    router.callback_query.outer_middleware(identity)
+    router.callback_query.middleware(NavigationStateMiddleware())
+    dispatcher.include_router(router)
+    domain = BotDomain(engine, config)
+    try:
+        await dispatcher.start_polling(
+            bot,
+            allowed_updates=dispatcher.resolve_used_update_types(),
+            bot_domain=domain,
+        )
+    finally:
+        await dispatcher.storage.close()
+        await bot.session.close()
+        engine.dispose()
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
-        load_config(Settings().config_file)
+        settings = Settings()
+        config = load_config(settings.config_file)
     except (ValueError, OSError):
         raise SystemExit(
             "Bot configuration missing or invalid; run the installation wizard."
         ) from None
-    print("Bot configuration valid. Polling is disabled until Phase 4 handlers are implemented.")
+    try:
+        asyncio.run(run(config, settings))
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":

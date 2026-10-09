@@ -1,9 +1,30 @@
 # FlexVPN — Requirements Traceability Register
 
-## Current Phase 3-E.3 status — 2026-10-08
+## Current Phase 4-A status — 2026-10-09
 
-Phase 3-E.3A and E.3B are complete and merged (PR #16 and PR #17). Current main is
-`39497ede1bcfddc21bc3f80aea0897100efd3491`; E.3B post-merge CI run `37827474431`
+Phase 4-A is implemented and locally verified on
+`feat/phase4-a-telegram-core-commerce`, continuing from checkpoint
+`e03bd9295105317df43536d2c9c7100ca8d9ab7c`. It adds the native Persian customer bot and
+payment-only Mini App transport while reusing Phase 2/3 domain services and invariants.
+
+| Requirement set | Phase 4-A evidence | Remaining boundary |
+| --- | --- | --- |
+| Q03/Q04/Q07/Q08, F01/F03/F07/F10/F12/F13 | Native Persian aiogram runtime, first-only welcome, dynamic light London Blue dashboard, concise edited-message navigation, semantic emoji fallback/management | Real-client visual/polling validation and later polish |
+| Q09–Q13/Q15/Q20/Q23/Q33/Q35/Q36/Q38/Q42–Q46, F06/F08/F11/F15/F17/F20/F22 | Catalog→plan→order, wallet-first payment handoff with fresh attempt after an expired window, explicit «بررسی وضعیت پرداخت», compact services, presentation label, state-aware renewal preview/auto-renew, stale TestOffer checks, verified-recipient new gift, wallet/referral/account/guides/support | Gift renewal link lifecycle, direct wallet-funding backend, Phase 4-B proactive notifications/tickets/config lifecycle |
+| Q47/Q48/Q50/Q53/Q54/Q58/Q60/Q62/Q64 | Trusted Telegram ingress, current membership/ownership/permission checks, `bot_appearance.manage`, append-only appearance audit, bounded callbacks, payment initData/freshness/replay checks and order-scoped Secure HttpOnly session | Admin Web management remains Phase 5; production TLS/deployment not exercised |
+
+Migration head is `0017_telegram_core_commerce` after `0016_paid_fulfillment`. PostgreSQL
+upgrade/downgrade/model agreement and focused security/regression tests are recorded in
+`docs/IMPLEMENTATION_STATUS.md` and `docs/PHASE4A_CHECKPOINT.md`. This is not a production
+release claim. Phase 4-B/5 and the coordinated F25 release gate remain incomplete.
+
+The older row-level entries below are retained as historical source-to-spec snapshots; where
+they say Telegram/customer UI is pending, this Phase 4-A section is the current status.
+
+## Historical Phase 3-E.3 status — 2026-10-08
+
+Phase 3-E.3A and E.3B are complete and merged (PR #16 and PR #17). Main at that snapshot was
+`39497ede1bcfddc21bc3f80aea0897100efd3491` (current main `17a16d3` adds only the PR #18 status sync); E.3B post-merge CI run `37827474431`
 succeeded. E.3B reuses the E.3A provider fulfillment pipeline for auto-renew and
 gift purchase/renewal, preserving exact Group/Profile and beneficiary ownership,
 reconciliation/idempotency/lifecycle/inventory rules. No new migration was added;
@@ -13,8 +34,8 @@ regression tests passed, branch CI `37822136028`, and PR #17 CI `37824870958`.
 
 This updates phase evidence only; it does not mark unrelated Q/F requirements
 complete. Production deployment remains NOT DONE. Telegram delivery, final Bot/Admin
-UI, browser Admin sign-in, x-ui, and other deferred work remain deferred; Phase 4
-is next and has not started. Historical status notes elsewhere in this register are
+UI, browser Admin sign-in, x-ui, and other deferred work were deferred at that checkpoint.
+Historical status notes elsewhere in this register are
 retained and should be read as historical where they predate this synchronization.
 
 This is a **source-to-spec audit** of the user's 64 primary answers and 25 follow-up answers in the project discussion on 2026-09-30. This register is not a claim that any code exists. **All implementation statuses start as `Specified, not implemented`**. Agents must update `docs/IMPLEMENTATION_STATUS.md` separately with verified code/tests; do not falsify this audit.
@@ -163,7 +184,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Configurable payment window, late evidence and multiple receipts | Q26/Q29/Q31/Q32, F15/F18/F19 | §4/§8.2 | PLANNED/DEFERRED — timely-receipt grace plus manual-only late claims; evidence retention (§4.1) |
 | Cash/bonus/combined funding and bank remainder | Q33–Q35, F18 | §3 | In progress — Phase 3-A cash/bonus/combined funding and source-separated holds verified; Phase 3-C exact uplift and settlement verified; transfers and bonus grants deferred |
 | Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2/§13 | D.4 backend in progress — desired preference preserved, wallet-only funding, cycle-bound recovery; final UI/provider deferred |
-| Compact renewal preview | Q13, F22 | §2 | PLANNED/DEFERRED — local byte carryover/time reset exists; preview and fulfillment do not |
+| Compact renewal preview | Q13, F22 | §2 | Phase 4-A — state-aware bot preview (active/On Hold/expired/disabled) mirrors the E.3 renewal planner; fulfillment remains E.3 |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
 | Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; raw current-link resolver and final UI deferred; PHASE3D3.md |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |

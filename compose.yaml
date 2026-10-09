@@ -41,7 +41,9 @@ services:
       db: {condition: service_healthy}
   api:
     <<: *backend
-    volumes: ["private-files:/var/lib/flexvpn/private"]
+    volumes:
+      - "private-files:/var/lib/flexvpn/private"
+      - "configuration:/run/flexvpn:ro"
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -96,6 +98,8 @@ services:
       context: .
       dockerfile: apps/Dockerfile
     command: ["npm", "run", "start", "--workspace=@flexvpn/payment"]
+    environment:
+      FLEXVPN_API_INTERNAL_URL: http://api:8000
     ports: ["127.0.0.1:3002:3002"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health', {signal: AbortSignal.timeout(2000)}).then(async r => {if (!r.ok || (await r.json()).component !== 'payment') process.exit(1)}).catch(() => process.exit(1))"]
