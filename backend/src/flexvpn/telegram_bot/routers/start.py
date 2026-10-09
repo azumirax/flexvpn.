@@ -28,13 +28,16 @@ async def command_start(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
+    token = _referral_token(message)
+    if token:
+        # Attribute before the channel gate so a first visitor's invitation is not lost.
+        try:
+            await asyncio.to_thread(bot_domain.attribute_referral, customer, token)
+        except ValueError:
+            pass
     if not await ensure_current_membership(message, bot, bot_domain, customer):
         return
-    token = _referral_token(message)
-    try:
-        first = await asyncio.to_thread(bot_domain.onboarding, customer, token)
-    except ValueError:
-        first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
+    first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
     await show_dashboard(message, bot_domain, customer, first=first)
 
 

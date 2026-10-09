@@ -622,6 +622,9 @@ def _finalize(
             _provider_intent(session, case, "rollback")
         else:
             restriction.reason = "REFUNDED"
+            from flexvpn.service_labels import release_label
+
+            release_label(session, sub.id)
             _provider_intent(session, case, "revoke")
     _notify(session, case, "bank_pending" if case.bank_rial else "wallet_completed")
 

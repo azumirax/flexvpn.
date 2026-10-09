@@ -95,7 +95,7 @@ async def referral_screen(
     bot_domain: BotDomain,
 ) -> None:
     view = await asyncio.to_thread(bot_domain.referral, customer)
-    me = await bot.get_me()
+    me = await bot.me()
     invite = (
         f"https://t.me/{me.username}?start=ref_{view.invite_token}"
         if me.username

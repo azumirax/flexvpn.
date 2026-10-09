@@ -6,10 +6,10 @@ header { display: flex; align-items: center; gap: .75rem; padding: .5rem .25rem 
 header div { display: grid; }
 header strong { letter-spacing: .04em; }
 header small { color: #598096; }
-.brand-mark { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .9rem; color: white; background: #159bd1; font: 700 1.4rem Arial; box-shadow: 0 8px 20px #159bd133; }
+.brand-mark { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: .9rem; color: white; background: #1d5f86; font: 700 1.4rem Arial; box-shadow: 0 8px 20px #1d5f8633; }
 .panel { margin-bottom: .85rem; padding: 1.15rem; border: 1px solid #cae4f1; border-radius: 1.15rem; background: #ffffffdf; box-shadow: 0 8px 30px #315f7612; }
 .center { text-align: center; }
-.status { border-top: 4px solid #159bd1; }
+.status { border-top: 4px solid #367fa7; }
 .status small, .details span { color: #5d8195; }
 h1 { margin: .2rem 0; font-size: 1.25rem; }
 h2 { margin: 0 0 .8rem; font-size: 1.05rem; }
@@ -18,7 +18,7 @@ p { margin: .35rem 0; }
 .details b { overflow-wrap: anywhere; text-align: left; }
 button, label.primary, label.disabled { display: block; width: 100%; margin-top: .7rem; padding: .7rem 1rem; border: 0; border-radius: .8rem; font: inherit; font-weight: 700; text-align: center; cursor: pointer; }
 button { color: #12668e; background: #e4f4fb; }
-label.primary { color: white; background: #138fc4; }
+label.primary { color: white; background: #1d5f86; }
 label.disabled { color: #7190a0; background: #e7eef1; cursor: wait; }
 input[type=file] { display: none; }
 .refresh { color: #35677f; background: transparent; border: 1px solid #b9dbe9; }

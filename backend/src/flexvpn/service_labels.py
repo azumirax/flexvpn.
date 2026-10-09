@@ -57,7 +57,7 @@ def _owned(session: Session, user_id: UUID, subscription_id: UUID) -> Subscripti
     if sub is None:
         raise LookupError("Service not found")
     restriction = session.get(SubscriptionRestriction, sub.id)
-    if restriction is not None and restriction.reason == "VOLUNTARY_DELETE":
+    if restriction is not None and restriction.reason in {"VOLUNTARY_DELETE", "REFUNDED"}:
         release_label(session, sub.id)
         raise LookupError("Service not found")
     return sub

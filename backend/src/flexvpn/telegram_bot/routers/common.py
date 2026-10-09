@@ -33,8 +33,10 @@ def main_menu_rows(
         key: str, label: str, callback_data: str, *, style: str | None = None
     ) -> InlineKeyboardButton:
         value = emoji[key]
+        # Telegram renders the custom icon itself; repeating the fallback would show two icons.
+        text = label if value.button_custom_emoji_id else f"{value.fallback} {label}"
         return button(
-            f"{value.fallback} {label}",
+            text,
             callback_data=callback_data,
             custom_emoji_id=value.button_custom_emoji_id,
             style=style,

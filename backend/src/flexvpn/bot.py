@@ -1,6 +1,7 @@
 """Executable aiogram polling runtime for the native FlexVPN customer bot."""
 
 import asyncio
+import logging
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -42,6 +43,7 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     try:
         settings = Settings()
         config = load_config(settings.config_file)

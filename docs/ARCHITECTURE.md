@@ -9,7 +9,7 @@ Read this alongside FLEXVPN_SPEC.md and REQUIREMENTS_TRACEABILITY.md.
 | --- | --- |
 | Telegram bot | Main customer interface: onboarding, dashboard, services, traffic/time, plan selection, purchase/renewal orders, wallet, referrals, support and guides. |
 | Payment Mini App | Receive an existing bot-created order; display exact amount and destination; accept a receipt; display backend-confirmed payment status. |
-| Admin Telegram Mini App | Full management system, including plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration; server-verified Telegram initData plus authorized admin membership required. |
+| Admin Web (Phase 5) | Separate full management web interface for plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration, reusing backend sessions, RBAC and audit. Phase 4-A exposes only the narrowly scoped Telegram emoji-management entry (`bot_appearance.manage`). |
 | Python backend | Authoritative business services, database transactions, permissions and payment decisions shared by all interfaces. |
 | Workers | External operations, reconciliation, notifications and scheduled tasks. |
 
@@ -21,8 +21,9 @@ configuration; no product or financial defaults are seeded in Phase 1.
 Phase 4-A handoff: bot creates order → server validates Telegram initData and exchanges the
 order bootstrap token for a short-lived order/attempt-scoped session → the Next.js BFF retains
 that credential only in a Secure HttpOnly cookie → receipt/backend
-processing → backend status → bot notification. Browser completion messages are never
-proof of payment. Validate Telegram init data, freshness and ownership server-side before
+processing → backend status, which the customer reads in the bot with «بررسی وضعیت پرداخت».
+Proactive Telegram result notification needs the generic delivery/outbox consumer and is
+Phase 4-B. Browser completion messages are never proof of payment. Validate Telegram init data, freshness and ownership server-side before
 exposing an order. Telegram platform compatibility must be resolved before live checkout;
 no Stars implementation is included.
 
@@ -36,7 +37,7 @@ no Stars implementation is included.
 - `backend/tests`: isolated PostgreSQL integration tests and configuration/health tests.
 - `apps/payment`: payment-only Next.js UI/BFF for checkout status and receipt submission; it has
   no catalogue, service, wallet, referral or account dashboard.
-- `apps/admin`: separate Next.js shell; no external login or management UI yet. Protected management APIs exist in the backend.
+- `apps/admin`: separate Next.js shell for the Phase 5 Admin Web; no external login or management UI yet. Protected management APIs exist in the backend.
 - `compose.yaml`: local PostgreSQL, Redis, migrations, API, worker and web services.
 - `.github/workflows/ci.yml`: locked installs, lint, formatting, types, tests, migration
   checks, installed-wheel readiness, web builds and an isolated container smoke job.
@@ -81,7 +82,7 @@ The identity tables and owner grant are bootstrap authorization data, not authen
 Phase 2 implements separate admin sessions and server-side action permissions for protected
 management data. Its internal principal handoff performs no external proof verification;
 Phase 4-A customer payment initData is verified before its narrowly scoped session is issued;
-the separate future Admin Mini App ingress remains deferred.
+the separate Phase 5 Admin Web sign-in remains deferred.
 An optional username never authenticates an administrator; a `*` grant must never be
 accepted from request input or assigned through ordinary role-editing paths.
 

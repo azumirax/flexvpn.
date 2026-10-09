@@ -10,7 +10,7 @@ import jdatetime
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot.callbacks import callback as cb
@@ -115,9 +115,6 @@ async def services_list(
     bot_domain: BotDomain,
 ) -> None:
     services = await asyncio.to_thread(bot_domain.services, customer)
-    if len(services) == 1:
-        await _show_service(callback, bot_domain, customer, pack_uuid(services[0].id))
-        return
     rows = [
         [
             button(
@@ -238,6 +235,23 @@ async def renewal_durations(
     )
 
 
+def _renewal_validity(state: str, duration_days: int) -> str:
+    # Mirrors the backend renewal planner; the provider lifecycle remains authoritative.
+    if state == "on_hold":
+        return (
+            "این سرویس هنوز اولین اتصال را نداشته است؛ زمان سرویس تغییری نمی‌کند "
+            "و فقط حجم اضافه می‌شود."
+        )
+    if state == "expired":
+        return f"اعتبار جدید: <b>{duration_days} روز</b> از اولین اتصال بعدی"
+    if state == "disabled":
+        return (
+            "سرویس غیرفعال می‌ماند و حجم باقی‌مانده حفظ می‌شود؛ "
+            "اعتبار تمدید پس از فعال‌سازی مجدد توسط پشتیبانی شروع می‌شود."
+        )
+    return f"اعتبار جدید: <b>{duration_days} روز</b> از زمان تمدید"
+
+
 def _two_ids(data: str, prefix: str) -> tuple[UUID, UUID]:
     parts = data.split(":")
     if len(parts) != 3 or parts[0] != prefix:
@@ -302,14 +316,19 @@ async def renewal_confirmation(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این تمدید دیگر معتبر نیست.", show_alert=True)
         return
-    resulting = _bytes(preview.resulting_bytes)
-    remaining = _bytes(preview.remaining_bytes)
     text = (
         f"<b>پیش‌نمایش تمدید {safe(preview.service.label)}</b>\n"
-        f"حجم باقی‌مانده: <b>{remaining}</b>\n"
         f"حجم خریداری‌شده: <b>{_bytes(preview.plan.traffic_bytes)}</b>\n"
-        f"حجم نهایی: <b>{resulting}</b>\n"
-        f"اعتبار جدید: <b>{preview.plan.duration_days} روز</b>\n"
+    )
+    if preview.resulting_bytes is not None:
+        text += (
+            f"حجم باقی‌مانده: <b>{_bytes(preview.remaining_bytes)}</b>\n"
+            f"حجم پس از تمدید: <b>{_bytes(preview.resulting_bytes)}</b>\n"
+        )
+    else:
+        text += "حجم باقی‌مانده سرویس حفظ می‌شود و حجم جدید به آن اضافه می‌شود.\n"
+    text += (
+        f"{_renewal_validity(preview.service.state, preview.plan.duration_days)}\n"
         f"مبلغ: <b>{money_toman(preview.plan.price_rial)} تومان</b>\n"
         f"کیف نقدی: {money_toman(preview.cash_available_rial)} تومان\n"
         f"اعتبار هدیه‌ای: {money_toman(preview.promotional_available_rial)} تومان"
@@ -361,7 +380,7 @@ async def renewal_create(
             "تمدید قابل ایجاد نیست؛ شرایط سرویس را دوباره بررسی کنید.", show_alert=True
         )
         return
-    await _show_order(callback, order.id, order.service_amount_rial)
+    await _show_order(callback, order.id, order.service_amount_rial, order.renewal_warning)
 
 
 def _auto_text(view: AutoRenewView) -> str:
@@ -383,6 +402,20 @@ def _auto_text(view: AutoRenewView) -> str:
     )
 
 
+def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMarkup:
+    desired = not view.service.auto_renew_enabled
+    rows = [
+        [
+            button(
+                "روشن کردن" if desired else "خاموش کردن",
+                callback_data=cb("auto-set", subscription_id, int(desired)),
+                style="success" if desired else "danger",
+            )
+        ]
+    ]
+    return keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+
+
 @router.callback_query(F.data.startswith("auto:"))
 async def auto_page(
     callback: CallbackQuery,
@@ -395,22 +428,7 @@ async def auto_page(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("تمدید خودکار برای این سرویس در دسترس نیست.", show_alert=True)
         return
-    desired = not view.service.auto_renew_enabled
-    label = "روشن کردن" if desired else "خاموش کردن"
-    rows = [
-        [
-            button(
-                label,
-                callback_data=cb("auto-set", subscription_id, int(desired)),
-                style="success" if desired else "danger",
-            )
-        ]
-    ]
-    await edit_or_send(
-        callback,
-        _auto_text(view),
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
-    )
+    await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
 
 
 @router.callback_query(F.data.startswith("auto-set:"))
@@ -434,17 +452,4 @@ async def auto_set(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
         return
-    desired = not view.service.auto_renew_enabled
-    rows = [
-        [
-            button(
-                "روشن کردن" if desired else "خاموش کردن",
-                callback_data=cb("auto-set", subscription_id, int(desired)),
-            )
-        ]
-    ]
-    await edit_or_send(
-        callback,
-        _auto_text(view),
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
-    )
+    await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
