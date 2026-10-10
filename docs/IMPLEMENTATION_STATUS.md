@@ -1,5 +1,28 @@
 # Implementation status
 
+## Phase 5-B2A — Admin commerce & financial operations — 2026-10-10
+
+Branch `feat/phase5-b2a-commerce-finance` from main `5257f5a`; the completion commit adds
+migration `0021_reseller_orders_read` (owner decisions R1–R3, P1). Details:
+[PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md) §8,
+settings: [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Orders / attempts / settlement Admin views | Verified locally | `test_admin_finance.py`; stubbed browser run |
+| Payment review queue, receipt viewing, A/B/C decisions | Verified locally | `test_admin_finance.py` (retry, stale, concurrent, cash≠settle, reject no effect), existing `test_sms_settlement.py`; BFF receipt relay tests |
+| Banks, destinations, payment policy editor | Verified locally | `test_admin_finance.py` (idempotency, masking, next attempt uses policy) |
+| SMS devices, mappings, senders, parsers, SMS policy, event list | Verified locally | `test_admin_finance.py`, existing SMS suites |
+| Wallet list/detail, grants, zeroing, journal inspection | Verified locally | `test_admin_finance.py` (holds preserved, balanced entry), `test_promotions_controls.py` |
+| Refund list/detail, review, payout, policy | Verified locally (UI over existing API) | `test_refunds.py`, `test_admin_finance.py` policy persistence |
+| Discount codes, promotional grants, referral rate/records | Verified locally | `test_promotions_controls.py`, `test_admin_finance.py` |
+| Reseller eligibility + per-version reseller prices, purchaser-based quotes, no discount stacking, «نمایندگان» UI | Verified locally | `test_resellers.py`, `test_reseller_migration.py`, `admin-web.mjs`; real-API Chromium run |
+| Independent `orders.read` (P1); `resellers.read`/`resellers.manage` | Verified locally | `test_resellers.py` role combinations, revocation, private endpoints denied |
+| F16 payment/checkout acknowledgment friction (5 s, success threshold) | Deferred | Corrected classification (checkout, not refunds); needs checkout-UX setting + success counter |
+| Manual SMS-evidence linking UI, raw SMS view, bank icon upload | Deferred | See checkpoint §6 |
+| Support/broadcast/template UIs (B2B); dashboard/reports/exports/backups (B3) | Not started | Out of B2A scope |
+| Live Telegram / SMS phone / PasarGuard | Environment-unverified | Not exercised |
+
 ## Phase 5-B1 — Admin core operations — 2026-10-10
 
 Branch `feat/phase5-b1-admin-core-operations` from main `e32fd0f`; migration head
@@ -606,7 +629,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q38 | Wallet / economics / resellers | 2, 3, 5 | In progress | D.1 direct commissions; D.2 conservative refund recovery/unrecovered cost; final UI/reporting deferred |
 | Q39 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
 | Q40 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
-| Q41 | Wallet / economics / resellers | 2, 3, 5 | Not started | Balanced accounting, concurrent spend, partial funding, bonus/referral and cost rules |
+| Q41 | Wallet / economics / resellers | 2, 3, 5, 5-B2A | In progress | Reseller eligibility/prices/quotes/anti-stacking verified locally (`test_resellers.py`); live Telegram unverified |
 | Q42 | Telegram / identity | 2, 4 | In progress | Identity persistence/linking verified; authenticated bot ingress and native account flows remain |
 | Q43 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
 | Q44 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
@@ -645,7 +668,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | F13 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | F14 | UI and client integration | 4, 5, 6 | In progress | Persian RTL, responsive views, graphics and verified fallbacks |
 | F15 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
-| F16 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
+| F16 | Payment-only Mini App boundary | 3, 4, 6 | Not started | Checkout acknowledgment: 5 s initial disabled state, Admin-set prior successful visit/payment threshold, never proof of payment (not a refund rule) |
 | F17 | Payment-only Mini App boundary | 3, 4, 6 | Not started | Verified bot order handoff; no customer dashboard or account views |
 | F18 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |
 | F19 | Payments / review / SMS | 3, 5 | Not started | Credit-only matching, unique reservations, timing, races and duplicate approval |

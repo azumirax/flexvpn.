@@ -12,6 +12,14 @@ const READ = [
   "providers/connections/{id}/groups", "providers/mappings", "provisioning-profiles",
   "test-offers", "test-offers/{id}", "test-offers/{id}/versions", "test-offer-resets/{id}",
   "customer-controls/users/{id}/block", "test-grants",
+  // Phase 5-B2A commerce and finance.
+  "orders", "orders/{id}", "payments/reviews", "payments/reviews/{id}", "payments/banks",
+  "payments/policy", "payments/sms-policy", "payments/devices", "payments/senders", "payments/sms",
+  "payments/sms/{id}", "payments/parsers", "wallets", "wallets/resolve", "wallets/{id}",
+  "customer-controls/promotional-grants/{id}", "finance/journal", "finance/journal/{id}",
+  "finance/payments", "discount-codes", "customer-controls/referral-rate", "referrals/policies",
+  "referrals/commissions", "refunds", "refunds/policy", "refunds/{id}",
+  "resellers", "resellers/resolve", "resellers/preview", "reseller-prices", "reseller-prices/{id}",
 ].map(re);
 
 const WRITE = [
@@ -24,6 +32,13 @@ const WRITE = [
   "providers/connections/{id}/groups/refresh", "provisioning-profiles", "test-offers",
   "test-offers/{id}/versions", "test-offers/{id}/users/{id2}/reset",
   "test-offers/users/{id}/reset-all", "customer-controls/users/{id}/block",
+  "payments/reviews/{id}/decision", "payments/banks", "payments/banks/{id}",
+  "payments/banks/{id}/parser", "payments/destinations", "payments/destinations/{id}/state",
+  "payments/policy", "payments/sms-policy", "payments/devices", "payments/devices/{id}",
+  "payments/senders", "payments/mappings", "customer-controls/wallet-adjustments",
+  "customer-controls/discounts", "customer-controls/referral-rate", "refunds", "refunds/policy",
+  "refunds/{id}/review", "refunds/{id}/payout-paid", "refunds/{id}/claimed-card",
+  "resellers/{id}", "reseller-prices/{id}",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
@@ -35,7 +50,8 @@ export function isAllowedAdminCall(method: string, path: string): boolean {
 
 const QUERY_KEYS = new Set([
   "page", "page_size", "telegram_id", "username", "blocked", "assignment", "user_id", "state",
-  "kind", "product_id", "limit", "offset", "include_unavailable",
+  "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
+  "outcome",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 
@@ -54,4 +70,12 @@ export const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{8,100}$/;
 // Backend 409 reasons are short machine codes; anything else is hidden from the browser.
 export function safeCode(detail: unknown): string {
   return typeof detail === "string" && /^[a-z_]{1,40}$/.test(detail) ? detail : "conflict";
+}
+
+// Private receipt relay (see app/api/receipts): fixed types and a hard size bound.
+export const RECEIPT_TYPES = new Set(["image/jpeg", "image/png", "application/pdf"]);
+export const MAX_RECEIPT_BYTES = 16 * 1024 * 1024;
+const UUID_ONLY = new RegExp(`^${UUID}$`);
+export function isUuid(value: string): boolean {
+  return UUID_ONLY.test(value);
 }

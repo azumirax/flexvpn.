@@ -16,10 +16,12 @@ from flexvpn.admin_management_api import router as admin_management_router
 from flexvpn.catalog_api import router as catalog_router
 from flexvpn.customer_admin_api import router as customer_admin_router
 from flexvpn.customer_payment_api import router as customer_payment_router
+from flexvpn.finance_admin_api import router as finance_admin_router
 from flexvpn.gift_api import router as gift_router
 from flexvpn.payment_api import router as payment_router
 from flexvpn.refund_api import router as refund_router
 from flexvpn.renewal_admin_api import router as renewal_admin_router
+from flexvpn.reseller_admin_api import router as reseller_admin_router
 from flexvpn.schema import migration_heads
 from flexvpn.settings import Settings
 from flexvpn.subscription_api import router as subscription_router
@@ -82,6 +84,8 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
     app.include_router(customer_admin_router)
     app.include_router(subscription_router)
     app.include_router(payment_router)
+    app.include_router(finance_admin_router)
+    app.include_router(reseller_admin_router)
     app.include_router(refund_router)
     app.include_router(gift_router)
     app.include_router(renewal_admin_router)

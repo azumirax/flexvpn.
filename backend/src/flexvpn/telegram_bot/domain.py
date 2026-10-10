@@ -62,6 +62,7 @@ from flexvpn.models import (
     TestOfferReset,
     TestOfferVersion,
 )
+from flexvpn.reseller_pricing import quote
 from flexvpn.service_labels import LabelProposal, confirm_label, ensure_label, propose_label
 from flexvpn.sms_config import now
 from flexvpn.storage import FileService
@@ -365,12 +366,14 @@ class BotDomain(OperationsMixin):
                 group_id = sub.provider_group_id
             result = []
             for category in list_enabled_categories(session):
-                plans = self._plans(session, category.id, group_id)
+                plans = self._plans(session, category.id, group_id, user_id)
                 if plans:
                     result.append(CategoryView(category.id, category.name, category.description))
             return result
 
-    def _plans(self, session: Session, category_id: UUID, group_id: UUID | None) -> list[PlanView]:
+    def _plans(
+        self, session: Session, category_id: UUID, group_id: UUID | None, purchaser: UUID
+    ) -> list[PlanView]:
         result = []
         for product in list_selectable_products(session, category_id):
             version = resolve_current_version(session, product.id)
@@ -391,7 +394,7 @@ class BotDomain(OperationsMixin):
                     product.name,
                     version.traffic_bytes,
                     version.duration_days,
-                    version.selling_price_rials,
+                    quote(session, purchaser, version).price_rial,
                 )
             )
         return result
@@ -411,7 +414,7 @@ class BotDomain(OperationsMixin):
                 if sub is None or sub.user_id != user_id:
                     raise LookupError("Service not found")
                 group_id = sub.provider_group_id
-            return self._plans(session, category_id, group_id)
+            return self._plans(session, category_id, group_id, user_id)
 
     def renewal_durations(
         self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
@@ -425,7 +428,9 @@ class BotDomain(OperationsMixin):
                 {
                     plan.duration_days
                     for category in list_enabled_categories(session)
-                    for plan in self._plans(session, category.id, subscription.provider_group_id)
+                    for plan in self._plans(
+                        session, category.id, subscription.provider_group_id, user_id
+                    )
                 }
             )
 
@@ -445,7 +450,9 @@ class BotDomain(OperationsMixin):
             return [
                 plan
                 for category in list_enabled_categories(session)
-                for plan in self._plans(session, category.id, subscription.provider_group_id)
+                for plan in self._plans(
+                    session, category.id, subscription.provider_group_id, user_id
+                )
                 if plan.duration_days == duration_days
             ]
 
@@ -461,7 +468,7 @@ class BotDomain(OperationsMixin):
                 product.name,
                 version.traffic_bytes,
                 version.duration_days,
-                version.selling_price_rials,
+                quote(session, actor.user_id, version).price_rial,
             )
 
     def product_category(self, actor: VerifiedCustomerPrincipal, product_id: UUID) -> UUID:
@@ -543,7 +550,7 @@ class BotDomain(OperationsMixin):
             return [
                 plan
                 for category in list_enabled_categories(session)
-                for plan in self._plans(session, category.id, sub.provider_group_id)
+                for plan in self._plans(session, category.id, sub.provider_group_id, actor.user_id)
             ]
 
     def code_renewal_preview(
@@ -563,7 +570,7 @@ class BotDomain(OperationsMixin):
                     product.name,
                     version.traffic_bytes,
                     version.duration_days,
-                    version.selling_price_rials,
+                    quote(session, actor.user_id, version).price_rial,
                 ),
                 sub.state,
             )
@@ -760,7 +767,7 @@ class BotDomain(OperationsMixin):
                     product.name,
                     version.traffic_bytes,
                     version.duration_days,
-                    version.selling_price_rials,
+                    quote(session, actor.user_id, version).price_rial,
                 ),
                 remaining,
                 remaining + version.traffic_bytes if remaining is not None else None,
@@ -798,14 +805,14 @@ class BotDomain(OperationsMixin):
         historical = session.get(ProductVersion, term.product_version_id) if term else None
         version = resolve_current_version(session, historical.product_id) if historical else None
         product = session.get(Product, version.product_id) if version else None
-        if version is None or product is None:
+        if sub is None or version is None or product is None:
             return None
         return PlanView(
             product.id,
             product.name,
             version.traffic_bytes,
             version.duration_days,
-            version.selling_price_rials,
+            quote(session, sub.user_id, version).price_rial,
         )
 
     def set_auto_renew(
