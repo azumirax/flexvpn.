@@ -1,0 +1,171 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { useAction, useLoad } from "../../../components/hooks";
+import { useAdmin } from "../../../components/session";
+import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../../components/ui";
+import type { Customer } from "../../../lib/customers";
+import { isStale, telegramLabel } from "../../../lib/format";
+import { formatBytes, normalizeDigits } from "../../../lib/money";
+
+interface Option {
+  product_id: string;
+  plan_name: string;
+  category_name: string;
+  traffic_bytes: number;
+  duration_days: number;
+  profile_id: string;
+  profile_label: string;
+  group_name: string;
+  group_verified_at: string | null;
+  stock_limited: boolean;
+  stock_available: number;
+}
+
+export default function NewService() {
+  const router = useRouter();
+  const { profile } = useAdmin();
+  const lookup = useAction();
+  const create = useAction();
+  const options = useLoad<Option[]>("/api/admin/manual-service/options");
+  const [telegram, setTelegram] = useState("");
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [productId, setProductId] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const chosen = options.data?.find((option) => option.product_id === productId);
+  const digits = normalizeDigits(telegram);
+  const scoped = profile.scopes?.["subscriptions.manage"] === "own";
+
+  const resolve = async () => {
+    setCustomer(null);
+    setMissing(false);
+    if (!/^\d{1,18}$/.test(digits)) return;
+    const result = await lookup.run<Customer>("POST", "/api/admin/customers/resolve", { telegram_id: Number(digits) });
+    if (result.ok) setCustomer(result.data);
+    else if (result.reason === "not_found") setMissing(true);
+  };
+  const submit = async () => {
+    if (!customer || !chosen || !reason.trim()) return;
+    const result = await create.run<{ id: string }>("POST", "/api/admin/subscriptions/manual", {
+      user_id: customer.user_id,
+      product_id: chosen.product_id,
+      profile_id: chosen.profile_id,
+      reason: reason.trim(),
+    });
+    if (result.ok) router.push(`/services/${result.data.id}`);
+  };
+  const ready = Boolean(customer && chosen && reason.trim() && !customer.blocked);
+
+  return (
+    <>
+      <p><Link href="/services" className="muted">→ بازگشت به سرویس‌ها</Link></p>
+      <h1>
+        ساخت سرویس دستی{" "}
+        <HelpTip
+          title="سرویس دستی"
+          text="سرویس رایگان توسط ادمین برای کاربر ساخته می‌شود؛ هیچ مبلغی از کیف پول کاربر کم نمی‌شود و سفارش پرداختی ایجاد نمی‌شود."
+          warning="در پلن‌های با موجودی محدود، یک واحد از موجودی کم می‌شود."
+        />
+      </h1>
+      <div className="stack">
+        <section className="card stack">
+          <h2>۱. کاربر</h2>
+          <form className="row" onSubmit={(event) => { event.preventDefault(); void resolve(); }}>
+            <Field label="شناسهٔ عددی تلگرام کاربر" hint="کاربر باید قبلاً ربات FlexVPN را استارت کرده باشد.">
+              <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); setMissing(false); }} />
+            </Field>
+            <button type="submit" className="button small" disabled={lookup.busy || !/^\d{1,18}$/.test(digits)}>بررسی کاربر</button>
+          </form>
+          {missing ? (
+            <Notice tone="warn">
+              کاربری با این شناسه پیدا نشد. از او بخواهید ابتدا ربات FlexVPN را در تلگرام استارت کند، سپس دوباره تلاش کنید
+              {scoped ? "؛ یا کاربر به شما ارجاع داده نشده است." : "."}
+            </Notice>
+          ) : null}
+          {lookup.error ? <Notice>{lookup.error}</Notice> : null}
+          {customer ? (
+            <div className="notice good">
+              <strong dir="ltr">{telegramLabel(customer.username, customer.telegram_id)}</strong>{" "}
+              <span className="muted" dir="ltr">{customer.telegram_id}</span>{" "}
+              {customer.blocked ? <Badge tone="bad">مسدود</Badge> : <Badge tone="good">تأیید‌شده</Badge>}
+              <p>سرویس برای همین حساب ساخته می‌شود. شناسه را با کاربر تطبیق دهید.</p>
+            </div>
+          ) : null}
+        </section>
+        <section className="card stack">
+          <h2>۲. پلن</h2>
+          <LoadGate status={options.status === "ready" && !options.data ? "loading" : options.status} onRetry={options.reload}>
+            {options.data && options.data.length === 0 ? (
+              <StateCard title="پلن قابل فروشی نیست" text="پلنی با پروفایل معتبر و گروه فعال برای ساخت سرویس وجود ندارد." />
+            ) : (
+              <>
+                <Field
+                  label="پلن"
+                  help={{ title: "پروفایل و گروه", text: "هر پلن با یک پروفایل و گروه سرویس‌دهنده مرتبط است و سرویس همان‌جا ساخته می‌شود." }}
+                >
+                  <select value={productId} onChange={(e) => setProductId(e.target.value)}>
+                    <option value="">انتخاب کنید…</option>
+                    {options.data?.map((option) => (
+                      <option key={option.product_id} value={option.product_id} disabled={option.stock_limited && option.stock_available === 0}>
+                        {option.category_name} / {option.plan_name} — {formatBytes(option.traffic_bytes)}، {option.duration_days.toLocaleString("fa-IR")} روز
+                        {option.stock_limited ? `، موجودی ${option.stock_available.toLocaleString("fa-IR")}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                {chosen ? (
+                  <dl className="facts">
+                    <dt>پروفایل</dt><dd>{chosen.profile_label}</dd>
+                    <dt>گروه</dt>
+                    <dd>
+                      {chosen.group_name}{" "}
+                      {isStale(chosen.group_verified_at) ? <Badge tone="warn">تأیید قدیمی</Badge> : <Badge tone="good">تأییدشده</Badge>}
+                    </dd>
+                    <dt>موجودی</dt><dd>{chosen.stock_limited ? `${chosen.stock_available.toLocaleString("fa-IR")} عدد` : "نامحدود"}</dd>
+                  </dl>
+                ) : null}
+                {chosen && isStale(chosen.group_verified_at) ? (
+                  <Notice tone="warn">اطلاعات گروه قدیمی است. قبل از ساخت، سامانه گروه را از سرویس‌دهنده دوباره تأیید می‌کند؛ اگر در دسترس نباشد ساخت انجام نمی‌شود.</Notice>
+                ) : null}
+              </>
+            )}
+          </LoadGate>
+        </section>
+        <section className="card stack">
+          <h2>۳. دلیل</h2>
+          <Field label="دلیل ساخت (برای ثبت در لاگ)">
+            <textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+          <button type="button" className="button" disabled={!ready} onClick={() => setConfirming(true)}>
+            بررسی و تأیید نهایی
+          </button>
+        </section>
+      </div>
+      {confirming && customer && chosen ? (
+        <ConfirmDialog
+          title="ساخت سرویس رایگان"
+          summary={
+            <>
+              <p>
+                برای کاربر <strong dir="ltr">{telegramLabel(customer.username, customer.telegram_id)}</strong> یک سرویس «{chosen.plan_name}»
+                ({formatBytes(chosen.traffic_bytes)}، {chosen.duration_days.toLocaleString("fa-IR")} روز) ساخته می‌شود.
+              </p>
+              <p>هیچ مبلغی از کیف پول کاربر کم نمی‌شود و سفارش پرداختی ثبت نمی‌شود.{chosen.stock_limited ? " یک واحد از موجودی پلن کم می‌شود." : ""}</p>
+              <p>اعتبار از اولین اتصال کاربر شروع می‌شود.</p>
+            </>
+          }
+          confirmLabel="ساخت سرویس"
+          busy={create.busy}
+          error={create.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirming(false); create.clear(); }}
+        />
+      ) : null}
+    </>
+  );
+}

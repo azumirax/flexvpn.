@@ -25,7 +25,7 @@ def test_disposable_empty_upgrade_roundtrip_and_drift(engine):
     command.upgrade(config(), "0012_gift_flows")
     assert "product_inventory" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
-    assert migration_heads() == frozenset({"0019_renewal_codes"})
+    assert migration_heads() == frozenset({"0020_admin_core_scope"})
     command.check(config())
     command.downgrade(config(), "base")
     command.upgrade(config(), "head")
@@ -53,6 +53,11 @@ def test_upgrade_preserves_d3_financial_gift_audit_history(engine, data, legacy_
             t: c.execute(text(f'SELECT to_jsonb(t) FROM "{t}" t ORDER BY to_jsonb(t)::text')).all()
             for t in tables
         }
+    for table in ("roles", "role_permissions"):  # Phase 5-B1 adds defaulted scope/version
+        after[table] = [
+            ({k: v for k, v in row[0].items() if k not in {"scope", "version"}},)
+            for row in after[table]
+        ]
     assert before == after
     with Session(engine) as s:
         assert s.get(GiftConfirmation, oid)

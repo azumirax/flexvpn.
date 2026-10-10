@@ -26,6 +26,7 @@ from flexvpn.admin_auth import (
 from flexvpn.admin_sessions import (
     AuthenticationRequired,
     VerifiedAdminPrincipal,
+    consume_login_proof,
     create_admin_session,
     require_admin_permission,
 )
@@ -79,9 +80,16 @@ def telegram_login(data: TelegramLoginInput, request: Request, response: Respons
             max_age_seconds=settings.telegram_init_data_max_age_seconds,
         )
         with Session(request.app.state.database_engine) as session, session.begin():
+            principal = resolve_telegram_admin(session, verified)
+            consume_login_proof(
+                session,
+                digest=verified.init_data_digest,
+                expires_at=verified.authenticated_at
+                + timedelta(seconds=settings.telegram_init_data_max_age_seconds + 60),
+            )
             issued = create_admin_session(
                 session,
-                verified_principal=resolve_telegram_admin(session, verified),
+                verified_principal=principal,
                 lifetime_seconds=settings.admin_session_lifetime_seconds,
             )
     except (OSError, ValueError, PaymentAuthenticationRequired, AuthenticationRequired):
@@ -94,6 +102,7 @@ class AdminProfile(BaseModel):
     username: str | None
     is_owner: bool
     permissions: list[str]
+    scopes: dict[str, str]
     session_expires_at: datetime
 
 
@@ -109,6 +118,7 @@ def read_profile(principal: CurrentAdmin, session: AdminDatabase) -> AdminProfil
         username=username,
         is_owner=access.is_owner,
         permissions=sorted(code.value for code in access.permissions),
+        scopes={code.value: scope.value for code, scope in sorted(access.scopes.items())},
         session_expires_at=principal.expires_at,
     )
 

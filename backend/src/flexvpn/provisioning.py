@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn import inventory, subscriptions
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission, require_admin_scope
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.gifts import recipient_available
 from flexvpn.idempotency import Outcome, execute_once
@@ -245,10 +245,12 @@ class ManualServiceInput(BaseModel):
 def create_manual_service(
     session: Session, actor: AuthenticatedAdmin, *, key: str, data: ManualServiceInput
 ) -> UUID:
-    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
+    scope = require_admin_scope(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
+    scope.ensure(session, data.user_id)  # before any idempotent replay; re-checked under lock
     pipeline_lock(session)
 
     def effect() -> Outcome:
+        scope.ensure(session, data.user_id)
         subscriptions._user(session, data.user_id)
         if not recipient_available(session, data.user_id):
             raise ValueError("Customer unavailable")

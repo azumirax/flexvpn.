@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Exists
 
 from flexvpn.access import PermissionCode, require_telegram_admin
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission, require_admin_scope
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
@@ -180,14 +180,16 @@ def set_block(
     blocked: bool,
     reason: str,
 ) -> UUID:
-    require_admin_permission(session, actor, PermissionCode.USERS_BLOCK)
+    scope = require_admin_scope(session, actor, PermissionCode.USERS_BLOCK)
     if type(blocked) is not bool or not reason.strip() or len(reason) > 1000:
         raise ValueError("Boolean state and bounded reason required")
+    scope.ensure(session, user_id)  # before any idempotent replay; re-checked under lock below
 
     def effect() -> Outcome:
         from flexvpn.sms_config import pipeline_lock
 
         pipeline_lock(session)
+        scope.ensure(session, user_id)
         session.execute(select(User.id).where(User.id == user_id).with_for_update())
         if session.get(User, user_id) is None:
             raise LookupError("User not found")

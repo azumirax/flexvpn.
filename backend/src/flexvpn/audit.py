@@ -9,6 +9,7 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    CUSTOMER_ASSIGNED = "customer.assigned"
     TICKET_REPLIED = "ticket.replied"
     TICKET_ASSIGNED = "ticket.assigned"
     TICKET_CLOSED = "ticket.closed"

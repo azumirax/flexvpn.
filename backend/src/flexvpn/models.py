@@ -63,6 +63,8 @@ class Role(Base):
     __tablename__ = "roles"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(64), unique=True)
+    # Optimistic-concurrency token: editors submit the version they read.
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
 
 
 class Permission(Base):
@@ -72,9 +74,13 @@ class Permission(Base):
 
 class RolePermission(Base):
     __tablename__ = "role_permissions"
-    __table_args__ = (Index("ix_role_permissions_permission_role", "permission_key", "role_id"),)
+    __table_args__ = (
+        CheckConstraint("scope IN ('global', 'own')", name="ck_role_permission_scope"),
+        Index("ix_role_permissions_permission_role", "permission_key", "role_id"),
+    )
     role_id: Mapped[UUID] = mapped_column(ForeignKey("roles.id"), primary_key=True)
     permission_key: Mapped[str] = mapped_column(ForeignKey("permissions.key"), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(8), server_default="global")
 
 
 class AdminRole(Base):
@@ -82,6 +88,31 @@ class AdminRole(Base):
     __table_args__ = (Index("ix_admin_roles_role_admin", "role_id", "admin_id"),)
     admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"), primary_key=True)
     role_id: Mapped[UUID] = mapped_column(ForeignKey("roles.id"), primary_key=True)
+
+
+class CustomerAssignment(Base):
+    """At most one current scoped-Admin assignment per customer; history lives in the audit."""
+
+    __tablename__ = "customer_assignments"
+    __table_args__ = (Index("ix_customer_assignment_admin", "admin_id", "user_id"),)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    assigned_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    assigned_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class AdminLoginProof(Base):
+    """Digest of a consumed Telegram login proof, kept only for its freshness window."""
+
+    __tablename__ = "admin_login_proofs"
+    __table_args__ = (
+        CheckConstraint("digest ~ '^[0-9a-f]{64}$'", name="ck_admin_login_proof_digest"),
+        Index("ix_admin_login_proof_expiry", "expires_at"),
+    )
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Installation(Base):
@@ -123,7 +154,7 @@ class AdminAuditLog(Base):
                 "'subscription.enable_requested', 'provider.test_on_hold', "
                 "'provider.test_deleted', "
                 "'ticket.replied', 'ticket.assigned', 'ticket.closed', 'ticket.reopened', "
-                "'ticket.priority_changed')"
+                "'ticket.priority_changed', 'customer.assigned')"
             ),
             name="ck_admin_audit_action",
         ),

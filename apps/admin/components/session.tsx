@@ -27,13 +27,17 @@ function telegramInitData(): string {
   return typeof app?.initData === "string" ? app.initData : "";
 }
 
+export type FailReason =
+  | "forbidden" | "invalid" | "unavailable" | "unauthenticated" | "not_found" | "conflict";
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; reason: "forbidden" | "invalid" | "unavailable" | "unauthenticated" };
+  | { ok: false; reason: FailReason; code?: string };
+export type Method = "GET" | "POST" | "PUT";
 
 interface AdminContext {
   profile: AdminProfile;
   api: <T>(path: string) => Promise<ApiResult<T>>;
+  request: <T>(method: Method, path: string, body?: unknown, idempotencyKey?: string) => Promise<ApiResult<T>>;
   logout: () => Promise<void>;
 }
 
@@ -61,22 +65,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const api = useCallback(async <T,>(path: string): Promise<ApiResult<T>> => {
-    try {
-      const response = await fetch(path, { cache: "no-store" });
-      if (response.status === 401) {
-        // Never trust stale permission state: drop it and return to the safe screen.
-        setState({ status: "expired" });
-        return { ok: false, reason: "unauthenticated" };
+  const request = useCallback(
+    async <T,>(method: Method, path: string, body?: unknown, idempotencyKey?: string): Promise<ApiResult<T>> => {
+      try {
+        const headers: Record<string, string> = {};
+        if (body !== undefined) headers["Content-Type"] = "application/json";
+        if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+        const response = await fetch(path, {
+          method,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          cache: "no-store",
+        });
+        if (response.status === 401) {
+          // Never trust stale permission state: drop it and return to the safe screen.
+          setState({ status: "expired" });
+          return { ok: false, reason: "unauthenticated" };
+        }
+        if (response.status === 403) return { ok: false, reason: "forbidden" };
+        if (response.status === 404) return { ok: false, reason: "not_found" };
+        if (response.status === 400) return { ok: false, reason: "invalid" };
+        if (response.status === 409) {
+          const detail = (await response.json().catch(() => null)) as { code?: unknown } | null;
+          return { ok: false, reason: "conflict", code: typeof detail?.code === "string" ? detail.code : undefined };
+        }
+        if (!response.ok) return { ok: false, reason: "unavailable" };
+        if (response.status === 204) return { ok: true, data: undefined as T };
+        return { ok: true, data: (await response.json()) as T };
+      } catch {
+        return { ok: false, reason: "unavailable" };
       }
-      if (response.status === 403) return { ok: false, reason: "forbidden" };
-      if (response.status === 400) return { ok: false, reason: "invalid" };
-      if (!response.ok) return { ok: false, reason: "unavailable" };
-      return { ok: true, data: (await response.json()) as T };
-    } catch {
-      return { ok: false, reason: "unavailable" };
-    }
-  }, []);
+    },
+    [],
+  );
+  const api = useCallback(<T,>(path: string) => request<T>("GET", path), [request]);
 
   const logout = useCallback(async () => {
     try {
@@ -87,8 +109,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => (state.status === "ready" ? { profile: state.profile, api, logout } : null),
-    [state, api, logout],
+    () => (state.status === "ready" ? { profile: state.profile, api, request, logout } : null),
+    [state, api, request, logout],
   );
 
   if (value) {

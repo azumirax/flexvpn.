@@ -15,7 +15,11 @@ from flexvpn import provider_config as config
 from flexvpn import subscriptions
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
-from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permission
+from flexvpn.admin_sessions import (
+    AuthenticationRequired,
+    require_admin_permission,
+    require_admin_scope,
+)
 from flexvpn.customer_admin_api import Key
 from flexvpn.models import (
     ProductProviderMapping,
@@ -66,7 +70,6 @@ class ConnectionView(View):
     provider_type: str
     name: str
     endpoint: str
-    secret_ref: str
     enabled: bool
     created_at: datetime
     updated_at: datetime
@@ -378,8 +381,12 @@ def subscription_list(
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> list[Subscription]:
-    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
-    query = select(Subscription).order_by(Subscription.created_at, Subscription.id)
+    scope = require_admin_scope(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
+    query = (
+        select(Subscription)
+        .where(scope.user_filter(Subscription.user_id))
+        .order_by(Subscription.created_at, Subscription.id)
+    )
     if user_id is not None:
         query = query.where(Subscription.user_id == user_id)
     return list(session.scalars(query.limit(limit).offset(offset)))
@@ -388,10 +395,11 @@ def subscription_list(
 def _read_subscription(
     session: Session, actor: CurrentAdmin, subscription_id: UUID
 ) -> Subscription:
-    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
+    scope = require_admin_scope(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
     subscription = session.get(Subscription, subscription_id, populate_existing=True)
     if subscription is None:
         raise LookupError("Subscription not found")
+    scope.ensure(session, subscription.user_id)
     return subscription
 
 

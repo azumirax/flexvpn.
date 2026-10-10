@@ -2,34 +2,43 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
-import { canAccess, routeFor, visibleRoutes } from "../lib/routes";
+import { canAccess, drawerRoutes, isActive, primaryRoutes, routeFor, visibleRoutes } from "../lib/routes";
 import { useAdmin } from "./session";
 import { Icon, StateCard, STATES } from "./ui";
 
 export function Shell({ children }: { children: ReactNode }) {
   const { profile, logout } = useAdmin();
   const pathname = usePathname();
-  const routes = visibleRoutes(profile.permissions);
+  const [drawer, setDrawer] = useState(false);
   const current = routeFor(pathname);
   const allowed = !current || canAccess(current, profile.permissions);
   const name = profile.username ? `@${profile.username}` : "مدیر";
+  const secondary = drawerRoutes(profile.permissions);
+  const secondaryActive = secondary.some((route) => isActive(route, pathname));
 
-  const links = (
-    <>
-      {routes.map((route) => (
-        <Link
-          key={route.path}
-          href={route.path}
-          className="nav-link"
-          aria-current={route.path === pathname ? "page" : undefined}
-        >
-          <Icon name={route.icon} />
-          <span>{route.title}</span>
-        </Link>
-      ))}
-    </>
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- close the drawer after navigation
+    setDrawer(false);
+  }, [pathname]);
+  useEffect(() => {
+    if (!drawer) return;
+    const close = (event: KeyboardEvent) => event.key === "Escape" && setDrawer(false);
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [drawer]);
+
+  const link = (route: ReturnType<typeof visibleRoutes>[number]) => (
+    <Link
+      key={route.path}
+      href={route.path}
+      className="nav-link"
+      aria-current={isActive(route, pathname) ? "page" : undefined}
+    >
+      <Icon name={route.icon} />
+      <span>{route.title}</span>
+    </Link>
   );
 
   return (
@@ -45,14 +54,32 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
       </header>
       <nav className="sidebar" aria-label="ناوبری اصلی">
-        {links}
+        {visibleRoutes(profile.permissions).map(link)}
       </nav>
-      <main className="content">
-        {allowed ? children : <StateCard {...STATES.forbidden} />}
-      </main>
-      <nav className="bottom-nav" aria-label="ناوبری اصلی">
-        {links}
+      <main className="content">{allowed ? children : <StateCard {...STATES.forbidden} />}</main>
+      <nav className="bottom-nav" aria-label="ناوبری موبایل">
+        {primaryRoutes(profile.permissions).map(link)}
+        {secondary.length > 0 ? (
+          <button
+            type="button"
+            className="nav-link nav-more"
+            aria-expanded={drawer}
+            aria-controls="more-sections"
+            aria-current={secondaryActive ? "page" : undefined}
+            onClick={() => setDrawer(!drawer)}
+          >
+            <Icon name="menu" />
+            <span>بیشتر</span>
+          </button>
+        ) : null}
       </nav>
+      {drawer ? (
+        <div className="overlay drawer-overlay" role="presentation" onClick={() => setDrawer(false)}>
+          <nav id="more-sections" className="drawer card" aria-label="سایر بخش‌ها" onClick={(event) => event.stopPropagation()}>
+            {secondary.map(link)}
+          </nav>
+        </div>
+      ) : null}
     </div>
   );
 }
