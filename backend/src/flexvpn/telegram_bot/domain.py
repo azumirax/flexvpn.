@@ -149,6 +149,18 @@ class AutoRenewView:
     remaining_time_threshold_seconds: int
     traffic_enabled: bool
     remaining_traffic_threshold_bytes: int
+    # Set only while a recovery confirmation waits: the plan and price auto-renew would use now.
+    renewal_quote: PlanView | None = None
+
+
+@dataclass(frozen=True)
+class ServicePage:
+    items: list[ServiceView]
+    page: int
+    pages: int
+
+
+SERVICE_PAGE_SIZE = 8
 
 
 class BotDomain(OperationsMixin):
@@ -561,25 +573,52 @@ class BotDomain(OperationsMixin):
                 return "این سفارش دیگر قابل پرداخت نیست."
             return "پرداخت هنوز تأیید نشده است."
 
+    @staticmethod
+    def _service_ids(session: Session, user_id: UUID) -> list[UUID]:
+        return list(
+            session.scalars(
+                select(Subscription.id)
+                .where(
+                    Subscription.user_id == user_id,
+                    ~select(SubscriptionRestriction.subscription_id)
+                    .where(
+                        SubscriptionRestriction.subscription_id == Subscription.id,
+                        SubscriptionRestriction.reason.in_(["VOLUNTARY_DELETE", "REFUNDED"]),
+                    )
+                    .exists(),
+                )
+                .order_by(Subscription.created_at.desc(), Subscription.id)
+            )
+        )
+
     def services(self, actor: VerifiedCustomerPrincipal) -> list[ServiceView]:
         with Session(self.engine) as session, session.begin():
             user_id = require_customer(session, actor)
-            ids = list(
-                session.scalars(
-                    select(Subscription.id)
-                    .where(
-                        Subscription.user_id == user_id,
-                        ~select(SubscriptionRestriction.subscription_id)
-                        .where(
-                            SubscriptionRestriction.subscription_id == Subscription.id,
-                            SubscriptionRestriction.reason.in_(["VOLUNTARY_DELETE", "REFUNDED"]),
-                        )
-                        .exists(),
-                    )
-                    .order_by(Subscription.created_at.desc(), Subscription.id)
-                )
-            )
+            ids = self._service_ids(session, user_id)
             return [self._service(session, actor, subscription_id) for subscription_id in ids]
+
+    def services_page(
+        self, actor: VerifiedCustomerPrincipal, page: int, size: int = SERVICE_PAGE_SIZE
+    ) -> ServicePage:
+        """One page of the customer's own services; an out-of-range page is clamped."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            ids = self._service_ids(session, user_id)
+            pages = max(1, -(-len(ids) // size))
+            page = min(max(page, 0), pages - 1)
+            chunk = ids[page * size : (page + 1) * size]
+            return ServicePage(
+                [self._service(session, actor, subscription_id) for subscription_id in chunk],
+                page,
+                pages,
+            )
+
+    def service_page_index(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, size: int = SERVICE_PAGE_SIZE
+    ) -> int:
+        with Session(self.engine) as session:
+            ids = self._service_ids(session, require_customer(session, actor))
+            return ids.index(subscription_id) // size if subscription_id in ids else 0
 
     def _service(
         self, session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
@@ -663,7 +702,33 @@ class BotDomain(OperationsMixin):
                 config.remaining_time_threshold_seconds,
                 config.traffic_enabled,
                 config.remaining_traffic_threshold_bytes,
+                self._renewal_quote(session, subscription_id)
+                if service.auto_renew_enabled
+                and service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
+                else None,
             )
+
+    @staticmethod
+    def _renewal_quote(session: Session, subscription_id: UUID) -> PlanView | None:
+        """Read what auto-renew would charge: the entitlement's product at its current version."""
+        sub = session.get(Subscription, subscription_id)
+        term = (
+            session.get(SubscriptionTerm, sub.confirmed_term_id)
+            if sub is not None and sub.confirmed_term_id
+            else None
+        )
+        historical = session.get(ProductVersion, term.product_version_id) if term else None
+        version = resolve_current_version(session, historical.product_id) if historical else None
+        product = session.get(Product, version.product_id) if version else None
+        if version is None or product is None:
+            return None
+        return PlanView(
+            product.id,
+            product.name,
+            version.traffic_bytes,
+            version.duration_days,
+            version.selling_price_rials,
+        )
 
     def set_auto_renew(
         self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, enabled: bool

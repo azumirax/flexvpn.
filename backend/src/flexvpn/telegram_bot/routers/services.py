@@ -105,11 +105,49 @@ async def _show_service(
         second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id)))
     rows.append(second)
     rows.append([button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger")])
+    try:
+        page = await asyncio.to_thread(domain.service_page_index, actor, service.id)
+    except (ValueError, LookupError, PermissionError):
+        page = 0
     await edit_or_send(
         callback,
         _service_text(service),
-        keyboard(add_navigation(rows, Navigation(2, "menu:services"))),
+        keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}"))),
     )
+
+
+async def _show_services(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    page: int,
+) -> None:
+    listing = await asyncio.to_thread(bot_domain.services_page, customer, page)
+    rows = [
+        [
+            button(
+                f"{item.label} — {STATE_LABELS.get(item.state, 'نامشخص')}",
+                callback_data=cb("svc", item.id),
+            )
+        ]
+        for item in listing.items
+    ]
+    text = "<b>سرویس‌های من</b>\nیک سرویس را انتخاب کنید."
+    if not listing.items:
+        text = "هنوز سرویسی ندارید."
+        rows.append([button("خرید سرویس", callback_data="menu:buy", style="primary")])
+    elif listing.pages > 1:
+        pager = []
+        if listing.page > 0:
+            pager.append(button("قبلی ‹", callback_data=f"svcs:{listing.page - 1}"))
+        # Tapping the indicator re-renders the same page.
+        pager.append(
+            button(f"{listing.page + 1} / {listing.pages}", callback_data=f"svcs:{listing.page}")
+        )
+        if listing.page < listing.pages - 1:
+            pager.append(button("› بعدی", callback_data=f"svcs:{listing.page + 1}"))
+        rows.append(pager)
+    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
 
 
 @router.callback_query(F.data == "menu:services")
@@ -118,21 +156,20 @@ async def services_list(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    services = await asyncio.to_thread(bot_domain.services, customer)
-    rows = [
-        [
-            button(
-                f"{item.label} — {STATE_LABELS.get(item.state, 'نامشخص')}",
-                callback_data=cb("svc", item.id),
-            )
-        ]
-        for item in services
-    ]
-    text = "<b>سرویس‌های من</b>\nیک سرویس را انتخاب کنید."
-    if not services:
-        text = "هنوز سرویسی ندارید."
-        rows.append([button("خرید سرویس", callback_data="menu:buy", style="primary")])
-    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+    await _show_services(callback, customer, bot_domain, 0)
+
+
+@router.callback_query(F.data.startswith("svcs:"))
+async def services_page(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    value = (callback.data or "").split(":", 1)[1]
+    if not value.isascii() or not value.isdigit() or len(value) > 6:
+        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    await _show_services(callback, customer, bot_domain, int(value))
 
 
 @router.callback_query(F.data.startswith("svc:"))
@@ -405,25 +442,40 @@ def _auto_text(view: AutoRenewView) -> str:
         f"وضعیت عملیاتی: <b>{operation}</b>\n"
         f"شرط اجرا: {trigger_text}\n\n"
         "تمدید خودکار فقط از موجودی کیف پول انجام می‌شود و پرداخت بانکی خودکار ندارد."
-        + (
-            "\n\nموجودی شما اکنون کافی است. برای تمدید با پلن فعلی این سرویس تأیید کنید."
-            if service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
-            else ""
-        )
+        + _recovery_text(view)
+    )
+
+
+def _recovery_text(view: AutoRenewView) -> str:
+    if not (
+        view.service.auto_renew_enabled
+        and view.service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
+    ):
+        return ""
+    quote = view.renewal_quote
+    if quote is None:
+        return "\n\nپلن این سرویس فعلاً در دسترس نیست؛ تمدید انجام نمی‌شود."
+    return (
+        "\n\nموجودی شما اکنون کافی است. برای تمدید تأیید کنید:\n"
+        f"پلن: <b>{safe(quote.name)}</b>\n"
+        f"مبلغ: <b>{money_toman(quote.price_rial)} تومان</b> از موجودی کیف پول"
     )
 
 
 def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMarkup:
     desired = not view.service.auto_renew_enabled
     rows = []
-    if view.service.auto_renew_enabled and view.service.auto_renew_state == (
-        "WAITING_TOPUP_CONFIRMATION"
+    if (
+        view.service.auto_renew_enabled
+        and view.service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
+        and view.renewal_quote is not None
     ):
         rows.append(
             [
                 button(
                     "تأیید و تمدید",
-                    callback_data=cb("auto-rc", subscription_id, 1),
+                    # The shown price rides the tap so a changed price is re-shown, not charged.
+                    callback_data=cb("auto-rc", subscription_id, 1, view.renewal_quote.price_rial),
                     style="success",
                 ),
                 button("فعلاً نه", callback_data=cb("auto-rc", subscription_id, 0)),
@@ -491,10 +543,21 @@ async def auto_recovery(
         return
     try:
         parts = (callback.data or "").split(":")
-        if len(parts) != 3 or parts[2] not in {"0", "1"}:
+        accept = len(parts) == 4 and parts[2] == "1"
+        if not (accept or (len(parts) == 3 and parts[2] == "0")):
             raise ValueError
         subscription_id = unpack_uuid(parts[1])
-        await bot_domain.confirm_auto_recovery(customer, subscription_id, parts[2] == "1")
+        if accept:
+            if not parts[3].isascii() or not parts[3].isdigit():
+                raise ValueError
+            current = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
+            if current.renewal_quote is None or current.renewal_quote.price_rial != int(parts[3]):
+                await callback.answer("پلن یا مبلغ تغییر کرده است؛ صفحه به‌روز شد.", show_alert=True)
+                await edit_or_send(
+                    callback, _auto_text(current), _auto_markup(current, subscription_id)
+                )
+                return
+        await bot_domain.confirm_auto_recovery(customer, subscription_id, accept)
     except ProviderUnavailable:
         await callback.answer(
             "بررسی وضعیت سرویس فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True

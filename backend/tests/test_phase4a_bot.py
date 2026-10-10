@@ -70,6 +70,7 @@ class PhaseData:
     second_service: UUID
     first_provider_username: str
     domain: BotDomain
+    seed: object = None
 
 
 @pytest.fixture
@@ -124,6 +125,7 @@ def phase_data(engine, phase2_owner, bootstrap_config):
             second.id,
             first_binding.username,
             BotDomain(engine, bootstrap_config),
+            seed,
         )
     return result
 
@@ -320,6 +322,48 @@ def test_catalog_order_status_renewal_auto_renew_and_gift_purchase(phase_data, e
         key="phase4-gift",
     )
     assert gift.recipient.telegram_id == 700000099 and gift.kind == "purchase"
+
+
+def test_services_page_orders_clamps_and_excludes_deleted_and_foreign(phase_data, engine):
+    from flexvpn.models import Subscription, SubscriptionRestriction
+    from flexvpn.telegram_bot.domain import SERVICE_PAGE_SIZE
+
+    single = phase_data.domain.services_page(phase_data.actor, 0)
+    assert (single.page, single.pages, len(single.items)) == (0, 1, 2)
+    with Session(engine) as session, session.begin():
+        for _ in range(SERVICE_PAGE_SIZE + 3):
+            activate(session, phase_data.seed)
+    everything = [item.id for item in phase_data.domain.services(phase_data.actor)]
+    assert len(everything) == SERVICE_PAGE_SIZE + 5
+    first = phase_data.domain.services_page(phase_data.actor, 0)
+    last = phase_data.domain.services_page(phase_data.actor, 1)
+    assert (first.pages, last.pages) == (2, 2)
+    assert len(first.items) == SERVICE_PAGE_SIZE and len(last.items) == 5
+    assert [item.id for item in first.items + last.items] == everything  # Order is unchanged.
+    # Stale or tampered pages clamp instead of failing.
+    assert phase_data.domain.services_page(phase_data.actor, 99).page == 1
+    assert phase_data.domain.services_page(phase_data.actor, -4).page == 0
+    # The detail screen's Back lands on the page that holds the service.
+    assert phase_data.domain.service_page_index(phase_data.actor, everything[0]) == 0
+    assert phase_data.domain.service_page_index(phase_data.actor, everything[-1]) == 1
+    # A service deleted after the page was rendered disappears and the last page shrinks.
+    with Session(engine) as session, session.begin():
+        for sub_id in everything[SERVICE_PAGE_SIZE - 1 : -1]:
+            session.add(SubscriptionRestriction(subscription_id=sub_id, reason="VOLUNTARY_DELETE"))
+    shrunk = phase_data.domain.services_page(phase_data.actor, 1)
+    assert (shrunk.page, shrunk.pages) == (0, 1)
+    assert [item.id for item in shrunk.items] == everything[: SERVICE_PAGE_SIZE - 1] + [
+        everything[-1]
+    ]
+    # Another customer never sees these services, and cannot locate them by page.
+    with Session(engine) as session, session.begin():
+        stranger = link_telegram_identity(session, telegram_id=700000555, username="stranger")
+        stranger_actor = VerifiedCustomerPrincipal(stranger.user_id)
+        owned = session.get(Subscription, everything[0])
+        assert owned is not None and owned.user_id != stranger.user_id
+    empty = phase_data.domain.services_page(stranger_actor, 0)
+    assert (empty.items, empty.page, empty.pages) == ([], 0, 1)
+    assert phase_data.domain.service_page_index(stranger_actor, everything[0]) == 0
 
 
 def test_order_intent_keys_replay_taps_but_separate_confirmations(phase_data):
@@ -580,7 +624,10 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
     monkeypatch.setattr(services, "edit_or_send", rendered)
     callback = SimpleNamespace(data="menu:services", answer=AsyncMock())
     domain = SimpleNamespace(
-        services=MagicMock(return_value=[first, second]),
+        services_page=MagicMock(
+            return_value=SimpleNamespace(items=[first, second], page=0, pages=1)
+        ),
+        service_page_index=MagicMock(return_value=0),
         service=MagicMock(return_value=first),
         propose_service_label=MagicMock(
             return_value=LabelProposal(uuid4(), "خانه", "خانه-2", True)
