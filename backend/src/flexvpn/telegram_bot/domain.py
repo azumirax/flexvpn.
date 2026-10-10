@@ -10,7 +10,16 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn import auto_renew, gifts, orders, paid_checkout, referrals, test_offers, wallet
+from flexvpn import (
+    auto_renew,
+    gifts,
+    orders,
+    paid_checkout,
+    referrals,
+    renewal_codes,
+    test_offers,
+    wallet,
+)
 from flexvpn.access import PermissionCode, has_permission
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.bot_appearance import EffectiveEmoji, effective
@@ -55,8 +64,10 @@ from flexvpn.models import (
 )
 from flexvpn.service_labels import LabelProposal, confirm_label, ensure_label, propose_label
 from flexvpn.sms_config import now
+from flexvpn.storage import FileService
 from flexvpn.subscription_alerts import trusted_usage
 from flexvpn.telegram_bot.dashboard import DashboardStats
+from flexvpn.telegram_bot.operations import PANEL_PERMISSIONS, OperationsMixin
 
 
 @dataclass(frozen=True)
@@ -64,6 +75,7 @@ class DashboardView:
     stats: DashboardStats
     test_available: bool
     emoji_admin: bool
+    admin_panel: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,12 +158,25 @@ class AutoRenewView:
     remaining_time_threshold_seconds: int
     traffic_enabled: bool
     remaining_traffic_threshold_bytes: int
+    # Set only while a recovery confirmation waits: the plan and price auto-renew would use now.
+    renewal_quote: PlanView | None = None
 
 
-class BotDomain:
-    def __init__(self, engine: Engine, config: BootstrapConfig):
+@dataclass(frozen=True)
+class ServicePage:
+    items: list[ServiceView]
+    page: int
+    pages: int
+
+
+SERVICE_PAGE_SIZE = 8
+
+
+class BotDomain(OperationsMixin):
+    def __init__(self, engine: Engine, config: BootstrapConfig, files: FileService | None = None):
         self.engine = engine
         self.config = config
+        self._files = files
 
     def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
         with Session(self.engine) as session, session.begin():
@@ -233,6 +258,10 @@ class BotDomain:
                 bool(
                     admin_id
                     and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE)
+                ),
+                bool(
+                    admin_id
+                    and any(has_permission(session, admin_id, code) for code in PANEL_PERMISSIONS)
                 ),
             )
 
@@ -486,6 +515,70 @@ class BotDomain:
                 confirmation=gifts.ConfirmedGift(recipient),
             )
 
+    def issue_renewal_code(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+    ) -> renewal_codes.IssuedRenewalCode:
+        with Session(self.engine) as session, session.begin():
+            return renewal_codes.issue_code(session, actor, subscription_id)
+
+    def revoke_renewal_code(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> bool:
+        with Session(self.engine) as session, session.begin():
+            return renewal_codes.revoke_code(session, actor, subscription_id)
+
+    def resolve_renewal_code(
+        self, actor: VerifiedCustomerPrincipal, raw: str
+    ) -> renewal_codes.ResolvedRenewalCode:
+        with Session(self.engine) as session, session.begin():
+            return renewal_codes.resolve_code(session, actor, raw)
+
+    def code_renewal_plans(self, actor: VerifiedCustomerPrincipal, code_id: UUID) -> list[PlanView]:
+        with Session(self.engine) as session, session.begin():
+            require_customer(session, actor)
+            sub = renewal_codes.subscription_for(session, code_id)
+            return [
+                plan
+                for category in list_enabled_categories(session)
+                for plan in self._plans(session, category.id, sub.provider_group_id)
+            ]
+
+    def code_renewal_preview(
+        self, actor: VerifiedCustomerPrincipal, code_id: UUID, product_id: UUID
+    ) -> tuple[PlanView, str]:
+        with Session(self.engine) as session, session.begin():
+            require_customer(session, actor)
+            sub = renewal_codes.subscription_for(session, code_id)
+            product = session.get(Product, product_id)
+            version = resolve_current_version(session, product_id)
+            if product is None or version is None:
+                raise ValueError("Plan unavailable")
+            orders.require_renewal_group(session, version_id=version.id, subscription_id=sub.id)
+            return (
+                PlanView(
+                    product.id,
+                    product.name,
+                    version.traffic_bytes,
+                    version.duration_days,
+                    version.selling_price_rials,
+                ),
+                sub.state,
+            )
+
+    def create_code_renewal_order(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        code_id: UUID,
+        product_id: UUID,
+        *,
+        key: str,
+    ) -> gifts.GiftView:
+        # No pre-validation here: a double tap replays through execute_once, while the code
+        # state is revalidated and consumed only inside the first order-creation transaction.
+        with Session(self.engine) as session, session.begin():
+            confirmation = renewal_codes.confirmation_for(session, actor, code_id)
+            return gifts.create_gift_order(
+                session, actor, key=key, product_id=product_id, confirmation=confirmation
+            )
+
     def _attempt_key(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
         # One deterministic key per attempt generation: double taps replay the same attempt,
         # while an expired window gets a fresh one instead of replaying the closed attempt.
@@ -553,25 +646,52 @@ class BotDomain:
                 return "این سفارش دیگر قابل پرداخت نیست."
             return "پرداخت هنوز تأیید نشده است."
 
+    @staticmethod
+    def _service_ids(session: Session, user_id: UUID) -> list[UUID]:
+        return list(
+            session.scalars(
+                select(Subscription.id)
+                .where(
+                    Subscription.user_id == user_id,
+                    ~select(SubscriptionRestriction.subscription_id)
+                    .where(
+                        SubscriptionRestriction.subscription_id == Subscription.id,
+                        SubscriptionRestriction.reason.in_(["VOLUNTARY_DELETE", "REFUNDED"]),
+                    )
+                    .exists(),
+                )
+                .order_by(Subscription.created_at.desc(), Subscription.id)
+            )
+        )
+
     def services(self, actor: VerifiedCustomerPrincipal) -> list[ServiceView]:
         with Session(self.engine) as session, session.begin():
             user_id = require_customer(session, actor)
-            ids = list(
-                session.scalars(
-                    select(Subscription.id)
-                    .where(
-                        Subscription.user_id == user_id,
-                        ~select(SubscriptionRestriction.subscription_id)
-                        .where(
-                            SubscriptionRestriction.subscription_id == Subscription.id,
-                            SubscriptionRestriction.reason.in_(["VOLUNTARY_DELETE", "REFUNDED"]),
-                        )
-                        .exists(),
-                    )
-                    .order_by(Subscription.created_at.desc(), Subscription.id)
-                )
-            )
+            ids = self._service_ids(session, user_id)
             return [self._service(session, actor, subscription_id) for subscription_id in ids]
+
+    def services_page(
+        self, actor: VerifiedCustomerPrincipal, page: int, size: int = SERVICE_PAGE_SIZE
+    ) -> ServicePage:
+        """One page of the customer's own services; an out-of-range page is clamped."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            ids = self._service_ids(session, user_id)
+            pages = max(1, -(-len(ids) // size))
+            page = min(max(page, 0), pages - 1)
+            chunk = ids[page * size : (page + 1) * size]
+            return ServicePage(
+                [self._service(session, actor, subscription_id) for subscription_id in chunk],
+                page,
+                pages,
+            )
+
+    def service_page_index(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, size: int = SERVICE_PAGE_SIZE
+    ) -> int:
+        with Session(self.engine) as session:
+            ids = self._service_ids(session, require_customer(session, actor))
+            return ids.index(subscription_id) // size if subscription_id in ids else 0
 
     def _service(
         self, session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
@@ -655,7 +775,33 @@ class BotDomain:
                 config.remaining_time_threshold_seconds,
                 config.traffic_enabled,
                 config.remaining_traffic_threshold_bytes,
+                self._renewal_quote(session, subscription_id)
+                if service.auto_renew_enabled
+                and service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
+                else None,
             )
+
+    @staticmethod
+    def _renewal_quote(session: Session, subscription_id: UUID) -> PlanView | None:
+        """Read what auto-renew would charge: the entitlement's product at its current version."""
+        sub = session.get(Subscription, subscription_id)
+        term = (
+            session.get(SubscriptionTerm, sub.confirmed_term_id)
+            if sub is not None and sub.confirmed_term_id
+            else None
+        )
+        historical = session.get(ProductVersion, term.product_version_id) if term else None
+        version = resolve_current_version(session, historical.product_id) if historical else None
+        product = session.get(Product, version.product_id) if version else None
+        if version is None or product is None:
+            return None
+        return PlanView(
+            product.id,
+            product.name,
+            version.traffic_bytes,
+            version.duration_days,
+            version.selling_price_rials,
+        )
 
     def set_auto_renew(
         self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, enabled: bool

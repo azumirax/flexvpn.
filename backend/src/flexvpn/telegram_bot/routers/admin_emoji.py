@@ -153,7 +153,7 @@ async def emoji_menu(
     await edit_or_send(
         callback,
         "<b>مدیریت ایموجی‌ها</b>\nنگاشت معنایی موردنظر را انتخاب کنید.",
-        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        keyboard(add_navigation(rows, Navigation(2, "admin:menu"))),
     )
 
 

@@ -61,7 +61,9 @@ def main_menu_rows(
         ]
     )
     rows.extend(optional[index : index + 2] for index in range(0, len(optional), 2))
-    if view.emoji_admin:
+    if view.admin_panel:
+        rows.append([button("پنل مدیریت", callback_data="admin:menu")])
+    elif view.emoji_admin:
         rows.append([button("مدیریت ایموجی‌ها", callback_data="emoji:menu")])
     return rows
 
@@ -114,6 +116,6 @@ async def show_dashboard(
     await dashboard_message(
         event,
         caption=caption,
-        image=render_png(view.stats),
+        image=await asyncio.to_thread(render_png, view.stats),
         reply_markup=keyboard(rows),
     )

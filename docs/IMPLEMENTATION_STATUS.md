@@ -1,5 +1,57 @@
 # Implementation status
 
+## Phase 4-B — notifications, support and service lifecycle — 2026-10-10
+
+Branch `feat/phase4-b-notifications-support-service-lifecycle` from main `ec49ecd`; migration
+head `0018_notify_support_lifecycle`. Details: [PHASE4B_CHECKPOINT.md](PHASE4B_CHECKPOINT.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Telegram delivery consumer | Verified locally | Outbox claim/ack, per-recipient ledger, sent-once/uncertain-never-resent, permanent vs retryable vs flood classification, bounded backoff, blocked-customer skip, admin permission recheck (`test_phase4b_notifications.py`) |
+| Notification templates | Verified locally | Defaults, safe variable allowlist, mandatory flags, audited versioned overrides and admin API (`test_phase4b_notifications.py`, `test_phase4b_support.py`) |
+| Usage/time warnings | Verified locally | Highest-only, once per cycle, exhaustion suppresses lower warnings, expiry notice once |
+| Support tickets | Verified locally | Customer/admin lifecycle, isolation, attachment sniffing/privacy, duplicate updates, open cap, RBAC, stale versions, append-only history, audit (`test_phase4b_support.py`) |
+| Broadcasts | Verified locally | ALL/BUYERS (gift purchaser counts, beneficiary-only excluded), own-chat copy/forward source, idempotent creation, no duplicate delivery, progress counts (`test_phase4b_lifecycle.py`) |
+| Service link/QR/timeline/deletion | Verified locally with synthetic provider adapter | Owner-only link, purchaser denied, no state change on view, in-memory QR, safe timeline, deletion blockers/tombstone/history preservation, read-back reconciliation, foreign-account refusal (`test_phase4b_lifecycle.py`) |
+| Late payment in bot | Verified locally | Window/ownership gating, idempotent claim, late receipt for manual review (`test_phase4b_bot.py`) |
+| Link rotation | Verified locally with source-derived synthetic panel | `rotate_link` provider operation, pre-dispatch credential-digest baseline, single `revoke_sub` call, read-back reconciliation (mutated timeout → success, unmutated timeout → failure, mixed → uncertain/manual review), ownership mismatch, owner-only/duplicate/concurrent requests, entitlement unchanged (`test_phase4b_rotation.py`); not live-tested |
+| Gift renewal | Verified locally | One-time owner-issued renewal code (digest only, 48h, single use) selects the target; bound to the order at creation; existing order/payment/fulfillment path (`test_renewal_codes.py`); not live-tested |
+| Live Telegram / PasarGuard / deployment | Environment-unverified | Not exercised |
+
+Issues found and fixed during Phase 4-B: no consumer delivered any customer/admin outbox
+intent; `broadcast.expand` only ran under Celery beat, which the Compose stack does not start
+(the bot delivery loop now also consumes it); flood control must defer, not complete, unclaimed
+batch items; legacy migration tests asserted the 0017 head; Docker Compose bot lacked the
+private-file volume needed for ticket attachments.
+
+Validation (local PostgreSQL 16.15 and Redis; CI uses PostgreSQL 17):
+
+- Backend full suite after the final (link-rotation) changes: **1294 passed** (2 existing
+  deprecation warnings). Focused Phase 4-B tests: **67** (notifications 16, support/admin API 10,
+  broadcast/service lifecycle 11, Telegram handlers/late payment 14, link rotation 14,
+  migration 2).
+- `uv sync --frozen`, `uv lock --check`; Ruff check and format check (174 files); strict mypy
+  (106 source files) — all passed. New dependency: `segno` 1.6.6 (pure-Python QR, no transitive
+  dependencies), pinned in `uv.lock`.
+- Alembic: empty disposable database upgrade → check → downgrade base → upgrade → check, head
+  `0018_notify_support_lifecycle`, no drift; 0017↔0018 round trip and guarded downgrade tested.
+- Installed wheel outside the checkout: readiness probe (database, schema, Redis) true; router
+  build and in-memory QR generation from the wheel succeeded.
+- `docker compose config --quiet` passed. Image build could not complete in this sandbox:
+  pip inside the build container rejects the sandbox's TLS-intercepting proxy certificate.
+  Container smoke is left to CI.
+- Web: no web files changed; web checks not re-run.
+
+## Phase 4-A quality/UX audit on the Phase 4-B branch — 2026-10-10
+
+| Defect | Fix |
+| --- | --- |
+| Order, gift, renewal and link-rotation idempotency keys were derived from the Telegram message ID; because Home edits the same dashboard message, a later purchase/renewal/rotation of the same item replayed the earlier intent (an old order, or a rotation that never ran) | Confirmation buttons carry a per-render nonce (`order-new`, `gift-buy`, `renew-buy`, `svc-rot-ok`); double taps still replay one intent, a re-rendered confirmation is a new intent; nonce-free buttons fail closed |
+| `/start` did not leave an active text-input flow, so the next message could be consumed by a stale prompt | `/start` clears FSM state |
+| Auto-renew showed «در انتظار تأیید شما» with no way to confirm (the backend recovery decision had no Telegram entry) | Confirm/decline buttons call `auto_renew.confirm_recovery_ready` with a deterministic per-request key; provider failures are reported generically |
+| Replacing a screen that could not be edited (text → dashboard photo, over-long caption) left the old screen and keyboard live | The old message is deleted best-effort after the replacement is sent |
+| Dashboard PNG rendered on the event loop | Rendered in a worker thread; empty service timeline has an explicit message |
+
 ## Phase 4-A release-candidate audit — 2026-10-09
 
 Audited from `5e33ab56b549f7e386aeef7ac9688513599ebbaa` against the code, Phase 2/3 invariants and
@@ -67,7 +119,7 @@ Python files; strict focused mypy passed 19 source files. The payment web app pa
 BFF security integration, TypeScript check, ESLint, and production build. The existing
 Starlette/httpx deprecation warning remains non-failing.
 
-Gift renewal remains deferred because no authoritative `CurrentGiftLink` lifecycle exists.
+Gift renewal is implemented through one-time renewal codes (see PHASE4B_CHECKPOINT.md).
 Wallet top-up remains support-assisted only and creates no financial state. Full tickets,
 generic Telegram outbox delivery, broadcasts, config/QR rotation/deletion/timeline, Admin web
 UI, general customer Mini App, x-ui, deployment and Phase 4-B/5 remain deferred. Real Telegram
@@ -502,7 +554,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q17 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Existing provider boundary extended with internal verified observations; live PasarGuard adapter pending |
 | Q18 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Database partial unique index enforces one enabled PasarGuard master; live integration pending |
 | Q19 | Admin catalog and configuration | 2, 5 | In progress | Authenticated immutable-target group/version mapping API verified; nodes/templates and dashboard pending |
-| Q20 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Append-only confirmed usage/freshness/history verified; bot rename/display and supported URL rotation pending |
+| Q20 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Usage/history, bot rename/display and Phase 4-B `revoke_sub` link rotation verified locally; live panel validation pending |
 | Q21 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q22 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q23 | Payment-only Mini App boundary | 3, 4, 6 | In progress | Verified bot order handoff; no customer dashboard or account views |
@@ -528,7 +580,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q43 | Telegram / identity | 2, 4 | Not started | Authenticated native flows, real counts, one-time onboarding |
 | Q44 | Support / notifications | 4, 5 | Not started | Assigned tickets, media, direct messages and rate-limited segmented broadcasts |
 | Q45 | Subscriptions / PasarGuard | 2, 3, 4, 5 | Not started | Verified provider contract; trial, first-connect, renewal, rollover and retries |
-| Q46 | Campaigns / gifts / lotteries | 3, 5 | In progress | D.1 discounts and D.3 gift purchase/renewal backend verified; raw current-link resolver, final UI and other campaign/lottery features deferred |
+| Q46 | Campaigns / gifts / lotteries | 3, 5 | In progress | D.1 discounts and D.3 gift purchase/renewal backend verified; gift renewal by one-time code implemented in Phase 4-B; other campaign/lottery features deferred |
 | Q47 | Admin / access / reports | 2, 5 | In progress | Admin session boundary verified; external login, dashboard and exports remain |
 | Q48 | Admin / access / reports | 2, 5 | In progress | Authenticated session revocation and live RBAC verified; owner role editor and UI visibility remain |
 | Q49 | Admin / access / reports | 2, 5 | Not started | Authenticated action/visibility permissions, correct dashboard and exports |
@@ -890,10 +942,10 @@ See [PHASE3D3.md](PHASE3D3.md) for contracts and exact validation evidence.
 | Capability | Status | Evidence |
 | --- | --- | --- |
 | Exact recipient resolution, confirmation snapshots, gift purchase | Verified backend | `gifts.py`, retained gift history and PostgreSQL guards |
-| Gift renewal after trusted current-link resolution | Verified backend | Owner/version boundary; existing renewal and refund rollback |
+| Gift renewal after trusted target resolution | Verified backend | Target supplied by a one-time renewal code (Phase 4-B); existing renewal and refund rollback |
 | Funding, ownership/privacy, purchaser financial attribution | Verified backend | Existing order/settlement/refund integration; safe per-party views |
 | Durable notices and safe admin visibility | Verified backend | Deduplicated gift intents; `gifts.read` protected routes |
-| Raw current-link resolver, live provider operations, final UI | Deferred | No authoritative current-link registry or provider mutation contract yet |
+| Live provider operations | Deferred | Raw-link resolution is intentionally not implemented; gift renewal uses one-time codes |
 | D.4 auto-renew and TestOffer provisioning | Deferred | Outside D.3 |
 
 No main merge or deployment. Readiness requires exact final-SHA backend/web/container CI.

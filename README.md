@@ -72,6 +72,11 @@ token fails at startup. Start it only against the intended bot:
 docker compose --profile bot up -d bot
 ```
 
+The bot process also runs the durable Telegram delivery loop (notifications, ticket replies and
+broadcasts from the transactional outbox), so it mounts the private-file volume for ticket
+attachments and receipt evidence. Provider-side service deletion runs in the worker only when
+`FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1`, like other provider mutations.
+
 CI never polls Telegram: it runs the bot image with a command override that loads the
 read-only installed configuration and builds the routers. Token authenticity, real Telegram
 behavior, DNS and HTTPS are not validated by the wizard.
