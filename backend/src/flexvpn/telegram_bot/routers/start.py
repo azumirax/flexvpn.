@@ -4,6 +4,7 @@ import asyncio
 
 from aiogram import Bot, F, Router
 from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
@@ -27,7 +28,11 @@ async def command_start(
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    state: FSMContext | None = None,
 ) -> None:
+    if state is not None:
+        # A restart of the conversation must not leave a stale text prompt consuming input.
+        await state.clear()
     token = _referral_token(message)
     if token:
         # Attribute before the channel gate so a first visitor's invitation is not lost.

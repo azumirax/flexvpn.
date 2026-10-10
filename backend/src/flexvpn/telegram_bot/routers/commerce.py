@@ -9,21 +9,27 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.renewal_codes import MESSAGES
+from flexvpn.support import sniff
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain, CategoryView, PlanView
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership
 from flexvpn.telegram_bot.ui import (
+    AttachmentTooLarge,
     add_navigation,
     button,
     edit_or_send,
+    incoming_attachment,
     keyboard,
     money_toman,
     safe,
 )
 
 router = Router(name="commerce")
+# Telegram transport bound; the payment policy's own receipt limit is enforced by the service.
+RECEIPT_MAX_BYTES = 10 * 1024 * 1024
 
 
 class GiftPurchase(StatesGroup):
@@ -31,10 +37,17 @@ class GiftPurchase(StatesGroup):
     selecting = State()
 
 
-def _message_key(callback: CallbackQuery, prefix: str, identity: UUID) -> str:
-    message_id = callback.message.message_id if isinstance(callback.message, Message) else 0
-    chat_id = callback.message.chat.id if isinstance(callback.message, Message) else 0
-    return f"{prefix}:{chat_id}:{message_id}:{identity}"
+class GiftRenewal(StatesGroup):
+    code = State()
+    selecting = State()
+
+
+def split_intent(data: str, prefix: str, *, identities: int = 1) -> tuple[list[UUID], str]:
+    """Parse `prefix:<uuid>...:<nonce>`; the nonce is minted when the confirmation is rendered."""
+    parts = data.split(":")
+    if len(parts) != identities + 2 or parts[0] != prefix:
+        raise ValueError("Malformed callback")
+    return [unpack_uuid(item) for item in parts[1:-1]], valid_nonce(parts[-1])
 
 
 def _categories_markup(
@@ -68,7 +81,8 @@ async def buy_menu(
         return
     rows = [
         [button("خرید برای خودم", callback_data="buy:self", style="primary")],
-        [button("خرید هدیه", callback_data="gift:start")],
+        [button("خرید هدیه جدید", callback_data="gift:start")],
+        [button("تمدید هدیه با کد", callback_data="giftcode:start")],
     ]
     await edit_or_send(
         callback,
@@ -127,7 +141,13 @@ async def purchase_confirmation(
         f"مبلغ: <b>{money_toman(plan.price_rial)} تومان</b>"
     )
     rows = [
-        [button("تأیید و ساخت سفارش", callback_data=cb("order-new", product_id), style="success")]
+        [
+            button(
+                "تأیید و ساخت سفارش",
+                callback_data=cb("order-new", product_id, new_nonce()),
+                style="success",
+            )
+        ]
     ]
     await edit_or_send(
         callback,
@@ -166,12 +186,12 @@ async def create_purchase_order(
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
     try:
-        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        (product_id,), nonce = split_intent(callback.data or "", "order-new")
         order = await asyncio.to_thread(
             bot_domain.create_order,
             customer,
             product_id,
-            key=_message_key(callback, "telegram-order", product_id),
+            key=f"telegram-order:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سفارش قابل ایجاد نیست؛ دوباره انتخاب کنید.", show_alert=True)
@@ -240,7 +260,90 @@ async def payment_status(
         await callback.answer("وضعیت سفارش در دسترس نیست.", show_alert=True)
         return
     rows = [[button("بررسی دوباره", callback_data=cb("pay-status", order_id))]]
+    late = await asyncio.to_thread(bot_domain.late_state, customer, order_id)
+    if late.available:
+        text += (
+            "\n\nمهلت پرداخت عادی تمام شده است. اگر پیش از این واریز کرده‌اید، "
+            "از «واریز خارج از زمان» رسید را برای بررسی دستی بفرستید؛ "
+            "در غیر این صورت با «پرداخت» یک پرداخت جدید بسازید."
+        )
+        rows.insert(0, [button("واریز خارج از زمان", callback_data=cb("pay-late", order_id))])
+        rows.insert(1, [button("پرداخت جدید", callback_data=cb("pay", order_id))])
     await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+
+
+class LateReceipt(StatesGroup):
+    waiting_receipt = State()
+
+
+@router.callback_query(F.data.startswith("pay-late:"))
+async def late_payment_start(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        await asyncio.to_thread(bot_domain.create_late_claim, customer, order_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("مهلت واریز خارج از زمان به پایان رسیده است.", show_alert=True)
+        return
+    await state.set_state(LateReceipt.waiting_receipt)
+    await state.update_data(late_order=pack_uuid(order_id))
+    await edit_or_send(
+        callback,
+        "<b>واریز خارج از زمان</b>\n"
+        "تصویر یا فایل PDF رسید واریز را بفرستید. این رسید به‌صورت دستی بررسی می‌شود "
+        "و تا تأیید، سفارش پرداخت‌شده محسوب نمی‌شود.",
+        keyboard(add_navigation([], Navigation(2, cb("pay-status", order_id)))),
+    )
+
+
+@router.message(LateReceipt.waiting_receipt)
+async def late_payment_receipt(
+    message: Message,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    data = await state.get_data()
+    try:
+        order_id = unpack_uuid(str(data.get("late_order", "")))
+        downloaded = await incoming_attachment(bot, message, maximum=RECEIPT_MAX_BYTES)
+        if downloaded is None:
+            await message.answer("تصویر یا فایل PDF رسید را بفرستید.")
+            return
+        content = downloaded[0]
+        kind = sniff(content)
+        if kind is None or kind[0] not in ("image/jpeg", "image/png", "application/pdf"):
+            raise AttachmentTooLarge("Unsupported receipt")
+        await asyncio.to_thread(
+            bot_domain.submit_late_receipt,
+            customer,
+            order_id,
+            content,
+            kind[0],
+            f"telegram-late-receipt:{message.chat.id}:{message.message_id}",
+        )
+    except AttachmentTooLarge:
+        await message.answer("رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.")
+        return
+    except (ValueError, LookupError, PermissionError):
+        await state.clear()
+        await message.answer("ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.")
+        return
+    await state.clear()
+    await message.answer(
+        "✅ رسید ثبت شد و به‌صورت دستی بررسی می‌شود. نتیجه را در همین ربات اطلاع می‌دهیم.",
+        reply_markup=keyboard(
+            add_navigation(
+                [[button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))]],
+                Navigation(1, "nav:home"),
+            )
+        ),
+    )
 
 
 @router.callback_query(F.data == "gift:start")
@@ -331,7 +434,15 @@ async def gift_plan_confirmation(
         return
     data = await state.get_data()
     back = f"gift-cat:{data.get('gift_category', '')}"
-    rows = [[button("تأیید خرید هدیه", callback_data=cb("gift-buy", product_id), style="success")]]
+    rows = [
+        [
+            button(
+                "تأیید خرید هدیه",
+                callback_data=cb("gift-buy", product_id, new_nonce()),
+                style="success",
+            )
+        ]
+    ]
     await edit_or_send(
         callback,
         f"<b>{safe(plan.name)}</b>\nمبلغ: <b>{money_toman(plan.price_rial)} تومان</b>",
@@ -355,16 +466,172 @@ async def gift_create(
         await callback.answer("فرایند هدیه منقضی شده است.", show_alert=True)
         return
     try:
-        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        (product_id,), nonce = split_intent(callback.data or "", "gift-buy")
         gift = await asyncio.to_thread(
             bot_domain.create_gift_order,
             customer,
             lookup,
             product_id,
-            key=_message_key(callback, "telegram-gift", product_id),
+            key=f"telegram-gift:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
         await callback.answer("گیرنده یا پلن دیگر معتبر نیست؛ دوباره شروع کنید.", show_alert=True)
+        return
+    await state.clear()
+    await _show_order(callback, gift.order_id, gift.amount_rial)
+
+
+@router.callback_query(F.data == "giftcode:start")
+async def giftcode_start(callback: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(GiftRenewal.code)
+    await edit_or_send(
+        callback,
+        "کد تمدید هدیه را که صاحب سرویس به شما داده است بفرستید.",
+        keyboard(add_navigation([], Navigation(2, "menu:buy"))),
+    )
+
+
+@router.message(GiftRenewal.code)
+async def giftcode_resolve(
+    message: Message,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        target = await asyncio.to_thread(
+            bot_domain.resolve_renewal_code, customer, message.text or ""
+        )
+    except PermissionError as error:
+        await message.answer(str(error) or MESSAGES["invalid"])
+        return
+    except (ValueError, LookupError):
+        await message.answer(MESSAGES["invalid"])
+        return
+    await state.set_state(GiftRenewal.selecting)
+    await state.update_data(giftcode_id=pack_uuid(target.code_id))
+    username = (
+        f"@{target.beneficiary_username}" if target.beneficiary_username else "بدون نام کاربری"
+    )
+    rows = [[button("تأیید و انتخاب پلن", callback_data="giftcode:plans", style="success")]]
+    await message.answer(
+        f"سرویس: <b>{safe(target.label)}</b>\n"
+        f"صاحب سرویس: <b>{safe(username)}</b> (<code>{target.beneficiary_telegram_id}</code>)",
+        reply_markup=keyboard(add_navigation(rows, Navigation(2, "menu:buy"))),
+    )
+
+
+async def _code_id(callback: CallbackQuery, state: FSMContext) -> UUID | None:
+    value = (await state.get_data()).get("giftcode_id")
+    try:
+        return unpack_uuid(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+@router.callback_query(F.data == "giftcode:plans", GiftRenewal.selecting)
+async def giftcode_plans(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    code_id = await _code_id(callback, state)
+    try:
+        if code_id is None:
+            raise ValueError("expired")
+        plans = await asyncio.to_thread(bot_domain.code_renewal_plans, customer, code_id)
+    except (ValueError, LookupError, PermissionError):
+        await state.clear()
+        await callback.answer(MESSAGES["unavailable"], show_alert=True)
+        return
+    rows = [
+        [
+            button(
+                f"{item.name} — {money_toman(item.price_rial)} تومان",
+                callback_data=cb("giftcode-plan", item.id),
+            )
+        ]
+        for item in plans
+    ]
+    await edit_or_send(
+        callback,
+        "<b>پلن تمدید هدیه</b>\nپلن موردنظر را انتخاب کنید."
+        if rows
+        else "در حال حاضر پلن سازگاری برای این سرویس وجود ندارد.",
+        keyboard(add_navigation(rows, Navigation(3, "menu:buy"))),
+    )
+
+
+@router.callback_query(F.data.startswith("giftcode-plan:"), GiftRenewal.selecting)
+async def giftcode_confirmation(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    code_id = await _code_id(callback, state)
+    try:
+        if code_id is None:
+            raise ValueError("expired")
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        plan, service_state = await asyncio.to_thread(
+            bot_domain.code_renewal_preview, customer, code_id, product_id
+        )
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer(MESSAGES["unavailable"], show_alert=True)
+        return
+    from flexvpn.telegram_bot.routers.services import _renewal_validity
+
+    rows = [
+        [
+            button(
+                "تأیید و ساخت سفارش",
+                callback_data=cb("giftcode-buy", product_id, new_nonce()),
+                style="success",
+            )
+        ]
+    ]
+    await edit_or_send(
+        callback,
+        f"<b>{safe(plan.name)}</b>\n"
+        f"{_renewal_validity(service_state, plan.duration_days)}\n"
+        f"مبلغ: <b>{money_toman(plan.price_rial)} تومان</b>",
+        keyboard(add_navigation(rows, Navigation(4, "giftcode:plans"))),
+    )
+
+
+@router.callback_query(F.data.startswith("giftcode-buy:"), GiftRenewal.selecting)
+async def giftcode_create(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    code_id = await _code_id(callback, state)
+    try:
+        if code_id is None:
+            raise ValueError("expired")
+        (product_id,), nonce = split_intent(callback.data or "", "giftcode-buy")
+        gift = await asyncio.to_thread(
+            bot_domain.create_code_renewal_order,
+            customer,
+            code_id,
+            product_id,
+            key=f"telegram-giftrenew:{pack_uuid(code_id)}:{product_id}:{nonce}",
+        )
+    except PermissionError as error:
+        await state.clear()
+        await callback.answer(str(error) or MESSAGES["invalid"], show_alert=True)
+        return
+    except (ValueError, LookupError):
+        await callback.answer(MESSAGES["unavailable"], show_alert=True)
         return
     await state.clear()
     await _show_order(callback, gift.order_id, gift.amount_rial)

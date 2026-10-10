@@ -40,6 +40,9 @@ def subscription_operations() -> None:
 
             paid_maintenance(engine)
             provider_maintenance(engine)
+            from flexvpn.service_lifecycle import revocation_maintenance
+
+            revocation_maintenance(engine)
     finally:
         engine.dispose()
 

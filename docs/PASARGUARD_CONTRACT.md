@@ -54,7 +54,7 @@ FlexVPN stores logical secret references only and never invokes these key-manage
 | Delete | DELETE `/api/user/by-id/{user_id}` | MUTATION_VERIFIED_DEFERRED; users.delete |
 | Reset usage | POST `/api/user/by-id/{user_id}/reset` | MUTATION_VERIFIED_DEFERRED; users.reset_usage |
 | Activate next plan | POST `/api/user/by-id/{user_id}/active_next` | MUTATION_VERIFIED_DEFERRED; users.activate_next_plan |
-| Rotate link/proxy credentials | POST `/api/user/by-id/{user_id}/revoke_sub` | MUTATION_VERIFIED_DEFERRED; users.revoke_sub |
+| Rotate link/proxy credentials | POST `/api/user/by-id/{user_id}/revoke_sub` | MUTATION_IMPLEMENTED (Phase 4-B); users.revoke_sub; read-back by credential digests |
 | Native FlexVPN idempotency/reconciliation | No proven server idempotency key | UNKNOWN |
 | Exact historical first VPN session timestamp | No dedicated field proven | UNSUPPORTED by these reads |
 
@@ -127,7 +127,14 @@ URLs need not be byte-for-byte stable across reads. Treat them as secrets, not i
 exists. `revoke_user_sub` records sub_revoked_at and regenerates proxy credentials too.
 E.1 holds the returned URL only in a redacted normalized descriptor, never follows it,
 persists it, or returns it through an Admin diagnostic. Empty/malformed/insecure links fail
-closed for use. Link rotation and old-token rejection need controlled testing in E.2.
+closed for use. Phase 4-B source verification: `revoke_user_sub` sets `sub_revoked_at` and
+regenerates proxy credentials (`build_revoked_proxy_settings` + fresh random defaults); limit,
+expiry, groups and status are unchanged. Subscription lookup rejects a token when
+`sub_revoked_at > created_at`, and token `created_at` is `ceil(time.time())`, so a token minted
+in the same second just before the revoke remains valid. `UserResponse` includes
+`proxy_settings` (credentials) but not `sub_revoked_at`; FlexVPN therefore reconciles a lost
+response by comparing SHA-256 digests of the regenerated credentials and never stores them raw.
+A controlled live rotation test (old-link rejection on the real panel) is still pending.
 Groups select enabled inbound sets; nodes and their coefficients are separate infrastructure.
 No DIRECT/TUNNEL taxonomy or node provisioning semantics are inferred.
 

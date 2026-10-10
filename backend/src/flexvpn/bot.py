@@ -1,6 +1,7 @@
 """Executable aiogram polling runtime for the native FlexVPN customer bot."""
 
 import asyncio
+import contextlib
 import logging
 
 from aiogram import Bot, Dispatcher
@@ -14,6 +15,7 @@ from flexvpn.settings import Settings
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
 from flexvpn.telegram_bot.routers import build_router
+from flexvpn.telegram_delivery import AiogramSender, run_forever
 
 
 async def run(config: BootstrapConfig, settings: Settings) -> None:
@@ -30,6 +32,8 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
     router.callback_query.middleware(NavigationStateMiddleware())
     dispatcher.include_router(router)
     domain = BotDomain(engine, config)
+    # Durable outbox delivery shares this process's token, session and Telegram rate budget.
+    delivery = asyncio.create_task(run_forever(engine, AiogramSender(bot)), name="delivery")
     try:
         await dispatcher.start_polling(
             bot,
@@ -37,6 +41,9 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
             bot_domain=domain,
         )
     finally:
+        delivery.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await delivery
         await dispatcher.storage.close()
         await bot.session.close()
         engine.dispose()

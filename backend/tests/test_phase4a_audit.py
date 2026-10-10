@@ -179,7 +179,10 @@ def test_service_list_is_always_compact_first(monkeypatch):
     only = SimpleNamespace(id=uuid4(), label="سرویس آبی", state="active")
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
-    domain = SimpleNamespace(services=MagicMock(return_value=[only]), service=MagicMock())
+    domain = SimpleNamespace(
+        services_page=MagicMock(return_value=SimpleNamespace(items=[only], page=0, pages=1)),
+        service=MagicMock(),
+    )
     callback = SimpleNamespace(data="menu:services", answer=AsyncMock())
     asyncio.run(services.services_list(callback, actor, domain))
     domain.service.assert_not_called()

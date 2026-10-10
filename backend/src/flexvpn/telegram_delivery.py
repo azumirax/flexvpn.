@@ -1,0 +1,378 @@
+"""Durable Telegram delivery consumer for notification and broadcast outbox intents.
+
+Claim/ack uses the existing outbox. Each recipient has one ledger row; a row moves to
+`sending` in a committed transaction before the network call and to `sent` only after
+Telegram returns a message ID. A crash between those points leaves an expired `sending`
+row that becomes `uncertain` and is never resent, so redelivery cannot duplicate a
+message. No database transaction or lock is held across a Telegram request.
+"""
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Protocol
+from uuid import UUID
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from flexvpn.models import NotificationDelivery, TelegramIdentity
+from flexvpn.notifications import DELIVERABLE_EVENTS, Content, Copy, Message, content, recipients
+from flexvpn.outbox import Claim, acknowledge, claim_events
+
+logger = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 5
+SEND_LEASE = timedelta(seconds=90)
+EVENT_LEASE = timedelta(minutes=5)
+TERMINAL = ("sent", "failed", "skipped", "uncertain")
+
+
+class DeliveryError(Exception):
+    """Classified Telegram failure; `retry_after` is set only for flood control."""
+
+    def __init__(self, code: str, *, retryable: bool, retry_after: float | None = None):
+        self.code, self.retryable, self.retry_after = code, retryable, retry_after
+        super().__init__(code)
+
+
+class Sender(Protocol):
+    async def send(self, chat_id: int, item: Content) -> int: ...
+
+
+def classify(error: Exception) -> DeliveryError:
+    from aiogram.exceptions import (
+        TelegramBadRequest,
+        TelegramForbiddenError,
+        TelegramNetworkError,
+        TelegramNotFound,
+        TelegramRetryAfter,
+        TelegramServerError,
+        TelegramUnauthorizedError,
+    )
+
+    if isinstance(error, DeliveryError):
+        return error
+    if isinstance(error, TelegramRetryAfter):
+        return DeliveryError("telegram.flood", retryable=True, retry_after=error.retry_after)
+    if isinstance(error, TelegramForbiddenError):
+        # Blocked bot, deactivated account or kicked chat: never retried.
+        return DeliveryError("telegram.forbidden", retryable=False)
+    if isinstance(error, TelegramBadRequest | TelegramNotFound):
+        text = str(error).casefold()
+        if "chat not found" in text or "user not found" in text:
+            return DeliveryError("telegram.chat_not_found", retryable=False)
+        if "too long" in text:
+            return DeliveryError("telegram.message_too_long", retryable=False)
+        if "message to copy not found" in text or "message to forward not found" in text:
+            return DeliveryError("telegram.source_missing", retryable=False)
+        if "can't be copied" in text or "can't be forwarded" in text or "protected" in text:
+            return DeliveryError("telegram.unsupported_source", retryable=False)
+        return DeliveryError("telegram.bad_request", retryable=False)
+    if isinstance(error, TelegramUnauthorizedError):
+        return DeliveryError("telegram.unauthorized", retryable=True)
+    if isinstance(error, TelegramNetworkError | TelegramServerError | TimeoutError | OSError):
+        return DeliveryError("telegram.transient", retryable=True)
+    return DeliveryError("telegram.unexpected", retryable=True)
+
+
+class AiogramSender:
+    def __init__(self, bot: object):
+        self.bot = bot
+
+    async def send(self, chat_id: int, item: Content) -> int:
+        from aiogram import Bot
+        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        if isinstance(item, Copy):
+            if item.forward:
+                sent = await bot.forward_message(chat_id, item.from_chat_id, item.message_id)
+                return sent.message_id
+            copied = await bot.copy_message(chat_id, item.from_chat_id, item.message_id)
+            return copied.message_id
+        markup = None
+        if item.buttons:
+            markup = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(text=label, callback_data=value)
+                        if kind == "callback"
+                        else InlineKeyboardButton(text=label, url=value)
+                        for label, value, kind in row
+                    ]
+                    for row in item.buttons
+                ]
+            )
+        # Plain text: template values are never interpreted as Telegram markup.
+        message = await bot.send_message(chat_id, item.text, parse_mode=None, reply_markup=markup)
+        return message.message_id
+
+
+@dataclass
+class BatchResult:
+    sent: int = 0
+    failed: int = 0
+    skipped: int = 0
+    pause_until: datetime | None = None
+
+
+def _now(session: Session) -> datetime:
+    value = session.scalar(select(func.clock_timestamp()))
+    assert isinstance(value, datetime)
+    return value
+
+
+def plan(engine: Engine, claim: Claim) -> None:
+    from flexvpn.models import BroadcastJob
+
+    with Session(engine) as session, session.begin():
+        if session.scalar(
+            select(NotificationDelivery.id).where(NotificationDelivery.event_id == claim.event_id)
+        ):
+            return
+        broadcast_id = None
+        if claim.event_type == "broadcast.deliver":
+            job = session.get(BroadcastJob, UUID(str(claim.payload.get("job_id"))))
+            broadcast_id = job.id if job else None
+        users = recipients(session, claim)
+        if users:
+            session.execute(
+                insert(NotificationDelivery)
+                .values(
+                    [
+                        {
+                            "event_id": claim.event_id,
+                            "recipient_user_id": user,
+                            "broadcast_id": broadcast_id,
+                        }
+                        for user in dict.fromkeys(users)
+                    ]
+                )
+                .on_conflict_do_nothing(constraint="uq_notification_recipient")
+            )
+
+
+def _expire_uncertain(session: Session, event_id: UUID) -> None:
+    at = _now(session)
+    session.execute(
+        update(NotificationDelivery)
+        .where(
+            NotificationDelivery.event_id == event_id,
+            NotificationDelivery.status == "sending",
+            NotificationDelivery.claim_until <= at,
+        )
+        .values(
+            status="uncertain", claim_until=None, completed_at=at, error_code="telegram.uncertain"
+        )
+    )
+
+
+def _start(engine: Engine, claim: Claim, delivery_id: UUID) -> tuple[int, Content] | None:
+    """Fresh authorization/render, then commit `sending`; None means nothing to send now."""
+    with Session(engine) as session, session.begin():
+        row = session.scalar(
+            select(NotificationDelivery)
+            .where(NotificationDelivery.id == delivery_id)
+            .with_for_update(skip_locked=True)
+        )
+        at = _now(session)
+        if row is None or row.status != "pending" or row.next_attempt_at > at:
+            return None
+        chat_id = session.scalar(
+            select(TelegramIdentity.telegram_id).where(
+                TelegramIdentity.user_id == row.recipient_user_id
+            )
+        )
+        item = content(session, claim, row.recipient_user_id) if chat_id else None
+        if chat_id is None or item is None or (isinstance(item, Message) and not item.text.strip()):
+            row.status, row.completed_at, row.error_code = "skipped", at, "notification.skipped"
+            return None
+        row.status, row.claim_until = "sending", at + SEND_LEASE
+        row.attempt_count += 1
+        return chat_id, item
+
+
+def _finish(
+    engine: Engine, delivery_id: UUID, *, message_id: int | None, error: DeliveryError | None
+) -> str:
+    with Session(engine) as session, session.begin():
+        row = session.scalar(
+            select(NotificationDelivery)
+            .where(NotificationDelivery.id == delivery_id)
+            .with_for_update()
+        )
+        at = _now(session)
+        if row is None or row.status != "sending":
+            # The lease expired and another worker already classified it uncertain.
+            return row.status if row else "missing"
+        row.claim_until = None
+        if error is None:
+            assert message_id is not None
+            row.status, row.completed_at = "sent", at
+            row.telegram_message_id, row.error_code = message_id, None
+        elif error.retryable and row.attempt_count < MAX_ATTEMPTS:
+            delay = error.retry_after or min(1800, 30 * 2 ** (row.attempt_count - 1))
+            row.status, row.error_code = "pending", error.code
+            row.next_attempt_at = at + timedelta(seconds=delay)
+        else:
+            code = error.code if not error.retryable else "telegram.retry_exhausted"
+            row.status, row.completed_at, row.error_code = "failed", at, code
+        return row.status
+
+
+def _settle_event(engine: Engine, claim: Claim, pause_until: datetime | None) -> None:
+    with Session(engine) as session:
+        open_rows = list(
+            session.scalars(
+                select(NotificationDelivery.next_attempt_at).where(
+                    NotificationDelivery.event_id == claim.event_id,
+                    NotificationDelivery.status.not_in(TERMINAL),
+                )
+            )
+        )
+        at = _now(session)
+    try:
+        if not open_rows:
+            acknowledge(engine, claim)
+        else:
+            retry_at = max(min(open_rows), at + timedelta(seconds=5))
+            if pause_until is not None:
+                retry_at = max(retry_at, pause_until)
+            acknowledge(engine, claim, failure="telegram.pending", retry_at=retry_at)
+    except ValueError:
+        # Lease expired while sending; the ledger still prevents duplicate sends.
+        logger.warning("Telegram delivery claim %s expired before acknowledgement", claim.event_id)
+
+
+async def deliver(engine: Engine, sender: Sender, claim: Claim, result: BatchResult) -> None:
+    await asyncio.to_thread(plan, engine, claim)
+
+    def pending() -> list[UUID]:
+        with Session(engine) as session, session.begin():
+            _expire_uncertain(session, claim.event_id)
+            return list(
+                session.scalars(
+                    select(NotificationDelivery.id)
+                    .where(
+                        NotificationDelivery.event_id == claim.event_id,
+                        NotificationDelivery.status == "pending",
+                        NotificationDelivery.next_attempt_at <= func.clock_timestamp(),
+                    )
+                    .order_by(NotificationDelivery.created_at, NotificationDelivery.id)
+                )
+            )
+
+    for delivery_id in await asyncio.to_thread(pending):
+        if result.pause_until is not None:
+            break
+        started = await asyncio.to_thread(_start, engine, claim, delivery_id)
+        if started is None:
+            result.skipped += 1
+            continue
+        chat_id, item = started
+        try:
+            message_id = await sender.send(chat_id, item)
+        except Exception as raw:  # noqa: BLE001 - classified and retained without content
+            error = classify(raw)
+            status = await asyncio.to_thread(
+                _finish, engine, delivery_id, message_id=None, error=error
+            )
+            logger.info("Telegram delivery %s: %s (%s)", delivery_id, status, error.code)
+            result.failed += status == "failed"
+            if error.retry_after is not None or error.code == "telegram.unauthorized":
+                pause = error.retry_after or 60.0
+                result.pause_until = await asyncio.to_thread(_pause_until, engine, pause)
+            continue
+        await asyncio.to_thread(_finish, engine, delivery_id, message_id=message_id, error=None)
+        result.sent += 1
+    await asyncio.to_thread(_settle_event, engine, claim, result.pause_until)
+
+
+def _defer(engine: Engine, claim: Claim, until: datetime) -> None:
+    try:
+        acknowledge(engine, claim, failure="telegram.flood_wait", retry_at=until)
+    except ValueError:
+        logger.warning("Telegram delivery claim %s expired before deferral", claim.event_id)
+
+
+def _retry_event(engine: Engine, claim: Claim) -> None:
+    # Unexpected planning/rendering faults back off; a persistent fault slows to hours.
+    delay = 60 if claim.attempt_count < 20 else 6 * 3600
+    try:
+        acknowledge(
+            engine,
+            claim,
+            failure="telegram.processing_failed",
+            retry_at=_pause_until(engine, delay),
+        )
+    except ValueError:
+        logger.warning("Telegram delivery claim %s expired before retry", claim.event_id)
+
+
+def _pause_until(engine: Engine, seconds: float) -> datetime:
+    with Session(engine) as session:
+        return _now(session) + timedelta(seconds=seconds)
+
+
+def _expand(engine: Engine, claim: Claim) -> None:
+    from flexvpn.customer_controls import expand_broadcast
+
+    try:
+        with Session(engine) as session, session.begin():
+            expand_broadcast(session, claim.aggregate_id)
+    except Exception:
+        logger.exception("Broadcast expansion %s failed", claim.aggregate_id)
+        acknowledge(
+            engine,
+            claim,
+            failure="broadcast.expansion_failed",
+            retry_at=_pause_until(engine, 60),
+        )
+    else:
+        acknowledge(engine, claim)
+
+
+async def process_batch(engine: Engine, sender: Sender, *, limit: int = 50) -> BatchResult:
+    result = BatchResult()
+    claims = await asyncio.to_thread(
+        claim_events,
+        engine,
+        limit=limit,
+        lease=EVENT_LEASE,
+        event_types=(*DELIVERABLE_EVENTS, "broadcast.expand"),
+    )
+    for index, claim in enumerate(claims):
+        if result.pause_until is not None:
+            # Flood control: return unprocessed claims for a later attempt.
+            for remaining in claims[index:]:
+                await asyncio.to_thread(_defer, engine, remaining, result.pause_until)
+            break
+        if claim.event_type == "broadcast.expand":
+            await asyncio.to_thread(_expand, engine, claim)
+            continue
+        try:
+            await deliver(engine, sender, claim, result)
+        except Exception:
+            logger.exception("Telegram delivery event %s failed", claim.event_id)
+            await asyncio.to_thread(_retry_event, engine, claim)
+    return result
+
+
+async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 3.0) -> None:
+    while True:
+        try:
+            result = await process_batch(engine, sender)
+        except Exception:
+            logger.exception("Telegram delivery batch failed")
+            await asyncio.sleep(30)
+            continue
+        if result.pause_until is not None:
+            remaining = result.pause_until - datetime.now(result.pause_until.tzinfo)
+            await asyncio.sleep(max(1.0, remaining.total_seconds()))
+        elif not (result.sent or result.failed or result.skipped):
+            await asyncio.sleep(idle_seconds)

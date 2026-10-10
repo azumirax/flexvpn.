@@ -288,6 +288,14 @@ def settle_order(
             payload={"order_id": str(order.id)},
             deduplication_key=f"order.fulfill.{order.id}",
         )
+        enqueue(
+            session,
+            event_type="customer.order_paid",
+            aggregate_type="order",
+            aggregate_id=order.id,
+            payload={"order_id": str(order.id)},
+            deduplication_key=f"customer.paid.{order.id}",
+        )
         from flexvpn.gifts import notify_gift
 
         notify_gift(session, order.id, "settled")

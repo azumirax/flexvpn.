@@ -322,6 +322,13 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
             record_problem(session, order_id, definitive=True)
         elif operation.status == "succeeded":
             row.state = "delivered"
+            notify(
+                session,
+                "customer.service_ready",
+                order_id,
+                f"customer.ready.{order_id}",
+                order_id=str(order_id),
+            )
             if row.first_problem_at is not None:
                 _admin_notice(session, order_id, "resolved")
             term = session.get(SubscriptionTerm, operation.term_id)
