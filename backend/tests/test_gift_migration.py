@@ -30,7 +30,7 @@ def test_gift_disposable_roundtrip_and_drift(engine, monkeypatch):
         command.upgrade(config(), "0011_refunds_reversals")
         assert "gift_confirmations" not in inspect(migration).get_table_names()
         command.upgrade(config(), "head")
-        assert migration_heads() == frozenset({"0019_renewal_codes"})
+        assert migration_heads() == frozenset({"0020_admin_core_scope"})
         command.check(config())
         command.downgrade(config(), "0011_refunds_reversals")
         command.upgrade(config(), "head")
@@ -94,7 +94,7 @@ def test_sql_raw_gift_order_requires_confirmation(engine, data):
         )
 
 
-def test_legacy_financial_history_is_not_rewritten(engine, data, phase2_owner):
+def test_legacy_financial_history_is_not_rewritten(engine, data, phase2_owner, historical_scopes):
     from test_promotions_controls import grant
 
     from flexvpn.models import OrderFunding, ServiceOrder, WalletHold

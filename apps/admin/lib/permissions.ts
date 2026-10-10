@@ -1,0 +1,66 @@
+// Persian labels for permission codes (presentation only; the backend owns the registry).
+
+export const PERMISSION_LABELS: Record<string, string> = {
+  "users.read": "مشاهدهٔ کاربران", "users.manage": "مدیریت کاربران و ارجاع", "users.block": "مسدودسازی کاربران",
+  "subscriptions.read": "مشاهدهٔ سرویس‌ها", "subscriptions.manage": "مدیریت سرویس‌ها و ساخت دستی",
+  "catalog.read": "مشاهدهٔ دسته‌ها و پلن‌ها", "catalog.manage": "مدیریت دسته‌ها و پلن‌ها",
+  "pricing.read": "مشاهدهٔ قیمت‌ها", "pricing.manage": "انتشار قیمت و نسخهٔ پلن",
+  "inventory.read": "مشاهدهٔ موجودی", "inventory.manage": "مدیریت موجودی",
+  "providers.read": "مشاهدهٔ سرویس‌دهنده", "providers.manage": "مدیریت سرویس‌دهنده و پروفایل",
+  "trials.read": "مشاهدهٔ تست‌ها", "trials.manage": "مدیریت تست‌ها و ریست",
+  "admins.read": "مشاهدهٔ ادمین‌ها", "admins.manage": "مدیریت ادمین‌ها",
+  "roles.read": "مشاهدهٔ نقش‌ها", "roles.manage": "مدیریت نقش‌ها",
+  "audit.read": "مشاهدهٔ لاگ فعالیت‌ها",
+  "payment_review.read": "مشاهدهٔ بررسی پرداخت", "payment_review.accept": "تأیید پرداخت",
+  "payment_review.reject": "رد پرداخت", "payment_review.cash_credit": "شارژ نقدی",
+  "sms.read": "مشاهدهٔ پیامک", "sms.manage": "مدیریت پیامک", "parsers.manage": "مدیریت تحلیل‌گر بانک",
+  "payments.manage": "مدیریت پرداخت", "wallet_admin.read": "مشاهدهٔ کیف پول",
+  "wallet_admin.adjust": "تعدیل کیف پول", "refunds.read": "مشاهدهٔ بازپرداخت",
+  "refunds.review": "بررسی بازپرداخت", "refunds.payout": "پرداخت بازپرداخت",
+  "refunds.policy.manage": "سیاست بازپرداخت", "discounts.read": "مشاهدهٔ تخفیف‌ها",
+  "discounts.manage": "مدیریت تخفیف‌ها", "promotional.read": "مشاهدهٔ اعتبار هدیه",
+  "promotional.grant": "اعطای اعتبار هدیه", "referral.read": "مشاهدهٔ معرفی", "referral.manage": "مدیریت معرفی",
+  "broadcasts.manage": "پیام همگانی", "channels.manage": "کانال‌ها", "guides.manage": "راهنماها",
+  "support.manage": "تنظیمات پشتیبانی", "support_tickets.read": "مشاهدهٔ تیکت‌ها",
+  "support_tickets.manage": "مدیریت تیکت‌ها", "gifts.read": "مشاهدهٔ هدیه‌ها",
+  "auto_renew.read": "مشاهدهٔ تمدید خودکار", "auto_renew.manage": "مدیریت تمدید خودکار",
+  "notification_settings.read": "مشاهدهٔ اعلان‌ها", "notification_settings.manage": "مدیریت اعلان‌ها",
+  "bot_appearance.manage": "ظاهر ربات",
+};
+
+export function permissionLabel(code: string): string {
+  return PERMISSION_LABELS[code] ?? code;
+}
+
+export type Scope = "global" | "own";
+
+export function scopeLabel(scope: string): string {
+  return scope === "own" ? "فقط کاربران من" : "همهٔ کاربران";
+}
+
+export const SCOPE_HELP =
+  "«همهٔ کاربران» یعنی دسترسی به تمام مشتریان؛ «فقط کاربران من» یعنی فقط مشتریانی که به این ادمین ارجاع شده‌اند.";
+
+// Management errors the backend may report as short codes → Persian messages.
+const MESSAGES: Record<string, string> = {
+  stale: "اطلاعات در این فاصله تغییر کرده است. صفحه را تازه کنید و دوباره تلاش کنید.",
+  not_found: "مورد درخواستی پیدا نشد.",
+  forbidden: "برای این کار دسترسی ندارید.",
+  exceeds_authority: "شما نمی‌توانید دسترسی بیش از دسترسی خودتان بدهید یا ادمین قوی‌تر از خودتان را مدیریت کنید.",
+  owner_protected: "حساب مالک سامانه قابل تغییر نیست.",
+  owner_role_protected: "نقش مالک سامانه قابل ایجاد یا ویرایش نیست.",
+  self_change: "تغییر حساب خودتان از اینجا ممکن نیست؛ از ادمین دیگری بخواهید.",
+  already_admin: "این کاربر قبلاً ادمین شده است.",
+  name_taken: "این نام قبلاً استفاده شده است.",
+  scope_not_applicable: "این دسترسی فقط به‌صورت «همهٔ کاربران» قابل تعریف است.",
+  duplicate_permission: "یک دسترسی دو بار انتخاب شده است.",
+  assignee_unavailable: "ادمین انتخاب‌شده فعال نیست.",
+  identity_inactive: "حساب این کاربر غیرفعال است.",
+  unavailable: "این عملیات در وضعیت فعلی ممکن نیست.",
+  conflict: "این عملیات با اطلاعات موجود هم‌خوان نیست.",
+  invalid: "اطلاعات واردشده معتبر نیست.",
+};
+
+export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {
+  return (code && MESSAGES[code]) || fallback;
+}

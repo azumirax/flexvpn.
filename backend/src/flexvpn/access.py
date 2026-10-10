@@ -1,13 +1,22 @@
 """Internal RBAC checks; an admin UUID is not a login credential."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import and_, exists, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, exists, select, true
+from sqlalchemy.orm import QueryableAttribute, Session
 
-from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission, User
+from flexvpn.models import (
+    Admin,
+    AdminRole,
+    CustomerAssignment,
+    Installation,
+    Role,
+    RolePermission,
+    User,
+)
 
 
 class PermissionCode(StrEnum):
@@ -70,63 +79,141 @@ class PermissionDenied(Exception):
     pass
 
 
-def has_permission(session: Session, admin_id: UUID, permission: PermissionCode | str) -> bool:
-    """Fresh database check: union of assigned roles, active user/admin, default deny.
+class Scope(StrEnum):
+    GLOBAL = "global"
+    OWN = "own"
 
-    Wildcard access is limited to the installed owner with the owner role. Known
-    permission codes only: a misspelling must not succeed even for the owner.
-    """
-    if permission not in PermissionCode:
-        return False
+
+# Only these permissions have object-level enforcement (customer-owned resources). An OWN grant
+# on any other permission is never effective, so unscoped code paths cannot be widened by it.
+SCOPABLE = frozenset(
+    {
+        PermissionCode.USERS_READ,
+        PermissionCode.USERS_BLOCK,
+        PermissionCode.SUBSCRIPTIONS_READ,
+        PermissionCode.SUBSCRIPTIONS_MANAGE,
+    }
+)
+
+
+def _rows(session: Session, admin_id: UUID, keys: tuple[str, ...] | None) -> list[tuple[str, str]]:
+    """(permission_key, scope) for grants that count: wildcard only for the installed owner."""
     owner = exists(select(Installation.id).where(Installation.owner_admin_id == Admin.id))
     query = (
-        select(Admin.id)
-        .join(User, User.id == Admin.user_id)
-        .join(AdminRole, AdminRole.admin_id == Admin.id)
-        .join(Role, Role.id == AdminRole.role_id)
-        .join(RolePermission, RolePermission.role_id == Role.id)
-        .where(
-            Admin.id == admin_id,
-            Admin.is_active.is_(True),
-            User.is_active.is_(True),
-            or_(
-                RolePermission.permission_key == permission,
-                and_(RolePermission.permission_key == "*", Role.name == "owner", owner),
-            ),
-        )
-        .limit(1)
-    )
-    return session.scalar(query) is not None
-
-
-@dataclass(frozen=True)
-class AdminAccess:
-    permissions: frozenset[PermissionCode]
-    is_owner: bool
-
-
-def effective_access(session: Session, admin_id: UUID) -> AdminAccess:
-    """Current permission codes for UI presentation; same rules as has_permission."""
-    owner = exists(select(Installation.id).where(Installation.owner_admin_id == Admin.id))
-    rows = session.execute(
-        select(RolePermission.permission_key, Role.name, owner)
+        select(RolePermission.permission_key, RolePermission.scope, Role.name, owner)
         .select_from(Admin)
         .join(User, User.id == Admin.user_id)
         .join(AdminRole, AdminRole.admin_id == Admin.id)
         .join(Role, Role.id == AdminRole.role_id)
         .join(RolePermission, RolePermission.role_id == Role.id)
         .where(Admin.id == admin_id, Admin.is_active.is_(True), User.is_active.is_(True))
-    ).all()
-    codes: set[PermissionCode] = set()
-    is_owner = False
-    for key, role_name, installed_owner in rows:
+    )
+    if keys is not None:
+        query = query.where(RolePermission.permission_key.in_(keys))
+    result: list[tuple[str, str]] = []
+    for key, scope, role_name, installed_owner in session.execute(query):
         if key == "*":
-            if role_name == "owner" and installed_owner:
-                is_owner = True
-                codes.update(PermissionCode)
-        elif key in PermissionCode:
-            codes.add(PermissionCode(key))
-    return AdminAccess(frozenset(codes), is_owner)
+            if role_name == "owner" and installed_owner and scope == Scope.GLOBAL:
+                result.append(("*", Scope.GLOBAL))
+        else:
+            result.append((key, scope))
+    return result
+
+
+def _best(rows: list[tuple[str, str]], permission: PermissionCode) -> Scope | None:
+    scopes = {scope for key, scope in rows if key in {permission, "*"}}
+    if Scope.GLOBAL in scopes:
+        return Scope.GLOBAL
+    if Scope.OWN in scopes and permission in SCOPABLE:
+        return Scope.OWN
+    return None  # unknown or malformed scope values fail closed
+
+
+def permission_scope(
+    session: Session, admin_id: UUID, permission: PermissionCode | str
+) -> Scope | None:
+    """Widest effective scope across assigned roles (GLOBAL beats OWN); None means denied.
+
+    Known permission codes only: a misspelling must not succeed even for the owner.
+    """
+    if permission not in PermissionCode:
+        return None
+    code = PermissionCode(permission)
+    return _best(_rows(session, admin_id, (code.value, "*")), code)
+
+
+def has_permission(session: Session, admin_id: UUID, permission: PermissionCode | str) -> bool:
+    """Fresh database check for an unscoped (GLOBAL) operation; default deny.
+
+    An OWN grant does not satisfy this check: code paths that are not object-aware must
+    never be reachable through a customer-scoped role.
+    """
+    return permission_scope(session, admin_id, permission) is Scope.GLOBAL
+
+
+@dataclass(frozen=True)
+class AdminAccess:
+    permissions: frozenset[PermissionCode]
+    is_owner: bool
+    scopes: Mapping[PermissionCode, Scope]
+
+
+def effective_access(session: Session, admin_id: UUID) -> AdminAccess:
+    """Current permission codes and scopes for UI presentation; same rules as the checks."""
+    rows = _rows(session, admin_id, None)
+    is_owner = any(key == "*" for key, _ in rows)
+    scopes: dict[PermissionCode, Scope] = {}
+    for code in PermissionCode:
+        best = _best(rows, code)
+        if best is not None:
+            scopes[code] = best
+    return AdminAccess(frozenset(scopes), is_owner, scopes)
+
+
+@dataclass(frozen=True)
+class CustomerScope:
+    """Which customers an admin may touch for one permission; enforce in queries, not the UI."""
+
+    admin_id: UUID
+    scope: Scope
+
+    @property
+    def is_global(self) -> bool:
+        return self.scope is Scope.GLOBAL
+
+    def user_filter(self, user_id_column: QueryableAttribute[UUID]) -> ColumnElement[bool]:
+        if self.is_global:
+            return true()
+        return user_id_column.in_(
+            select(CustomerAssignment.user_id).where(CustomerAssignment.admin_id == self.admin_id)
+        )
+
+    def visible(self, session: Session, user_id: UUID) -> bool:
+        if self.is_global:
+            return True
+        return (
+            session.scalar(
+                select(CustomerAssignment.user_id).where(
+                    CustomerAssignment.user_id == user_id,
+                    CustomerAssignment.admin_id == self.admin_id,
+                )
+            )
+            is not None
+        )
+
+    def ensure(self, session: Session, user_id: UUID) -> None:
+        """Out-of-scope and nonexistent customers are indistinguishable (LookupError)."""
+        if not self.visible(session, user_id):
+            raise LookupError("Record not found")
+
+
+def customer_scope(
+    session: Session, admin_id: UUID, permission: PermissionCode | str
+) -> CustomerScope:
+    scope = permission_scope(session, admin_id, permission)
+    if scope is None:
+        raise PermissionDenied("Admin permission required")
+    return CustomerScope(admin_id, scope)
 
 
 def require_permission(session: Session, admin_id: UUID, permission: PermissionCode | str) -> None:

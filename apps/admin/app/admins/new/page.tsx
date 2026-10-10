@@ -1,0 +1,96 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { useAction, useLoad } from "../../../components/hooks";
+import { Badge, ConfirmDialog, Field, Notice } from "../../../components/ui";
+import { normalizeDigits } from "../../../lib/money";
+import { telegramLabel } from "../../../lib/format";
+
+interface Identity { user_id: string; telegram_id: number; username: string | null; admin_id: string | null; admin_active: boolean | null }
+interface Role { id: string; name: string; is_system: boolean }
+
+export default function NewAdmin() {
+  const router = useRouter();
+  const lookup = useAction();
+  const create = useAction();
+  const roles = useLoad<Role[]>("/api/admin/roles");
+  const [telegram, setTelegram] = useState("");
+  const [identity, setIdentity] = useState<Identity | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const digits = normalizeDigits(telegram);
+
+  const resolve = async () => {
+    setIdentity(null);
+    setMissing(false);
+    if (!/^\d{1,18}$/.test(digits)) return;
+    const result = await lookup.run<Identity>("POST", "/api/admin/admins/resolve", { telegram_id: Number(digits) });
+    if (result.ok) setIdentity(result.data);
+    else if (result.reason === "not_found") setMissing(true);
+  };
+  const submit = async () => {
+    if (!identity) return;
+    const result = await create.run<{ id: string }>("POST", "/api/admin/admins", {
+      telegram_id: identity.telegram_id,
+      user_id: identity.user_id,
+      role_ids: picked,
+    });
+    if (result.ok) router.push(`/admins/${result.data.id}`);
+  };
+
+  return (
+    <>
+      <p><Link href="/admins" className="muted">→ بازگشت به ادمین‌ها</Link></p>
+      <h1>افزودن ادمین</h1>
+      <div className="stack">
+        <section className="card stack">
+          <h2>۱. شناسایی کاربر</h2>
+          <form className="row" onSubmit={(event) => { event.preventDefault(); void resolve(); }}>
+            <Field label="شناسهٔ عددی تلگرام">
+              <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setIdentity(null); setMissing(false); }} />
+            </Field>
+            <button type="submit" className="button small" disabled={lookup.busy || !/^\d{1,18}$/.test(digits)}>بررسی</button>
+          </form>
+          {missing ? <Notice tone="warn">این شناسه در FlexVPN ثبت نشده است. از فرد بخواهید ابتدا ربات FlexVPN را در تلگرام استارت کند، سپس دوباره تلاش کنید.</Notice> : null}
+          {lookup.error ? <Notice>{lookup.error}</Notice> : null}
+          {identity ? (
+            <div className="notice good">
+              <strong dir="ltr">{telegramLabel(identity.username, identity.telegram_id)}</strong>{" "}
+              <span className="muted" dir="ltr">{identity.telegram_id}</span>
+              <p>{identity.admin_id ? <Badge tone="warn">این کاربر قبلاً ادمین است</Badge> : "حساب تأییدشدهٔ تلگرام پیدا شد. شناسه را با فرد موردنظر تطبیق دهید."}</p>
+              {identity.admin_id ? <Link href={`/admins/${identity.admin_id}`}>مشاهدهٔ ادمین</Link> : null}
+            </div>
+          ) : null}
+        </section>
+        {identity && !identity.admin_id ? (
+          <section className="card stack">
+            <h2>۲. نقش‌ها</h2>
+            {roles.status === "forbidden" ? <p className="muted">برای انتخاب نقش به دسترسی «مشاهدهٔ نقش‌ها» نیاز است؛ ادمین بدون نقش ساخته می‌شود.</p> : null}
+            {roles.data?.filter((role) => !role.is_system).map((role) => (
+              <label key={role.id} className="check">
+                <input type="checkbox" checked={picked.includes(role.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, role.id] : picked.filter((id) => id !== role.id))} />
+                {role.name}
+              </label>
+            ))}
+            <button type="button" className="button" onClick={() => setConfirming(true)}>بررسی و تأیید</button>
+          </section>
+        ) : null}
+      </div>
+      {confirming && identity ? (
+        <ConfirmDialog
+          title="اعطای دسترسی ادمین"
+          summary={`حساب ${telegramLabel(identity.username, identity.telegram_id)} (${identity.telegram_id}) به‌عنوان ادمین با ${picked.length.toLocaleString("fa-IR")} نقش مجاز می‌شود. ورود او همچنان فقط از طریق تلگرام انجام می‌شود.`}
+          confirmLabel="مجاز شود"
+          busy={create.busy}
+          error={create.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirming(false); create.clear(); }}
+        />
+      ) : null}
+    </>
+  );
+}

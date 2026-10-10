@@ -1,5 +1,6 @@
 // Presentation helpers for the read-only audit viewer; the backend owns the data.
 export const AUDIT_ACTIONS: readonly string[] = [
+  "customer.assigned",
   "ticket.replied",
   "ticket.assigned",
   "ticket.closed",

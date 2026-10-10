@@ -68,7 +68,39 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
 
 
 @pytest.fixture
-def legacy_inventory_schema(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+def historical_scopes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Schemas older than 0020 have no permission scope column: every grant is global."""
+    from sqlalchemy import exists, literal, select
+
+    from flexvpn import access
+    from flexvpn.models import Admin, AdminRole, Installation, Role, RolePermission, User
+
+    def historical_rows(session, admin_id, keys):
+        owner = exists(select(Installation.id).where(Installation.owner_admin_id == Admin.id))
+        query = (
+            select(RolePermission.permission_key, literal("global"), Role.name, owner)
+            .select_from(Admin)
+            .join(User, User.id == Admin.user_id)
+            .join(AdminRole, AdminRole.admin_id == Admin.id)
+            .join(Role, Role.id == AdminRole.role_id)
+            .join(RolePermission, RolePermission.role_id == Role.id)
+            .where(Admin.id == admin_id, Admin.is_active.is_(True), User.is_active.is_(True))
+        )
+        if keys is not None:
+            query = query.where(RolePermission.permission_key.in_(keys))
+        return [
+            (key, scope)
+            for key, scope, name, installed in session.execute(query)
+            if key != "*" or (name == "owner" and installed)
+        ]
+
+    monkeypatch.setattr(access, "_rows", historical_rows)
+
+
+@pytest.fixture
+def legacy_inventory_schema(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch, historical_scopes: None
+) -> None:
     """Seed pre-D.4 history without inventing stock history on a newer schema."""
     from sqlalchemy import true
 

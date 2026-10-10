@@ -13,7 +13,11 @@ from flexvpn import customer_controls as controls
 from flexvpn import promotions, referrals
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
-from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permission
+from flexvpn.admin_sessions import (
+    AuthenticationRequired,
+    require_admin_permission,
+    require_admin_scope,
+)
 from flexvpn.models import CustomerBlock, DiscountPolicy, PromotionalGrant, ReferralPolicy
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 
@@ -145,7 +149,7 @@ def block(
 
 @router.get("/users/{user_id}/block")
 def block_state(user_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, bool]:
-    require_admin_permission(session, actor, PermissionCode.USERS_READ)
+    require_admin_scope(session, actor, PermissionCode.USERS_READ).ensure(session, user_id)
     return {
         "blocked": bool(
             session.scalar(select(CustomerBlock.blocked).where(CustomerBlock.user_id == user_id))

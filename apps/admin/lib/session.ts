@@ -5,6 +5,7 @@ export interface AdminProfile {
   username: string | null;
   is_owner: boolean;
   permissions: string[];
+  scopes?: Record<string, string>;
   session_expires_at: string;
 }
 
@@ -57,4 +58,18 @@ export async function bootstrapSession(fetcher: Fetcher, initData: string): Prom
   } catch {
     return { status: "error" };
   }
+}
+
+// Telegram initData is single-use on the server, so concurrent bootstraps in one page (React
+// StrictMode double mount, retry during load) must share one in-flight exchange. The map holds
+// only the pending promise, in memory: it is dropped on settle so a later retry re-checks the
+// session and may use a fresh proof. initData is never persisted.
+const inflight = new Map<string, Promise<SessionState>>();
+
+export function sharedBootstrap(fetcher: Fetcher, initData: string): Promise<SessionState> {
+  const pending = inflight.get(initData);
+  if (pending) return pending;
+  const run = bootstrapSession(fetcher, initData).finally(() => inflight.delete(initData));
+  inflight.set(initData, run);
+  return run;
 }

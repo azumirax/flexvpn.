@@ -1,5 +1,15 @@
 # FlexVPN — Requirements Traceability Register
 
+## Current Phase 5-B1 status — 2026-10-10
+
+Phase 5-B1 (Admin core operations) on `feat/phase5-b1-admin-core-operations`; migration head
+`0020_admin_core_scope`; evidence in `docs/PHASE5B1_CHECKPOINT.md`.
+
+| Requirement set | Phase 5-B1 evidence | Remaining boundary |
+| --- | --- | --- |
+| Q47/Q48/Q50/Q53/Q54/Q58/Q60/Q62/Q64 (admin RBAC, object scope, audit) | GLOBAL/OWN permission scope, explicit customer assignment, escalation and owner protection, live revocation, audited management actions, single-use Admin login proofs | Login throttling (release hardening); Phase 5-B2/B3 screens |
+| Plan/pricing/inventory/provider/TestOffer/manual-service admin operations | Admin Mini App screens over existing domains; toman→rial exact conversion; manual service with zero wallet effect | Order/payment/finance UIs and reporting are Phase 5-B2/B3; live provider/Telegram unverified |
+
 ## Current Phase 5-A status — 2026-10-10
 
 Phase 5-A (secure Admin Telegram Mini App foundation) is implemented on

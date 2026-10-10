@@ -13,12 +13,13 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from flexvpn.access import PermissionCode, require_permission
+from flexvpn.access import CustomerScope, PermissionCode, customer_scope, require_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
-from flexvpn.models import Admin, AdminSession, User
+from flexvpn.models import Admin, AdminLoginProof, AdminSession, User
 
 
 class AuthenticationRequired(Exception):
@@ -94,6 +95,25 @@ def create_admin_session(
     )
 
 
+def consume_login_proof(session: Session, *, digest: str, expires_at: datetime) -> None:
+    """Burn a verified Telegram proof so it can mint at most one session.
+
+    Only the SHA-256 proof digest is kept, until the proof could no longer pass freshness.
+    Concurrent duplicates serialize on the primary key; the loser sees no inserted row.
+    """
+    if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        raise AuthenticationRequired("Admin authentication required")
+    session.execute(delete(AdminLoginProof).where(AdminLoginProof.expires_at < datetime.now(UTC)))
+    inserted = session.scalar(
+        insert(AdminLoginProof)
+        .values(digest=digest, expires_at=expires_at)
+        .on_conflict_do_nothing()
+        .returning(AdminLoginProof.digest)
+    )
+    if inserted is None:
+        raise AuthenticationRequired("Admin authentication required")
+
+
 def _resolve(
     session: Session, *, digest: str | None = None, session_id: UUID | None = None
 ) -> AuthenticatedAdmin:
@@ -128,6 +148,16 @@ def require_admin_permission(
     if current.admin_id != principal.admin_id:
         raise AuthenticationRequired("Admin authentication required")
     require_permission(session, current.admin_id, permission)
+
+
+def require_admin_scope(
+    session: Session, principal: AuthenticatedAdmin, permission: PermissionCode
+) -> CustomerScope:
+    """Permission plus its current customer scope, re-read from the database per call."""
+    current = _resolve(session, session_id=principal.session_id)
+    if current.admin_id != principal.admin_id:
+        raise AuthenticationRequired("Admin authentication required")
+    return customer_scope(session, current.admin_id, permission)
 
 
 def revoke_admin_session(
