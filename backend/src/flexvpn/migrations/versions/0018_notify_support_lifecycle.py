@@ -1,7 +1,8 @@
-"""Telegram delivery ledger, native support tickets, broadcast sources and service revocation."""
+"""Telegram delivery ledger, support tickets, broadcast sources, revocation and link rotation."""
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects import postgresql
 
 revision = "0018_notify_support_lifecycle"
 down_revision = "0017_telegram_core_commerce"
@@ -300,6 +301,70 @@ CREATE TRIGGER retain_service_revocation BEFORE UPDATE OR DELETE ON service_revo
 FOR EACH ROW EXECUTE FUNCTION flexvpn_retain_revocation();
 """
     )
+    _replace_check(
+        "ck_operation_type",
+        "provider_operations",
+        "operation_type IN ('provision', 'renew', 'disable', 'enable', 'rotate_link')",
+    )
+    _replace_check(
+        "ck_operation_term",
+        "provider_operations",
+        "(operation_type IN ('provision', 'renew') AND term_id IS NOT NULL) OR "
+        "(operation_type IN ('disable', 'enable', 'rotate_link') AND term_id IS NULL)",
+    )
+    op.create_table(
+        "link_rotations",
+        sa.Column(
+            "operation_id", sa.Uuid(), sa.ForeignKey("provider_operations.id"), primary_key=True
+        ),
+        sa.Column("subscription_id", sa.Uuid(), sa.ForeignKey("subscriptions.id"), nullable=False),
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id"), nullable=False),
+        sa.Column("before_credentials", postgresql.JSONB()),
+        sa.Column("before_entitlement", postgresql.JSONB()),
+        sa.Column("dispatched_at", sa.DateTime(timezone=True)),
+        sa.Column("reconcile_attempts", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("review_notified", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.clock_timestamp(),
+        ),
+        sa.CheckConstraint(
+            "dispatched_at IS NULL OR (before_credentials IS NOT NULL "
+            "AND before_entitlement IS NOT NULL)",
+            name="ck_link_rotation_baseline",
+        ),
+        sa.CheckConstraint("reconcile_attempts >= 0", name="ck_link_rotation_attempts"),
+    )
+    op.create_index(
+        "ix_link_rotation_subscription_time", "link_rotations", ["subscription_id", "created_at"]
+    )
+    # The pre-dispatch baseline is write-once evidence for lost-response reconciliation.
+    op.execute(
+        """
+CREATE FUNCTION flexvpn_retain_link_rotation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'Link rotation evidence is retained';
+    END IF;
+    IF NEW.operation_id IS DISTINCT FROM OLD.operation_id
+        OR NEW.subscription_id IS DISTINCT FROM OLD.subscription_id
+        OR NEW.user_id IS DISTINCT FROM OLD.user_id
+        OR NEW.created_at IS DISTINCT FROM OLD.created_at
+        OR (OLD.dispatched_at IS NOT NULL AND (
+            NEW.dispatched_at IS DISTINCT FROM OLD.dispatched_at
+            OR NEW.before_credentials IS DISTINCT FROM OLD.before_credentials
+            OR NEW.before_entitlement IS DISTINCT FROM OLD.before_entitlement)) THEN
+        RAISE EXCEPTION 'Link rotation baseline is immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER retain_link_rotation BEFORE UPDATE OR DELETE ON link_rotations
+FOR EACH ROW EXECUTE FUNCTION flexvpn_retain_link_rotation();
+"""
+    )
     for key in PERMISSIONS:
         op.execute(f"INSERT INTO permissions(key) VALUES ('{key}') ON CONFLICT DO NOTHING")
 
@@ -310,6 +375,7 @@ def downgrade() -> None:
         """DO $$ BEGIN IF EXISTS(SELECT 1 FROM support_tickets)
         OR EXISTS(SELECT 1 FROM notification_deliveries)
         OR EXISTS(SELECT 1 FROM service_revocations)
+        OR EXISTS(SELECT 1 FROM provider_operations WHERE operation_type = 'rotate_link')
         OR EXISTS(SELECT 1 FROM broadcast_jobs WHERE content_kind != 'text')
         OR EXISTS(SELECT 1 FROM customer_configurations WHERE kind = 'notifications')
         OR EXISTS(SELECT 1 FROM admin_audit_logs WHERE target_type = 'ticket')
@@ -318,6 +384,20 @@ def downgrade() -> None:
     for key in PERMISSIONS:
         op.execute(f"DELETE FROM role_permissions WHERE permission_key='{key}'")
         op.execute(f"DELETE FROM permissions WHERE key='{key}'")
+    op.drop_index("ix_link_rotation_subscription_time", table_name="link_rotations")
+    op.drop_table("link_rotations")
+    op.execute("DROP FUNCTION flexvpn_retain_link_rotation()")
+    _replace_check(
+        "ck_operation_term",
+        "provider_operations",
+        "(operation_type IN ('provision', 'renew') AND term_id IS NOT NULL) OR "
+        "(operation_type IN ('disable', 'enable') AND term_id IS NULL)",
+    )
+    _replace_check(
+        "ck_operation_type",
+        "provider_operations",
+        "operation_type IN ('provision', 'renew', 'disable', 'enable')",
+    )
     op.drop_table("service_revocations")
     op.execute("DROP FUNCTION flexvpn_retain_revocation()")
     op.drop_index("ix_ticket_event_time", table_name="support_ticket_events")

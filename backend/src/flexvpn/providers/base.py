@@ -84,6 +84,7 @@ class ProviderErrorCode(StrEnum):
     UNCERTAIN_MUTATION = "uncertain_mutation"
     REENABLE_MANUAL_REVIEW = "reenable_manual_review"
     RENEWAL_MANUAL_REVIEW = "renewal_manual_review"
+    ROTATION_NOT_APPLIED = "rotation_not_applied"
 
 
 class ProviderError(Exception):
@@ -158,6 +159,8 @@ class ProviderAccountSnapshot:
     ownership_marker: str | None = field(default=None, repr=False)
     next_plan: ProviderNextPlan | None = None
     next_plan_observed: bool = False
+    # (protocol, sha256 digest) of proxy credentials; raw credentials never leave the adapter.
+    credentials: tuple[tuple[str, str], ...] = field(default=(), repr=False)
 
 
 class VPNProviderAdapter(Protocol):

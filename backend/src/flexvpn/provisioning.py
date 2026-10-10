@@ -477,6 +477,37 @@ async def _execute_operation(
                 if pending_renewal
                 else paid_mutations.renew(engine, op, binding, adapter, snapshot)
             )
+        elif op.operation_type == "rotate_link":
+            from flexvpn import link_rotation
+
+            if snapshot is None or sub.provider_account_id is None:
+                raise ProviderError(Code.NOT_FOUND)
+            _owned(snapshot, binding, sub.provider_account_id)
+            if not snapshot.credentials:
+                raise ProviderError(Code.UNSUPPORTED)
+            with Session(engine) as session, session.begin():
+                dispatch, baseline = link_rotation.record_baseline(
+                    session, operation_id, snapshot, datetime.now(UTC)
+                )
+            if dispatch:
+                # The baseline commit above precedes the only revoke_sub call for this intent.
+                await _fresh_group(adapter, binding)
+                mutation_possible = True
+                try:
+                    await adapter.revoke_subscription(snapshot.external_id)
+                except ProviderError as error:
+                    if error.code in (Code.INVALID_REQUEST, Code.AUTH_CONFIGURATION):
+                        mutation_possible = False
+                    raise
+            snapshot = await adapter.read_account(sub.provider_account_id)
+            _owned(snapshot, binding, sub.provider_account_id)
+            outcome = link_rotation.verdict(*baseline, snapshot)
+            if outcome == "unchanged" and not dispatch:
+                raise ProviderError(Code.ROTATION_NOT_APPLIED)
+            if outcome != "rotated":
+                with Session(engine) as session, session.begin():
+                    link_rotation.note_ambiguous(session, operation_id)
+                raise ProviderError(Code.UNCERTAIN_MUTATION)
         elif op.operation_type in ("disable", "enable"):
             if snapshot is None or sub.provider_account_id is None:
                 raise ProviderError(Code.NOT_FOUND)
@@ -558,6 +589,9 @@ async def _execute_operation(
             if error.code == Code.REENABLE_MANUAL_REVIEW and affected_reenable:
                 # This proven lifecycle never dispatches a write, including on recovery.
                 definitive = True
+            if error.code == Code.ROTATION_NOT_APPLIED:
+                # Read-back after a lost response proves no credential changed.
+                definitive = True
             if error.code == Code.RENEWAL_MANUAL_REVIEW:
                 from flexvpn.models import PaidMutationDispatch
 
@@ -578,6 +612,10 @@ async def _execute_operation(
                 )
             if definitive:
                 inventory.finish_manual(session, current.subscription_id, success=False)
+                if current.operation_type == "rotate_link":
+                    from flexvpn import link_rotation
+
+                    link_rotation.notify(session, current, succeeded=False)
         raise
     with Session(engine) as session, session.begin():
         current_sub, current_op = subscriptions._locked_operation(session, operation_id)
@@ -596,7 +634,12 @@ async def _execute_operation(
                 reconciled=current_op.status == "uncertain",
             ),
         )
-        inventory.finish_manual(session, current_sub.id, success=True)
+        if current_op.operation_type == "rotate_link":
+            from flexvpn import link_rotation
+
+            link_rotation.notify(session, current_op, succeeded=True)
+        else:
+            inventory.finish_manual(session, current_sub.id, success=True)
         if session.get(ProviderPoll, current_sub.id) is None:
             session.add(
                 ProviderPoll(

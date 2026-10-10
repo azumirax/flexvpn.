@@ -1,6 +1,7 @@
 """Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
 
 import asyncio
+import hashlib
 import ipaddress
 import re
 from collections.abc import Callable
@@ -57,6 +58,34 @@ class _NextPlan(_Model):
     add_remaining_traffic: bool = False
 
 
+class _Credential(_Model):
+    id: str | None = None
+    password: str | None = None
+    auth: str | None = None
+
+
+class _Proxies(_Model):
+    vmess: _Credential | None = None
+    vless: _Credential | None = None
+    trojan: _Credential | None = None
+    shadowsocks: _Credential | None = None
+    hysteria: _Credential | None = None
+
+
+def _credential_digests(proxies: "_Proxies | None") -> tuple[tuple[str, str], ...]:
+    """Digests of the secrets revoke_sub regenerates; values are never retained."""
+    if proxies is None:
+        return ()
+    result = []
+    for name in ("vmess", "vless", "trojan", "shadowsocks", "hysteria"):
+        item = getattr(proxies, name)
+        value = item and (item.id or item.password or item.auth)
+        if value:
+            digest = hashlib.sha256(f"{name}:{value}".encode()).hexdigest()
+            result.append((name, digest))
+    return tuple(result)
+
+
 class _User(_Model):
     id: ID
     username: str
@@ -74,6 +103,7 @@ class _User(_Model):
     on_hold_timeout: str | int | None
     subscription_url: SecretStr
     next_plan: _NextPlan | None = None
+    proxy_settings: _Proxies | None = Field(default=None, repr=False)
 
 
 T = TypeVar("T", bound=_Model)
@@ -308,6 +338,7 @@ class PasarGuardAdapter:
                 if user.next_plan is not None
                 else None,
                 "next_plan" in user.model_fields_set,
+                _credential_digests(user.proxy_settings),
             )
         except (ValueError, OverflowError, OSError):
             raise ProviderError(Code.MALFORMED_RESPONSE) from None
@@ -538,6 +569,14 @@ class PasarGuardAdapter:
         """One attempt only; a lost response requires read-back, never automatic retry."""
         self._identity(external_id)
         await self._write("POST", f"/api/user/by-id/{external_id}/active_next", None, 200)
+
+    async def revoke_subscription(self, external_id: str) -> ProviderAccountSnapshot:
+        """One attempt only. v5.4.1 sets sub_revoked_at and regenerates proxy credentials;
+        a lost response is reconciled by credential read-back, never by a second call."""
+        self._identity(external_id)
+        user = await self._write("POST", f"/api/user/by-id/{external_id}/revoke_sub", None, 200)
+        assert user is not None
+        return self._snapshot(user, external_id)
 
     async def delete_account(self, external_id: str) -> None:
         self._identity(external_id)

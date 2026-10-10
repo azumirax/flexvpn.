@@ -30,6 +30,7 @@ def test_phase4b_schema_permissions_triggers_and_roundtrip(engine):
         "support_ticket_messages",
         "support_ticket_events",
         "service_revocations",
+        "link_rotations",
     } <= tables
     with Session(engine) as session:
         for code in (PermissionCode.SUPPORT_TICKETS_READ, PermissionCode.SUPPORT_TICKETS_MANAGE):
@@ -38,11 +39,16 @@ def test_phase4b_schema_permissions_triggers_and_roundtrip(engine):
             session.scalars(
                 text(
                     "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname IN "
-                    "('retain_support_history', 'retain_service_revocation')"
+                    "('retain_support_history', 'retain_service_revocation', "
+                    "'retain_link_rotation')"
                 )
             )
         )
-        assert triggers == {"retain_support_history", "retain_service_revocation"}
+        assert triggers == {
+            "retain_support_history",
+            "retain_service_revocation",
+            "retain_link_rotation",
+        }
     command.check(config())
 
 

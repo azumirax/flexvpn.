@@ -127,6 +127,18 @@ TEMPLATES: dict[str, Template] = {
         frozenset({"customer_name", "ticket"}),
         mandatory=True,
     ),
+    "link_rotated": Template(
+        "🔐 لینک سرویس «{service}» تغییر کرد. لینک و اطلاعات اتصال قبلی دیگر کار نمی‌کند؛ "
+        "لینک جدید را از دکمه زیر دریافت کنید.",
+        frozenset({"customer_name", "service"}),
+        mandatory=True,
+    ),
+    "link_rotation_failed": Template(
+        "⚠️ تغییر لینک سرویس «{service}» انجام نشد و لینک فعلی همچنان معتبر است. "
+        "در صورت نیاز دوباره تلاش کنید.",
+        frozenset({"customer_name", "service"}),
+        mandatory=True,
+    ),
     "service_deleted": Template(
         "🗑 سرویس «{service}» به‌طور کامل حذف شد و دیگر قابل استفاده نیست.",
         frozenset({"customer_name", "service"}),

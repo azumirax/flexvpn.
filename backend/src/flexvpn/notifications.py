@@ -283,6 +283,22 @@ def _ticket(session: Session, claim: Claim, key: str) -> Resolved:
     return ticket.user_id, key, context
 
 
+def _rotation(session: Session, claim: Claim, key: str) -> Resolved:
+    from flexvpn.telegram_bot.callbacks import callback
+
+    sub = session.get(Subscription, claim.aggregate_id)
+    if sub is None or _restricted(session, sub.id):
+        return None
+    context = Context()
+    _service(session, sub, context)
+    if key == "link_rotated":
+        # The link itself is fetched live by the owner; it is never placed in a notification.
+        context.buttons.append([("نمایش لینک جدید", callback("svc-link", sub.id), "callback")])
+    else:
+        context.buttons.append(_service_buttons(sub.id, renew=False))
+    return sub.user_id, key, context
+
+
 def _revoked(session: Session, claim: Claim) -> Resolved:
     sub = session.get(Subscription, claim.aggregate_id)
     if sub is None:
@@ -316,6 +332,8 @@ CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
         s, c, "test_expired", renew=False
     ),
     "subscription.revoked": _revoked,
+    "subscription.link_rotated": lambda s, c: _rotation(s, c, "link_rotated"),
+    "subscription.link_rotation_failed": lambda s, c: _rotation(s, c, "link_rotation_failed"),
     "auto_renew.insufficient_balance": lambda s, c: _subscription_event(
         s, c, "auto_renew_waiting_balance", renew=True
     ),
@@ -445,6 +463,10 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
     "membership.operational_error": AdminNotice(
         (PermissionCode.CHANNELS_MANAGE,),
         _fixed("⚠️ بررسی عضویت کانال‌های اجباری با خطا مواجه شد."),
+    ),
+    "provider.rotation_manual_review": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE,),
+        _fixed("⚠️ نتیجه تغییر لینک یک سرویس نامشخص است و به بررسی دستی نیاز دارد."),
     ),
     "service.revocation_manual_review": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE,),
