@@ -298,3 +298,17 @@ allow-list of `/admin` calls (`/api/admin/[...path]`). Admin Telegram login proo
 single-use (`admin_login_proofs`, digest only). Manual Admin services use the normal provisioning
 pipeline with no wallet/order/hold effect and consume finite stock only. Details:
 [PHASE5B1_CHECKPOINT.md](PHASE5B1_CHECKPOINT.md).
+
+## Phase 5-B2A Admin commerce and financial operations
+
+No new domain logic, model, migration, permission or setting. `finance_admin_api.py` adds
+bounded GLOBAL read views (orders, review queue, banks, SMS events/parsers/senders, wallets,
+journal, accepted payments, discount codes, referral history) and thin mutation adapters that
+call the existing `payment_config` / `sms_config` services, wrapping creates/publishes in
+`execute_once`. Review decisions, wallet adjustments, refunds, discounts and referral rate use
+their pre-existing APIs unchanged. Private transfer numbers, SMS signing keys and account digits
+are write-only; receipts reach the browser only through the dedicated
+`/api/receipts/{review}/{receipt}` relay (UUIDs only, type/size bounded, no-store, sandboxed).
+Reseller pricing is absent from the backend and is not modeled. Details:
+[PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md); settings:
+[ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).

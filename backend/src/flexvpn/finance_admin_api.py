@@ -1,0 +1,1262 @@
+"""Phase 5-B2A Admin commerce/finance adapters over existing domains.
+
+Reads are bounded, GLOBAL-permission views of authoritative rows. Mutations only delegate to the
+existing configuration services (`payment_config`, `sms_config`); no new business rule, setting,
+price precedence or settlement path is introduced here. Private transfer numbers and SMS signing
+keys are write-only: staged to private storage after authorization, never returned.
+"""
+
+import hashlib
+from collections.abc import Callable, Iterable
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Header, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from sqlalchemy import ColumnElement, and_, func, select, true
+from sqlalchemy.orm import Session
+
+from flexvpn import payment_config, sms_config
+from flexvpn.access import PermissionCode
+from flexvpn.admin_auth import CurrentAdmin
+from flexvpn.admin_directory import MAX_PAGE_SIZE, Page
+from flexvpn.admin_management_api import Database
+from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.bank_parsers import StructuredProfile
+from flexvpn.customer_controls import list_balances
+from flexvpn.idempotency import Outcome, execute_once
+from flexvpn.models import (
+    AcceptedPayment,
+    Bank,
+    BankDestination,
+    BankParser,
+    CustomerControlEvent,
+    DiscountCode,
+    DiscountPolicy,
+    DiscountRedemption,
+    DiscountSnapshot,
+    JournalEntry,
+    JournalLine,
+    LatePaymentClaim,
+    LedgerAccount,
+    OrderFunding,
+    OrderSettlement,
+    PaidFulfillment,
+    PaymentAttempt,
+    PaymentPolicyVersion,
+    PaymentReceipt,
+    PaymentReview,
+    Product,
+    ProviderOperation,
+    ReferralCommission,
+    ReferralPolicy,
+    RefundCase,
+    ReviewSmsEvidence,
+    ServiceOrder,
+    SmsDevice,
+    SmsEvent,
+    SmsPolicy,
+    SmsProcessing,
+    SmsSender,
+    TelegramIdentity,
+    WalletAccount,
+    WalletHold,
+)
+from flexvpn.promotions import promotional_available
+from flexvpn.storage import FileService, LocalPrivateStorage
+from flexvpn.wallet import balance
+
+router = APIRouter(prefix="/admin", tags=["admin finance"])
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)]
+PageNumber = Annotated[int, Query(ge=1, le=10_000)]
+PageSize = Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)]
+
+
+class Reference(BaseModel):
+    id: UUID
+
+
+class Customer(BaseModel):
+    user_id: UUID
+    telegram_id: int | None
+    username: str | None
+
+
+def _customers(session: Session, user_ids: Iterable[UUID]) -> dict[UUID, Customer]:
+    ids = set(user_ids)
+    found = {
+        row.user_id: Customer(
+            user_id=row.user_id, telegram_id=row.telegram_id, username=row.username
+        )
+        for row in session.scalars(
+            select(TelegramIdentity).where(TelegramIdentity.user_id.in_(ids))
+        )
+    }
+    return {
+        user_id: found.get(user_id, Customer(user_id=user_id, telegram_id=None, username=None))
+        for user_id in ids
+    }
+
+
+def _bounds(page: int, page_size: int) -> tuple[int, int]:
+    return max(page, 1), min(max(page_size, 1), MAX_PAGE_SIZE)
+
+
+def _files(request: Request) -> FileService:
+    return FileService(
+        request.app.state.database_engine,
+        LocalPrivateStorage(request.app.state.settings.private_storage_root),
+    )
+
+
+# ------------------------------------------------------------------ orders and attempts
+
+
+class OrderSummary(BaseModel):
+    id: UUID
+    kind: str
+    gift: bool
+    status: str
+    purchaser: Customer
+    product_name: str
+    selling_price_rial: int
+    discount_amount_rial: int
+    service_amount_rial: int
+    created_at: datetime
+    latest_attempt_status: str | None
+    settled: bool
+
+
+@router.get("/orders")
+def list_orders(
+    session: Database,
+    actor: CurrentAdmin,
+    page: PageNumber = 1,
+    page_size: PageSize = 25,
+    status: Literal["pending", "reserved", "paid", "cancelled", "invalidated"] | None = None,
+    kind: Literal["purchase", "renewal"] | None = None,
+    user_id: UUID | None = None,
+) -> Page[OrderSummary]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
+    page, page_size = _bounds(page, page_size)
+    conditions: list[ColumnElement[bool]] = [true()]
+    if status:
+        conditions.append(ServiceOrder.status == status)
+    if kind:
+        conditions.append(ServiceOrder.kind == kind)
+    if user_id:
+        conditions.append(ServiceOrder.purchaser_user_id == user_id)
+    where = and_(*conditions)
+    total = session.scalar(select(func.count()).select_from(ServiceOrder).where(where)) or 0
+    rows = list(
+        session.execute(
+            select(ServiceOrder, Product.name)
+            .join(Product, Product.id == ServiceOrder.product_id)
+            .where(where)
+            .order_by(ServiceOrder.created_at.desc(), ServiceOrder.id)
+            .limit(page_size)
+            .offset((page - 1) * page_size)
+        ).tuples()
+    )
+    ids = [order.id for order, _ in rows]
+    latest: dict[UUID, str] = {}
+    for order_id, attempt_status in session.execute(
+        select(PaymentAttempt.order_id, PaymentAttempt.status)
+        .where(PaymentAttempt.order_id.in_(ids))
+        .order_by(PaymentAttempt.order_id, PaymentAttempt.created_at)
+    ).tuples():
+        latest[order_id] = attempt_status
+    settled = set(
+        session.scalars(select(OrderSettlement.order_id).where(OrderSettlement.order_id.in_(ids)))
+    )
+    people = _customers(session, (order.purchaser_user_id for order, _ in rows))
+    return Page(
+        items=[
+            OrderSummary(
+                id=order.id,
+                kind=order.kind,
+                gift=order.purchaser_user_id != order.beneficiary_user_id,
+                status=order.status,
+                purchaser=people[order.purchaser_user_id],
+                product_name=name,
+                selling_price_rial=order.selling_price_rial,
+                discount_amount_rial=order.discount_amount_rial,
+                service_amount_rial=order.service_amount_rial,
+                created_at=order.created_at,
+                latest_attempt_status=latest.get(order.id),
+                settled=order.id in settled,
+            )
+            for order, name in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/orders/{order_id}")
+def order_detail(order_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
+    order = session.get(ServiceOrder, order_id)
+    if order is None:
+        raise LookupError("Order not found")
+    product = session.get(Product, order.product_id)
+    funding = session.get(OrderFunding, order_id)
+    settlement = session.get(OrderSettlement, order_id)
+    fulfillment = session.get(PaidFulfillment, order_id)
+    subscription_id = order.target_subscription_id
+    if subscription_id is None and fulfillment and fulfillment.operation_id:
+        operation = session.get(ProviderOperation, fulfillment.operation_id)
+        subscription_id = operation.subscription_id if operation else None
+    discount = (
+        session.get(DiscountSnapshot, order.discount_snapshot_id)
+        if order.discount_snapshot_id
+        else None
+    )
+    discount_code = None
+    if discount is not None:
+        redemption = session.get(DiscountRedemption, order_id)
+        code = session.get(DiscountCode, redemption.code_id) if redemption else None
+        if code is None:
+            policy = session.get(DiscountPolicy, discount.policy_id)
+            code = session.get(DiscountCode, policy.code_id) if policy else None
+        discount_code = code.code if code else None
+    attempts = list(
+        session.scalars(
+            select(PaymentAttempt)
+            .where(PaymentAttempt.order_id == order_id)
+            .order_by(PaymentAttempt.created_at)
+        )
+    )
+    attempt_ids = [a.id for a in attempts]
+    policies = {
+        p.id: p
+        for p in session.scalars(
+            select(PaymentPolicyVersion).where(
+                PaymentPolicyVersion.id.in_({a.policy_version_id for a in attempts})
+            )
+        )
+    }
+    reviews = {
+        r.attempt_id: r
+        for r in session.scalars(
+            select(PaymentReview).where(PaymentReview.attempt_id.in_(attempt_ids))
+        )
+    }
+    claims = {
+        c.attempt_id: c
+        for c in session.scalars(
+            select(LatePaymentClaim).where(LatePaymentClaim.attempt_id.in_(attempt_ids))
+        )
+    }
+    receipts: dict[UUID, int] = dict(
+        session.execute(
+            select(PaymentReceipt.attempt_id, func.count())
+            .where(PaymentReceipt.attempt_id.in_(attempt_ids))
+            .group_by(PaymentReceipt.attempt_id)
+        )
+        .tuples()
+        .all()
+    )
+    payment = (
+        session.get(AcceptedPayment, settlement.payment_id)
+        if settlement and settlement.payment_id
+        else None
+    )
+    holds = session.scalars(
+        select(WalletHold).where(WalletHold.order_id == order_id).order_by(WalletHold.created_at)
+    )
+    people = _customers(session, {order.purchaser_user_id, order.beneficiary_user_id})
+    return {
+        "id": order.id,
+        "kind": order.kind,
+        "status": order.status,
+        "purchaser": people[order.purchaser_user_id],
+        "beneficiary": people[order.beneficiary_user_id],
+        "product_id": order.product_id,
+        "product_name": product.name if product else None,
+        "product_version_id": order.product_version_id,
+        "traffic_bytes": order.traffic_bytes,
+        "duration_days": order.duration_days,
+        "selling_price_rial": order.selling_price_rial,
+        "discount_amount_rial": order.discount_amount_rial,
+        "discount_code": discount_code,
+        "service_amount_rial": order.service_amount_rial,
+        "target_subscription_id": order.target_subscription_id,
+        "subscription_id": subscription_id,
+        "created_at": order.created_at,
+        "closed_at": order.closed_at,
+        "funding": {
+            "mode": funding.mode,
+            "cash_rial": funding.cash_contribution_rial,
+            "promotional_rial": funding.promotional_contribution_rial,
+            "bank_base_rial": funding.bank_base_remainder_rial,
+        }
+        if funding
+        else None,
+        "holds": [
+            {"source": h.source, "amount_rial": h.amount_rial, "status": h.status} for h in holds
+        ],
+        "attempts": [
+            {
+                "id": a.id,
+                "status": a.status,
+                "bank_name": a.bank_name,
+                "destination_id": a.destination_id,
+                "destination_kind": a.destination_kind,
+                "base_remainder_rial": a.base_remainder_rial,
+                "uplift_rial": a.uplift_rial,
+                "expected_amount_rial": a.expected_amount_rial,
+                "created_at": a.created_at,
+                "deadline": a.deadline,
+                "sms_grace_seconds": policies[a.policy_version_id].sms_grace_seconds,
+                "late_window_seconds": policies[a.policy_version_id].late_window_seconds,
+                "evidence_submitted_at": a.evidence_submitted_at,
+                "closed_at": a.closed_at,
+                "receipt_count": receipts.get(a.id, 0),
+                "late_claim_at": claims[a.id].created_at if a.id in claims else None,
+                "review_id": reviews[a.id].id if a.id in reviews else None,
+                "review_decision": reviews[a.id].decision if a.id in reviews else None,
+            }
+            for a in attempts
+        ],
+        "settlement": {
+            "created_at": settlement.created_at,
+            "journal_entry_id": settlement.journal_entry_id,
+            "payment": {
+                "id": payment.id,
+                "amount_rial": payment.amount_rial,
+                "purpose": payment.purpose,
+                "provenance": payment.provenance,
+                "journal_entry_id": payment.journal_entry_id,
+            }
+            if payment
+            else None,
+        }
+        if settlement
+        else None,
+        "fulfillment": {
+            "state": fulfillment.state,
+            "first_problem_at": fulfillment.first_problem_at,
+        }
+        if fulfillment
+        else None,
+        "refunds": [
+            {"id": c.id, "state": c.state, "created_at": c.created_at}
+            for c in session.scalars(
+                select(RefundCase)
+                .where(RefundCase.order_id == order_id)
+                .order_by(RefundCase.created_at)
+            )
+        ],
+    }
+
+
+# ------------------------------------------------------------------ payment reviews
+
+
+class ReviewSummary(BaseModel):
+    id: UUID
+    attempt_id: UUID
+    order_id: UUID
+    customer: Customer
+    expected_amount_rial: int
+    bank_name: str
+    reasons: list[str]
+    created_at: datetime
+    decision: str | None
+    decided_at: datetime | None
+    receipt_count: int
+    sms_count: int
+
+
+@router.get("/payments/reviews")
+def list_reviews(
+    session: Database,
+    actor: CurrentAdmin,
+    state: Literal["pending", "decided"] = "pending",
+    page: PageNumber = 1,
+    page_size: PageSize = 25,
+) -> Page[ReviewSummary]:
+    sms_config.authorize(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
+    page, page_size = _bounds(page, page_size)
+    pending = state == "pending"
+    where = PaymentReview.decision.is_(None) if pending else PaymentReview.decision.is_not(None)
+    total = session.scalar(select(func.count()).select_from(PaymentReview).where(where)) or 0
+    order = (
+        (PaymentReview.created_at, PaymentReview.id)
+        if pending
+        else (PaymentReview.decided_at.desc(), PaymentReview.id)
+    )
+    rows = list(
+        session.execute(
+            select(PaymentReview, PaymentAttempt, ServiceOrder.purchaser_user_id)
+            .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
+            .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+            .where(where)
+            .order_by(*order)
+            .limit(page_size)
+            .offset((page - 1) * page_size)
+        ).tuples()
+    )
+    attempt_ids = [attempt.id for _, attempt, _ in rows]
+    review_ids = [review.id for review, _, _ in rows]
+    receipts = dict(
+        session.execute(
+            select(PaymentReceipt.attempt_id, func.count())
+            .where(PaymentReceipt.attempt_id.in_(attempt_ids))
+            .group_by(PaymentReceipt.attempt_id)
+        )
+        .tuples()
+        .all()
+    )
+    sms = dict(
+        session.execute(
+            select(ReviewSmsEvidence.review_id, func.count())
+            .where(ReviewSmsEvidence.review_id.in_(review_ids))
+            .group_by(ReviewSmsEvidence.review_id)
+        )
+        .tuples()
+        .all()
+    )
+    people = _customers(session, (user for _, _, user in rows))
+    return Page(
+        items=[
+            ReviewSummary(
+                id=review.id,
+                attempt_id=attempt.id,
+                order_id=attempt.order_id,
+                customer=people[user],
+                expected_amount_rial=attempt.expected_amount_rial,
+                bank_name=attempt.bank_name,
+                reasons=review.reasons,
+                created_at=review.created_at,
+                decision=review.decision,
+                decided_at=review.decided_at,
+                receipt_count=receipts.get(attempt.id, 0),
+                sms_count=sms.get(review.id, 0),
+            )
+            for review, attempt, user in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+# ------------------------------------------------------------------ banks, destinations, policy
+
+
+def _masked(files: FileService, file_id: UUID) -> dict[str, str | None]:
+    try:
+        details = payment_config.read_transfer_details(files, file_id)
+    except (LookupError, ValueError, OSError):
+        return {"recipient_name": None, "number_masked": None}
+    number = details.number.get_secret_value()
+    return {"recipient_name": details.recipient_name, "number_masked": f"•••• {number[-4:]}"}
+
+
+@router.get("/payments/banks")
+def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    files = _files(request)
+    parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
+    destinations: dict[UUID, list[dict[str, object]]] = {}
+    for d in session.scalars(
+        select(BankDestination).order_by(
+            BankDestination.priority, BankDestination.created_at, BankDestination.id
+        )
+    ):
+        destinations.setdefault(d.bank_id, []).append(
+            {
+                "id": d.id,
+                "kind": d.kind,
+                "is_active": d.is_active,
+                "payment_eligible": d.payment_eligible,
+                "priority": d.priority,
+                "created_at": d.created_at,
+                **_masked(files, d.details_file_id),
+            }
+        )
+    result: list[dict[str, object]] = []
+    for bank in session.scalars(select(Bank).order_by(Bank.name, Bank.id)):
+        parser = parsers.get(bank.id)
+        result.append(
+            {
+                "id": bank.id,
+                "key": bank.key,
+                "name": bank.name,
+                "icon_asset_id": bank.icon_asset_id,
+                "is_active": bank.is_active,
+                "parser": {
+                    "parser_key": parser.parser_key,
+                    "version": parser.version,
+                    "mode": parser.mode,
+                    "suspended": parser.suspended,
+                    "profile": parser.profile,
+                    "activated_at": parser.activated_at,
+                }
+                if parser
+                else None,
+                "destinations": destinations.get(bank.id, []),
+            }
+        )
+    return result
+
+
+@router.get("/payments/parsers")
+def parsers(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    """Bank parser state and destination identities for SMS operators (no transfer details)."""
+    sms_config.authorize(session, actor, PermissionCode.SMS_READ)
+    parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
+    destinations: dict[UUID, list[dict[str, object]]] = {}
+    for d in session.scalars(
+        select(BankDestination).order_by(BankDestination.priority, BankDestination.created_at)
+    ):
+        destinations.setdefault(d.bank_id, []).append(
+            {"id": d.id, "kind": d.kind, "is_active": d.is_active, "created_at": d.created_at}
+        )
+    return [
+        {
+            "id": bank.id,
+            "name": bank.name,
+            "is_active": bank.is_active,
+            "parser": {
+                "parser_key": p.parser_key,
+                "mode": p.mode,
+                "suspended": p.suspended,
+                "profile": p.profile,
+                "activated_at": p.activated_at,
+            }
+            if (p := parsers.get(bank.id))
+            else None,
+            "destinations": destinations.get(bank.id, []),
+        }
+        for bank in session.scalars(select(Bank).order_by(Bank.name, Bank.id))
+    ]
+
+
+def _once(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    scope: str,
+    key: str,
+    request: dict[str, object],
+    result_type: str,
+    effect: Callable[[], UUID],
+) -> UUID:
+    return execute_once(
+        session,
+        scope=f"{scope}.{actor.admin_id}",
+        key=key,
+        request=request,
+        effect=lambda: Outcome(result_type, effect()),
+    ).result_id
+
+
+@router.post("/payments/banks", response_model=Reference)
+def create_bank(
+    data: payment_config.BankInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "payment.bank.create",
+            key,
+            data.model_dump(mode="json"),
+            "bank",
+            lambda: payment_config.save_bank(session, actor, data),
+        )
+    )
+
+
+@router.post("/payments/banks/{bank_id}", response_model=Reference)
+def update_bank(
+    bank_id: UUID, data: payment_config.BankInput, session: Database, actor: CurrentAdmin
+) -> Reference:
+    return Reference(id=payment_config.save_bank(session, actor, data, bank_id=bank_id))
+
+
+class DestinationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    bank_id: UUID
+    kind: Literal["card", "account", "iban"]
+    recipient_name: str = Field(min_length=1, max_length=200)
+    number: SecretStr
+    priority: int = Field(default=0, strict=True, ge=0, le=10_000)
+
+
+@router.post("/payments/destinations", response_model=Reference)
+def create_destination(
+    data: DestinationInput, key: Key, request: Request, session: Database, actor: CurrentAdmin
+) -> Reference:
+    # Authorize before private bytes are staged; the number itself never enters the request
+    # fingerprint, logs or responses.
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    details = payment_config.TransferDetails(recipient_name=data.recipient_name, number=data.number)
+    files = _files(request)
+    digest = hashlib.sha256(data.number.get_secret_value().encode()).hexdigest()
+
+    def effect() -> UUID:
+        file_id = payment_config.store_transfer_details(files, details)
+        return payment_config.create_destination(
+            session,
+            actor,
+            bank_id=data.bank_id,
+            kind=data.kind,
+            details_file_id=file_id,
+            files=files,
+            priority=data.priority,
+        )
+
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "payment.destination.create",
+            key,
+            {
+                "bank_id": str(data.bank_id),
+                "kind": data.kind,
+                "recipient_name": data.recipient_name,
+                "number": digest,
+                "priority": data.priority,
+            },
+            "destination",
+            effect,
+        )
+    )
+
+
+class DestinationState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_active: bool = Field(strict=True)
+    payment_eligible: bool = Field(strict=True)
+    priority: int = Field(strict=True, ge=0, le=10_000)
+
+
+@router.post("/payments/destinations/{destination_id}/state", status_code=204)
+def destination_state(
+    destination_id: UUID, data: DestinationState, session: Database, actor: CurrentAdmin
+) -> None:
+    payment_config.set_destination_state(session, actor, destination_id, **data.model_dump())
+
+
+def _policy_view(row: PaymentPolicyVersion | None) -> dict[str, object]:
+    if row is None:
+        return {"id": None, "created_at": None, **payment_config.PaymentPolicyInput().model_dump()}
+    return {
+        "id": row.id,
+        "created_at": row.created_at,
+        "window_seconds": row.window_seconds,
+        "sms_grace_seconds": row.sms_grace_seconds,
+        "late_window_seconds": row.late_window_seconds,
+        # Published only through whole-toman input, so these divide exactly.
+        "initial_uplift_toman": row.initial_uplift_rial // 10,
+        "step_toman": row.step_rial // 10,
+        "max_uplift_toman": row.max_uplift_rial // 10,
+        "receipt_max_bytes": row.receipt_max_bytes,
+        "receipt_content_types": row.receipt_content_types,
+    }
+
+
+@router.get("/payments/policy")
+def payment_policy(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    return _policy_view(
+        session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
+    )
+
+
+@router.post("/payments/policy", response_model=Reference)
+def publish_payment_policy(
+    data: payment_config.PaymentPolicyInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "payment.policy.publish",
+            key,
+            data.model_dump(mode="json"),
+            "payment_policy",
+            lambda: payment_config.publish_policy(session, actor, data),
+        )
+    )
+
+
+# ------------------------------------------------------------------ SMS configuration
+
+
+@router.get("/payments/sms-policy")
+def sms_policy(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.SMS_READ)
+    row = session.scalar(select(SmsPolicy).where(SmsPolicy.is_current))
+    return {"id": row.id if row else None, **sms_config.policy(session).model_dump()}
+
+
+@router.post("/payments/sms-policy", response_model=Reference)
+def publish_sms_policy(
+    data: sms_config.SmsPolicyInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "sms.policy.publish",
+            key,
+            data.model_dump(mode="json"),
+            "sms_policy",
+            lambda: sms_config.publish_sms_policy(session, actor, data),
+        )
+    )
+
+
+class DeviceInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    external_id: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=200)
+    signing_key: SecretStr
+    enabled: bool = Field(default=True, strict=True)
+
+
+class DeviceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    label: str = Field(min_length=1, max_length=200)
+    enabled: bool = Field(strict=True)
+    signing_key: SecretStr | None = None
+
+
+@router.post("/payments/devices", response_model=Reference)
+def create_device(
+    data: DeviceInput, key: Key, request: Request, session: Database, actor: CurrentAdmin
+) -> Reference:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    files = _files(request)
+
+    def effect() -> UUID:
+        file_id = sms_config.store_signing_key(files, data.signing_key)
+        return sms_config.save_device(
+            session,
+            actor,
+            external_id=data.external_id,
+            label=data.label,
+            signing_key_file_id=file_id,
+            enabled=data.enabled,
+        )
+
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "sms.device.create",
+            key,
+            {"external_id": data.external_id, "label": data.label, "enabled": data.enabled},
+            "sms_device",
+            effect,
+        )
+    )
+
+
+@router.post("/payments/devices/{device_id}", response_model=Reference)
+def update_device(
+    device_id: UUID,
+    data: DeviceUpdate,
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    device = session.get(SmsDevice, device_id)
+    if device is None:
+        raise LookupError("Device not found")
+    file_id = (
+        sms_config.store_signing_key(_files(request), data.signing_key)
+        if data.signing_key is not None
+        else device.signing_key_file_id
+    )
+    return Reference(
+        id=sms_config.save_device(
+            session,
+            actor,
+            external_id=device.external_id,
+            label=data.label,
+            signing_key_file_id=file_id,
+            enabled=data.enabled,
+            device_id=device_id,
+        )
+    )
+
+
+@router.get("/payments/senders")
+def senders(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    sms_config.authorize(session, actor, PermissionCode.SMS_READ)
+    return [
+        {
+            "id": s.id,
+            "identity": s.identity,
+            "bank_id": s.bank_id,
+            "is_test": s.is_test,
+            "enabled": s.enabled,
+        }
+        for s in session.scalars(select(SmsSender).order_by(SmsSender.identity))
+    ]
+
+
+class SenderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    sender: str = Field(min_length=1, max_length=200)
+    bank_id: UUID
+    is_test: bool = Field(strict=True)
+    enabled: bool = Field(default=True, strict=True)
+
+
+@router.post("/payments/senders", response_model=Reference)
+def save_sender(data: SenderInput, session: Database, actor: CurrentAdmin) -> Reference:
+    return Reference(id=sms_config.configure_sender(session, actor, **data.model_dump()))
+
+
+class ParserInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parser_key: Literal["mellat", "tejarat", "structured"]
+    mode: Literal["OFF", "SHADOW", "AUTO"]
+    profile: StructuredProfile | None = None
+    recover: bool = Field(default=False, strict=True)
+
+
+@router.post("/payments/banks/{bank_id}/parser", status_code=204)
+def save_parser(bank_id: UUID, data: ParserInput, session: Database, actor: CurrentAdmin) -> None:
+    if session.get(Bank, bank_id) is None:
+        sms_config.authorize(session, actor, PermissionCode.PARSERS_MANAGE)
+        raise LookupError("Bank not found")
+    sms_config.configure_parser(
+        session,
+        actor,
+        bank_id,
+        parser_key=data.parser_key,
+        mode=data.mode,
+        profile=data.profile,
+        recover=data.recover,
+    )
+
+
+class MappingInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    destination_id: UUID
+    device_id: UUID
+    sim_number: int = Field(strict=True, ge=1, le=16)
+    account: SecretStr
+    enabled: bool = Field(default=True, strict=True)
+
+
+@router.post("/payments/mappings", response_model=Reference)
+def save_mapping(data: MappingInput, session: Database, actor: CurrentAdmin) -> Reference:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    if session.get(BankDestination, data.destination_id) is None or (
+        session.get(SmsDevice, data.device_id) is None
+    ):
+        raise LookupError("Destination or device not found")
+    return Reference(id=sms_config.map_destination(session, actor, **data.model_dump()))
+
+
+class SmsSummary(BaseModel):
+    id: UUID
+    device_label: str
+    sender: str | None
+    is_test: bool
+    mode: str
+    device_received_at: datetime | None
+    ingested_at: datetime
+    category: str | None
+    amount_rial: int | None
+    outcome: str
+    reasons: list[str]
+
+
+@router.get("/payments/sms")
+def list_sms(
+    session: Database,
+    actor: CurrentAdmin,
+    page: PageNumber = 1,
+    page_size: PageSize = 25,
+    outcome: Annotated[str | None, Query(pattern=r"^[A-Z_]{1,40}$")] = None,
+    kind: Literal["production", "test"] | None = None,
+) -> Page[SmsSummary]:
+    """Received SMS evidence and its interpretation; raw bodies stay private."""
+    sms_config.authorize(session, actor, PermissionCode.SMS_READ)
+    page, page_size = _bounds(page, page_size)
+    conditions: list[ColumnElement[bool]] = [SmsEvent.event_type == "sms:received"]
+    if kind:
+        conditions.append(SmsEvent.is_test.is_(kind == "test"))
+    if outcome == "PENDING":
+        conditions.append(SmsProcessing.event_id.is_(None))
+    elif outcome:
+        conditions.append(SmsProcessing.outcome == outcome)
+    base = (
+        select(SmsEvent, SmsProcessing, SmsDevice.label)
+        .join(SmsDevice, SmsDevice.id == SmsEvent.device_id)
+        .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
+        .where(and_(*conditions))
+    )
+    total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+    rows = session.execute(
+        base.order_by(SmsEvent.received_at.desc(), SmsEvent.id)
+        .limit(page_size)
+        .offset((page - 1) * page_size)
+    ).tuples()
+    return Page(
+        items=[
+            SmsSummary(
+                id=event.id,
+                device_label=label,
+                sender=event.sender,
+                is_test=event.is_test,
+                mode=event.mode_at_ingest,
+                device_received_at=event.device_received_at,
+                ingested_at=event.received_at,
+                category=result.category if result else None,
+                amount_rial=result.amount_rial if result else None,
+                outcome=result.outcome if result else "PENDING",
+                reasons=result.reasons if result else [],
+            )
+            for event, result, label in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+# ------------------------------------------------------------------ wallets
+
+
+@router.get("/wallets")
+def wallets(
+    session: Database,
+    actor: CurrentAdmin,
+    after: UUID | None = None,
+    search: Annotated[str | None, Query(max_length=64, pattern=r"^@?[A-Za-z0-9_]*$")] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
+) -> list[dict[str, object]]:
+    rows = list_balances(
+        session, actor, after=after, search=(search or "").lstrip("@") or None, limit=limit
+    )
+    people = _customers(session, (row.user_id for row in rows))
+    return [{**row.model_dump(), "customer": people[row.user_id]} for row in rows]
+
+
+@router.get("/wallets/resolve")
+def wallet_owner(
+    session: Database,
+    actor: CurrentAdmin,
+    telegram_id: Annotated[int, Query(gt=0, le=2**63 - 1)],
+) -> Customer:
+    """Exact numeric Telegram ID lookup for opening a wallet; usernames are never resolved."""
+    require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)
+    identity = session.get(TelegramIdentity, telegram_id)
+    if identity is None:
+        raise LookupError("Customer not found")
+    return Customer(
+        user_id=identity.user_id, telegram_id=identity.telegram_id, username=identity.username
+    )
+
+
+@router.get("/wallets/{user_id}")
+def wallet_detail(user_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)
+    if (
+        session.scalar(select(TelegramIdentity.user_id).where(TelegramIdentity.user_id == user_id))
+        is None
+    ):
+        raise LookupError("Customer not found")
+    accounts = {
+        w.source: w
+        for w in session.scalars(select(WalletAccount).where(WalletAccount.user_id == user_id))
+    }
+    sources: dict[str, dict[str, int]] = {}
+    for source in ("cash", "promotional"):
+        wallet = accounts.get(source)
+        value = balance(session, wallet) if wallet else None
+        sources[source] = {
+            "posted_rial": value.posted_balance_rial if value else 0,
+            "held_rial": value.held_amount_rial if value else 0,
+            "available_rial": value.available_balance_rial if value else 0,
+        }
+    # Expired grants are not spendable; mirror the customer-facing availability rule.
+    sources["promotional"]["available_rial"] = min(
+        sources["promotional"]["available_rial"], promotional_available(session, user_id)
+    )
+    return {
+        "customer": _customers(session, [user_id])[user_id],
+        "cash": sources["cash"],
+        "promotional": sources["promotional"],
+        "holds": [
+            {
+                "order_id": h.order_id,
+                "source": h.source,
+                "amount_rial": h.amount_rial,
+                "created_at": h.created_at,
+            }
+            for h in session.scalars(
+                select(WalletHold)
+                .where(WalletHold.user_id == user_id, WalletHold.status == "active")
+                .order_by(WalletHold.created_at)
+            )
+        ],
+        "events": [
+            {
+                "id": e.id,
+                "action": e.action,
+                "reason": e.reason,
+                "details": e.details,
+                "actor_admin_id": e.actor_admin_id,
+                "created_at": e.created_at,
+            }
+            for e in session.scalars(
+                select(CustomerControlEvent)
+                .where(
+                    CustomerControlEvent.user_id == user_id,
+                    CustomerControlEvent.action.in_(
+                        (
+                            "cash_grant",
+                            "promotional_grant",
+                            "zero_cash",
+                            "zero_promotional",
+                            "zero_all",
+                        )
+                    ),
+                )
+                .order_by(CustomerControlEvent.created_at.desc())
+                .limit(50)
+            )
+        ],
+    }
+
+
+# ------------------------------------------------------------------ ledger and payments
+
+
+@router.get("/finance/journal")
+def journal(
+    session: Database, actor: CurrentAdmin, page: PageNumber = 1, page_size: PageSize = 25
+) -> Page[dict[str, object]]:
+    require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)
+    page, page_size = _bounds(page, page_size)
+    posted = JournalEntry.status == "posted"
+    total = session.scalar(select(func.count()).select_from(JournalEntry).where(posted)) or 0
+    amount = (
+        select(func.coalesce(func.sum(JournalLine.amount_rials), 0))
+        .where(JournalLine.entry_id == JournalEntry.id, JournalLine.side == "debit")
+        .scalar_subquery()
+    )
+    rows = session.execute(
+        select(JournalEntry, amount)
+        .where(posted)
+        .order_by(JournalEntry.posted_at.desc(), JournalEntry.id)
+        .limit(page_size)
+        .offset((page - 1) * page_size)
+    ).tuples()
+    return Page(
+        items=[
+            {
+                "id": entry.id,
+                "description": entry.description,
+                "business_reference": entry.business_reference,
+                "correction_kind": entry.correction_kind,
+                "corrects_entry_id": entry.corrects_entry_id,
+                "posted_at": entry.posted_at,
+                "amount_rial": int(total_rial),
+            }
+            for entry, total_rial in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+@router.get("/finance/journal/{entry_id}")
+def journal_entry(entry_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)
+    entry = session.get(JournalEntry, entry_id)
+    if entry is None:
+        raise LookupError("Entry not found")
+    return {
+        "id": entry.id,
+        "description": entry.description,
+        "business_reference": entry.business_reference,
+        "status": entry.status,
+        "correction_kind": entry.correction_kind,
+        "corrects_entry_id": entry.corrects_entry_id,
+        "created_at": entry.created_at,
+        "posted_at": entry.posted_at,
+        "lines": [
+            {
+                "side": line.side,
+                "amount_rial": line.amount_rials,
+                "account_code": account.code,
+                "account_name": account.name,
+                "classification": account.classification,
+            }
+            for line, account in session.execute(
+                select(JournalLine, LedgerAccount)
+                .join(LedgerAccount, LedgerAccount.id == JournalLine.account_id)
+                .where(JournalLine.entry_id == entry_id)
+                .order_by(JournalLine.side.desc(), JournalLine.id)
+            ).tuples()
+        ],
+    }
+
+
+@router.get("/finance/payments")
+def accepted_payments(
+    session: Database, actor: CurrentAdmin, page: PageNumber = 1, page_size: PageSize = 25
+) -> Page[dict[str, object]]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
+    page, page_size = _bounds(page, page_size)
+    total = session.scalar(select(func.count()).select_from(AcceptedPayment)) or 0
+    rows = list(
+        session.scalars(
+            select(AcceptedPayment)
+            .order_by(AcceptedPayment.created_at.desc(), AcceptedPayment.id)
+            .limit(page_size)
+            .offset((page - 1) * page_size)
+        )
+    )
+    people = _customers(session, (row.user_id for row in rows))
+    orders = dict(
+        session.execute(
+            select(OrderSettlement.payment_id, OrderSettlement.order_id).where(
+                OrderSettlement.payment_id.in_([row.id for row in rows])
+            )
+        )
+        .tuples()
+        .all()
+    )
+    return Page(
+        items=[
+            {
+                "id": row.id,
+                "customer": people[row.user_id],
+                "amount_rial": row.amount_rial,
+                "purpose": row.purpose,
+                "provenance": row.provenance,
+                "review_id": row.review_id,
+                "order_id": orders.get(row.id),
+                "journal_entry_id": row.journal_entry_id,
+                "created_at": row.created_at,
+            }
+            for row in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
+
+
+# ------------------------------------------------------------------ discounts and referrals
+
+
+@router.get("/discount-codes")
+def discount_codes(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    require_admin_permission(session, actor, PermissionCode.DISCOUNTS_READ)
+    latest = (
+        select(DiscountPolicy.code_id, func.max(DiscountPolicy.created_at).label("at"))
+        .group_by(DiscountPolicy.code_id)
+        .subquery()
+    )
+    uses = dict(
+        session.execute(
+            select(DiscountRedemption.code_id, func.count()).group_by(DiscountRedemption.code_id)
+        )
+        .tuples()
+        .all()
+    )
+    result: list[dict[str, object]] = []
+    seen: set[UUID] = set()
+    for code, policy in session.execute(
+        select(DiscountCode, DiscountPolicy)
+        .join(DiscountPolicy, DiscountPolicy.code_id == DiscountCode.id)
+        .join(
+            latest,
+            and_(
+                latest.c.code_id == DiscountPolicy.code_id, latest.c.at == DiscountPolicy.created_at
+            ),
+        )
+        .order_by(DiscountCode.code, DiscountPolicy.id.desc())
+    ).tuples():
+        if code.id in seen:
+            continue
+        seen.add(code.id)
+        result.append(
+            {
+                "id": code.id,
+                "code": code.code,
+                "enabled": code.enabled,
+                "revision": code.revision,
+                "settings": policy.settings,
+                "updated_at": policy.created_at,
+                "redemptions": uses.get(code.id, 0),
+            }
+        )
+    return result
+
+
+@router.get("/referrals/policies")
+def referral_policies(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    require_admin_permission(session, actor, PermissionCode.REFERRAL_READ)
+    return [
+        {
+            "id": p.id,
+            "rate_bps": p.rate_bps,
+            "actor_admin_id": p.actor_admin_id,
+            "created_at": p.created_at,
+        }
+        for p in session.scalars(
+            select(ReferralPolicy)
+            .order_by(ReferralPolicy.created_at.desc(), ReferralPolicy.id.desc())
+            .limit(50)
+        )
+    ]
+
+
+@router.get("/referrals/commissions")
+def referral_commissions(
+    session: Database, actor: CurrentAdmin, page: PageNumber = 1, page_size: PageSize = 25
+) -> Page[dict[str, object]]:
+    require_admin_permission(session, actor, PermissionCode.REFERRAL_READ)
+    page, page_size = _bounds(page, page_size)
+    total = session.scalar(select(func.count()).select_from(ReferralCommission)) or 0
+    rows = list(
+        session.execute(
+            select(ReferralCommission, ServiceOrder.purchaser_user_id, ReferralPolicy.rate_bps)
+            .join(ServiceOrder, ServiceOrder.id == ReferralCommission.order_id)
+            .join(ReferralPolicy, ReferralPolicy.id == ReferralCommission.policy_id)
+            .order_by(ReferralCommission.created_at.desc(), ReferralCommission.order_id)
+            .limit(page_size)
+            .offset((page - 1) * page_size)
+        ).tuples()
+    )
+    people = _customers(
+        session, [c.referrer_id for c, _, _ in rows] + [buyer for _, buyer, _ in rows]
+    )
+    return Page(
+        items=[
+            {
+                "order_id": c.order_id,
+                "referrer": people[c.referrer_id],
+                "buyer": people[buyer],
+                "rate_bps": rate,
+                "base_rial": c.base_rial,
+                "amount_rial": c.amount_rial,
+                "journal_entry_id": c.journal_entry_id,
+                "created_at": c.created_at,
+            }
+            for c, buyer, rate in rows
+        ],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )

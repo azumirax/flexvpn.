@@ -76,3 +76,42 @@ export function formatDuration(seconds: number): string {
   if (seconds % 3600 === 0) return `${(seconds / 3600).toLocaleString("fa-IR")} ساعت`;
   return `${Math.round(seconds / 60).toLocaleString("fa-IR")} دقیقه`;
 }
+
+// Exact display: a rial amount that is not a whole toman keeps its one fractional digit.
+export function formatTomanExact(rials: number): string {
+  const sign = rials < 0 ? "-" : "";
+  const value = Math.abs(rials);
+  const whole = Math.floor(value / 10).toLocaleString("fa-IR");
+  const fraction = value % 10;
+  return `${sign}${whole}${fraction ? `٫${fraction.toLocaleString("fa-IR")}` : ""} تومان`;
+}
+
+// Tomans with at most one fractional digit (an exact rial) → integer rials, without floats.
+export function exactTomanToRials(input: string): number | null {
+  const text = normalizeDigits(input).replace("٫", ".");
+  const match = /^(\d{1,15})(?:\.(\d))?$/.exec(text);
+  if (!match) return null;
+  const rials = Number(match[1]) * 10 + Number(match[2] ?? "0");
+  return Number.isSafeInteger(rials) && rials > 0 ? rials : null;
+}
+
+// Whole tomans as an integer (the backend multiplies by 10 exactly once).
+export function wholeToman(input: string, { allowZero = false } = {}): number | null {
+  const rials = tomanToRials(input, { allowZero });
+  return rials === null ? null : rials / 10;
+}
+
+// Percent with up to two decimals ↔ integer basis points (100 bps = 1 %).
+export function percentToBps(input: string, max = 10_000): number | null {
+  const text = normalizeDigits(input).replace("٫", ".");
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) return null;
+  const bps = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  return bps <= max ? bps : null;
+}
+
+export function bpsToPercent(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const fraction = bps % 100;
+  return fraction ? `${whole}.${String(fraction).padStart(2, "0").replace(/0$/, "")}` : String(whole);
+}

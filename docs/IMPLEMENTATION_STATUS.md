@@ -1,5 +1,25 @@
 # Implementation status
 
+## Phase 5-B2A — Admin commerce & financial operations — 2026-10-10
+
+Branch `feat/phase5-b2a-commerce-finance` from main `5257f5a`; migration head unchanged
+`0020_admin_core_scope`. Details: [PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md),
+settings: [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Orders / attempts / settlement Admin views | Verified locally | `test_admin_finance.py`; stubbed browser run |
+| Payment review queue, receipt viewing, A/B/C decisions | Verified locally | `test_admin_finance.py` (retry, stale, concurrent, cash≠settle, reject no effect), existing `test_sms_settlement.py`; BFF receipt relay tests |
+| Banks, destinations, payment policy editor | Verified locally | `test_admin_finance.py` (idempotency, masking, next attempt uses policy) |
+| SMS devices, mappings, senders, parsers, SMS policy, event list | Verified locally | `test_admin_finance.py`, existing SMS suites |
+| Wallet list/detail, grants, zeroing, journal inspection | Verified locally | `test_admin_finance.py` (holds preserved, balanced entry), `test_promotions_controls.py` |
+| Refund list/detail, review, payout, policy | Verified locally (UI over existing API) | `test_refunds.py`, `test_admin_finance.py` policy persistence |
+| Discount codes, promotional grants, referral rate/records | Verified locally | `test_promotions_controls.py`, `test_admin_finance.py` |
+| Reseller special pricing | Blocked | No backend capability; owner question Q-R1 |
+| Manual SMS-evidence linking UI, raw SMS view, bank icon upload | Deferred | See checkpoint §6 |
+| Support/broadcast/template UIs (B2B); dashboard/reports/exports/backups (B3) | Not started | Out of B2A scope |
+| Live Telegram / SMS phone / PasarGuard | Environment-unverified | Not exercised |
+
 ## Phase 5-B1 — Admin core operations — 2026-10-10
 
 Branch `feat/phase5-b1-admin-core-operations` from main `e32fd0f`; migration head

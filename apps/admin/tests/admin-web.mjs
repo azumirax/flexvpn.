@@ -6,9 +6,10 @@ import { AUDIT_ACTIONS, actionLabel, actorLabel, auditQuery } from "../lib/audit
 import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS } from "../lib/customers.ts";
 import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
-import { durationToSeconds, formatBytes, gbToBytes, tomanToRials } from "../lib/money.ts";
+import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, wholeToman } from "../lib/money.ts";
+import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
-import { isAllowedAdminCall, safeCode, safeQuery } from "../lib/proxy.ts";
+import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts";
 import { ADMIN_ROUTES, canAccess, drawerRoutes, isActive, primaryRoutes, routeFor, visibleRoutes } from "../lib/routes.ts";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
@@ -39,6 +40,18 @@ for (const route of ADMIN_ROUTES) {
   const page = route.path === "/" ? "app/page.tsx" : `app${route.path}/page.tsx`;
   assert.equal(existsSync(new URL(`../${page}`, import.meta.url)), true, `missing page for ${route.path}`);
 }
+// Phase 5-B2A sections live in the drawer/sidebar; the mobile primary bar is unchanged.
+assert.deepEqual(
+  drawerRoutes(["payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read"]).map((r) => r.path),
+  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/finance-settings"],
+);
+assert.deepEqual(primaryRoutes(everything).map((r) => r.path), ["/", "/customers", "/services", "/profile"]);
+assert.equal(routeFor("/payments/00000000-0000-0000-0000-000000000001")?.path, "/payments");
+assert.equal(routeFor("/finance/journal/x")?.path, "/finance");
+assert.equal(routeFor("/finance-settings")?.path, "/finance-settings");
+assert.equal(canAccess(routeFor("/finance-settings"), ["referral.read"]), true);
+assert.equal(canAccess(routeFor("/banks"), ["sms.read"]), false);
+assert.equal(visibleRoutes(["users.read"]).some((r) => r.path === "/wallets"), false);
 // A denied (OWN-only or missing) permission hides the section: presentation only.
 assert.equal(canAccess(routeFor("/roles"), ["admins.read"]), false);
 assert.equal(canAccess(routeFor("/catalog"), ["pricing.read"]), true);
@@ -105,8 +118,11 @@ assert.equal(isAllowedAdminCall("POST", `test-offers/${uuid}/users/${uuid}/reset
 assert.equal(isAllowedAdminCall("PUT", `provisioning-profiles/${uuid}`), true);
 for (const [method, path] of [
   ["DELETE", `customers/${uuid}`], ["GET", "session/current"], ["POST", "auth/telegram"],
-  ["GET", "payments/devices"], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
-  ["GET", "customers/not-a-uuid"], ["POST", "customer-controls/wallet-adjustments"], ["GET", "audit"],
+  ["GET", `payments/sms/${uuid}/raw`], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
+  ["GET", "customers/not-a-uuid"], ["POST", "customer-controls/broadcasts"], ["GET", "audit"],
+  ["GET", `payments/reviews/${uuid}/receipts/${uuid}`], ["POST", "customer-controls/channels"],
+  ["POST", `wallets/${uuid}`], ["GET", "refunds/not-a-uuid"], ["POST", `payments/reviews/${uuid}`],
+  ["PUT", "payments/policy"], ["GET", "customer-controls/notification-templates"],
   ["POST", `providers/mappings/${uuid}/enabled`], ["GET", "customers/"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");
@@ -114,6 +130,80 @@ for (const bad of ["admin_id=1", "page=1&page=2", "username=a%20b", "page=%3Cx%3
 assert.equal(safeCode("stale"), "stale");
 assert.equal(safeCode("SELECT * FROM users"), "conflict");
 assert.equal(safeCode({ x: 1 }), "conflict");
+
+// --- Phase 5-B2A: finance allow-list, exact money, payload builders.
+for (const [method, path] of [
+  ["GET", "orders"], ["GET", `orders/${uuid}`], ["GET", "payments/reviews"], ["GET", `payments/reviews/${uuid}`],
+  ["POST", `payments/reviews/${uuid}/decision`], ["GET", "payments/banks"], ["POST", `payments/banks/${uuid}/parser`],
+  ["POST", "payments/destinations"], ["POST", `payments/destinations/${uuid}/state`], ["GET", "payments/policy"],
+  ["POST", "payments/sms-policy"], ["GET", "payments/parsers"], ["POST", `payments/devices/${uuid}`],
+  ["POST", "payments/mappings"], ["GET", "wallets"], ["GET", "wallets/resolve"], ["GET", `wallets/${uuid}`],
+  ["POST", "customer-controls/wallet-adjustments"], ["GET", `finance/journal/${uuid}`], ["GET", "discount-codes"],
+  ["POST", "customer-controls/discounts"], ["POST", "customer-controls/referral-rate"], ["GET", "referrals/commissions"],
+  ["GET", "refunds"], ["GET", "refunds/policy"], ["POST", `refunds/${uuid}/review`], ["POST", `refunds/${uuid}/payout-paid`],
+  ["POST", `refunds/${uuid}/claimed-card`],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+assert.equal(safeQuery(new URLSearchParams("state=pending&search=abc_1&outcome=SETTLED")), "state=pending&search=abc_1&outcome=SETTLED");
+assert.equal(isUuid(uuid), true);
+for (const bad of ["../x", `${uuid}/x`, "", "1"]) assert.equal(isUuid(bad), false, bad);
+assert.equal(formatTomanExact(1_234_565), "۱۲۳٬۴۵۶٫۵ تومان");
+assert.equal(formatTomanExact(100), "۱۰ تومان");
+assert.equal(exactTomanToRials("12345.6"), 123_456);
+assert.equal(exactTomanToRials("۱۲۳۴۵٫۶"), 123_456);
+for (const bad of ["", "0", "1.23", "-1", "1e3"]) assert.equal(exactTomanToRials(bad), null, bad);
+assert.equal(wholeToman("12,345"), 12_345);
+assert.equal(wholeToman("1.5"), null);
+assert.equal(percentToBps("7.5"), 750);
+assert.equal(percentToBps("100"), 10_000);
+assert.equal(percentToBps("100.01"), null);
+assert.equal(percentToBps("1.234"), null);
+assert.equal(bpsToPercent(750), "7.5");
+assert.equal(bpsToPercent(1234), "12.34");
+assert.equal(bpsToPercent(500), "5");
+{
+  const base = { note: "بررسی شد", amount: "", smsEventId: "", bankReference: "", overrideReason: "" };
+  // A: order acceptance requires the exact verified rial amount, typed by the admin.
+  assert.deepEqual(buildDecision({ ...base, action: "ACCEPT", amount: "12345.6" }, 123_456), {
+    ok: true, payload: { action: "ACCEPT", note: "بررسی شد", actual_amount_rial: 123_456 },
+  });
+  assert.equal(buildDecision({ ...base, action: "ACCEPT", amount: "12345" }, 123_456).ok, false);
+  // B: cash credit sends whole tomans only; the backend multiplies by 10 exactly once.
+  assert.deepEqual(buildDecision({ ...base, action: "CASH_CREDIT", amount: "50,000" }, 1).payload, {
+    action: "CASH_CREDIT", note: "بررسی شد", actual_amount_toman: 50_000,
+  });
+  assert.equal(buildDecision({ ...base, action: "CASH_CREDIT", amount: "10.5" }, 1).ok, false);
+  assert.equal(buildDecision({ ...base, action: "CASH_CREDIT", amount: "" }, 1).ok, false);
+  // C: rejection carries no amount even if one was typed.
+  assert.deepEqual(buildDecision({ ...base, action: "REJECT", amount: "999" }, 1).payload, { action: "REJECT", note: "بررسی شد" });
+  assert.equal(buildDecision({ ...base, action: "REJECT", note: "  " }, 1).ok, false);
+  assert.equal(buildDecision({ ...base, action: "ACCEPT", amount: "1", smsEventId: "x" }, 10).ok, false);
+}
+{
+  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf", "evil/type"] });
+  assert.deepEqual(policy.payload, {
+    window_seconds: 900, sms_grace_seconds: 0, late_window_seconds: 3600, initial_uplift_toman: 0, step_toman: 5,
+    max_uplift_toman: 15, receipt_max_bytes: 8_000_000, receipt_content_types: ["application/pdf"],
+  });
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
+  // Approved refund defaults: 24 h and 200 MB decimal.
+  assert.deepEqual(buildRefundPolicy({ enabled: false, hours: "24", trafficMb: "200", text: "" }).payload, {
+    enabled: false, time_seconds: 86_400, traffic_bytes: 200_000_000, policy_text: "",
+  });
+  const discount = buildDiscount({ code: "spring_1", kind: "percentage", value: "12.5", productIds: [], orderKind: "both", newUserOnly: true, startsAt: "", endsAt: "", maxTotal: "", maxPerUser: "1", enabled: true });
+  assert.equal(discount.payload.code, "SPRING_1");
+  assert.equal(discount.payload.value, 1250);
+  assert.equal(discount.payload.max_uses_per_user, 1);
+  assert.equal(buildDiscount({ code: "X", kind: "fixed", value: "5000", productIds: [], orderKind: "both", newUserOnly: false, startsAt: "", endsAt: "", maxTotal: "", maxPerUser: "", enabled: true }).payload.value, 50_000);
+  assert.equal(buildDiscount({ code: "X", kind: "percentage", value: "0", productIds: [], orderKind: "both", newUserOnly: false, startsAt: "", endsAt: "", maxTotal: "", maxPerUser: "", enabled: true }).ok, false);
+  assert.equal(buildDiscount({ code: "X", kind: "fixed", value: "1", productIds: [], orderKind: "both", newUserOnly: false, startsAt: "2026-02-01T00:00", endsAt: "2026-01-01T00:00", maxTotal: "", maxPerUser: "", enabled: true }).ok, false);
+  const wallet = (form) => buildWalletAdjustment(uuid, { amount: "", reason: "دلیل", source: "manual", expiresAt: "", ...form });
+  assert.deepEqual(wallet({ action: "cash_grant", amount: "1000" }).payload, { user_id: uuid, action: "cash_grant", reason: "دلیل", source: "manual", amount_rial: 10_000 });
+  assert.equal("amount_rial" in wallet({ action: "zero_cash", amount: "1000" }).payload, false);
+  assert.equal(wallet({ action: "promotional_grant", amount: "1", expiresAt: "2000-01-01T00:00" }).ok, false);
+  assert.equal(wallet({ action: "cash_grant", amount: "1", reason: " " }).ok, false);
+  assert.equal(pageQuery(2, { state: "pending", kind: "" }), "page=2&page_size=25&state=pending");
+}
 
 // --- Audit helpers: only validated values reach the query string.
 assert.equal(
@@ -257,6 +347,20 @@ const backend = http.createServer(async (request, response) => {
     } else {
       response.writeHead(200, { "content-type": "application/json", "set-cookie": "leak=1" }).end('{"items":[],"total":0}');
     }
+  } else if (request.url.startsWith("/admin/payments/reviews/")) {
+    observed.proxy.push({ method: request.method, ...record });
+    const kinds = {
+      png: [200, { "content-type": "image/png" }, Buffer.from([0x89, 0x50, 0x4e, 0x47])],
+      html: [200, { "content-type": "text/html" }, Buffer.from("<script>alert(1)</script>")],
+      huge: [200, { "content-type": "application/pdf", "content-length": String(17 * 1024 * 1024) }, null],
+      missing: [404, { "content-type": "application/json" }, Buffer.from('{"detail":"private"}')],
+    };
+    const [status, headers, payload] = kinds[proxyMode] ?? kinds.png;
+    response.writeHead(status, { ...headers, "set-cookie": "leak=1" });
+    if (payload === null) {
+      response.write(Buffer.alloc(1024));
+      response.destroy();
+    } else response.end(payload);
   } else if (request.url === "/admin/session/logout") {
     observed.logout.push(record);
     response.writeHead(204).end();
@@ -406,6 +510,40 @@ try {
     assert.equal(/private backend|SELECT|stack/.test(text), false, mode);
   }
   proxyMode = "ok";
+
+  // Private receipt relay: two UUIDs only, allow-listed types, bounded, never cached.
+  {
+    const review = "00000000-0000-0000-0000-00000000000a";
+    const receipt = "00000000-0000-0000-0000-00000000000b";
+    const get = (path, headers = { Cookie: cookie }) => fetch(`${origin}/api/receipts/${path}`, { headers });
+    proxyMode = "png";
+    const image = await get(`${review}/${receipt}`);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.match(image.headers.get("cache-control") ?? "", /no-store/);
+    assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+    assert.match(image.headers.get("content-security-policy") ?? "", /sandbox/);
+    assert.equal(image.headers.get("set-cookie"), null);
+    assert.equal(Buffer.from(await image.arrayBuffer())[1], 0x50);
+    assert.equal(observed.proxy.at(-1).url, `/admin/payments/reviews/${review}/receipts/${receipt}`);
+    assert.equal(observed.proxy.at(-1).headers.cookie, cookie);
+    const calls = observed.proxy.length;
+    for (const path of [`${review}/..%2F..%2Faudit`, `x/${receipt}`, `${review}/${receipt}?file=/etc/passwd`]) {
+      assert.equal((await get(path)).status, 404, path);
+    }
+    assert.equal((await get(`${review}/${receipt}`, {})).status, 401);
+    assert.equal(observed.proxy.length, calls);
+    proxyMode = "html";
+    assert.equal((await get(`${review}/${receipt}`)).status, 502);
+    proxyMode = "huge";
+    // Oversized (or truncated) evidence is refused, never partially relayed.
+    assert.equal([502, 503].includes((await get(`${review}/${receipt}`)).status), true);
+    proxyMode = "missing";
+    const missing = await get(`${review}/${receipt}`);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.text()).includes("private"), false);
+    proxyMode = "ok";
+  }
 
   // Logout: same-origin only, revokes server-side, always clears the cookie.
   assert.equal((await fetch(`${origin}/api/logout`, { method: "POST", headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site", Cookie: cookie } })).status, 403);
