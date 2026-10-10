@@ -10,6 +10,8 @@ from flexvpn.models import AdminAuditLog
 
 class AuditAction(StrEnum):
     CUSTOMER_ASSIGNED = "customer.assigned"
+    RESELLER_CHANGED = "reseller.changed"
+    RESELLER_PRICE_SET = "reseller_price.set"
     TICKET_REPLIED = "ticket.replied"
     TICKET_ASSIGNED = "ticket.assigned"
     TICKET_CLOSED = "ticket.closed"
@@ -81,6 +83,8 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    RESELLER = "reseller"
+    RESELLER_PRICE = "reseller_price"
     TICKET = "ticket"
     PROFILE = "profile"
     TEST_OFFER = "test_offer"

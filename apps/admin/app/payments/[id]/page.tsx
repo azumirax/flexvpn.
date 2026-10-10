@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { BackLink, CustomerName, Money, useCan, type CustomerRef } from "../../../components/finance";
+import { BackLink, CustomerName, Money, ShortId, useCan, type CustomerRef } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
 import { DECISIONS, ORDER_KIND, REVIEW_REASONS, SMS_CATEGORY, buildDecision, type DecisionForm } from "../../../lib/finance";
@@ -192,7 +192,8 @@ export default function ReviewDetail() {
   const { id } = useParams<{ id: string }>();
   const can = useCan();
   const { status, data, reload } = useLoad<Review>(`/api/admin/payments/reviews/${id}`);
-  const order = useLoad<OrderContext>(data ? `/api/admin/orders/${data.order_id}` : null);
+  // Order context is a separate permission (orders.read); review decisions never depend on it.
+  const order = useLoad<OrderContext>(data && can("orders.read") ? `/api/admin/orders/${data.order_id}` : null);
   const [chosen, setChosen] = useState<Action | null>(null);
   const finishedByOther = chosen && data?.decision && data.decision !== chosen;
   return (
@@ -211,10 +212,14 @@ export default function ReviewDetail() {
               <div className="stack">
                 <section className="card">
                   <dl className="facts">
-                    <dt>مشتری</dt><dd><CustomerName customer={order.data?.purchaser ?? { user_id: data.customer_id, telegram_id: null, username: null }} /></dd>
+                    <dt>مشتری</dt><dd>
+                      {order.data ? <CustomerName customer={order.data.purchaser} /> : can("users.read") ? <Link href={`/customers/${data.customer_id}`}>مشاهدهٔ کاربر</Link> : <ShortId id={data.customer_id} />}
+                    </dd>
                     <dt>سفارش</dt>
                     <dd>
-                      <Link href={`/orders/${data.order_id}`}>{order.data ? `${label(ORDER_KIND, order.data.kind)} · ${order.data.product_name ?? ""}` : "مشاهدهٔ سفارش"}</Link>
+                      {can("orders.read") ? (
+                        <Link href={`/orders/${data.order_id}`}>{order.data ? `${label(ORDER_KIND, order.data.kind)} · ${order.data.product_name ?? ""}` : "مشاهدهٔ سفارش"}</Link>
+                      ) : <ShortId id={data.order_id} />}
                     </dd>
                     <dt>مبلغ دقیق مورد انتظار</dt><dd><strong><Money rial={data.expected_amount_rial} /></strong></dd>
                     <dt>مهلت پرداخت</dt><dd>{dateTime(data.deadline)}</dd>

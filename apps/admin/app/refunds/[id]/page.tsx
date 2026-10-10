@@ -174,7 +174,7 @@ export default function RefundPage() {
               <section className="card">
                 <dl className="facts">
                   <dt>نوع</dt><dd>{label(REFUND_CATEGORY, data.category)}</dd>
-                  <dt>سفارش</dt><dd>{can("payment_review.read") ? <Link href={`/orders/${data.order_id}`}>مشاهدهٔ سفارش</Link> : "—"}</dd>
+                  <dt>سفارش</dt><dd>{can("orders.read") ? <Link href={`/orders/${data.order_id}`}>مشاهدهٔ سفارش</Link> : "—"}</dd>
                   <dt>مشتری</dt><dd>{can("users.read") ? <Link href={`/customers/${data.user_id}`}>مشاهدهٔ مشتری</Link> : "—"}</dd>
                   {data.subscription_id && can("subscriptions.read") ? (<><dt>سرویس</dt><dd><Link href={`/services/${data.subscription_id}`}>مشاهدهٔ سرویس</Link></dd></>) : null}
                   <dt>قیمت پلن / تخفیف</dt><dd><Money rial={data.list_price_rial} /> / <Money rial={data.discount_rial} /></dd>

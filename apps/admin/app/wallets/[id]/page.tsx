@@ -151,7 +151,7 @@ export default function WalletPage() {
                     <li key={`${hold.order_id}-${hold.source}`} className="row">
                       <Money rial={hold.amount_rial} />
                       <span>{hold.source === "cash" ? "نقدی" : "هدیه"}</span>
-                      {can("payment_review.read") ? <Link href={`/orders/${hold.order_id}`}>سفارش</Link> : null}
+                      {can("orders.read") ? <Link href={`/orders/${hold.order_id}`}>سفارش</Link> : null}
                       <span className="muted">{dateTime(hold.created_at)}</span>
                     </li>
                   ))}

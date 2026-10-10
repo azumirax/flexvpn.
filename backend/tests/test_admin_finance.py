@@ -197,9 +197,12 @@ def test_competing_admins_settle_once(engine, setup, data, client, phase2_owner,
 def test_finance_views_require_exact_global_permissions(engine, setup, data, client, monkeypatch):
     order, _, review = pending_review(engine, setup, data, monkeypatch)
     reader, _ = make_admin(engine, [(P.PAYMENT_REVIEW_READ, "global")])
-    scoped, _ = make_admin(engine, [(P.USERS_READ, "own"), (P.PAYMENT_REVIEW_READ, "own")])
+    scoped, _ = make_admin(
+        engine, [(P.USERS_READ, "own"), (P.PAYMENT_REVIEW_READ, "own"), (P.ORDERS_READ, "own")]
+    )
     as_admin(client, reader)
-    assert client.get(f"/admin/orders/{order.id}").status_code == 200
+    # Owner decision P1: order views need `orders.read`, never implied by payment review.
+    assert client.get(f"/admin/orders/{order.id}").status_code == 403
     assert client.get("/admin/payments/reviews").status_code == 200
     accept = {"action": "ACCEPT", "note": "x", "actual_amount_rial": 1}
     assert (
@@ -231,7 +234,7 @@ def test_finance_views_require_exact_global_permissions(engine, setup, data, cli
     with Session(engine) as session, session.begin():
         admin = session.get(Admin, reader.principal.admin_id)
         admin.is_active = False
-    assert client.get("/admin/orders").status_code in {401, 403}
+    assert client.get("/admin/payments/reviews").status_code in {401, 403}
     with Session(engine) as session:
         assert session.get(AdminSession, reader.principal.session_id) is not None
 

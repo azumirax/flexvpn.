@@ -104,13 +104,14 @@ def legacy_inventory_schema(
     """Seed pre-D.4 history without inventing stock history on a newer schema."""
     from sqlalchemy import true
 
-    from flexvpn import catalog, inventory, paid_checkout
+    from flexvpn import catalog, inventory, paid_checkout, reseller_pricing
 
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
     command.downgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "0012_gift_flows")
     # These hooks did not exist at 0012; all legacy financial behavior stays real.
     monkeypatch.setattr(inventory, "reserve", lambda *args, **kwargs: None)
     monkeypatch.setattr(inventory, "release", lambda *args, **kwargs: None)
+    monkeypatch.setattr(reseller_pricing, "is_active_reseller", lambda *args, **kwargs: False)
     # 0012 predates the paid provider gate; only this disposable historical fixture opts out.
     monkeypatch.setattr(paid_checkout, "require_verification", lambda *args, **kwargs: None)
     monkeypatch.setattr(paid_checkout, "freeze_selection", lambda *args, **kwargs: None)

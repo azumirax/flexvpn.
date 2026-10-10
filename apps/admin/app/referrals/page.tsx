@@ -67,7 +67,7 @@ export default function Referrals() {
                   <span>معرف: <CustomerName customer={row.referrer} /></span>
                   <span>خریدار: <CustomerName customer={row.buyer} /></span>
                   <span className="row">
-                    {can("payment_review.read") ? <Link href={`/orders/${row.order_id}`}>سفارش</Link> : null}
+                    {can("orders.read") ? <Link href={`/orders/${row.order_id}`}>سفارش</Link> : null}
                     {row.journal_entry_id && can("wallet_admin.read") ? <Link href={`/finance/journal/${row.journal_entry_id}`}>سند</Link> : null}
                   </span>
                 </li>

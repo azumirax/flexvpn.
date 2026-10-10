@@ -51,7 +51,7 @@ function Payments() {
                   <Badge tone={row.provenance === "AUTO" ? "good" : "neutral"}>{label(PROVENANCE, row.provenance)}</Badge>
                 </span>
                 <span className="row">
-                  {row.order_id ? <Link href={`/orders/${row.order_id}`}>سفارش</Link> : null}
+                  {row.order_id && can("orders.read") ? <Link href={`/orders/${row.order_id}`}>سفارش</Link> : null}
                   <Link href={`/payments/${row.review_id}`}>بررسی</Link>
                   {can("wallet_admin.read") ? <Link href={`/finance/journal/${row.journal_entry_id}`}>سند</Link> : null}
                 </span>

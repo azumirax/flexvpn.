@@ -309,6 +309,14 @@ call the existing `payment_config` / `sms_config` services, wrapping creates/pub
 their pre-existing APIs unchanged. Private transfer numbers, SMS signing keys and account digits
 are write-only; receipts reach the browser only through the dedicated
 `/api/receipts/{review}/{receipt}` relay (UUIDs only, type/size bounded, no-store, sandboxed).
-Reseller pricing is absent from the backend and is not modeled. Details:
+Completion (owner decisions R1–R3, P1; migration `0021_reseller_orders_read`):
+`reseller_pricing.quote` is the single price-selection policy for every order-creation route
+and Telegram price display. Eligibility (`resellers`) belongs to the purchaser; prices
+(`reseller_prices`) are append-only revisions bound to one immutable product version, so new
+versions never inherit. Orders freeze the price with `price_policy='reseller_price'` and an
+immutable `order_reseller_quotes` row; DB guards require an active reseller purchaser and the
+current matching revision, and forbid any discount on reseller-priced orders. Admin endpoints
+live in `reseller_admin_api.py` (`resellers.read`/`resellers.manage`); order views require the
+independent `orders.read`. Details:
 [PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md); settings:
 [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).

@@ -44,6 +44,7 @@ interface OrderDetail {
   traffic_bytes: number;
   duration_days: number;
   selling_price_rial: number;
+  price_policy: string;
   discount_amount_rial: number;
   discount_code: string | null;
   service_amount_rial: number;
@@ -141,7 +142,10 @@ export default function OrderDetailPage() {
                 <dt>
                   قیمت پلن <HelpTip title="قیمت ثبت‌شده" text="قیمت و مشخصات نسخهٔ پلن هنگام ساخت سفارش ثبت شده و با تغییر بعدی قیمت عوض نمی‌شود." />
                 </dt>
-                <dd><Money rial={data.selling_price_rial} /></dd>
+                <dd>
+                  <Money rial={data.selling_price_rial} />
+                  {data.price_policy === "reseller_price" ? <> · <Badge>قیمت نماینده</Badge></> : null}
+                </dd>
                 {data.discount_amount_rial ? (<><dt>تخفیف</dt><dd><Money rial={data.discount_amount_rial} />{data.discount_code ? <> · <code dir="ltr">{data.discount_code}</code></> : null}</dd></>) : null}
                 <dt>مبلغ سرویس</dt><dd><Money rial={data.service_amount_rial} /></dd>
                 <dt>ثبت</dt><dd>{dateTime(data.created_at)}</dd>

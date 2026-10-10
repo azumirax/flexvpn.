@@ -41,6 +41,7 @@ from flexvpn.models import (
     LatePaymentClaim,
     LedgerAccount,
     OrderFunding,
+    OrderResellerQuote,
     OrderSettlement,
     PaidFulfillment,
     PaymentAttempt,
@@ -121,6 +122,7 @@ class OrderSummary(BaseModel):
     purchaser: Customer
     product_name: str
     selling_price_rial: int
+    price_policy: str
     discount_amount_rial: int
     service_amount_rial: int
     created_at: datetime
@@ -138,7 +140,7 @@ def list_orders(
     kind: Literal["purchase", "renewal"] | None = None,
     user_id: UUID | None = None,
 ) -> Page[OrderSummary]:
-    require_admin_permission(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
+    require_admin_permission(session, actor, PermissionCode.ORDERS_READ)
     page, page_size = _bounds(page, page_size)
     conditions: list[ColumnElement[bool]] = [true()]
     if status:
@@ -181,6 +183,7 @@ def list_orders(
                 purchaser=people[order.purchaser_user_id],
                 product_name=name,
                 selling_price_rial=order.selling_price_rial,
+                price_policy=order.price_policy,
                 discount_amount_rial=order.discount_amount_rial,
                 service_amount_rial=order.service_amount_rial,
                 created_at=order.created_at,
@@ -197,7 +200,7 @@ def list_orders(
 
 @router.get("/orders/{order_id}")
 def order_detail(order_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
-    require_admin_permission(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
+    require_admin_permission(session, actor, PermissionCode.ORDERS_READ)
     order = session.get(ServiceOrder, order_id)
     if order is None:
         raise LookupError("Order not found")
@@ -280,6 +283,12 @@ def order_detail(order_id: UUID, session: Database, actor: CurrentAdmin) -> dict
         "traffic_bytes": order.traffic_bytes,
         "duration_days": order.duration_days,
         "selling_price_rial": order.selling_price_rial,
+        "price_policy": order.price_policy,
+        "reseller_price_id": session.scalar(
+            select(OrderResellerQuote.reseller_price_id).where(
+                OrderResellerQuote.order_id == order_id
+            )
+        ),
         "discount_amount_rial": order.discount_amount_rial,
         "discount_code": discount_code,
         "service_amount_rial": order.service_amount_rial,

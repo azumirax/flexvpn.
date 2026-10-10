@@ -4,7 +4,7 @@
 export type IconKey =
   | "home" | "audit" | "user" | "users" | "services" | "catalog" | "inventory"
   | "providers" | "test" | "admins" | "roles" | "menu" | "orders" | "payments" | "bank" | "sms"
-  | "wallet" | "finance" | "refund" | "discount" | "referral" | "settings";
+  | "wallet" | "finance" | "refund" | "discount" | "referral" | "reseller" | "settings";
 
 export interface AdminRoute {
   path: string;
@@ -26,7 +26,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   },
   { path: "/services", title: "سرویس‌ها", icon: "services", permissions: ["subscriptions.read"], order: 30, primary: true },
   {
-    path: "/orders", title: "سفارش‌ها", icon: "orders", permissions: ["payment_review.read"], order: 32,
+    path: "/orders", title: "سفارش‌ها", icon: "orders", permissions: ["orders.read"], order: 32,
     help: { title: "سفارش‌ها", text: "سفارش‌های خرید و تمدید با قیمت ثبت‌شده، تلاش‌های پرداخت، تسویه و تحویل. فقط‌خواندنی است؛ تصمیم پرداخت در «بررسی پرداخت‌ها» گرفته می‌شود." },
   },
   {
@@ -47,6 +47,10 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/refunds", title: "بازپرداخت‌ها", icon: "refund", permissions: ["refunds.read"], order: 76 },
   { path: "/promotions", title: "تخفیف‌ها و اعتبار هدیه", icon: "discount", permissions: ["discounts.read", "promotional.read"], order: 77 },
   { path: "/referrals", title: "معرفی و پورسانت", icon: "referral", permissions: ["referral.read"], order: 78 },
+  {
+    path: "/resellers", title: "نمایندگان", icon: "reseller", permissions: ["resellers.read"], order: 78.5,
+    help: { title: "نمایندگان", text: "مشتریان عادی ربات که مدیریت برایشان قیمت ویژهٔ هر پلن را فعال کرده است. نماینده دسترسی ادمین ندارد و کد تخفیف روی قیمت ویژه اعمال نمی‌شود." },
+  },
   {
     path: "/finance-settings", title: "تنظیمات مالی", icon: "settings", order: 79,
     permissions: ["payments.manage", "refunds.read", "referral.read", "sms.read"],

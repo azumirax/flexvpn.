@@ -11,6 +11,8 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "admins.read": "مشاهدهٔ ادمین‌ها", "admins.manage": "مدیریت ادمین‌ها",
   "roles.read": "مشاهدهٔ نقش‌ها", "roles.manage": "مدیریت نقش‌ها",
   "audit.read": "مشاهدهٔ لاگ فعالیت‌ها",
+  "orders.read": "مشاهدهٔ سفارش‌ها", "resellers.read": "مشاهدهٔ نمایندگان و قیمت ویژه",
+  "resellers.manage": "مدیریت نمایندگان و قیمت ویژه",
   "payment_review.read": "مشاهدهٔ بررسی پرداخت", "payment_review.accept": "تأیید پرداخت",
   "payment_review.reject": "رد پرداخت", "payment_review.cash_credit": "شارژ نقدی",
   "sms.read": "مشاهدهٔ پیامک", "sms.manage": "مدیریت پیامک", "parsers.manage": "مدیریت تحلیل‌گر بانک",
@@ -59,6 +61,8 @@ const MESSAGES: Record<string, string> = {
   unavailable: "این عملیات در وضعیت فعلی ممکن نیست.",
   conflict: "این عملیات با اطلاعات موجود هم‌خوان نیست.",
   invalid: "اطلاعات واردشده معتبر نیست.",
+  reseller_price_above_list: "قیمت نماینده نمی‌تواند از قیمت عادی همان نسخهٔ پلن بیشتر باشد.",
+  reseller_discount_unavailable: "کد تخفیف روی قیمت ویژهٔ نمایندگان اعمال نمی‌شود.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {
