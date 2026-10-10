@@ -18,6 +18,7 @@ interface OrderRow {
   purchaser: CustomerRef;
   product_name: string;
   selling_price_rial: number;
+  price_policy: string;
   discount_amount_rial: number;
   service_amount_rial: number;
   created_at: string;
@@ -75,6 +76,7 @@ export default function Orders() {
                   <span><Money rial={order.service_amount_rial} /></span>
                   <span className="row">
                     <Badge tone={statusTone(order.status)}>{label(ORDER_STATUS, order.status)}</Badge>
+                    {order.price_policy === "reseller_price" ? <Badge>قیمت نماینده</Badge> : null}
                     {order.latest_attempt_status && order.status !== "paid" ? (
                       <Badge>{label(ATTEMPT_STATUS, order.latest_attempt_status)}</Badge>
                     ) : null}

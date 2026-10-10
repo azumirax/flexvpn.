@@ -3,17 +3,19 @@
 ## Current Phase 5-B2A status — 2026-10-10
 
 Phase 5-B2A (Admin commerce & financial operations) on `feat/phase5-b2a-commerce-finance`;
-migration head unchanged `0020_admin_core_scope`; evidence in `docs/PHASE5B2A_CHECKPOINT.md`.
+completion adds owner decisions R1–R3 (reseller prices) and P1 (`orders.read`) with migration
+head `0021_reseller_orders_read`; evidence in `docs/PHASE5B2A_CHECKPOINT.md` §8.
 
 | Requirement set | Phase 5-B2A evidence | Remaining boundary |
 | --- | --- | --- |
 | Q25/Q27/Q28, F18 (banks, destinations, parsers, uplift policy) | Admin screens over existing `payment_config`/`sms_config`; SHADOW-first parser rule; numbers write-only | Bank icon upload; live SMS phone |
 | Q26/Q29/Q31/Q32, F15/F19/F24 (review, receipts, late claims, single decision) | Review queue/detail, private receipt relay, three distinct decisions, stale/concurrent handling | Manual evidence-linking UI; live Telegram notices unchanged |
 | Q35/Q46 (wallet funding, discounts, promo) | Wallet grant/zero UI, discount codes, promotional grants, funding breakdown on orders | Campaigns/lotteries; wallet bonus tiers (Q34) absent |
-| Q37, F23 (refunds) | Refund list/detail/review/payout/policy UI over existing API | F16 warning repetitions/delay (no backend) |
+| Q37, F23 (refunds) | Refund list/detail/review/payout/policy UI over existing API | Customer refund UX (Telegram) |
+| F16 (payment/checkout acknowledgment) | Not implemented. Corrected classification: the initial 5 s disabled acknowledgment and the Admin-set successful visit/payment threshold belong to the payment-only Mini App checkout, not to refunds (earlier B2A text was wrong) | Deferred to the checkout phase: needs a persisted checkout-UX setting and a per-customer successful visit/payment count |
 | Q38/F20 (referral) | Rate editor + history + commission records | — |
-| Q41 (resellers) | Not implemented — no backend reseller pricing | Owner question Q-R1 |
-| Q47/Q48/Q53 (RBAC, security) | Exact per-endpoint permissions, GLOBAL only, explicit BFF allow-list, CSRF | Login throttling (release hardening) |
+| Q41 (resellers) | R1–R3: Admin-designated reseller eligibility of existing customers; one reseller price per plan bound to its immutable version; single purchaser-based quote for purchase, renewal, gift purchase/renewal, renewal codes and auto-renew; frozen quote revision per order; no discount stacking (API + DB); «نمایندگان» Admin UI with preview | Live Telegram not exercised; reseller broadcast segmentation remains deferred |
+| Q47/Q48/Q53 (RBAC, security) | Exact per-endpoint permissions, GLOBAL only, explicit BFF allow-list, CSRF; P1: independent `orders.read` (no implied payment-review/evidence access), `resellers.read`/`resellers.manage` | Login throttling (release hardening) |
 | Q49/Q52 (dashboard, reports/exports) | Not in B2A | Phase 5-B3 |
 
 ## Current Phase 5-B1 status — 2026-10-10
@@ -141,7 +143,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |
 | Q39 | پاداش اضافیِ جدا از برنامه کمیسیون درصدی لازم نیست؛ پاسخ ۲۰ تکمیلی مبنا است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q40 | محدودیت الزام معرف برای کارت‌به‌کارت حذف شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | In progress — Phase 5-B2A completion: reseller eligibility, per-version reseller prices, purchaser-based quotes on all order routes, no discount stacking, Admin UI (`test_resellers.py`); live Telegram unverified |
 | Q42 | فقط شناسه عددی تلگرام و نام کاربری احتمالی؛ شماره تلفن لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/PHASE4B_CHECKPOINT.md` |
@@ -185,7 +187,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | In progress — receipt mandatory for bank acceptance, timely receipt mandatory for AUTO, private retained multiple receipts verified; UI deferred |
-| F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented — payment/checkout acknowledgment friction (5 s initial delay; Admin-set prior successful visit/payment threshold); deferred to the payment-only Mini App checkout phase; not a refund rule |
 | F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B typed/versioned toman policy, integer-rial conversion and atomic exact reservations verified; Admin UI deferred |
 | F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | In progress — §4.1 timely-receipt SMS grace exception, manual-only one-hour late claim, retained evidence and immediate new purchase verified; UI deferred |

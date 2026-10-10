@@ -199,6 +199,10 @@ def apply_discount(
         order = _owned(session, user, order_id, lock=True)
         if order.status != "pending":
             raise ValueError("Discount changes require an unfunded order")
+        if code is not None and order.price_policy != "catalog_version":
+            from flexvpn.reseller_pricing import ResellerDiscountUnavailable
+
+            raise ResellerDiscountUnavailable()
         amount = 0
         snapshot_id = None
         if code is not None:

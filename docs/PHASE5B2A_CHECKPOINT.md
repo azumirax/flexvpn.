@@ -1,8 +1,9 @@
 # Phase 5-B2A checkpoint — Admin commerce & financial operations
 
-Branch `feat/phase5-b2a-commerce-finance` from main `5257f5a` (PR #22 merge). Migration head
-unchanged: `0020_admin_core_scope` (**no migration, no new model, no new setting, no new
-permission**). Settings detail: [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
+Branch `feat/phase5-b2a-commerce-finance` from main `5257f5a` (PR #22 merge). The first B2A
+commit (`3e1c4ec`) added no migration, model, setting or permission. The completion commit
+(§8) applies the owner-approved decisions R1–R3 and P1 with migration `0021_reseller_orders_read`
+(new head). Settings detail: [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
 
 ## 1. Backend-first capability audit (performed before any UI work)
 
@@ -27,7 +28,7 @@ permission**). Settings detail: [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGI
 | Refunds + policy | `refunds.py` | `refund_api.py` | review / payout / claimed card / policy | A | UI only |
 | Discount codes | `promotions.save_discount` | policy history only | `POST …/discounts` | A | UI; per-code latest + redemption count adapter |
 | Referral rate + records | `referrals.publish_rate`, `commission_at_settlement` | rate only | `POST …/referral-rate` | A | UI; policy history + commissions read adapter |
-| Reseller special pricing | **absent** — `ck_order_price_policy` allows only `catalog_version`; no reseller identity, price list or quote selection | — | — | **D** | Not built; owner question Q-R1 |
+| Reseller special pricing | was absent (`ck_order_price_policy` allowed only `catalog_version`) | — | — | **D → built** | Owner decisions R1–R3 approved; implemented in the completion commit (§8) |
 
 ## 2. New minimal adapters (`backend/src/flexvpn/finance_admin_api.py`)
 
@@ -52,8 +53,8 @@ exact permission per call, and map errors through the B1 `management_database` m
   `/payments/banks/{id}/parser` → `configure_parser`; `/payments/mappings` → `map_destination`.
   Creates/publishes are wrapped in the existing `execute_once` registry (Idempotency-Key);
   request fingerprints contain a digest of the transfer number, never the number or key.
-- Orders reuse `payment_review.read` (no `orders.read` permission exists; adding one needs a
-  permission migration — owner question Q-P1).
+- Orders originally reused `payment_review.read`; the completion commit replaces this with the
+  independent `orders.read` (owner decision P1, §8).
 
 ## 3. Admin screens (Persian RTL, London Blue glass, mobile drawer / desktop sidebar)
 
@@ -118,14 +119,138 @@ Commands and results are in the final report of this phase.
 - **B2B**: support ticket UI, broadcast UI, notification templates UI.
 - **B3**: business dashboard, net profit/charts, top spenders, CSV/XLSX, backups, content/
   maintenance/emoji/banner editors, central settings console.
-- Deferred: reseller pricing (Q-R1), wallet bonus tiers (Q34), refund warning repetitions/5 s
-  delay (F16), bank icon upload, manual SMS-evidence linking UI, raw SMS viewing, login throttling.
+- Deferred: wallet bonus tiers (Q34); **F16 payment/checkout acknowledgment friction** (initial
+  5-second disabled acknowledgment and the Admin-configurable count of prior successful
+  visits/payments after which it is suppressed — a customer payment Mini App/checkout setting,
+  not a refund rule; see §8.6); bank icon upload, manual SMS-evidence linking UI, raw SMS
+  viewing, login throttling.
 - Live Telegram, live SMS gateway phone and PasarGuard not exercised.
 
-## 7. Owner questions
+## 7. Owner questions (resolved)
 
-- **Q-R1 (blocks resellers)**: How should reseller prices be defined — a separate price per plan
-  version, or a percentage off the list price? Can discount codes stack with reseller prices?
-  Do reseller prices apply to renewals and gifts? Until decided, no reseller UI is built.
-- **Q-P1 (non-blocking)**: Orders are visible to `payment_review.read`. Should there be a
-  separate `orders.read` permission (requires a small permission migration)?
+- **Q-R1 → R1/R2/R3**: separate management-controlled reseller price per plan; no discount-code
+  stacking; applies to purchases, renewals, gift purchases, gift renewals and auto-renewal, by
+  the authenticated purchaser's eligibility. Implemented in §8.
+- **Q-P1 → P1**: independent `orders.read`. Implemented in §8.
+
+## 8. Completion — reseller pricing (R1–R3) and `orders.read` (P1)
+
+Owner-authorized backend exceptions only for these two items; no other setting engine,
+reseller dashboard/bot/login, commission or bonus system was added.
+
+### 8.1 Reseller pricing contract
+
+- **Eligibility** — `resellers` (one row per existing verified customer: `active`, `revision`,
+  `changed_by_admin_id`, timestamps). Grant/revoke flips `active` with an optimistic `revision`;
+  rows are never deleted (DB trigger), so orders, payments and history are untouched. Eligibility
+  is not an Admin grant.
+- **Prices** — `reseller_prices`: append-only revisions per **immutable product version**
+  (`price_rial` positive integer rials or NULL = explicit "no reseller price", `list_price_rial`
+  snapshot, `revision`, single `is_current` per version via partial unique index). DB checks:
+  `0 < price_rial ≤ list_price_rial`; insert must match the version's catalog price; only the
+  `is_current true→false` flip is an allowed update; no delete. One schedule per plan (no
+  personalized contracts).
+- **Selection** — `reseller_pricing.quote(session, purchaser, version)` is the single policy,
+  used by `orders.create_order` (purchase, renewal, gift purchase, gift renewal, renewal codes,
+  new-purchase replacement, auto-renew) and by every Telegram price display and the auto-renew
+  balance check. Active reseller **purchaser** + current non-NULL price for that exact version →
+  reseller price; anything else → ordinary catalog price. Beneficiary status is never consulted.
+  A new product version has no reseller price until one is set (never inherited); a missing
+  price never falls back to an older version.
+- **Freeze** — the order stores the quoted price as its `selling_price_rial`/`service_amount_rial`,
+  `price_policy='reseller_price'`, and an immutable `order_reseller_quotes` row citing the exact
+  revision. DB guards: the order insert requires an active reseller purchaser and a price ≤ the
+  version's list price; the quote row must match a **current** revision of the same version with
+  the same amount for a pending reseller-priced order; a deferred constraint trigger refuses a
+  reseller-priced order without its quote row. Quote and eligibility rows are read `FOR SHARE`
+  during order creation, so a concurrent price change or revocation serializes cleanly.
+  Idempotent retries replay the same order and quote.
+- **Unchanged** — catalog prices, costs (`cost_per_gb_rial`), inventory, provider mapping and
+  Group checks, funding order (promo → cash → bank), payment uplift, settlement journals,
+  refunds and the referral commission formula. A reseller order is ordinary money: settlement
+  credits exactly the frozen order price; no wholesale payment engine.
+- **Existing orders** are never repriced: pending/reserved/paid/refunded orders keep their
+  quote after any price change or revocation (tested). An unfunded reseller-priced order created
+  before revocation keeps its quote (same rule as catalog-priced pending orders); see backlog.
+
+### 8.2 Anti-stacking
+
+`promotions.apply_discount` refuses a code on any `reseller_price` order
+(`reseller_discount_unavailable`) — including after revocation — and the order check constraint
+`ck_order_price_policy` forbids a discount amount or snapshot on reseller-priced orders, so no
+alternate API, retry or race can stack them. Ordinary orders keep the existing discount rules.
+Auto-renew never applies codes.
+
+### 8.3 Permissions
+
+- New codes: `orders.read` (order list/detail), `resellers.read` (resellers, price schedules,
+  history, quote preview), `resellers.manage` (grant/revoke, set/clear prices). The owner
+  wildcard covers them; no existing role is changed and nothing is backfilled (the order views
+  never shipped on a released build, so no role loses access).
+- `/admin/orders[/{id}]` now require `orders.read` only. `payment_review.read` alone no longer
+  opens orders; `orders.read` alone opens no review, receipt, SMS, wallet, bank, refund or
+  journal endpoint, and grants no decision/adjustment (server-side tests). UI cross-links to
+  orders are gated on `orders.read`; the payment-review page loads order context only with
+  `orders.read` and otherwise shows the IDs.
+- Reseller changes and price revisions are audited (`reseller.changed`, `reseller_price.set`).
+
+### 8.4 Migration `0021_reseller_orders_read`
+
+Adds the three permission keys, audit action/target values, `resellers`, `reseller_prices`,
+`order_reseller_quotes` with guard triggers, the new `ck_order_price_policy` and the order insert
+guard. No existing row is rewritten (all existing orders are `catalog_version`). Downgrade refuses
+(forward recovery) when any reseller row, price, reseller-priced order, new-permission grant or
+new audit action exists. Tested: empty round trip + `alembic check`; existing orders preserved
+across downgrade/upgrade; refusal with history; all historical migration suites.
+
+### 8.5 Admin UI — «نمایندگان» (`/resellers`, `resellers.read`)
+
+Tabs: **نمایندگان** (exact Telegram ID/@username lookup of existing customers, status, active/
+revoked lists, enable/revoke with explicit confirmation stating the effect and "no Admin access"),
+**قیمت ویژهٔ پلن‌ها** (per plan: current version, traffic/duration, standard vs reseller price
+in toman and exact rial, saving %, "not set → standard price" notice, set/edit/clear with
+confirmation, per-product revision history; notice that a new plan version does not inherit and
+that codes do not stack), **پیش‌نمایش قیمت** (purchaser + plan → applied price/policy and
+explanation; read-only, creates nothing). Price input: tomans with ≤ 1 decimal (exact rial),
+capped at the list price client- and server-side; stale revision/version → "refresh" message;
+one in-flight mutation with stable Idempotency-Key. Orders list/detail show a «قیمت نماینده»
+badge.
+
+### 8.6 F16 correction
+
+F16 is the payment/checkout acknowledgment friction (spec §Payments): acknowledgment button
+initially disabled 5 seconds, Admin sets after how many prior successful visits/payments the
+friction stops, and the button is never proof of payment. Earlier B2A docs wrongly filed it under
+refunds. It remains **deferred** (no backend setting/model yet), owned by the payment-only Mini
+App/checkout phase, depending on a persisted per-customer successful-visit/payment counter and a
+versioned checkout UX setting. Not implemented here.
+
+### 8.7 Focused quality fixes (B2A scope)
+
+- `/finance` accepted-payment rows linked to orders without a permission check → gated.
+- Payment-review page required order data (now `orders.read`) for customer/order context →
+  degrades to IDs / customer link instead of failing.
+- New audit actions labelled in the audit viewer (contract test).
+
+### 8.8 Tests (completion)
+
+- `backend/tests/test_resellers.py` (20): purchaser-only eligibility incl. gifts both ways and
+  revocation; DB refusal of reseller quotes for ordinary purchasers / missing / mismatched quote;
+  independent plans, unconfigured plan, new version never inherits, stale version, clear; invalid
+  money/above-list; stale revisions and immutable rows; no repricing of paid/reserved/pending
+  orders (settlement journal = frozen price) and idempotent retry; concurrent price change vs
+  quote; discount anti-stacking (API + constraint); renewal, gift renewal both directions,
+  auto-renew (balance covers reseller price only); Admin API workflow, idempotent replay,
+  CSRF, preview writes nothing, reseller ≠ Admin; RBAC for resellers; `orders.read` vs
+  `payment_review.read`, private endpoints denied, revocation, owner.
+- `backend/tests/test_reseller_migration.py` (3); historical migration head assertions → 0021.
+- Web: route/permission menus, BFF allow-list positives/negatives, price payload builder (exact
+  toman→rial, Persian digits, cap, clear), saving %, labels.
+- Throw-away Chromium run (not committed) against the **real** API on a disposable local
+  database (harness proxy only rewrote `Origin` to the configured HTTPS admin origin): at 390 px
+  and 1280 px `/resellers` and `/orders` render without horizontal overflow; grant (double-click
+  safe), above-list rejection, exact rial hint, save, history, reseller and ordinary previews;
+  `orders.read`-only admin sees only the Orders section and gets 403 from the review API. Only
+  console noise: external `telegram.org` script blocked by the sandbox network.
+- Results of the final gates are recorded in the final report / §8.9.
+

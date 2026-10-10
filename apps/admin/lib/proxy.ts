@@ -19,6 +19,7 @@ const READ = [
   "customer-controls/promotional-grants/{id}", "finance/journal", "finance/journal/{id}",
   "finance/payments", "discount-codes", "customer-controls/referral-rate", "referrals/policies",
   "referrals/commissions", "refunds", "refunds/policy", "refunds/{id}",
+  "resellers", "resellers/resolve", "resellers/preview", "reseller-prices", "reseller-prices/{id}",
 ].map(re);
 
 const WRITE = [
@@ -37,6 +38,7 @@ const WRITE = [
   "payments/senders", "payments/mappings", "customer-controls/wallet-adjustments",
   "customer-controls/discounts", "customer-controls/referral-rate", "refunds", "refunds/policy",
   "refunds/{id}/review", "refunds/{id}/payout-paid", "refunds/{id}/claimed-card",
+  "resellers/{id}", "reseller-prices/{id}",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

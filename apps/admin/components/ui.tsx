@@ -35,6 +35,7 @@ const PATHS: Record<Glyph, ReactNode> = {
   refund: <path d="M9 8H5V4M5.5 8A8 8 0 1 1 4 13M12 8v4l3 2" />,
   discount: <path d="M4 12V5h7l9 9-7 7zM8 9h.01M15 9l-6 6" />,
   referral: <path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c.6-2.6 2.5-4 5-4M16 8h5M18.5 5.5v5M13 19c.5-2.5 2.2-4 4.5-4s4 1.5 4.5 4" />,
+  reseller: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c.7-3 3-4.5 6-4.5 1.2 0 2.3.2 3.2.7M15 14h6v6h-6zM18 14v-2" />,
   settings: <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4" />,
 };
 

@@ -3,7 +3,9 @@
 Documentation of every identified changeable setting (FLEXVPN_SPEC §6 "Admin-editable without
 code") and its **actual** backend support. This register is not permission to build missing
 configuration: an Admin form exists only where the backend already reads, validates, persists
-and applies the value. Updated: Phase 5-B2A (2026-10-10).
+and applies the value. Updated: Phase 5-B2A completion (2026-10-10) — reseller eligibility and
+prices were added as an explicit owner-authorized backend exception (decisions R1–R3); no other
+missing setting engine was built.
 
 Legend — Backend: **RW** read+write+persisted+effective · **R** read only · **—** absent.
 UI: **Editable** · **Read-only** · **Other screen** · **Deferred** · **None**.
@@ -36,6 +38,8 @@ financial and refund finality, safe provider mutation rules, audit.
 | `refund_policy.enabled / time_seconds / traffic_bytes / policy_text` · سیاست بازپرداخت | Self-service + eligibility limits (defaults OFF, 24 h, 200 MB decimal) | RW | `GET /admin/refunds/policy` | `refunds.publish_policy` via `POST /admin/refunds/policy` | `refund_policies`; `PolicyInput` | read `refunds.read`, write `refunds.policy.manage` | تنظیمات مالی · Editable | New row per publish, `refund.configured`; cases freeze `policy_id` + evidence | `test_refunds.py`, `test_admin_finance.py` |
 | `referral_policy.rate_bps` · نرخ پورسانت | Direct one-level commission | RW | `GET /admin/customer-controls/referral-rate`, `/admin/referrals/policies` | `referrals.publish_rate` via `POST …/referral-rate` | 0–10000 bps | read `referral.read`, write `referral.manage` | تنظیمات مالی · Editable; history on معرفی و پورسانت | New row per publish; commission stores `policy_id`; absent policy ⇒ 0 | `test_promotions_controls.py`, `test_admin_finance.py` |
 | `discount_code.*` · کد تخفیف | Percentage/fixed, products, purchase/renewal, new buyer, window, limits, enabled | RW | `GET /admin/discount-codes` | `promotions.save_discount` via `POST …/discounts` | `DiscountInput`; bps / rials | read `discounts.read`, write `discounts.manage` | تخفیف‌ها · Editable | New policy + revision per save; orders keep `DiscountSnapshot`; redemption only at settlement | `test_promotions_controls.py` (race, snapshot immutability), `test_admin_finance.py` |
+| `reseller` · نماینده | Reseller eligibility of an existing verified customer (owner R1) | RW | `GET /admin/resellers[/resolve]` | `reseller_pricing.set_reseller` via `POST /admin/resellers/{user_id}` (`active`, `expected_revision`) | `resellers` (one row per customer, revision, never deleted) | read `resellers.read`, write `resellers.manage` | نمایندگان · Editable | `reseller.changed` audit; new quotes only; never an Admin grant | `test_resellers.py` |
+| `reseller_price` · قیمت نماینده | Separate reseller price per plan, bound to its current immutable version (R1–R3) | RW | `GET /admin/reseller-prices[/{product_id}]`, `GET /admin/resellers/preview` | `reseller_pricing.set_price` via `POST /admin/reseller-prices/{product_id}` (`product_version_id`, `expected_revision`, `price_rial` or null) | `reseller_prices` append-only revisions; integer rials, `0 < price ≤ list price`; stale version/revision refused | read `resellers.read`, write `resellers.manage` | نمایندگان › قیمت ویژه · Editable (toman ≤ 1 decimal = exact rial) | `reseller_price.set` audit; orders freeze the cited revision (`order_reseller_quotes`); new version never inherits; no discount stacking | `test_resellers.py`, `test_reseller_migration.py`, `admin-web.mjs` |
 | `promotional_grant` · اعتبار هدیه | Per-customer grant with source and expiry | RW (operation, not a setting) | `GET …/promotional-grants/{user}` | `adjust_wallet(action=promotional_grant)` | amount > 0, future expiry | `promotional.grant` | کیف پول کاربر · Editable | ledger entry + `customer.controlled` audit | `test_promotions_controls.py` |
 
 ## Settings belonging to other screens / phases (registered, not implemented in B2A)
@@ -61,9 +65,8 @@ financial and refund finality, safe provider mutation rules, audit.
 
 | Setting | Desired management | Missing backend | Spec | Owner clarification | Phase |
 | --- | --- | --- | --- | --- | --- |
-| Reseller rights & special prices | Select verified customers, special prices | Reseller identity flag, price list, quote precedence (`ck_order_price_policy` allows only `catalog_version`) | §1/§6, Q41 | **Yes — Q-R1** (price model, stacking with discounts, renewals/gifts) | After decision |
 | Wallet top-up bonus tiers | Tiered % bonus | No top-up flow or tier model | Q34 | Yes (tiers, caps, promo vs cash) | Later |
-| Refund warning repetitions / 5 s delay | Count and delay of warning | Not in `RefundPolicy` | Q37/F16 | No (values approved, model missing) | Customer refund UX phase |
+| Payment/checkout acknowledgment friction (F16) | Initial 5 s disabled acknowledgment; Admin-set count of prior successful visits/payments after which the friction is suppressed | No persisted checkout-UX setting and no per-customer successful visit/payment counter exposed to the Mini App; client timer alone is not security | §Payments, F16 (not a refund rule — earlier B2A text was wrong) | No (values approved, model missing) | Payment-only Mini App / checkout phase |
 | Bank icons | Upload/select icon | No icon asset registry/upload | Q27 | No | B3 / Phase 6 |
 | Abuse rules | Configurable abuse thresholds | No model | Q63 | Yes | Later |
 | Campaigns / lotteries | Configurable campaigns | No model beyond discount codes and grants | Q46 | Yes | Later |

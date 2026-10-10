@@ -154,7 +154,8 @@ class AdminAuditLog(Base):
                 "'subscription.enable_requested', 'provider.test_on_hold', "
                 "'provider.test_deleted', "
                 "'ticket.replied', 'ticket.assigned', 'ticket.closed', 'ticket.reopened', "
-                "'ticket.priority_changed', 'customer.assigned')"
+                "'ticket.priority_changed', 'customer.assigned', 'reseller.changed', "
+                "'reseller_price.set')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -168,7 +169,8 @@ class AdminAuditLog(Base):
                 "'sms_policy', 'sms_sender', 'sms_mapping', 'bank_parser', "
                 "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
                 "customer_config', 'broadcast', 'refund', 'refund_policy', "
-                "'profile', 'test_offer', 'test_reset', 'ticket')"
+                "'profile', 'test_offer', 'test_reset', 'ticket', 'reseller', "
+                "'reseller_price')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -881,6 +883,59 @@ class StoredFile(Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class Reseller(Base):
+    """Reseller eligibility of an ordinary verified customer; revocation keeps the row."""
+
+    __tablename__ = "resellers"
+    __table_args__ = (CheckConstraint("revision > 0", name="ck_reseller_revision"),)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    active: Mapped[bool] = mapped_column(Boolean)
+    # Optimistic-concurrency token: editors submit the revision they read.
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
+    changed_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ResellerPrice(Base):
+    """Append-only reseller price revisions for one immutable product version.
+
+    `price_rial` NULL is an explicit "no reseller price" revision (ordinary price applies).
+    `list_price_rial` snapshots the version's catalog price the reseller price was checked against.
+    """
+
+    __tablename__ = "reseller_prices"
+    __table_args__ = (
+        UniqueConstraint("product_version_id", "revision", name="uq_reseller_price_revision"),
+        CheckConstraint("revision > 0", name="ck_reseller_price_revision"),
+        CheckConstraint(
+            "list_price_rial > 0 AND (price_rial IS NULL OR "
+            "(price_rial > 0 AND price_rial <= list_price_rial))",
+            name="ck_reseller_price_amount",
+        ),
+        Index(
+            "uq_reseller_price_current",
+            "product_version_id",
+            unique=True,
+            postgresql_where=text("is_current"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    product_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
+    revision: Mapped[int] = mapped_column(Integer)
+    price_rial: Mapped[int | None] = mapped_column(BigInteger)
+    list_price_rial: Mapped[int] = mapped_column(BigInteger)
+    is_current: Mapped[bool] = mapped_column(Boolean)
+    created_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class ServiceOrder(Base):
     """One service item per order; commercial terms are frozen on creation."""
 
@@ -908,7 +963,12 @@ class ServiceOrder(Base):
             "AND cost_per_gb_rial >= 0",
             name="ck_order_money",
         ),
-        CheckConstraint("price_policy = 'catalog_version'", name="ck_order_price_policy"),
+        # A reseller price is the order price, never a discount: discount codes cannot stack.
+        CheckConstraint(
+            "price_policy = 'catalog_version' OR (price_policy = 'reseller_price' AND "
+            "discount_amount_rial = 0 AND discount_snapshot_id IS NULL)",
+            name="ck_order_price_policy",
+        ),
         CheckConstraint(
             "(status IN ('cancelled','invalidated')) = (closed_at IS NOT NULL)",
             name="ck_order_closed",
@@ -939,6 +999,17 @@ class ServiceOrder(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class OrderResellerQuote(Base):
+    """The reseller price revision a `reseller_price` order was quoted from (immutable)."""
+
+    __tablename__ = "order_reseller_quotes"
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    reseller_price_id: Mapped[UUID] = mapped_column(ForeignKey("reseller_prices.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class WalletAccount(Base):

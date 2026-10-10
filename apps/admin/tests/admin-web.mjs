@@ -14,6 +14,7 @@ import { ADMIN_ROUTES, canAccess, drawerRoutes, isActive, primaryRoutes, routeFo
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
+import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 
 // --- Route registry and permission-aware navigation (presentation only).
 assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
@@ -42,9 +43,15 @@ for (const route of ADMIN_ROUTES) {
 }
 // Phase 5-B2A sections live in the drawer/sidebar; the mobile primary bar is unchanged.
 assert.deepEqual(
-  drawerRoutes(["payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read"]).map((r) => r.path),
-  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/finance-settings"],
+  drawerRoutes(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"]).map((r) => r.path),
+  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
 );
+// orders.read and payment_review.read are independent (owner decision P1).
+assert.equal(canAccess(routeFor("/orders"), ["payment_review.read"]), false);
+assert.equal(canAccess(routeFor("/orders/x"), ["orders.read"]), true);
+assert.equal(canAccess(routeFor("/payments"), ["orders.read"]), false);
+assert.equal(canAccess(routeFor("/resellers"), ["pricing.manage", "catalog.manage"]), false);
+assert.equal(canAccess(routeFor("/resellers"), ["resellers.read"]), true);
 assert.deepEqual(primaryRoutes(everything).map((r) => r.path), ["/", "/customers", "/services", "/profile"]);
 assert.equal(routeFor("/payments/00000000-0000-0000-0000-000000000001")?.path, "/payments");
 assert.equal(routeFor("/finance/journal/x")?.path, "/finance");
@@ -104,6 +111,8 @@ assert.equal(isStale(new Date(Date.now() - 3 * 86400_000).toISOString()), true);
 
 // --- Permission copy covers the registry used by the role editor; unknown codes fall back.
 assert.ok(Object.keys(PERMISSION_LABELS).includes("users.read"));
+for (const code of ["orders.read", "resellers.read", "resellers.manage"]) assert.notEqual(permissionLabel(code), code);
+assert.match(errorMessage("reseller_price_above_list"), /قیمت نماینده/);
 assert.equal(permissionLabel("mystery.code"), "mystery.code");
 assert.match(errorMessage("stale"), /تغییر کرده/);
 assert.match(errorMessage("exceeds_authority"), /بیش از دسترسی/);
@@ -116,6 +125,14 @@ assert.equal(isAllowedAdminCall("GET", `customers/${uuid}`), true);
 assert.equal(isAllowedAdminCall("POST", `customers/${uuid}/assignment`), true);
 assert.equal(isAllowedAdminCall("POST", `test-offers/${uuid}/users/${uuid}/reset`), true);
 assert.equal(isAllowedAdminCall("PUT", `provisioning-profiles/${uuid}`), true);
+for (const [method, path] of [
+  ["GET", "resellers"], ["GET", "resellers/resolve"], ["GET", "resellers/preview"], ["GET", "reseller-prices"],
+  ["GET", `reseller-prices/${uuid}`], ["POST", `resellers/${uuid}`], ["POST", `reseller-prices/${uuid}`],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+for (const [method, path] of [
+  ["POST", "resellers"], ["POST", "resellers/resolve"], ["POST", "reseller-prices"], ["GET", "resellers/not-a-uuid/x"],
+  ["POST", `reseller-prices/${uuid}/history`], ["PUT", `resellers/${uuid}`], ["DELETE", `reseller-prices/${uuid}`],
+]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 for (const [method, path] of [
   ["DELETE", `customers/${uuid}`], ["GET", "session/current"], ["POST", "auth/telegram"],
   ["GET", `payments/sms/${uuid}/raw`], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
@@ -216,6 +233,23 @@ assert.equal(actionLabel("mystery.thing"), "mystery.thing");
 assert.equal(actorLabel({ actor_kind: "admin", actor_username: "staff" }), "ادمین (@staff)");
 assert.equal(actorLabel({ actor_kind: "system", actor_username: null }), "سیستم");
 assert.ok(AUDIT_ACTIONS.every((action) => actionLabel(action) !== action));
+assert.equal(actionLabel("reseller.changed"), "وضعیت نماینده تغییر کرد");
+assert.equal(actionLabel("reseller_price.set"), "قیمت نماینده ثبت شد");
+
+// --- Reseller prices (owner decision R1): exact tomans → integer rials, never above list.
+{
+  const form = { versionId: "v", revision: 2, listPriceRial: 500_001, toman: "40000", clear: false };
+  assert.deepEqual(buildResellerPrice(form), { ok: true, payload: { product_version_id: "v", expected_revision: 2, price_rial: 400_000 } });
+  assert.equal(buildResellerPrice({ ...form, toman: "۵۰٬۰۰۰٫۱" }).payload.price_rial, 500_001);
+  assert.equal(buildResellerPrice({ ...form, toman: "50000.2" }).ok, false);
+  for (const bad of ["", "0", "-5", "1.25", "abc", "1e3"]) assert.equal(buildResellerPrice({ ...form, toman: bad }).ok, false, bad);
+  assert.deepEqual(buildResellerPrice({ ...form, toman: "junk", clear: true }).payload, { product_version_id: "v", expected_revision: 2, price_rial: null });
+  assert.equal(rialToTomanInput(500_001), "50000.1");
+  assert.equal(rialToTomanInput(400_000), "40000");
+  assert.equal(savingPercent(500_000, 400_000), "۲۰٪");
+  assert.equal(savingPercent(300_000, 200_000), "۳۳٫۳۳٪");
+  assert.equal(savingPercent(500_000, 500_000), "۰٪");
+}
 
 // --- Bootstrap state machine with an injected fetcher.
 const profile = { username: "a", is_owner: false, permissions: ["audit.read"], session_expires_at: "2099-01-01T00:00:00Z" };
