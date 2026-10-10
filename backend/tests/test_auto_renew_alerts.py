@@ -707,3 +707,50 @@ def test_gift_beneficiary_funds_their_automatic_renewal(engine, data, phase2_own
         auto_renew.evaluate(s, sub.id)
         order = s.get(ServiceOrder, attempt(s, sub.id).order_id)
         assert order.purchaser_user_id == order.beneficiary_user_id == data.recipient.user_id
+
+
+def test_telegram_recovery_quote_reads_current_authoritative_version(
+    engine, data, active, phase2_owner, bootstrap_config
+):
+    from flexvpn.telegram_bot.domain import BotDomain
+
+    domain = BotDomain(engine, bootstrap_config)
+    with Session(engine) as s, s.begin():
+        enable(s, data, active)
+        trigger(s, active)
+        credit(s, data, cash=100000)
+        auto_renew.evaluate(s, active)
+    # Not waiting for confirmation yet: nothing to quote.
+    assert domain.auto_renew(data.actor, active).renewal_quote is None
+    with Session(engine) as s, s.begin():
+        credit(s, data, cash=400001)
+        assert auto_renew.evaluate(s, active).operational_state == "WAITING_TOPUP_CONFIRMATION"
+    quote = domain.auto_renew(data.actor, active).renewal_quote
+    assert quote is not None and quote.price_rial == 500001
+    with Session(engine) as s, s.begin():
+        version = publish_mapped_version(
+            s,
+            phase2_owner.principal,
+            data.product_id,
+            catalog.VersionInput(
+                traffic_bytes=20_000_000_000,
+                duration_days=40,
+                selling_price_rials=700001,
+                cost_per_gb_rials=10000,
+            ),
+        )
+        version_id = version.id
+    changed = domain.auto_renew(data.actor, active).renewal_quote
+    assert changed is not None and (changed.id, changed.price_rial) == (quote.id, 700001)
+    assert changed.duration_days == 40
+    with Session(engine) as s, s.begin():
+        catalog.set_product_state(
+            s, phase2_owner.principal, data.product_id, catalog.Availability.DISABLED
+        )
+        assert version_id
+    # No current selectable version: no quote, and the backend keeps its PLAN_UNAVAILABLE rule.
+    assert domain.auto_renew(data.actor, active).renewal_quote is None
+    with Session(engine) as s, s.begin():
+        assert auto_renew.evaluate(s, active).operational_state == "PLAN_UNAVAILABLE"
+        assert s.scalar(select(func.count()).select_from(OrderSettlement)) == 1
+    assert domain.auto_renew(data.actor, active).renewal_quote is None

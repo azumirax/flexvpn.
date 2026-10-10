@@ -95,7 +95,9 @@ def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
     monkeypatch.setattr(services, "edit_or_send", rendered)
     for kind, renew in (("paid", True), ("trial", False)):
         item = service(kind)
-        domain = SimpleNamespace(service=MagicMock(return_value=item))
+        domain = SimpleNamespace(
+            service=MagicMock(return_value=item), service_page_index=MagicMock(return_value=0)
+        )
         callback = SimpleNamespace(data=f"svc:{pack_uuid(item.id)}", answer=AsyncMock())
         asyncio.run(services.service_detail(callback, ACTOR, domain))
         labels = _texts(rendered.await_args.args[2])
@@ -353,64 +355,113 @@ def test_start_discards_stale_input_state(monkeypatch):
     asyncio.run(exercise())
 
 
-def test_auto_renew_confirmation_buttons_only_when_waiting_for_confirmation():
-    base = service()
+def _auto_view(sub_id, state, quote=None):
+    return SimpleNamespace(
+        service=SimpleNamespace(
+            id=sub_id, label="خانه", auto_renew_enabled=True, auto_renew_state=state
+        ),
+        time_enabled=True,
+        remaining_time_threshold_seconds=86400,
+        traffic_enabled=False,
+        remaining_traffic_threshold_bytes=0,
+        renewal_quote=quote,
+    )
+
+
+def test_auto_renew_confirmation_shows_plan_and_price_only_when_waiting():
+    sub_id = uuid4()
+    quote = SimpleNamespace(name="پلن طلایی", price_rial=1_234_560)
     for state, expected in (("WAITING_TOPUP_CONFIRMATION", True), ("ACTIVE", False), (None, False)):
-        view = SimpleNamespace(
-            service=SimpleNamespace(
-                id=base.id,
-                label="خانه",
-                auto_renew_enabled=True,
-                auto_renew_state=state,
-            ),
-            time_enabled=True,
-            remaining_time_threshold_seconds=86400,
-            traffic_enabled=False,
-            remaining_traffic_threshold_bytes=0,
-        )
-        labels = _texts(services._auto_markup(view, base.id))
-        assert ("تأیید و تمدید" in labels) is expected
-        assert ("موجودی شما اکنون کافی است" in services._auto_text(view)) is expected
+        view = _auto_view(sub_id, state, quote if expected else None)
+        markup = services._auto_markup(view, sub_id)
+        assert ("تأیید و تمدید" in _texts(markup)) is expected
+        text = services._auto_text(view)
+        assert ("پلن طلایی" in text and "123,456 تومان" in text) is expected
+    waiting = services._auto_markup(_auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", quote), sub_id)
+    accept = next(b for b in _buttons(waiting) if b.text == "تأیید و تمدید")
+    assert accept.callback_data.endswith(":1:1234560") and len(accept.callback_data) <= 64
+    # No current plan: no confirm button, a plain notice, and no internal state names.
+    gone = _auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", None)
+    assert "تأیید و تمدید" not in _texts(services._auto_markup(gone, sub_id))
+    assert "در دسترس نیست" in services._auto_text(gone)
 
 
-def test_auto_recovery_handler_maps_provider_and_stale_failures(monkeypatch):
+def test_auto_recovery_handler_guards_price_and_maps_failures(monkeypatch):
     from flexvpn.paid_checkout import ProviderUnavailable
 
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
     monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
     sub_id = uuid4()
-    view = SimpleNamespace(
-        service=SimpleNamespace(
-            id=sub_id, label="x", auto_renew_enabled=True, auto_renew_state="ACTIVE"
-        ),
-        time_enabled=False,
-        remaining_time_threshold_seconds=0,
-        traffic_enabled=False,
-        remaining_traffic_threshold_bytes=0,
-    )
+    quote = SimpleNamespace(name="پلن", price_rial=500)
     domain = SimpleNamespace(
         confirm_auto_recovery=AsyncMock(),
-        auto_renew=MagicMock(return_value=view),
+        auto_renew=MagicMock(return_value=_auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", quote)),
     )
 
-    def tap(value):
-        callback = SimpleNamespace(data=f"auto-rc:{pack_uuid(sub_id)}:{value}", answer=AsyncMock())
+    def tap(suffix):
+        callback = SimpleNamespace(data=f"auto-rc:{pack_uuid(sub_id)}:{suffix}", answer=AsyncMock())
         asyncio.run(services.auto_recovery(callback, object(), ACTOR, domain))
         return callback
 
-    tap(1)
+    tap("1:500")
     domain.confirm_auto_recovery.assert_awaited_with(ACTOR, sub_id, True)
     assert rendered.await_count == 1
+    domain.confirm_auto_recovery.reset_mock()
+    # The catalog price moved after the screen was shown: re-show, never charge unseen.
+    changed = tap("1:400")
+    domain.confirm_auto_recovery.assert_not_awaited()
+    assert "تغییر کرده" in changed.answer.await_args.args[0] and rendered.await_count == 2
+    # The plan disappeared entirely.
+    domain.auto_renew.return_value = _auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", None)
+    tap("1:500")
+    domain.confirm_auto_recovery.assert_not_awaited()
+    domain.auto_renew.return_value = _auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", quote)
     domain.confirm_auto_recovery.side_effect = ProviderUnavailable()
-    unavailable = tap(0)
-    assert "کمی بعد" in unavailable.answer.await_args.args[0]
+    assert "کمی بعد" in tap("0").answer.await_args.args[0]
     domain.confirm_auto_recovery.side_effect = ValueError
-    assert "معتبر نیست" in tap(1).answer.await_args.args[0]
-    assert rendered.await_count == 1
-    malformed = SimpleNamespace(data=f"auto-rc:{pack_uuid(sub_id)}:7", answer=AsyncMock())
-    asyncio.run(services.auto_recovery(malformed, object(), ACTOR, domain))
-    malformed.answer.assert_awaited_once()
+    assert "معتبر نیست" in tap("1:500").answer.await_args.args[0]
+    for bad in ("7", "1", "1:x", "0:500", "1:500:9"):
+        domain.confirm_auto_recovery.reset_mock()
+        tap(bad).answer.assert_awaited_once()
+        domain.confirm_auto_recovery.assert_not_awaited()
+
+
+def _listing(count, page, pages=None):
+    items = [
+        ServiceView(uuid4(), f"سرویس {i}", "paid", "active", "پلن", 1, 2, None, False, None, None)
+        for i in range(count)
+    ]
+    return SimpleNamespace(items=items, page=page, pages=pages or 1)
+
+
+def test_service_list_pager_buttons_by_page_position(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    domain = SimpleNamespace(services_page=MagicMock())
+
+    def show(page, listing):
+        domain.services_page.return_value = listing
+        callback = SimpleNamespace(data=f"svcs:{page}", answer=AsyncMock())
+        asyncio.run(services.services_page(callback, ACTOR, domain))
+        return _texts(rendered.await_args.args[2]), _buttons(rendered.await_args.args[2])
+
+    texts, _ = show(0, _listing(3, 0, 1))
+    assert not any("/" in t or "بعدی" in t or "قبلی" in t for t in texts)
+    assert texts[-1] == "بازگشت" and "خانه" not in texts  # Depth 1: Back only.
+    texts, _ = show(0, _listing(8, 0, 3))
+    assert "1 / 3" in texts and "› بعدی" in texts and "قبلی ‹" not in texts
+    texts, buttons = show(1, _listing(8, 1, 3))
+    assert {"قبلی ‹", "2 / 3", "› بعدی"} <= set(texts)
+    assert next(b for b in buttons if b.text == "› بعدی").callback_data == "svcs:2"
+    assert next(b for b in buttons if b.text == "قبلی ‹").callback_data == "svcs:0"
+    texts, _ = show(2, _listing(2, 2, 3))
+    assert "3 / 3" in texts and "› بعدی" not in texts and "قبلی ‹" in texts
+    domain.services_page.assert_called_with(ACTOR, 2)
+    for bad in ("svcs:x", "svcs:-1", "svcs:", "svcs:1234567"):
+        callback = SimpleNamespace(data=bad, answer=AsyncMock())
+        asyncio.run(services.services_page(callback, ACTOR, domain))
+        callback.answer.assert_awaited_once()
 
 
 def test_replaced_screen_is_retired_when_edit_is_impossible():
