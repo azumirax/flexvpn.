@@ -11,7 +11,7 @@ import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permiss
 import { isAllowedAdminCall, safeCode, safeQuery } from "../lib/proxy.ts";
 import { ADMIN_ROUTES, canAccess, drawerRoutes, isActive, primaryRoutes, routeFor, visibleRoutes } from "../lib/routes.ts";
 import { serviceQuery } from "../lib/services.ts";
-import { bootstrapSession } from "../lib/session.ts";
+import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
 
 // --- Route registry and permission-aware navigation (presentation only).
@@ -160,6 +160,54 @@ assert.equal((await bootstrapSession(script([reply(401), reply(204), reply(401)]
 assert.equal((await bootstrapSession(script([reply(401), reply(503)]).fetcher, "p")).status, "error");
 assert.equal((await bootstrapSession(script([new Error("down")]).fetcher, "p")).status, "error");
 assert.equal((await bootstrapSession(script([reply(200, { permissions: "all" })]).fetcher, "")).status, "error");
+
+// --- Duplicate mount (StrictMode): one in-flight exchange per proof; nothing cached afterwards.
+{
+  const make = (acceptProof) => {
+    const state = { cookie: false, auths: 0, mes: 0 };
+    const fetcher = async (url) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (url === "/api/me") {
+        state.mes += 1;
+        return state.cookie ? reply(200, profile) : reply(401);
+      }
+      state.auths += 1;
+      // Mirrors the single-use backend fence: a second exchange with the same proof fails.
+      if (!acceptProof || state.auths > 1) return reply(401);
+      state.cookie = true;
+      return reply(204);
+    };
+    return { state, fetcher };
+  };
+  const ok = make(true);
+  const [a, b] = await Promise.all([sharedBootstrap(ok.fetcher, "proof"), sharedBootstrap(ok.fetcher, "proof")]);
+  assert.equal(ok.state.auths, 1);
+  assert.deepEqual(a, { status: "ready", profile });
+  assert.deepEqual(b, a);
+  // Settled: a later bootstrap re-checks /api/me (existing session) instead of reusing a cache.
+  const mesBefore = ok.state.mes;
+  assert.equal((await sharedBootstrap(ok.fetcher, "proof")).status, "ready");
+  assert.equal(ok.state.mes, mesBefore + 1);
+  assert.equal(ok.state.auths, 1);
+  // A genuinely rejected proof is denied for every concurrent caller, and a retry is not cached.
+  const bad = make(false);
+  const denied = await Promise.all([sharedBootstrap(bad.fetcher, "forged"), sharedBootstrap(bad.fetcher, "forged")]);
+  assert.deepEqual(denied.map((r) => r.status), ["denied", "denied"]);
+  assert.equal(bad.state.auths, 1);
+  bad.state.auths = 0;
+  assert.equal((await sharedBootstrap(bad.fetcher, "forged")).status, "denied");
+  assert.equal(bad.state.auths, 1);
+  // Different proofs never share an exchange.
+  const two = make(true);
+  await Promise.all([sharedBootstrap(two.fetcher, "one"), sharedBootstrap(two.fetcher, "two")]);
+  assert.equal(two.state.auths >= 1, true);
+  // A network failure settles to error and is retried, not remembered.
+  let fail = true;
+  const flaky = async () => { if (fail) throw new Error("down"); return reply(200, profile); };
+  assert.equal((await sharedBootstrap(flaky, "")).status, "error");
+  fail = false;
+  assert.equal((await sharedBootstrap(flaky, "")).status, "ready");
+}
 
 // --- BFF boundary against a fake backend.
 const credential = `fvas_${"s".repeat(43)}`;

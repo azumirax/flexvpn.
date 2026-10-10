@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { bootstrapSession, type AdminProfile, type SessionState } from "../lib/session";
+import { sharedBootstrap, type AdminProfile, type SessionState } from "../lib/session";
 import { Shell } from "./shell";
 import { Skeleton, StateCard, STATES } from "./ui";
 
@@ -54,12 +54,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(() => {
     setState({ status: "loading" });
-    void bootstrapSession(fetch, telegramInitData()).then(setState);
+    void sharedBootstrap(fetch, telegramInitData()).then(setState);
   }, []);
 
   useEffect(() => {
     let live = true;
-    void bootstrapSession(fetch, telegramInitData()).then((next) => live && setState(next));
+    void sharedBootstrap(fetch, telegramInitData()).then((next) => live && setState(next));
     return () => {
       live = false;
     };
