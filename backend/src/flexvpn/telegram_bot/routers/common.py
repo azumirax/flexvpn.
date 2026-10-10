@@ -116,6 +116,6 @@ async def show_dashboard(
     await dashboard_message(
         event,
         caption=caption,
-        image=render_png(view.stats),
+        image=await asyncio.to_thread(render_png, view.stats),
         reply_markup=keyboard(rows),
     )

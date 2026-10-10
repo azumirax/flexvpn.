@@ -322,6 +322,19 @@ def test_catalog_order_status_renewal_auto_renew_and_gift_purchase(phase_data, e
     assert gift.recipient.telegram_id == 700000099 and gift.kind == "purchase"
 
 
+def test_order_intent_keys_replay_taps_but_separate_confirmations(phase_data):
+    first = phase_data.domain.create_order(
+        phase_data.actor, phase_data.product_id, key="telegram-order:p:aaaaaa"
+    )
+    replay = phase_data.domain.create_order(
+        phase_data.actor, phase_data.product_id, key="telegram-order:p:aaaaaa"
+    )
+    later = phase_data.domain.create_order(
+        phase_data.actor, phase_data.product_id, key="telegram-order:p:bbbbbb"
+    )
+    assert replay.id == first.id and later.id != first.id
+
+
 def test_testoffer_conditional_and_stale_disable(phase_data, engine, phase2_owner):
     with Session(engine) as session, session.begin():
         mapping = session.scalar(

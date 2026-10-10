@@ -42,6 +42,16 @@ Validation (local PostgreSQL 16.15 and Redis; CI uses PostgreSQL 17):
   Container smoke is left to CI.
 - Web: no web files changed; web checks not re-run.
 
+## Phase 4-A quality/UX audit on the Phase 4-B branch — 2026-10-10
+
+| Defect | Fix |
+| --- | --- |
+| Order, gift, renewal and link-rotation idempotency keys were derived from the Telegram message ID; because Home edits the same dashboard message, a later purchase/renewal/rotation of the same item replayed the earlier intent (an old order, or a rotation that never ran) | Confirmation buttons carry a per-render nonce (`order-new`, `gift-buy`, `renew-buy`, `svc-rot-ok`); double taps still replay one intent, a re-rendered confirmation is a new intent; nonce-free buttons fail closed |
+| `/start` did not leave an active text-input flow, so the next message could be consumed by a stale prompt | `/start` clears FSM state |
+| Auto-renew showed «در انتظار تأیید شما» with no way to confirm (the backend recovery decision had no Telegram entry) | Confirm/decline buttons call `auto_renew.confirm_recovery_ready` with a deterministic per-request key; provider failures are reported generically |
+| Replacing a screen that could not be edited (text → dashboard photo, over-long caption) left the old screen and keyboard live | The old message is deleted best-effort after the replacement is sent |
+| Dashboard PNG rendered on the event loop | Rendered in a worker thread; empty service timeline has an explicit message |
+
 ## Phase 4-A release-candidate audit — 2026-10-09
 
 Audited from `5e33ab56b549f7e386aeef7ac9688513599ebbaa` against the code, Phase 2/3 invariants and
