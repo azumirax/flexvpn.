@@ -42,10 +42,7 @@ def test_refund_history_cannot_downgrade_or_mutate(engine, data, phase2_owner):
     with pytest.raises(DBAPIError, match="Paid provider history prevents downgrade"):
         command.downgrade(config(), "0010_promotions_controls")
     with engine.connect() as c:
-        assert (
-            c.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0019_renewal_codes"
-        )
+        assert c.scalar(text("SELECT version_num FROM alembic_version")) == "0019_renewal_codes"
     for statement in [
         "DELETE FROM refund_cases",
         "UPDATE refund_cases SET state='PENDING_REVIEW'",

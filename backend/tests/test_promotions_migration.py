@@ -31,10 +31,7 @@ def test_presale_incident_history_blocks_downgrade(engine, data):
     with Session(engine) as s:
         assert s.get(ProviderSaleHealth, data.product_id).incident_id == incident_id
         assert s.get(OutboxEvent, incident_id) is not None
-        assert (
-            s.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0019_renewal_codes"
-        )
+        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0019_renewal_codes"
 
 
 def config():
