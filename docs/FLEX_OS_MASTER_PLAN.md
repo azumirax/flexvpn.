@@ -1,0 +1,111 @@
+# FlexVPN — Flex OS & Phase 5-B2B Master Plan
+
+Status: OWNER-APPROVED DESIGN AND IMPLEMENTATION CONTRACT — v1.0, 2026-10-11.
+
+This is the persistent cross-task contract for EXACTLY TWO implementation prompts. It records the approved requirements for the Admin UI transformation, Phase 5-B2B communications, non-negotiable prior FlexVPN decisions, deferred work, and verification. It does not override actual authoritative backend contracts or grant permission to invent product policy. Every Claude Code task MUST read this entire file BEFORE editing any code; cross-check it with AGENTS.md, FLEXVPN_SPEC.md, docs/ARCHITECTURE.md, docs/IMPLEMENTATION_STATUS.md, docs/REQUIREMENTS_TRACEABILITY.md, docs/PHASE4B_CHECKPOINT.md, docs/PHASE5B1_CHECKPOINT.md, docs/PHASE5B2A_CHECKPOINT.md and docs/ADMIN_SETTINGS_REGISTER.md. On conflicts or missing hard business decisions, preserve current behavior and report the question; do not guess.
+
+## 0. Repository baseline, stages and handoff
+
+- Repository: azumirax/flexvpn. (the trailing dot in the repository name is intentional).
+- Phase 5-B2A PR #23 is MERGED into main. Merge commit c527983113eafaaeec0f2b9cfbe7ac26f62bd94a. B2A PR CI #106 passed; main push CI #107 was still running at this plan's creation. Both prompts must verify CURRENT refs, tests and status rather than trusting old snapshots.
+- The two tasks are sequential, not parallel. Each task has its own branch, scoped diff, tests, documentation, commit, push, CI and PR/review gate. Never automatically merge/rebase/force-push/deploy.
+- TASK 1: Flex OS Core + Mobile-First Admin Experience. Start from verified latest origin/main (containing B2A). Recommended branch feat/phase5-flex-os-foundation. Deliver the entire shared design system, responsive shell/navigation, mobile workflows, Mission Control, permission-aware Spotlight, useful Customer 360 integration, conservative read-only Flowboard/Pulse based on real data, and consistent usable UI treatment for existing Admin pages. No B2B feature implementation, new ticket engines, broadcasts or notification settings in Task 1.
+- TASK 2: Phase 5-B2B Support + Communications + Final Integration QA. ONLY start after TASK 1 is committed, verified and merged to main with owner approval. Start from the then-current verified origin/main, recommended branch feat/phase5-b2b-communications. Deliver the real Support Inbox, broadcast workspace, notification-template Studio, threshold and support settings, missing narrow secure Admin API adapters, end-to-end integration and final mobile/security regression tests. Do NOT rebuild or replace the Task 1 shell.
+- Both tasks must re-read THIS file and update its progress section at their own checkpoint, preserving history and uncompleted requirements. A task may fix directly blocking regressions but should not silently implement the other's entire scope.
+- If user asks to run a task while a prerequisite is not merged, stop safely and report the dependency; do not create a stacked or diverging implementation branch on your own.
+- Do not create/merge a PR without the owner's explicit workflow instruction; commit/push feature branches is allowed. No production actions or real customer-changing test calls.
+
+## 1. Product and authority boundaries — not optional
+
+FlexVPN is a Telegram VPN commerce and lifecycle product with a SEPARATE full Admin Web/Mini App. Ordinary customer service, account, wallet, referral, purchases, renewal, test offers, gifts, guides and support live in NATIVE TELEGRAM BOT messages/buttons. The CUSTOMER Mini App is strictly PAYMENT-ONLY for card-to-card checkout, never a general account or support dashboard. The Admin UI is Persian RTL, semi-formal, light London Blue, glassmorphism with restraint, polished visuals/animations where suitable, accurate terminology and short user-friendly text. Client app choices and regular user menu are independent from this Admin redesign.
+
+Backend reality is authority: existing FastAPI/aiogram/PostgreSQL/Alembic/Redis/worker design, PasarGuard v5.4.1 verified API contract and provider guards must be reused. Do not guess provider endpoints or create another purchase, wallet, payment, subscription, customer identity, ticket, message or notification engine. No new Telegram Stars, generic customer Mini App, AI support bot, speculative social features or independent reseller portal. A hypothetical separate-install-per-reseller distribution mode was discussed, NOT approved as an architecture mandate.
+
+Non-negotiable money and service invariants: card-to-card payment; customer receipt required; SMS and manual review evidence; three distinct review outcomes (settle order, credit cash wallet only, reject); server-enforced idempotency and audit; rial accounting versus toman display with 1 toman = 10 rials; immutable price/order snapshots; cash versus promotional funding provenance; no arbitrary ledger mutation; no automatic outward bank transfers or payout; refunds follow established policy and default-off guard, not invented UI settings; provider fulfillment and enabled/disabled guards remain unchanged; Admin-created manual services NEVER deduct user wallet funds. Never expose financial decisions just through moving a Flowboard card.
+
+B2A-specific approved reseller contract: existing verified customers may have reseller eligibility; one independently set price per immutable plan version; purchaser (not beneficiary) determines eligibility in purchases, renewals, gift purchases/renewals and auto-renewal; no discount-code stacking with reseller pricing; immutable quotation history; no separate reseller bot/login/portal; isolated orders.read independent of payment_review.read. Preserve these exact rules.
+
+Authorization: verified Telegram Admin identity, session, secure HttpOnly cookies, CSRF, exact Origin, allowed Admin backend routes, server-side RBAC, protected owner, append-only Admin audit, operation idempotency, private files, no client secrets. Hiding menu buttons is never enough authorization. Support access cannot imply wallet, payments, provider or finance access. Permission revocation takes effect on future requests.
+
+## 2. Flex OS — approved distinct design
+
+The objective is NOT a reskinned x-ui/Marzban dashboard, not a generic admin template and not a static concept/mockup. Implement premium interaction patterns influenced by Linear (fast workflows), Stripe (trustworthy financial clarity), Intercom (conversation operations), Raycast (command navigation) and Vercel (truthful operational status), without copying layouts.
+
+Visual identity: light default theme, London Blue #164B69, support #367FA7, pale #D7E9F4, background #F5F9FC and pearl white; subtle glass surfaces, clean modern icons, careful contrast/shadow/typography/spacing, professional Persian RTL. No excess gradients, heavy blur, giant empty cards, excessive emoji, unreadable text, decorative meaningless graphs or heavy animations. Reusable tokens, primitives, accessible actions, skeleton/loading/empty/error/confirmation states; dark Graphite optional ONLY if properly implemented and not displacing core work. Premium/custom Telegram emoji and colored buttons are strictly subject to actual Bot API support; graceful fallback is required.
+
+Mobile is PRIMARY: custom mobile interactions, not desktop shrinkage. Test at 320/360/375/390/430 px, tablet ~768 px, desktop 1280/1440 px. iPhone/Telegram WebView safe areas, Dynamic Island/notch and home indicator, keyboard/viewport resizing, sticky composers/actions, ergonomic ~44 px touch targets, thumb-friendly bottom navigation, bottom sheets or full-screen details, no clipped modals, no horizontal overflow, proper text/RTL/number wrapping, poor-network performance, no hover-only affordances, accessible contrast/focus/reduced motion and predictable Back behavior. Desktop uses coherent sidebar, columns, context panels and shortcuts. UI state must not become a new authorization model.
+
+Shared workspace navigation: concise high-level groups Operations (مرکز عملیات), Customers (مشتریان), Commerce/Finance (فروش و امور مالی), Support/Communications (پشتیبانی و ارتباطات), Catalog/Services (پلن‌ها و سرویس‌ها), System/Admin (سیستم و مدیریت). Preferred mobile bottom tabs: خانه، کارتابل، جست‌وجو، بیشتر. Only show authorized destinations and preserve existing deep links/routes; do not leave dead menu entries. Appropriate role-aware default landing, based on ACTUAL permissions.
+
+Six approved ideas, with firm scope:
+1. Flex Mission Control: action-first home with actual pending receipt reviews, support queues, failure/operational alerts, permission-aware counts and one-tap task links; clear stale/unavailable data. NOT fake data or B3 revenue/analytics.
+2. Flex 360 Workspace: cohesive customer detail with authorized customer profile, services, orders, payments, wallet, tickets, status and existing actions. Permission-specific tabs/actions. Desktop contextual side panel; mobile concise cards/full screen.
+3. Flex Spotlight: permission-aware Ctrl/Cmd+K and mobile search across supported customers/services/orders/tickets/products/settings/routes; bounded debounced requests, safe results and cancellation. For missing search infrastructure use narrow verified read-only adapters or defer, never unbounded scans or sensitive leaks. Search may navigate to destructive actions but NEVER execute them directly.
+4. Flex Flowboard: OPTIONAL useful READ-ONLY visualization of actual order/payment/review/fulfillment lifecycle. No invented status machine, no drag-to-settle-money, no new commerce pipeline.
+5. Flex Studio: real editable setting/template interface with safe-variable live preview, defaults/effective values, validations, versioned save and reload. Full notification Studio belongs to TASK 2; TASK 1 may create reusable preview/editor primitives only.
+6. Flex Pulse: OPTIONAL compact truthful status for supported readiness/provider/worker/delivery observations; show timestamps/stale/unavailable. Never fabricate country maps, ping, node status, bandwidth or uptime; not a new monitoring platform.
+
+All existing Admin pages (customers, services, orders, payments, finance, wallets, refunds, promotions, referrals, resellers, catalog, inventory, providers, test offers, SMS, bank accounts, Admins, roles, audit) should visually fit Flex OS through safe shared-shell/component/mobile-layout improvements. Keep working backend forms, behavior and authorized actions. Do not rewrite finance engines or claim every page migrated without actual coverage. Prioritize high-traffic mobile workflows, preserve previous routes and special states. New communications pages are added in TASK 2 using the Task 1 design system.
+
+## 3. Phase 5-B2B — authorized functionality for TASK 2
+
+### 3.1 Support Inbox and customer conversations
+
+Use existing Phase 4-B support domain, database and Telegram flows (not a second system). Full Persian responsive Admin experience: awaiting-admin/mine/unassigned/open/closed queues where backend supports them; correct filters/search/pagination; ticket number, category, priority, assigned Admin, last activity, status, customer; full chronological thread; sender distinctions; message/event history; text reply and existing supported safe photo/file attachments; file preview/download through PRIVATE authorized relay only; assign/reassign, priority change if supported, close/reopen under existing rules; version/stale conflict feedback; authorized profile/services/orders/wallet/block-state shortcuts from ticket. Mobile needs excellent queue chips, full-screen conversation, sticky reply and keyboard safety.
+
+Preserve existing three-open-ticket customer cap, seven-day reopen policy, optimistic versions, duplicate-update idempotency, append-only audit/history, assignment constraints, customer isolation and correct roles support_tickets.read vs support_tickets.manage. Existing private attachments are content-sniffed JPEG/PNG/WebP/PDF with 10 MB bound (verify exact current contract); no public file links, arbitrary filesystem paths, path traversal, uncontrolled sizes or cross-ticket access. Preserve notification intents. Real send state must not be fabricated.
+
+### 3.2 Broadcasts / ارسال همگانی
+
+Existing Phase 4-B foundation only: ALL registered users and historical BUYERS defined by successful purchase/renewal, not merely active subscription. No reseller/non-buyer/geographic arbitrary audience segmentation without explicit approval. UI includes authorized audience selection, authoritative count, message composer, preview, clear audience confirmation, server-side broadcasts.manage permission, idempotent submission, recent jobs and delivery progress with actual queued/sent/failed/skipped counts, accessible mobile composition and errors. Existing text/copy/forward must preserve Telegram semantics: copy or original forward only from verified authorizing Admin's private-chat source where required, protected content denied, no fabricated Telegram source ID, no silent forward->copy fallback. Use bot-native source handoff if Web cannot originate a legitimate source; clearly state unsupported actions.
+
+Delivery via existing durable outbox/batch/consumer, respect Telegram rate limits/consent/blocked customers, retries, flood backoff and uncertain-never-resend. Never send actual test broadcasts or bulk sends inside web requests. Queued never means delivered.
+
+### 3.3 Notification Studio, templates, thresholds and support configuration
+
+Reuse backend/src/flexvpn/notification_templates.py catalog, versioned CustomerConfiguration and existing permissions. Verify endpoints GET /admin/customer-controls/notification-templates and POST /admin/customer-controls/notifications. Complete catalog derived from backend, not partial hardcoded list; default/effective/override states, Persian labels, variables allowlist and quick insertion, safe simulated preview, optional enablement and mandatory-template protection, restore defaults only by actual contract, validated versioned save/audit and re-fetch. Include real payment, fulfillment, service ready/expiry, traffic, TestOffer, renewals, auto-renew, gifts, refunds, referrals, ticket, link rotation/deletion templates as backend provides. Do not invent new event types or imply preview equals delivered Telegram message.
+
+Expose existing notification thresholds (examples 80/90 percent traffic, 24/6 hours remaining) only if authoritative read/write backend support exists. Preserve once-per-cycle, highest-urgent notice, expiry/exhaustion semantics, no duplicate delivery and mandatory notices. No fake editable settings or new scheduler.
+
+Expose actual SupportConfiguration fields through GET /admin/customer-controls/configuration/support and POST /admin/customer-controls/support after verifying current schemas and permissions. No invented SLA, AI, escalation engine or unsupported new ticket categories/statuses. Support config/templates should have Persian HelpTips and precise validation.
+
+For all B2B endpoints use: existing backend/API directly where present; otherwise narrowly scoped secure API/BFF adapter over verified domain operations; missing business logic -> safely defer and record owner question, NOT invent it. Maintain per-field privacy, CSRF, session, exact Origin, RBAC, no-store private media, audit and idempotency. No wildcard API proxy.
+
+## 4. Hard deferrals — retain in tracker, do not quietly drop or implement
+
+- Phase 5-B3: advanced business dashboard, net-profit and charts, top customers, CSV/XLSX reports, backups/restore, general content/maintenance/central settings, bot-banner, bot-message and custom emoji editors where not already supported.
+- Phase 6: final broader customer Telegram bot UI polish and supported premium/custom emoji + native button options (including Admin-only Telegram management shortcut if Web cannot handle premium emoji IDs), animation/image/banner, device-specific imports, accessible fallbacks and content consistency. Preserve previously approved first-only greeting and Telegram bot menu/customer behaviors; Admin changes may not rewrite them.
+- F16 is an initial five-second disabled acknowledgment during payment/checkout, controlled by Admin-set successful visit/payment count threshold; it is NOT a refund warning and belongs to payment-only Mini App checkout.
+- Other B2A known limits: wallet bonus tiers, bank icon upload, manual SMS-evidence linking UI, raw SMS viewing, login throttling as appropriate; keep actual phase status accurate.
+- Actual Telegram/production SMS/PasarGuard live actions require separate approved controlled integration/deployment testing.
+- No hypothetical mandatory independent multi-seller deployment architecture, no general-purpose AI support, no new order/finance/refund rules, no unauthorized API or SMS evidence browsing.
+
+## 5. Validation and completion standard
+
+Every task: inspect current source and specs; write clear before/after scope inventory and acceptance matrix; implement working functionality not mockups; focused tests during work; validate strict RBAC, CSRF/Origin, session revocation, owner protections, private attachments, concurrency/idempotency, financial and provider non-regression. Test all changed Admin workflows. Use disposable fixtures/mock Telegram; never live send or mutate production data. Run appropriate Ruff/format, strict mypy, focused+one final full backend pytest, Admin web tests, ESLint, TS type checks, production web build, Alembic only if modified, container smoke where available. Verify GitHub CI on the pushed SHA; never claim a check passed unless observed. Avoid wasteful repeated full suites.
+
+Browser-based visual check at least 320/360/375/390/430/768/1280/1440 where available. Real Chromium/Playwright screenshots/interactions, not only TypeScript build; if browser not available, explicitly report it. At minimum test home, search, customer, order/payment/finance/wallet/reseller screens in TASK 1; Support Inbox/ticket, broadcasts, notification Studio and affected existing screens in TASK 2. No horizontal scroll, safe areas and keyboard correctness, no dead controls, clear handling of unauthorised/stale/error/loading/empty states. Prefer mobile as acceptance gate.
+
+Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and docs/PHASE5B2B_CHECKPOINT.md (TASK 2). Update current implementation status, traceability, architecture and ADMIN_SETTINGS_REGISTER where materially changed. Change this master plan progress ONLY for completed verified features; note source, real tests, missing pieces and deferrals. Preserve historic checkpoints and future-owner questions. Do not confuse verified-local with deployed/live tested.
+
+### Progress matrix (initial state)
+
+| Requirement | Task owner | Status at plan creation |
+| --- | --- | --- |
+| Flex OS design tokens, shell, mobile bottom tabs, responsive primitives, existing Admin retrofit | TASK 1 | Planned |
+| Permission-aware Mission Control and real action queue links | TASK 1 | Planned |
+| Customer 360 navigation/context | TASK 1 | Planned |
+| Spotlight across verified read-only indexes/routes | TASK 1 | Planned |
+| Accurate read-only Flowboard/Pulse where supported | TASK 1 | Planned, conditional on real data |
+| Support Inbox, threads, assignments, protected attachments | TASK 2 | Planned (backend foundation exists) |
+| Broadcast composer, audience count, safe Telegram source flow, progress | TASK 2 | Planned (backend foundation exists) |
+| Notification template Studio and mandatory protection | TASK 2 | Planned (backend foundation exists) |
+| Notification threshold/support config existing settings editor | TASK 2 | Planned, fields gated by backend contracts |
+| Cross-task mobile regression/security checks | TASK 2 | Planned |
+| B3 advanced BI/backup/content and Phase 6 customer UI polish | Later phases | Deferred, explicitly retained |
+
+## 6. Required acceptance and reporting discipline
+
+A task's completion report must include: base/head SHA, branch, implemented and NOT implemented items, changed Admin pages/routes, backend API changes and migrations if any, permissions, mobile tested viewports, actual focused/full test counts, CI run URL/result or pending state, remaining owner questions and explicit confirmation no PR/merge/deploy. The current task may update its own matrix rows; do not mark future task rows complete. Owner decides PR creation/merging between TASK 1 and TASK 2. Do not let broad design work hide missing B2B functionality or vice versa.
+
+This master document is binding for BOTH approved prompts. Any unapproved new business policy requires an explicit owner decision rather than an implementation guess.
