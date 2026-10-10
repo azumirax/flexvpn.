@@ -293,6 +293,20 @@ class OperationsMixin:
         with Session(self.engine) as session:
             return service_lifecycle.deletion_preview(session, actor, sub_id)
 
+    def request_link_rotation(
+        self, actor: VerifiedCustomerPrincipal, sub_id: UUID, key: str
+    ) -> UUID:
+        from flexvpn.link_rotation import request_rotation
+
+        with Session(self.engine) as session, session.begin():
+            return request_rotation(session, actor, sub_id, key=key)
+
+    def link_rotation_status(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> str | None:
+        from flexvpn.link_rotation import latest
+
+        with Session(self.engine) as session:
+            return latest(session, actor, sub_id)
+
     def delete_service(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
         with Session(self.engine) as session, session.begin():
             service_lifecycle.request_deletion(session, actor, sub_id)

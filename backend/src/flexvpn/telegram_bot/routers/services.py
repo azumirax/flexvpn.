@@ -11,6 +11,7 @@ from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup
 from pydantic import SecretStr
 
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.providers.base import ProviderError
 from flexvpn.service_lifecycle import TIMELINE_LABELS, ServiceBusy, qr_png
 from flexvpn.telegram_bot.callbacks import callback as cb
@@ -95,7 +96,10 @@ async def _show_service(
             button("تاریخچه", callback_data=cb("svc-tl", service.id)),
         ]
     )
-    second = [button("تغییر نام", callback_data=cb("label", service.id))]
+    second = [
+        button("تغییر نام", callback_data=cb("label", service.id)),
+        button("تغییر لینک", callback_data=cb("svc-rot", service.id)),
+    ]
     if service.kind == "paid":
         second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id)))
     rows.append(second)
@@ -633,3 +637,108 @@ async def service_delete(
             )
         ),
     )
+
+
+ROTATION_WARNING = (
+    "با تغییر لینک، لینک و اطلاعات اتصال قبلی از کار می‌افتد و باید از لینک جدید استفاده کنید."
+)
+ROTATION_STATUS = {
+    "pending": "درخواست تغییر لینک ثبت شده و در صف انجام است.",
+    "running": "تغییر لینک در حال انجام است.",
+    "uncertain": "تغییر لینک در حال بررسی نهایی است؛ نتیجه را اطلاع می‌دهیم.",
+    "succeeded": "✅ لینک جدید آماده است. لینک و اطلاعات اتصال قبلی دیگر کار نمی‌کند.",
+    "failed": "تغییر لینک انجام نشد و لینک فعلی همچنان معتبر است.",
+}
+
+
+@router.callback_query(F.data.startswith("svc-rot:"))
+async def rotation_confirm(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
+        return
+    rows = [
+        [
+            button(
+                "تأیید تغییر لینک",
+                callback_data=cb("svc-rot-ok", subscription_id),
+                style="danger",
+            )
+        ],
+        [button("انصراف", callback_data=cb("svc", subscription_id))],
+    ]
+    await edit_or_send(
+        callback,
+        f"<b>تغییر لینک «{safe(service.label)}»</b>\n\n⚠️ {ROTATION_WARNING}",
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+async def _rotation_status(
+    callback: CallbackQuery, status: str | None, subscription_id: UUID
+) -> None:
+    rows = []
+    if status == "succeeded":
+        rows.append([button("نمایش لینک جدید", callback_data=cb("svc-link", subscription_id))])
+    elif status in ("pending", "running", "uncertain"):
+        rows.append([button("بررسی وضعیت", callback_data=cb("svc-rot-st", subscription_id))])
+    await edit_or_send(
+        callback,
+        ROTATION_STATUS.get(status or "", "درخواستی برای تغییر لینک ثبت نشده است."),
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+@router.callback_query(F.data.startswith("svc-rot-ok:"))
+async def rotation_request(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        # The confirmation message identity makes double taps and redelivered updates one intent.
+        await asyncio.to_thread(
+            bot_domain.request_link_rotation,
+            customer,
+            subscription_id,
+            _message_key(callback, "telegram-rotate", subscription_id),
+        )
+        status = await asyncio.to_thread(bot_domain.link_rotation_status, customer, subscription_id)
+    except RotationUnavailable as error:
+        await callback.answer(
+            BUSY
+            if "progress" in str(error)
+            else "سقف تغییر لینک برای امروز پر شده است؛ فردا دوباره تلاش کنید.",
+            show_alert=True,
+        )
+        return
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("تغییر لینک برای این سرویس در دسترس نیست.", show_alert=True)
+        return
+    await _rotation_status(callback, status, subscription_id)
+
+
+@router.callback_query(F.data.startswith("svc-rot-st:"))
+async def rotation_status(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        status = await asyncio.to_thread(bot_domain.link_rotation_status, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
+        return
+    await _rotation_status(callback, status, subscription_id)

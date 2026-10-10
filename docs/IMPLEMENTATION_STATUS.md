@@ -14,7 +14,7 @@ head `0018_notify_support_lifecycle`. Details: [PHASE4B_CHECKPOINT.md](PHASE4B_C
 | Broadcasts | Verified locally | ALL/BUYERS (gift purchaser counts, beneficiary-only excluded), own-chat copy/forward source, idempotent creation, no duplicate delivery, progress counts (`test_phase4b_lifecycle.py`) |
 | Service link/QR/timeline/deletion | Verified locally with synthetic provider adapter | Owner-only link, purchaser denied, no state change on view, in-memory QR, safe timeline, deletion blockers/tombstone/history preservation, read-back reconciliation, foreign-account refusal (`test_phase4b_lifecycle.py`) |
 | Late payment in bot | Verified locally | Window/ownership gating, idempotent claim, late receipt for manual review (`test_phase4b_bot.py`) |
-| Link rotation | Blocked — owner decision | `revoke_sub` not implemented/live-verified; lost-response reconciliation not deterministic |
+| Link rotation | Verified locally with source-derived synthetic panel | `rotate_link` provider operation, pre-dispatch credential-digest baseline, single `revoke_sub` call, read-back reconciliation (mutated timeout → success, unmutated timeout → failure, mixed → uncertain/manual review), ownership mismatch, owner-only/duplicate/concurrent requests, entitlement unchanged (`test_phase4b_rotation.py`); not live-tested |
 | Gift renewal | Blocked — owner decision | No authoritative current-link registry |
 | Live Telegram / PasarGuard / deployment | Environment-unverified | Not exercised |
 
@@ -26,11 +26,12 @@ private-file volume needed for ticket attachments.
 
 Validation (local PostgreSQL 16.15 and Redis; CI uses PostgreSQL 17):
 
-- Backend full suite run once after final code changes: **1280 passed** (2 existing
-  deprecation warnings). Focused Phase 4-B tests: **53** (notifications 16, support/admin API 10,
-  broadcast/service lifecycle 11, Telegram handlers/late payment 14, migration 2).
-- `uv sync --frozen`, `uv lock --check`; Ruff check and format check (172 files); strict mypy
-  (105 source files) — all passed. New dependency: `segno` 1.6.6 (pure-Python QR, no transitive
+- Backend full suite after the final (link-rotation) changes: **1294 passed** (2 existing
+  deprecation warnings). Focused Phase 4-B tests: **67** (notifications 16, support/admin API 10,
+  broadcast/service lifecycle 11, Telegram handlers/late payment 14, link rotation 14,
+  migration 2).
+- `uv sync --frozen`, `uv lock --check`; Ruff check and format check (174 files); strict mypy
+  (106 source files) — all passed. New dependency: `segno` 1.6.6 (pure-Python QR, no transitive
   dependencies), pinned in `uv.lock`.
 - Alembic: empty disposable database upgrade → check → downgrade base → upgrade → check, head
   `0018_notify_support_lifecycle`, no drift; 0017↔0018 round trip and guarded downgrade tested.
@@ -543,7 +544,7 @@ means Phase 1 supplies part of the foundation; the acceptance gate remains outst
 | Q17 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Existing provider boundary extended with internal verified observations; live PasarGuard adapter pending |
 | Q18 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Database partial unique index enforces one enabled PasarGuard master; live integration pending |
 | Q19 | Admin catalog and configuration | 2, 5 | In progress | Authenticated immutable-target group/version mapping API verified; nodes/templates and dashboard pending |
-| Q20 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Append-only confirmed usage/freshness/history verified; bot rename/display and supported URL rotation pending |
+| Q20 | Subscriptions / PasarGuard | 2, 3, 4, 5 | In progress | Usage/history, bot rename/display and Phase 4-B `revoke_sub` link rotation verified locally; live panel validation pending |
 | Q21 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q22 | UI and client integration | 4, 5, 6 | Not started | Persian RTL, responsive views, graphics and verified fallbacks |
 | Q23 | Payment-only Mini App boundary | 3, 4, 6 | In progress | Verified bot order handoff; no customer dashboard or account views |

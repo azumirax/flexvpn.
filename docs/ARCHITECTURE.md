@@ -152,7 +152,7 @@ and admin/bot separation above are unchanged.
 3. Payment/wallet: bot-created order services, payment Mini App functionality, Android SMS,
    review/settlement, wallet, refunds, referral/reseller rules and provider operations.
 4. Telegram: Phase 4-A customer core/commerce and Phase 4-B delivery, tickets, broadcasts and
-   service link/QR/timeline/deletion are present; link rotation and gift renewal await an
+   service link/QR/rotation/timeline/deletion are present; gift renewal awaits an
    owner decision, and frontend completion never settles funds.
 5. Admin: full management UI and configuration; phase 3 review services gain their full UI.
 6. UI: Persian RTL polish, responsive states, graphics and supported client/emoji fallbacks.
@@ -254,6 +254,10 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
   (restriction, label release, refund forfeiture) and records a retained `service_revocations`
   tombstone; a reconciling executor (worker, behind the provider-mutation switch) reads the
   frozen binding identity, deletes only an owned account and confirms absence by read-back.
-- **Deferred with owner decision required**: provider link rotation (`revoke_sub` is not
-  implemented or live-verified in the adapter) and gift renewal (no authoritative current-link
-  registry). Both remain behind their documented boundaries.
+- **Access-link rotation** is a `rotate_link` provider operation (term-less, one unresolved
+  operation per service). The worker commits credential digests and entitlement in
+  `link_rotations` before the single `revoke_sub` call and decides lost responses by credential
+  read-back (never by URL change, never by a second call); ambiguous results stay `uncertain`
+  and escalate to admins. Commercial state is untouched.
+- **Deferred with owner decision required**: gift renewal (no authoritative current-link
+  registry); it remains behind its documented boundary.

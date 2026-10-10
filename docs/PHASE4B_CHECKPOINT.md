@@ -18,7 +18,7 @@ Date: 2026-10-10
 | Warnings | Existing `subscription_alerts` policy unchanged (80/90 %, 24 h/6 h, highest/most urgent only, once per cycle). Added: exhaustion sends one `traffic_exhausted` notice and silently consumes crossed usage thresholds; elapsed validity sends one `expired`/`test_expired` notice per cycle (bounded to the last 7 days, restricted services excluded). |
 | Support tickets | `support.py` + customer/admin routers: categories, text and private attachments (content-sniffed JPEG/PNG/WebP/PDF ≤10 MB, sanitized display names), history, close, 7-day reopen, three-open cap, duplicate-update idempotency, admin queues (waiting/mine/unassigned/closed), customer context (identity, block state, services, recent orders, wallet only with `wallet_admin.read`), assign, priority, reply, close/reopen with optimistic version checks and audit. New permissions `support_tickets.read` / `support_tickets.manage`. |
 | Broadcasts | Existing job/expansion/buyer semantics kept; text API unchanged. Telegram admin flow: audience with live counts → compose in own chat → exact copy preview → confirm copy or forward (forward offered for forwarded posts; protected content refused) → durable progress (sent/failed/skipped/queued). Source must be the authorizing admin's private chat. Expansion is also consumed by the bot's delivery loop. |
-| Service presentation | Service detail adds link + one-tap copy (`copy_text`), in-memory QR (deletable message), customer-safe timeline, permanent deletion with explicit warnings (permanent, remaining access lost, refund forfeited, gift purchaser's rights forfeited) and in-flight order/operation blockers. TestOffers hide renew/auto-renew. |
+| Service presentation | Service detail adds link rotation (below), link + one-tap copy (`copy_text`), in-memory QR (deletable message), customer-safe timeline, permanent deletion with explicit warnings (permanent, remaining access lost, refund forfeited, gift purchaser's rights forfeited) and in-flight order/operation blockers. TestOffers hide renew/auto-renew. |
 | Revocation | `service_revocations` retained tombstone (state, term, last remaining bytes, expiry; immutable evidence trigger). Worker executor under the existing provider-mutation switch: per-subscription advisory mutex, waits for unresolved operations, reads frozen binding identity, deletes only an owned account, confirms absence by read-back (lost response reconciles, no blind repeat), ownership conflict → manual review + admin notice. |
 | Late payment | Payment status offers «واریز خارج از زمان» only inside the policy late window for the purchaser's latest expired attempt; creates the existing late claim and accepts a content-validated receipt as `submission_type="late"` for manual review. Old amount is not reacquired; «پرداخت جدید» creates a separate attempt. |
 | Admin panel | «پنل مدیریت» replaces the emoji shortcut when any panel permission exists; tickets, broadcasts and emoji management shown per permission and rechecked in every handler. |
@@ -27,11 +27,12 @@ Date: 2026-10-10
 
 Validation (local PostgreSQL 16.15 and Redis; CI uses PostgreSQL 17):
 
-- Backend full suite run once after final code changes: **1280 passed** (2 existing
-  deprecation warnings). Focused Phase 4-B tests: **53** (notifications 16, support/admin API 10,
-  broadcast/service lifecycle 11, Telegram handlers/late payment 14, migration 2).
-- `uv sync --frozen`, `uv lock --check`; Ruff check and format check (172 files); strict mypy
-  (105 source files) — all passed. New dependency: `segno` 1.6.6 (pure-Python QR, no transitive
+- Backend full suite after the final (link-rotation) changes: **1294 passed** (2 existing
+  deprecation warnings). Focused Phase 4-B tests: **67** (notifications 16, support/admin API 10,
+  broadcast/service lifecycle 11, Telegram handlers/late payment 14, link rotation 14,
+  migration 2).
+- `uv sync --frozen`, `uv lock --check`; Ruff check and format check (174 files); strict mypy
+  (106 source files) — all passed. New dependency: `segno` 1.6.6 (pure-Python QR, no transitive
   dependencies), pinned in `uv.lock`.
 - Alembic: empty disposable database upgrade → check → downgrade base → upgrade → check, head
   `0018_notify_support_lifecycle`, no drift; 0017↔0018 round trip and guarded downgrade tested.
@@ -42,13 +43,38 @@ Validation (local PostgreSQL 16.15 and Redis; CI uses PostgreSQL 17):
   Container smoke is left to CI.
 - Web: no web files changed; web checks not re-run.
 
+## Access-link rotation
+
+Implemented as a `rotate_link` `ProviderOperation` (no term) executed by the existing provider
+worker; the Telegram handler only records the intent. Provider behavior was verified against the official v5.4.1 source (tag `v5.4.1`, commit `b56ffe3`):
+`POST /api/user/by-id/{id}/revoke_sub` sets `sub_revoked_at`, regenerates vmess/vless/trojan/
+shadowsocks/hysteria credentials and leaves limit, expiry, groups and status untouched; token
+validation rejects a token when `sub_revoked_at > token created_at`, where the token time is
+`ceil(time.time())` — so a link minted in the same wall-clock second just before the revoke
+can stay valid. `UserResponse` exposes `proxy_settings` but not `sub_revoked_at`.
+
+- Customer: service detail «تغییر لینک» → confirmation with the required warning → owner-only,
+  membership-gated intent keyed by the confirmation message (double taps and redelivered
+  updates replay), at most one unresolved provider operation per service (concurrent requests
+  join the same rotation), three rotations per service per 24 h.
+- Worker: verifies the frozen binding identity, commits SHA-256 digests of the current
+  credentials plus entitlement in `link_rotations` *before* the single `revoke_sub` call, then
+  reads back. Rotation is proven only when every core credential digest changed and limit,
+  expiry, groups, on-hold duration and reset strategy are unchanged; a changed subscription URL
+  is never proof. After a lost response the next pass only reads: all changed → succeeded;
+  none changed → failed (customer told the old link still works and may retry); mixed or
+  entitlement drift → stays `uncertain`, and after five reconciliations admins with
+  `subscriptions.manage` are notified. `revoke_sub` is never called twice for one intent; a
+  definite 4xx fails the intent without retry.
+- Success: FlexVPN subscription state, terms, orders, ledger, auto-renew and inventory are
+  untouched; the owner is notified and fetches the fresh link/QR live via «نمایش لینک جدید».
+  Links and raw credentials are never stored or logged; the timeline shows «تغییر لینک».
+- Not live-tested against a real panel; old-link rejection is covered by the source contract
+  and synthetic tests only.
+
 ## Deferred — owner decision required
 
-1. **Access-link rotation/reset.** The adapter has no `revoke_sub` operation and the PasarGuard
-   contract classifies rotation as VERIFIED_NEEDS_CONTROLLED_TEST (old-link rejection, proxy-key
-   effects, lost-response recovery are unproven; URLs are not stable across reads, so a lost
-   rotation response cannot be reconciled deterministically). Not implemented.
-2. **Gift renewal.** No authoritative current-link registry exists; links are fetched live and
+1. **Gift renewal.** No authoritative current-link registry exists; links are fetched live and
    never persisted. `VerifiedGiftRenewalTarget`/`CurrentGiftLink` boundaries are unchanged.
 
 ## Other limits

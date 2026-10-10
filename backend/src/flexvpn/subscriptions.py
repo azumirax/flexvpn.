@@ -692,6 +692,9 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
                 evidence_ref=reference,
             )
         )
+    elif operation.operation_type == "rotate_link":
+        # Credential-only change: state, term, traffic and validity are untouched.
+        pass
     elif operation.operation_type == "enable":
         target = (
             SubscriptionState.ON_HOLD

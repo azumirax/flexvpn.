@@ -529,7 +529,7 @@ class ProviderOperation(Base):
     __tablename__ = "provider_operations"
     __table_args__ = (
         CheckConstraint(
-            "operation_type IN ('provision', 'renew', 'disable', 'enable')",
+            "operation_type IN ('provision', 'renew', 'disable', 'enable', 'rotate_link')",
             name="ck_operation_type",
         ),
         CheckConstraint(
@@ -539,7 +539,7 @@ class ProviderOperation(Base):
         CheckConstraint(
             (
                 "(operation_type IN ('provision', 'renew') AND term_id IS NOT NULL) OR "
-                "(operation_type IN ('disable', 'enable') AND term_id IS NULL)"
+                "(operation_type IN ('disable', 'enable', 'rotate_link') AND term_id IS NULL)"
             ),
             name="ck_operation_term",
         ),
@@ -2577,3 +2577,32 @@ class ServiceRevocation(Base):
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
     provider_removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LinkRotation(Base):
+    """Access-link rotation intent; pre-dispatch credential digests decide lost responses."""
+
+    __tablename__ = "link_rotations"
+    __table_args__ = (
+        CheckConstraint(
+            "dispatched_at IS NULL OR (before_credentials IS NOT NULL "
+            "AND before_entitlement IS NOT NULL)",
+            name="ck_link_rotation_baseline",
+        ),
+        CheckConstraint("reconcile_attempts >= 0", name="ck_link_rotation_attempts"),
+        Index("ix_link_rotation_subscription_time", "subscription_id", "created_at"),
+    )
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_operations.id"), primary_key=True
+    )
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    # SHA-256 digests only; raw proxy credentials and subscription links are never stored.
+    before_credentials: Mapped[dict[str, str] | None] = mapped_column(JSONB)
+    before_entitlement: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reconcile_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    review_notified: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )

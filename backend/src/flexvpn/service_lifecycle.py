@@ -131,6 +131,7 @@ TIMELINE_LABELS = {
     "disabled": "غیرفعال‌سازی",
     "reenabled": "فعال‌سازی مجدد",
     "expired": "پایان اعتبار",
+    "link_rotated": "تغییر لینک",
     "deleted": "حذف دائمی",
 }
 
@@ -194,6 +195,15 @@ def timeline(
         )
         if completed is not None:
             items.append(("auto_renewed" if automatic else "renewed", completed))
+    for completed in session.scalars(
+        select(ProviderOperation.completed_at).where(
+            ProviderOperation.subscription_id == sub.id,
+            ProviderOperation.operation_type == "rotate_link",
+            ProviderOperation.status == "succeeded",
+        )
+    ):
+        if completed is not None:
+            items.append(("link_rotated", completed))
     revocation = session.get(ServiceRevocation, sub.id)
     if revocation is not None:
         items.append(("deleted", revocation.requested_at))
