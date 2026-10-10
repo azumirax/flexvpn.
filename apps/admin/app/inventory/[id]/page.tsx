@@ -1,0 +1,129 @@
+"use client";
+
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+
+import { useAction, useLoad } from "../../../components/hooks";
+import { useAdmin } from "../../../components/session";
+import { Badge, ConfirmDialog, Field, LoadGate } from "../../../components/ui";
+import { dateTime } from "../../../lib/format";
+import { nonNegativeInt } from "../../../lib/money";
+
+interface View {
+  enabled: boolean;
+  count_renewals: boolean;
+  available: number;
+  reserved: number;
+  consumed: number;
+  sold_out: boolean;
+}
+interface Event {
+  id: string;
+  kind: string;
+  added: number;
+  available: number;
+  reserved: number;
+  consumed: number;
+  created_at: string;
+}
+const KINDS: Record<string, string> = {
+  configured: "تنظیم/شارژ", reserved: "رزرو", consumed: "مصرف", released: "آزادسازی",
+};
+
+export default function InventoryDetail() {
+  const { id } = useParams<{ id: string }>();
+  const { profile } = useAdmin();
+  const view = useLoad<View>(`/api/admin/inventory/${id}`);
+  const history = useLoad<Event[]>(`/api/admin/inventory/${id}/history?limit=30`);
+  const product = useLoad<{ name: string }>(profile.permissions.includes("catalog.read") ? `/api/admin/catalog/products/${id}` : null);
+  const action = useAction();
+  const [draft, setDraft] = useState<{ enabled: boolean; renewals: boolean; add: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const canManage = profile.permissions.includes("inventory.manage");
+  const form = draft ?? (view.data ? { enabled: view.data.enabled, renewals: view.data.count_renewals, add: "0" } : null);
+  const add = form ? nonNegativeInt(form.add, 1_000_000) : null;
+
+  const submit = async () => {
+    if (!form || add === null) return;
+    const result = await action.run("POST", `/api/admin/inventory/${id}`, {
+      enabled: form.enabled,
+      count_renewals: form.enabled && form.renewals,
+      add_units: add,
+    });
+    if (result.ok) {
+      setConfirming(false);
+      setDraft(null);
+      view.reload();
+      history.reload();
+    }
+  };
+
+  return (
+    <>
+      <p><Link href="/inventory" className="muted">→ بازگشت به موجودی</Link></p>
+      <LoadGate status={view.status === "ready" && !view.data ? "loading" : view.status} onRetry={view.reload}>
+        {view.data && form ? (
+          <div className="stack">
+            <h1>{product.data?.name ?? "موجودی پلن"}</h1>
+            <section className="card">
+              <dl className="facts">
+                <dt>نوع موجودی</dt><dd>{view.data.enabled ? <Badge>محدود</Badge> : <Badge>نامحدود</Badge>}</dd>
+                <dt>قابل فروش</dt><dd>{view.data.available.toLocaleString("fa-IR")}</dd>
+                <dt>در حال رزرو</dt><dd>{view.data.reserved.toLocaleString("fa-IR")}</dd>
+                <dt>مصرف‌شده</dt><dd>{view.data.consumed.toLocaleString("fa-IR")}</dd>
+              </dl>
+            </section>
+            {canManage ? (
+              <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (add !== null) setConfirming(true); }}>
+                <h2>تنظیم و شارژ موجودی</h2>
+                <label className="check">
+                  <input type="checkbox" checked={form.enabled} onChange={(e) => setDraft({ ...form, enabled: e.target.checked })} />
+                  موجودی محدود
+                </label>
+                <Field label="افزودن به موجودی" hint="شارژ مجدد؛ موجودی فقط افزایش می‌یابد و هر تغییر در تاریخچه ثبت می‌شود." help={{ title: "شارژ موجودی", text: "این عدد به موجودی قابل‌فروش اضافه می‌شود. کاهش مستقیم موجودی ممکن نیست." }}>
+                  <input dir="ltr" inputMode="numeric" value={form.add} onChange={(e) => setDraft({ ...form, add: e.target.value })} />
+                </Field>
+                <label className="check">
+                  <input type="checkbox" checked={form.enabled && form.renewals} disabled={!form.enabled} onChange={(e) => setDraft({ ...form, renewals: e.target.checked })} />
+                  تمدید هم از موجودی کم کند
+                </label>
+                <p className="muted">پیش‌فرض خاموش است: فقط خرید جدید (و ساخت دستی) یک واحد مصرف می‌کند. در صورت روشن‌بودن، تمدید عادی، هدیه و خودکار هم می‌شمارند.</p>
+                <button type="submit" className="button" disabled={add === null || action.busy}>بررسی و ثبت</button>
+              </form>
+            ) : null}
+            <section className="card list">
+              <h2>تاریخچهٔ موجودی</h2>
+              <ul>
+                {history.data?.map((event) => (
+                  <li key={event.id}>
+                    <strong>{KINDS[event.kind] ?? event.kind}{event.added ? ` (+${event.added.toLocaleString("fa-IR")})` : ""}</strong>
+                    <span className="muted">قابل فروش {event.available.toLocaleString("fa-IR")} · رزرو {event.reserved.toLocaleString("fa-IR")} · مصرف {event.consumed.toLocaleString("fa-IR")}</span>
+                    <time dateTime={event.created_at}>{dateTime(event.created_at)}</time>
+                  </li>
+                ))}
+              </ul>
+              {history.data && history.data.length === 0 ? <p className="muted">رویدادی ثبت نشده است.</p> : null}
+            </section>
+          </div>
+        ) : null}
+      </LoadGate>
+      {confirming && form && add !== null ? (
+        <ConfirmDialog
+          title="ثبت تنظیمات موجودی"
+          summary={
+            <>
+              <p>{form.enabled ? `موجودی محدود${add ? ` و ${add.toLocaleString("fa-IR")} واحد به موجودی اضافه می‌شود` : ""}.` : "موجودی نامحدود می‌شود و شمارش انجام نمی‌شود."}</p>
+              <p>{form.enabled && form.renewals ? "تمدیدها هم از موجودی کم می‌کنند." : "تمدیدها از موجودی کم نمی‌کنند."}</p>
+            </>
+          }
+          confirmLabel="ثبت"
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirming(false); action.clear(); }}
+        />
+      ) : null}
+    </>
+  );
+}

@@ -134,6 +134,15 @@ def products(
     return catalog.list_selectable_products(session, category_id)
 
 
+@router.get("/products/{product_id}", response_model=ProductView)
+def product_detail(product_id: UUID, session: CatalogDatabase, actor: CurrentAdmin) -> Product:
+    require_admin_permission(session, actor, PermissionCode.CATALOG_READ)
+    product = session.get(Product, product_id, populate_existing=True)
+    if product is None:
+        raise LookupError("Product not found")
+    return product
+
+
 @router.post("/categories/{category_id}/products", response_model=ProductView, status_code=201)
 def create_product(
     category_id: UUID, data: catalog.ProductInput, session: CatalogDatabase, actor: CurrentAdmin

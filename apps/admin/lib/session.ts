@@ -5,6 +5,7 @@ export interface AdminProfile {
   username: string | null;
   is_owner: boolean;
   permissions: string[];
+  scopes?: Record<string, string>;
   session_expires_at: string;
 }
 

@@ -1,5 +1,22 @@
 # Implementation status
 
+## Phase 5-B1 — Admin core operations — 2026-10-10
+
+Branch `feat/phase5-b1-admin-core-operations` from main `e32fd0f`; migration head
+`0020_admin_core_scope`. Details: [PHASE5B1_CHECKPOINT.md](PHASE5B1_CHECKPOINT.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| GLOBAL/OWN scope, customer assignment, scoped customers/services/block | Verified locally | `test_admin_core.py`, `test_admin_services.py` (scope in SQL, direct-ID 404, live revocation, assignment races) |
+| Admin & Role management, escalation/owner protection | Verified locally | `test_admin_core.py` (identity resolution, authority limits, stale/concurrent edits, session revocation) |
+| Manual Admin service (no wallet/order, finite stock −1) | Verified locally | `test_admin_services.py` + `test_live_provisioning.py` matrix with synthetic panel |
+| Catalog/plan/pricing, inventory, provider Groups/Profiles, TestOffer UI | Verified locally (UI) | Existing domain suites + web logic/BFF tests + stubbed-API browser run; not live |
+| Admin login replay fence | Verified locally | `test_login_proof_is_single_use_and_stores_only_a_digest`, concurrent replay test |
+| Admin login throttling | Not implemented | No trustworthy client-IP source; ingress rate limit recommended for release hardening |
+| Gift renewal one-time code | Unchanged | See Phase 4-B |
+| Orders/payments/support/reports/backups Admin UIs | Not started | Phase 5-B2/B3 |
+| Live Telegram / PasarGuard | Environment-unverified | Not exercised |
+
 ## Phase 5-A — secure Admin Telegram Mini App foundation — 2026-10-10
 
 Branch `feat/phase5-a-admin-foundation` from main `bd1afd1`; no migration. Details:
