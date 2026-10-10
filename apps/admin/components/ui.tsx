@@ -26,6 +26,17 @@ const PATHS: Record<Glyph, ReactNode> = {
   admins: <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" />,
   roles: <path d="M12 3l8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  orders: <path d="M6 4h12v16l-3-2-3 2-3-2-3 2zM9 9h6M9 13h6" />,
+  payments: <path d="M4 7h16v11H4zM4 11h16M8 15h3" />,
+  bank: <path d="M3 10 12 4l9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18" />,
+  sms: <path d="M5 5h14v10H9l-4 4zM9 10h.01M12 10h.01M15 10h.01" />,
+  wallet: <path d="M4 7h14a2 2 0 0 1 2 2v9H4zM4 7l11-3v3M16 13h.01" />,
+  finance: <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" />,
+  refund: <path d="M9 8H5V4M5.5 8A8 8 0 1 1 4 13M12 8v4l3 2" />,
+  discount: <path d="M4 12V5h7l9 9-7 7zM8 9h.01M15 9l-6 6" />,
+  referral: <path d="M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c.6-2.6 2.5-4 5-4M16 8h5M18.5 5.5v5M13 19c.5-2.5 2.2-4 4.5-4s4 1.5 4.5 4" />,
+  reseller: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c.7-3 3-4.5 6-4.5 1.2 0 2.3.2 3.2.7M15 14h6v6h-6zM18 14v-2" />,
+  settings: <path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4" />,
 };
 
 export function Icon({ name, size = 22 }: { name: Glyph; size?: number }) {

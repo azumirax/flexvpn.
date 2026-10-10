@@ -1,6 +1,8 @@
 // Presentation helpers for the read-only audit viewer; the backend owns the data.
 export const AUDIT_ACTIONS: readonly string[] = [
   "customer.assigned",
+  "reseller.changed",
+  "reseller_price.set",
   "ticket.replied",
   "ticket.assigned",
   "ticket.closed",
@@ -77,14 +79,15 @@ const NOUNS: Record<string, string> = {
   group: "گروه", inventory: "موجودی", late_claim: "پرداخت دیرهنگام", mapping: "نگاشت",
   order: "سفارش", owner: "مالک", parser: "تحلیل‌گر پیامک", payment_policy: "سیاست پرداخت",
   product: "محصول", profile: "پروفایل", promotion: "تخفیف", provider: "ارائه‌دهنده",
-  receipt: "رسید", refund: "بازپرداخت", renewal: "تمدید", review: "بررسی پرداخت",
+  receipt: "رسید", refund: "بازپرداخت", renewal: "تمدید", reseller: "وضعیت نماینده",
+  reseller_price: "قیمت نماینده", review: "بررسی پرداخت",
   role: "نقش", session: "نشست مدیریت", sms: "پیامک", subscription: "سرویس",
   test_offer: "تست رایگان", ticket: "تیکت", trial: "دوره آزمایشی",
   trial_policy: "سیاست آزمایشی", user: "کاربر", version: "نسخه",
 };
 
 const VERBS: Record<string, string> = {
-  assigned: "ارجاع شد", cancelled: "لغو شد", card_read: "شماره کارت مشاهده شد",
+  assigned: "ارجاع شد", cancelled: "لغو شد", changed: "تغییر کرد", set: "ثبت شد", card_read: "شماره کارت مشاهده شد",
   closed: "بسته شد", configured: "تنظیم شد", confirmed: "تأیید شد", controlled: "مدیریت شد",
   created: "ایجاد شد", decided: "تصمیم‌گیری شد", disable_requested: "درخواست غیرفعال‌سازی",
   discounted: "تخفیف خورد", enable_requested: "درخواست فعال‌سازی", expired: "منقضی شد",

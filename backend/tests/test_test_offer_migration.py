@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0020_admin_core_scope"})
+    assert migration_heads() == frozenset({"0021_reseller_orders_read"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -157,10 +157,17 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
     before = snapshot()
     for term in before["subscription_terms"]:
         term["validity_start"] = "first_connection"
-    # Phase 4-A adds one permission key; every pre-existing row must remain byte-for-byte stable.
+    # Later migrations add permission keys; every pre-existing row must remain byte-for-byte stable.
     before["permissions"].extend(
         {"key": key}
-        for key in ("bot_appearance.manage", "support_tickets.read", "support_tickets.manage")
+        for key in (
+            "bot_appearance.manage",
+            "support_tickets.read",
+            "support_tickets.manage",
+            "orders.read",
+            "resellers.read",
+            "resellers.manage",
+        )
     )
     before["permissions"].sort(key=lambda row: row["key"])
     command.upgrade(config(), "head")

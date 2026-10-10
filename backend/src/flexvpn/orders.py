@@ -113,6 +113,7 @@ class OrderView(BaseModel):
     traffic_bytes: int
     duration_days: int
     service_amount_rial: int
+    price_policy: str = "catalog_version"
     discount: DiscountView | None = None
     discount_amount_rial: int = 0
     discount_snapshot_id: UUID | None = None
@@ -229,6 +230,10 @@ def create_order(
             require_renewal_group(
                 session, version_id=version.id, subscription_id=data.target_subscription_id
             )
+        from flexvpn.reseller_pricing import quote
+
+        # Purchaser eligibility only; the frozen order price is never repriced afterwards.
+        price = quote(session, user_id, version, lock=True)
         order = ServiceOrder(
             purchaser_user_id=user_id,
             beneficiary_user_id=data.beneficiary_user_id,
@@ -238,12 +243,21 @@ def create_order(
             product_version_id=version.id,
             traffic_bytes=version.traffic_bytes,
             duration_days=version.duration_days,
-            selling_price_rial=version.selling_price_rials,
+            selling_price_rial=price.price_rial,
             cost_per_gb_rial=version.cost_per_gb_rials,
-            service_amount_rial=version.selling_price_rials,
+            service_amount_rial=price.price_rial,
         )
+        if price.reseller_price_id is not None:
+            order.price_policy = price.policy.value
         session.add(order)
         session.flush()
+        if price.reseller_price_id is not None:
+            from flexvpn.models import OrderResellerQuote
+
+            session.add(
+                OrderResellerQuote(order_id=order.id, reseller_price_id=price.reseller_price_id)
+            )
+            session.flush()
         from flexvpn.paid_checkout import freeze_selection
 
         freeze_selection(session, order)

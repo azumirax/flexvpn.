@@ -298,3 +298,25 @@ allow-list of `/admin` calls (`/api/admin/[...path]`). Admin Telegram login proo
 single-use (`admin_login_proofs`, digest only). Manual Admin services use the normal provisioning
 pipeline with no wallet/order/hold effect and consume finite stock only. Details:
 [PHASE5B1_CHECKPOINT.md](PHASE5B1_CHECKPOINT.md).
+
+## Phase 5-B2A Admin commerce and financial operations
+
+No new domain logic, model, migration, permission or setting. `finance_admin_api.py` adds
+bounded GLOBAL read views (orders, review queue, banks, SMS events/parsers/senders, wallets,
+journal, accepted payments, discount codes, referral history) and thin mutation adapters that
+call the existing `payment_config` / `sms_config` services, wrapping creates/publishes in
+`execute_once`. Review decisions, wallet adjustments, refunds, discounts and referral rate use
+their pre-existing APIs unchanged. Private transfer numbers, SMS signing keys and account digits
+are write-only; receipts reach the browser only through the dedicated
+`/api/receipts/{review}/{receipt}` relay (UUIDs only, type/size bounded, no-store, sandboxed).
+Completion (owner decisions R1–R3, P1; migration `0021_reseller_orders_read`):
+`reseller_pricing.quote` is the single price-selection policy for every order-creation route
+and Telegram price display. Eligibility (`resellers`) belongs to the purchaser; prices
+(`reseller_prices`) are append-only revisions bound to one immutable product version, so new
+versions never inherit. Orders freeze the price with `price_policy='reseller_price'` and an
+immutable `order_reseller_quotes` row; DB guards require an active reseller purchaser and the
+current matching revision, and forbid any discount on reseller-priced orders. Admin endpoints
+live in `reseller_admin_api.py` (`resellers.read`/`resellers.manage`); order views require the
+independent `orders.read`. Details:
+[PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md); settings:
+[ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).

@@ -31,7 +31,9 @@ def test_presale_incident_history_blocks_downgrade(engine, data):
     with Session(engine) as s:
         assert s.get(ProviderSaleHealth, data.product_id).incident_id == incident_id
         assert s.get(OutboxEvent, incident_id) is not None
-        assert s.scalar(text("SELECT version_num FROM alembic_version")) == "0020_admin_core_scope"
+        assert (
+            s.scalar(text("SELECT version_num FROM alembic_version")) == "0021_reseller_orders_read"
+        )
 
 
 def config():
@@ -43,7 +45,7 @@ def test_empty_migration_upgrade_downgrade_and_drift(engine):
     command.upgrade(config(), "0009_sms_settlement")
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0020_admin_core_scope"})
+    assert migration_heads() == frozenset({"0021_reseller_orders_read"})
     assert {"discount_redemptions", "promotional_allocations", "referral_commissions"} <= set(
         inspect(engine).get_table_names()
     )

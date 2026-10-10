@@ -1,0 +1,243 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { useCan } from "../../components/finance";
+import { useAction, useLoad } from "../../components/hooks";
+import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
+import { DESTINATION_KIND, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
+import { dateTime, label } from "../../lib/format";
+import { nonNegativeInt, normalizeDigits } from "../../lib/money";
+
+interface Destination {
+  id: string;
+  kind: string;
+  is_active: boolean;
+  payment_eligible: boolean;
+  priority: number;
+  created_at: string;
+  recipient_name: string | null;
+  number_masked: string | null;
+}
+interface BankRow {
+  id: string;
+  key: string;
+  name: string;
+  icon_asset_id: string | null;
+  is_active: boolean;
+  parser: { parser_key: string; mode: string; suspended: boolean } | null;
+  destinations: Destination[];
+}
+
+function BankForm({ bank, onDone, onCancel }: { bank?: BankRow; onDone: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const [key, setKey] = useState(bank?.key ?? "");
+  const [name, setName] = useState(bank?.name ?? "");
+  const [active, setActive] = useState(bank?.is_active ?? true);
+  const keyOk = /^[a-z0-9_-]{1,64}$/.test(key);
+  const submit = async () => {
+    if (!keyOk || !name.trim()) return;
+    const result = await action.run("POST", bank ? `/api/admin/payments/banks/${bank.id}` : "/api/admin/payments/banks", {
+      key, name: name.trim(), is_active: active, icon_asset_id: bank?.icon_asset_id ?? null,
+    });
+    if (result.ok) onDone();
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <h2>{bank ? `ویرایش ${bank.name}` : "افزودن بانک"}</h2>
+      <div className="field-grid">
+        <Field label="نام نمایشی بانک"><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="شناسهٔ لاتین" help={{ title: "شناسهٔ بانک", text: "شناسهٔ ثابت داخلی با حروف کوچک انگلیسی، عدد، - یا _ ؛ مثلاً mellat." }}>
+          <input dir="ltr" value={key} maxLength={64} disabled={Boolean(bank)} onChange={(e) => setKey(e.target.value.trim())} />
+        </Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> فعال</label>
+      <p className="muted">نماد بانک از این صفحه قابل بارگذاری نیست؛ نماد ثبت‌شدهٔ قبلی حفظ می‌شود.</p>
+      {action.error ? <Notice>{action.error}</Notice> : null}
+      <div className="row">
+        <button type="submit" className="button small" disabled={action.busy || !keyOk || !name.trim()}>ذخیره</button>
+        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+      </div>
+    </form>
+  );
+}
+
+function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const [kind, setKind] = useState<"card" | "account" | "iban">("card");
+  const [recipient, setRecipient] = useState("");
+  const [number, setNumber] = useState("");
+  const [priority, setPriority] = useState("0");
+  const [confirm, setConfirm] = useState(false);
+  const clean = normalizeDigits(number).toUpperCase();
+  const numberOk = /^(?:IR)?[0-9]{6,34}$/.test(clean);
+  const order = nonNegativeInt(priority, 10_000);
+  const valid = numberOk && Boolean(recipient.trim()) && order !== null;
+  const submit = async () => {
+    if (!valid) return;
+    const result = await action.run("POST", "/api/admin/payments/destinations", {
+      bank_id: bank.id, kind, recipient_name: recipient.trim(), number: clean, priority: order,
+    });
+    if (result.ok) {
+      setNumber("");
+      setConfirm(false);
+      onDone();
+    }
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (valid) setConfirm(true); }}>
+      <h2>مقصد واریز جدید برای {bank.name}</h2>
+      <div className="field-grid">
+        <Field label="نوع">
+          <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+            {Object.entries(DESTINATION_KIND).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+          </select>
+        </Field>
+        <Field label="نام صاحب حساب"><input value={recipient} maxLength={200} onChange={(e) => setRecipient(e.target.value)} /></Field>
+        <Field
+          label="شماره"
+          help={{
+            title: "شمارهٔ مقصد",
+            text: "فقط ارقام (یا شبا با IR). پس از ذخیره فقط چهار رقم آخر نمایش داده می‌شود.",
+            warning: "شماره قابل ویرایش نیست؛ برای تغییر، مقصد جدید بسازید و مقصد قبلی را غیرفعال کنید.",
+          }}
+        >
+          <input dir="ltr" autoComplete="off" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+        </Field>
+        <Field label="اولویت" help={{ title: "اولویت", text: "عدد کمتر زودتر برای پرداخت انتخاب می‌شود." }}>
+          <input dir="ltr" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} />
+        </Field>
+      </div>
+      {number && !numberOk ? <Notice tone="warn">شماره باید ۶ تا ۳۴ رقم باشد.</Notice> : null}
+      <div className="row">
+        <button type="submit" className="button small" disabled={!valid || action.busy}>ثبت مقصد</button>
+        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+      </div>
+      {confirm ? (
+        <ConfirmDialog
+          title="ثبت مقصد واریز"
+          summary={`${label(DESTINATION_KIND, kind)} به نام «${recipient.trim()}» با پایان ${clean.slice(-4)} برای ${bank.name} ثبت و برای پرداخت فعال می‌شود.`}
+          confirmLabel="ثبت"
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirm(false); action.clear(); }}
+        />
+      ) : null}
+    </form>
+  );
+}
+
+function DestinationState({ destination, onDone }: { destination: Destination; onDone: () => void }) {
+  const action = useAction();
+  const [draft, setDraft] = useState<{ active: boolean; eligible: boolean; priority: string } | null>(null);
+  const order = draft ? nonNegativeInt(draft.priority, 10_000) : null;
+  const submit = async () => {
+    if (!draft || order === null) return;
+    const result = await action.run("POST", `/api/admin/payments/destinations/${destination.id}/state`, {
+      is_active: draft.active, payment_eligible: draft.eligible, priority: order,
+    });
+    if (result.ok) {
+      setDraft(null);
+      onDone();
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="button ghost small"
+        onClick={() => setDraft({ active: destination.is_active, eligible: destination.payment_eligible, priority: String(destination.priority) })}
+      >
+        تغییر وضعیت
+      </button>
+      {draft ? (
+        <ConfirmDialog
+          title="وضعیت مقصد واریز"
+          summary="پرداخت‌های در جریان با همان مقصد قبلی ادامه می‌یابند؛ این تغییر فقط روی پرداخت‌های جدید اثر دارد."
+          confirmLabel="ذخیره"
+          danger={!draft.active || !draft.eligible}
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setDraft(null); action.clear(); }}
+        >
+          <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> فعال (غیرفعال = بایگانی)</label>
+          <label className="check"><input type="checkbox" checked={draft.eligible} onChange={(e) => setDraft({ ...draft, eligible: e.target.checked })} /> قابل انتخاب برای پرداخت جدید</label>
+          <Field label="اولویت"><input dir="ltr" inputMode="numeric" value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value })} /></Field>
+          {order === null ? <Notice tone="warn">اولویت باید عدد صفر یا مثبت باشد.</Notice> : null}
+        </ConfirmDialog>
+      ) : null}
+    </>
+  );
+}
+
+export default function Banks() {
+  const can = useCan();
+  const { status, data, reload } = useLoad<BankRow[]>("/api/admin/payments/banks");
+  const [editing, setEditing] = useState<BankRow | "new" | null>(null);
+  const [adding, setAdding] = useState<BankRow | null>(null);
+  const done = () => {
+    setEditing(null);
+    setAdding(null);
+    reload();
+  };
+  return (
+    <>
+      <div className="section-head">
+        <h1>
+          بانک‌ها و کارت‌ها{" "}
+          <HelpTip title="بانک‌ها و مقصدهای واریز" text="بانک‌ها و کارت/حساب/شبای مقصد واریز. شمارهٔ کامل فقط در فضای ذخیرهٔ خصوصی نگهداری می‌شود." />
+        </h1>
+        {editing === null ? <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن بانک</button> : null}
+      </div>
+      {editing ? <BankForm key={editing === "new" ? "new" : editing.id} bank={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} /> : null}
+      {adding ? <DestinationForm key={adding.id} bank={adding} onDone={done} onCancel={() => setAdding(null)} /> : null}
+      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
+        {data && data.length === 0 ? (
+          <StateCard title="بانکی ثبت نشده" text="برای دریافت پرداخت کارت‌به‌کارت، ابتدا بانک و مقصد واریز را اضافه کنید." />
+        ) : (
+          <div className="stack">
+            {data?.map((bank) => (
+              <section key={bank.id} className="card stack">
+                <div className="section-head">
+                  <h2>{bank.name} <span className="muted" dir="ltr">{bank.key}</span></h2>
+                  <span className="row">
+                    {bank.is_active ? <Badge tone="good">فعال</Badge> : <Badge>غیرفعال</Badge>}
+                    {bank.parser ? (
+                      <Badge tone={bank.parser.suspended ? "bad" : bank.parser.mode === "AUTO" ? "good" : "neutral"}>
+                        {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق" : label(PARSER_MODE, bank.parser.mode)}
+                      </Badge>
+                    ) : (
+                      <Badge>بدون تحلیل‌گر پیامک</Badge>
+                    )}
+                  </span>
+                </div>
+                {bank.destinations.length === 0 ? <p className="muted">مقصد واریزی ندارد.</p> : null}
+                <ul className="list-plain">
+                  {bank.destinations.map((destination) => (
+                    <li key={destination.id} className="row">
+                      <strong>{label(DESTINATION_KIND, destination.kind)} <span dir="ltr">{destination.number_masked ?? "—"}</span></strong>
+                      <span>{destination.recipient_name ?? "—"}</span>
+                      <Badge tone={destination.is_active && destination.payment_eligible ? "good" : "neutral"}>
+                        {!destination.is_active ? "بایگانی" : destination.payment_eligible ? "فعال برای پرداخت" : "غیرفعال برای پرداخت جدید"}
+                      </Badge>
+                      <span className="muted">اولویت {destination.priority.toLocaleString("fa-IR")} · {dateTime(destination.created_at)}</span>
+                      <DestinationState destination={destination} onDone={reload} />
+                    </li>
+                  ))}
+                </ul>
+                <div className="row">
+                  <button type="button" className="button ghost small" onClick={() => setAdding(bank)}>افزودن مقصد واریز</button>
+                  <button type="button" className="button ghost small" onClick={() => setEditing(bank)}>ویرایش بانک</button>
+                  {can("sms.read") ? <Link className="button ghost small" href="/sms">تحلیل‌گر و پیامک</Link> : null}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </LoadGate>
+    </>
+  );
+}

@@ -164,3 +164,24 @@ a { color: inherit; text-decoration: none; }
 }
 .list-plain { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
 .tabs-toggle { background: transparent; border: 0; font: inherit; color: inherit; cursor: pointer; padding: 0; display: flex; gap: 0.5rem; align-items: center; min-height: 44px; }
+
+/* Phase 5-B2A commerce/finance */
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.split { display: grid; gap: 1rem; }
+.choice-grid { display: grid; gap: 0.5rem; }
+.choice { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem; align-items: start; border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; cursor: pointer; background: rgb(255 255 255 / 0.6); }
+.choice[data-selected="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px rgb(22 75 105 / 0.15); }
+.choice strong { display: block; }
+.receipt-frame { display: grid; gap: 0.5rem; }
+.receipt-frame img { max-width: 100%; max-height: 70dvh; border-radius: 10px; border: 1px solid var(--line); object-fit: contain; background: #fff; }
+.ledger-lines { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.ledger-lines th, .ledger-lines td { text-align: start; padding: 0.4rem 0.3rem; border-bottom: 1px solid var(--line); }
+.table-scroll { overflow-x: auto; }
+code { font-size: 0.85em; }
+@media (min-width: 900px) {
+  .split { grid-template-columns: 1.2fr 1fr; align-items: start; }
+  .choice-grid { grid-template-columns: repeat(3, 1fr); }
+}
+.content, .field, .field-body, .field-grid > *, .stack > * { min-width: 0; }
+.field select, .field input, .field textarea { max-width: 100%; width: 100%; }
+.tabs { max-width: 100%; }

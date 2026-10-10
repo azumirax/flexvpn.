@@ -366,7 +366,9 @@ def _evaluate(
         _state(session, sub, pref, "SOLD_OUT", "sold_out", attempt)
         _notify(session, sub, attempt, "sold_out")
         return pref
-    if _funds(session, sub.user_id) < version.selling_price_rials:
+    from flexvpn.reseller_pricing import quote
+
+    if _funds(session, sub.user_id) < quote(session, sub.user_id, version).price_rial:
         # Once prompted, never issue another recovery request for this cycle.
         if attempt.state != "confirmation":
             attempt.state = "waiting_balance"

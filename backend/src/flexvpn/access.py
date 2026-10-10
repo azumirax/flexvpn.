@@ -48,6 +48,9 @@ class PermissionCode(StrEnum):
     SUPPORT_TICKETS_READ = "support_tickets.read"
     SUPPORT_TICKETS_MANAGE = "support_tickets.manage"
 
+    ORDERS_READ = "orders.read"
+    RESELLERS_READ = "resellers.read"
+    RESELLERS_MANAGE = "resellers.manage"
     PAYMENT_REVIEW_READ = "payment_review.read"
     PAYMENT_ACCEPT = "payment_review.accept"
     PAYMENT_REJECT = "payment_review.reject"
