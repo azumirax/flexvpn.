@@ -21,12 +21,12 @@ ADMIN_COOKIE = "__Host-flexvpn_admin_session"
 router = APIRouter(prefix="/admin/session", tags=["admin session"])
 
 
-def _http_error(status_code: int, detail: str) -> HTTPException:
+def http_error(status_code: int, detail: str) -> HTTPException:
     return HTTPException(status_code, detail, headers={"Cache-Control": "no-store"})
 
 
 def set_admin_session_cookie(response: Response, issued: IssuedAdminSession) -> None:
-    """For future verified login ingress; never put the credential in a JSON body."""
+    """Verified login ingress only; never put the credential in a JSON body."""
     response.set_cookie(
         ADMIN_COOKIE,
         issued.credential.get_secret_value(),
@@ -47,6 +47,14 @@ def admin_database_session(request: Request) -> Iterator[Session]:
 AdminDatabase = Annotated[Session, Depends(admin_database_session, scope="function")]
 
 
+def require_csrf(request: Request) -> None:
+    # Exact Origin plus a custom header blocks CSRF including same-site sibling
+    # origins. Cross-origin JavaScript must pass our explicit CORS preflight.
+    origins = request.app.state.settings.admin_session_origins
+    if request.headers.get("origin") not in origins or request.headers.get("x-flexvpn-csrf") != "1":
+        raise http_error(403, "Admin CSRF validation required")
+
+
 def current_admin(
     request: Request, response: Response, session: AdminDatabase
 ) -> AuthenticatedAdmin:
@@ -54,16 +62,9 @@ def current_admin(
     try:
         principal = authenticate_admin_session(session, request.cookies.get(ADMIN_COOKIE))
     except AuthenticationRequired:
-        raise _http_error(401, "Admin authentication required") from None
+        raise http_error(401, "Admin authentication required") from None
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
-        # Exact Origin plus a custom header blocks CSRF including same-site sibling
-        # origins. Cross-origin JavaScript must pass our explicit CORS preflight.
-        origins = request.app.state.settings.admin_session_origins
-        if (
-            request.headers.get("origin") not in origins
-            or request.headers.get("x-flexvpn-csrf") != "1"
-        ):
-            raise _http_error(403, "Admin CSRF validation required")
+        require_csrf(request)
     return principal
 
 
@@ -91,11 +92,11 @@ def _revoke(
     try:
         revoke_admin_session(session, principal, target, logout=logout)
     except AuthenticationRequired:
-        raise _http_error(401, "Admin authentication required") from None
+        raise http_error(401, "Admin authentication required") from None
     except PermissionDenied:
-        raise _http_error(403, "Admin permission required") from None
+        raise http_error(403, "Admin permission required") from None
     except LookupError:
-        raise _http_error(404, "Admin session not found") from None
+        raise http_error(404, "Admin session not found") from None
 
 
 @router.post("/logout", status_code=204)

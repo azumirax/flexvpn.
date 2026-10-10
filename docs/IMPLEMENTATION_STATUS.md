@@ -1,5 +1,19 @@
 # Implementation status
 
+## Phase 5-A — secure Admin Telegram Mini App foundation — 2026-10-10
+
+Branch `feat/phase5-a-admin-foundation` from main `bd1afd1`; no migration. Details:
+[PHASE5A_CHECKPOINT.md](PHASE5A_CHECKPOINT.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Admin Telegram initData ingress / session issuance | Verified locally | `test_admin_console.py`: valid owner/admin, forged, stale, tampered, missing, malformed, non-admin, unlinked, inactive, CSRF/Origin, generic 401 |
+| Current admin, live RBAC, logout | Verified locally | permission/role/activation changes take effect on the existing session; payment/customer credentials rejected |
+| Read-only audit viewer | Verified locally | `audit.read`, server pagination, filters, safe fields only |
+| Bot entry for admins | Verified locally | web-app button only for current admins with a permission |
+| Admin shell, BFF, responsive RTL navigation | Verified locally | `npm test --workspace=@flexvpn/admin` (logic + BFF with fake backend), lint/typecheck/build, browser screenshots (mobile/desktop) |
+| Live Telegram Mini App launch | Environment-unverified | Not exercised against Telegram |
+
 ## Phase 4-B — notifications, support and service lifecycle — 2026-10-10
 
 Branch `feat/phase4-b-notifications-support-service-lifecycle` from main `ec49ecd`; migration
