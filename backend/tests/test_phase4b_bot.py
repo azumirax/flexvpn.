@@ -102,6 +102,7 @@ def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
         asyncio.run(services.service_detail(callback, ACTOR, domain))
         labels = _texts(rendered.await_args.args[2])
         assert ("تمدید" in labels) is renew
+        assert ("دریافت کد تمدید هدیه" in labels) is renew
         assert {"لینک اتصال و QR", "تاریخچه", "حذف سرویس", "بازگشت", "خانه"} <= set(labels)
 
 
@@ -483,3 +484,22 @@ def test_replaced_screen_is_retired_when_edit_is_impossible():
     assert asyncio.run(ui.edit_or_send(event, "متن", None)) == "new"
     old.answer.assert_awaited_once()
     old.delete.assert_awaited_once()
+
+
+def test_gift_renewal_code_screens_show_code_once_with_revoke(monkeypatch):
+    from flexvpn.renewal_codes import IssuedRenewalCode, RenewalCodeError
+
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+    sub_id = uuid4()
+    issued = IssuedRenewalCode("ABCD-EFGH-IJKL-MNOP-QRST-UVWX", datetime.now(UTC))
+    domain = SimpleNamespace(issue_renewal_code=MagicMock(return_value=issued))
+    callback = SimpleNamespace(data=f"gcode:{pack_uuid(sub_id)}", answer=AsyncMock())
+    asyncio.run(services.gift_code_issue(callback, ACTOR, MagicMock(), domain))
+    text = rendered.await_args.args[1]
+    assert issued.raw in text and "دسترسی به سرویس" in text and "یک‌بار" in text
+    assert "لغو این کد" in _texts(rendered.await_args.args[2])
+    domain.issue_renewal_code.side_effect = RenewalCodeError("unavailable")
+    asyncio.run(services.gift_code_issue(callback, ACTOR, MagicMock(), domain))
+    assert callback.answer.await_args.args[0].startswith("این سرویس")

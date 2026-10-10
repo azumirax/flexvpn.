@@ -12,7 +12,7 @@ Phase 4-B is implemented and locally validated on
 | Q31/Q32, F24 | Receipt-review, unresolved-credit, SMS health, fulfillment-delay and membership-error notices delivered to permitted admins; receipt evidence on demand | Approve/reject UI remains Phase 5 Admin Web |
 | Q44/Q61 | Native tickets with categories, text/image/PDF private attachments, history, close/reopen, admin queues, assignment, priority, replies and audit | AI chat intentionally absent |
 | Q45, F22 | Configurable 80/90 % and 24 h/6 h warnings delivered once per cycle with highest-only selection; exhaustion/expiry notices | Admin Web editor (backend config/API present) |
-| Q46/Q38/F20 | Gift purchaser/recipient, refund and referral notices delivered | Gift renewal awaits an authoritative current-link registry decision |
+| Q46/Q38/F20 | Gift purchaser/recipient, refund and referral notices delivered | Gift renewal uses one-time owner-issued renewal codes (`renewal_codes.py`, migration 0019); no link is accepted or resolved |
 | Broadcast (§Telegram) | Durable text/copy/forward broadcasts, ALL/BUYERS semantics unchanged, preview, counts, progress | Reseller segmentation deferred |
 | Q47/Q53/Q58/Q62 | `support_tickets.read/manage` permissions, server-side rechecks, optimistic ticket versions, unchanged public API allowlist | Live Telegram/provider validation not performed |
 
@@ -111,7 +111,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/PHASE4B_CHECKPOINT.md` |
 | Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | In progress — typed configurable thresholds and Phase 4-B Telegram delivery verified; Admin Web editor Phase 5 |
-| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and D.3 gift purchase/renewal foundation; current-link resolver, final UI and other campaign features deferred; `PHASE3D3.md` |
+| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and D.3 gift purchase/renewal foundation; gift renewal by one-time code implemented in Phase 4-B; other campaign features deferred; `PHASE3D3.md` |
 | Q47 | مدیریت فقط در مینی‌اپ تلگرام با اعتبارسنجی initData در سرور؛ شناسه عددی مجوز است، نه احراز هویت؛ بدون نام کاربری/رمز عبور. | `FLEXVPN_SPEC.md` §6 | In progress — separate admin session API foundation; Telegram initData verifier and management UI deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -202,7 +202,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2/§13 | D.4 backend in progress — desired preference preserved, wallet-only funding, cycle-bound recovery; final UI/provider deferred |
 | Compact renewal preview | Q13, F22 | §2 | Phase 4-A — state-aware bot preview (active/On Hold/expired/disabled) mirrors the E.3 renewal planner; fulfillment remains E.3 |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
-| Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; raw current-link resolver and final UI deferred; PHASE3D3.md |
+| Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; gift renewal by one-time renewal code implemented in Phase 4-B (`test_renewal_codes.py`); PHASE3D3.md |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |
 | Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | D.2 backend — BOTH 24h from settlement / 200 MB, disabled-by-default toggle, manual claimed-card check, automatic wallet restoration, manual bank/mixed payout; UI/live provider deferred |
 | Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | E.1 backend implemented — unlimited generic offers/profiles, audited per-offer or all-offer resets retain history; actual VPN delivery deferred to E.2; Phase 2 lifetime allowance remains separate historical evidence |
@@ -418,8 +418,8 @@ Scope: **Q13/Q20/Q35/Q36/Q37/Q38/Q42/Q46/Q48/Q51/Q52/Q53/Q54/Q63/Q64** and
   Q35/Q38/Q46/Q51/Q63 and F20.
 - Purchaser-source refund, deletion forfeiture, exact renewal rollback and fences:
   Q13/Q20/Q37/Q53 and F22/F23/F24.
-- Trusted current-link target only: Q13/Q46/Q64. Raw-link registry/resolver and real
-  provider mutations are explicitly deferred to 3-E; no URL support is claimed.
+- Gift-renewal target only via a one-time renewal code: Q13/Q46/Q64. Subscription/config links
+  are never accepted or resolved; the code grants no service access.
 
 At the D.3 checkpoint, whole product/UI requirements remained In progress; D.4 was next
 and TestOffer provisioning remained deferred. Current D.4 evidence follows below.

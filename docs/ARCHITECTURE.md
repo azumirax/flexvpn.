@@ -259,5 +259,6 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
   `link_rotations` before the single `revoke_sub` call and decides lost responses by credential
   read-back (never by URL change, never by a second call); ambiguous results stay `uncertain`
   and escalate to admins. Commercial state is untouched.
-- **Deferred with owner decision required**: gift renewal (no authoritative current-link
-  registry); it remains behind its documented boundary.
+- **Gift renewal** uses one-time, owner-issued renewal codes (digest-only, 48h, single use) that
+  implement the `CurrentGiftLink` boundary; the code is bound to the order in the order-creation
+  transaction and grants no service access.
