@@ -25,7 +25,7 @@ def test_refund_disposable_roundtrip_and_metadata(engine):
     assert "refund_cases" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0017_telegram_core_commerce"})
+    assert migration_heads() == frozenset({"0018_notify_support_lifecycle"})
     command.downgrade(config(), "0010_promotions_controls")
     command.upgrade(config(), "head")
     command.check(config())
@@ -44,7 +44,7 @@ def test_refund_history_cannot_downgrade_or_mutate(engine, data, phase2_owner):
     with engine.connect() as c:
         assert (
             c.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0017_telegram_core_commerce"
+            == "0018_notify_support_lifecycle"
         )
     for statement in [
         "DELETE FROM refund_cases",

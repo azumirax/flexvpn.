@@ -1,0 +1,174 @@
+"""Admin-editable Telegram notification copy with per-event safe variable allowlists."""
+
+from dataclasses import dataclass
+from string import Formatter
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+@dataclass(frozen=True)
+class Template:
+    default: str
+    variables: frozenset[str]
+    mandatory: bool = False
+
+
+TEMPLATES: dict[str, Template] = {
+    "payment_confirmed": Template(
+        "✅ پرداخت سفارش شما به مبلغ {amount} تومان تأیید شد.\n"
+        "سرویس در حال آماده‌سازی است و نتیجه را همین‌جا اطلاع می‌دهیم.",
+        frozenset({"customer_name", "amount", "plan"}),
+        mandatory=True,
+    ),
+    "service_ready": Template(
+        "🛡️ سرویس «{service}» آماده است.\n"
+        "زمان سرویس از اولین اتصال شروع می‌شود. لینک اتصال در «سرویس‌های من» است.",
+        frozenset({"customer_name", "service", "plan"}),
+        mandatory=True,
+    ),
+    "renewal_succeeded": Template(
+        "🔄 تمدید سرویس «{service}» انجام شد.\nپلن: {plan}\nاعتبار: {expiry}",
+        frozenset({"customer_name", "service", "plan", "expiry"}),
+        mandatory=True,
+    ),
+    "auto_renew_succeeded": Template(
+        "🔄 تمدید خودکار سرویس «{service}» با موفقیت انجام شد.\nپلن: {plan}\nاعتبار: {expiry}",
+        frozenset({"customer_name", "service", "plan", "expiry"}),
+        mandatory=True,
+    ),
+    "renewal_disabled": Template(
+        "⚠️ تمدید سرویس «{service}» ثبت شد، اما سرویس هنوز غیرفعال است.\n"
+        "برای فعال‌سازی با پشتیبانی در ارتباط باشید.",
+        frozenset({"customer_name", "service"}),
+        mandatory=True,
+    ),
+    "fulfillment_delayed": Template(
+        "⏳ پرداخت شما ثبت شده، اما آماده‌سازی سرویس کمی بیشتر طول کشیده است.\n"
+        "نیازی به پرداخت دوباره نیست؛ موضوع در حال پیگیری است.",
+        frozenset({"customer_name", "plan"}),
+        mandatory=True,
+    ),
+    "test_ready": Template(
+        "🧪 سرویس تست شما آماده است. لینک اتصال در «سرویس‌های من» است.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "test_expired": Template(
+        "🧪 مهلت سرویس تست «{service}» به پایان رسید.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "service_activated": Template(
+        "🛡️ اولین اتصال سرویس «{service}» ثبت شد.\nاعتبار تا: {expiry}",
+        frozenset({"customer_name", "service", "expiry"}),
+    ),
+    "traffic_warning": Template(
+        "⚠️ {percent}٪ حجم سرویس «{service}» مصرف شده است.\nحجم باقی‌مانده: {remaining}",
+        frozenset({"customer_name", "service", "percent", "remaining", "expiry"}),
+    ),
+    "time_warning": Template(
+        "⏳ کمتر از {left} از اعتبار سرویس «{service}» باقی مانده است.\nپایان اعتبار: {expiry}",
+        frozenset({"customer_name", "service", "left", "expiry", "remaining"}),
+    ),
+    "traffic_exhausted": Template(
+        "⚠️ حجم سرویس «{service}» به پایان رسید. برای ادامه، سرویس را تمدید کنید.",
+        frozenset({"customer_name", "service", "expiry"}),
+    ),
+    "service_expired": Template(
+        "⚠️ اعتبار سرویس «{service}» به پایان رسید. برای ادامه، سرویس را تمدید کنید.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "auto_renew_waiting_balance": Template(
+        "💰 تمدید خودکار سرویس «{service}» به دلیل کافی نبودن موجودی کیف پول انجام نشد.\n"
+        "پس از شارژ، تمدید را از صفحه سرویس تأیید کنید.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "auto_renew_confirmation": Template(
+        "💰 موجودی برای تمدید خودکار سرویس «{service}» کافی است، اما تمدید نیازمند تأیید شماست.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "auto_renew_plan_unavailable": Template(
+        "⚠️ پلن قبلی سرویس «{service}» دیگر در دسترس نیست و تمدید خودکار انجام نشد.\n"
+        "لطفاً یک پلن جدید انتخاب کنید.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "auto_renew_sold_out": Template(
+        "⚠️ ظرفیت پلن سرویس «{service}» فعلاً تمام شده و تمدید خودکار انجام نشد.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "auto_renew_paused": Template(
+        "⏸ تمدید خودکار سرویس «{service}» موقتاً توسط مدیریت متوقف شده است.",
+        frozenset({"customer_name", "service"}),
+    ),
+    "gift_purchaser": Template(
+        "🎁 {status}",
+        frozenset({"customer_name", "status", "plan"}),
+        mandatory=True,
+    ),
+    "gift_recipient": Template(
+        "🎁 {status}\nفرستنده: {sender}\nحجم: {traffic} — مدت: {days} روز",
+        frozenset({"customer_name", "status", "sender", "traffic", "days"}),
+        mandatory=True,
+    ),
+    "refund_update": Template(
+        "↩️ {status}",
+        frozenset({"customer_name", "status"}),
+        mandatory=True,
+    ),
+    "referral_earned": Template(
+        "👥 {detail}",
+        frozenset({"customer_name", "detail"}),
+    ),
+    "support_reply": Template(
+        "🎧 پاسخ جدید برای تیکت #{ticket} ثبت شد.",
+        frozenset({"customer_name", "ticket"}),
+        mandatory=True,
+    ),
+    "support_closed": Template(
+        "🎧 تیکت #{ticket} توسط پشتیبانی بسته شد. در صورت نیاز می‌توانید آن را دوباره باز کنید.",
+        frozenset({"customer_name", "ticket"}),
+        mandatory=True,
+    ),
+    "service_deleted": Template(
+        "🗑 سرویس «{service}» به‌طور کامل حذف شد و دیگر قابل استفاده نیست.",
+        frozenset({"customer_name", "service"}),
+        mandatory=True,
+    ),
+}
+
+
+class TemplateOverride(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    enabled: bool = Field(default=True, strict=True)
+    text: str | None = Field(default=None, min_length=1, max_length=1500)
+
+
+class NotificationConfiguration(BaseModel):
+    """Admin-editable copy; placeholders are limited to each event's safe variables."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    templates: dict[str, TemplateOverride] = Field(default_factory=dict, max_length=64)
+
+    @model_validator(mode="after")
+    def valid(self) -> "NotificationConfiguration":
+        for key, override in self.templates.items():
+            template = TEMPLATES.get(key)
+            if template is None:
+                raise ValueError("Unknown notification template")
+            if not override.enabled and template.mandatory:
+                raise ValueError("Mandatory notifications cannot be disabled")
+            if override.text is not None:
+                placeholders(override.text, template.variables)
+        return self
+
+
+def placeholders(text: str, allowed: frozenset[str]) -> set[str]:
+    names = set()
+    try:
+        for _, name, spec, conversion in Formatter().parse(text):
+            if name is None:
+                continue
+            if spec or conversion or name not in allowed:
+                raise ValueError("Unsupported template variable")
+            names.add(name)
+    except ValueError as error:
+        raise ValueError("Invalid notification template") from error
+    return names

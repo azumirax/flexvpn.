@@ -53,6 +53,9 @@ FLOW_CALLBACKS = {
     "GiftPurchase": ("gift:", "gift-cat:", "gift-plan:", "gift-buy:"),
     "RenameService": ("label-ok:",),
     "EmojiInput": (),
+    "SupportInput": (),
+    "AdminInput": ("adm-bco:",),
+    "LateReceipt": (),
 }
 
 

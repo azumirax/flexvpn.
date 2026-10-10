@@ -15,6 +15,7 @@ from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
 from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permission
 from flexvpn.models import CustomerBlock, DiscountPolicy, PromotionalGrant, ReferralPolicy
+from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 
 router = APIRouter(prefix="/admin/customer-controls", tags=["customer management"])
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=200)]
@@ -171,6 +172,30 @@ def support(
     data: controls.SupportConfiguration, key: Key, session: Database, actor: CurrentAdmin
 ) -> Reference:
     return Reference(id=controls.save_configuration(session, actor, key=key, data=data))
+
+
+@router.post("/notifications", response_model=Reference)
+def notifications(
+    data: NotificationConfiguration, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    return Reference(id=controls.save_configuration(session, actor, key=key, data=data))
+
+
+@router.get("/notification-templates")
+def notification_templates(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.NOTIFICATION_SETTINGS_READ)
+    row = controls.latest_configuration(session, "notifications")
+    return {
+        "catalog": {
+            key: {
+                "default": template.default,
+                "variables": sorted(template.variables),
+                "mandatory": template.mandatory,
+            }
+            for key, template in TEMPLATES.items()
+        },
+        "overrides": row.settings.get("templates", {}) if row else {},
+    }
 
 
 @router.get("/configuration/{kind}")

@@ -1,16 +1,20 @@
 """Trusted cycle observations and bounded durable warning generation."""
 
 import asyncio
-from uuid import UUID
+from datetime import timedelta
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import String, case, cast, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from flexvpn.models import (
     AlertDelivery,
+    OutboxEvent,
     Subscription,
     SubscriptionEvaluation,
+    SubscriptionRestriction,
     SubscriptionTerm,
     UsageSnapshot,
 )
@@ -52,6 +56,7 @@ def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
     used_thresholds = [d.threshold for d in history if d.kind == "usage"]
     time_thresholds = [d.threshold for d in history if d.kind == "time"]
     chosen: list[tuple[str, int]] = []
+    silent: list[tuple[str, int]] = []
     if usage:
         entitlement = resulting_bytes(session, term)
         crossed = [
@@ -61,11 +66,19 @@ def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
             and (entitlement - usage.remaining_bytes) * 100 >= t.percentage * entitlement
         ]
         if crossed and max(crossed) > max(used_thresholds, default=0):
-            chosen.append(("usage", max(crossed)))
+            # Exhaustion is the most urgent notice; record the threshold without a warning.
+            (silent if usage.remaining_bytes == 0 else chosen).append(("usage", max(crossed)))
+        if usage.remaining_bytes == 0:
+            _notice(session, sub, term.id, "traffic_exhausted")
     seconds = (sub.expiry_at - now(session)).total_seconds()
     crossed_time = [t.seconds for t in config.time if t.enabled and seconds <= t.seconds]
     if crossed_time and (not time_thresholds or min(crossed_time) < min(time_thresholds)):
         chosen.append(("time", min(crossed_time)))
+    for kind, threshold in silent:
+        session.add(
+            AlertDelivery(subscription_id=sub.id, cycle_id=term.id, kind=kind, threshold=threshold)
+        )
+        session.flush()
     for kind, threshold in chosen:
         delivery = AlertDelivery(
             subscription_id=sub.id, cycle_id=term.id, kind=kind, threshold=threshold
@@ -88,6 +101,72 @@ def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
     return len(chosen)
 
 
+def _notice(session: Session, sub: Subscription, cycle_id: UUID, kind: str) -> None:
+    """One terminal notice per entitlement cycle; a renewal starts a new cycle."""
+    session.execute(
+        insert(OutboxEvent)
+        .values(
+            id=uuid4(),
+            event_type=f"subscription.{kind}",
+            aggregate_type="subscription",
+            aggregate_id=sub.id,
+            payload={"subscription_id": str(sub.id), "cycle_id": str(cycle_id)},
+            deduplication_key=f"notice.{kind}.{cycle_id}",
+        )
+        .on_conflict_do_nothing(index_elements=["deduplication_key"])
+    )
+
+
+def expiry_notices(session: Session, *, limit: int = 200) -> int:
+    """Expired paid services and TestOffers, bounded to recently elapsed validity."""
+    at = now(session)
+    pending = (
+        select(OutboxEvent.id)
+        .where(
+            OutboxEvent.deduplication_key
+            == func.concat(
+                case(
+                    (Subscription.kind == "trial", "notice.test_expired."), else_="notice.expired."
+                ),
+                cast(Subscription.confirmed_term_id, String),
+            )
+        )
+        .exists()
+    )
+    restricted = (
+        select(SubscriptionRestriction.subscription_id)
+        .where(
+            SubscriptionRestriction.subscription_id == Subscription.id,
+            SubscriptionRestriction.reason != "ROLLBACK",
+        )
+        .exists()
+    )
+    rows = list(
+        session.scalars(
+            select(Subscription)
+            .where(
+                Subscription.confirmed_term_id.is_not(None),
+                Subscription.state.in_(("active", "expired")),
+                Subscription.expiry_at <= at,
+                Subscription.expiry_at > at - timedelta(days=7),
+                ~pending,
+                ~restricted,
+            )
+            .order_by(Subscription.expiry_at, Subscription.id)
+            .limit(limit)
+        )
+    )
+    for sub in rows:
+        assert sub.confirmed_term_id is not None
+        _notice(
+            session,
+            sub,
+            sub.confirmed_term_id,
+            "test_expired" if sub.kind == "trial" else "expired",
+        )
+    return len(rows)
+
+
 def maintenance(engine: Engine, *, limit: int = 100) -> int:
     """Oldest evaluated first prevents a fixed first-page starvation on later runs."""
     if type(limit) is not int or not 1 <= limit <= 500:
@@ -105,6 +184,8 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
                 .limit(limit)
             )
         )
+    with Session(engine) as session, session.begin():
+        expiry_notices(session)
     from flexvpn.auto_renew import process
     from flexvpn.provisioning import runtime_adapter
 

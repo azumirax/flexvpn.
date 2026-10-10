@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     String,
@@ -119,7 +120,10 @@ class AdminAuditLog(Base):
                 "'gift.confirmed', 'inventory.configured', 'renewal.configured', "
                 "'profile.saved', 'test_offer.saved', 'test_offer.reset', "
                 "'provider.groups_refreshed', 'subscription.manual_created', "
-                "'subscription.enable_requested', 'provider.test_on_hold', 'provider.test_deleted')"
+                "'subscription.enable_requested', 'provider.test_on_hold', "
+                "'provider.test_deleted', "
+                "'ticket.replied', 'ticket.assigned', 'ticket.closed', 'ticket.reopened', "
+                "'ticket.priority_changed')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -133,7 +137,7 @@ class AdminAuditLog(Base):
                 "'sms_policy', 'sms_sender', 'sms_mapping', 'bank_parser', "
                 "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
                 "customer_config', 'broadcast', 'refund', 'refund_policy', "
-                "'profile', 'test_offer', 'test_reset')"
+                "'profile', 'test_offer', 'test_reset', 'ticket')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -1598,7 +1602,10 @@ class CustomerBlock(Base):
 class CustomerConfiguration(Base):
     __tablename__ = "customer_configurations"
     __table_args__ = (
-        CheckConstraint("kind IN ('channels','guides','support')", name="ck_customer_config_kind"),
+        CheckConstraint(
+            "kind IN ('channels','guides','support','notifications')",
+            name="ck_customer_config_kind",
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     kind: Mapped[str] = mapped_column(String(16), index=True)
@@ -1680,11 +1687,22 @@ class BroadcastJob(Base):
     __tablename__ = "broadcast_jobs"
     __table_args__ = (
         CheckConstraint("audience IN ('all','buyers')", name="ck_broadcast_audience"),
+        CheckConstraint("content_kind IN ('text','copy','forward')", name="ck_broadcast_content"),
+        CheckConstraint(
+            "(content_kind = 'text' AND message IS NOT NULL AND source_chat_id IS NULL "
+            "AND source_message_id IS NULL) OR (content_kind IN ('copy','forward') "
+            "AND source_chat_id IS NOT NULL AND source_message_id > 0)",
+            name="ck_broadcast_source",
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
     audience: Mapped[str] = mapped_column(String(16))
-    message: Mapped[str] = mapped_column(String(4096))
+    message: Mapped[str | None] = mapped_column(String(4096))
+    # Telegram copy/forward source in the authorized admin's private bot chat; no stored media.
+    content_kind: Mapped[str] = mapped_column(String(16), server_default="text")
+    source_chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    source_message_id: Mapped[int | None] = mapped_column(BigInteger)
     cursor: Mapped[UUID | None] = mapped_column()
     complete: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(
@@ -2380,3 +2398,182 @@ class ManualService(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class NotificationDelivery(Base):
+    """Per-recipient Telegram send ledger for one outbox intent; never resent once sent."""
+
+    __tablename__ = "notification_deliveries"
+    __table_args__ = (
+        UniqueConstraint("event_id", "recipient_user_id", name="uq_notification_recipient"),
+        CheckConstraint(
+            "status IN ('pending','sending','sent','failed','skipped','uncertain')",
+            name="ck_notification_status",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_notification_attempts"),
+        CheckConstraint(
+            "(status = 'sending') = (claim_until IS NOT NULL)", name="ck_notification_claim"
+        ),
+        CheckConstraint(
+            "(status IN ('sent','failed','skipped','uncertain')) = (completed_at IS NOT NULL)",
+            name="ck_notification_completed",
+        ),
+        CheckConstraint(
+            "status != 'sent' OR telegram_message_id IS NOT NULL", name="ck_notification_sent"
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_notification_error",
+        ),
+        Index("ix_notification_event_status", "event_id", "status"),
+        Index("ix_notification_broadcast_status", "broadcast_id", "status"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("outbox_events.id"))
+    recipient_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    broadcast_id: Mapped[UUID | None] = mapped_column(ForeignKey("broadcast_jobs.id"))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SupportTicket(Base):
+    __tablename__ = "support_tickets"
+    __table_args__ = (
+        CheckConstraint(
+            "category IN ('payment','service','technical','other')", name="ck_ticket_category"
+        ),
+        CheckConstraint("status IN ('open','closed')", name="ck_ticket_status"),
+        CheckConstraint("awaiting IN ('admin','customer')", name="ck_ticket_awaiting"),
+        CheckConstraint("priority IN ('normal','high')", name="ck_ticket_priority"),
+        CheckConstraint("version >= 1", name="ck_ticket_version"),
+        CheckConstraint(
+            "(status = 'closed') = (closed_at IS NOT NULL AND closed_by IS NOT NULL)",
+            name="ck_ticket_closed",
+        ),
+        CheckConstraint(
+            "closed_by IS NULL OR closed_by IN ('customer','admin')", name="ck_ticket_closed_by"
+        ),
+        Index("ix_ticket_queue", "status", "awaiting", "last_message_at"),
+        Index("ix_ticket_user_time", "user_id", "created_at"),
+        Index("ix_ticket_assignee", "assigned_admin_id", "status"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    number: Mapped[int] = mapped_column(BigInteger, Identity(start=1001), unique=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    category: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), server_default="open")
+    awaiting: Mapped[str] = mapped_column(String(16), server_default="admin")
+    priority: Mapped[str] = mapped_column(String(16), server_default="normal")
+    assigned_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    last_message_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_by: Mapped[str | None] = mapped_column(String(16))
+
+
+class SupportTicketMessage(Base):
+    """Append-only conversation; attachments reference private storage only."""
+
+    __tablename__ = "support_ticket_messages"
+    __table_args__ = (
+        CheckConstraint("author_kind IN ('customer','admin')", name="ck_ticket_message_author"),
+        CheckConstraint(
+            "(author_kind = 'customer' AND author_user_id IS NOT NULL AND author_admin_id IS NULL)"
+            " OR (author_kind = 'admin' AND author_admin_id IS NOT NULL "
+            "AND author_user_id IS NULL)",
+            name="ck_ticket_message_actor",
+        ),
+        CheckConstraint(
+            "(body IS NOT NULL AND length(trim(body)) > 0) OR attachment_id IS NOT NULL",
+            name="ck_ticket_message_content",
+        ),
+        Index("ix_ticket_message_time", "ticket_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey("support_tickets.id"))
+    author_kind: Mapped[str] = mapped_column(String(16))
+    author_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    author_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    body: Mapped[str | None] = mapped_column(String(4000))
+    attachment_id: Mapped[UUID | None] = mapped_column(ForeignKey("stored_files.id"))
+    # Telegram chat/message identity: duplicate update deliveries cannot append twice.
+    source_key: Mapped[str | None] = mapped_column(String(100), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class SupportTicketEvent(Base):
+    __tablename__ = "support_ticket_events"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('created','customer_replied','admin_replied','assigned','unassigned',"
+            "'priority_changed','closed','reopened')",
+            name="ck_ticket_event_action",
+        ),
+        CheckConstraint("actor_kind IN ('customer','admin')", name="ck_ticket_event_actor"),
+        Index("ix_ticket_event_time", "ticket_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    ticket_id: Mapped[UUID] = mapped_column(ForeignKey("support_tickets.id"))
+    actor_kind: Mapped[str] = mapped_column(String(16))
+    actor_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    action: Mapped[str] = mapped_column(String(24))
+    assigned_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    priority: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ServiceRevocation(Base):
+    """Customer permanent deletion tombstone and provider-removal reconciliation state."""
+
+    __tablename__ = "service_revocations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','succeeded','manual_review')", name="ck_revocation_status"
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_revocation_attempts"),
+        CheckConstraint(
+            "(status = 'succeeded') = (provider_removed_at IS NOT NULL)",
+            name="ck_revocation_removed",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_revocation_error",
+        ),
+        CheckConstraint(
+            "last_remaining_bytes IS NULL OR last_remaining_bytes >= 0",
+            name="ck_revocation_bytes",
+        ),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    term_id: Mapped[UUID | None] = mapped_column(ForeignKey("subscription_terms.id"))
+    state_at_request: Mapped[str] = mapped_column(String(16))
+    last_remaining_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    last_expiry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    provider_removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

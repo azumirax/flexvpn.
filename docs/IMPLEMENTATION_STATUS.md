@@ -1,5 +1,46 @@
 # Implementation status
 
+## Phase 4-B — notifications, support and service lifecycle — 2026-10-10
+
+Branch `feat/phase4-b-notifications-support-service-lifecycle` from main `ec49ecd`; migration
+head `0018_notify_support_lifecycle`. Details: [PHASE4B_CHECKPOINT.md](PHASE4B_CHECKPOINT.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Telegram delivery consumer | Verified locally | Outbox claim/ack, per-recipient ledger, sent-once/uncertain-never-resent, permanent vs retryable vs flood classification, bounded backoff, blocked-customer skip, admin permission recheck (`test_phase4b_notifications.py`) |
+| Notification templates | Verified locally | Defaults, safe variable allowlist, mandatory flags, audited versioned overrides and admin API (`test_phase4b_notifications.py`, `test_phase4b_support.py`) |
+| Usage/time warnings | Verified locally | Highest-only, once per cycle, exhaustion suppresses lower warnings, expiry notice once |
+| Support tickets | Verified locally | Customer/admin lifecycle, isolation, attachment sniffing/privacy, duplicate updates, open cap, RBAC, stale versions, append-only history, audit (`test_phase4b_support.py`) |
+| Broadcasts | Verified locally | ALL/BUYERS (gift purchaser counts, beneficiary-only excluded), own-chat copy/forward source, idempotent creation, no duplicate delivery, progress counts (`test_phase4b_lifecycle.py`) |
+| Service link/QR/timeline/deletion | Verified locally with synthetic provider adapter | Owner-only link, purchaser denied, no state change on view, in-memory QR, safe timeline, deletion blockers/tombstone/history preservation, read-back reconciliation, foreign-account refusal (`test_phase4b_lifecycle.py`) |
+| Late payment in bot | Verified locally | Window/ownership gating, idempotent claim, late receipt for manual review (`test_phase4b_bot.py`) |
+| Link rotation | Blocked — owner decision | `revoke_sub` not implemented/live-verified; lost-response reconciliation not deterministic |
+| Gift renewal | Blocked — owner decision | No authoritative current-link registry |
+| Live Telegram / PasarGuard / deployment | Environment-unverified | Not exercised |
+
+Issues found and fixed during Phase 4-B: no consumer delivered any customer/admin outbox
+intent; `broadcast.expand` only ran under Celery beat, which the Compose stack does not start
+(the bot delivery loop now also consumes it); flood control must defer, not complete, unclaimed
+batch items; legacy migration tests asserted the 0017 head; Docker Compose bot lacked the
+private-file volume needed for ticket attachments.
+
+Validation (local PostgreSQL 16.15 and Redis; CI uses PostgreSQL 17):
+
+- Backend full suite run once after final code changes: **1280 passed** (2 existing
+  deprecation warnings). Focused Phase 4-B tests: **53** (notifications 16, support/admin API 10,
+  broadcast/service lifecycle 11, Telegram handlers/late payment 14, migration 2).
+- `uv sync --frozen`, `uv lock --check`; Ruff check and format check (172 files); strict mypy
+  (105 source files) — all passed. New dependency: `segno` 1.6.6 (pure-Python QR, no transitive
+  dependencies), pinned in `uv.lock`.
+- Alembic: empty disposable database upgrade → check → downgrade base → upgrade → check, head
+  `0018_notify_support_lifecycle`, no drift; 0017↔0018 round trip and guarded downgrade tested.
+- Installed wheel outside the checkout: readiness probe (database, schema, Redis) true; router
+  build and in-memory QR generation from the wheel succeeded.
+- `docker compose config --quiet` passed. Image build could not complete in this sandbox:
+  pip inside the build container rejects the sandbox's TLS-intercepting proxy certificate.
+  Container smoke is left to CI.
+- Web: no web files changed; web checks not re-run.
+
 ## Phase 4-A release-candidate audit — 2026-10-09
 
 Audited from `5e33ab56b549f7e386aeef7ac9688513599ebbaa` against the code, Phase 2/3 invariants and

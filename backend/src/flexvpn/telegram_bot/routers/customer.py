@@ -1,4 +1,4 @@
-"""Wallet, TestOffer, account, referrals, guides and configured support screens."""
+"""Wallet, TestOffer, account, referrals and guide screens."""
 
 import asyncio
 
@@ -165,22 +165,6 @@ async def guide_detail(
         callback,
         text,
         keyboard(add_navigation(rows, Navigation(2, "menu:guides"))),
-    )
-
-
-@router.callback_query(F.data == "menu:support")
-async def support_screen(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    support = await asyncio.to_thread(bot_domain.support, customer)
-    rows = [[button(support.label, url=str(support.contact_url))]] if support.contact_url else []
-    text = support.message or "راه ارتباط با پشتیبانی هنوز تنظیم نشده است."
-    await edit_or_send(
-        callback,
-        f"<b>{safe(support.label)}</b>\n{safe(text)}",
-        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
     )
 
 

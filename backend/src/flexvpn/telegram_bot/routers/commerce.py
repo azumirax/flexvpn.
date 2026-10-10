@@ -9,21 +9,26 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.support import sniff
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain, CategoryView, PlanView
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership
 from flexvpn.telegram_bot.ui import (
+    AttachmentTooLarge,
     add_navigation,
     button,
     edit_or_send,
+    incoming_attachment,
     keyboard,
     money_toman,
     safe,
 )
 
 router = Router(name="commerce")
+# Telegram transport bound; the payment policy's own receipt limit is enforced by the service.
+RECEIPT_MAX_BYTES = 10 * 1024 * 1024
 
 
 class GiftPurchase(StatesGroup):
@@ -240,7 +245,90 @@ async def payment_status(
         await callback.answer("وضعیت سفارش در دسترس نیست.", show_alert=True)
         return
     rows = [[button("بررسی دوباره", callback_data=cb("pay-status", order_id))]]
+    late = await asyncio.to_thread(bot_domain.late_state, customer, order_id)
+    if late.available:
+        text += (
+            "\n\nمهلت پرداخت عادی تمام شده است. اگر پیش از این واریز کرده‌اید، "
+            "از «واریز خارج از زمان» رسید را برای بررسی دستی بفرستید؛ "
+            "در غیر این صورت با «پرداخت» یک پرداخت جدید بسازید."
+        )
+        rows.insert(0, [button("واریز خارج از زمان", callback_data=cb("pay-late", order_id))])
+        rows.insert(1, [button("پرداخت جدید", callback_data=cb("pay", order_id))])
     await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+
+
+class LateReceipt(StatesGroup):
+    waiting_receipt = State()
+
+
+@router.callback_query(F.data.startswith("pay-late:"))
+async def late_payment_start(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        await asyncio.to_thread(bot_domain.create_late_claim, customer, order_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("مهلت واریز خارج از زمان به پایان رسیده است.", show_alert=True)
+        return
+    await state.set_state(LateReceipt.waiting_receipt)
+    await state.update_data(late_order=pack_uuid(order_id))
+    await edit_or_send(
+        callback,
+        "<b>واریز خارج از زمان</b>\n"
+        "تصویر یا فایل PDF رسید واریز را بفرستید. این رسید به‌صورت دستی بررسی می‌شود "
+        "و تا تأیید، سفارش پرداخت‌شده محسوب نمی‌شود.",
+        keyboard(add_navigation([], Navigation(2, cb("pay-status", order_id)))),
+    )
+
+
+@router.message(LateReceipt.waiting_receipt)
+async def late_payment_receipt(
+    message: Message,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    data = await state.get_data()
+    try:
+        order_id = unpack_uuid(str(data.get("late_order", "")))
+        downloaded = await incoming_attachment(bot, message, maximum=RECEIPT_MAX_BYTES)
+        if downloaded is None:
+            await message.answer("تصویر یا فایل PDF رسید را بفرستید.")
+            return
+        content = downloaded[0]
+        kind = sniff(content)
+        if kind is None or kind[0] not in ("image/jpeg", "image/png", "application/pdf"):
+            raise AttachmentTooLarge("Unsupported receipt")
+        await asyncio.to_thread(
+            bot_domain.submit_late_receipt,
+            customer,
+            order_id,
+            content,
+            kind[0],
+            f"telegram-late-receipt:{message.chat.id}:{message.message_id}",
+        )
+    except AttachmentTooLarge:
+        await message.answer("رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.")
+        return
+    except (ValueError, LookupError, PermissionError):
+        await state.clear()
+        await message.answer("ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.")
+        return
+    await state.clear()
+    await message.answer(
+        "✅ رسید ثبت شد و به‌صورت دستی بررسی می‌شود. نتیجه را در همین ربات اطلاع می‌دهیم.",
+        reply_markup=keyboard(
+            add_navigation(
+                [[button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))]],
+                Navigation(1, "nav:home"),
+            )
+        ),
+    )
 
 
 @router.callback_query(F.data == "gift:start")

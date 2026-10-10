@@ -660,6 +660,17 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
             raise ValueError("Provisioning entitlement required")
         subscription.provider_account_id, subscription.confirmed_term_id = external_id, term.id
         _transition(session, subscription, SubscriptionState.ON_HOLD, when, reference)
+        if subscription.kind == SubscriptionKind.TRIAL:
+            from flexvpn.outbox import enqueue
+
+            enqueue(
+                session,
+                event_type="customer.test_ready",
+                aggregate_type="subscription",
+                aggregate_id=subscription.id,
+                payload={},
+                deduplication_key=f"customer.test_ready.{subscription.id}",
+            )
     elif operation.operation_type == "renew":
         if (
             subscription.state != SubscriptionState.ACTIVE

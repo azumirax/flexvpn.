@@ -20,6 +20,14 @@ def _message_unchanged(error: TelegramBadRequest) -> bool:
     return "message is not modified" in str(error).casefold()
 
 
+async def answer_quietly(event: CallbackQuery) -> None:
+    # A handler may already have shown an alert for this callback.
+    try:
+        await event.answer()
+    except TelegramBadRequest:
+        pass
+
+
 def button(
     text: str,
     *,
@@ -70,7 +78,7 @@ async def edit_or_send(
     reply_markup: InlineKeyboardMarkup,
 ) -> Message | bool | None:
     if isinstance(event, CallbackQuery):
-        await event.answer()
+        await answer_quietly(event)
         if isinstance(event.message, Message):
             try:
                 if event.message.photo:
@@ -95,7 +103,7 @@ async def dashboard_message(
 ) -> Message | bool | None:
     photo = BufferedInputFile(image, filename="flexvpn-dashboard.png")
     if isinstance(event, CallbackQuery):
-        await event.answer()
+        await answer_quietly(event)
         if isinstance(event.message, Message):
             try:
                 return await event.message.edit_media(
@@ -124,3 +132,49 @@ def money_toman(rial: int) -> str:
 
 def safe(value: object) -> str:
     return escape(str(value), quote=True)
+
+
+class AttachmentTooLarge(ValueError):
+    pass
+
+
+async def incoming_attachment(
+    bot: object, message: Message, *, maximum: int
+) -> tuple[bytes, str | None] | None:
+    """Download a photo or document after a declared-size check; content is validated later."""
+    from aiogram import Bot
+
+    if message.photo:
+        item = message.photo[-1]
+        file_id, size, name = item.file_id, item.file_size, None
+    elif message.document:
+        file_id, size, name = (
+            message.document.file_id,
+            message.document.file_size,
+            message.document.file_name,
+        )
+    else:
+        return None
+    if size is not None and size > maximum:
+        raise AttachmentTooLarge("Attachment too large")
+    assert isinstance(bot, Bot)
+    stream = await bot.download(file_id)
+    if stream is None:
+        raise ValueError("Attachment unavailable")
+    content = stream.read(maximum + 1)
+    if len(content) > maximum:
+        raise AttachmentTooLarge("Attachment too large")
+    return content, name
+
+
+async def send_file(
+    event: CallbackQuery, content: bytes, content_type: str, filename: str, caption: str
+) -> None:
+    await answer_quietly(event)
+    if not isinstance(event.message, Message):
+        return
+    payload = BufferedInputFile(content, filename=filename)
+    if content_type in ("image/jpeg", "image/png", "image/webp"):
+        await event.message.answer_photo(payload, caption=caption)
+    else:
+        await event.message.answer_document(payload, caption=caption)

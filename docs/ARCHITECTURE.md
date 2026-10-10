@@ -9,7 +9,7 @@ Read this alongside FLEXVPN_SPEC.md and REQUIREMENTS_TRACEABILITY.md.
 | --- | --- |
 | Telegram bot | Main customer interface: onboarding, dashboard, services, traffic/time, plan selection, purchase/renewal orders, wallet, referrals, support and guides. |
 | Payment Mini App | Receive an existing bot-created order; display exact amount and destination; accept a receipt; display backend-confirmed payment status. |
-| Admin Web (Phase 5) | Separate full management web interface for plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration, reusing backend sessions, RBAC and audit. Phase 4-A exposes only the narrowly scoped Telegram emoji-management entry (`bot_appearance.manage`). |
+| Admin Web (Phase 5) | Separate full management web interface for plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration, reusing backend sessions, RBAC and audit. The Telegram operational panel exposes only emoji management (`bot_appearance.manage`), tickets (`support_tickets.read/manage`) and broadcasts (`broadcasts.manage`), each rechecked server-side. |
 | Python backend | Authoritative business services, database transactions, permissions and payment decisions shared by all interfaces. |
 | Workers | External operations, reconciliation, notifications and scheduled tasks. |
 
@@ -21,9 +21,8 @@ configuration; no product or financial defaults are seeded in Phase 1.
 Phase 4-A handoff: bot creates order → server validates Telegram initData and exchanges the
 order bootstrap token for a short-lived order/attempt-scoped session → the Next.js BFF retains
 that credential only in a Secure HttpOnly cookie → receipt/backend
-processing → backend status, which the customer reads in the bot with «بررسی وضعیت پرداخت».
-Proactive Telegram result notification needs the generic delivery/outbox consumer and is
-Phase 4-B. Browser completion messages are never proof of payment. Validate Telegram init data, freshness and ownership server-side before
+processing → backend status, which the customer reads in the bot with «بررسی وضعیت پرداخت»
+and, since Phase 4-B, also receives proactively from the durable delivery consumer. Browser completion messages are never proof of payment. Validate Telegram init data, freshness and ownership server-side before
 exposing an order. Telegram platform compatibility must be resolved before live checkout;
 no Stars implementation is included.
 
@@ -152,9 +151,9 @@ and admin/bot separation above are unchanged.
    accounting primitives and durable operation/outbox records.
 3. Payment/wallet: bot-created order services, payment Mini App functionality, Android SMS,
    review/settlement, wallet, refunds, referral/reseller rules and provider operations.
-4. Telegram: Phase 4-A customer core/commerce handlers and payment-only transport are present;
-   Phase 4-B notification/ticket/config-lifecycle work remains, and frontend completion never
-   settles funds.
+4. Telegram: Phase 4-A customer core/commerce and Phase 4-B delivery, tickets, broadcasts and
+   service link/QR/timeline/deletion are present; link rotation and gift renewal await an
+   owner decision, and frontend completion never settles funds.
 5. Admin: full management UI and configuration; phase 3 review services gain their full UI.
 6. UI: Persian RTL polish, responsive states, graphics and supported client/emoji fallbacks.
 7. Release: end-to-end/concurrency/provider tests, backups and restore, deployment and rollout.
@@ -213,3 +212,48 @@ all offers for a user appends audited allowance/history instead of deleting gran
 APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE. The historical Phase 2 lifetime
 allowance is not this model. Human admin options use simple Persian titles and one-sentence
 explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminology stays precise.
+
+## Phase 4-B notifications, support and service lifecycle
+
+- **Delivery** reuses the transactional outbox. The bot process runs
+  `telegram_delivery.run_forever` beside polling (same token and rate budget). It claims the
+  customer/admin intents registered in `notifications.py` plus `broadcast.deliver` and
+  `broadcast.expand`. `notification_deliveries` is the per-recipient ledger: a row is committed
+  as `sending` before the Telegram call and `sent` only after a message ID returns. An expired
+  `sending` row becomes `uncertain` and is never resent, so worker redelivery cannot duplicate a
+  message. Telegram errors are classified: blocked/deactivated/chat-not-found/too-long/
+  unsupported-source are permanent; network/5xx are retried with bounded backoff (5 attempts);
+  flood control pauses the whole batch for `retry_after`. No DB lock is held across a send.
+- **Recipients and content** are resolved at send time from authoritative rows. Customer
+  intents re-run `delivery_allowed` (blocked/inactive customers are skipped); admin intents
+  re-run `has_permission`. Admin operational notices go to active admins with a Telegram
+  identity and the event's permission. Payloads stay reference-only.
+- **Templates**: `notification_templates.py` holds the default Persian copy and per-event safe
+  variable allowlists. Overrides are versioned `CustomerConfiguration(kind="notifications")`
+  rows saved through the existing audited `save_configuration` with
+  `notification_settings.manage`; mandatory notices cannot be disabled. Messages are sent as
+  plain text, so template values are never interpreted as markup.
+- **New intents** are additive, in the same transaction as their business effect:
+  `customer.order_paid` (settlement), `customer.service_ready` (paid fulfillment delivered),
+  `customer.test_ready` (trial provision success), `subscription.traffic_exhausted` and
+  `subscription.expired`/`test_expired` (once per entitlement cycle, deduplicated by the outbox
+  key), `auto_renew.admin_paused`, ticket and revocation notices. Threshold selection stays in
+  `subscription_alerts`; exhaustion suppresses lower usage warnings for the cycle.
+- **Support tickets** (`support.py`): customer-owned tickets with append-only messages/events,
+  Telegram source keys for duplicate-update idempotency, a three-open-ticket cap, 7-day customer
+  reopen window, and content-sniffed private attachments (JPEG/PNG/WebP/PDF ≤10 MB) stored via
+  `FileService`. Admin actions resolve the admin from verified Telegram ingress
+  (`require_telegram_admin`), recheck `support_tickets.read/manage`, compare the ticket version
+  shown on screen (stale actions fail) and write the shared audit record.
+- **Broadcasts** keep the existing job/expansion. A Telegram admin composes in their own private
+  bot chat; the job stores only that chat/message ID (`copy` or `forward`), never media bytes.
+  Buyer audience semantics are unchanged.
+- **Service lifecycle** (`service_lifecycle.py`): the access link is read from the provider on
+  demand for the current beneficiary only and held as a secret in memory; QR is generated in
+  memory. Neither writes subscription state. Permanent deletion reuses `voluntarily_delete`
+  (restriction, label release, refund forfeiture) and records a retained `service_revocations`
+  tombstone; a reconciling executor (worker, behind the provider-mutation switch) reads the
+  frozen binding identity, deletes only an owned account and confirms absence by read-back.
+- **Deferred with owner decision required**: provider link rotation (`revoke_sub` is not
+  implemented or live-verified in the adapter) and gift renewal (no authoritative current-link
+  registry). Both remain behind their documented boundaries.

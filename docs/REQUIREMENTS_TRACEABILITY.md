@@ -1,5 +1,21 @@
 # FlexVPN — Requirements Traceability Register
 
+## Current Phase 4-B status — 2026-10-10
+
+Phase 4-B is implemented and locally validated on
+`feat/phase4-b-notifications-support-service-lifecycle` from main `ec49ecd`. Migration head is
+`0018_notify_support_lifecycle`. Evidence: `docs/PHASE4B_CHECKPOINT.md`.
+
+| Requirement set | Phase 4-B evidence | Remaining boundary |
+| --- | --- | --- |
+| Q20/Q21 | Service link fetched live for the beneficiary only, one-tap copy, in-memory QR, timeline, permanent deletion with refund-forfeit/gift warnings, retained tombstone and reconciling provider removal | Link rotation (unverified `revoke_sub`), OS client import buttons (custom schemes need an HTTPS redirect design) |
+| Q31/Q32, F24 | Receipt-review, unresolved-credit, SMS health, fulfillment-delay and membership-error notices delivered to permitted admins; receipt evidence on demand | Approve/reject UI remains Phase 5 Admin Web |
+| Q44/Q61 | Native tickets with categories, text/image/PDF private attachments, history, close/reopen, admin queues, assignment, priority, replies and audit | AI chat intentionally absent |
+| Q45, F22 | Configurable 80/90 % and 24 h/6 h warnings delivered once per cycle with highest-only selection; exhaustion/expiry notices | Admin Web editor (backend config/API present) |
+| Q46/Q38/F20 | Gift purchaser/recipient, refund and referral notices delivered | Gift renewal awaits an authoritative current-link registry decision |
+| Broadcast (§Telegram) | Durable text/copy/forward broadcasts, ALL/BUYERS semantics unchanged, preview, counts, progress | Reseller segmentation deferred |
+| Q47/Q53/Q58/Q62 | `support_tickets.read/manage` permissions, server-side rechecks, optimistic ticket versions, unchanged public API allowlist | Live Telegram/provider validation not performed |
+
 ## Current Phase 4-A status — 2026-10-09
 
 Phase 4-A is implemented and locally verified on
@@ -69,8 +85,8 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; E.1 exact v5.4.1 read adapter implemented; mutations pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | In progress — one enabled PasarGuard master enforced by DB partial unique index; integration pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q19 | نقشه گروه‌ها/نودها/پلن‌ها در پنل مدیریت قابل ویرایش. | `FLEXVPN_SPEC.md` | In progress — authenticated group/product-version mapping management verified; nodes/templates/admin UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
-| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | In progress — immutable usage observations and stale/error retention verified; customer rename/display/URL rotation pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
-| Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | In progress — immutable usage observations and stale/error retention verified; customer rename/display verified (Phase 4-A); URL rotation awaits verified provider support (Phase 4-B checkpoint) |
+| Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | In progress — live link, copy and in-memory QR verified locally (Phase 4-B); OS import buttons pending HTTPS redirect design |
 | Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | In progress — Phase 3-C backend payment confirmation and fulfillment intent verified; Telegram handoff/payment UI deferred |
 | Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | In progress — Android SMS Gateway v1.77.0 source contract and secure backend ingress verified; physical phone integration deferred |
@@ -93,8 +109,8 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q42 | فقط شناسه عددی تلگرام و نام کاربری احتمالی؛ شماره تلفن لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Specified — §4.2 payment-support opaque handoff, identity/ownership checks and all payment-state entry points approved; full support flow/UI deferred |
-| Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/PHASE4B_CHECKPOINT.md` |
+| Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | In progress — typed configurable thresholds and Phase 4-B Telegram delivery verified; Admin Web editor Phase 5 |
 | Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and D.3 gift purchase/renewal foundation; current-link resolver, final UI and other campaign features deferred; `PHASE3D3.md` |
 | Q47 | مدیریت فقط در مینی‌اپ تلگرام با اعتبارسنجی initData در سرور؛ شناسه عددی مجوز است، نه احراز هویت؛ بدون نام کاربری/رمز عبور. | `FLEXVPN_SPEC.md` §6 | In progress — separate admin session API foundation; Telegram initData verifier and management UI deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |

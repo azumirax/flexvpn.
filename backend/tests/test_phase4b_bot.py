@@ -1,0 +1,296 @@
+# ruff: noqa: F811
+"""Phase 4-B Telegram handler contracts, navigation and late-payment wiring."""
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+from uuid import uuid4
+
+import pytest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.storage.base import StorageKey
+from aiogram.fsm.storage.memory import MemoryStorage
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from test_orders_wallet import data  # noqa: F401
+from test_payments import PDF, expired, setup  # noqa: F401
+
+from flexvpn.access import PermissionCode
+from flexvpn.bot_appearance import DEFAULT_EMOJIS, EffectiveEmoji
+from flexvpn.models import LatePaymentClaim, PaymentReceipt
+from flexvpn.service_lifecycle import DeletionPreview, ServiceBusy
+from flexvpn.support import MessageView, StaleTicket, TicketSummary, TicketView
+from flexvpn.telegram_bot.callbacks import pack_uuid
+from flexvpn.telegram_bot.dashboard import DashboardStats
+from flexvpn.telegram_bot.domain import BotDomain, DashboardView, ServiceView
+from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
+from flexvpn.telegram_bot.operations import LateState
+from flexvpn.telegram_bot.routers import admin_panel, build_router, commerce, services, support
+from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
+
+ACTOR = SimpleNamespace(user_id=uuid4())
+
+
+def _buttons(markup):
+    return [button for row in markup.inline_keyboard for button in row]
+
+
+def _texts(markup):
+    return [button.text for button in _buttons(markup)]
+
+
+def service(kind="paid"):
+    return ServiceView(
+        uuid4(),
+        "خانه",
+        kind,
+        "active",
+        "پلن",
+        1_000_000_000,
+        2,
+        datetime.now(UTC),
+        False,
+        None,
+        None,
+    )
+
+
+def test_router_builds_with_phase4b_handlers():
+    # Routers are module singletons; another test may already have attached them.
+    root = support.router.parent_router or build_router()
+    names = [router.name for router in root.sub_routers]
+    assert names.index("support") < names.index("fallback")
+    assert {"admin-panel", "support", "services"} <= set(names)
+
+
+def test_admin_panel_entry_replaces_emoji_shortcut():
+    emoji = {
+        key: EffectiveEmoji(key, DEFAULT_EMOJIS[key][0], None, None, None, True)
+        for key in MAIN_MENU_EMOJI_KEYS
+    }
+    rows = main_menu_rows(DashboardView(DashboardStats(0, 0, 0), False, True, True), emoji)
+    labels = [button.text for row in rows for button in row]
+    assert "پنل مدیریت" in labels and "مدیریت ایموجی‌ها" not in labels
+
+
+def test_admin_panel_denies_without_fresh_permission(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(admin_panel, "edit_or_send", rendered)
+    callback = SimpleNamespace(data="admin:menu", answer=AsyncMock())
+    domain = SimpleNamespace(panel_permissions=MagicMock(return_value=set()))
+    asyncio.run(admin_panel.panel(callback, ACTOR, domain))
+    callback.answer.assert_awaited_with("دسترسی ندارید.", show_alert=True)
+    rendered.assert_not_awaited()
+    domain.panel_permissions.return_value = {PermissionCode.SUPPORT_TICKETS_READ}
+    asyncio.run(admin_panel.panel(callback, ACTOR, domain))
+    markup = rendered.await_args.args[2]
+    assert _texts(markup)[:1] == ["تیکت‌ها"] and "پیام همگانی" not in _texts(markup)
+    assert _texts(markup)[-1] == "بازگشت"  # depth 1: Back only.
+
+
+def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    for kind, renew in (("paid", True), ("trial", False)):
+        item = service(kind)
+        domain = SimpleNamespace(service=MagicMock(return_value=item))
+        callback = SimpleNamespace(data=f"svc:{pack_uuid(item.id)}", answer=AsyncMock())
+        asyncio.run(services.service_detail(callback, ACTOR, domain))
+        labels = _texts(rendered.await_args.args[2])
+        assert ("تمدید" in labels) is renew
+        assert {"لینک اتصال و QR", "تاریخچه", "حذف سرویس", "بازگشت", "خانه"} <= set(labels)
+
+
+def test_link_screen_copy_button_and_no_activation_claim(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+    sub_id = uuid4()
+    domain = SimpleNamespace(access_link=AsyncMock(return_value=SecretStr("https://x.test/s/t")))
+    callback = SimpleNamespace(data=f"svc-link:{pack_uuid(sub_id)}", answer=AsyncMock())
+    asyncio.run(services.service_link(callback, object(), ACTOR, domain))
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
+    assert "https://x.test/s/t" in text and "شروع نمی‌کند" in text
+    copy = next(b for b in _buttons(markup) if b.text == "کپی لینک")
+    assert copy.copy_text is not None and copy.copy_text.text == "https://x.test/s/t"
+    assert {"بازگشت", "خانه"} <= set(_texts(markup))
+    domain.access_link = AsyncMock(side_effect=LookupError)
+    callback.answer = AsyncMock()
+    asyncio.run(services.service_link(callback, object(), ACTOR, domain))
+    callback.answer.assert_awaited_with("لینک این سرویس در دسترس نیست.", show_alert=True)
+
+
+def test_delete_requires_explicit_confirmation_with_warnings(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+    item = service()
+    domain = SimpleNamespace(
+        service=MagicMock(return_value=item),
+        deletion_preview=MagicMock(return_value=DeletionPreview(gifted=True)),
+        delete_service=MagicMock(),
+    )
+    callback = SimpleNamespace(data=f"svc-del:{pack_uuid(item.id)}", answer=AsyncMock())
+    asyncio.run(services.service_delete_confirm(callback, object(), ACTOR, domain))
+    text = rendered.await_args.args[1]
+    assert "برگشت‌پذیر نیست" in text and "بازپرداخت" in text and "خریدار هدیه" in text
+    domain.delete_service.assert_not_called()
+    domain.delete_service.side_effect = ServiceBusy("busy")
+    callback = SimpleNamespace(data=f"svc-del-ok:{pack_uuid(item.id)}", answer=AsyncMock())
+    asyncio.run(services.service_delete(callback, object(), ACTOR, domain))
+    callback.answer.assert_awaited_with(services.BUSY, show_alert=True)
+
+
+def _ticket_view(status="open"):
+    summary = TicketSummary(
+        uuid4(), 1001, "technical", status, "admin", "normal", 3, datetime.now(UTC)
+    )
+    messages = [
+        MessageView(uuid4(), "customer", "سلام <b>", False, datetime.now(UTC)),
+        MessageView(uuid4(), "admin", None, True, datetime.now(UTC)),
+    ]
+    return TicketView(summary, messages, status == "closed")
+
+
+def test_customer_ticket_screen_escapes_text_and_offers_attachment():
+    view = _ticket_view()
+    text = support.ticket_text(view)
+    assert "&lt;b&gt;" in text and "پشتیبانی" in text and "#1001" in text
+    labels = _texts(support.ticket_markup(view))
+    assert {"ارسال پیام", "بستن تیکت", "پیوست 1", "بازگشت", "خانه"} <= set(labels)
+    closed = _texts(support.ticket_markup(_ticket_view("closed")))
+    assert "بازگشایی تیکت" in closed and "ارسال پیام" not in closed
+
+
+def test_customer_ticket_creation_handler_and_limit(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(support, "edit_or_send", rendered)
+    monkeypatch.setattr(support, "incoming_attachment", AsyncMock(return_value=None))
+    state = AsyncMock()
+    state.get_data.return_value = {"ticket_category": "payment"}
+    message = SimpleNamespace(
+        text="رسید را فرستادم",
+        caption=None,
+        chat=SimpleNamespace(id=5),
+        message_id=9,
+        answer=AsyncMock(),
+    )
+    domain = SimpleNamespace(create_ticket=MagicMock(return_value=_ticket_view()))
+    asyncio.run(support.ticket_message(message, object(), ACTOR, domain, state))
+    args = domain.create_ticket.call_args.args
+    assert args[1] == "payment" and args[4] == "tg:5:9"
+    state.clear.assert_awaited()
+    domain.create_ticket.side_effect = PermissionError
+    message.answer = AsyncMock()
+    asyncio.run(support.ticket_message(message, object(), ACTOR, domain, state))
+    assert "حداکثر ۳ تیکت" in message.answer.await_args.args[0]
+
+
+def test_admin_stale_ticket_action_alerts_and_refreshes(monkeypatch):
+    shown = AsyncMock()
+    monkeypatch.setattr(admin_panel, "show_admin_ticket", shown)
+    ticket_id = uuid4()
+    domain = SimpleNamespace(admin_ticket_action=MagicMock(side_effect=StaleTicket("x")))
+    callback = SimpleNamespace(data=f"adm-tx:{pack_uuid(ticket_id)}:3:close", answer=AsyncMock())
+    asyncio.run(admin_panel.ticket_action(callback, ACTOR, domain))
+    callback.answer.assert_awaited_with(admin_panel.STALE, show_alert=True)
+    shown.assert_awaited_once()
+    callback = SimpleNamespace(data=f"adm-tx:{pack_uuid(ticket_id)}:3:delete", answer=AsyncMock())
+    asyncio.run(admin_panel.ticket_action(callback, ACTOR, domain))
+    callback.answer.assert_awaited_with("این عملیات قابل انجام نیست.", show_alert=True)
+
+
+def test_broadcast_confirmation_requires_live_preview_and_keeps_flow_state():
+    callback = SimpleNamespace(data="adm-bco:copy", answer=AsyncMock())
+    state = AsyncMock()
+    state.get_data.return_value = {}
+    domain = SimpleNamespace(create_broadcast=MagicMock())
+    asyncio.run(admin_panel.broadcast_confirm(callback, ACTOR, domain, state))
+    domain.create_broadcast.assert_not_called()
+    callback.answer.assert_awaited_with(
+        "این پیش‌نمایش منقضی شده است؛ دوباره شروع کنید.", show_alert=True
+    )
+
+    storage = MemoryStorage()
+    fsm = FSMContext(storage=storage, key=StorageKey(bot_id=1, chat_id=2, user_id=2))
+
+    async def exercise():
+        await fsm.set_state(admin_panel.AdminInput.broadcast)
+        handler = AsyncMock(return_value="ok")
+        middleware = NavigationStateMiddleware()
+        await middleware(handler, SimpleNamespace(data="adm-bco:copy"), {"state": fsm})
+        assert await fsm.get_state() is not None
+        await middleware(handler, SimpleNamespace(data="nav:home"), {"state": fsm})
+        assert await fsm.get_state() is None
+        await storage.close()
+
+    asyncio.run(exercise())
+
+
+def test_protected_broadcast_source_is_refused():
+    state = AsyncMock()
+    state.get_data.return_value = {"broadcast_audience": "all"}
+    bot = SimpleNamespace(copy_message=AsyncMock())
+    message = SimpleNamespace(has_protected_content=True, answer=AsyncMock())
+    domain = SimpleNamespace(audience_count=MagicMock(return_value=3))
+    asyncio.run(admin_panel.broadcast_preview(message, bot, ACTOR, domain, state))
+    bot.copy_message.assert_not_awaited()
+    assert "محافظت‌شده" in message.answer.await_args.args[0]
+
+
+def test_payment_status_offers_late_payment_only_when_available(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(commerce, "edit_or_send", rendered)
+    order_id = uuid4()
+    callback = SimpleNamespace(data=f"pay-status:{pack_uuid(order_id)}", answer=AsyncMock())
+    domain = SimpleNamespace(
+        payment_status=MagicMock(return_value="پرداخت هنوز تأیید نشده است."),
+        late_state=MagicMock(return_value=LateState(False, False)),
+    )
+    asyncio.run(commerce.payment_status(callback, ACTOR, domain))
+    assert "واریز خارج از زمان" not in _texts(rendered.await_args.args[2])
+    domain.late_state.return_value = LateState(True, False)
+    asyncio.run(commerce.payment_status(callback, ACTOR, domain))
+    assert _texts(rendered.await_args.args[2])[:2] == ["واریز خارج از زمان", "پرداخت جدید"]
+
+
+def test_late_receipt_handler_rejects_untrusted_content(monkeypatch):
+    monkeypatch.setattr(
+        commerce, "incoming_attachment", AsyncMock(return_value=(b"GIF89a....", "receipt.jpg"))
+    )
+    state = AsyncMock()
+    state.get_data.return_value = {"late_order": pack_uuid(uuid4())}
+    message = SimpleNamespace(chat=SimpleNamespace(id=1), message_id=2, answer=AsyncMock())
+    domain = SimpleNamespace(submit_late_receipt=MagicMock())
+    asyncio.run(commerce.late_payment_receipt(message, object(), ACTOR, domain, state))
+    domain.submit_late_receipt.assert_not_called()
+    assert "PDF" in message.answer.await_args.args[0]
+
+
+def test_late_payment_claim_and_manual_receipt(
+    engine, setup, data, phase2_owner, bootstrap_config, monkeypatch
+):
+    domain = BotDomain(engine, bootstrap_config, files=setup.files)
+    order, _ = expired(engine, data, phase2_owner)
+    assert domain.late_state(data.actor, order.id) == LateState(True, False)
+    # Another customer never sees or claims this order's late path.
+    assert domain.late_state(data.recipient, order.id) == LateState(False, False)
+    with pytest.raises(LookupError):
+        domain.create_late_claim(data.recipient, order.id)
+    domain.create_late_claim(data.actor, order.id)
+    domain.create_late_claim(data.actor, order.id)
+    assert domain.late_state(data.actor, order.id) == LateState(True, True)
+    domain.submit_late_receipt(data.actor, order.id, PDF, "application/pdf", "tg-late:1:2")
+    domain.submit_late_receipt(data.actor, order.id, PDF, "application/pdf", "tg-late:1:2")
+    with Session(engine) as session:
+        assert len(list(session.scalars(select(LatePaymentClaim)))) == 1
+        receipts = list(session.scalars(select(PaymentReceipt)))
+        assert [r.submission_type for r in receipts] == ["late"]
+    # The late window closes; the action disappears without touching the old reservation.
+    from flexvpn.telegram_bot import operations
+
+    monkeypatch.setattr(operations, "timedelta", lambda seconds: timedelta(0))
+    with pytest.raises(LookupError):
+        domain.create_late_claim(data.actor, order.id)
