@@ -20,6 +20,14 @@ def _message_unchanged(error: TelegramBadRequest) -> bool:
     return "message is not modified" in str(error).casefold()
 
 
+async def _retire(message: Message) -> None:
+    """Remove the superseded screen so a replacement never leaves a second live keyboard."""
+    try:
+        await message.delete()
+    except TelegramBadRequest:
+        pass
+
+
 async def answer_quietly(event: CallbackQuery) -> None:
     # A handler may already have shown an alert for this callback.
     try:
@@ -89,7 +97,9 @@ async def edit_or_send(
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
                     return event.message
-                return await event.message.answer(text, reply_markup=reply_markup)
+                sent = await event.message.answer(text, reply_markup=reply_markup)
+                await _retire(event.message)
+                return sent
         return None
     return await event.answer(text, reply_markup=reply_markup)
 
@@ -113,12 +123,14 @@ async def dashboard_message(
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
                     return event.message
-                return await event.message.answer_photo(
+                sent = await event.message.answer_photo(
                     photo,
                     caption=caption,
                     reply_markup=reply_markup,
                     show_caption_above_media=True,
                 )
+                await _retire(event.message)
+                return sent
         return None
     return await event.answer_photo(
         photo, caption=caption, reply_markup=reply_markup, show_caption_above_media=True

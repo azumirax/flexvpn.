@@ -12,14 +12,15 @@ from pydantic import SecretStr
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
+from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
 from flexvpn.service_lifecycle import TIMELINE_LABELS, ServiceBusy, qr_png
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.commerce import _message_key, _show_order
+from flexvpn.telegram_bot.routers.commerce import _show_order, split_intent
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
 from flexvpn.telegram_bot.ui import (
     add_navigation,
@@ -340,7 +341,7 @@ async def renewal_confirmation(
         [
             button(
                 "تأیید و ساخت سفارش",
-                callback_data=cb("renew-buy", subscription_id, product_id),
+                callback_data=cb("renew-buy", subscription_id, product_id, new_nonce()),
                 style="success",
             )
         ]
@@ -370,13 +371,15 @@ async def renewal_create(
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
     try:
-        subscription_id, product_id = _two_ids(callback.data or "", "renew-buy")
+        (subscription_id, product_id), nonce = split_intent(
+            callback.data or "", "renew-buy", identities=2
+        )
         order = await asyncio.to_thread(
             bot_domain.create_order,
             customer,
             product_id,
             subscription_id=subscription_id,
-            key=_message_key(callback, f"telegram-renew:{subscription_id}", product_id),
+            key=f"telegram-renew:{subscription_id}:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
         await callback.answer(
@@ -402,12 +405,31 @@ def _auto_text(view: AutoRenewView) -> str:
         f"وضعیت عملیاتی: <b>{operation}</b>\n"
         f"شرط اجرا: {trigger_text}\n\n"
         "تمدید خودکار فقط از موجودی کیف پول انجام می‌شود و پرداخت بانکی خودکار ندارد."
+        + (
+            "\n\nموجودی شما اکنون کافی است. برای تمدید با پلن فعلی این سرویس تأیید کنید."
+            if service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
+            else ""
+        )
     )
 
 
 def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMarkup:
     desired = not view.service.auto_renew_enabled
-    rows = [
+    rows = []
+    if view.service.auto_renew_enabled and view.service.auto_renew_state == (
+        "WAITING_TOPUP_CONFIRMATION"
+    ):
+        rows.append(
+            [
+                button(
+                    "تأیید و تمدید",
+                    callback_data=cb("auto-rc", subscription_id, 1),
+                    style="success",
+                ),
+                button("فعلاً نه", callback_data=cb("auto-rc", subscription_id, 0)),
+            ]
+        )
+    rows.append(
         [
             button(
                 "روشن کردن" if desired else "خاموش کردن",
@@ -415,7 +437,7 @@ def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMa
                 style="success" if desired else "danger",
             )
         ]
-    ]
+    )
     return keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
 
 
@@ -455,6 +477,33 @@ async def auto_set(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
         return
+    await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
+
+
+@router.callback_query(F.data.startswith("auto-rc:"))
+async def auto_recovery(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        parts = (callback.data or "").split(":")
+        if len(parts) != 3 or parts[2] not in {"0", "1"}:
+            raise ValueError
+        subscription_id = unpack_uuid(parts[1])
+        await bot_domain.confirm_auto_recovery(customer, subscription_id, parts[2] == "1")
+    except ProviderUnavailable:
+        await callback.answer(
+            "بررسی وضعیت سرویس فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True
+        )
+        return
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این درخواست دیگر معتبر نیست.", show_alert=True)
+        return
+    view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
     await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
 
 
@@ -561,7 +610,7 @@ async def service_timeline(
     lines = [f"• {TIMELINE_LABELS.get(kind, kind)} — {expiry_text(at)}" for kind, at in items]
     await edit_or_send(
         callback,
-        "<b>تاریخچه سرویس</b>\n" + "\n".join(lines),
+        "<b>تاریخچه سرویس</b>\n" + ("\n".join(lines) or "هنوز رویدادی ثبت نشده است."),
         keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
     )
 
@@ -670,7 +719,7 @@ async def rotation_confirm(
         [
             button(
                 "تأیید تغییر لینک",
-                callback_data=cb("svc-rot-ok", subscription_id),
+                callback_data=cb("svc-rot-ok", subscription_id, new_nonce()),
                 style="danger",
             )
         ],
@@ -708,13 +757,14 @@ async def rotation_request(
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
     try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        # The confirmation message identity makes double taps and redelivered updates one intent.
+        (subscription_id,), nonce = split_intent(callback.data or "", "svc-rot-ok")
+        # The nonce is minted per confirmation screen: double taps and redelivered updates are one
+        # intent, while a later confirmation of the same service is a new rotation.
         await asyncio.to_thread(
             bot_domain.request_link_rotation,
             customer,
             subscription_id,
-            _message_key(callback, "telegram-rotate", subscription_id),
+            f"telegram-rotate:{subscription_id}:{nonce}",
         )
         status = await asyncio.to_thread(bot_domain.link_rotation_status, customer, subscription_id)
     except RotationUnavailable as error:

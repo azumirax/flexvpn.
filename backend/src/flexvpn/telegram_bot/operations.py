@@ -5,6 +5,7 @@ returns detached presentation values. Network work (provider reads, Telegram fil
 happens in the routers or async domain functions, never inside these transactions.
 """
 
+import asyncio
 import io
 from dataclasses import dataclass
 from datetime import timedelta
@@ -21,12 +22,14 @@ from flexvpn.access import PermissionCode, has_permission, require_telegram_admi
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     Admin,
+    AutoRenewAttempt,
     PaymentAttempt,
     PaymentPolicyVersion,
     PaymentReceipt,
     PaymentReview,
     ServiceOrder,
     StoredFile,
+    Subscription,
 )
 from flexvpn.storage import FileService
 
@@ -278,6 +281,45 @@ class OperationsMixin:
                 customer_controls.broadcast_progress(session, actor, job_id)
                 for job_id in customer_controls.recent_broadcasts(session, actor)
             ]
+
+    # Auto-renew recovery: the customer decides after an earlier funding failure.
+    def auto_recovery_request(
+        self, actor: VerifiedCustomerPrincipal, sub_id: UUID
+    ) -> tuple[UUID, UUID] | None:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            sub = session.get(Subscription, sub_id)
+            if sub is None or sub.user_id != user_id or sub.confirmed_term_id is None:
+                return None
+            attempt = session.scalar(
+                select(AutoRenewAttempt).where(
+                    AutoRenewAttempt.subscription_id == sub.id,
+                    AutoRenewAttempt.cycle_id == sub.confirmed_term_id,
+                    AutoRenewAttempt.state == "confirmation",
+                )
+            )
+            return (attempt.cycle_id, attempt.id) if attempt else None
+
+    async def confirm_auto_recovery(
+        self, actor: VerifiedCustomerPrincipal, sub_id: UUID, accept: bool
+    ) -> None:
+        from flexvpn import auto_renew
+        from flexvpn.provisioning import runtime_adapter
+
+        reference = await asyncio.to_thread(self.auto_recovery_request, actor, sub_id)
+        if reference is None:
+            raise ValueError("No recovery request is waiting")
+        cycle_id, request_id = reference
+        await auto_renew.confirm_recovery_ready(
+            self.engine,
+            actor,
+            sub_id,
+            cycle_id=cycle_id,
+            request_id=request_id,
+            accept=accept,
+            key=f"telegram-recovery:{request_id}:{int(accept)}",
+            factory=runtime_adapter,
+        )
 
     # Service lifecycle.
     async def access_link(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> SecretStr:

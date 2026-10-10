@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.support import sniff
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain, CategoryView, PlanView
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership
@@ -36,10 +36,12 @@ class GiftPurchase(StatesGroup):
     selecting = State()
 
 
-def _message_key(callback: CallbackQuery, prefix: str, identity: UUID) -> str:
-    message_id = callback.message.message_id if isinstance(callback.message, Message) else 0
-    chat_id = callback.message.chat.id if isinstance(callback.message, Message) else 0
-    return f"{prefix}:{chat_id}:{message_id}:{identity}"
+def split_intent(data: str, prefix: str, *, identities: int = 1) -> tuple[list[UUID], str]:
+    """Parse `prefix:<uuid>...:<nonce>`; the nonce is minted when the confirmation is rendered."""
+    parts = data.split(":")
+    if len(parts) != identities + 2 or parts[0] != prefix:
+        raise ValueError("Malformed callback")
+    return [unpack_uuid(item) for item in parts[1:-1]], valid_nonce(parts[-1])
 
 
 def _categories_markup(
@@ -132,7 +134,13 @@ async def purchase_confirmation(
         f"مبلغ: <b>{money_toman(plan.price_rial)} تومان</b>"
     )
     rows = [
-        [button("تأیید و ساخت سفارش", callback_data=cb("order-new", product_id), style="success")]
+        [
+            button(
+                "تأیید و ساخت سفارش",
+                callback_data=cb("order-new", product_id, new_nonce()),
+                style="success",
+            )
+        ]
     ]
     await edit_or_send(
         callback,
@@ -171,12 +179,12 @@ async def create_purchase_order(
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
     try:
-        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        (product_id,), nonce = split_intent(callback.data or "", "order-new")
         order = await asyncio.to_thread(
             bot_domain.create_order,
             customer,
             product_id,
-            key=_message_key(callback, "telegram-order", product_id),
+            key=f"telegram-order:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سفارش قابل ایجاد نیست؛ دوباره انتخاب کنید.", show_alert=True)
@@ -419,7 +427,15 @@ async def gift_plan_confirmation(
         return
     data = await state.get_data()
     back = f"gift-cat:{data.get('gift_category', '')}"
-    rows = [[button("تأیید خرید هدیه", callback_data=cb("gift-buy", product_id), style="success")]]
+    rows = [
+        [
+            button(
+                "تأیید خرید هدیه",
+                callback_data=cb("gift-buy", product_id, new_nonce()),
+                style="success",
+            )
+        ]
+    ]
     await edit_or_send(
         callback,
         f"<b>{safe(plan.name)}</b>\nمبلغ: <b>{money_toman(plan.price_rial)} تومان</b>",
@@ -443,13 +459,13 @@ async def gift_create(
         await callback.answer("فرایند هدیه منقضی شده است.", show_alert=True)
         return
     try:
-        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        (product_id,), nonce = split_intent(callback.data or "", "gift-buy")
         gift = await asyncio.to_thread(
             bot_domain.create_gift_order,
             customer,
             lookup,
             product_id,
-            key=_message_key(callback, "telegram-gift", product_id),
+            key=f"telegram-gift:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
         await callback.answer("گیرنده یا پلن دیگر معتبر نیست؛ دوباره شروع کنید.", show_alert=True)

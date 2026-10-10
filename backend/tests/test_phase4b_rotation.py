@@ -370,14 +370,26 @@ def test_rotation_confirmation_screen_and_duplicate_safe_key(monkeypatch):
     asyncio.run(services.rotation_confirm(callback, object(), object(), domain))
     assert services.ROTATION_WARNING in rendered.await_args.args[1]
     domain.request_link_rotation.assert_not_called()  # Nothing happens before confirmation.
-    message = SimpleNamespace(message_id=77, chat=SimpleNamespace(id=5))
+    first = next(
+        b.callback_data
+        for row in rendered.await_args.args[2].inline_keyboard
+        for b in row
+        if b.callback_data.startswith("svc-rot-ok:")
+    )
     for _ in range(2):
-        callback = SimpleNamespace(
-            data=f"svc-rot-ok:{pack_uuid(sub_id)}", answer=AsyncMock(), message=message
-        )
+        callback = SimpleNamespace(data=first, answer=AsyncMock())
         asyncio.run(services.rotation_request(callback, object(), object(), domain))
     keys = {call.args[2] for call in domain.request_link_rotation.call_args_list}
     assert len(keys) == 1  # Double taps on one confirmation share an idempotency key.
+    reopened = SimpleNamespace(data=f"svc-rot:{pack_uuid(sub_id)}", answer=AsyncMock())
+    asyncio.run(services.rotation_confirm(reopened, object(), object(), domain))
+    again = next(
+        b.callback_data
+        for row in rendered.await_args.args[2].inline_keyboard
+        for b in row
+        if b.callback_data.startswith("svc-rot-ok:")
+    )
+    assert again != first  # A later confirmation of the same service is a new intent.
     domain.request_link_rotation.side_effect = link_rotation.RotationUnavailable("in progress")
     callback.answer = AsyncMock()
     asyncio.run(services.rotation_request(callback, object(), object(), domain))

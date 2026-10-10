@@ -294,3 +294,141 @@ def test_late_payment_claim_and_manual_receipt(
     monkeypatch.setattr(operations, "timedelta", lambda seconds: timedelta(0))
     with pytest.raises(LookupError):
         domain.create_late_claim(data.actor, order.id)
+
+
+def _order_markup_callback(rendered, prefix):
+    return next(
+        b.callback_data for b in _buttons(rendered.await_args.args[2]) if prefix in b.callback_data
+    )
+
+
+def test_order_intents_use_per_render_nonce_and_reject_nonce_free_callbacks(monkeypatch):
+    rendered = AsyncMock()
+    monkeypatch.setattr(commerce, "edit_or_send", rendered)
+    monkeypatch.setattr(commerce, "ensure_current_membership", AsyncMock(return_value=True))
+    plan = SimpleNamespace(name="پلن", traffic_bytes=10**10, duration_days=30, price_rial=100)
+    product_id = uuid4()
+    keys = []
+    created = SimpleNamespace(id=uuid4(), service_amount_rial=100)
+    domain = SimpleNamespace(
+        plan=MagicMock(return_value=plan),
+        create_order=MagicMock(side_effect=lambda actor, product, key: keys.append(key) or created),
+    )
+    query = SimpleNamespace(data=f"plan:{pack_uuid(product_id)}", answer=AsyncMock())
+
+    async def exercise():
+        await commerce.purchase_confirmation(query, ACTOR, domain)
+        first = _order_markup_callback(rendered, "order-new:")
+        await commerce.purchase_confirmation(query, ACTOR, domain)
+        second = _order_markup_callback(rendered, "order-new:")
+        assert first != second and len(first.encode()) <= 64
+        for tapped in (first, first, second):
+            await commerce.create_purchase_order(
+                SimpleNamespace(data=tapped, answer=AsyncMock()), object(), ACTOR, domain
+            )
+        stale = SimpleNamespace(data=f"order-new:{pack_uuid(product_id)}", answer=AsyncMock())
+        await commerce.create_purchase_order(stale, object(), ACTOR, domain)
+        stale.answer.assert_awaited_once()
+
+    asyncio.run(exercise())
+    assert keys[0] == keys[1] != keys[2]
+    assert len(keys) == 3
+
+
+def test_start_discards_stale_input_state(monkeypatch):
+    from flexvpn.telegram_bot.routers import start
+
+    storage = MemoryStorage()
+    state = FSMContext(storage=storage, key=StorageKey(bot_id=1, chat_id=2, user_id=2))
+    monkeypatch.setattr(start, "ensure_current_membership", AsyncMock(return_value=True))
+    monkeypatch.setattr(start, "show_dashboard", AsyncMock())
+    domain = SimpleNamespace(onboarding=MagicMock(return_value=False))
+
+    async def exercise():
+        await state.set_state("GiftPurchase:recipient")
+        await start.command_start(SimpleNamespace(text="/start"), object(), ACTOR, domain, state)
+        assert await state.get_state() is None
+        await storage.close()
+
+    asyncio.run(exercise())
+
+
+def test_auto_renew_confirmation_buttons_only_when_waiting_for_confirmation():
+    base = service()
+    for state, expected in (("WAITING_TOPUP_CONFIRMATION", True), ("ACTIVE", False), (None, False)):
+        view = SimpleNamespace(
+            service=SimpleNamespace(
+                id=base.id,
+                label="خانه",
+                auto_renew_enabled=True,
+                auto_renew_state=state,
+            ),
+            time_enabled=True,
+            remaining_time_threshold_seconds=86400,
+            traffic_enabled=False,
+            remaining_traffic_threshold_bytes=0,
+        )
+        labels = _texts(services._auto_markup(view, base.id))
+        assert ("تأیید و تمدید" in labels) is expected
+        assert ("موجودی شما اکنون کافی است" in services._auto_text(view)) is expected
+
+
+def test_auto_recovery_handler_maps_provider_and_stale_failures(monkeypatch):
+    from flexvpn.paid_checkout import ProviderUnavailable
+
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+    sub_id = uuid4()
+    view = SimpleNamespace(
+        service=SimpleNamespace(
+            id=sub_id, label="x", auto_renew_enabled=True, auto_renew_state="ACTIVE"
+        ),
+        time_enabled=False,
+        remaining_time_threshold_seconds=0,
+        traffic_enabled=False,
+        remaining_traffic_threshold_bytes=0,
+    )
+    domain = SimpleNamespace(
+        confirm_auto_recovery=AsyncMock(),
+        auto_renew=MagicMock(return_value=view),
+    )
+
+    def tap(value):
+        callback = SimpleNamespace(data=f"auto-rc:{pack_uuid(sub_id)}:{value}", answer=AsyncMock())
+        asyncio.run(services.auto_recovery(callback, object(), ACTOR, domain))
+        return callback
+
+    tap(1)
+    domain.confirm_auto_recovery.assert_awaited_with(ACTOR, sub_id, True)
+    assert rendered.await_count == 1
+    domain.confirm_auto_recovery.side_effect = ProviderUnavailable()
+    unavailable = tap(0)
+    assert "کمی بعد" in unavailable.answer.await_args.args[0]
+    domain.confirm_auto_recovery.side_effect = ValueError
+    assert "معتبر نیست" in tap(1).answer.await_args.args[0]
+    assert rendered.await_count == 1
+    malformed = SimpleNamespace(data=f"auto-rc:{pack_uuid(sub_id)}:7", answer=AsyncMock())
+    asyncio.run(services.auto_recovery(malformed, object(), ACTOR, domain))
+    malformed.answer.assert_awaited_once()
+
+
+def test_replaced_screen_is_retired_when_edit_is_impossible():
+    from aiogram.exceptions import TelegramBadRequest
+    from aiogram.types import Message
+
+    from flexvpn.telegram_bot import ui
+
+    old = MagicMock(spec=Message)
+    old.photo = None
+    old.edit_text = AsyncMock(
+        side_effect=TelegramBadRequest(method=MagicMock(), message="message can't be edited")
+    )
+    old.answer = AsyncMock(return_value="new")
+    old.delete = AsyncMock()
+    event = MagicMock(spec=ui.CallbackQuery)
+    event.message = old
+    event.answer = AsyncMock()
+    assert asyncio.run(ui.edit_or_send(event, "متن", None)) == "new"
+    old.answer.assert_awaited_once()
+    old.delete.assert_awaited_once()
