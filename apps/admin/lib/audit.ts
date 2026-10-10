@@ -1,0 +1,141 @@
+// Presentation helpers for the read-only audit viewer; the backend owns the data.
+export const AUDIT_ACTIONS: readonly string[] = [
+  "ticket.replied",
+  "ticket.assigned",
+  "ticket.closed",
+  "ticket.reopened",
+  "ticket.priority_changed",
+  "provider.groups_refreshed",
+  "subscription.manual_created",
+  "subscription.enable_requested",
+  "provider.test_on_hold",
+  "provider.test_deleted",
+  "profile.saved",
+  "test_offer.saved",
+  "test_offer.reset",
+  "inventory.configured",
+  "renewal.configured",
+  "gift.confirmed",
+  "refund.configured",
+  "refund.reviewed",
+  "refund.paid",
+  "refund.card_read",
+  "refund.created",
+  "promotion.configured",
+  "customer.controlled",
+  "customer.configured",
+  "broadcast.created",
+  "order.discounted",
+  "sms.configured",
+  "parser.configured",
+  "review.decided",
+  "parser.suspended",
+  "bank.saved",
+  "destination.saved",
+  "payment_policy.published",
+  "attempt.created",
+  "attempt.expired",
+  "attempt.cancelled",
+  "receipt.submitted",
+  "late_claim.created",
+  "order.created",
+  "order.funded",
+  "order.cancelled",
+  "order.invalidated",
+  "owner.initialized",
+  "admin.created",
+  "admin.updated",
+  "admin.roles_changed",
+  "role.created",
+  "role.permissions_changed",
+  "user.updated",
+  "session.created",
+  "session.logged_out",
+  "session.revoked",
+  "category.created",
+  "category.updated",
+  "product.created",
+  "product.updated",
+  "version.published",
+  "version.selected",
+  "provider.created",
+  "provider.updated",
+  "group.created",
+  "group.updated",
+  "mapping.created",
+  "mapping.updated",
+  "trial_policy.created",
+  "trial_policy.updated",
+  "trial.issued",
+  "subscription.disable_requested",
+];
+
+const NOUNS: Record<string, string> = {
+  admin: "ادمین", attempt: "تلاش پرداخت", bank: "بانک", broadcast: "پیام همگانی",
+  category: "دسته‌بندی", customer: "کاربر", destination: "مقصد پرداخت", gift: "هدیه",
+  group: "گروه", inventory: "موجودی", late_claim: "پرداخت دیرهنگام", mapping: "نگاشت",
+  order: "سفارش", owner: "مالک", parser: "تحلیل‌گر پیامک", payment_policy: "سیاست پرداخت",
+  product: "محصول", profile: "پروفایل", promotion: "تخفیف", provider: "ارائه‌دهنده",
+  receipt: "رسید", refund: "بازپرداخت", renewal: "تمدید", review: "بررسی پرداخت",
+  role: "نقش", session: "نشست مدیریت", sms: "پیامک", subscription: "سرویس",
+  test_offer: "تست رایگان", ticket: "تیکت", trial: "دوره آزمایشی",
+  trial_policy: "سیاست آزمایشی", user: "کاربر", version: "نسخه",
+};
+
+const VERBS: Record<string, string> = {
+  assigned: "ارجاع شد", cancelled: "لغو شد", card_read: "شماره کارت مشاهده شد",
+  closed: "بسته شد", configured: "تنظیم شد", confirmed: "تأیید شد", controlled: "مدیریت شد",
+  created: "ایجاد شد", decided: "تصمیم‌گیری شد", disable_requested: "درخواست غیرفعال‌سازی",
+  discounted: "تخفیف خورد", enable_requested: "درخواست فعال‌سازی", expired: "منقضی شد",
+  funded: "پرداخت شد", groups_refreshed: "گروه‌ها به‌روز شد", initialized: "راه‌اندازی شد",
+  invalidated: "نامعتبر شد", issued: "صادر شد", logged_out: "خروج انجام شد",
+  manual_created: "دستی ایجاد شد", paid: "پرداخت شد", permissions_changed: "دسترسی‌ها تغییر کرد",
+  priority_changed: "اولویت تغییر کرد", published: "منتشر شد", reopened: "بازگشایی شد",
+  replied: "پاسخ داده شد", reset: "بازنشانی شد", reviewed: "بررسی شد",
+  revoked: "باطل شد", roles_changed: "نقش‌ها تغییر کرد", saved: "ذخیره شد",
+  selected: "انتخاب شد", submitted: "ثبت شد", suspended: "معلق شد",
+  test_deleted: "سرویس تست حذف شد", test_on_hold: "سرویس تست ساخته شد", updated: "ویرایش شد",
+};
+
+export function actionLabel(action: string): string {
+  const [prefix, suffix] = action.split(/\.([\s\S]*)/);
+  const noun = NOUNS[prefix];
+  const verb = suffix ? VERBS[suffix] : undefined;
+  return noun && verb ? `${noun} ${verb}` : action;
+}
+
+const ACTORS: Record<string, string> = { customer: "کاربر", system: "سیستم", admin: "ادمین" };
+
+export interface AuditItem {
+  id: string;
+  created_at: string;
+  action: string;
+  actor_kind: string;
+  actor_username: string | null;
+  target_type: string;
+  target_ref: string;
+}
+
+export function actorLabel(item: Pick<AuditItem, "actor_kind" | "actor_username">): string {
+  const base = ACTORS[item.actor_kind] ?? "نامشخص";
+  return item.actor_username ? `${base} (@${item.actor_username})` : base;
+}
+
+export interface AuditFilters {
+  action: string;
+  dateFrom: string;
+  dateTo: string;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Only validated values reach the query string; the backend validates again.
+export function auditQuery(filters: AuditFilters, page: number, pageSize = 25): string {
+  const query = new URLSearchParams();
+  query.set("page", String(Math.min(Math.max(Math.trunc(page) || 1, 1), 10000)));
+  query.set("page_size", String(Math.min(Math.max(Math.trunc(pageSize) || 25, 1), 50)));
+  if (AUDIT_ACTIONS.includes(filters.action)) query.set("action", filters.action);
+  if (DATE.test(filters.dateFrom)) query.set("date_from", filters.dateFrom);
+  if (DATE.test(filters.dateTo)) query.set("date_to", filters.dateTo);
+  return query.toString();
+}

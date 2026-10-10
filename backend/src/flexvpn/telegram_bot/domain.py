@@ -20,7 +20,7 @@ from flexvpn import (
     test_offers,
     wallet,
 )
-from flexvpn.access import PermissionCode, has_permission
+from flexvpn.access import PermissionCode, effective_access, has_permission
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.bot_appearance import EffectiveEmoji, effective
 from flexvpn.catalog import (
@@ -76,6 +76,7 @@ class DashboardView:
     test_available: bool
     emoji_admin: bool
     admin_panel: bool = False
+    admin_app_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -263,6 +264,10 @@ class BotDomain(OperationsMixin):
                     admin_id
                     and any(has_permission(session, admin_id, code) for code in PANEL_PERMISSIONS)
                 ),
+                # Button visibility is UX only; the Mini App re-authorizes server-side.
+                f"{self.config.admin_url}/"
+                if admin_id and effective_access(session, admin_id).permissions
+                else None,
             )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:

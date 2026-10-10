@@ -6,6 +6,7 @@
     "dev": "next dev --port 3001",
     "build": "next build",
     "start": "next start --port 3001",
+    "test": "node tests/admin-web.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": { "next": "16.3.7", "react": "19.3.0", "react-dom": "19.3.0" }

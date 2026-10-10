@@ -65,6 +65,8 @@ def main_menu_rows(
         rows.append([button("پنل مدیریت", callback_data="admin:menu")])
     elif view.emoji_admin:
         rows.append([button("مدیریت ایموجی‌ها", callback_data="emoji:menu")])
+    if view.admin_app_url:
+        rows.append([button("وب‌اپ مدیریت", web_app_url=view.admin_app_url)])
     return rows
 
 

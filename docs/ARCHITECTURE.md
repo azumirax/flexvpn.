@@ -152,9 +152,10 @@ and admin/bot separation above are unchanged.
 3. Payment/wallet: bot-created order services, payment Mini App functionality, Android SMS,
    review/settlement, wallet, refunds, referral/reseller rules and provider operations.
 4. Telegram: Phase 4-A customer core/commerce and Phase 4-B delivery, tickets, broadcasts and
-   service link/QR/rotation/timeline/deletion are present; gift renewal awaits an
-   owner decision, and frontend completion never settles funds.
-5. Admin: full management UI and configuration; phase 3 review services gain their full UI.
+   service link/QR/rotation/timeline/deletion and gift renewal (one-time owner-issued
+   renewal codes) are present; frontend completion never settles funds.
+5. Admin: Phase 5-A secure Telegram Mini App foundation is present (below); Phase 5-B adds
+   the management screens and configuration; phase 3 review services gain their full UI.
 6. UI: Persian RTL polish, responsive states, graphics and supported client/emoji fallbacks.
 7. Release: end-to-end/concurrency/provider tests, backups and restore, deployment and rollout.
 
@@ -262,3 +263,24 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
 - **Gift renewal** uses one-time, owner-issued renewal codes (digest-only, 48h, single use) that
   implement the `CurrentGiftLink` boundary; the code is bound to the order in the order-creation
   transaction and grants no service access.
+
+## Phase 5-A Admin Telegram Mini App foundation
+
+The Admin web app (`apps/admin`) is a separate Telegram Mini App, opened from a bot button shown
+only to current admins. There is no password, token-in-URL or numeric-ID login.
+
+Flow: Telegram opens the app → client reads `Telegram.WebApp.initData` → `POST /api/auth` (BFF,
+same-origin only) → backend `POST /admin/auth/telegram` verifies the bot-token HMAC and
+freshness (shared `verify_telegram_init_data`), maps the verified Telegram ID to an **existing**
+active admin (never creates one; every failure is one generic 401) → existing `create_admin_session`
+→ the backend's `__Host-flexvpn_admin_session` cookie (Secure, HttpOnly, SameSite=Strict, no Domain)
+is relayed byte for byte by the BFF. The credential is never in a body, URL, storage or log;
+initData is not reused afterwards. The BFF forwards the cookie server-side to `/admin/me`,
+`/admin/audit` and `/admin/session/logout`; mutations need exact Origin plus `X-FlexVPN-CSRF`.
+Payment sessions/tokens cannot authenticate admin endpoints (distinct cookie, prefix and tables).
+
+`/admin/me` returns username, owner flag and effective permission codes (`effective_access`,
+same rules as `has_permission`) for navigation only; each endpoint re-authorizes against the
+live database (`/admin/audit` requires `audit.read`). Frontend route metadata
+(`apps/admin/lib/routes.ts`) is presentation; a backend test pins its permission codes to
+`PermissionCode`. Details: [PHASE5A_CHECKPOINT.md](PHASE5A_CHECKPOINT.md).

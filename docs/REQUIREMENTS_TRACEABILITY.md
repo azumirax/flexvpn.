@@ -1,5 +1,14 @@
 # FlexVPN — Requirements Traceability Register
 
+## Current Phase 5-A status — 2026-10-10
+
+Phase 5-A (secure Admin Telegram Mini App foundation) is implemented on
+`feat/phase5-a-admin-foundation`; evidence in `docs/PHASE5A_CHECKPOINT.md`. No migration.
+
+| Requirement set | Phase 5-A evidence | Remaining boundary |
+| --- | --- | --- |
+| Q47/Q48/Q50/Q53/Q54/Q58/Q60/Q62/Q64 (admin ingress, RBAC, audit) | Admin Telegram initData exchange for existing active admins only, server-side session cookie, live RBAC, read-only paginated audit viewer, permission-aware shell, bot entry for current admins | Phase 5-B management screens; object-level (own-resource) scope primitive |
+
 ## Current Phase 4-B status — 2026-10-10
 
 Phase 4-B is implemented and locally validated on
