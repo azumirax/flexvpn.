@@ -1,24 +1,25 @@
 """Compact service list, detail, label, renewal and auto-renew customer UI."""
 
 import asyncio
-from datetime import datetime
-from typing import cast
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
-import jdatetime
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
+from pydantic import SecretStr
 
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.providers.base import ProviderError
+from flexvpn.service_lifecycle import TIMELINE_LABELS, ServiceBusy, qr_png
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
+from flexvpn.telegram_bot.formatting import bytes_text, expiry_text
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.commerce import _message_key, _show_order
-from flexvpn.telegram_bot.routers.common import ensure_current_membership
+from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     button,
@@ -29,6 +30,7 @@ from flexvpn.telegram_bot.ui import (
 )
 
 router = Router(name="services")
+BUSY = "این سرویس یک سفارش یا عملیات در جریان دارد؛ پس از تکمیل یا لغو آن دوباره تلاش کنید."
 
 
 class RenameService(StatesGroup):
@@ -58,18 +60,8 @@ AUTO_STATES = {
 }
 
 
-def _bytes(value: int | None) -> str:
-    if value is None:
-        return "اطلاعات تازه در دسترس نیست"
-    return f"{value / 1_000_000_000:.2f}".rstrip("0").rstrip(".") + " گیگابایت"
-
-
-def _expiry(value: object | None) -> str:
-    if not isinstance(value, datetime):
-        return "پس از اولین اتصال"
-    local = value.astimezone(ZoneInfo("Asia/Tehran"))
-    jalali = jdatetime.datetime.fromgregorian(datetime=local)
-    return cast(str, jalali.strftime("%Y/%m/%d - %H:%M"))
+_bytes = bytes_text
+_expiry = expiry_text
 
 
 def _service_text(service: ServiceView) -> str:
@@ -94,13 +86,20 @@ async def _show_service(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
         return
-    rows = [
-        [button("تمدید", callback_data=cb("renew", service.id), style="primary")],
+    rows = []
+    if service.kind == "paid":
+        rows.append([button("تمدید", callback_data=cb("renew", service.id), style="primary")])
+    rows.append(
         [
-            button("تمدید خودکار", callback_data=cb("auto", service.id)),
-            button("تغییر نام", callback_data=cb("label", service.id)),
-        ],
-    ]
+            button("لینک اتصال و QR", callback_data=cb("svc-link", service.id)),
+            button("تاریخچه", callback_data=cb("svc-tl", service.id)),
+        ]
+    )
+    second = [button("تغییر نام", callback_data=cb("label", service.id))]
+    if service.kind == "paid":
+        second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id)))
+    rows.append(second)
+    rows.append([button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger")])
     await edit_or_send(
         callback,
         _service_text(service),
@@ -453,3 +452,184 @@ async def auto_set(
         await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
         return
     await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
+
+
+# Access link, QR, timeline and permanent deletion.
+
+
+async def _link(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> tuple[UUID, SecretStr] | None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        link = await bot_domain.access_link(customer, subscription_id)
+    except PermissionError:
+        await show_membership_gate(callback, bot_domain, customer)
+        return None
+    except (ValueError, LookupError):
+        await callback.answer("لینک این سرویس در دسترس نیست.", show_alert=True)
+        return None
+    except ProviderError:
+        await callback.answer(
+            "دریافت لینک از سرور فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True
+        )
+        return None
+    return subscription_id, link
+
+
+@router.callback_query(F.data.startswith("svc-link:"))
+async def service_link(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    result = await _link(callback, customer, bot_domain)
+    if result is None:
+        return
+    subscription_id, link = result
+    value = link.get_secret_value()
+    rows = [
+        [button("کپی لینک", callback_data="svc-copy", copy_value=value, style="primary")],
+        [button("نمایش QR", callback_data=cb("svc-qr", subscription_id))],
+        [button("آموزش اتصال", callback_data="menu:guides")],
+    ]
+    await edit_or_send(
+        callback,
+        "<b>لینک اتصال</b>\n"
+        f"<code>{safe(value)}</code>\n\n"
+        "این لینک شخصی است؛ آن را در اختیار دیگران قرار ندهید. "
+        "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند.",
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+@router.callback_query(F.data == "svc-copy")
+async def service_copy_fallback(callback: CallbackQuery) -> None:
+    await callback.answer("لینک را از متن پیام کپی کنید.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("svc-qr:"))
+async def service_qr(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    result = await _link(callback, customer, bot_domain)
+    if result is None or not isinstance(callback.message, Message):
+        return
+    _, link = result
+    image = await asyncio.to_thread(qr_png, link)
+    await callback.answer()
+    # Generated in memory from the current provider link; nothing is stored on disk.
+    await callback.message.answer_photo(
+        BufferedInputFile(image, filename="flexvpn-qr.png"),
+        caption="QR اتصال سرویس — این تصویر را با دیگران به اشتراک نگذارید.",
+        reply_markup=keyboard([[button("حذف این تصویر", callback_data="svc-qr-x")]]),
+    )
+
+
+@router.callback_query(F.data == "svc-qr-x")
+async def service_qr_delete(callback: CallbackQuery) -> None:
+    await callback.answer()
+    if isinstance(callback.message, Message):
+        try:
+            await callback.message.delete()
+        except TelegramBadRequest:
+            pass
+
+
+@router.callback_query(F.data.startswith("svc-tl:"))
+async def service_timeline(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        items = await asyncio.to_thread(bot_domain.timeline, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("تاریخچه این سرویس در دسترس نیست.", show_alert=True)
+        return
+    lines = [f"• {TIMELINE_LABELS.get(kind, kind)} — {expiry_text(at)}" for kind, at in items]
+    await edit_or_send(
+        callback,
+        "<b>تاریخچه سرویس</b>\n" + "\n".join(lines),
+        keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+@router.callback_query(F.data.startswith("svc-del:"))
+async def service_delete_confirm(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
+        preview = await asyncio.to_thread(bot_domain.deletion_preview, customer, subscription_id)
+    except ServiceBusy:
+        await callback.answer(BUSY, show_alert=True)
+        return
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
+        return
+    text = (
+        f"<b>حذف دائمی «{safe(service.label)}»</b>\n\n"
+        "⚠️ این کار برگشت‌پذیر نیست:\n"
+        "• سرویس و لینک اتصال برای همیشه حذف می‌شود.\n"
+        "• حجم و زمان باقی‌مانده از بین می‌رود.\n"
+        "• حق درخواست بازپرداخت عادی این سرویس از بین می‌رود.\n"
+    )
+    if preview.gifted:
+        text += "• این سرویس هدیه است؛ با حذف آن، حق بازپرداخت خریدار هدیه نیز از بین می‌رود.\n"
+    text += "\nسوابق پرداخت و تراکنش‌ها حفظ می‌شود."
+    rows = [
+        [
+            button(
+                "بله، برای همیشه حذف شود",
+                callback_data=cb("svc-del-ok", subscription_id),
+                style="danger",
+            )
+        ],
+        [button("انصراف", callback_data=cb("svc", subscription_id))],
+    ]
+    await edit_or_send(
+        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+    )
+
+
+@router.callback_query(F.data.startswith("svc-del-ok:"))
+async def service_delete(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        await asyncio.to_thread(bot_domain.delete_service, customer, subscription_id)
+    except ServiceBusy:
+        await callback.answer(BUSY, show_alert=True)
+        return
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس دیگر قابل حذف نیست.", show_alert=True)
+        return
+    await edit_or_send(
+        callback,
+        "✅ سرویس حذف شد. حذف از سرور به‌صورت خودکار انجام و نتیجه اطلاع داده می‌شود.",
+        keyboard(
+            add_navigation(
+                [[button("سرویس‌های من", callback_data="menu:services")]], Navigation(1, "nav:home")
+            )
+        ),
+    )

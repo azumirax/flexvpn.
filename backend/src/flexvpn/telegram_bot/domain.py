@@ -55,8 +55,10 @@ from flexvpn.models import (
 )
 from flexvpn.service_labels import LabelProposal, confirm_label, ensure_label, propose_label
 from flexvpn.sms_config import now
+from flexvpn.storage import FileService
 from flexvpn.subscription_alerts import trusted_usage
 from flexvpn.telegram_bot.dashboard import DashboardStats
+from flexvpn.telegram_bot.operations import PANEL_PERMISSIONS, OperationsMixin
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,7 @@ class DashboardView:
     stats: DashboardStats
     test_available: bool
     emoji_admin: bool
+    admin_panel: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,10 +151,11 @@ class AutoRenewView:
     remaining_traffic_threshold_bytes: int
 
 
-class BotDomain:
-    def __init__(self, engine: Engine, config: BootstrapConfig):
+class BotDomain(OperationsMixin):
+    def __init__(self, engine: Engine, config: BootstrapConfig, files: FileService | None = None):
         self.engine = engine
         self.config = config
+        self._files = files
 
     def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
         with Session(self.engine) as session, session.begin():
@@ -233,6 +237,10 @@ class BotDomain:
                 bool(
                     admin_id
                     and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE)
+                ),
+                bool(
+                    admin_id
+                    and any(has_permission(session, admin_id, code) for code in PANEL_PERMISSIONS)
                 ),
             )
 

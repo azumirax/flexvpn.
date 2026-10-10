@@ -6,19 +6,20 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model_validator
-from sqlalchemy import exists, false, select, true
+from sqlalchemy import exists, false, func, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Exists
 
-from flexvpn.access import PermissionCode
+from flexvpn.access import PermissionCode, require_telegram_admin
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
 from flexvpn.ledger import LineInput, create_entry, post_entry
 from flexvpn.models import (
+    Admin,
     BroadcastJob,
     CustomerBlock,
     CustomerConfiguration,
@@ -32,6 +33,7 @@ from flexvpn.models import (
     User,
     WalletAccount,
 )
+from flexvpn.notification_templates import NotificationConfiguration
 from flexvpn.outbox import enqueue
 from flexvpn.payment_settlement import accounting_account
 from flexvpn.promotions import adjust_promotional, now, promotional_available
@@ -341,16 +343,20 @@ class SupportConfiguration(BaseModel):
     contact_url: HttpUrl | None = None
 
 
-Configuration = ChannelConfiguration | GuideConfiguration | SupportConfiguration
-CONFIG_TYPES = {
+Configuration = (
+    ChannelConfiguration | GuideConfiguration | SupportConfiguration | NotificationConfiguration
+)
+CONFIG_TYPES: dict[str, type[BaseModel]] = {
     "channels": ChannelConfiguration,
     "guides": GuideConfiguration,
     "support": SupportConfiguration,
+    "notifications": NotificationConfiguration,
 }
 CONFIG_PERMISSIONS = {
     "channels": PermissionCode.CHANNELS_MANAGE,
     "guides": PermissionCode.GUIDES_MANAGE,
     "support": PermissionCode.SUPPORT_MANAGE,
+    "notifications": PermissionCode.NOTIFICATION_SETTINGS_MANAGE,
 }
 
 
@@ -498,20 +504,55 @@ def buyer_predicate(cutoff: datetime | None = None) -> Exists:
     )
 
 
+def _broadcast_admin(
+    session: Session, actor: AuthenticatedAdmin | VerifiedCustomerPrincipal
+) -> UUID:
+    if isinstance(actor, AuthenticatedAdmin):
+        require_admin_permission(session, actor, PermissionCode.BROADCASTS_MANAGE)
+        return actor.admin_id
+    return require_telegram_admin(session, actor, PermissionCode.BROADCASTS_MANAGE)
+
+
 def create_broadcast(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AuthenticatedAdmin | VerifiedCustomerPrincipal,
     *,
     key: str,
     audience: Literal["all", "buyers"],
-    message: str,
+    message: str | None = None,
+    content_kind: Literal["text", "copy", "forward"] = "text",
+    source_chat_id: int | None = None,
+    source_message_id: int | None = None,
 ) -> UUID:
-    require_admin_permission(session, actor, PermissionCode.BROADCASTS_MANAGE)
-    if audience not in {"all", "buyers"} or not message.strip() or len(message) > 4096:
-        raise ValueError("Valid audience and bounded message required")
+    admin_id = _broadcast_admin(session, actor)
+    if audience not in {"all", "buyers"} or content_kind not in {"text", "copy", "forward"}:
+        raise ValueError("Valid audience and content required")
+    if content_kind == "text":
+        if message is None or not message.strip() or len(message) > 4096:
+            raise ValueError("Valid audience and bounded message required")
+        if source_chat_id is not None or source_message_id is not None:
+            raise ValueError("Text broadcasts have no source message")
+    else:
+        if message is not None or type(source_message_id) is not int or source_message_id <= 0:
+            raise ValueError("Copy and forward broadcasts require a source message")
+        # Only the authorizing admin's own private bot chat may be a copy/forward source.
+        own_chat = session.scalar(
+            select(TelegramIdentity.telegram_id)
+            .join(Admin, Admin.user_id == TelegramIdentity.user_id)
+            .where(Admin.id == admin_id)
+        )
+        if own_chat is None or source_chat_id != own_chat:
+            raise ValueError("Source must be the admin's private bot chat")
 
     def effect() -> Outcome:
-        job = BroadcastJob(actor_admin_id=actor.admin_id, audience=audience, message=message)
+        job = BroadcastJob(
+            actor_admin_id=admin_id,
+            audience=audience,
+            message=message,
+            content_kind=content_kind,
+            source_chat_id=source_chat_id,
+            source_message_id=source_message_id,
+        )
         session.add(job)
         session.flush()
         enqueue(
@@ -524,20 +565,106 @@ def create_broadcast(
         )
         record_admin_action(
             session,
-            actor_admin_id=actor.admin_id,
+            actor_admin_id=admin_id,
             action=AuditAction.BROADCAST_CREATED,
             target_type=AuditTarget.BROADCAST,
             target_id=job.id,
         )
         return Outcome("broadcast", job.id)
 
+    request: dict[str, object] = {"audience": audience, "message": message}
+    if content_kind != "text":
+        request.update(
+            content_kind=content_kind,
+            source_chat_id=source_chat_id,
+            source_message_id=source_message_id,
+        )
     return execute_once(
         session,
-        scope=f"broadcast.create.{actor.admin_id}",
+        scope=f"broadcast.create.{admin_id}",
         key=key,
-        request={"audience": audience, "message": message},
+        request=request,
         effect=effect,
     ).result_id
+
+
+def audience_count(
+    session: Session,
+    actor: AuthenticatedAdmin | VerifiedCustomerPrincipal,
+    audience: Literal["all", "buyers"],
+) -> int:
+    """Current estimate; expansion freezes membership at job creation time."""
+    _broadcast_admin(session, actor)
+    query = select(func.count()).select_from(User).join(TelegramIdentity)
+    if audience == "buyers":
+        query = query.where(buyer_predicate())
+    elif audience != "all":
+        raise ValueError("Unknown audience")
+    return int(session.scalar(query) or 0)
+
+
+class BroadcastProgress(BaseModel):
+    id: UUID
+    audience: str
+    content_kind: str
+    created_at: datetime
+    expanded: bool
+    queued: int
+    sent: int
+    failed: int
+    skipped: int
+    pending: int
+
+
+def broadcast_progress(
+    session: Session, actor: AuthenticatedAdmin | VerifiedCustomerPrincipal, job_id: UUID
+) -> BroadcastProgress:
+    from flexvpn.models import NotificationDelivery
+
+    _broadcast_admin(session, actor)
+    job = session.get(BroadcastJob, job_id)
+    if job is None:
+        raise LookupError("Broadcast not found")
+    queued = session.scalar(
+        select(func.count())
+        .select_from(OutboxEvent)
+        .where(
+            OutboxEvent.event_type == "broadcast.deliver",
+            OutboxEvent.deduplication_key.like(f"broadcast.deliver.{job.id}.%"),
+        )
+    )
+    counts: dict[str, int] = {
+        str(status): int(total)
+        for status, total in session.execute(
+            select(NotificationDelivery.status, func.count())
+            .where(NotificationDelivery.broadcast_id == job.id)
+            .group_by(NotificationDelivery.status)
+        )
+    }
+    resolved = sum(counts.values())
+    return BroadcastProgress(
+        id=job.id,
+        audience=job.audience,
+        content_kind=job.content_kind,
+        created_at=job.created_at,
+        expanded=job.complete,
+        queued=int(queued or 0),
+        sent=counts.get("sent", 0),
+        failed=counts.get("failed", 0) + counts.get("uncertain", 0),
+        skipped=counts.get("skipped", 0),
+        pending=max(0, int(queued or 0) - resolved)
+        + counts.get("pending", 0)
+        + counts.get("sending", 0),
+    )
+
+
+def recent_broadcasts(
+    session: Session, actor: AuthenticatedAdmin | VerifiedCustomerPrincipal
+) -> list[UUID]:
+    _broadcast_admin(session, actor)
+    return list(
+        session.scalars(select(BroadcastJob.id).order_by(BroadcastJob.created_at.desc()).limit(5))
+    )
 
 
 def expand_broadcast(session: Session, job_id: UUID, *, limit: int = 100) -> bool:

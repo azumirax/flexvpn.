@@ -1,0 +1,529 @@
+"""Backend-owned Telegram notification catalog over existing outbox intents.
+
+Recipients and safe template variables are resolved from authoritative rows at send
+time. Payload values are references only; no secrets, links or payment credentials.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from flexvpn.access import PermissionCode, has_permission
+from flexvpn.customer_controls import delivery_allowed, latest_configuration
+from flexvpn.models import (
+    Admin,
+    AutoRenewAttempt,
+    GiftConfirmation,
+    PaymentAttempt,
+    PaymentReview,
+    Product,
+    ProductVersion,
+    RefundCase,
+    ServiceOrder,
+    ServicePresentation,
+    Subscription,
+    SubscriptionRestriction,
+    SubscriptionTerm,
+    SupportTicket,
+    TelegramIdentity,
+    User,
+)
+from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
+from flexvpn.outbox import Claim
+from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, hours_text, toman
+
+GIFT_STATUS = {
+    ("settled", "purchaser"): "پرداخت هدیه تأیید شد و سرویس گیرنده در حال آماده‌سازی است.",
+    ("delivered", "purchaser"): "هدیه شما به گیرنده تحویل شد.",
+    ("settled", "recipient"): "یک سرویس هدیه برای شما ثبت شد و در حال آماده‌سازی است.",
+    ("delivered", "recipient"): "سرویس هدیه شما آماده است. آن را در «سرویس‌های من» ببینید.",
+    ("refund_wallet_completed", "recipient"): "سرویس هدیه شما با درخواست خریدار بازپرداخت شد.",
+    ("refund_bank_pending", "recipient"): "سرویس هدیه شما با درخواست خریدار بازپرداخت شد.",
+}
+REFUND_STATUS = {
+    "submitted": "درخواست بازپرداخت شما ثبت شد و در حال بررسی است.",
+    "rejected": "درخواست بازپرداخت شما تأیید نشد.",
+    "wallet_completed": "بازپرداخت انجام شد و مبلغ به کیف پول شما برگشت.",
+    "bank_pending": "بازپرداخت تأیید شد و واریز بانکی در حال انجام است.",
+    "bank_completed": "واریز بانکی بازپرداخت انجام شد.",
+}
+
+
+Button = tuple[str, str, Literal["callback", "url"]]
+
+
+@dataclass(frozen=True)
+class Message:
+    text: str
+    buttons: tuple[tuple[Button, ...], ...] = ()
+
+
+@dataclass(frozen=True)
+class Copy:
+    from_chat_id: int
+    message_id: int
+    forward: bool = False
+
+
+Content = Message | Copy
+
+
+@dataclass
+class Context:
+    values: dict[str, str] = field(default_factory=dict)
+    buttons: list[list[Button]] = field(default_factory=list)
+
+
+def _configuration(session: Session) -> NotificationConfiguration:
+    row = latest_configuration(session, "notifications")
+    return (
+        NotificationConfiguration.model_validate(row.settings)
+        if row
+        else (NotificationConfiguration())
+    )
+
+
+def render(session: Session, key: str, context: Context) -> Message | None:
+    template = TEMPLATES[key]
+    override = _configuration(session).templates.get(key)
+    if override is not None and not override.enabled:
+        return None
+    text = override.text if override and override.text else template.default
+    values = {name: context.values.get(name, "—") for name in template.variables}
+    values.setdefault("customer_name", "کاربر گرامی")
+    rendered = text.format_map(values)[:4000]
+    return Message(rendered, tuple(tuple(row) for row in context.buttons if row))
+
+
+def _customer_name(session: Session, user_id: UUID) -> str:
+    username = session.scalar(
+        select(TelegramIdentity.username).where(TelegramIdentity.user_id == user_id)
+    )
+    return f"@{username}" if username else "کاربر گرامی"
+
+
+def _restricted(session: Session, subscription_id: UUID) -> bool:
+    restriction = session.get(SubscriptionRestriction, subscription_id)
+    return restriction is not None and restriction.reason != "ROLLBACK"
+
+
+def _service(session: Session, sub: Subscription, context: Context) -> None:
+    label = session.scalar(
+        select(ServicePresentation.label).where(
+            ServicePresentation.subscription_id == sub.id,
+            ServicePresentation.released_at.is_(None),
+        )
+    )
+    term = session.get(SubscriptionTerm, sub.confirmed_term_id) if sub.confirmed_term_id else None
+    plan = None
+    if term and term.product_version_id:
+        plan = session.scalar(
+            select(Product.name)
+            .join(ProductVersion, ProductVersion.product_id == Product.id)
+            .where(ProductVersion.id == term.product_version_id)
+        )
+    context.values.update(
+        service=label or "سرویس شما",
+        plan=plan or "—",
+        expiry=expiry_text(sub.expiry_at),
+    )
+
+
+def _service_buttons(sub_id: UUID, *, renew: bool) -> list[Button]:
+    from flexvpn.telegram_bot.callbacks import callback
+
+    row: list[Button] = [("مشاهده سرویس", callback("svc", sub_id), "callback")]
+    if renew:
+        row.append(("تمدید", callback("renew", sub_id), "callback"))
+    return row
+
+
+def _order_plan(session: Session, order: ServiceOrder) -> str:
+    return session.scalar(select(Product.name).where(Product.id == order.product_id)) or "—"
+
+
+# Customer events: (recipient, template key and context) or None to skip silently.
+Resolved = tuple[UUID, str, Context] | None
+
+
+def _subscription_event(session: Session, claim: Claim, key: str, *, renew: bool) -> Resolved:
+    sub = session.get(Subscription, claim.aggregate_id)
+    if sub is None or _restricted(session, sub.id):
+        return None
+    context = Context()
+    _service(session, sub, context)
+    threshold = claim.payload.get("threshold")
+    if isinstance(threshold, int):
+        if claim.event_type == "subscription.usage_warning":
+            context.values["percent"] = str(threshold)
+        else:
+            context.values["left"] = hours_text(threshold)
+    from flexvpn.subscriptions import latest_usage
+
+    usage = latest_usage(session, sub.id)
+    context.values["remaining"] = bytes_text(usage.remaining_bytes if usage else None)
+    context.buttons.append(_service_buttons(sub.id, renew=renew and sub.kind == "paid"))
+    return sub.user_id, key, context
+
+
+def _order_paid(session: Session, claim: Claim) -> Resolved:
+    order = session.get(ServiceOrder, claim.aggregate_id)
+    if order is None or order.status != "paid":
+        return None
+    automatic = session.scalar(
+        select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == order.id)
+    )
+    if session.get(GiftConfirmation, order.id) is not None or automatic is not None:
+        return None  # Gift and auto-renew intents already describe this payment.
+    context = Context(
+        {"amount": toman(order.service_amount_rial), "plan": _order_plan(session, order)}
+    )
+    return order.purchaser_user_id, "payment_confirmed", context
+
+
+def _service_ready(session: Session, claim: Claim) -> Resolved:
+    order = session.get(ServiceOrder, claim.aggregate_id)
+    if order is None or session.get(GiftConfirmation, order.id) is not None:
+        return None  # Gift delivery has its own purchaser/recipient intents.
+    sub_id = order.target_subscription_id
+    if sub_id is None:
+        sub_id = session.scalar(
+            select(SubscriptionTerm.subscription_id).where(SubscriptionTerm.source_ref == order.id)
+        )
+    sub = session.get(Subscription, sub_id) if sub_id else None
+    if sub is None or _restricted(session, sub.id):
+        return None
+    context = Context()
+    _service(session, sub, context)
+    context.values["plan"] = _order_plan(session, order)
+    context.buttons.append(_service_buttons(sub.id, renew=False))
+    if order.kind == "purchase":
+        return order.beneficiary_user_id, "service_ready", context
+    automatic = session.scalar(
+        select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == order.id)
+    )
+    key = "auto_renew_succeeded" if automatic else "renewal_succeeded"
+    return order.beneficiary_user_id, key, context
+
+
+def _order_customer(session: Session, claim: Claim, key: str) -> Resolved:
+    order = session.get(ServiceOrder, claim.aggregate_id)
+    if order is None:
+        return None
+    context = Context({"plan": _order_plan(session, order)})
+    if order.target_subscription_id:
+        sub = session.get(Subscription, order.target_subscription_id)
+        if sub is not None:
+            _service(session, sub, context)
+    recipient = order.beneficiary_user_id if key == "renewal_disabled" else order.purchaser_user_id
+    return recipient, key, context
+
+
+def _gift(session: Session, claim: Claim) -> Resolved:
+    template = str(claim.payload.get("template", ""))
+    event = claim.event_type.removeprefix("gift.")
+    audience = "recipient" if template.endswith("_recipient") else "purchaser"
+    if audience == "purchaser" and event.startswith("refund_"):
+        return None  # The purchaser receives the refund.* intent for the same change.
+    status = GIFT_STATUS.get((event, audience))
+    order_id = claim.payload.get("order_id")
+    order = session.get(ServiceOrder, UUID(str(order_id))) if order_id else None
+    if status is None or order is None:
+        return None
+    if audience == "purchaser":
+        context = Context({"status": status, "plan": _order_plan(session, order)})
+        return order.purchaser_user_id, "gift_purchaser", context
+    gift = session.get(GiftConfirmation, order.id)
+    if gift is None:
+        return None
+    sender = f"@{gift.sender_username}" if gift.sender_username else str(gift.sender_telegram_id)
+    context = Context(
+        {
+            "status": status,
+            "sender": sender,
+            "traffic": bytes_text(order.traffic_bytes),
+            "days": str(order.duration_days),
+        }
+    )
+    if event == "delivered":
+        context.buttons.append([("سرویس‌های من", "menu:services", "callback")])
+    return order.beneficiary_user_id, "gift_recipient", context
+
+
+def _refund(session: Session, claim: Claim) -> Resolved:
+    case = session.get(RefundCase, UUID(str(claim.payload.get("refund_id"))))
+    status = REFUND_STATUS.get(claim.event_type.removeprefix("refund."))
+    if case is None or status is None:
+        return None
+    return case.user_id, "refund_update", Context({"status": status})
+
+
+def _referral(session: Session, claim: Claim) -> Resolved:
+    from flexvpn.referrals import notification_text
+
+    rate, amount = claim.payload.get("rate_bps"), claim.payload.get("amount_rial")
+    if not isinstance(rate, int) or not isinstance(amount, int):
+        return None
+    detail = notification_text(rate_bps=rate, amount_rial=amount)
+    return claim.aggregate_id, "referral_earned", Context({"detail": detail})
+
+
+def _ticket(session: Session, claim: Claim, key: str) -> Resolved:
+    from flexvpn.telegram_bot.callbacks import callback
+
+    ticket = session.get(SupportTicket, claim.aggregate_id)
+    if ticket is None:
+        return None
+    context = Context({"ticket": str(ticket.number)})
+    context.buttons.append([("مشاهده تیکت", callback("tk", ticket.id), "callback")])
+    return ticket.user_id, key, context
+
+
+def _revoked(session: Session, claim: Claim) -> Resolved:
+    sub = session.get(Subscription, claim.aggregate_id)
+    if sub is None:
+        return None
+    context = Context()
+    label = session.scalar(
+        select(ServicePresentation.label).where(ServicePresentation.subscription_id == sub.id)
+    )
+    context.values["service"] = label or "سرویس شما"
+    return sub.user_id, "service_deleted", context
+
+
+CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
+    "customer.order_paid": _order_paid,
+    "customer.service_ready": _service_ready,
+    "customer.fulfillment_delayed": lambda s, c: _order_customer(s, c, "fulfillment_delayed"),
+    "customer.renewed_disabled": lambda s, c: _order_customer(s, c, "renewal_disabled"),
+    "customer.test_ready": lambda s, c: _subscription_event(s, c, "test_ready", renew=False),
+    "subscription.activated": lambda s, c: _subscription_event(
+        s, c, "service_activated", renew=False
+    ),
+    "subscription.usage_warning": lambda s, c: _subscription_event(
+        s, c, "traffic_warning", renew=True
+    ),
+    "subscription.time_warning": lambda s, c: _subscription_event(s, c, "time_warning", renew=True),
+    "subscription.traffic_exhausted": lambda s, c: _subscription_event(
+        s, c, "traffic_exhausted", renew=True
+    ),
+    "subscription.expired": lambda s, c: _subscription_event(s, c, "service_expired", renew=True),
+    "subscription.test_expired": lambda s, c: _subscription_event(
+        s, c, "test_expired", renew=False
+    ),
+    "subscription.revoked": _revoked,
+    "auto_renew.insufficient_balance": lambda s, c: _subscription_event(
+        s, c, "auto_renew_waiting_balance", renew=True
+    ),
+    "auto_renew.topup_confirmation_required": lambda s, c: _subscription_event(
+        s, c, "auto_renew_confirmation", renew=True
+    ),
+    "auto_renew.plan_unavailable": lambda s, c: _subscription_event(
+        s, c, "auto_renew_plan_unavailable", renew=True
+    ),
+    "auto_renew.sold_out": lambda s, c: _subscription_event(
+        s, c, "auto_renew_sold_out", renew=False
+    ),
+    "auto_renew.admin_paused": lambda s, c: _subscription_event(
+        s, c, "auto_renew_paused", renew=True
+    ),
+    # Financial acceptance is followed by the provider-confirmed customer.service_ready.
+    "auto_renew.financially_accepted": lambda s, c: None,
+    "referral.earned": _referral,
+    "support.admin_replied": lambda s, c: _ticket(s, c, "support_reply"),
+    "support.ticket_closed": lambda s, c: _ticket(s, c, "support_closed"),
+}
+for _event in ("settled", "delivered", *(f"refund_{k}" for k in REFUND_STATUS)):
+    CUSTOMER_EVENTS[f"gift.{_event}"] = _gift
+for _event in REFUND_STATUS:
+    CUSTOMER_EVENTS[f"refund.{_event}"] = _refund
+
+
+@dataclass(frozen=True)
+class AdminNotice:
+    permissions: tuple[PermissionCode, ...]
+    text: Callable[[Session, Claim], str | None]
+    buttons: Callable[[Session, Claim], list[list[Button]]] = lambda s, c: []
+    assignee_only: bool = False
+
+
+def _review_text(session: Session, claim: Claim) -> str | None:
+    review = session.get(PaymentReview, claim.aggregate_id)
+    attempt = session.get(PaymentAttempt, review.attempt_id) if review else None
+    order = session.get(ServiceOrder, attempt.order_id) if attempt else None
+    if review is None or attempt is None or order is None or review.decision is not None:
+        return None
+    identity = session.scalar(
+        select(TelegramIdentity).where(TelegramIdentity.user_id == order.purchaser_user_id)
+    )
+    who = f"{identity.telegram_id}" if identity else "—"
+    if identity and identity.username:
+        who += f" (@{identity.username})"
+    return (
+        "🧾 رسید پرداخت نیازمند بررسی است\n"
+        f"کاربر: {who}\n"
+        f"سفارش: {str(order.id)[:8]} — {_order_plan(session, order)}\n"
+        f"مبلغ مورد انتظار: {toman(attempt.expected_amount_rial)} تومان\n"
+        f"مقصد: {attempt.bank_name}\n"
+        f"علت: {', '.join(review.reasons) or '—'}"
+    )
+
+
+def _review_buttons(session: Session, claim: Claim) -> list[list[Button]]:
+    from flexvpn.telegram_bot.callbacks import callback
+
+    return [[("مشاهده رسید", callback("adm-rc", claim.aggregate_id), "callback")]]
+
+
+def _ticket_text(session: Session, claim: Claim) -> str | None:
+    ticket = session.get(SupportTicket, claim.aggregate_id)
+    if ticket is None or ticket.status != "open":
+        return None
+    return f"🎧 پیام جدید در تیکت #{ticket.number} ({_category(ticket.category)})"
+
+
+def _ticket_buttons(session: Session, claim: Claim) -> list[list[Button]]:
+    from flexvpn.telegram_bot.callbacks import callback
+
+    return [[("باز کردن تیکت", callback("adm-tk", claim.aggregate_id), "callback")]]
+
+
+def _category(value: str) -> str:
+    return {"payment": "پرداخت", "service": "سرویس", "technical": "فنی", "other": "سایر"}.get(
+        value, value
+    )
+
+
+def _fixed(text: str) -> Callable[[Session, Claim], str | None]:
+    return lambda session, claim: text
+
+
+ADMIN_EVENTS: dict[str, AdminNotice] = {
+    "payment.review_required": AdminNotice(
+        (PermissionCode.PAYMENT_REVIEW_READ,), _review_text, _review_buttons
+    ),
+    "payment.unresolved_credit": AdminNotice(
+        (PermissionCode.PAYMENT_REVIEW_READ,),
+        _fixed("🧾 یک واریز بدون تطبیق قطعی ثبت شد و نیازمند بررسی است."),
+    ),
+    "sms.device_unhealthy": AdminNotice(
+        (PermissionCode.SMS_READ,), _fixed("⚠️ ارتباط دستگاه پیامک قطع یا ناپایدار شده است.")
+    ),
+    "sms.device_recovered": AdminNotice(
+        (PermissionCode.SMS_READ,), _fixed("✅ ارتباط دستگاه پیامک برقرار شد.")
+    ),
+    "sms.parser_suspended": AdminNotice(
+        (PermissionCode.SMS_READ,), _fixed("⚠️ پردازش خودکار پیامک یک بانک معلق شد.")
+    ),
+    "provider.fulfillment_delayed": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.PROVIDERS_MANAGE),
+        _fixed("⚠️ تحویل یک سفارش پرداخت‌شده با تأخیر مواجه شده است."),
+    ),
+    "provider.fulfillment_resolved": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.PROVIDERS_MANAGE),
+        _fixed("✅ تحویل سفارش دارای تأخیر انجام شد."),
+    ),
+    "provider.fulfillment_manual_review": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.PROVIDERS_MANAGE),
+        _fixed("⚠️ تحویل یک سفارش پرداخت‌شده به بررسی دستی نیاز دارد."),
+    ),
+    "provider.reenable_manual_review": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE,),
+        _fixed("⚠️ فعال‌سازی مجدد یک سرویس به بررسی دستی نیاز دارد."),
+    ),
+    "provider.presale_unavailable": AdminNotice(
+        (PermissionCode.PROVIDERS_MANAGE,),
+        _fixed("⚠️ فروش یک پلن به دلیل در دسترس نبودن سرور متوقف شد."),
+    ),
+    "provider.presale_resolved": AdminNotice(
+        (PermissionCode.PROVIDERS_MANAGE,), _fixed("✅ سرور پلن دوباره برای فروش در دسترس است.")
+    ),
+    "membership.operational_error": AdminNotice(
+        (PermissionCode.CHANNELS_MANAGE,),
+        _fixed("⚠️ بررسی عضویت کانال‌های اجباری با خطا مواجه شد."),
+    ),
+    "service.revocation_manual_review": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE,),
+        _fixed("⚠️ حذف یک سرویس در سرور به بررسی دستی نیاز دارد."),
+    ),
+    "support.customer_message": AdminNotice(
+        (PermissionCode.SUPPORT_TICKETS_READ,), _ticket_text, _ticket_buttons, assignee_only=True
+    ),
+}
+
+DELIVERABLE_EVENTS = (*CUSTOMER_EVENTS, *ADMIN_EVENTS, "broadcast.deliver")
+
+
+def _admin_users(session: Session, notice: AdminNotice, claim: Claim) -> list[UUID]:
+    candidates = list(
+        session.execute(
+            select(Admin.id, Admin.user_id)
+            .join(User, User.id == Admin.user_id)
+            .join(TelegramIdentity, TelegramIdentity.user_id == Admin.user_id)
+            .where(Admin.is_active.is_(True), User.is_active.is_(True))
+            .order_by(Admin.created_at, Admin.id)
+        )
+    )
+    if notice.assignee_only:
+        ticket = session.get(SupportTicket, claim.aggregate_id)
+        if ticket is not None and ticket.assigned_admin_id is not None:
+            assigned = [row for row in candidates if row[0] == ticket.assigned_admin_id]
+            if assigned and any(
+                has_permission(session, assigned[0][0], code) for code in notice.permissions
+            ):
+                candidates = assigned
+    return [
+        user_id
+        for admin_id, user_id in candidates
+        if any(has_permission(session, admin_id, code) for code in notice.permissions)
+    ]
+
+
+def recipients(session: Session, claim: Claim) -> list[UUID]:
+    """Durable recipient plan; admin permission and customer gates are rechecked on send."""
+    if claim.event_type == "broadcast.deliver":
+        return [claim.aggregate_id]
+    if claim.event_type in ADMIN_EVENTS:
+        return _admin_users(session, ADMIN_EVENTS[claim.event_type], claim)
+    handler = CUSTOMER_EVENTS.get(claim.event_type)
+    resolved = handler(session, claim) if handler else None
+    return [resolved[0]] if resolved else []
+
+
+def content(session: Session, claim: Claim, user_id: UUID) -> Content | None:
+    """Fresh authorization and rendering immediately before a send; None means skip."""
+    if claim.event_type in ADMIN_EVENTS:
+        notice = ADMIN_EVENTS[claim.event_type]
+        admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
+        if admin_id is None or not any(
+            has_permission(session, admin_id, code) for code in notice.permissions
+        ):
+            return None
+        text = notice.text(session, claim)
+        if text is None:
+            return None
+        rows = notice.buttons(session, claim)
+        return Message(text, tuple(tuple(row) for row in rows))
+    if not delivery_allowed(session, user_id):
+        return None
+    if claim.event_type == "broadcast.deliver":
+        from flexvpn.models import BroadcastJob
+
+        job = session.get(BroadcastJob, UUID(str(claim.payload.get("job_id"))))
+        if job is None:
+            return None
+        if job.content_kind == "text":
+            return Message(job.message or "")
+        assert job.source_chat_id is not None and job.source_message_id is not None
+        return Copy(job.source_chat_id, job.source_message_id, job.content_kind == "forward")
+    handler = CUSTOMER_EVENTS.get(claim.event_type)
+    resolved = handler(session, claim) if handler else None
+    if resolved is None or resolved[0] != user_id:
+        return None
+    _, key, context = resolved
+    context.values.setdefault("customer_name", _customer_name(session, user_id))
+    return render(session, key, context)

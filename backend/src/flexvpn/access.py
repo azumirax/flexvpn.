@@ -35,6 +35,8 @@ class PermissionCode(StrEnum):
     CHANNELS_MANAGE = "channels.manage"
     GUIDES_MANAGE = "guides.manage"
     SUPPORT_MANAGE = "support.manage"
+    SUPPORT_TICKETS_READ = "support_tickets.read"
+    SUPPORT_TICKETS_MANAGE = "support_tickets.manage"
 
     PAYMENT_REVIEW_READ = "payment_review.read"
     PAYMENT_ACCEPT = "payment_review.accept"
@@ -100,3 +102,21 @@ def require_permission(session: Session, admin_id: UUID, permission: PermissionC
     """Call after resolving the actor from authenticated ingress, before any action."""
     if not has_permission(session, admin_id, permission):
         raise PermissionDenied("Admin permission required")
+
+
+def require_telegram_admin(session: Session, actor: object, permission: PermissionCode) -> UUID:
+    """Resolve an admin from verified Telegram ingress, then check permission freshly.
+
+    Telegram visibility of a management button is never authorization; every handler
+    calls this (directly or through a domain service) in the acting transaction.
+    """
+    from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
+
+    if not isinstance(actor, VerifiedCustomerPrincipal):
+        raise TypeError("Verified Telegram principal required")
+    user_id = require_customer(session, actor)
+    admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
+    if admin_id is None:
+        raise PermissionDenied("Admin permission required")
+    require_permission(session, admin_id, permission)
+    return admin_id

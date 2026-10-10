@@ -1,0 +1,402 @@
+"""Customer service access link/QR, lifecycle timeline and permanent revocation.
+
+Reading a link or rendering its QR never writes subscription state, so it can never
+count as first connection. The link is fetched from the provider on demand, held only
+in memory as a secret and never persisted or logged.
+
+Permanent deletion keeps the local subscription, terms, orders and ledger. The provider
+account is removed by a reconciling executor: it always reads the frozen binding
+identity first, deletes only an owned account and treats a confirmed absence as success,
+so a lost delete response is resolved by read-back instead of a blind repeat.
+"""
+
+import io
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import SecretStr
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
+
+from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
+from flexvpn.models import (
+    AutoRenewAttempt,
+    GiftConfirmation,
+    OrderSettlement,
+    PaidFulfillment,
+    ProviderBinding,
+    ProviderConnection,
+    ProviderOperation,
+    ProviderPoll,
+    ServiceOrder,
+    ServiceRevocation,
+    Subscription,
+    SubscriptionEvent,
+    SubscriptionRestriction,
+    SubscriptionTerm,
+)
+from flexvpn.outbox import enqueue
+from flexvpn.providers.base import ProviderError
+from flexvpn.providers.base import ProviderErrorCode as Code
+from flexvpn.provisioning import AdapterFactory, _owned, runtime_adapter
+
+logger = logging.getLogger(__name__)
+
+MAX_REVOCATION_ATTEMPTS = 10
+LINK_STATES = ("on_hold", "active", "expired", "disabled")
+
+
+class ServiceBusy(ValueError):
+    """An order, renewal or provider operation must finish before deletion."""
+
+
+@dataclass(frozen=True)
+class LinkTarget:
+    subscription_id: UUID
+    account_id: str
+    endpoint: str
+    secret_ref: str
+
+
+def _owned_live(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> Subscription:
+    from flexvpn.gifts import require_subscription_owner
+
+    # Beneficiary ownership plus current customer/channel gates; purchaser history never counts.
+    require_subscription_owner(session, actor, sub_id)
+    sub = session.get(Subscription, sub_id, populate_existing=True)
+    assert sub is not None
+    restriction = session.get(SubscriptionRestriction, sub.id, populate_existing=True)
+    if restriction is not None and restriction.reason != "ROLLBACK":
+        raise LookupError("Service not found")
+    return sub
+
+
+def link_target(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> LinkTarget:
+    sub = _owned_live(session, actor, sub_id)
+    binding = session.get(ProviderBinding, sub.id)
+    connection = (
+        session.get(ProviderConnection, binding.provider_connection_id) if binding else None
+    )
+    if (
+        sub.state not in LINK_STATES
+        or sub.provider_account_id is None
+        or binding is None
+        or connection is None
+        or not connection.enabled
+        or connection.endpoint != binding.endpoint
+    ):
+        raise LookupError("Access link unavailable")
+    return LinkTarget(sub.id, sub.provider_account_id, connection.endpoint, connection.secret_ref)
+
+
+async def access_link(
+    engine: Engine,
+    actor: VerifiedCustomerPrincipal,
+    sub_id: UUID,
+    factory: AdapterFactory = runtime_adapter,
+) -> SecretStr:
+    """Authorized, read-only provider fetch; authorization is rechecked after the read."""
+    with Session(engine) as session:
+        target = link_target(session, actor, sub_id)
+        binding = session.get(ProviderBinding, sub_id)
+        assert binding is not None
+        session.expunge(binding)
+    snapshot = await factory(target.endpoint, target.secret_ref).read_account(target.account_id)
+    _owned(snapshot, binding, target.account_id)
+    with Session(engine) as session:
+        link_target(session, actor, sub_id)
+    return snapshot.subscription.url
+
+
+def qr_png(value: SecretStr) -> bytes:
+    import segno
+
+    buffer = io.BytesIO()
+    segno.make(value.get_secret_value(), error="m").save(
+        buffer, kind="png", scale=8, border=3, dark="#164B69", light="#FFFFFF"
+    )
+    return buffer.getvalue()
+
+
+TIMELINE_LABELS = {
+    "created": "ثبت سرویس",
+    "paid": "پرداخت",
+    "provisioned": "آماده‌سازی",
+    "activated": "اولین اتصال",
+    "renewed": "تمدید",
+    "auto_renewed": "تمدید خودکار",
+    "disabled": "غیرفعال‌سازی",
+    "reenabled": "فعال‌سازی مجدد",
+    "expired": "پایان اعتبار",
+    "deleted": "حذف دائمی",
+}
+
+
+def timeline(
+    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID, *, limit: int = 10
+) -> list[tuple[str, datetime]]:
+    """Meaningful customer milestones only; no provider IDs, errors or audit payloads."""
+    user_id = require_customer(session, actor)
+    sub = session.get(Subscription, sub_id)
+    if sub is None or sub.user_id != user_id:
+        raise LookupError("Service not found")
+    items: list[tuple[str, datetime]] = [("created", sub.created_at)]
+    first_term = session.scalar(
+        select(SubscriptionTerm)
+        .where(SubscriptionTerm.subscription_id == sub.id)
+        .order_by(SubscriptionTerm.created_at, SubscriptionTerm.id)
+        .limit(1)
+    )
+    if first_term is not None:
+        settled = session.scalar(
+            select(OrderSettlement.created_at).where(
+                OrderSettlement.order_id == first_term.source_ref
+            )
+        )
+        if settled is not None:
+            items.append(("paid", settled))
+    previous: str | None = None
+    activated = provisioned = False
+    for state, at in session.execute(
+        select(SubscriptionEvent.state, SubscriptionEvent.effective_at)
+        .where(SubscriptionEvent.subscription_id == sub.id)
+        .order_by(SubscriptionEvent.effective_at, SubscriptionEvent.id)
+    ):
+        if state == previous:
+            continue
+        if state == "on_hold" and not provisioned:
+            items.append(("provisioned", at))
+            provisioned = True
+        elif state == "active" and not activated:
+            items.append(("activated", at))
+            activated = True
+        elif state in ("active", "on_hold", "expired") and previous == "disabled":
+            items.append(("reenabled", at))
+        elif state == "expired":
+            items.append(("expired", at))
+        elif state == "disabled":
+            items.append(("disabled", at))
+        previous = state
+    for source_ref, completed in session.execute(
+        select(SubscriptionTerm.source_ref, ProviderOperation.completed_at)
+        .join(ProviderOperation, ProviderOperation.term_id == SubscriptionTerm.id)
+        .where(
+            SubscriptionTerm.subscription_id == sub.id,
+            SubscriptionTerm.grant_kind == "renewal",
+            ProviderOperation.status == "succeeded",
+        )
+    ):
+        automatic = session.scalar(
+            select(AutoRenewAttempt.id).where(AutoRenewAttempt.order_id == source_ref)
+        )
+        if completed is not None:
+            items.append(("auto_renewed" if automatic else "renewed", completed))
+    revocation = session.get(ServiceRevocation, sub.id)
+    if revocation is not None:
+        items.append(("deleted", revocation.requested_at))
+    items.sort(key=lambda item: item[1])
+    return items[-limit:]
+
+
+@dataclass(frozen=True)
+class DeletionPreview:
+    gifted: bool
+
+
+def _blockers(session: Session, sub: Subscription) -> None:
+    if session.scalar(
+        select(ProviderOperation.id).where(
+            ProviderOperation.subscription_id == sub.id,
+            ProviderOperation.status.in_(("pending", "running", "uncertain")),
+        )
+    ):
+        raise ServiceBusy("Provider operation in progress")
+    for order in session.scalars(
+        select(ServiceOrder).where(ServiceOrder.target_subscription_id == sub.id)
+    ):
+        if order.status in ("pending", "reserved"):
+            raise ServiceBusy("Open renewal order")
+        if order.status == "paid":
+            delivery = session.get(PaidFulfillment, order.id)
+            if delivery is None or delivery.state not in ("delivered", "manual_review"):
+                raise ServiceBusy("Renewal fulfillment in progress")
+
+
+def deletion_preview(
+    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
+) -> DeletionPreview:
+    sub = _owned_live(session, actor, sub_id)
+    _blockers(session, sub)
+    first = session.scalar(
+        select(SubscriptionTerm.source_ref)
+        .where(SubscriptionTerm.subscription_id == sub.id)
+        .order_by(SubscriptionTerm.created_at, SubscriptionTerm.id)
+        .limit(1)
+    )
+    return DeletionPreview(first is not None and session.get(GiftConfirmation, first) is not None)
+
+
+def request_deletion(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
+    """Customer-confirmed permanent deletion; refund rights are forfeited by policy."""
+    from flexvpn.refunds import voluntarily_delete
+    from flexvpn.sms_config import pipeline_lock
+    from flexvpn.subscriptions import latest_usage
+
+    pipeline_lock(session)
+    if session.get(ServiceRevocation, sub_id) is not None:
+        return
+    sub = _owned_live(session, actor, sub_id)
+    session.execute(select(Subscription.id).where(Subscription.id == sub.id).with_for_update())
+    _blockers(session, sub)
+    usage = latest_usage(session, sub.id)
+    session.add(
+        ServiceRevocation(
+            subscription_id=sub.id,
+            user_id=sub.user_id,
+            term_id=sub.confirmed_term_id,
+            state_at_request=sub.state,
+            last_remaining_bytes=usage.remaining_bytes if usage else None,
+            last_expiry_at=sub.expiry_at,
+        )
+    )
+    session.flush()
+    voluntarily_delete(session, actor, sub.id)
+
+
+def _clock(session: Session) -> datetime:
+    value = session.scalar(select(func.clock_timestamp()))
+    assert isinstance(value, datetime)
+    return value
+
+
+def _finish(session: Session, row: ServiceRevocation, at: datetime) -> None:
+    row.status, row.provider_removed_at, row.error_code = "succeeded", at, None
+    poll = session.get(ProviderPoll, row.subscription_id)
+    if poll is not None:
+        session.delete(poll)
+    enqueue(
+        session,
+        event_type="subscription.revoked",
+        aggregate_type="subscription",
+        aggregate_id=row.subscription_id,
+        payload={"subscription_id": str(row.subscription_id)},
+        deduplication_key=f"subscription.revoked.{row.subscription_id}",
+    )
+
+
+def _problem(session: Session, row: ServiceRevocation, code: str, *, manual: bool) -> None:
+    row.error_code = code
+    if manual or row.attempt_count >= MAX_REVOCATION_ATTEMPTS:
+        row.status = "manual_review"
+        enqueue(
+            session,
+            event_type="service.revocation_manual_review",
+            aggregate_type="subscription",
+            aggregate_id=row.subscription_id,
+            payload={"subscription_id": str(row.subscription_id), "reason": code},
+            deduplication_key=f"service.revocation_review.{row.subscription_id}",
+        )
+
+
+async def revoke_provider(
+    engine: Engine, sub_id: UUID, factory: AdapterFactory = runtime_adapter
+) -> str:
+    """Returns the resulting revocation status; never holds DB locks during provider I/O."""
+    key = int.from_bytes(sub_id.bytes[:8], "big", signed=True)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
+        if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
+            return "pending"
+        try:
+            with Session(engine, expire_on_commit=False) as session, session.begin():
+                row = session.get(ServiceRevocation, sub_id, with_for_update=True)
+                if row is None or row.status != "pending":
+                    return row.status if row else "missing"
+                row.attempt_count += 1
+                if session.scalar(
+                    select(ProviderOperation.id).where(
+                        ProviderOperation.subscription_id == sub_id,
+                        ProviderOperation.status.in_(("pending", "running", "uncertain")),
+                    )
+                ):
+                    _problem(session, row, "unresolved_provider_operation", manual=False)
+                    return row.status
+                binding = session.get(ProviderBinding, sub_id)
+                sub = session.get(Subscription, sub_id)
+                assert sub is not None
+                if binding is None:
+                    # Nothing was ever bound at the provider; the tombstone is complete.
+                    _finish(session, row, _clock(session))
+                    return row.status
+                connection = session.get(ProviderConnection, binding.provider_connection_id)
+                if connection is None or connection.endpoint != binding.endpoint:
+                    _problem(session, row, "provider_configuration_changed", manual=True)
+                    return row.status
+                session.expunge(binding)
+                endpoint, secret_ref, account = (
+                    connection.endpoint,
+                    connection.secret_ref,
+                    sub.provider_account_id,
+                )
+            adapter = factory(endpoint, secret_ref)
+            outcome: str | None = None
+            try:
+                snapshot = await adapter.find_account(binding.username)
+                if snapshot is not None:
+                    _owned(snapshot, binding, account)
+                    try:
+                        await adapter.delete_account(snapshot.external_id)
+                    except ProviderError as error:
+                        if error.code not in (Code.NOT_FOUND, Code.UNCERTAIN_MUTATION):
+                            raise
+                    # Read-back decides the outcome, including after a lost response.
+                    if await adapter.find_account(binding.username) is not None:
+                        outcome = "provider_account_present"
+            except ProviderError as error:
+                outcome = (
+                    "ownership_conflict"
+                    if error.code == Code.CONFLICT
+                    else f"provider_{error.code}"
+                )
+            with Session(engine) as session, session.begin():
+                row = session.get(ServiceRevocation, sub_id, with_for_update=True)
+                assert row is not None
+                if row.status != "pending":
+                    return row.status
+                if outcome is None:
+                    _finish(session, row, _clock(session))
+                else:
+                    _problem(session, row, outcome, manual=outcome == "ownership_conflict")
+                return row.status
+        finally:
+            mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+
+
+def revocation_maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> None:
+    import asyncio
+    from datetime import UTC, timedelta
+
+    from flexvpn.outbox import acknowledge, claim_events
+
+    for claim in claim_events(
+        engine,
+        limit=10,
+        lease=timedelta(minutes=2),
+        event_types=("subscription.voluntary_delete",),
+    ):
+        try:
+            status = asyncio.run(revoke_provider(engine, claim.aggregate_id, factory))
+        except Exception:
+            logger.exception("Service revocation %s failed", claim.aggregate_id)
+            status = "pending"
+        if status == "pending":
+            acknowledge(
+                engine,
+                claim,
+                failure="revocation_pending",
+                retry_at=datetime.now(UTC) + timedelta(seconds=120),
+            )
+        else:
+            acknowledge(engine, claim)

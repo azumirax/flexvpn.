@@ -142,6 +142,22 @@ def _state(
                 reason=reason,
             )
         )
+    if (
+        state == "ADMIN_PAUSED"
+        and pref.operational_state != state
+        and pref.desired_enabled
+        and sub.confirmed_term_id
+    ):
+        key = f"auto.{sub.confirmed_term_id}.admin_paused"
+        if not session.scalar(select(OutboxEvent.id).where(OutboxEvent.deduplication_key == key)):
+            enqueue(
+                session,
+                event_type="auto_renew.admin_paused",
+                aggregate_type="subscription",
+                aggregate_id=sub.id,
+                payload={"subscription_id": str(sub.id), "cycle_id": str(sub.confirmed_term_id)},
+                deduplication_key=key,
+            )
     pref.operational_state, pref.reason = state, reason
     session.flush()
 
