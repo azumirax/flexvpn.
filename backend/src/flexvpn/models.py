@@ -1931,6 +1931,50 @@ class GiftConfirmation(Base):
     )
 
 
+class RenewalCode(Base):
+    """One-time gift-renewal target grant; only the SHA-256 digest of the raw code is stored."""
+
+    __tablename__ = "renewal_codes"
+    __table_args__ = (
+        CheckConstraint("length(code_digest) = 64", name="ck_renewal_code_digest"),
+        CheckConstraint("expires_at > created_at", name="ck_renewal_code_expiry"),
+        CheckConstraint(
+            "(bound_order_id IS NULL) = (purchaser_user_id IS NULL) "
+            "AND (bound_order_id IS NULL) = (bound_at IS NULL)",
+            name="ck_renewal_code_binding",
+        ),
+        CheckConstraint(
+            "NOT (revoked_at IS NOT NULL AND bound_order_id IS NOT NULL)",
+            name="ck_renewal_code_terminal",
+        ),
+        ForeignKeyConstraint(
+            ["subscription_id", "beneficiary_user_id"],
+            ["subscriptions.id", "subscriptions.user_id"],
+            name="fk_renewal_code_owner",
+        ),
+        Index(
+            "uq_renewal_code_active_service",
+            "subscription_id",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL AND bound_order_id IS NULL"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    subscription_id: Mapped[UUID] = mapped_column()
+    beneficiary_user_id: Mapped[UUID] = mapped_column()
+    code_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    bound_order_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("service_orders.id"), unique=True
+    )
+    purchaser_user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    bound_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ProductInventory(Base):
     __tablename__ = "product_inventory"
     __table_args__ = (

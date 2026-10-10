@@ -13,6 +13,9 @@ class CurrentLinkFixture:
     def is_current(self, session, target):
         return self.current and target == self.target
 
+    def consume(self, session, target, order):
+        pass
+
 
 def renewal_confirmation(session, actor, sub):
     target = gifts.VerifiedGiftRenewalTarget(sub.id, sub.user_id, uuid4())

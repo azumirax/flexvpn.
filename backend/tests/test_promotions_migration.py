@@ -33,7 +33,7 @@ def test_presale_incident_history_blocks_downgrade(engine, data):
         assert s.get(OutboxEvent, incident_id) is not None
         assert (
             s.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0018_notify_support_lifecycle"
+            == "0019_renewal_codes"
         )
 
 
@@ -46,7 +46,7 @@ def test_empty_migration_upgrade_downgrade_and_drift(engine):
     command.upgrade(config(), "0009_sms_settlement")
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0018_notify_support_lifecycle"})
+    assert migration_heads() == frozenset({"0019_renewal_codes"})
     assert {"discount_redemptions", "promotional_allocations", "referral_commissions"} <= set(
         inspect(engine).get_table_names()
     )

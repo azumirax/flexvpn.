@@ -4,7 +4,7 @@ Date: 2026-10-10
 
 - Branch: `feat/phase4-b-notifications-support-service-lifecycle`
 - Base: `ec49ecd3801f931ac56c9117c7a88df1b8409246` (main after Phase 4-A, post-merge CI #85 green)
-- Migration head: `0018_notify_support_lifecycle`, directly after `0017_telegram_core_commerce`
+- Migration head: `0019_renewal_codes`, after `0018_notify_support_lifecycle` and `0017_telegram_core_commerce`
 - Release state: implemented and locally validated source checkpoint; not deployed, merged,
   polled against real Telegram, or exercised against a live PasarGuard panel
 
@@ -74,8 +74,7 @@ can stay valid. `UserResponse` exposes `proxy_settings` but not `sub_revoked_at`
 
 ## Deferred — owner decision required
 
-1. **Gift renewal.** No authoritative current-link registry exists; links are fetched live and
-   never persisted. `VerifiedGiftRenewalTarget`/`CurrentGiftLink` boundaries are unchanged.
+None outstanding for gift renewal (see the implemented section below).
 
 ## Other limits
 
@@ -84,3 +83,33 @@ can stay valid. `UserResponse` exposes `proxy_settings` but not `sub_revoked_at`
   buttons still require an HTTPS redirect design.
 - Telegram admin approval/rejection of receipts stays in the Phase 5 Admin Web; the bot only
   notifies and shows the evidence file to authorized reviewers.
+
+## Gift renewal by one-time renewal code (implemented)
+
+Supersedes the earlier current-link/registry design: no subscription, config or provider link is
+asked for, parsed or stored.
+
+- **Issue/revoke** (`renewal_codes.py`, owner-only, «دریافت کد تمدید هدیه» in service detail for
+  paid services): 120-bit random code, only its SHA-256 digest is stored (`renewal_codes`,
+  migration `0019_renewal_codes`); the raw code is shown once. TTL is 48 hours. Issuing revokes
+  the previous unused code for that service (partial unique index allows one active code per
+  service); the owner can revoke an unused code from the issue screen.
+- **Authorization scope**: the code only selects the target service for a gift renewal. It gives
+  the purchaser no link/QR/config/history/rotation/rename/delete/auto-renew rights and does not
+  transfer ownership.
+- **Redeem** («تمدید هدیه با کد» in the buy menu): resolve → safe confirmation (service label,
+  verified owner identity) → plan list restricted to the service's Group → price/renewal-behavior
+  preview → order. Plans, current ProductVersion price, exact-Group check, inventory and the
+  renewal planner are the existing `orders.create_order` path; cross-Group is blocked before
+  funding. Purchaser and beneficiary stay distinct (`GiftConfirmation`, `ServiceOrder`).
+- **Consumption boundary**: previews never consume the code. It is revalidated
+  (`CurrentGiftLink.is_current`) and atomically bound to the new order
+  (`CurrentGiftLink.consume`, conditional UPDATE under the pipeline lock) in the same
+  transaction as order creation, after every other check passed. A failed validation rolls back
+  and leaves the code usable; a second purchaser or replay after binding fails closed. A repeated
+  confirmation (same per-screen nonce key) replays the same order via `execute_once`. An abandoned
+  unpaid order keeps its code bound; the owner issues a new one.
+- **Notifications**: existing `gift.*` outbox intents notify purchaser and beneficiary; they
+  contain no code or link.
+- Tests: `test_renewal_codes.py` (lifecycle, security, concurrency, notifications) and
+  `test_phase4b_bot.py` (screens). Not live-tested against Telegram or PasarGuard.

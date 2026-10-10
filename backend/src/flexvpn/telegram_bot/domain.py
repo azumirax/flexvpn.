@@ -10,7 +10,16 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn import auto_renew, gifts, orders, paid_checkout, referrals, test_offers, wallet
+from flexvpn import (
+    auto_renew,
+    gifts,
+    orders,
+    paid_checkout,
+    referrals,
+    renewal_codes,
+    test_offers,
+    wallet,
+)
 from flexvpn.access import PermissionCode, has_permission
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.bot_appearance import EffectiveEmoji, effective
@@ -504,6 +513,70 @@ class BotDomain(OperationsMixin):
                 key=key or f"telegram-gift:{uuid4()}",
                 product_id=product_id,
                 confirmation=gifts.ConfirmedGift(recipient),
+            )
+
+    def issue_renewal_code(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+    ) -> renewal_codes.IssuedRenewalCode:
+        with Session(self.engine) as session, session.begin():
+            return renewal_codes.issue_code(session, actor, subscription_id)
+
+    def revoke_renewal_code(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> bool:
+        with Session(self.engine) as session, session.begin():
+            return renewal_codes.revoke_code(session, actor, subscription_id)
+
+    def resolve_renewal_code(
+        self, actor: VerifiedCustomerPrincipal, raw: str
+    ) -> renewal_codes.ResolvedRenewalCode:
+        with Session(self.engine) as session, session.begin():
+            return renewal_codes.resolve_code(session, actor, raw)
+
+    def code_renewal_plans(self, actor: VerifiedCustomerPrincipal, code_id: UUID) -> list[PlanView]:
+        with Session(self.engine) as session, session.begin():
+            require_customer(session, actor)
+            sub = renewal_codes.subscription_for(session, code_id)
+            return [
+                plan
+                for category in list_enabled_categories(session)
+                for plan in self._plans(session, category.id, sub.provider_group_id)
+            ]
+
+    def code_renewal_preview(
+        self, actor: VerifiedCustomerPrincipal, code_id: UUID, product_id: UUID
+    ) -> tuple[PlanView, str]:
+        with Session(self.engine) as session, session.begin():
+            require_customer(session, actor)
+            sub = renewal_codes.subscription_for(session, code_id)
+            product = session.get(Product, product_id)
+            version = resolve_current_version(session, product_id)
+            if product is None or version is None:
+                raise ValueError("Plan unavailable")
+            orders.require_renewal_group(session, version_id=version.id, subscription_id=sub.id)
+            return (
+                PlanView(
+                    product.id,
+                    product.name,
+                    version.traffic_bytes,
+                    version.duration_days,
+                    version.selling_price_rials,
+                ),
+                sub.state,
+            )
+
+    def create_code_renewal_order(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        code_id: UUID,
+        product_id: UUID,
+        *,
+        key: str,
+    ) -> gifts.GiftView:
+        # No pre-validation here: a double tap replays through execute_once, while the code
+        # state is revalidated and consumed only inside the first order-creation transaction.
+        with Session(self.engine) as session, session.begin():
+            confirmation = renewal_codes.confirmation_for(session, actor, code_id)
+            return gifts.create_gift_order(
+                session, actor, key=key, product_id=product_id, confirmation=confirmation
             )
 
     def _attempt_key(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:

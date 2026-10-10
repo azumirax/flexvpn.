@@ -1,7 +1,7 @@
 """Internal gift boundary. Verified handoffs are never accepted from customer JSON.
 
-No raw link resolver exists in D.3. Phase 3-E must verify the CURRENT locator using
-its authoritative registry and implement CurrentGiftLink before issuing a target.
+Renewal targets come from `renewal_codes` (one-time owner-issued codes), which implements
+CurrentGiftLink; no subscription/config link is ever resolved or accepted.
 """
 
 import re
@@ -55,9 +55,9 @@ class ResolvedGiftRecipient:
 
 @dataclass(frozen=True)
 class VerifiedGiftRenewalTarget:
-    """Trusted current-link resolution, not an authorization claim from a client.
+    """Trusted renewal-code resolution, not an authorization claim from a client.
 
-    locator_version is a non-secret internal registry version, never a URL/token.
+    locator_version is the non-secret internal renewal-code record id, never the raw code.
     The issuer must revalidate it in the confirmation transaction through CurrentGiftLink.
     """
 
@@ -76,6 +76,12 @@ class VerifiedGiftRenewalTarget:
 class CurrentGiftLink(Protocol):
     def is_current(self, session: Session, target: VerifiedGiftRenewalTarget) -> bool:
         """Check authoritative local registry under the pipeline lock; no network I/O."""
+        ...
+
+    def consume(
+        self, session: Session, target: VerifiedGiftRenewalTarget, order: ServiceOrder
+    ) -> None:
+        """Atomically bind the target to the order; raise if it is no longer current."""
         ...
 
 
@@ -260,6 +266,8 @@ def save_confirmation(session: Session, order: ServiceOrder, confirmation: Confi
         )
     )
     session.flush()
+    if confirmation.target is not None and confirmation.current_link is not None:
+        confirmation.current_link.consume(session, confirmation.target, order)
     record_order_action(
         session,
         actor_user_id=order.purchaser_user_id,

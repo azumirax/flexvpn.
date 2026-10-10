@@ -104,6 +104,8 @@ async def _show_service(
     if service.kind == "paid":
         second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id)))
     rows.append(second)
+    if service.kind == "paid":
+        rows.append([button("دریافت کد تمدید هدیه", callback_data=cb("gcode", service.id))])
     rows.append([button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger")])
     try:
         page = await asyncio.to_thread(domain.service_page_index, actor, service.id)
@@ -855,3 +857,45 @@ async def rotation_status(
         await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
         return
     await _rotation_status(callback, status, subscription_id)
+
+
+@router.callback_query(F.data.startswith("gcode:"))
+async def gift_code_issue(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        issued = await asyncio.to_thread(bot_domain.issue_renewal_code, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
+        return
+    rows = [[button("لغو این کد", callback_data=cb("gcode-x", subscription_id), style="danger")]]
+    await edit_or_send(
+        callback,
+        f"<b>کد تمدید هدیه</b>\n<code>{safe(issued.raw)}</code>\n"
+        "این کد را برای کسی که هزینهٔ تمدید را می‌پردازد بفرستید. "
+        "کد دسترسی به سرویس یا کانفیگ نمی‌دهد، فقط یک‌بار قابل استفاده است "
+        "و ۴۸ ساعت اعتبار دارد. صدور کد جدید، کد قبلی را باطل می‌کند.",
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+@router.callback_query(F.data.startswith("gcode-x:"))
+async def gift_code_revoke(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        revoked = await asyncio.to_thread(bot_domain.revoke_renewal_code, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
+        return
+    await callback.answer("کد لغو شد." if revoked else "کد فعالی وجود ندارد.", show_alert=True)
+    await _show_service(callback, bot_domain, customer, pack_uuid(subscription_id))
