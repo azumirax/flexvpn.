@@ -1,0 +1,453 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { Money, Tabs, useCan, type Paged } from "../../components/finance";
+import { useAction, useLoad, usePersistedState } from "../../components/hooks";
+import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, Pager, StateCard } from "../../components/ui";
+import {
+  DESTINATION_KIND, DEVICE_HEALTH, PARSER_KEYS, PARSER_MODE, SMS_CATEGORY, SMS_OUTCOMES, healthTone, pageQuery,
+} from "../../lib/finance";
+import { dateTime, label } from "../../lib/format";
+import { normalizeDigits, positiveInt } from "../../lib/money";
+
+interface SmsRow {
+  id: string;
+  device_label: string;
+  sender: string | null;
+  is_test: boolean;
+  mode: string;
+  device_received_at: string | null;
+  ingested_at: string;
+  category: string | null;
+  amount_rial: number | null;
+  outcome: string;
+  reasons: string[];
+}
+interface Device {
+  id: string;
+  label: string;
+  external_id: string;
+  health: string;
+  last_heartbeat: string | null;
+  last_sms: string | null;
+  last_app_start: string | null;
+  destinations: { destination_id: string; sim_number: number; bank_id: string; effective_mode: string }[];
+}
+interface ParserBank {
+  id: string;
+  name: string;
+  is_active: boolean;
+  parser: { parser_key: string; mode: string; suspended: boolean; profile: { template: string; unit: string } | null; activated_at: string } | null;
+  destinations: { id: string; kind: string; is_active: boolean; created_at: string }[];
+}
+interface Sender { id: string; identity: string; bank_id: string; is_test: boolean; enabled: boolean }
+type Tab = "events" | "devices" | "parsers";
+
+function Events() {
+  const [view, setView] = usePersistedState("sms-events", { kind: "production", outcome: "", page: 1 });
+  const { status, data, reload } = useLoad<Paged<SmsRow>>(
+    `/api/admin/payments/sms?${pageQuery(view.page, { kind: view.kind, outcome: view.outcome })}`,
+  );
+  return (
+    <>
+      <div className="card filters">
+        <div className="field-grid">
+          <Field label="نوع پیامک">
+            <select value={view.kind} onChange={(e) => setView({ ...view, kind: e.target.value, page: 1 })}>
+              <option value="production">واقعی</option>
+              <option value="test">آزمایشی</option>
+              <option value="">همه</option>
+            </select>
+          </Field>
+          <Field label="نتیجه">
+            <select value={view.outcome} onChange={(e) => setView({ ...view, outcome: e.target.value, page: 1 })}>
+              <option value="">همه</option>
+              {Object.entries(SMS_OUTCOMES).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            </select>
+          </Field>
+        </div>
+      </div>
+      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
+        {data && data.items.length === 0 ? (
+          <StateCard title="پیامکی پیدا نشد" />
+        ) : data ? (
+          <section className="card list">
+            <ul>
+              {data.items.map((sms) => (
+                <li key={sms.id} className="row-item">
+                  <Link className="item-link" href={`/sms/${sms.id}`}>
+                    <strong>{sms.amount_rial !== null ? <Money rial={sms.amount_rial} /> : label(SMS_CATEGORY, sms.category ?? "UNKNOWN")}</strong>
+                    <span className="muted">{sms.device_label} · {dateTime(sms.device_received_at ?? sms.ingested_at)}</span>
+                  </Link>
+                  <span className="row">
+                    <Badge tone={sms.category === "CREDIT" ? "good" : "neutral"}>{label(SMS_CATEGORY, sms.category ?? "UNKNOWN")}</Badge>
+                    {sms.is_test ? <Badge>آزمایشی</Badge> : null}
+                  </span>
+                  <span>{label(SMS_OUTCOMES, sms.outcome)}</span>
+                  <span className="muted">{label(PARSER_MODE, sms.mode)}</span>
+                </li>
+              ))}
+            </ul>
+            <Pager page={data.page} total={data.total} pageSize={data.page_size} busy={status === "loading"} onPage={(page) => setView({ ...view, page })} />
+          </section>
+        ) : null}
+      </LoadGate>
+    </>
+  );
+}
+
+function DeviceForm({ device, onDone, onCancel }: { device?: Device; onDone: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const [externalId, setExternalId] = useState(device?.external_id ?? "");
+  const [name, setName] = useState(device?.label ?? "");
+  const [enabled, setEnabled] = useState(device ? device.health !== "DISABLED" : true);
+  const [key, setKey] = useState("");
+  const keyOk = device ? key === "" || key.length >= 32 : key.length >= 32;
+  const valid = Boolean(externalId.trim() && name.trim()) && keyOk;
+  const submit = async () => {
+    if (!valid) return;
+    const result = device
+      ? await action.run("POST", `/api/admin/payments/devices/${device.id}`, { label: name.trim(), enabled, signing_key: key || null })
+      : await action.run("POST", "/api/admin/payments/devices", { external_id: externalId.trim(), label: name.trim(), signing_key: key, enabled });
+    if (result.ok) {
+      setKey("");
+      onDone();
+    }
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <h2>{device ? `ویرایش ${device.label}` : "افزودن گوشی پیامک"}</h2>
+      <div className="field-grid">
+        <Field label="نام گوشی"><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="شناسهٔ دستگاه در برنامه" help={{ title: "شناسهٔ دستگاه", text: "همان deviceId که برنامهٔ SMS Gateway روی گوشی نشان می‌دهد. بعد از ثبت قابل تغییر نیست." }}>
+          <input dir="ltr" value={externalId} maxLength={200} disabled={Boolean(device)} onChange={(e) => setExternalId(e.target.value)} />
+        </Field>
+        <Field
+          label={device ? "کلید امضای جدید (اختیاری)" : "کلید امضا"}
+          help={{ title: "کلید امضا", text: "کلید تصادفی ۳۲ کاراکتر یا بیشتر که در برنامهٔ گوشی هم وارد شده است. پس از ذخیره هرگز نمایش داده نمی‌شود.", warning: "تغییر کلید یا ویرایش گوشی، آن را تا اتصال دوباره آفلاین می‌کند." }}
+        >
+          <input dir="ltr" type="password" autoComplete="new-password" value={key} maxLength={512} onChange={(e) => setKey(e.target.value)} />
+        </Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> فعال</label>
+      {key && key.length < 32 ? <Notice tone="warn">کلید باید حداقل ۳۲ کاراکتر باشد.</Notice> : null}
+      {action.error ? <Notice>{action.error}</Notice> : null}
+      <div className="row">
+        <button type="submit" className="button small" disabled={!valid || action.busy}>ذخیره</button>
+        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+      </div>
+    </form>
+  );
+}
+
+function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; banks: ParserBank[]; onDone: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const options = banks.flatMap((bank) => bank.destinations.map((d) => ({ ...d, bank: bank.name })));
+  const [destination, setDestination] = useState(options[0]?.id ?? "");
+  const [device, setDevice] = useState(devices[0]?.id ?? "");
+  const [sim, setSim] = useState("1");
+  const [account, setAccount] = useState("");
+  const [enabled, setEnabled] = useState(true);
+  const digits = normalizeDigits(account);
+  const simNumber = positiveInt(sim, 16);
+  const valid = Boolean(destination && device) && simNumber !== null && /^[0-9]{6,34}$/.test(digits);
+  const submit = async () => {
+    if (!valid) return;
+    const result = await action.run("POST", "/api/admin/payments/mappings", {
+      destination_id: destination, device_id: device, sim_number: simNumber, account: digits, enabled,
+    });
+    if (result.ok) {
+      setAccount("");
+      onDone();
+    }
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <h2>اتصال مقصد واریز به گوشی و سیم‌کارت</h2>
+      <div className="field-grid">
+        <Field label="مقصد واریز">
+          <select value={destination} onChange={(e) => setDestination(e.target.value)}>
+            {options.map((option) => (
+              <option key={option.id} value={option.id}>{option.bank} · {label(DESTINATION_KIND, option.kind)} · {dateTime(option.created_at)}{option.is_active ? "" : " (بایگانی)"}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="گوشی">
+          <select value={device} onChange={(e) => setDevice(e.target.value)}>
+            {devices.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </Field>
+        <Field label="شمارهٔ سیم‌کارت (از ۱)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
+        <Field
+          label="شمارهٔ حساب در پیامک بانک"
+          help={{ title: "شمارهٔ حساب", text: "ارقام حساب همان‌طور که در پیامک بانک می‌آید. فقط اثر رمزنگاری‌شدهٔ آن ذخیره می‌شود؛ برای غیرفعال‌کردن اتصال دوباره همین شماره را وارد کنید." }}
+        >
+          <input dir="ltr" autoComplete="off" value={account} maxLength={40} onChange={(e) => setAccount(e.target.value)} />
+        </Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> فعال</label>
+      {action.error ? <Notice>{action.error}</Notice> : null}
+      <div className="row">
+        <button type="submit" className="button small" disabled={!valid || action.busy}>ذخیره</button>
+        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+      </div>
+    </form>
+  );
+}
+
+function Devices() {
+  const can = useCan();
+  const devices = useLoad<Device[]>("/api/admin/payments/devices");
+  const banks = useLoad<ParserBank[]>("/api/admin/payments/parsers");
+  const [editing, setEditing] = useState<Device | "new" | null>(null);
+  const [mapping, setMapping] = useState(false);
+  const bankName = (id: string) => banks.data?.find((bank) => bank.id === id)?.name ?? "بانک";
+  const manage = can("sms.manage");
+  const done = () => {
+    setEditing(null);
+    setMapping(false);
+    devices.reload();
+  };
+  return (
+    <>
+      {manage && editing === null && !mapping ? (
+        <div className="row">
+          <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن گوشی</button>
+          {devices.data?.length && banks.data?.some((bank) => bank.destinations.length) ? (
+            <button type="button" className="button ghost small" onClick={() => setMapping(true)}>اتصال مقصد به گوشی</button>
+          ) : null}
+        </div>
+      ) : null}
+      {editing ? <DeviceForm key={editing === "new" ? "new" : editing.id} device={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} /> : null}
+      {mapping && devices.data && banks.data ? <MappingForm devices={devices.data} banks={banks.data} onDone={done} onCancel={() => setMapping(false)} /> : null}
+      <LoadGate status={devices.status === "ready" && !devices.data ? "loading" : devices.status} onRetry={devices.reload}>
+        {devices.data && devices.data.length === 0 ? (
+          <StateCard title="گوشی پیامکی ثبت نشده" text="بدون گوشی متصل، همهٔ پرداخت‌ها به بررسی دستی می‌روند." />
+        ) : (
+          <div className="stack">
+            {devices.data?.map((device) => (
+              <section key={device.id} className="card stack">
+                <div className="section-head">
+                  <h2>{device.label}</h2>
+                  <Badge tone={healthTone(device.health)}>{label(DEVICE_HEALTH, device.health)}</Badge>
+                </div>
+                <dl className="facts">
+                  <dt>آخرین اتصال</dt><dd>{dateTime(device.last_heartbeat)}</dd>
+                  <dt>آخرین پیامک</dt><dd>{dateTime(device.last_sms)}</dd>
+                  <dt>آخرین اجرای برنامه</dt><dd>{dateTime(device.last_app_start)}</dd>
+                </dl>
+                {device.destinations.length ? (
+                  <ul className="list-plain">
+                    {device.destinations.map((d) => (
+                      <li key={`${d.destination_id}-${d.sim_number}`} className="row">
+                        <span>{bankName(d.bank_id)} · سیم {d.sim_number.toLocaleString("fa-IR")}</span>
+                        <Badge tone={d.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, d.effective_mode)}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="muted">به هیچ مقصد واریزی وصل نیست.</p>}
+                {manage ? <div className="row"><button type="button" className="button ghost small" onClick={() => setEditing(device)}>ویرایش</button></div> : null}
+              </section>
+            ))}
+          </div>
+        )}
+      </LoadGate>
+    </>
+  );
+}
+
+function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) {
+  const action = useAction();
+  const current = bank.parser;
+  const [draft, setDraft] = useState({
+    parser_key: current?.parser_key ?? "mellat",
+    mode: current?.mode ?? "SHADOW",
+    template: current?.profile?.template ?? "",
+    unit: current?.profile?.unit ?? "RIAL",
+    recover: false,
+  });
+  const [confirm, setConfirm] = useState(false);
+  const changed = !current || current.parser_key !== draft.parser_key || (draft.parser_key === "structured" && current.profile?.template !== draft.template);
+  const autoBlocked = draft.mode === "AUTO" && changed;
+  const submit = async () => {
+    const result = await action.run("POST", `/api/admin/payments/banks/${bank.id}/parser`, {
+      parser_key: draft.parser_key,
+      mode: draft.mode,
+      profile: draft.parser_key === "structured" ? { template: draft.template, unit: draft.unit } : null,
+      recover: draft.recover,
+    });
+    if (result.ok) {
+      setConfirm(false);
+      onDone();
+    }
+  };
+  return (
+    <div className="stack">
+      <div className="field-grid">
+        <Field label="قالب پیامک">
+          <select value={draft.parser_key} onChange={(e) => setDraft({ ...draft, parser_key: e.target.value })}>
+            {Object.entries(PARSER_KEYS).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select>
+        </Field>
+        <Field
+          label="حالت"
+          help={{ title: "حالت تحلیل‌گر", text: "خاموش: پیامک نادیده گرفته می‌شود. آزمایشی: فقط نتیجه ثبت می‌شود و هیچ اثر مالی ندارد. خودکار: واریز دقیق و بدون ابهام، سفارش را تسویه می‌کند.", warning: "قالب جدید یا تغییرکرده ابتدا باید در حالت آزمایشی اجرا شود." }}
+        >
+          <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value })}>
+            {["OFF", "SHADOW", "AUTO"].map((mode) => <option key={mode} value={mode}>{label(PARSER_MODE, mode)}</option>)}
+          </select>
+        </Field>
+      </div>
+      {draft.parser_key === "structured" ? (
+        <div className="field-grid">
+          <Field label="الگوی واریز" help={{ title: "الگوی ساخت‌یافته", text: "متن ثابت واریز با جای‌خالی‌های {account} {amount} {date} {time}؛ عبارت «واریز» لازم است و برداشت/خرید/رمز مجاز نیست." }}>
+            <textarea dir="rtl" rows={3} maxLength={1000} value={draft.template} onChange={(e) => setDraft({ ...draft, template: e.target.value })} />
+          </Field>
+          <Field label="واحد مبلغ">
+            <select value={draft.unit} onChange={(e) => setDraft({ ...draft, unit: e.target.value })}>
+              <option value="RIAL">ریال</option>
+              <option value="TOMAN">تومان</option>
+            </select>
+          </Field>
+        </div>
+      ) : null}
+      {current?.suspended ? (
+        <label className="check"><input type="checkbox" checked={draft.recover} onChange={(e) => setDraft({ ...draft, recover: e.target.checked })} /> بازیابی تحلیل‌گر معلق (پس از بررسی پیامک‌های ناشناخته)</label>
+      ) : null}
+      {autoBlocked ? <Notice tone="warn">قالب جدید یا تغییرکرده را ابتدا در حالت «آزمایشی» ذخیره کنید.</Notice> : null}
+      {action.error && !confirm ? <Notice>{action.error}</Notice> : null}
+      <div className="row">
+        <button type="button" className="button small" disabled={autoBlocked || action.busy || (draft.parser_key === "structured" && !draft.template.trim())} onClick={() => setConfirm(true)}>
+          ذخیرهٔ تحلیل‌گر
+        </button>
+      </div>
+      {confirm ? (
+        <ConfirmDialog
+          title={`تحلیل‌گر پیامک ${bank.name}`}
+          summary={draft.mode === "AUTO" ? "پیامک‌های واریز این بانک از این پس می‌توانند سفارش را به‌صورت خودکار تسویه کنند." : `حالت «${label(PARSER_MODE, draft.mode)}» هیچ سفارشی را خودکار تسویه نمی‌کند.`}
+          confirmLabel="ذخیره"
+          danger={draft.mode === "AUTO"}
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirm(false); action.clear(); }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function SenderForm({ banks, onDone }: { banks: ParserBank[]; onDone: () => void }) {
+  const action = useAction();
+  const [sender, setSender] = useState("");
+  const [bank, setBank] = useState(banks[0]?.id ?? "");
+  const [test, setTest] = useState(false);
+  const submit = async () => {
+    if (!sender.trim() || !bank) return;
+    const result = await action.run("POST", "/api/admin/payments/senders", { sender: sender.trim(), bank_id: bank, is_test: test, enabled: true });
+    if (result.ok) {
+      setSender("");
+      onDone();
+    }
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <h2>افزودن فرستندهٔ پیامک</h2>
+      <div className="field-grid">
+        <Field label="شماره یا نام فرستنده"><input dir="ltr" value={sender} maxLength={200} onChange={(e) => setSender(e.target.value)} /></Field>
+        <Field label="بانک">
+          <select value={bank} onChange={(e) => setBank(e.target.value)}>
+            {banks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={test} onChange={(e) => setTest(e.target.checked)} /> فرستندهٔ آزمایشی
+        <HelpTip title="فرستندهٔ آزمایشی" text="پیامک فرستندهٔ آزمایشی فقط برای تست قالب است و هرگز سفارشی را تسویه نمی‌کند. نوع فرستنده بعداً قابل تغییر نیست." />
+      </label>
+      {action.error ? <Notice>{action.error}</Notice> : null}
+      <div className="row"><button type="submit" className="button small" disabled={!sender.trim() || !bank || action.busy}>افزودن</button></div>
+    </form>
+  );
+}
+
+function SenderToggle({ sender, onDone }: { sender: Sender; onDone: () => void }) {
+  const action = useAction();
+  const toggle = async () => {
+    const result = await action.run("POST", "/api/admin/payments/senders", {
+      sender: sender.identity, bank_id: sender.bank_id, is_test: sender.is_test, enabled: !sender.enabled,
+    });
+    if (result.ok) onDone();
+  };
+  return (
+    <button type="button" className="button ghost small" disabled={action.busy} onClick={() => void toggle()}>
+      {sender.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}
+    </button>
+  );
+}
+
+function Parsers() {
+  const can = useCan();
+  const banks = useLoad<ParserBank[]>("/api/admin/payments/parsers");
+  const senders = useLoad<Sender[]>("/api/admin/payments/senders");
+  const manage = can("parsers.manage");
+  const [open, setOpen] = useState<string | null>(null);
+  const bankName = (id: string) => banks.data?.find((bank) => bank.id === id)?.name ?? "—";
+  return (
+    <LoadGate status={banks.status === "ready" && !banks.data ? "loading" : banks.status} onRetry={banks.reload}>
+      <div className="stack">
+        {banks.data?.length === 0 ? <StateCard title="بانکی ثبت نشده" text="ابتدا در «بانک‌ها و کارت‌ها» بانک اضافه کنید." /> : null}
+        {banks.data?.map((bank) => (
+          <section key={bank.id} className="card stack">
+            <div className="section-head">
+              <h2>{bank.name}</h2>
+              {bank.parser ? (
+                <Badge tone={bank.parser.suspended ? "bad" : bank.parser.mode === "AUTO" ? "good" : "neutral"}>
+                  {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق به‌دلیل پیامک‌های ناشناخته" : label(PARSER_MODE, bank.parser.mode)}
+                </Badge>
+              ) : <Badge>تنظیم نشده</Badge>}
+            </div>
+            {manage ? (
+              open === bank.id ? <ParserForm bank={bank} onDone={() => { setOpen(null); banks.reload(); }} /> : (
+                <div className="row"><button type="button" className="button ghost small" onClick={() => setOpen(bank.id)}>تنظیم تحلیل‌گر</button></div>
+              )
+            ) : null}
+          </section>
+        ))}
+        {manage && banks.data?.length ? <SenderForm banks={banks.data} onDone={senders.reload} /> : null}
+        <section className="card list">
+          <h2>فرستنده‌های مجاز</h2>
+          {senders.status === "error" ? <Notice>دریافت فرستنده‌ها ممکن نبود.</Notice> : null}
+          {senders.data?.length === 0 ? <p className="muted">فرستنده‌ای ثبت نشده است.</p> : null}
+          <ul className="list-plain">
+            {senders.data?.map((sender) => (
+              <li key={sender.id} className="row">
+                <strong dir="ltr">{sender.identity}</strong>
+                <span>{bankName(sender.bank_id)}</span>
+                {sender.is_test ? <Badge>آزمایشی</Badge> : null}
+                <Badge tone={sender.enabled ? "good" : "neutral"}>{sender.enabled ? "فعال" : "غیرفعال"}</Badge>
+                {manage ? <SenderToggle sender={sender} onDone={senders.reload} /> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </LoadGate>
+  );
+}
+
+export default function Sms() {
+  const [tab, setTab] = usePersistedState<Tab>("sms-tab", "events");
+  return (
+    <>
+      <h1>
+        پیامک بانکی{" "}
+        <HelpTip title="پیامک بانکی" text="گوشی دریافت پیامک، قالب‌های بانک و پیامک‌های دریافتی. فقط پیامک «واریز» واقعی می‌تواند پرداخت را تأیید کند؛ برداشت، خرید، رمز پویا، موجودی و پیامک آزمایشی هرگز اثر مالی ندارند." />
+      </h1>
+      <Tabs tabs={[["events", "پیامک‌های دریافتی"], ["devices", "گوشی‌ها"], ["parsers", "قالب‌ها و فرستنده‌ها"]] as const} value={tab} onChange={setTab} />
+      {tab === "events" ? <Events /> : tab === "devices" ? <Devices /> : <Parsers />}
+    </>
+  );
+}

@@ -10,7 +10,14 @@ const security = [
 const config: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: security }];
+    return [
+      { source: "/:path*", headers: security },
+      // Private receipt evidence renders sandboxed, never framed or scripted (later rule wins).
+      {
+        source: "/api/receipts/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox" }],
+      },
+    ];
   },
 };
 export default config;

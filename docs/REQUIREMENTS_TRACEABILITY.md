@@ -1,5 +1,21 @@
 # FlexVPN — Requirements Traceability Register
 
+## Current Phase 5-B2A status — 2026-10-10
+
+Phase 5-B2A (Admin commerce & financial operations) on `feat/phase5-b2a-commerce-finance`;
+migration head unchanged `0020_admin_core_scope`; evidence in `docs/PHASE5B2A_CHECKPOINT.md`.
+
+| Requirement set | Phase 5-B2A evidence | Remaining boundary |
+| --- | --- | --- |
+| Q25/Q27/Q28, F18 (banks, destinations, parsers, uplift policy) | Admin screens over existing `payment_config`/`sms_config`; SHADOW-first parser rule; numbers write-only | Bank icon upload; live SMS phone |
+| Q26/Q29/Q31/Q32, F15/F19/F24 (review, receipts, late claims, single decision) | Review queue/detail, private receipt relay, three distinct decisions, stale/concurrent handling | Manual evidence-linking UI; live Telegram notices unchanged |
+| Q35/Q46 (wallet funding, discounts, promo) | Wallet grant/zero UI, discount codes, promotional grants, funding breakdown on orders | Campaigns/lotteries; wallet bonus tiers (Q34) absent |
+| Q37, F23 (refunds) | Refund list/detail/review/payout/policy UI over existing API | F16 warning repetitions/delay (no backend) |
+| Q38/F20 (referral) | Rate editor + history + commission records | — |
+| Q41 (resellers) | Not implemented — no backend reseller pricing | Owner question Q-R1 |
+| Q47/Q48/Q53 (RBAC, security) | Exact per-endpoint permissions, GLOBAL only, explicit BFF allow-list, CSRF | Login throttling (release hardening) |
+| Q49/Q52 (dashboard, reports/exports) | Not in B2A | Phase 5-B3 |
+
 ## Current Phase 5-B1 status — 2026-10-10
 
 Phase 5-B1 (Admin core operations) on `feat/phase5-b1-admin-core-operations`; migration head
@@ -109,8 +125,8 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | In progress — Phase 3-C backend payment confirmation and fulfillment intent verified; Telegram handoff/payment UI deferred |
 | Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | In progress — Android SMS Gateway v1.77.0 source contract and secure backend ingress verified; physical phone integration deferred |
-| Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | In progress — multiple destinations plus device/SIM/account aliases verified; Admin UI deferred |
-| Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | In progress — durable reason-coded review, one-admin decisions and conservative matching verified; UI deferred |
+| Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | In progress — multiple destinations plus device/SIM/account aliases verified; Admin UI implemented in Phase 5-B2A (live SMS phone unverified) |
+| Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | In progress — durable reason-coded review, one-admin decisions and conservative matching verified; Admin review UI implemented in Phase 5-B2A |
 | Q27 | مدیر تمام بانک‌های ایران را با آیکون و تنظیمات قابل تغییر داشته باشد؛ واریز فقط از SMS، بدون بانک API. | `FLEXVPN_SPEC.md` | In progress — bank/destination configuration and SMS-only verification backend implemented; accurate catalog assets and Admin UI deferred |
 | Q28 | پارسر بانک تجارت و دیگر بانک‌ها: فقط واریز؛ برداشت، خرید، رمز پویا و موجودی اعتبار نباشند؛ اطلاعات واقعی در ریپو نیاید. | `FLEXVPN_SPEC.md` | In progress — verified Mellat/Tejarat CREDIT v1, normalization/Jalali/UTC and conservative noncredit rejection; additional bank formats deferred |
 | Q29 | مبلغ رزروشده باید هنگام سفارش هم‌زمان و در پنجره تطبیق یکتا باشد و ازدحام تاب بیاورد. | `FLEXVPN_SPEC.md` | In progress — unique exact reservations, bounded timely-receipt grace and conservative historical reuse matching verified; UI deferred |
