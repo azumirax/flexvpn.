@@ -111,6 +111,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test:bff --workspace=@flexvpn/payment
+      - run: npm run test --workspace=@flexvpn/admin
       - run: docker compose config --quiet
   containers:
     runs-on: ubuntu-latest

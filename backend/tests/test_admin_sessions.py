@@ -266,8 +266,11 @@ def test_customer_cookie_headers_and_payloads_cannot_authenticate(
         "/admin/session/logout",
         "/admin/session/{session_id}",
     }
+    # The Telegram proof exchange is the only unauthenticated admin ingress.
+    bootstrap = {"/admin/auth/telegram"}
+    assert bootstrap <= set(paths)
     for path, methods in paths.items():
-        if path.startswith("/admin/"):
+        if path.startswith("/admin/") and path not in bootstrap:
             concrete = re.sub(r"\{[^}]+\}", str(uuid4()), path)
             for method in methods:
                 assert (

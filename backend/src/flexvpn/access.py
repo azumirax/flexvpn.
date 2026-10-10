@@ -1,5 +1,6 @@
 """Internal RBAC checks; an admin UUID is not a login credential."""
 
+from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
@@ -96,6 +97,36 @@ def has_permission(session: Session, admin_id: UUID, permission: PermissionCode 
         .limit(1)
     )
     return session.scalar(query) is not None
+
+
+@dataclass(frozen=True)
+class AdminAccess:
+    permissions: frozenset[PermissionCode]
+    is_owner: bool
+
+
+def effective_access(session: Session, admin_id: UUID) -> AdminAccess:
+    """Current permission codes for UI presentation; same rules as has_permission."""
+    owner = exists(select(Installation.id).where(Installation.owner_admin_id == Admin.id))
+    rows = session.execute(
+        select(RolePermission.permission_key, Role.name, owner)
+        .select_from(Admin)
+        .join(User, User.id == Admin.user_id)
+        .join(AdminRole, AdminRole.admin_id == Admin.id)
+        .join(Role, Role.id == AdminRole.role_id)
+        .join(RolePermission, RolePermission.role_id == Role.id)
+        .where(Admin.id == admin_id, Admin.is_active.is_(True), User.is_active.is_(True))
+    ).all()
+    codes: set[PermissionCode] = set()
+    is_owner = False
+    for key, role_name, installed_owner in rows:
+        if key == "*":
+            if role_name == "owner" and installed_owner:
+                is_owner = True
+                codes.update(PermissionCode)
+        elif key in PermissionCode:
+            codes.add(PermissionCode(key))
+    return AdminAccess(frozenset(codes), is_owner)
 
 
 def require_permission(session: Session, admin_id: UUID, permission: PermissionCode | str) -> None:
