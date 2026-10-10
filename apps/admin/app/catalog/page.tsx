@@ -1,0 +1,178 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+
+import { useAction, useLoad } from "../../components/hooks";
+import { useAdmin } from "../../components/session";
+import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
+import { AVAILABILITY, label } from "../../lib/format";
+import { sortOrder } from "../../lib/catalog";
+
+interface Category { id: string; name: string; description: string | null; display_order: number; state: string }
+interface Product { id: string; name: string; state: string }
+
+function tone(state: string): "good" | "warn" | "neutral" {
+  return state === "available" ? "good" : state === "disabled" ? "warn" : "neutral";
+}
+
+function CategoryForm({ initial, onSaved, onCancel }: { initial?: Category; onSaved: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const [name, setName] = useState(initial?.name ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [order, setOrder] = useState(String(initial?.display_order ?? 0));
+  const submit = async () => {
+    const display_order = sortOrder(order);
+    if (!name.trim() || display_order === null) return;
+    const result = await action.run(
+      "POST",
+      initial ? `/api/admin/catalog/categories/${initial.id}/details` : "/api/admin/catalog/categories",
+      { name: name.trim(), description: description.trim() || null, display_order },
+    );
+    if (result.ok) onSaved();
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+      <Field label="نام دسته"><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field label="توضیح (اختیاری)"><input value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field label="ترتیب نمایش" help={{ title: "ترتیب نمایش", text: "عدد کمتر زودتر در ربات نمایش داده می‌شود." }}>
+        <input dir="ltr" inputMode="numeric" value={order} onChange={(e) => setOrder(e.target.value)} />
+      </Field>
+      {action.error ? <Notice>{action.error}</Notice> : null}
+      <div className="row">
+        <button type="submit" className="button small" disabled={action.busy || !name.trim() || sortOrder(order) === null}>ذخیره</button>
+        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+      </div>
+    </form>
+  );
+}
+
+function StateControl({ path, name, state, kind, onDone }: { path: string; name: string; state: string; kind: "دسته" | "پلن"; onDone: () => void }) {
+  const action = useAction();
+  const [target, setTarget] = useState<string | null>(null);
+  const options = ["available", "disabled", "archived"].filter((value) => value !== state);
+  const submit = async () => {
+    if (!target) return;
+    const result = await action.run("POST", path, { state: target });
+    if (result.ok) {
+      setTarget(null);
+      onDone();
+    }
+  };
+  if (state === "archived") return <span className="muted">بایگانی دائمی است</span>;
+  return (
+    <>
+      <select aria-label={`تغییر وضعیت ${kind} ${name}`} value="" onChange={(e) => setTarget(e.target.value || null)}>
+        <option value="">تغییر وضعیت…</option>
+        {options.map((value) => <option key={value} value={value}>{label(AVAILABILITY, value)}</option>)}
+      </select>
+      {target ? (
+        <ConfirmDialog
+          title={`تغییر وضعیت ${kind} «${name}»`}
+          summary={
+            target === "archived"
+              ? `${kind} «${name}» برای همیشه بایگانی می‌شود و دیگر فعال نخواهد شد. تاریخچهٔ سفارش‌ها و سرویس‌ها حفظ می‌شود.`
+              : target === "disabled"
+                ? `${kind} «${name}» از فروش و نمایش در ربات خارج می‌شود؛ سرویس‌های فعلی کاربران تغییر نمی‌کند.`
+                : `${kind} «${name}» دوباره در دسترس می‌شود.`
+          }
+          confirmLabel="ثبت تغییر"
+          danger={target === "archived"}
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setTarget(null); action.clear(); }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function CategoryBlock({ category, canManage, onChanged }: { category: Category; canManage: boolean; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const products = useLoad<Product[]>(open ? `/api/admin/catalog/categories/${category.id}/products?include_unavailable=true` : null);
+  const action = useAction();
+  const addProduct = async () => {
+    if (!name.trim()) return;
+    const result = await action.run("POST", `/api/admin/catalog/categories/${category.id}/products`, { name: name.trim() });
+    if (result.ok) {
+      setName("");
+      setAdding(false);
+      products.reload();
+    }
+  };
+  return (
+    <section className="card stack">
+      <div className="section-head">
+        <button type="button" className="tabs-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <strong>{category.name}</strong> <Badge tone={tone(category.state)}>{label(AVAILABILITY, category.state)}</Badge>
+        </button>
+        {canManage ? (
+          <div className="row">
+            <button type="button" className="button ghost small" onClick={() => setEditing(true)}>ویرایش</button>
+            <StateControl path={`/api/admin/catalog/categories/${category.id}/state`} name={category.name} state={category.state} kind="دسته" onDone={onChanged} />
+          </div>
+        ) : null}
+      </div>
+      {editing ? <CategoryForm initial={category} onSaved={() => { setEditing(false); onChanged(); }} onCancel={() => setEditing(false)} /> : null}
+      {open ? (
+        <LoadGate status={products.status === "ready" && !products.data ? "loading" : products.status} onRetry={products.reload}>
+          <ul className="list-plain">
+            {products.data?.map((product) => (
+              <li key={product.id} className="row">
+                <Link href={`/catalog/products/${product.id}`}><strong>{product.name}</strong></Link>
+                <Badge tone={tone(product.state)}>{label(AVAILABILITY, product.state)}</Badge>
+              </li>
+            ))}
+          </ul>
+          {products.data && products.data.length === 0 ? <p className="muted">پلنی در این دسته نیست.</p> : null}
+          {canManage ? (
+            adding ? (
+              <form className="row" onSubmit={(event) => { event.preventDefault(); void addProduct(); }}>
+                <Field label="نام پلن (نمایش به مشتری)"><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+                <button type="submit" className="button small" disabled={action.busy || !name.trim()}>افزودن</button>
+                <button type="button" className="button ghost small" onClick={() => setAdding(false)}>انصراف</button>
+              </form>
+            ) : (
+              <button type="button" className="button ghost small" onClick={() => setAdding(true)}>پلن جدید</button>
+            )
+          ) : null}
+          {action.error ? <Notice>{action.error}</Notice> : null}
+        </LoadGate>
+      ) : null}
+    </section>
+  );
+}
+
+export default function Catalog() {
+  const { profile } = useAdmin();
+  const categories = useLoad<Category[]>("/api/admin/catalog/categories?include_unavailable=true");
+  const [creating, setCreating] = useState(false);
+  const canManage = profile.permissions.includes("catalog.manage");
+  return (
+    <>
+      <div className="section-head">
+        <h1>
+          پلن‌ها و قیمت{" "}
+          <HelpTip title="دسته و پلن" text="هر پلن به یک دسته تعلق دارد. شرایط تجاری (حجم، مدت، قیمت) با انتشار «نسخهٔ جدید» تغییر می‌کند و نسخه‌های قبلی ثابت می‌مانند." />
+        </h1>
+        {canManage ? <button type="button" className="button small" onClick={() => setCreating(true)}>دستهٔ جدید</button> : null}
+      </div>
+      {creating ? <CategoryForm onSaved={() => { setCreating(false); categories.reload(); }} onCancel={() => setCreating(false)} /> : null}
+      <LoadGate status={categories.status === "ready" && !categories.data ? "loading" : categories.status} onRetry={categories.reload}>
+        {categories.data && categories.data.length === 0 ? (
+          <StateCard title="هنوز دسته‌ای ساخته نشده" text={canManage ? "با «دستهٔ جدید» شروع کنید." : "دسته‌ای ثبت نشده است."} />
+        ) : (
+          <div className="stack">
+            {categories.data?.map((category) => (
+              <CategoryBlock key={category.id} category={category} canManage={canManage} onChanged={categories.reload} />
+            ))}
+          </div>
+        )}
+      </LoadGate>
+    </>
+  );
+}

@@ -36,7 +36,7 @@ no Stars implementation is included.
 - `backend/tests`: isolated PostgreSQL integration tests and configuration/health tests.
 - `apps/payment`: payment-only Next.js UI/BFF for checkout status and receipt submission; it has
   no catalogue, service, wallet, referral or account dashboard.
-- `apps/admin`: separate Next.js shell for the Phase 5 Admin Web; no external login or management UI yet. Protected management APIs exist in the backend.
+- `apps/admin`: separate Telegram Mini App for the Admin Web: Telegram initData login (existing admins only), permission-aware responsive shell, audit viewer and the Phase 5-B1 core management screens (admins/roles, customers, services, manual service, catalog/pricing, inventory, providers/profiles, TestOffers). Order, payment, support and reporting screens are Phase 5-B2/B3.
 - `compose.yaml`: local PostgreSQL, Redis, migrations, API, worker and web services.
 - `.github/workflows/ci.yml`: locked installs, lint, formatting, types, tests, migration
   checks, installed-wheel readiness, web builds and an isolated container smoke job.
@@ -284,3 +284,17 @@ same rules as `has_permission`) for navigation only; each endpoint re-authorizes
 live database (`/admin/audit` requires `audit.read`). Frontend route metadata
 (`apps/admin/lib/routes.ts`) is presentation; a backend test pins its permission codes to
 `PermissionCode`. Details: [PHASE5A_CHECKPOINT.md](PHASE5A_CHECKPOINT.md).
+
+## Phase 5-B1 Admin core operations
+
+RBAC is now `role → permission + scope` (`role_permissions.scope` = `global` | `own`).
+`has_permission` means GLOBAL; `customer_scope`/`CustomerScope` apply object-level limits for the
+scopable customer permissions (`users.read`, `users.block`, `subscriptions.read`,
+`subscriptions.manage`) using the explicit `customer_assignments` table (one current scoped admin
+per customer; services inherit). OWN on any other permission is ignored. Admin/Role/customer
+management lives in `admin_directory.py` with escalation, owner-protection and optimistic
+version checks; HTTP surface in `admin_management_api.py`. The BFF proxies only an explicit
+allow-list of `/admin` calls (`/api/admin/[...path]`). Admin Telegram login proofs are
+single-use (`admin_login_proofs`, digest only). Manual Admin services use the normal provisioning
+pipeline with no wallet/order/hold effect and consume finite stock only. Details:
+[PHASE5B1_CHECKPOINT.md](PHASE5B1_CHECKPOINT.md).

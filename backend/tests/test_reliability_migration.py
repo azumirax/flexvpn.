@@ -64,6 +64,10 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
     def snapshot():
         def canonical(table, raw):
             row = json.loads(raw)
+            if table in {"roles", "role_permissions"}:
+                # Phase 5-B1 adds scope/version with defaults; older schemas never had them.
+                row.pop("scope", None)
+                row.pop("version", None)
             if table == "subscription_terms" and "duration_days" in row:
                 row["duration_seconds"] = row.pop("duration_days") * 86400
             if table == "subscription_terms":
@@ -99,7 +103,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0019_renewal_codes"})
+        assert migration_heads() == frozenset({"0020_admin_core_scope"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)

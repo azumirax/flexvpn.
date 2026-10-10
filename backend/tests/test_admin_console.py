@@ -114,7 +114,13 @@ def test_verified_admin_and_owner_receive_cookie_only_session(
     assert profile["is_owner"] is (telegram_id == OWNER_ID)
     assert (PermissionCode.AUDIT_READ.value in profile["permissions"]) is True
     assert credential not in json.dumps(profile)
-    assert set(profile) == {"username", "is_owner", "permissions", "session_expires_at"}
+    assert set(profile) == {
+        "username",
+        "is_owner",
+        "permissions",
+        "scopes",
+        "session_expires_at",
+    }
     assert (len(profile["permissions"]) > 1) is (telegram_id == OWNER_ID)
 
 
