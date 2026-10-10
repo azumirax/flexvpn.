@@ -252,5 +252,17 @@ versioned checkout UX setting. Not implemented here.
   safe), above-list rejection, exact rial hint, save, history, reseller and ordinary previews;
   `orders.read`-only admin sees only the Orders section and gets 403 from the review API. Only
   console noise: external `telegram.org` script blocked by the sandbox network.
-- Results of the final gates are recorded in the final report / §8.9.
+
+### 8.9 Gate results (local, PostgreSQL 16 + Redis 8)
+
+- `ruff check .`, `ruff format --check .`, `mypy src` (strict): clean.
+- `alembic upgrade head` / `check` / `downgrade 0020_admin_core_scope` / `upgrade head` /
+  `check`: clean; migration suites (disposable databases) pass.
+- Full `pytest -q`: 1388 passed, 1 failed (`test_test_offer_migration` snapshot listed the
+  permission keys added by later migrations; updated for the three new keys) → that module
+  re-run: passed. An earlier interrupted run surfaced `test_admin_finance` asserting the old
+  `payment_review.read` order rule; updated to P1 before the final run.
+- Web: `npm run lint`, admin `typecheck`, `npm run build`, admin unit tests, payment BFF test,
+  `docker compose config --quiet`: pass. Container build/up smoke was not run locally (CI job).
+- Live Telegram, SMS gateway phone and PasarGuard were not exercised.
 
