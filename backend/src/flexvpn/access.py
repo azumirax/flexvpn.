@@ -79,6 +79,14 @@ class PermissionCode(StrEnum):
     TRIALS_MANAGE = "trials.manage"
     PROVIDERS_READ = "providers.read"
     PROVIDERS_MANAGE = "providers.manage"
+    # Phase 5-B3. Financial aggregates are never implied by orders/users/support grants.
+    BUSINESS_DASHBOARD_READ = "business_dashboard.read"
+    REPORTS_EXPORT = "reports.export"
+    BACKUPS_READ = "backups.read"
+    BACKUPS_MANAGE = "backups.manage"
+    BACKUPS_RESTORE = "backups.restore"
+    MAINTENANCE_MANAGE = "maintenance.manage"
+    CONTENT_MANAGE = "content.manage"
 
 
 class PermissionDenied(Exception):
