@@ -101,22 +101,29 @@ def _view(spec: reports.ReportSpec, can_export: bool) -> ReportView:
     )
 
 
+def _visible(session: Session, admin_id: UUID) -> list[reports.ReportSpec]:
+    """Reports this admin may read; none at all is a 403, never an empty success."""
+    specs = [spec for spec in reports.REPORTS.values() if reports.allowed(session, admin_id, spec)]
+    if not specs:
+        raise HTTPException(403, "Admin permission required")
+    return specs
+
+
 @router.get("/reports", response_model=list[ReportView])
 def list_reports(session: Database, actor: CurrentAdmin) -> list[ReportView]:
     admin_id = current_admin_id(session, actor)
+    specs = _visible(session, admin_id)
     export = permission_scope(session, admin_id, PermissionCode.REPORTS_EXPORT) is Scope.GLOBAL
-    return [
-        _view(spec, export)
-        for spec in reports.REPORTS.values()
-        if reports.allowed(session, admin_id, spec)
-    ]
+    return [_view(spec, export) for spec in specs]
 
 
 def _spec(session: Session, actor: AuthenticatedAdmin, key: str) -> reports.ReportSpec:
+    admin_id = current_admin_id(session, actor)
+    _visible(session, admin_id)
     spec = reports.REPORTS.get(key)
     if spec is None:
         raise LookupError("Unknown report")
-    if not reports.allowed(session, current_admin_id(session, actor), spec):
+    if not reports.allowed(session, admin_id, spec):
         raise HTTPException(403, "Admin permission required")
     return spec
 
@@ -186,11 +193,15 @@ MEDIA = {
 def export_report(
     key: str, data: ExportInput, request: Request, actor: CurrentAdmin
 ) -> StreamingResponse:
-    spec = reports.REPORTS.get(key)
-    if spec is None:
-        raise HTTPException(404, "not_found")
-    filters = _filters(spec, data.date_from, data.date_to, data.kind, data.state)
     engine = request.app.state.database_engine
+    with Session(engine) as session:
+        try:
+            spec = _spec(session, actor, key)
+        except AuthenticationRequired:
+            raise HTTPException(401, "Admin authentication required") from None
+        except LookupError:
+            raise HTTPException(404, "not_found") from None
+    filters = _filters(spec, data.date_from, data.date_to, data.kind, data.state)
     limit = request.app.state.settings.report_export_max_rows
     # One REPEATABLE READ snapshot backs both the audited row count and the streamed file.
     stream = Session(engine.execution_options(isolation_level="REPEATABLE READ"))

@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0022_manual_free_permission"})
+    assert migration_heads() == frozenset({"0023_phase5_b3_management"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -168,6 +168,13 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
             "resellers.read",
             "resellers.manage",
             "subscriptions.manual_free",
+            "business_dashboard.read",
+            "reports.export",
+            "backups.read",
+            "backups.manage",
+            "backups.restore",
+            "maintenance.manage",
+            "content.manage",
         )
     )
     before["permissions"].sort(key=lambda row: row["key"])

@@ -10,7 +10,7 @@ from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.common import ensure_current_membership
+from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     button,
@@ -68,12 +68,40 @@ async def account_screen(
             )
         ]
     ]
+    # Policy pages appear only once the owner has published their text.
+    policies = await asyncio.to_thread(bot_domain.texts, ("terms", "privacy"))
+    rows.append(
+        [
+            button(label, callback_data=f"account:{key}")
+            for key, label in (("terms", "قوانین استفاده"), ("privacy", "حریم خصوصی"))
+            if policies[key]
+        ]
+    )
     await edit_or_send(
         callback,
         "<b>حساب کاربری</b>\n"
         f"شناسه تلگرام: <code>{account.telegram_id}</code>\n"
         f"نام کاربری: <b>{safe(username)}</b>",
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+    )
+
+
+@router.callback_query(F.data.in_({"account:terms", "account:privacy"}))
+async def account_policy(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    key = (callback.data or "").split(":", 1)[1]
+    text = (await asyncio.to_thread(bot_domain.texts, (key,)))[key]
+    if not text:
+        await callback.answer("این بخش هنوز منتشر نشده است.", show_alert=True)
+        return
+    title = "قوانین استفاده" if key == "terms" else "حریم خصوصی"
+    await edit_or_send(
+        callback,
+        f"<b>{title}</b>\n{text}",
+        keyboard(add_navigation([], Navigation(2, "menu:account"))),
     )
 
 
@@ -102,10 +130,12 @@ async def referral_screen(
         else view.invite_token
     )
     rows = [[button("کپی لینک دعوت", callback_data="referral:copy", copy_value=invite)]]
+    intro = (await asyncio.to_thread(bot_domain.texts, ("referral_intro",)))["referral_intro"]
     await edit_or_send(
         callback,
         "<b>زیرمجموعه‌ها</b>\n"
-        f"تعداد دعوت‌شده‌ها: <b>{view.count}</b>\n"
+        + (f"{intro}\n" if intro else "")
+        + f"تعداد دعوت‌شده‌ها: <b>{view.count}</b>\n"
         f"کمیسیون دریافت‌شده: <b>{money_toman(view.earned_rial)} تومان</b>\n"
         f"لینک دعوت:\n<code>{safe(invite)}</code>",
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
@@ -132,11 +162,13 @@ async def guides_screen(
         [button(PLATFORMS[item.platform], callback_data=f"guide:{item.platform}")]
         for item in platforms
     ]
-    text = "سیستم‌عامل را انتخاب کنید." if rows else "در حال حاضر راهنمای فعالی وجود ندارد."
-    await edit_or_send(
+    intro = (await asyncio.to_thread(bot_domain.texts, ("guides_intro",)))["guides_intro"]
+    text = intro if rows else "در حال حاضر راهنمای فعالی وجود ندارد."
+    await screen(
         callback,
-        f"<b>آموزش اتصال</b>\n{text}",
+        f"<b>آموزش اتصال</b>\n{text}".rstrip(),
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        await asyncio.to_thread(bot_domain.banner, "guides") if rows else None,
     )
 
 
