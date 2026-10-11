@@ -127,11 +127,11 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 | Customer 360 navigation/context | TASK 1 | Implemented, browser-emulated |
 | Spotlight across verified read-only indexes/routes | TASK 1 | Implemented + verified locally; exact-match identity search (owner decision O2) |
 | Accurate read-only Flowboard/Pulse where supported | TASK 1 | Implemented in limited, truthful form; fulfillment queues exact via `GET /admin/orders?fulfillment=` (O3); Pulse never presents group verification as live health |
-| Support Inbox, threads, assignments, protected attachments | TASK 2 | Planned (backend foundation exists) |
-| Broadcast composer, audience count, safe Telegram source flow, progress | TASK 2 | Planned (backend foundation exists) |
-| Notification template Studio and mandatory protection | TASK 2 | Planned (backend foundation exists) |
-| Notification threshold/support config existing settings editor | TASK 2 | Planned, fields gated by backend contracts |
-| Cross-task mobile regression/security checks | TASK 2 | Planned |
+| Support Inbox, threads, assignments, protected attachments | TASK 2 | Implemented on `feat/phase5-b2b-communications`; verified locally + browser-emulated (Chromium); real devices not tested |
+| Broadcast composer, audience count, safe Telegram source flow, progress | TASK 2 | Implemented (text from Web; copy/forward by verified bot handoff); failed vs uncertain separated; verified locally + browser-emulated |
+| Notification template Studio and mandatory protection | TASK 2 | Implemented (complete backend catalog, per-template stale-checked save); verified locally + browser-emulated |
+| Notification threshold/support config existing settings editor | TASK 2 | Implemented over the existing contracts; persistence and effect verified locally |
+| Cross-task mobile regression/security checks | TASK 2 | All 40 TASK 1 routes + 7 B2B routes at 8 widths × Light/Dark (Chromium); WebKit and real devices not available |
 | B3 advanced BI/backup/content and Phase 6 customer UI polish | Later phases | Deferred, explicitly retained |
 
 ### TASK 1 progress — 2026-10-11 (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`)
@@ -177,6 +177,21 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
   `build_overview` (Mission Control logic unchanged), TestOffer resets, plan stock, block/unblock.
 - Verified locally with real PostgreSQL and fake Telegram transport; real Telegram clients and live
   PasarGuard not exercised. Owner questions Q-T1–Q-T3 recorded in the checkpoint.
+
+### TASK 2 progress — 2026-10-11 (`docs/PHASE5B2B_CHECKPOINT.md`)
+
+- Base `origin/main` 3ff1452 (PR #24 + PR #25 merged, CI #120 green); branch
+  `feat/phase5-b2b-communications`; no migration, no new permission code; no PR/merge/deploy.
+- Delivered §3.1–§3.3: Support Inbox (real queues, exact search, keyset history, events, reply,
+  private attachments, assign/priority/close/reopen, stale/idempotent handling, permission-scoped
+  customer context), broadcast workspace (approved audiences, counts, text composer, confirmation,
+  persisted progress, bot handoff for copy/forward), notification Studio (complete catalog,
+  variables, preview, mandatory protection, restore, stale-checked per-template save), threshold
+  and support settings editors; Mission Control, Workboard, Flex 360 and Spotlight integration.
+- Shared support admin operations accept the authenticated Web session as well as the verified
+  Telegram principal; neither is fabricated from the other.
+- Open owner questions: Q-T1–Q-T3 unchanged; new Q-B1 (bot ticket context vs Web separation).
+- Not tested: WebKit, real Android/iOS devices, real Telegram clients.
 
 ## 6. Required acceptance and reporting discipline
 
