@@ -87,16 +87,35 @@ export function useAction(): ActionState {
 }
 
 // Filter/page state that survives navigating to a detail page and back (per-tab, best effort).
-export function usePersistedState<T>(key: string, initial: T): [T, (value: T) => void] {
+// `fromUrl` lets a validated deep link (e.g. /services?state=error from Mission Control) override
+// the stored value once; the query is then removed so later edits are not overridden again.
+export function usePersistedState<T>(
+  key: string,
+  initial: T,
+  fromUrl?: (params: URLSearchParams) => Partial<T> | null,
+): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(initial);
+  const parse = useRef(fromUrl);
   useEffect(() => {
+    let next: T | null = null;
     try {
       const stored = sessionStorage.getItem(`admin:${key}`);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore once after mount
-      if (stored) setValue(JSON.parse(stored) as T);
+      if (stored) next = JSON.parse(stored) as T;
     } catch {
       // Storage may be unavailable; the screen works without it.
     }
+    const linked = parse.current?.(new URLSearchParams(window.location.search)) ?? null;
+    if (linked) {
+      next = { ...initial, ...linked };
+      try {
+        sessionStorage.setItem(`admin:${key}`, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      window.history.replaceState(window.history.state, "", window.location.pathname);
+    }
+    if (next !== null) setValue(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial is a constant default
   }, [key]);
   const update = useCallback(
     (next: T) => {
@@ -110,4 +129,12 @@ export function usePersistedState<T>(key: string, initial: T): [T, (value: T) =>
     [key],
   );
   return [value, update];
+}
+
+// Accepts a single allow-listed query value, for deep links into list filters.
+export function linkedValue<K extends string>(name: K, allowed: readonly string[]) {
+  return (params: URLSearchParams): Partial<Record<K, string>> | null => {
+    const value = params.get(name);
+    return value && allowed.includes(value) ? ({ [name]: value } as Partial<Record<K, string>>) : null;
+  };
 }
