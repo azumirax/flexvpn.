@@ -9,6 +9,7 @@ x-backend: &backend
     FLEXVPN_REDIS_URL: redis://redis:6379/0
     FLEXVPN_CONFIG_FILE: /run/flexvpn/bootstrap.json
     FLEXVPN_PRIVATE_STORAGE_ROOT: /var/lib/flexvpn/private
+    FLEXVPN_BACKUP_ROOT: /var/lib/flexvpn/backups
 
 services:
   db:
@@ -43,6 +44,7 @@ services:
     <<: *backend
     volumes:
       - "private-files:/var/lib/flexvpn/private"
+      - "backups:/var/lib/flexvpn/backups"
       - "configuration:/run/flexvpn:ro"
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
@@ -55,8 +57,12 @@ services:
       retries: 6
   worker:
     <<: *backend
-    volumes: ["private-files:/var/lib/flexvpn/private"]
-    command: ["celery", "-A", "flexvpn.worker:app", "worker", "--loglevel=WARNING", "--concurrency=2"]
+    volumes:
+      - "private-files:/var/lib/flexvpn/private"
+      - "backups:/var/lib/flexvpn/backups"
+    # Embedded beat drives the DB-locked schedules (payments, customers, subscriptions,
+    # backups); run exactly one worker with --beat per deployment.
+    command: ["celery", "-A", "flexvpn.worker:app", "worker", "--beat", "--schedule=/tmp/celerybeat-schedule", "--loglevel=WARNING", "--concurrency=2"]
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -116,3 +122,4 @@ volumes:
   redis:
   configuration:
   private-files:
+  backups:

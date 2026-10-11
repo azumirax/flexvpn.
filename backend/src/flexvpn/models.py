@@ -2798,7 +2798,8 @@ class BackupRun(Base):
             "trigger IN ('manual','scheduled','emergency')", name="ck_backup_run_trigger"
         ),
         CheckConstraint(
-            "state IN ('running','succeeded','failed','deleted')", name="ck_backup_run_state"
+            "state IN ('queued','running','succeeded','failed','deleted')",
+            name="ck_backup_run_state",
         ),
         CheckConstraint(
             "state != 'succeeded' OR (archive_name IS NOT NULL AND byte_size IS NOT NULL "
@@ -2807,6 +2808,9 @@ class BackupRun(Base):
         ),
         CheckConstraint(
             "(state = 'deleted') = (deleted_at IS NOT NULL)", name="ck_backup_run_deleted"
+        ),
+        CheckConstraint(
+            "state != 'running' OR lease_until IS NOT NULL", name="ck_backup_run_lease"
         ),
         CheckConstraint(
             "delivery_state IN ('not_configured','pending','sent','failed')",
@@ -2821,13 +2825,13 @@ class BackupRun(Base):
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     trigger: Mapped[str] = mapped_column(String(16))
-    state: Mapped[str] = mapped_column(String(16), server_default="running")
+    state: Mapped[str] = mapped_column(String(16), server_default="queued")
     requested_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
     policy_id: Mapped[UUID | None] = mapped_column(ForeignKey("backup_policies.id"))
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
-    lease_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archive_name: Mapped[str | None] = mapped_column(String(100), unique=True)
     byte_size: Mapped[int | None] = mapped_column(BigInteger)

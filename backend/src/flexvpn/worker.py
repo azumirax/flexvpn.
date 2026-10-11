@@ -19,7 +19,22 @@ app.conf.beat_schedule = {
     "payment-operations": {"task": "flexvpn.payment_operations", "schedule": 30.0},
     "customer-operations": {"task": "flexvpn.customer_operations", "schedule": 60.0},
     "subscription-operations": {"task": "flexvpn.subscription_operations", "schedule": 60.0},
+    "backup-operations": {"task": "flexvpn.backup_operations", "schedule": 60.0},
 }
+
+
+@app.task(name="flexvpn.backup_operations")  # type: ignore[untyped-decorator]
+def backup_operations() -> None:
+    """Queued/scheduled backups (DB-locked, one at a time) and optional Telegram delivery."""
+    from sqlalchemy import create_engine
+
+    from flexvpn.backups import process, telegram_sender
+
+    engine = create_engine(settings.database_url.get_secret_value())
+    try:
+        process(engine, settings, telegram_sender(settings))
+    finally:
+        engine.dispose()
 
 
 @app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]

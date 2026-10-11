@@ -25,11 +25,21 @@ jobs:
     env:
       FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@localhost:5432/flexvpn_test
       TEST_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@localhost:5432/flexvpn_test
+      # The real backup/restore drill must run in CI with client tools matching the server.
+      FLEXVPN_PG_BIN_DIR: /usr/lib/postgresql/17/bin
+      FLEXVPN_REQUIRE_BACKUP_TOOLS: "1"
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+      - name: Install PostgreSQL 17 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.12.19"
@@ -176,6 +186,9 @@ jobs:
               raise AssertionError("bot configuration volume must be read-only")
           build_router()
           PY
+      - name: Verify backup tooling in the worker image
+        run: |
+          docker compose run --rm -T --no-deps worker sh -c 'pg_dump --version && test "$(pg_dump --version | sed -E "s/[^0-9]*([0-9]+).*/\\1/")" -ge 17 && test -d /var/lib/flexvpn/backups && test "$(stat -c %a /var/lib/flexvpn/backups)" = 700'
       - name: Collect logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100
