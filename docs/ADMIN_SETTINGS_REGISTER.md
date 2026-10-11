@@ -33,7 +33,7 @@ financial and refund finality, safe provider mutation rules, audit.
 | `sms_device` · گوشی پیامک | Device identity, label, enabled, signing key | RW | `GET /admin/payments/devices` | `save_device` (+`store_signing_key`) via `POST /admin/payments/devices[/{id}]` | key 32–512 bytes, private storage; identity immutable | `sms.manage` | پیامک بانکی · Editable (key write-only) | audit; update forces re-authentication | `test_admin_finance.py` |
 | `sms_mapping` · اتصال مقصد به گوشی/سیم | Destination ↔ device/SIM/account | RW | devices view | `map_destination` via `POST /admin/payments/mappings` | SIM 1–16, account digits hashed | `sms.manage` | پیامک بانکی · Editable (digits write-only) | audit | `test_sms_settlement.py` mapping ambiguity |
 | `bank` · بانک | Bank name/key/active | RW | `GET /admin/payments/banks` | `save_bank` via `POST /admin/payments/banks[/{id}]` | key `^[a-z0-9_-]{1,64}$` | `payments.manage` | بانک‌ها و کارت‌ها · Editable | `bank.saved` audit; attempts snapshot `bank_name` | `test_admin_finance.py` |
-| `bank.icon_asset_id` · نماد بانک | Bank icon | R | banks view | none (no icon asset upload/registry) | — | — | Read-only (kept on save) | — | — · **Missing**: asset upload contract; deferred (B3/Phase 6) |
+| `bank.icon_asset_id` · نماد بانک | Bank icon | RW (B3) | banks view, `GET /admin/payments/bank-icons` | `media_assets.set_bank_icon` via `POST /admin/payments/banks/{id}/icon` (asset upload `POST /admin/assets`, purpose `bank_icon`) | byte-sniffed PNG/JPEG/WebP ≤ 512 KB, 32–1024 px, ratio ≤ 2; archived/banner assets refused | `payments.manage` | آیکون بانک‌ها · Editable | `bank.saved` + `asset.*` audit; payment attempts snapshot the icon; checkout display is Phase 6 | `test_phase5b3_content.py` |
 | `destination` · کارت/حساب/شبا | Transfer destinations, replacement | RW | banks view (masked) | `store_transfer_details`+`create_destination`, `set_destination_state` | number write-only; identity immutable → replace by new + archive | `payments.manage` | بانک‌ها و کارت‌ها · Editable | `destination.saved`; attempts keep `destination_id` | `test_payments.py`, `test_admin_finance.py` |
 | `refund_policy.enabled / time_seconds / traffic_bytes / policy_text` · سیاست بازپرداخت | Self-service + eligibility limits (defaults OFF, 24 h, 200 MB decimal) | RW | `GET /admin/refunds/policy` | `refunds.publish_policy` via `POST /admin/refunds/policy` | `refund_policies`; `PolicyInput` | read `refunds.read`, write `refunds.policy.manage` | تنظیمات مالی · Editable | New row per publish, `refund.configured`; cases freeze `policy_id` + evidence | `test_refunds.py`, `test_admin_finance.py` |
 | `referral_policy.rate_bps` · نرخ پورسانت | Direct one-level commission | RW | `GET /admin/customer-controls/referral-rate`, `/admin/referrals/policies` | `referrals.publish_rate` via `POST …/referral-rate` | 0–10000 bps | read `referral.read`, write `referral.manage` | تنظیمات مالی · Editable; history on معرفی و پورسانت | New row per publish; commission stores `policy_id`; absent policy ⇒ 0 | `test_promotions_controls.py`, `test_admin_finance.py` |
@@ -49,17 +49,17 @@ financial and refund finality, safe provider mutation rules, audit.
 | Plans, prices, costs, durations, traffic, categories | RW | `/admin/catalog/*` | پلن‌ها و قیمت (B1, done) | Immutable versions |
 | Inventory, renewal stock toggle | RW | `/admin/inventory/*` | موجودی (B1, done) | |
 | Provider Groups/Profiles, TestOffers | RW | B1 APIs | B1 screens (done) | Credentials stay server-side |
-| Service validity / auto-renew settings | RW | `/admin/service-validity/settings`, `/admin/auto-renew/settings` | Later (B3 settings console) | API exists; no B2A UI |
+| Service validity / auto-renew settings | RW | `/admin/service-validity/settings`, `/admin/auto-renew/settings` | B3 — done (تنظیمات ربات) | Validity shown read-only: only one approved value |
 | Notification thresholds (80/90 %, 24 h/6 h) | RW | `/admin/notification-settings` | B2B — done (استودیوی اعلان‌ها › آستانهٔ هشدارها) | Q45/F22 |
 | Notification templates | RW | `/admin/customer-controls/notifications`, `…/notification-templates[/{event}]` | B2B — done (استودیوی اعلان‌ها) | |
-| Channel membership | RW | `/admin/customer-controls/channels` | B3 | |
-| Guides / client imports | RW | `/admin/customer-controls/guides` | B3 | |
+| Channel membership | RW | `/admin/customer-controls/channels` | B3 — done (کانال‌های اجباری) | |
+| Guides / client imports | RW | `/admin/customer-controls/guides` | B3 — done (راهنمای اتصال) | import templates stored; bot import buttons still need the HTTPS redirect design |
 | Support configuration | RW | `/admin/customer-controls/support` | B2B — done (تنظیمات پشتیبانی) | |
 | Broadcasts | operation | `/admin/customer-controls/broadcasts` | B2B — done (ارسال همگانی) | |
-| Bot appearance / premium emoji | RW (bot-side) | Telegram admin panel | B3 | |
-| Maintenance switch and message | partial (charging gate) | — | B3 | Native rendering deferred |
-| Backup interval / retention | — | — | B3 | Q55 |
-| Terms / privacy / site copy / banners | — | — | B3 | Q56 |
+| Bot appearance / premium emoji | RW | Telegram admin panel + `/admin/bot-appearance/*` | B3 — done (ایموجی‌های ربات) | new custom IDs only via Telegram |
+| Maintenance switch and message | RW | `/admin/maintenance` | B3 — done (تنظیمات ربات) | bot middleware + charging gate |
+| Backup interval / retention | RW | `/admin/backups/policy` | B3 — done (پشتیبان‌گیری) | Q55 |
+| Terms / privacy / bot copy / banners | RW | `/admin/content*`, `/admin/assets*` | B3 — done (متن‌ها و بنرهای ربات) | legal wording pending owner; no generic website exists |
 
 ## Flex OS TASK 1 (2026-10-11)
 
@@ -80,7 +80,6 @@ read-only `fulfillment` filter (no setting).
 | --- | --- | --- | --- | --- | --- |
 | Wallet top-up bonus tiers | Tiered % bonus | No top-up flow or tier model | Q34 | Yes (tiers, caps, promo vs cash) | Later |
 | Payment/checkout acknowledgment friction (F16) | Initial 5 s disabled acknowledgment; Admin-set count of prior successful visits/payments after which the friction is suppressed | No persisted checkout-UX setting and no per-customer successful visit/payment counter exposed to the Mini App; client timer alone is not security | §Payments, F16 (not a refund rule — earlier B2A text was wrong) | No (values approved, model missing) | Payment-only Mini App / checkout phase |
-| Bank icons | Upload/select icon | No icon asset registry/upload | Q27 | No | B3 / Phase 6 |
 | Abuse rules | Configurable abuse thresholds | No model | Q63 | Yes | Later |
 | Campaigns / lotteries | Configurable campaigns | No model beyond discount codes and grants | Q46 | Yes | Later |
 
@@ -101,3 +100,24 @@ explicitly. The «رو به اتمام» stock hint (≤ 5 units) is presentatio
 
 Not settings and not editable: queue semantics, three-open-ticket cap, seven-day customer reopen
 window, attachment types/10 MB, broadcast audiences, delivery retry/flood/uncertain rules.
+
+## Phase 5-B3 (2026-10-11)
+
+| Setting (key · Persian label) | Backend | Read path | Mutation path | Validation | Permission | Admin page · UI | Versioning · audit · effect | Tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `maintenance.customer_bot_enabled / message` · حالت نگهداری | RW | `GET /admin/maintenance` | `POST /admin/maintenance` (`expected_revision`); owner CLI `python -m flexvpn.bot_content enable-bot` | message 1–1000, no braces | `maintenance.manage` | تنظیمات ربات · Editable (confirmed) | new `customer_configurations(kind=maintenance)` row, `maintenance.changed`; bot middleware + auto-renew gate | `test_phase5b3_content.py` |
+| `content.texts[slot]` · متن‌های ربات (welcome, dashboard_title, store_intro, guides_intro, referral_intro, terms, privacy) | RW | `GET /admin/content` | `POST /admin/content/texts/{slot}` (`null` = default), `POST /admin/content/preview` | per-slot max length; only `{{emoji:key}}` | `content.manage` | متن‌ها و بنرهای ربات · Editable | new `kind=content` row, `content.published`; bot screens | same |
+| `content.banners[store|guides]` · بنر | RW | same | `POST /admin/content/banners/{slot}` | active `banner` asset | `content.manage` | same | same; bot photo screen with text fallback | same |
+| `media_asset` · تصویر | RW (operation) | `GET /admin/assets?purpose=` | `POST /admin/assets`, `POST /admin/assets/{id}/archive` | header-sniffed PNG/JPEG/WebP, size/dimension bounds; in-use cannot be archived | `content.manage` (banner) / `payments.manage` (bank icon) | متن‌ها و بنرها / آیکون بانک‌ها | `asset.uploaded/archived` | same |
+| `backup_policy.*` · زمان‌بندی پشتیبان | RW | `GET /admin/backups` | `POST /admin/backups/policy` (`expected_revision`) | interval 1–168 h, retention 1–60, receipts 0–200, booleans | read `backups.read`, write `backups.manage` | پشتیبان‌گیری و بازیابی · Editable | append-only `backup_policies`, `backup.configured`; worker schedule | `test_phase5b3_backups.py` |
+| `FLEXVPN_BACKUP_*`, `FLEXVPN_PG_BIN_DIR`, `FLEXVPN_REPORT_EXPORT_MAX_ROWS` | deployment env | status shows configured/unconfigured only | environment | typed `Settings` | — | read-only status | not secrets in UI/logs | backup/report tests |
+| `auto_renew.*` · تمدید خودکار | RW (existing) | `GET /admin/auto-renew/settings` | `POST /admin/auto-renew/settings` | existing | `auto_renew.read/manage` | تنظیمات ربات · Editable | existing `renewal.configured` | existing |
+| `channels` / `guides` | RW (existing) | `configuration/{kind}` | existing POSTs | existing + Web validation | `channels.manage` / `guides.manage` | کانال‌ها / راهنمای اتصال · Editable | existing | existing |
+| `bot_appearance.*` · ایموجی | RW (existing domain) | `GET /admin/bot-appearance/emoji` | `/admin/bot-appearance/{master,emoji/{key},emoji/{key}/reset}` | no Web entry of new IDs | `bot_appearance.manage` | ایموجی‌های ربات · Editable | `bot_appearance_events` | same |
+
+Still **not** implemented (owner/legal/phase dependency, no fake forms): wallet top-up bonus tiers
+(Q34), F16 checkout acknowledgment (checkout phase), manual SMS↔payment linking and raw SMS browser,
+abuse thresholds (Q63), campaigns/lotteries (Q46), non-buyer/reseller broadcast segments (Q51), Admin
+login throttling (release hardening), data-retention/erasure deadlines (legal). Net-profit recognition is an
+owner-approved fixed policy (`PHASE5B3_CHECKPOINT.md` §4), not an editable setting; a VAT rate
+is not configured.

@@ -368,3 +368,25 @@ guard entry (`useLeaveGuard`) so every Back path reaches it before leaving the p
   request. Web broadcasts are text only; copy/forward stays in the bot (verified private-chat source).
 - BFF: exact allow-list entries plus two dedicated relays (`/api/support/attachments/...`,
   `/api/support/tickets/.../attachment-reply`) with the receipt relay's protections.
+
+## Phase 5-B3 advanced administration
+
+- `business_reports` (pure read-only aggregate SQL over immutable order/funding/settlement/refund/
+  commission rows; Tehran/Jalali boundaries; report registry with per-family GLOBAL permissions;
+  owner-approved net profit from one union of revenue/refund/COGS/commission/ledger-credit parts
+  shared by dashboard periods, series and the daily profit report) +
+  `report_export` (stdlib CSV/XLSX writers) + `reports_api`. Exports run on one REPEATABLE READ
+  snapshot and append `report_exports` + audit before streaming.
+- `backups` (snapshot-consistent `pg_dump`, private-file selection, manifest, verification, retention,
+  DB-locked singleton runs, optional Telegram delivery through an injected sender) + `backups_api`
+  (status/policy/run/download/delete/verify) + `backup_cli` (verify, disposable drill, staged
+  restore after an emergency backup). Restore never replaces the live database or files in place.
+- `bot_content` (typed versioned content and maintenance in `customer_configurations`) and
+  `media_assets` (byte-validated image registry over `FileService`) + `content_api`. The bot reads
+  them through `BotDomain.texts/banner/bot_available` and `MaintenanceMiddleware`; the auto-renew
+  gate also honours maintenance.
+- Worker: `flexvpn.backup_operations` on the existing beat schedule; Compose now runs one worker with
+  embedded beat. Image includes the PostgreSQL client; backups live in a separate 0700 volume.
+- Admin Web: dedicated BFF relays for binary data (`/api/reports/[report]/export`,
+  `/api/backups/[id]/download`, `/api/assets`, `/api/assets/[id]`); everything else via the
+  allow-listed JSON proxy.

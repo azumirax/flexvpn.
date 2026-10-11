@@ -193,6 +193,17 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 - Open owner questions: Q-T1–Q-T3 unchanged; new Q-B1 (bot ticket context vs Web separation).
 - Not tested: WebKit, real Android/iOS devices, real Telegram clients.
 
+### Phase 5-B3 progress — 2026-10-11 (`docs/PHASE5B3_CHECKPOINT.md`)
+
+- Base `origin/main` e132881 (PR #27); branch `feat/phase5-b3-advanced-management`; migration 0023;
+  seven new permission codes (owner-only by default); no PR/merge/deploy.
+- New Flex OS workspaces «کسب‌وکار و گزارش‌ها» (داشبورد کسب‌وکار, گزارش‌ها و خروجی‌ها) and «تنظیمات»
+  (hub, تنظیمات ربات, کانال‌ها, راهنمای اتصال, متن‌ها و بنرها, ایموجی‌ها, آیکون بانک‌ها); «پشتیبان‌گیری و
+  بازیابی» under سیستم. Mission Control stays the operational home; Spotlight lists the new pages and
+  settings by server permission.
+- Net profit implemented under the owner-approved recognition policy (2026-10-11); restore is an
+  operator procedure (no HTTP restore).
+
 ## 6. Required acceptance and reporting discipline
 
 A task's completion report must include: base/head SHA, branch, implemented and NOT implemented items, changed Admin pages/routes, backend API changes and migrations if any, permissions, mobile tested viewports, actual focused/full test counts, CI run URL/result or pending state, remaining owner questions and explicit confirmation no PR/merge/deploy. The current task may update its own matrix rows; do not mark future task rows complete. Owner decides PR creation/merging between TASK 1 and TASK 2. Do not let broad design work hide missing B2B functionality or vice versa.

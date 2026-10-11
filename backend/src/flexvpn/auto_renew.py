@@ -274,7 +274,15 @@ def _evaluate(
         _state(session, sub, pref, "DISABLED_BY_USER", "user_disabled")
         return pref
     config = current(session)[1].auto
-    if pref.admin_paused or not config.engine_enabled or not config.user_bot_enabled:
+    from flexvpn.bot_content import maintenance_active
+
+    # Maintenance pauses charging only; the customer's desired preference is preserved.
+    if (
+        pref.admin_paused
+        or not config.engine_enabled
+        or not config.user_bot_enabled
+        or maintenance_active(session)
+    ):
         _state(session, sub, pref, "ADMIN_PAUSED", "engine_or_bot_paused")
         return pref
     if not _eligible(session, sub):

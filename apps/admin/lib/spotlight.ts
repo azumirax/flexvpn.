@@ -93,6 +93,11 @@ const SETTINGS: readonly Omit<LocalEntry, "kind">[] = [
   { id: "set-inventory", title: "موجودی و ظرفیت فروش", subtitle: "موجودی", href: "/inventory", icon: "inventory", keywords: ["ظرفیت", "stock"], permissions: ["inventory.read"] },
   { id: "set-notification-templates", title: "متن اعلان‌های خودکار ربات", subtitle: "استودیوی اعلان‌ها", href: "/notifications", icon: "bell", keywords: ["قالب", "پیام خودکار", "template"], permissions: ["notification_settings.read"] },
   { id: "set-alert-thresholds", title: "آستانهٔ هشدار مصرف و زمان", subtitle: "استودیوی اعلان‌ها", href: "/notifications?tab=thresholds", icon: "bell", keywords: ["۸۰٪", "هشدار حجم", "threshold"], permissions: ["notification_settings.read"] },
+  { id: "set-maintenance", title: "حالت نگهداری ربات کاربران", subtitle: "تنظیمات ربات", href: "/bot-settings", icon: "power", keywords: ["نگهداری", "خاموش کردن ربات", "maintenance"], permissions: ["maintenance.manage"] },
+  { id: "set-auto-renew", title: "تمدید خودکار", subtitle: "تنظیمات ربات", href: "/bot-settings", icon: "power", keywords: ["تمدید خودکار", "auto renew", "آستانه"], permissions: ["auto_renew.read"] },
+  { id: "set-policies", title: "قوانین استفاده و حریم خصوصی", subtitle: "متن‌ها و بنرهای ربات", href: "/content", icon: "palette", keywords: ["قوانین", "حریم خصوصی", "terms", "privacy"], permissions: ["content.manage"] },
+  { id: "set-banners", title: "بنر صفحه‌های ربات", subtitle: "متن‌ها و بنرهای ربات", href: "/content", icon: "image", keywords: ["بنر", "تصویر", "banner"], permissions: ["content.manage"] },
+  { id: "set-backup-schedule", title: "زمان‌بندی و نگه‌داری پشتیبان", subtitle: "پشتیبان‌گیری و بازیابی", href: "/backups", icon: "backup", keywords: ["بکاپ", "backup", "retention"], permissions: ["backups.read"] },
   { id: "set-support", title: "دکمه و پیام پشتیبانی ربات", subtitle: "تنظیمات پشتیبانی", href: "/support-settings", icon: "support", keywords: ["تماس", "پشتیبانی"], permissions: ["support.manage"] },
   { id: "set-profiles", title: "پروفایل‌های ساخت سرویس", subtitle: "سرویس‌دهنده", href: "/providers", icon: "providers", keywords: ["profile", "گروه"], permissions: ["providers.read"] },
 ];

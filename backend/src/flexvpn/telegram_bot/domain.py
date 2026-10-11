@@ -915,6 +915,49 @@ class BotDomain(OperationsMixin, AdminQuickMixin):
         with Session(self.engine) as session:
             return SupportConfiguration.model_validate(customer_content(session, actor, "support"))
 
+    def bot_available(self, actor: VerifiedCustomerPrincipal) -> tuple[bool, str]:
+        """(may use the customer bot now, maintenance message); active admins always may."""
+        from flexvpn.bot_content import current_maintenance
+
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            _, config = current_maintenance(session)
+            if config.customer_bot_enabled:
+                return True, config.message
+            admin = session.scalar(
+                select(Admin.id).where(Admin.user_id == user_id, Admin.is_active.is_(True))
+            )
+            return admin is not None, config.message
+
+    def texts(self, keys: tuple[str, ...]) -> dict[str, str]:
+        """Admin-edited (or default) texts as safe Telegram HTML with registry emoji."""
+        from flexvpn.bot_appearance import DEFAULT_EMOJIS, render_message
+        from flexvpn.bot_content import PLACEHOLDER, TEXTS, current_content, render
+
+        with Session(self.engine) as session:
+            _, content = current_content(session)
+            raw = {key: content.texts.get(key, TEXTS[key].default) for key in keys}
+            used = {name for text in raw.values() for name in PLACEHOLDER.findall(text)}
+            emoji = {name: render_message(session, name) for name in used if name in DEFAULT_EMOJIS}
+            return {key: render(text, emoji) for key, text in raw.items()}
+
+    def banner(self, slot: str) -> bytes | None:
+        """The active banner image for a screen, or None (missing/archived never breaks it)."""
+        from flexvpn.bot_content import banner_slots
+        from flexvpn.models import MediaAsset
+
+        with Session(self.engine) as session:
+            asset_id = banner_slots(session).get(slot)
+            asset = session.get(MediaAsset, asset_id) if asset_id else None
+            if asset is None or asset.archived_at is not None:
+                return None
+            file_id = asset.file_id
+        try:
+            with self.files.open(file_id) as stream:
+                return stream.read()
+        except (LookupError, OSError, ValueError):
+            return None
+
     def admin_id(self, actor: VerifiedCustomerPrincipal) -> UUID | None:
         with Session(self.engine) as session:
             user_id = require_customer(session, actor)

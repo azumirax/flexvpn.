@@ -4,14 +4,21 @@ import asyncio
 from collections.abc import Mapping
 
 from aiogram import Bot
-from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.channel_membership import verify_telegram_membership
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot.dashboard import render_png
 from flexvpn.telegram_bot.domain import BotDomain, DashboardView
-from flexvpn.telegram_bot.ui import button, dashboard_message, edit_or_send, keyboard, money_toman
+from flexvpn.telegram_bot.ui import (
+    button,
+    dashboard_message,
+    edit_or_send,
+    keyboard,
+    money_toman,
+    safe,
+)
 
 Event = Message | CallbackQuery
 MAIN_MENU_EMOJI_KEYS = (
@@ -95,6 +102,24 @@ async def ensure_current_membership(
     return verified
 
 
+async def show_maintenance(event: Event, message: str) -> None:
+    rows = [
+        [button("ارتباط با پشتیبانی", callback_data="menu:support")],
+        [button("بررسی دوباره", callback_data="maintenance:recheck")],
+    ]
+    await edit_or_send(event, f"⚙️ <b>در حال به‌روزرسانی</b>\n{safe(message)}", keyboard(rows))
+
+
+async def screen(
+    event: Event, text: str, reply_markup: InlineKeyboardMarkup, image: bytes | None
+) -> None:
+    """A screen with an optional Admin-managed banner; without one it is a normal edit."""
+    if image is None:
+        await edit_or_send(event, text, reply_markup)
+    else:
+        await dashboard_message(event, caption=text, image=image, reply_markup=reply_markup)
+
+
 async def show_dashboard(
     event: Event,
     domain: BotDomain,
@@ -108,9 +133,10 @@ async def show_dashboard(
         MAIN_MENU_EMOJI_KEYS,
     )
     rows = main_menu_rows(view, emoji)
-    lead = "خوش آمدید!\n\n" if first else ""
+    texts = await asyncio.to_thread(domain.texts, ("welcome", "dashboard_title"))
+    lead = f"{texts['welcome']}\n\n" if first and texts["welcome"] else ""
     caption = (
-        f"{lead}<b>داشبورد FlexVPN</b>\n"
+        f"{lead}<b>{texts['dashboard_title']}</b>\n"
         f"کیف پول: <b>{money_toman(view.stats.wallet_rial)} تومان</b>\n"
         f"سرویس فعال: <b>{view.stats.active_services}</b>\n"
         f"زیرمجموعه‌ها: <b>{view.stats.referrals}</b>"

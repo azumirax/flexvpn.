@@ -6,9 +6,10 @@ export type IconKey =
   | "home" | "audit" | "user" | "users" | "services" | "catalog" | "inventory"
   | "providers" | "test" | "admins" | "roles" | "menu" | "orders" | "payments" | "bank" | "sms"
   | "wallet" | "finance" | "refund" | "discount" | "referral" | "reseller" | "settings"
-  | "flow" | "pulse" | "search" | "support" | "inbox" | "broadcast" | "bell" | "chat";
+  | "flow" | "pulse" | "search" | "support" | "inbox" | "broadcast" | "bell" | "chat"
+  | "chart" | "report" | "backup" | "palette" | "channel" | "guide" | "image" | "power" | "spark";
 
-export type WorkspaceKey = "operations" | "customers" | "commerce" | "support" | "catalog" | "system";
+export type WorkspaceKey = "business" | "operations" | "customers" | "commerce" | "support" | "catalog" | "settings" | "system";
 
 export interface Workspace {
   key: WorkspaceKey;
@@ -18,13 +19,28 @@ export interface Workspace {
 
 // Order is the sidebar order. A workspace is shown only when it holds at least one visible route.
 export const WORKSPACES: readonly Workspace[] = [
+  { key: "business", title: "کسب‌وکار و گزارش‌ها", icon: "chart" },
   { key: "operations", title: "مرکز عملیات", icon: "home" },
   { key: "customers", title: "مشتریان", icon: "users" },
   { key: "commerce", title: "فروش و امور مالی", icon: "finance" },
   { key: "support", title: "پشتیبانی و ارتباطات", icon: "support" },
   { key: "catalog", title: "پلن‌ها و سرویس‌ها", icon: "catalog" },
-  { key: "system", title: "سیستم و مدیریت", icon: "settings" },
+  { key: "settings", title: "تنظیمات", icon: "settings" },
+  { key: "system", title: "سیستم و مدیریت", icon: "admins" },
 ];
+
+// Report families each keep their own read permission (see backend REPORTS registry).
+export const REPORT_PERMISSIONS = [
+  "business_dashboard.read", "refunds.read", "referral.read", "wallet_admin.read", "subscriptions.read",
+  "inventory.read", "support_tickets.read", "broadcasts.manage", "audit.read",
+] as const;
+
+// Every settings destination; the hub shows only the ones the session can open.
+export const SETTINGS_PERMISSIONS = [
+  "maintenance.manage", "auto_renew.read", "subscriptions.read", "channels.manage", "guides.manage",
+  "content.manage", "bot_appearance.manage", "payments.manage", "notification_settings.read",
+  "support.manage", "refunds.read", "referral.read", "sms.read", "backups.read",
+] as const;
 
 export interface AdminRoute {
   path: string;
@@ -52,6 +68,16 @@ export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "sub
 export const SUPPORT_READ = "support_tickets.read";
 
 export const ADMIN_ROUTES: readonly AdminRoute[] = [
+  {
+    path: "/business", title: "داشبورد کسب‌وکار", icon: "chart", group: "business", permissions: ["business_dashboard.read"], order: 5,
+    keywords: ["فروش", "درآمد", "سود", "مشتری برتر", "kpi", "dashboard", "sales"],
+    help: { title: "داشبورد کسب‌وکار", text: "فروش‌های تسویه‌شده با مبلغ ثبت‌شده در سفارش، مشتریان فعال و پرخریدترین مشتریان. سود خالص تا تأیید روش محاسبه توسط مالک نمایش داده نمی‌شود." },
+  },
+  {
+    path: "/reports", title: "گزارش‌ها و خروجی‌ها", icon: "report", group: "business", permissions: REPORT_PERMISSIONS, order: 6,
+    keywords: ["گزارش", "اکسل", "csv", "xlsx", "خروجی", "export"],
+    help: { title: "گزارش‌ها و خروجی‌ها", text: "هر گزارش فقط با دسترسی خودش دیده می‌شود. خروجی CSV/Excel دقیقاً همان فیلتر فعلی را دارد و در لاگ فعالیت‌ها ثبت می‌شود." },
+  },
   {
     path: "/", title: "مرکز عملیات", icon: "home", group: "operations", permissions: [], order: 10,
     keywords: ["خانه", "داشبورد", "home", "mission"],
@@ -109,7 +135,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/wallets", title: "کیف پول کاربران", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
   {
     path: "/finance", title: "امور مالی", icon: "finance", group: "commerce", permissions: ["payment_review.read", "wallet_admin.read"], order: 75, keywords: ["دفتر کل", "journal", "سند"],
-    help: { title: "امور مالی", text: "پرداخت‌های تأییدشده و اسناد دفتر کل به‌صورت فقط‌خواندنی. گزارش سود و خروجی فایل در فاز بعد اضافه می‌شود." },
+    help: { title: "امور مالی", text: "پرداخت‌های تأییدشده و اسناد دفتر کل به‌صورت فقط‌خواندنی. گزارش و خروجی فایل در «گزارش‌ها و خروجی‌ها» است." },
   },
   { path: "/refunds", title: "بازپرداخت‌ها", icon: "refund", group: "commerce", permissions: ["refunds.read"], order: 76, keywords: ["refund", "استرداد"] },
   { path: "/promotions", title: "تخفیف‌ها و اعتبار هدیه", icon: "discount", group: "commerce", permissions: ["discounts.read", "promotional.read"], order: 77, keywords: ["کد تخفیف", "discount", "هدیه"] },
@@ -122,6 +148,46 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     path: "/finance-settings", title: "تنظیمات مالی", icon: "settings", group: "commerce", order: 79,
     permissions: ["payments.manage", "refunds.read", "referral.read", "sms.read"], keywords: ["تنظیمات", "settings", "سیاست"],
     help: { title: "تنظیمات مالی", text: "فقط تنظیماتی که سرور واقعاً ذخیره و اجرا می‌کند. هر ذخیره نسخهٔ جدیدی می‌سازد و سفارش‌ها و پرداخت‌های قبلی با نسخهٔ خودشان باقی می‌مانند." },
+  },
+  {
+    path: "/settings", title: "تنظیمات سامانه", icon: "settings", group: "settings", permissions: SETTINGS_PERMISSIONS, order: 79.1,
+    keywords: ["تنظیمات", "settings", "پیکربندی"],
+    help: { title: "تنظیمات سامانه", text: "فهرست همهٔ تنظیمات واقعی که سرور ذخیره و اجرا می‌کند، فقط آن‌هایی که دسترسی‌شان را دارید." },
+  },
+  {
+    path: "/bot-settings", title: "تنظیمات ربات", icon: "power", group: "settings", permissions: ["maintenance.manage", "auto_renew.read", "subscriptions.read"], order: 79.2,
+    keywords: ["نگهداری", "خاموش", "maintenance", "تمدید خودکار", "اعتبار سرویس"],
+    help: { title: "تنظیمات ربات", text: "حالت نگهداری ربات کاربران، تمدید خودکار و قواعد شروع اعتبار سرویس." },
+  },
+  {
+    path: "/channels", title: "کانال‌های اجباری", icon: "channel", group: "settings", permissions: ["channels.manage"], order: 79.3,
+    keywords: ["کانال", "عضویت", "channel", "join"],
+    help: { title: "کانال‌های اجباری", text: "کانال‌هایی که کاربر قبل از استفاده از ربات باید عضوشان باشد. عضویت همیشه در سرور با تلگرام بررسی می‌شود؛ دکمهٔ «عضو شدم» مدرک نیست." },
+  },
+  {
+    path: "/guides", title: "راهنمای اتصال", icon: "guide", group: "settings", permissions: ["guides.manage"], order: 79.4,
+    keywords: ["آموزش", "دانلود برنامه", "v2rayng", "happ", "streisand", "netmod", "guide"],
+    help: { title: "راهنمای اتصال", text: "برنامهٔ پیشنهادی، جایگزین‌ها، لینک دانلود و راهنمای هر سیستم‌عامل که در «آموزش اتصال» ربات نمایش داده می‌شود." },
+  },
+  {
+    path: "/content", title: "متن‌ها و بنرهای ربات", icon: "palette", group: "settings", permissions: ["content.manage"], order: 79.5,
+    keywords: ["متن", "بنر", "قوانین", "حریم خصوصی", "خوش آمد", "content", "banner"],
+    help: { title: "متن‌ها و بنرهای ربات", text: "متن‌های قابل‌ویرایش ربات و تصویر بنر بعضی صفحه‌ها. متن به‌صورت ساده نمایش داده می‌شود؛ فقط {{emoji:نام}} مجاز است." },
+  },
+  {
+    path: "/emoji", title: "ایموجی‌های ربات", icon: "spark", group: "settings", permissions: ["bot_appearance.manage"], order: 79.6,
+    keywords: ["ایموجی", "پرمیوم", "emoji", "premium"],
+    help: { title: "ایموجی‌های ربات", text: "روشن/خاموش ایموجی پرمیوم و محل استفادهٔ هر ایموجی. شناسهٔ ایموجی پرمیوم فقط از ویرایشگر داخل ربات تلگرام گرفته می‌شود." },
+  },
+  {
+    path: "/bank-icons", title: "آیکون بانک‌ها", icon: "image", group: "settings", permissions: ["payments.manage"], order: 79.7,
+    keywords: ["لوگو بانک", "آیکون", "bank icon"],
+    help: { title: "آیکون بانک‌ها", text: "تصویر واقعی و مجاز هر بانک را بارگذاری و به بانک وصل کنید. هیچ لوگویی به‌صورت پیش‌فرض ساخته نمی‌شود." },
+  },
+  {
+    path: "/backups", title: "پشتیبان‌گیری و بازیابی", icon: "backup", group: "system", permissions: ["backups.read"], order: 79.8,
+    keywords: ["بکاپ", "backup", "restore", "بازیابی", "zip"],
+    help: { title: "پشتیبان‌گیری و بازیابی", text: "پشتیبان زمان‌بندی‌شده و دستی از پایگاه‌داده و فایل‌های خصوصی. بازیابی فقط با روال کنترل‌شدهٔ اپراتور و پس از پشتیبان اضطراری انجام می‌شود." },
   },
   { path: "/admins", title: "ادمین‌ها", icon: "admins", group: "system", permissions: ["admins.read"], order: 80, keywords: ["admin", "مدیر"] },
   { path: "/roles", title: "نقش‌ها", icon: "roles", group: "system", permissions: ["roles.read"], order: 85, keywords: ["role", "دسترسی", "permission"] },

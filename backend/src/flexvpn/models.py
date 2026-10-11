@@ -155,7 +155,10 @@ class AdminAuditLog(Base):
                 "'provider.test_deleted', "
                 "'ticket.replied', 'ticket.assigned', 'ticket.closed', 'ticket.reopened', "
                 "'ticket.priority_changed', 'customer.assigned', 'reseller.changed', "
-                "'reseller_price.set')"
+                "'reseller_price.set', 'report.exported', 'backup.configured', "
+                "'backup.created', 'backup.downloaded', 'backup.deleted', 'backup.verified', "
+                "'maintenance.changed', 'content.published', 'asset.uploaded', "
+                "'asset.archived')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -170,7 +173,7 @@ class AdminAuditLog(Base):
                 "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
                 "customer_config', 'broadcast', 'refund', 'refund_policy', "
                 "'profile', 'test_offer', 'test_reset', 'ticket', 'reseller', "
-                "'reseller_price')"
+                "'reseller_price', 'report_export', 'backup', 'media_asset')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -1534,6 +1537,8 @@ class PaymentReceiptConsumption(Base):
 
 class OrderSettlement(Base):
     __tablename__ = "order_settlements"
+    # Business reporting aggregates settled sales by settlement time.
+    __table_args__ = (Index("ix_order_settlement_time", "created_at"),)
     order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
     payment_id: Mapped[UUID | None] = mapped_column(ForeignKey("accepted_payments.id"), unique=True)
     journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
@@ -1705,7 +1710,7 @@ class CustomerConfiguration(Base):
     __tablename__ = "customer_configurations"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('channels','guides','support','notifications')",
+            "kind IN ('channels','guides','support','notifications','maintenance','content')",
             name="ck_customer_config_kind",
         ),
     )
@@ -2752,3 +2757,124 @@ class LinkRotation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class ReportExport(Base):
+    """Append-only record of an authorized report export (filters, format, row count)."""
+
+    __tablename__ = "report_exports"
+    __table_args__ = (
+        CheckConstraint("format IN ('csv','xlsx')", name="ck_report_export_format"),
+        CheckConstraint("row_count >= 0", name="ck_report_export_rows"),
+        Index("ix_report_export_actor_time", "actor_admin_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    report: Mapped[str] = mapped_column(String(32))
+    format: Mapped[str] = mapped_column(String(8))
+    filters: Mapped[dict[str, object]] = mapped_column(JSONB)
+    row_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class BackupPolicy(Base):
+    """Versioned backup schedule/retention/inclusion policy; the newest row is effective."""
+
+    __tablename__ = "backup_policies"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    settings: Mapped[dict[str, object]] = mapped_column(JSONB)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class BackupRun(Base):
+    __tablename__ = "backup_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "trigger IN ('manual','scheduled','emergency')", name="ck_backup_run_trigger"
+        ),
+        CheckConstraint(
+            "state IN ('queued','running','succeeded','failed','deleted')",
+            name="ck_backup_run_state",
+        ),
+        CheckConstraint(
+            "state != 'succeeded' OR (archive_name IS NOT NULL AND byte_size IS NOT NULL "
+            "AND checksum_sha256 IS NOT NULL AND finished_at IS NOT NULL)",
+            name="ck_backup_run_success",
+        ),
+        CheckConstraint(
+            "(state = 'deleted') = (deleted_at IS NOT NULL)", name="ck_backup_run_deleted"
+        ),
+        CheckConstraint(
+            "state != 'running' OR lease_until IS NOT NULL", name="ck_backup_run_lease"
+        ),
+        CheckConstraint(
+            "delivery_state IN ('not_configured','pending','sent','failed')",
+            name="ck_backup_run_delivery",
+        ),
+        CheckConstraint(
+            "archive_name IS NULL OR "
+            "archive_name ~ '^flexvpn-backup-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\\.zip$'",
+            name="ck_backup_run_archive_name",
+        ),
+        Index("ix_backup_run_state_time", "state", "started_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    trigger: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16), server_default="queued")
+    requested_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    policy_id: Mapped[UUID | None] = mapped_column(ForeignKey("backup_policies.id"))
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archive_name: Mapped[str | None] = mapped_column(String(100), unique=True)
+    byte_size: Mapped[int | None] = mapped_column(BigInteger)
+    checksum_sha256: Mapped[str | None] = mapped_column(String(64))
+    manifest: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivery_state: Mapped[str] = mapped_column(String(16), server_default="not_configured")
+    delivery_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MediaAsset(Base):
+    """Admin-uploaded, byte-validated image (bot banner or bank icon) in private storage."""
+
+    __tablename__ = "media_assets"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('banner','bank_icon')", name="ck_media_asset_purpose"),
+        CheckConstraint(
+            "content_type IN ('image/jpeg','image/png','image/webp')",
+            name="ck_media_asset_type",
+        ),
+        CheckConstraint(
+            "width > 0 AND height > 0 AND byte_size > 0", name="ck_media_asset_dimensions"
+        ),
+        CheckConstraint(
+            "(archived_at IS NULL) = (archived_by_admin_id IS NULL)",
+            name="ck_media_asset_archived",
+        ),
+        Index("ix_media_asset_purpose_time", "purpose", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    file_id: Mapped[UUID] = mapped_column(ForeignKey("stored_files.id"), unique=True)
+    purpose: Mapped[str] = mapped_column(String(16))
+    label: Mapped[str] = mapped_column(String(200))
+    content_type: Mapped[str] = mapped_column(String(32))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    byte_size: Mapped[int] = mapped_column(Integer)
+    checksum_sha256: Mapped[str] = mapped_column(String(64))
+    uploaded_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))

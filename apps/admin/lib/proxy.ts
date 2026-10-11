@@ -4,7 +4,7 @@
 const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const EVENT = "[a-z][a-z0-9_]{0,63}";
 const re = (pattern: string) =>
-  new RegExp(`^${pattern.replaceAll("{id}", UUID).replaceAll("{id2}", UUID).replaceAll("{event}", EVENT)}$`);
+  new RegExp(`^${pattern.replaceAll("{id}", UUID).replaceAll("{id2}", UUID).replaceAll("{event}", EVENT).replaceAll("{report}", "[a-z]{1,32}")}$`);
 
 const READ = [
   "permissions", "admins", "admins/{id}", "roles", "roles/{id}", "customers", "customers/{id}",
@@ -29,6 +29,11 @@ const READ = [
   "support/assignees", "broadcasts", "broadcasts/audiences", "broadcasts/{id}",
   "customer-controls/notification-templates", "notification-settings",
   "customer-controls/configuration/support",
+  // Phase 5-B3 (each re-authorized by the backend; exports/downloads use dedicated relays).
+  "business/dashboard", "business/sales-series", "business/top-customers", "reports", "reports/{report}",
+  "backups", "maintenance", "content", "assets", "payments/bank-icons", "bot-appearance/emoji",
+  "service-validity/settings", "auto-renew/settings", "customer-controls/configuration/channels",
+  "customer-controls/configuration/guides",
 ].map(re);
 
 const WRITE = [
@@ -52,6 +57,12 @@ const WRITE = [
   "support/tickets/{id}/reply", "support/tickets/{id}/assign", "support/tickets/{id}/priority",
   "support/tickets/{id}/close", "support/tickets/{id}/reopen", "customer-controls/broadcasts",
   "customer-controls/notification-templates/{event}", "notification-settings", "customer-controls/support",
+  // Phase 5-B3.
+  "backups", "backups/policy", "backups/{id}/delete", "backups/{id}/verify", "maintenance",
+  "content/texts/{event}", "content/banners/{event}", "content/preview", "assets/{id}/archive",
+  "payments/banks/{id}/icon", "bot-appearance/master", "bot-appearance/emoji/{event}",
+  "bot-appearance/emoji/{event}/reset", "service-validity/settings", "auto-renew/settings",
+  "customer-controls/channels", "customer-controls/guides",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
@@ -65,6 +76,7 @@ const QUERY_KEYS = new Set([
   "page", "page_size", "telegram_id", "username", "blocked", "assignment", "user_id", "state",
   "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
   "outcome", "fulfillment", "queue", "category", "priority", "before",
+  "granularity", "length", "period", "date_from", "date_to", "purpose", "include_archived",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 // Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.

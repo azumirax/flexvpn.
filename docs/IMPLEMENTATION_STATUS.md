@@ -1,5 +1,24 @@
 # Implementation status
 
+## Phase 5-B3 — Advanced administration, BI, backups, content and settings — 2026-10-11
+
+Branch `feat/phase5-b3-advanced-management`, migration `0023_phase5_b3_management`; evidence in
+`docs/PHASE5B3_CHECKPOINT.md`.
+
+| Module | Status | Evidence |
+| --- | --- | --- |
+| Business dashboard (sales, customers, refunds, commissions, chart, top spenders) | Verified (local) | `test_phase5b3_reports.py` |
+| Net profit (owner-approved policy 2026-10-11: settlement-time revenue, new-traffic COGS from order snapshot, refunds in decision period, ledger credit expense, no VAT) | Verified (local) | `test_phase5b3_profit.py` (purchase, discount, mixed funding, commission, renewal carryover, refund period, payout no double count, catalog edit, partial GB, Tehran day, permissions) |
+| Reports + CSV/XLSX export | Verified (local) | `test_phase5b3_reports.py`, admin BFF test |
+| Backups (schedule, retention, verify, download, delete, Telegram via injected sender) | Verified (local) | `test_phase5b3_backups.py` |
+| Restore (isolated drill, staged restore after emergency backup) | Verified (local, synthetic) | `test_backup_loss_isolated_restore_and_integrity`, CLI test |
+| Maintenance switch, bot middleware, auto-renew pause, emergency CLI | Verified (local, mocked Telegram) | `test_phase5b3_content.py` |
+| Bot texts, banners, terms/privacy buttons | Verified (local) | same |
+| Media assets, bank icons | Verified (local) | same |
+| Web emoji management | Verified (local) | same |
+| Admin Web pages (/business, /reports, /backups, /settings, /bot-settings, /channels, /guides, /content, /emoji, /bank-icons) | Implemented; lint/typecheck/unit+BFF tests | `apps/admin/tests/admin-web.mjs` |
+| Compose worker with embedded beat, backups volume, PostgreSQL client in image | Implemented; CI container job | `.github/workflows/ci.yml` |
+
 ## Cross-phase bug audit — 2026-10-11
 
 Branch `fix/cross-phase-quality-audit` from main `b01331b`; no migration. Fixed: Q-B1 bot ticket
