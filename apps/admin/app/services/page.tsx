@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { useLoad, usePersistedState } from "../../components/hooks";
+import { linkedValue, useLoad, usePersistedState } from "../../components/hooks";
 import { useAdmin } from "../../components/session";
 import { Badge, Field, LoadGate, Pager, StateCard } from "../../components/ui";
 import { dateTime, label, OPERATIONS, SERVICE_KINDS, SERVICE_STATES, telegramLabel } from "../../lib/format";
@@ -19,8 +19,10 @@ interface Page {
 
 export default function Services() {
   const { profile } = useAdmin();
-  const [filters, setFilters] = usePersistedState<ServiceFilters>("services", EMPTY);
+  const [filters, setFilters] = usePersistedState<ServiceFilters>("services", EMPTY, linkedValue("state", Object.keys(SERVICE_STATES)));
   const [draft, setDraft] = useState<ServiceFilters>(filters);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- show restored/linked filters in the form
+  useEffect(() => setDraft(filters), [filters]);
   const query = serviceQuery(filters);
   const { status, data, reload } = useLoad<Page>(query === null ? null : `/api/admin/services?${query}`);
   const canCreate = profile.permissions.includes("subscriptions.manage");

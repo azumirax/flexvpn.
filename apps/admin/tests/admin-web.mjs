@@ -10,7 +10,13 @@ import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, format
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, canAccess, drawerRoutes, isActive, primaryRoutes, routeFor, visibleRoutes } from "../lib/routes.ts";
+import { ADMIN_ROUTES, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
+import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
+import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
+import { bootTheme, contrast, parseMode, resolveTheme, THEME_BACKGROUND, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "../lib/theme.ts";
+import { FULFILLMENT_FILTER } from "../lib/finance.ts";
+import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
@@ -19,40 +25,56 @@ import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/rese
 // --- Route registry and permission-aware navigation (presentation only).
 assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
 assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/", "/audit", "/profile"]);
+// Pulse needs an overview permission, matching the fail-closed backend adapter.
+assert.equal(canAccess(routeFor("/pulse"), ["catalog.read"]), false);
+assert.equal(canAccess(routeFor("/pulse"), ["sms.read"]), true);
 assert.equal(canAccess(routeFor("/audit"), ["users.read"]), false);
 assert.equal(new Set(ADMIN_ROUTES.map((r) => r.path)).size, ADMIN_ROUTES.length);
 assert.equal(routeFor("/unknown"), undefined);
 
-// --- Phase 5-B1 navigation: nested pages map to their section; mobile keeps few primary routes.
+// --- Nested pages map to their section and parent list.
 assert.equal(routeFor("/customers/00000000-0000-0000-0000-000000000001")?.path, "/customers");
 assert.equal(routeFor("/services/new")?.path, "/services");
 assert.equal(routeFor("/catalog/products/x")?.path, "/catalog");
 assert.equal(isActive(routeFor("/services"), "/services/new"), true);
 assert.equal(isActive(routeFor("/customers"), "/services/new"), false);
+assert.equal(parentPath("/services/new"), "/services");
+assert.equal(parentPath("/services"), null);
+assert.equal(parentPath("/finance/journal/x"), "/finance");
 const everything = ADMIN_ROUTES.flatMap((route) => route.permissions);
-assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
 assert.deepEqual(visibleRoutes(["users.read", "admins.read"]).map((r) => r.path), ["/", "/customers", "/admins", "/profile"]);
-assert.ok(primaryRoutes(everything).length <= 5);
-assert.deepEqual(drawerRoutes(["users.read"]).map((r) => r.path), []);
-assert.deepEqual(drawerRoutes(["catalog.read", "roles.read"]).map((r) => r.path), ["/catalog", "/roles"]);
 // Every section a role can see has a page; the registry has no dead links.
 import { existsSync } from "node:fs";
 for (const route of ADMIN_ROUTES) {
   const page = route.path === "/" ? "app/page.tsx" : `app${route.path}/page.tsx`;
   assert.equal(existsSync(new URL(`../${page}`, import.meta.url)), true, `missing page for ${route.path}`);
 }
-// Phase 5-B2A sections live in the drawer/sidebar; the mobile primary bar is unchanged.
+
+// --- Flex OS workspaces: only non-empty groups; support (TASK 2) has no page yet, so it is hidden.
+assert.deepEqual(workspaces([]).map((w) => w.key), ["operations", "system"]);
+assert.deepEqual(workspaces(everything).map((w) => w.key), ["operations", "customers", "commerce", "catalog", "system"]);
+assert.equal(workspaces(everything).some((w) => w.key === "support"), false);
+assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").routes.map((r) => r.path), ["/customers"]);
 assert.deepEqual(
-  drawerRoutes(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"]).map((r) => r.path),
+  workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
+    .find((w) => w.key === "commerce").routes.map((r) => r.path),
   ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
 );
+assert.equal(workspaceFor("/payments/x")?.key, "commerce");
+assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
+// Every route belongs to a declared workspace.
+for (const route of ADMIN_ROUTES) assert.ok(["operations", "customers", "commerce", "support", "catalog", "system"].includes(route.group), route.path);
+// Mobile bar: خانه always; کارتابل only with a readable queue (search/«بیشتر» are buttons).
+assert.deepEqual(mobileTabs([]).map((r) => r.path), ["/"]);
+assert.deepEqual(mobileTabs(["admins.read"]).map((r) => r.path), ["/"]);
+assert.deepEqual(mobileTabs(["refunds.read"]).map((r) => r.path), ["/", "/workboard"]);
+assert.equal(canAccess(routeFor("/workboard"), ["users.read"]), false);
 // orders.read and payment_review.read are independent (owner decision P1).
 assert.equal(canAccess(routeFor("/orders"), ["payment_review.read"]), false);
 assert.equal(canAccess(routeFor("/orders/x"), ["orders.read"]), true);
 assert.equal(canAccess(routeFor("/payments"), ["orders.read"]), false);
 assert.equal(canAccess(routeFor("/resellers"), ["pricing.manage", "catalog.manage"]), false);
 assert.equal(canAccess(routeFor("/resellers"), ["resellers.read"]), true);
-assert.deepEqual(primaryRoutes(everything).map((r) => r.path), ["/", "/customers", "/services", "/profile"]);
 assert.equal(routeFor("/payments/00000000-0000-0000-0000-000000000001")?.path, "/payments");
 assert.equal(routeFor("/finance/journal/x")?.path, "/finance");
 assert.equal(routeFor("/finance-settings")?.path, "/finance-settings");
@@ -62,6 +84,187 @@ assert.equal(visibleRoutes(["users.read"]).some((r) => r.path === "/wallets"), f
 // A denied (OWN-only or missing) permission hides the section: presentation only.
 assert.equal(canAccess(routeFor("/roles"), ["admins.read"]), false);
 assert.equal(canAccess(routeFor("/catalog"), ["pricing.read"]), true);
+
+// --- Spotlight: classification, normalization, permission-filtered local index, safe paths.
+assert.equal(normalizeQuery("  ۱۲۳٤  "), "1234");
+assert.equal(normalizeQuery("كيف"), "کیف");
+assert.equal(classify(""), "empty");
+assert.equal(classify("   "), "empty");
+assert.equal(classify("00000000-0000-0000-0000-00000000000A"), "uuid");
+assert.equal(classify("۷۰۰۰۰۰۱"), "telegram_id");
+assert.equal(classify("9223372036854775807"), "telegram_id");
+assert.equal(classify("9223372036854775808"), "text");
+assert.equal(classify("0"), "text");
+assert.equal(classify("@Flex_buyer"), "username");
+assert.equal(classify("ab"), "text");
+assert.equal(classify("پلن طلایی"), "text");
+assert.equal(shouldQueryServer("پ", ["catalog.read"]), false);
+assert.equal(shouldQueryServer("پلن", ["catalog.read"]), true);
+assert.equal(shouldQueryServer("پلن", ["users.read"]), false);
+assert.equal(shouldQueryServer("12345", ["audit.read"]), false);
+assert.equal(shouldQueryServer("12345", ["orders.read"]), true);
+assert.equal(searchPath("پلن طلایی"), `/api/admin/search?q=${encodeURIComponent("پلن طلایی")}`);
+assert.equal(searchPath("<script>"), null);
+assert.equal(searchPath("a%27"), null);
+assert.equal(foldText("مي\u200cخواهم"), "میخواهم");
+{
+  const none = localEntries([]);
+  assert.deepEqual(none.filter((e) => e.kind !== "page"), []);
+  assert.ok(!none.some((e) => e.href === "/payments"));
+  const reviewer = localEntries(["payment_review.read"]);
+  assert.ok(reviewer.some((e) => e.kind === "action" && e.href === "/payments"));
+  assert.ok(!reviewer.some((e) => e.href === "/services/new"));
+  const manager = localEntries(["subscriptions.manage"]);
+  assert.equal(rankLocal(manager, "سرویس دستی")[0].href, "/services/new");
+  assert.equal(rankLocal(localEntries(everything), "نماینده")[0].href, "/resellers");
+  assert.equal(rankLocal(localEntries(everything), "حساب")[0].href, "/profile");
+  assert.deepEqual(rankLocal(localEntries(everything), ""), []);
+  assert.ok(rankLocal(localEntries(everything), "ت").length <= 8);
+  // Every local destination is a registered route (no dead entries).
+  for (const entry of localEntries(everything)) assert.ok(routeFor(entry.href.split("?")[0]), entry.href);
+}
+assert.equal(hitHref({ kind: "payment_review", id: "x", title: null, subtitle: null, status: null }), "/payments/x");
+assert.equal(hitHref({ kind: "product", id: "p", title: "a", subtitle: null, status: null }), "/catalog/products/p");
+assert.equal(hitHref({ kind: "category", id: "c", title: "a", subtitle: null, status: null }), "/catalog");
+
+// --- Platform helpers: Telegram version gate and keyboard inset (toolbar noise ignored).
+assert.equal(versionAtLeast("8.0", "6.1"), true);
+assert.equal(versionAtLeast("6.10", "6.2"), true);
+assert.equal(versionAtLeast("6.1", "6.2"), false);
+assert.equal(versionAtLeast(undefined, "6.1"), false);
+assert.equal(versionAtLeast("7.7", "7.7"), true);
+assert.equal(keyboardInset(800, 500, 0), 300);
+assert.equal(keyboardInset(800, 740, 0), 0);
+assert.equal(keyboardInset(800, 450, 50), 300);
+assert.equal(keyboardInset(Number.NaN, 400, 0), 0);
+assert.equal(raisesKeyboard({ tagName: "INPUT", type: "text" }), true);
+assert.equal(raisesKeyboard({ tagName: "INPUT", type: "checkbox" }), false);
+assert.equal(raisesKeyboard({ tagName: "TEXTAREA" }), true);
+assert.equal(raisesKeyboard({ tagName: "BUTTON" }), false);
+assert.equal(raisesKeyboard(null), false);
+
+// --- Mission Control / Pulse: truthful urgency and status derivation.
+{
+  const now = Date.parse("2026-10-10T12:00:00Z");
+  const old = new Date(now - 3 * 3600_000).toISOString();
+  const fresh = new Date(now - 60_000).toISOString();
+  assert.equal(urgency({ key: "payment_reviews_pending", count: 0, capped: false, oldest_at: null }, now), "clear");
+  assert.equal(urgency({ key: "payment_reviews_pending", count: 2, capped: false, oldest_at: fresh }, now), "attention");
+  assert.equal(urgency({ key: "payment_reviews_pending", count: 2, capped: false, oldest_at: old }, now), "urgent");
+  assert.equal(countLabel({ count: 100, capped: true }), "۱۰۰+");
+  const items = actionItems({
+    observed_at: fresh, readiness: null, sms_devices: null, providers: null, outbox: null,
+    signals: [
+      { key: "sms_unprocessed", count: 0, capped: false, oldest_at: null },
+      { key: "mystery_future_signal", count: 9, capped: false, oldest_at: null },
+      { key: "payment_reviews_pending", count: 1, capped: false, oldest_at: old },
+    ],
+  }, now);
+  assert.deepEqual(items.map((i) => [i.key, i.urgency]), [["payment_reviews_pending", "urgent"], ["sms_unprocessed", "clear"]]);
+  assert.deepEqual(actionItems(null), []);
+  assert.equal(readinessStatus(true), "healthy");
+  assert.equal(readinessStatus(false), "error");
+  assert.equal(readinessStatus(undefined), "unavailable");
+  assert.equal(smsStatus(null), "unavailable");
+  assert.equal(smsStatus({ total: 0, health: {}, last_heartbeat_at: null }), "unavailable");
+  assert.equal(smsStatus({ total: 2, health: { ONLINE: 1, OFFLINE: 1 }, last_heartbeat_at: fresh }), "error");
+  assert.equal(smsStatus({ total: 1, health: { ONLINE: 1 }, last_heartbeat_at: fresh }), "healthy");
+  assert.equal(providerStatus({ enabled_connections: 1, latest_group_verified_at: fresh }, now), "healthy");
+  assert.equal(providerStatus({ enabled_connections: 1, latest_group_verified_at: new Date(now - 2 * 86400_000).toISOString() }, now), "stale");
+  assert.equal(providerStatus({ enabled_connections: 0, latest_group_verified_at: null }, now), "warning");
+  assert.equal(providerStatus(null, now), "unavailable");
+  const zero = { key: "x", count: 0, capped: false, oldest_at: null };
+  assert.equal(outboxStatus({ pending: zero, failed: { ...zero, count: 1 } }, now), "error");
+  assert.equal(outboxStatus({ pending: { ...zero, count: 3, oldest_at: old }, failed: zero }, now), "warning");
+  assert.equal(outboxStatus({ pending: zero, failed: zero }, now), "healthy");
+  assert.equal(outboxStatus(null, now), "unavailable");
+  assert.equal(snapshotStale(null, now), true);
+  assert.equal(snapshotStale(now - 30_000, now), false);
+  assert.equal(snapshotStale(now - 5 * 60_000, now), true);
+  assert.equal(ago(fresh, now), "۱ دقیقه پیش");
+  assert.equal(ago(null, now), "—");
+}
+
+// --- Graphite theme: default Light, explicit modes win, System follows Telegram then the OS.
+assert.equal(parseMode(null), "light");
+assert.equal(parseMode("garbage"), "light");
+assert.equal(parseMode("dark"), "dark");
+assert.equal(parseMode("system"), "system");
+assert.equal(resolveTheme("light", { telegram: "dark", prefersDark: true }), "light");
+assert.equal(resolveTheme("dark", { telegram: "light", prefersDark: false }), "dark");
+assert.equal(resolveTheme("system", { telegram: "dark", prefersDark: false }), "dark");
+assert.equal(resolveTheme("system", { telegram: "light", prefersDark: true }), "light");
+assert.equal(resolveTheme("system", { telegram: null, prefersDark: true }), "dark");
+assert.equal(resolveTheme("system", { telegram: null, prefersDark: false }), "light");
+assert.ok(THEME_BOOT_SCRIPT.includes(JSON.stringify(THEME_STORAGE_KEY)));
+{
+  // The boot script runs before paint with only browser globals.
+  const run = ({ stored, hash = "", prefersDark = false, telegram, storageThrows = false }) => {
+    const dataset = {};
+    globalThis.window = {
+      localStorage: { getItem: (key) => { if (storageThrows) throw new Error("blocked"); return key === THEME_STORAGE_KEY ? stored ?? null : null; } },
+      location: { hash },
+      matchMedia: () => ({ matches: prefersDark }),
+      Telegram: telegram ? { WebApp: telegram } : undefined,
+    };
+    globalThis.document = { documentElement: { dataset } };
+    bootTheme(THEME_STORAGE_KEY);
+    delete globalThis.window;
+    delete globalThis.document;
+    return `${dataset.themeMode}:${dataset.theme}`;
+  };
+  assert.equal(run({}), "light:light");
+  assert.equal(run({ prefersDark: true }), "light:light");
+  assert.equal(run({ storageThrows: true, prefersDark: true }), "light:light");
+  assert.equal(run({ stored: "dark" }), "dark:dark");
+  assert.equal(run({ stored: "system", prefersDark: true }), "system:dark");
+  assert.equal(run({ stored: "system", prefersDark: false }), "system:light");
+  const params = (bg) => `#tgWebAppData=x&tgWebAppThemeParams=${encodeURIComponent(JSON.stringify({ bg_color: bg }))}&tgWebAppVersion=8.0`;
+  assert.equal(run({ stored: "system", hash: params("#17212b"), prefersDark: false }), "system:dark");
+  assert.equal(run({ stored: "system", hash: params("#ffffff"), prefersDark: true }), "system:light");
+  assert.equal(run({ stored: "system", hash: "#tgWebAppThemeParams=%7Bbroken", prefersDark: true }), "system:dark");
+  assert.equal(run({ stored: "system", telegram: { initData: "x", colorScheme: "dark" } }), "system:dark");
+  // The WebApp object outside Telegram (no initData) never overrides the OS.
+  assert.equal(run({ stored: "system", telegram: { initData: "", colorScheme: "light" }, prefersDark: true }), "system:dark");
+  assert.equal(run({ stored: "light", hash: params("#000000") }), "light:light");
+}
+{
+  // WCAG contrast of the real CSS tokens (both themes): body text 4.5:1, filled buttons 4.5:1.
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const block = (selector) => {
+    const start = css.indexOf(`${selector} {`);
+    assert.ok(start >= 0, selector);
+    return css.slice(start, css.indexOf("\n}", start));
+  };
+  const tokens = (text) => Object.fromEntries([...text.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1], m[2]]));
+  const light = tokens(block(":root"));
+  const dark = { ...light, ...tokens(block(':root[data-theme="dark"]')) };
+  assert.equal(light.bg.toLowerCase(), THEME_BACKGROUND.light.toLowerCase());
+  assert.equal(dark.bg.toLowerCase(), THEME_BACKGROUND.dark.toLowerCase());
+  const pairs = [
+    ["ink", "bg"], ["ink", "card"], ["ink", "surface"], ["ink", "input-bg"], ["muted", "card"], ["muted", "bg"],
+    ["muted", "surface"], ["muted", "soft-2"], ["muted", "pearl"], ["primary", "card"], ["primary", "bg"], ["link", "card"], ["link", "bg"], ["link", "soft-2"], ["on-brand", "brand"],
+    ["on-brand", "brand-hover"], ["on-danger", "danger"], ["good", "good-bg"], ["warn", "warn-bg"], ["bad", "bad-bg"],
+    ["info", "info-bg"], ["on-toast", "toast-bg"], ["on-toast", "toast-good"], ["on-toast", "toast-bad"], ["primary", "soft-2"],
+  ];
+  for (const [name, palette] of [["light", light], ["dark", dark]]) {
+    for (const [fg, bg] of pairs) {
+      const ratio = contrast(palette[fg], palette[bg]);
+      assert.ok(ratio !== null && ratio >= 4.5, `${name}: --${fg} on --${bg} = ${ratio?.toFixed(2)}`);
+    }
+    // Icons and focus outlines are non-text UI: 3:1.
+    for (const bg of ["card", "bg", "soft-2"]) assert.ok(contrast(palette.accent, palette[bg]) >= 3, `${name}: accent on ${bg}`);
+  }
+}
+
+// --- Fulfillment filter matches the backend Literal; Mission Control links to exact queues.
+assert.deepEqual(Object.keys(FULFILLMENT_FILTER).sort(), ["delayed", "delivered", "manual_review", "pending"]);
+assert.equal(SIGNALS.fulfillment_manual_review.href, "/orders?fulfillment=manual_review");
+assert.equal(SIGNALS.fulfillment_delayed.href, "/orders?fulfillment=delayed");
+assert.equal(safeQuery(new URLSearchParams("fulfillment=delayed&page=1")), "fulfillment=delayed&page=1");
+// Recent group verification is a recorded check: never labelled as healthy/live.
+for (const text of Object.values(PROVIDER_LABELS)) assert.doesNotMatch(text, /سالم|زنده/);
+assert.match(PULSE_LABELS.healthy, /زمان مشاهده/);
 
 // --- Money: integer rials only; tomans ×10 exactly once.
 assert.equal(tomanToRials("150000"), 1_500_000);
@@ -144,6 +347,18 @@ for (const [method, path] of [
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");
 for (const bad of ["admin_id=1", "page=1&page=2", "username=a%20b", "page=%3Cx%3E"]) assert.equal(safeQuery(new URLSearchParams(bad)), null, bad);
+// Flex OS adapters: read-only, GET only; Spotlight `q` accepts Persian text but nothing else.
+assert.equal(isAllowedAdminCall("GET", "operations/overview"), true);
+assert.equal(isAllowedAdminCall("GET", "search"), true);
+for (const method of ["POST", "PUT", "DELETE"]) {
+  assert.equal(isAllowedAdminCall(method, "operations/overview"), false);
+  assert.equal(isAllowedAdminCall(method, "search"), false);
+}
+assert.equal(isAllowedAdminCall("GET", "operations/overview/x"), false);
+assert.equal(safeQuery(new URLSearchParams({ q: "پلن طلایی" })), new URLSearchParams({ q: "پلن طلایی" }).toString());
+assert.equal(safeQuery(new URLSearchParams({ q: "@flex_buyer" })), "q=%40flex_buyer");
+for (const bad of ["<script>", "a'b", "a;b", "x".repeat(65), "", "a/b", "a%b"]) assert.equal(safeQuery(new URLSearchParams({ q: bad })), null, bad);
+assert.equal(safeQuery(new URLSearchParams("q=a&q=b")), null);
 assert.equal(safeCode("stale"), "stale");
 assert.equal(safeCode("SELECT * FROM users"), "conflict");
 assert.equal(safeCode({ x: 1 }), "conflict");
@@ -404,6 +619,10 @@ const backend = http.createServer(async (request, response) => {
 });
 await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
 
+// `next dev` writes AGENTS.md/CLAUDE.md into the app when it detects an AI coding agent from these
+// variables; tests must never modify the working tree, so the child process does not inherit them.
+const AGENT_ENV = /^(AI_AGENT|ANTIGRAVITY_AGENT|AUGMENT_AGENT|CLAUDECODE|CLAUDE_CODE.*|CODEX_.*|COPILOT_.*|CURSOR_.*|GEMINI_CLI|OPENCODE_CLIENT|REPL_ID)$/;
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_ENV.test(name)));
 const nextPort = 3103;
 const nextProcess = spawn(
   process.execPath,
@@ -411,7 +630,7 @@ const nextProcess = spawn(
   {
     cwd: process.cwd(),
     env: {
-      ...process.env,
+      ...childEnv,
       FLEXVPN_API_INTERNAL_URL: `http://127.0.0.1:${backend.address().port}`,
       NEXT_TELEMETRY_DISABLED: "1",
     },

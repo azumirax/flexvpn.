@@ -2,84 +2,233 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { canAccess, drawerRoutes, isActive, primaryRoutes, routeFor, visibleRoutes } from "../lib/routes";
+import { actionItems } from "../lib/operations";
+import { canAccess, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute } from "../lib/routes";
+import { Sheet } from "./layers";
+import { OverviewProvider, useOverview } from "./overview";
 import { useAdmin } from "./session";
-import { Icon, StateCard, STATES } from "./ui";
+import { Spotlight } from "./spotlight";
+import { ThemeSwitcher, useTheme } from "./theme";
+import { Icon, Kbd, StateCard, STATES } from "./ui";
 
-export function Shell({ children }: { children: ReactNode }) {
+function useIsMac(): boolean {
+  const [mac, setMac] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- shortcut label only
+    setMac(/Mac|iPhone|iPad/.test(navigator.platform));
+  }, []);
+  return mac;
+}
+
+// Pending items that need a person: drives the کارتابل badge (presentation only).
+function useWaiting(): number {
+  const { data } = useOverview();
+  return actionItems(data).reduce((total, item) => total + (item.urgency === "clear" ? 0 : item.count), 0);
+}
+
+function Frame({ children }: { children: ReactNode }) {
   const { profile, logout } = useAdmin();
   const pathname = usePathname();
-  const [drawer, setDrawer] = useState(false);
+  const [more, setMore] = useState(false);
+  const [search, setSearch] = useState(false);
+  const [appearance, setAppearance] = useState(false);
+  const { theme } = useTheme();
+  const mac = useIsMac();
+  const waiting = useWaiting();
+  const granted = profile.permissions;
   const current = routeFor(pathname);
-  const allowed = !current || canAccess(current, profile.permissions);
+  const allowed = !current || canAccess(current, granted);
+  const groups = useMemo(() => workspaces(granted), [granted]);
+  const tabs = mobileTabs(granted);
+  const space = workspaceFor(pathname);
+  const parent = parentPath(pathname);
+  const parentRoute = parent ? routeFor(parent) : undefined;
   const name = profile.username ? `@${profile.username}` : "مدیر";
-  const secondary = drawerRoutes(profile.permissions);
-  const secondaryActive = secondary.some((route) => isActive(route, pathname));
+  const moreActive = !tabs.some((route) => isActive(route, pathname));
 
+  // Desktop: Ctrl/Cmd+K, or "/" outside text fields, opens Spotlight.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- close the drawer after navigation
-    setDrawer(false);
-  }, [pathname]);
-  useEffect(() => {
-    if (!drawer) return;
-    const close = (event: KeyboardEvent) => event.key === "Escape" && setDrawer(false);
-    document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [drawer]);
+    const key = (event: KeyboardEvent) => {
+      const typing = (event.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']");
+      if ((event.key === "k" || event.key === "K") && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setSearch(true);
+      } else if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey) {
+        event.preventDefault();
+        setSearch(true);
+      }
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
 
-  const link = (route: ReturnType<typeof visibleRoutes>[number]) => (
-    <Link
-      key={route.path}
-      href={route.path}
-      className="nav-link"
-      aria-current={isActive(route, pathname) ? "page" : undefined}
-    >
+  const link = (route: AdminRoute, badge?: number) => (
+    <Link key={route.path} href={route.path} className="nav-link" aria-current={isActive(route, pathname) ? "page" : undefined}>
       <Icon name={route.icon} />
-      <span>{route.title}</span>
+      <span>{route.path === "/" ? "خانه" : route.title}</span>
+      {badge ? (
+        <span className="nav-count" aria-label={`${badge.toLocaleString("fa-IR")} مورد در انتظار`}>
+          {badge > 99 ? "۹۹+" : badge.toLocaleString("fa-IR")}
+        </span>
+      ) : null}
     </Link>
   );
 
   return (
     <div className="shell">
+      <a href="#main" className="visually-hidden">پرش به محتوا</a>
       <header className="topbar">
-        <strong className="brand">مدیریت FlexVPN</strong>
-        <span className="who" title={name}>
+        {parent ? (
+          <Link href={parent} className="icon-button mobile-only" aria-label={`بازگشت به ${parentRoute?.title ?? "فهرست"}`}>
+            <Icon name="back" />
+          </Link>
+        ) : (
+          <span className="brand mobile-only" aria-hidden="true">
+            <span className="brand-mark"><Icon name="spark" size={18} /></span>
+          </span>
+        )}
+        <span className="topbar-title">
+          <strong>{!current || current.path === "/" ? "Flex OS" : current.title}</strong>
+          <span>{!current || current.path === "/" ? "مرکز عملیات FlexVPN" : parent ? "جزئیات" : (space?.title ?? "مدیریت FlexVPN")}</span>
+        </span>
+        <Link href="/" className="brand desktop-only">
+          <span className="brand-mark"><Icon name="spark" size={18} /></span>
+          <span>Flex OS <small>FlexVPN</small></span>
+        </Link>
+        <span className="topbar-spacer desktop-only" />
+        <button type="button" className="search-trigger" onClick={() => setSearch(true)} aria-haspopup="dialog">
+          <Icon name="search" size={18} />
+          <span>جست‌وجو و فرمان…</span>
+          <Kbd>{mac ? "⌘ K" : "Ctrl K"}</Kbd>
+        </button>
+        <span className="topbar-spacer desktop-only" />
+        <span className="who desktop-only" title={name}>
           <span className="role-chip">{profile.is_owner ? "مالک" : "ادمین"}</span>
           <span dir="ltr">{name}</span>
         </span>
-        <button type="button" className="icon-button" aria-label="خروج" title="خروج" onClick={() => void logout()}>
+        <button type="button" className="icon-button desktop-only" aria-label="ظاهر برنامه" title="ظاهر برنامه" aria-haspopup="dialog" onClick={() => setAppearance(true)}>
+          <Icon name={theme === "dark" ? "moon" : "sun"} />
+        </button>
+        <button type="button" className="icon-button desktop-only" aria-label="خروج" title="خروج" onClick={() => void logout()}>
           <Icon name="logout" />
         </button>
       </header>
       <nav className="sidebar" aria-label="ناوبری اصلی">
-        {visibleRoutes(profile.permissions).map(link)}
+        {groups.map((group) => (
+          <div key={group.key} className="sidebar-group" role="group" aria-labelledby={`ws-${group.key}`}>
+            <h2 id={`ws-${group.key}`}>{group.title}</h2>
+            {group.routes.map((route) => link(route, route.path === "/workboard" ? waiting : undefined))}
+          </div>
+        ))}
       </nav>
-      <main className="content">{allowed ? children : <StateCard {...STATES.forbidden} />}</main>
-      <nav className="bottom-nav" aria-label="ناوبری موبایل">
-        {primaryRoutes(profile.permissions).map(link)}
-        {secondary.length > 0 ? (
-          <button
-            type="button"
-            className="nav-link nav-more"
-            aria-expanded={drawer}
-            aria-controls="more-sections"
-            aria-current={secondaryActive ? "page" : undefined}
-            onClick={() => setDrawer(!drawer)}
-          >
-            <Icon name="menu" />
-            <span>بیشتر</span>
-          </button>
-        ) : null}
-      </nav>
-      {drawer ? (
-        <div className="overlay drawer-overlay" role="presentation" onClick={() => setDrawer(false)}>
-          <nav id="more-sections" className="drawer card" aria-label="سایر بخش‌ها" onClick={(event) => event.stopPropagation()}>
-            {secondary.map(link)}
+      <main id="main" className="content" tabIndex={-1}>
+        {current && current.path !== "/" ? (
+          <nav className="page-context" aria-label="مسیر صفحه">
+            {space && space.title !== current.title ? (
+              <>
+                <span>{space.title}</span>
+                <Icon name="chevron" size={14} />
+              </>
+            ) : null}
+            {parent ? <Link href={parent}>{parentRoute?.title}</Link> : <span aria-current="page">{current.title}</span>}
+            {parent ? (
+              <>
+                <Icon name="chevron" size={14} />
+                <span aria-current="page">جزئیات</span>
+              </>
+            ) : null}
           </nav>
-        </div>
-      ) : null}
+        ) : null}
+        {allowed ? children : <StateCard {...STATES.forbidden} />}
+      </main>
+      <nav className="bottom-nav" aria-label="ناوبری موبایل">
+        {tabs.map((route) => link(route, route.path === "/workboard" ? waiting : undefined))}
+        <button type="button" className="nav-link" aria-haspopup="dialog" onClick={() => setSearch(true)}>
+          <Icon name="search" />
+          <span>جست‌وجو</span>
+        </button>
+        <button
+          type="button"
+          className="nav-link nav-more"
+          aria-haspopup="dialog"
+          aria-expanded={more}
+          aria-current={moreActive && !more ? "page" : undefined}
+          onClick={() => setMore(true)}
+        >
+          <Icon name="menu" />
+          <span>بیشتر</span>
+        </button>
+      </nav>
+      <Sheet open={more} title="فضاهای کاری" onClose={() => setMore(false)}>
+        <MoreSheet onNavigate={() => setMore(false)} />
+      </Sheet>
+      <Spotlight open={search} onClose={() => setSearch(false)} />
+      <Sheet open={appearance} title="ظاهر برنامه" onClose={() => setAppearance(false)}>
+        <ThemeSwitcher />
+      </Sheet>
     </div>
+  );
+}
+
+function MoreSheet({ onNavigate }: { onNavigate: () => void }) {
+  const { profile, logout } = useAdmin();
+  const pathname = usePathname();
+  const groups = workspaces(profile.permissions);
+  // Close the sheet once a launcher link has changed the route.
+  const [start] = useState(pathname);
+  useEffect(() => {
+    if (pathname !== start) onNavigate();
+  }, [pathname, start, onNavigate]);
+  return (
+    <div className="launcher">
+      {groups.map((group) => (
+        <section key={group.key} aria-labelledby={`more-${group.key}`}>
+          <h3 id={`more-${group.key}`}>{group.title}</h3>
+          <div className="launcher-grid">
+            {group.routes.map((route) => (
+              // replace: the sheet's own history entry becomes the destination, so Back returns
+              // to the page the sheet was opened from.
+              <Link
+                key={route.path}
+                href={route.path}
+                replace
+                className="launcher-item"
+                aria-current={isActive(route, pathname) ? "page" : undefined}
+                onClick={(event) => {
+                  if (route.path === pathname) {
+                    event.preventDefault();
+                    onNavigate();
+                  }
+                }}
+              >
+                <Icon name={route.icon} />
+                <span>{route.path === "/" ? "خانه" : route.title}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ))}
+      <ThemeSwitcher />
+      <div className="launcher-foot">
+        <span className="who">
+          <span className="role-chip">{profile.is_owner ? "مالک" : "ادمین"}</span>
+          <span dir="ltr">{profile.username ? `@${profile.username}` : "مدیر"}</span>
+        </span>
+        <button type="button" className="button ghost small" onClick={() => void logout()}>
+          <Icon name="logout" size={18} />
+          خروج
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  return (
+    <OverviewProvider>
+      <Frame>{children}</Frame>
+    </OverviewProvider>
   );
 }

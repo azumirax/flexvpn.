@@ -1,71 +1,112 @@
-// Single registry of implemented admin routes. Presentation metadata only: every backend
-// endpoint authorizes independently, and permissions come from the server per session.
+// Single registry of implemented admin routes, grouped into Flex OS workspaces. Presentation
+// metadata only: every backend endpoint authorizes independently, and permissions come from the
+// server per session.
 
 export type IconKey =
   | "home" | "audit" | "user" | "users" | "services" | "catalog" | "inventory"
   | "providers" | "test" | "admins" | "roles" | "menu" | "orders" | "payments" | "bank" | "sms"
-  | "wallet" | "finance" | "refund" | "discount" | "referral" | "reseller" | "settings";
+  | "wallet" | "finance" | "refund" | "discount" | "referral" | "reseller" | "settings"
+  | "flow" | "pulse" | "search" | "support";
+
+export type WorkspaceKey = "operations" | "customers" | "commerce" | "support" | "catalog" | "system";
+
+export interface Workspace {
+  key: WorkspaceKey;
+  title: string;
+  icon: IconKey;
+}
+
+// Order is the sidebar order. «پشتیبانی و ارتباطات» has no implemented page yet (TASK 2), so it
+// stays hidden: a workspace is shown only when it holds at least one visible route.
+export const WORKSPACES: readonly Workspace[] = [
+  { key: "operations", title: "مرکز عملیات", icon: "home" },
+  { key: "customers", title: "مشتریان", icon: "users" },
+  { key: "commerce", title: "فروش و امور مالی", icon: "finance" },
+  { key: "support", title: "پشتیبانی و ارتباطات", icon: "support" },
+  { key: "catalog", title: "پلن‌ها و سرویس‌ها", icon: "catalog" },
+  { key: "system", title: "سیستم و مدیریت", icon: "settings" },
+];
 
 export interface AdminRoute {
   path: string;
   title: string;
   icon: IconKey;
+  group: WorkspaceKey;
   // Any-of; empty means any authenticated admin.
   permissions: readonly string[];
   order: number;
-  // Primary routes live in the mobile bottom bar; everything else is in the drawer.
-  primary?: boolean;
+  // Extra Persian/English words for Spotlight matching.
+  keywords?: readonly string[];
   help?: { title: string; text: string };
 }
 
+// Mirrors backend OVERVIEW_PERMISSIONS: /admin/operations/overview fails closed without one.
+export const OVERVIEW_PERMISSIONS = [
+  "payment_review.read", "refunds.read", "orders.read", "subscriptions.read", "providers.read", "sms.read",
+] as const;
+
+// Queues the Workboard (Flowboard) can show; it opens only when one of them is readable.
+export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "subscriptions.read", "refunds.read"] as const;
+
 export const ADMIN_ROUTES: readonly AdminRoute[] = [
-  { path: "/", title: "داشبورد", icon: "home", permissions: [], order: 10, primary: true },
   {
-    path: "/customers", title: "کاربران", icon: "users", permissions: ["users.read"], order: 20, primary: true,
-    help: { title: "کاربران", text: "مشتریانی که ربات را شروع کرده‌اند. ادمین محدود فقط کاربران ارجاع‌شده به خودش را می‌بیند." },
+    path: "/", title: "مرکز عملیات", icon: "home", group: "operations", permissions: [], order: 10,
+    keywords: ["خانه", "داشبورد", "home", "mission"],
   },
-  { path: "/services", title: "سرویس‌ها", icon: "services", permissions: ["subscriptions.read"], order: 30, primary: true },
   {
-    path: "/orders", title: "سفارش‌ها", icon: "orders", permissions: ["orders.read"], order: 32,
+    path: "/workboard", title: "کارتابل", icon: "flow", group: "operations", permissions: WORKBOARD_PERMISSIONS, order: 12,
+    keywords: ["جریان کار", "flowboard", "صف"],
+    help: { title: "کارتابل", text: "نمای فقط‌خواندنی مسیر واقعی سفارش، پرداخت و تحویل. هر تصمیم فقط در صفحهٔ اصلی همان مورد و با دسترسی خودش گرفته می‌شود." },
+  },
+  {
+    path: "/pulse", title: "وضعیت سامانه", icon: "pulse", group: "operations", permissions: OVERVIEW_PERMISSIONS, order: 14,
+    keywords: ["pulse", "سلامت", "health"],
+    help: { title: "وضعیت سامانه", text: "فقط نشانه‌هایی که سرور واقعاً بررسی می‌کند، با زمان آخرین مشاهده. داده‌ای که در دسترس نیست «نامشخص» نمایش داده می‌شود." },
+  },
+  {
+    path: "/customers", title: "مشتریان", icon: "users", group: "customers", permissions: ["users.read"], order: 20,
+    keywords: ["کاربران", "users", "customer"],
+    help: { title: "مشتریان", text: "مشتریانی که ربات را شروع کرده‌اند. ادمین محدود فقط کاربران ارجاع‌شده به خودش را می‌بیند." },
+  },
+  { path: "/services", title: "سرویس‌ها", icon: "services", group: "customers", permissions: ["subscriptions.read"], order: 30, keywords: ["اشتراک", "subscription"] },
+  {
+    path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
     help: { title: "سفارش‌ها", text: "سفارش‌های خرید و تمدید با قیمت ثبت‌شده، تلاش‌های پرداخت، تسویه و تحویل. فقط‌خواندنی است؛ تصمیم پرداخت در «بررسی پرداخت‌ها» گرفته می‌شود." },
   },
   {
-    path: "/payments", title: "بررسی پرداخت‌ها", icon: "payments", permissions: ["payment_review.read"], order: 34,
+    path: "/payments", title: "بررسی پرداخت‌ها", icon: "payments", group: "commerce", permissions: ["payment_review.read"], order: 34, keywords: ["رسید", "receipt", "review"],
     help: { title: "بررسی پرداخت‌ها", text: "رسیدها و پیامک‌هایی که تطبیق خودکار نشده‌اند. هر مورد فقط یک‌بار و توسط یک ادمین تصمیم‌گیری می‌شود." },
   },
-  { path: "/catalog", title: "پلن‌ها و قیمت", icon: "catalog", permissions: ["catalog.read", "pricing.read"], order: 40 },
-  { path: "/inventory", title: "موجودی", icon: "inventory", permissions: ["inventory.read"], order: 50 },
-  { path: "/providers", title: "سرویس‌دهنده", icon: "providers", permissions: ["providers.read"], order: 60 },
-  { path: "/test-offers", title: "پلن‌های تست", icon: "test", permissions: ["trials.read"], order: 70 },
-  { path: "/banks", title: "بانک‌ها و کارت‌ها", icon: "bank", permissions: ["payments.manage"], order: 72 },
-  { path: "/sms", title: "پیامک بانکی", icon: "sms", permissions: ["sms.read"], order: 73 },
-  { path: "/wallets", title: "کیف پول کاربران", icon: "wallet", permissions: ["wallet_admin.read"], order: 74 },
+  { path: "/catalog", title: "پلن‌ها و قیمت", icon: "catalog", group: "catalog", permissions: ["catalog.read", "pricing.read"], order: 40, keywords: ["پلن", "plan", "product", "دسته"] },
+  { path: "/inventory", title: "موجودی", icon: "inventory", group: "catalog", permissions: ["inventory.read"], order: 50, keywords: ["stock", "انبار"] },
+  { path: "/providers", title: "سرویس‌دهنده", icon: "providers", group: "catalog", permissions: ["providers.read"], order: 60, keywords: ["pasarguard", "پنل", "provider"] },
+  { path: "/test-offers", title: "پلن‌های تست", icon: "test", group: "catalog", permissions: ["trials.read"], order: 70, keywords: ["تست", "trial", "رایگان"] },
+  { path: "/banks", title: "بانک‌ها و کارت‌ها", icon: "bank", group: "commerce", permissions: ["payments.manage"], order: 72, keywords: ["کارت", "شبا", "bank"] },
+  { path: "/sms", title: "پیامک بانکی", icon: "sms", group: "commerce", permissions: ["sms.read"], order: 73, keywords: ["sms", "گوشی", "قالب"] },
+  { path: "/wallets", title: "کیف پول کاربران", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
   {
-    path: "/finance", title: "امور مالی", icon: "finance", permissions: ["payment_review.read", "wallet_admin.read"], order: 75,
+    path: "/finance", title: "امور مالی", icon: "finance", group: "commerce", permissions: ["payment_review.read", "wallet_admin.read"], order: 75, keywords: ["دفتر کل", "journal", "سند"],
     help: { title: "امور مالی", text: "پرداخت‌های تأییدشده و اسناد دفتر کل به‌صورت فقط‌خواندنی. گزارش سود و خروجی فایل در فاز بعد اضافه می‌شود." },
   },
-  { path: "/refunds", title: "بازپرداخت‌ها", icon: "refund", permissions: ["refunds.read"], order: 76 },
-  { path: "/promotions", title: "تخفیف‌ها و اعتبار هدیه", icon: "discount", permissions: ["discounts.read", "promotional.read"], order: 77 },
-  { path: "/referrals", title: "معرفی و پورسانت", icon: "referral", permissions: ["referral.read"], order: 78 },
+  { path: "/refunds", title: "بازپرداخت‌ها", icon: "refund", group: "commerce", permissions: ["refunds.read"], order: 76, keywords: ["refund", "استرداد"] },
+  { path: "/promotions", title: "تخفیف‌ها و اعتبار هدیه", icon: "discount", group: "commerce", permissions: ["discounts.read", "promotional.read"], order: 77, keywords: ["کد تخفیف", "discount", "هدیه"] },
+  { path: "/referrals", title: "معرفی و پورسانت", icon: "referral", group: "commerce", permissions: ["referral.read"], order: 78, keywords: ["referral", "زیرمجموعه"] },
   {
-    path: "/resellers", title: "نمایندگان", icon: "reseller", permissions: ["resellers.read"], order: 78.5,
+    path: "/resellers", title: "نمایندگان", icon: "reseller", group: "commerce", permissions: ["resellers.read"], order: 78.5, keywords: ["reseller", "قیمت ویژه", "همکار"],
     help: { title: "نمایندگان", text: "مشتریان عادی ربات که مدیریت برایشان قیمت ویژهٔ هر پلن را فعال کرده است. نماینده دسترسی ادمین ندارد و کد تخفیف روی قیمت ویژه اعمال نمی‌شود." },
   },
   {
-    path: "/finance-settings", title: "تنظیمات مالی", icon: "settings", order: 79,
-    permissions: ["payments.manage", "refunds.read", "referral.read", "sms.read"],
+    path: "/finance-settings", title: "تنظیمات مالی", icon: "settings", group: "commerce", order: 79,
+    permissions: ["payments.manage", "refunds.read", "referral.read", "sms.read"], keywords: ["تنظیمات", "settings", "سیاست"],
     help: { title: "تنظیمات مالی", text: "فقط تنظیماتی که سرور واقعاً ذخیره و اجرا می‌کند. هر ذخیره نسخهٔ جدیدی می‌سازد و سفارش‌ها و پرداخت‌های قبلی با نسخهٔ خودشان باقی می‌مانند." },
   },
-  { path: "/admins", title: "ادمین‌ها", icon: "admins", permissions: ["admins.read"], order: 80 },
-  { path: "/roles", title: "نقش‌ها", icon: "roles", permissions: ["roles.read"], order: 85 },
+  { path: "/admins", title: "ادمین‌ها", icon: "admins", group: "system", permissions: ["admins.read"], order: 80, keywords: ["admin", "مدیر"] },
+  { path: "/roles", title: "نقش‌ها", icon: "roles", group: "system", permissions: ["roles.read"], order: 85, keywords: ["role", "دسترسی", "permission"] },
   {
-    path: "/audit", title: "لاگ فعالیت‌ها", icon: "audit", permissions: ["audit.read"], order: 95,
-    help: {
-      title: "لاگ فعالیت‌ها",
-      text: "فهرست فقط‌خواندنی اقدامات ثبت‌شدهٔ مدیران و سیستم؛ جدیدترین‌ها اول نمایش داده می‌شوند.",
-    },
+    path: "/audit", title: "لاگ فعالیت‌ها", icon: "audit", group: "system", permissions: ["audit.read"], order: 95, keywords: ["audit", "گزارش", "تاریخچه"],
+    help: { title: "لاگ فعالیت‌ها", text: "فهرست فقط‌خواندنی اقدامات ثبت‌شدهٔ مدیران و سیستم؛ جدیدترین‌ها اول نمایش داده می‌شوند." },
   },
-  { path: "/profile", title: "حساب من", icon: "user", permissions: [], order: 99, primary: true },
+  { path: "/profile", title: "حساب من", icon: "user", group: "system", permissions: [], order: 99, keywords: ["profile", "خروج", "نشست"] },
 ];
 
 export function canAccess(route: AdminRoute, granted: readonly string[]): boolean {
@@ -76,12 +117,21 @@ export function visibleRoutes(granted: readonly string[]): AdminRoute[] {
   return ADMIN_ROUTES.filter((route) => canAccess(route, granted)).sort((a, b) => a.order - b.order);
 }
 
-export function primaryRoutes(granted: readonly string[]): AdminRoute[] {
-  return visibleRoutes(granted).filter((route) => route.primary);
+export interface WorkspaceGroup extends Workspace {
+  routes: AdminRoute[];
 }
 
-export function drawerRoutes(granted: readonly string[]): AdminRoute[] {
-  return visibleRoutes(granted).filter((route) => !route.primary);
+// Workspaces with at least one visible route, each with its visible routes in order.
+export function workspaces(granted: readonly string[]): WorkspaceGroup[] {
+  const visible = visibleRoutes(granted);
+  return WORKSPACES.map((space) => ({ ...space, routes: visible.filter((route) => route.group === space.key) }))
+    .filter((space) => space.routes.length > 0);
+}
+
+// Mobile bottom bar: خانه and (when any queue is readable) کارتابل; search and «بیشتر» are
+// buttons rendered by the shell.
+export function mobileTabs(granted: readonly string[]): AdminRoute[] {
+  return visibleRoutes(granted).filter((route) => route.path === "/" || route.path === "/workboard");
 }
 
 // Exact match, or the owning section for nested pages such as /customers/<id>.
@@ -90,6 +140,18 @@ export function routeFor(pathname: string): AdminRoute | undefined {
   if (exact) return exact;
   return ADMIN_ROUTES.filter((route) => route.path !== "/" && pathname.startsWith(`${route.path}/`))
     .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+export function workspaceFor(pathname: string): Workspace | undefined {
+  const route = routeFor(pathname);
+  return route ? WORKSPACES.find((space) => space.key === route.group) : undefined;
+}
+
+// A nested page (detail/new) has a parent list to return to.
+export function parentPath(pathname: string): string | null {
+  const route = routeFor(pathname);
+  if (!route || route.path === pathname) return null;
+  return route.path;
 }
 
 export function holds(granted: readonly string[], code: string): boolean {

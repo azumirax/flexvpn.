@@ -1,6 +1,7 @@
 "use client";
 
 import { useAdmin } from "../../components/session";
+import { ThemeSwitcher } from "../../components/theme";
 
 export default function Profile() {
   const { profile } = useAdmin();
@@ -19,6 +20,10 @@ export default function Profile() {
           <dt>تعداد دسترسی‌های فعال</dt>
           <dd>{profile.permissions.length.toLocaleString("fa-IR")}</dd>
         </dl>
+      </section>
+      <section className="card" style={{ marginTop: "1rem" }}>
+        <ThemeSwitcher />
+        <p className="muted">انتخاب فقط روی همین دستگاه و مرورگر ذخیره می‌شود.</p>
       </section>
     </>
   );

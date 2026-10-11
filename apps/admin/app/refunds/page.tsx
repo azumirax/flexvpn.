@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Money, useCan } from "../../components/finance";
-import { useLoad, usePersistedState } from "../../components/hooks";
+import { linkedValue, useLoad, usePersistedState } from "../../components/hooks";
 import { Badge, Field, HelpTip, LoadGate, StateCard } from "../../components/ui";
 import { REFUND_CATEGORY, REFUND_STATES, refundTone } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
@@ -24,7 +24,7 @@ const PAGE = 25;
 
 export default function Refunds() {
   const can = useCan();
-  const [view, setView] = usePersistedState("refunds", { state: "PENDING_REVIEW", search: "", offset: 0 });
+  const [view, setView] = usePersistedState<{ state: string; search: string; offset: number }>("refunds", { state: "PENDING_REVIEW", search: "", offset: 0 }, linkedValue("state", Object.keys(REFUND_STATES)));
   const [draft, setDraft] = useState(view.search);
   const query = new URLSearchParams({ limit: String(PAGE), offset: String(view.offset) });
   if (view.state) query.set("state", view.state);
