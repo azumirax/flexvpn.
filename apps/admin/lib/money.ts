@@ -25,11 +25,6 @@ export function rialsToToman(rials: number): number {
   return Math.floor(rials / 10);
 }
 
-export function formatToman(rials: number): string {
-  const tomans = Math.floor(rials / 10);
-  return `${tomans.toLocaleString("fa-IR")} تومان`;
-}
-
 const GB = 1_000_000_000; // decimal GB, as used for customer display and cost-per-GB
 
 // Decimal GB (up to 3 fraction digits) → integer bytes.
