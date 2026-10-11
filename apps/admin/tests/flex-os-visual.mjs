@@ -13,6 +13,8 @@ import { mkdirSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 
+import { B2B_PERMISSIONS, b2bRoute, b2bState, BROADCAST_ID, PNG, TICKET_ID } from "./b2b-fixtures.mjs";
+
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const SHOTS = process.env.SHOTS ?? "/tmp/flex-os-shots";
@@ -28,7 +30,7 @@ const ALL = [
   "resellers.manage", "payment_review.read", "payment_review.accept", "payment_review.reject", "payment_review.cash_credit",
   "sms.read", "sms.manage", "parsers.manage", "payments.manage", "wallet_admin.read", "wallet_admin.adjust", "refunds.read",
   "refunds.review", "refunds.payout", "refunds.policy.manage", "discounts.read", "discounts.manage", "promotional.read",
-  "promotional.grant", "referral.read", "referral.manage",
+  "promotional.grant", "referral.read", "referral.manage", ...B2B_PERMISSIONS,
 ];
 const PROFILES = {
   owner: { username: "flex_owner_with_a_long_name", is_owner: true, permissions: ALL, scopes: {}, session_expires_at: iso(-600) },
@@ -75,9 +77,12 @@ const REVIEW_LIST = [{ id: UUID(31), attempt_id: UUID(32), order_id: UUID(11), c
 const REVIEW = { id: UUID(31), order_id: UUID(11), customer_id: UUID(1), expected_amount_rial: 2_500_070, deadline: iso(-30), receipt_ids: [], receipt_times: [], sms: [], late_claim_at: null, reasons: ["AMOUNT_MISMATCH"], decision: null, actor_admin_id: null, note: null, actual_amount_rial: null, decided_at: null };
 const ORDER_DETAIL = { ...ORDERS[0], beneficiary: ORDERS[0].purchaser, product_version_id: UUID(41), traffic_bytes: 100e9, duration_days: 30, discount_code: null, target_subscription_id: null, subscription_id: null, closed_at: null, funding: { mode: "cash", cash_rial: 0, promotional_rial: 0, bank_base_rial: 2_500_000 }, holds: [], attempts: [], settlement: null, fulfillment: null, refunds: [], product_id: UUID(40), reseller_price_id: null };
 
+const B2B = b2bState(now);
 const routes = (role, url) => {
   const path = url.pathname.replace(/^\/admin\//, "");
   const q = url.searchParams;
+  const b2b = b2bRoute(B2B, path, q, PROFILES[role].permissions);
+  if (b2b) return b2b.status ? { __status: b2b.status } : b2b.body;
   if (path === "me") return PROFILES[role];
   if (path === "operations/overview") return overview(role);
   if (path === "search") {
@@ -168,8 +173,17 @@ const backend = http.createServer((request, response) => {
     response.writeHead(204).end();
     return;
   }
+  if (url.pathname.endsWith("/attachment")) {
+    response.writeHead(200, { "content-type": "image/png", "content-length": String(PNG.length) }).end(PNG);
+    return;
+  }
   const delay = url.pathname.endsWith("/search") ? 120 : 30;
-  setTimeout(() => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(routes(role, url))), delay);
+  const body = routes(role, url);
+  if (body && body.__status) {
+    setTimeout(() => response.writeHead(body.__status, { "content-type": "application/json" }).end('{"detail":"forbidden"}'), delay);
+    return;
+  }
+  setTimeout(() => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(body)), delay);
 });
 await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
 
@@ -262,7 +276,9 @@ const run = (name) => !process.env.ONLY || process.env.ONLY.split(",").includes(
 const PAGES = ["/", "/workboard", "/pulse", `/customers/${UUID(1)}`, "/customers", "/orders", `/orders/${UUID(11)}`, "/payments", `/payments/${UUID(31)}`, "/finance", "/wallets", `/wallets/${UUID(1)}`, "/resellers", "/services", "/services/new", "/refunds", "/finance-settings"];
 // The 23 routes that were only shared-retrofit before this pass.
 const SECONDARY = [`/services/${UUID(21)}`, `/finance/journal/${UUID(62)}`, `/refunds/${UUID(51)}`, "/sms", `/sms/${UUID(301)}`, "/banks", "/promotions", "/referrals", "/catalog", `/catalog/products/${UUID(40)}`, "/inventory", `/inventory/${UUID(40)}`, "/providers", "/test-offers", `/test-offers/${UUID(85)}`, "/admins", "/admins/new", `/admins/${UUID(900)}`, "/roles", "/roles/new", `/roles/${UUID(950)}`, "/audit", "/profile"];
-const ALL_PAGES = [...PAGES, ...SECONDARY];
+// Phase 5-B2B pages (support inbox, conversation, broadcasts, Studio, settings).
+const B2B_PAGES = ["/support", `/support/${TICKET_ID}`, "/broadcasts", `/broadcasts/${BROADCAST_ID}`, "/notifications", "/notifications/traffic_warning", "/support-settings"];
+const ALL_PAGES = [...PAGES, ...SECONDARY, ...B2B_PAGES];
 const THEMES = (process.env.THEMES ?? "light,dark").split(",");
 
 // WCAG contrast of rendered text against its effective (composited) background. Disabled
@@ -456,8 +472,9 @@ if (run("desktop")) {
   await tab.waitForURL(/\/resellers$/);
   record("keyboard Enter opens page result", true);
   const groups = await tab.$$eval(".sidebar-group h2", (els) => els.map((el) => el.textContent));
-  record("owner sidebar groups", JSON.stringify(groups) === JSON.stringify(["مرکز عملیات", "مشتریان", "فروش و امور مالی", "پلن‌ها و سرویس‌ها", "سیستم و مدیریت"]), JSON.stringify(groups));
-  record("no support workspace placeholder", !groups.includes("پشتیبانی و ارتباطات"));
+  record("owner sidebar groups", JSON.stringify(groups) === JSON.stringify(["مرکز عملیات", "مشتریان", "فروش و امور مالی", "پشتیبانی و ارتباطات", "پلن‌ها و سرویس‌ها", "سیستم و مدیریت"]), JSON.stringify(groups));
+  const supportLinks = await tab.$$eval('.sidebar-group[aria-labelledby="ws-support"] .nav-link', (els) => els.map((el) => el.getAttribute("href")));
+  record("support workspace lists only implemented pages", JSON.stringify(supportLinks) === JSON.stringify(["/support", "/broadcasts", "/notifications", "/support-settings"]), JSON.stringify(supportLinks));
   record("desktop no runtime errors", errors.length === 0, errors.join(" | "));
   await ctx.close();
 }
@@ -587,7 +604,9 @@ if (run("resilience")) {
   await ctx.route(/operations\/overview/, (route) => route.fulfill({ status: 502, body: '{"error":"unavailable"}', contentType: "application/json" }));
   await tab.goto(`${origin}/`, { waitUntil: "load" });
   await tab.waitForTimeout(300);
-  record("overview error shows retry and no counts", (await tab.isVisible("text=دریافت وضعیت انجام نشد")) && !(await tab.locator(".ac-count").count()));
+  // Support cards come from their own endpoint and stay truthful; overview signal cards must vanish.
+  const overviewCounts = await tab.locator('.action-card:not([href^="/support"]) .ac-count').count();
+  record("overview error shows retry and no counts", (await tab.isVisible("text=دریافت وضعیت انجام نشد")) && overviewCounts === 0, `overview counts ${overviewCounts}`);
   await tab.screenshot({ path: `${SHOTS}/error-home.png` });
   // Slow search: loading indicator visible, stale results not shown.
   await ctx.unroute(/operations\/overview/);

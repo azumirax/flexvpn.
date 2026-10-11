@@ -6,7 +6,8 @@ import type { IconKey } from "../lib/routes";
 
 export type Glyph =
   | IconKey | "logout" | "info" | "alert" | "refresh" | "lock" | "telegram" | "check" | "close" | "chevron"
-  | "back" | "copy" | "clock" | "plus" | "spark" | "external" | "sun" | "moon" | "auto";
+  | "back" | "copy" | "clock" | "plus" | "spark" | "external" | "sun" | "moon" | "auto"
+  | "attach" | "send" | "file" | "user_plus" | "flag";
 
 const PATHS: Record<Glyph, ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
@@ -23,6 +24,15 @@ const PATHS: Record<Glyph, ReactNode> = {
   search: <path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" />,
   flow: <path d="M4 6h5v4H4zM15 6h5v4h-5zM9.5 16h5v4h-5zM9 8h6M6.5 10v3h11v-3M12 13v3" />,
   pulse: <path d="M3 12h4l2-5 4 10 2-5h6" />,
+  inbox: <path d="M4 13h4l1.5 2.5h5L16 13h4M4 13l2.5-7h11L20 13v6H4z" />,
+  broadcast: <path d="M4 10v4h3l6 4V6L7 10zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11" />,
+  bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" />,
+  chat: <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" />,
+  attach: <path d="M15.5 7.5 9 14a2 2 0 0 0 2.8 2.8l7-7a4 4 0 0 0-5.7-5.7l-7.3 7.3a6 6 0 0 0 8.5 8.5L20 14" />,
+  send: <path d="M20 4 3 11l7 2 2 7zM10 13l5-5" />,
+  file: <path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5" />,
+  user_plus: <path d="M10 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM4 20c.7-3 3-4.5 6-4.5s5.3 1.5 6 4.5M18 8v6M15 11h6" />,
+  flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
   support: <path d="M5 13v-2a7 7 0 0 1 14 0v2M5 13h3v5H5zM16 13h3v5h-3zM19 18c0 1.5-2 2.5-5 2.5" />,
   home: <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1z" />,
   audit: <path d="M7 4h8l3 3v13H7zM14 4v4h4M10 12h5M10 16h5" />,

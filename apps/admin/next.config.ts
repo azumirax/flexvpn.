@@ -17,6 +17,11 @@ const config: NextConfig = {
         source: "/api/receipts/:path*",
         headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox" }],
       },
+      // Private support attachments: same sandboxed, never-scripted rendering.
+      {
+        source: "/api/support/attachments/:path*",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox" }],
+      },
     ];
   },
 };

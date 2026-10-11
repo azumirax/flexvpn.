@@ -16,6 +16,7 @@ import type { Customer } from "../../../lib/customers";
 import { ORDER_KIND, ORDER_STATUS, orderTone, REFUND_STATES, refundTone } from "../../../lib/finance";
 import { dateTime, label, SERVICE_KINDS, SERVICE_STATES, telegramLabel } from "../../../lib/format";
 import { stateTone } from "../../../lib/services";
+import { CATEGORIES, ticketsPath, EMPTY_FILTERS, type TicketPage } from "../../../lib/support";
 
 interface AdminItem {
   id: string;
@@ -140,7 +141,7 @@ function AssignmentControl({ customer, onDone }: { customer: Customer; onDone: (
   );
 }
 
-type Tab = "overview" | "services" | "orders" | "wallet" | "refunds" | "tests";
+type Tab = "overview" | "services" | "orders" | "wallet" | "refunds" | "tickets" | "tests";
 
 function Section({ title, href, more, children }: { title: string; href?: string; more?: string; children: ReactNode }) {
   return (
@@ -176,6 +177,7 @@ export default function CustomerDetail() {
   const orders = useLoad<Paged<OrderRow>>(can("orders.read") ? `/api/admin/orders?user_id=${id}&page_size=10` : null);
   const wallet = useLoad<Wallet>(can("wallet_admin.read") ? `/api/admin/wallets/${id}` : null);
   const refunds = useLoad<RefundRow[]>(can("refunds.read") ? `/api/admin/refunds?user_id=${id}&limit=10` : null);
+  const tickets = useLoad<TicketPage>(can("support_tickets.read") ? ticketsPath({ ...EMPTY_FILTERS, queue: "all" }, id) : null);
   const reseller = useLoad<ResellerView>(can("resellers.read") && data ? `/api/admin/resellers/resolve?telegram_id=${data.telegram_id}` : null);
 
   const tabs = ([
@@ -184,6 +186,7 @@ export default function CustomerDetail() {
     ["orders", "سفارش‌ها", can("orders.read")],
     ["wallet", "کیف پول", can("wallet_admin.read")],
     ["refunds", "بازپرداخت", can("refunds.read")],
+    ["tickets", "تیکت‌ها", can("support_tickets.read")],
     ["tests", "تست رایگان", can("trials.read")],
   ] as const).filter(([, , visible]) => visible);
 
@@ -198,9 +201,12 @@ export default function CustomerDetail() {
       {can("subscriptions.manage") ? <Link className="button ghost small" href="/services/new">ساخت سرویس دستی (بدون کسر از کیف پول)</Link> : null}
       {can("wallet_admin.read") ? <Link className="button ghost small" href={`/wallets/${data.user_id}`}>مدیریت کیف پول</Link> : null}
       {can("resellers.read") ? <Link className="button ghost small" href="/resellers">وضعیت نمایندگی</Link> : null}
+      {can("support_tickets.read") && tickets.data?.items.some((ticket) => ticket.status === "open") ? (
+        <Link className="button ghost small" href={`/support/${tickets.data.items.find((ticket) => ticket.status === "open")?.id}`}>گفت‌وگوی باز پشتیبانی</Link>
+      ) : null}
     </div>
   ) : null;
-  const hasActions = Boolean(data && (can("users.block") || (globalManage && can("users.manage")) || can("subscriptions.manage") || can("wallet_admin.read") || can("resellers.read")));
+  const hasActions = Boolean(data && (can("users.block") || (globalManage && can("users.manage")) || can("subscriptions.manage") || can("wallet_admin.read") || can("resellers.read") || Boolean(tickets.data?.items.some((ticket) => ticket.status === "open"))));
 
   const serviceList = (limit?: number) => (
     <>
@@ -322,6 +328,29 @@ export default function CustomerDetail() {
                         <span className="muted">نقدی <Money rial={refund.cash_rial} /> · بانکی <Money rial={refund.bank_rial} /></span>
                       </Link>
                       <span><Badge tone={refundTone(refund.state)}>{label(REFUND_STATES, refund.state)}</Badge></span>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            ) : null}
+            {tab === "tickets" ? (
+              <Section title="تیکت‌های پشتیبانی" href={tickets.data && tickets.data.total > tickets.data.items.length ? "/support" : undefined} more="صندوق پشتیبانی">
+                <Loading status={tickets.status} />
+                {tickets.data && tickets.data.items.length === 0 ? <p className="muted">تیکتی ثبت نکرده است.</p> : null}
+                <ul>
+                  {tickets.data?.items.map((ticket) => (
+                    <li key={ticket.id} className="row-item">
+                      <Link className="item-link" href={`/support/${ticket.id}`}>
+                        <strong>#{ticket.number.toLocaleString("fa-IR", { useGrouping: false })} · {label(CATEGORIES, ticket.category)}</strong>
+                        <span className="muted">{ticket.preview?.text ?? (ticket.preview?.has_attachment ? "فایل پیوست" : "")}</span>
+                      </Link>
+                      <span className="muted">{dateTime(ticket.last_message_at)}</span>
+                      <span>
+                        <Badge tone={ticket.status === "closed" ? "neutral" : ticket.awaiting === "admin" ? "warn" : "good"}>
+                          {ticket.status === "closed" ? "بسته" : ticket.awaiting === "admin" ? "منتظر پاسخ" : "منتظر مشتری"}
+                        </Badge>
+                        {ticket.priority === "high" ? <> <Badge tone="bad">فوری</Badge></> : null}
+                      </span>
                     </li>
                   ))}
                 </ul>

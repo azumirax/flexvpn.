@@ -2,7 +2,9 @@
 // (method, path) must match an entry here, and the backend still authorizes every call.
 
 const UUID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-const re = (pattern: string) => new RegExp(`^${pattern.replaceAll("{id}", UUID).replaceAll("{id2}", UUID)}$`);
+const EVENT = "[a-z][a-z0-9_]{0,63}";
+const re = (pattern: string) =>
+  new RegExp(`^${pattern.replaceAll("{id}", UUID).replaceAll("{id2}", UUID).replaceAll("{event}", EVENT)}$`);
 
 const READ = [
   "permissions", "admins", "admins/{id}", "roles", "roles/{id}", "customers", "customers/{id}",
@@ -22,6 +24,11 @@ const READ = [
   "resellers", "resellers/resolve", "resellers/preview", "reseller-prices", "reseller-prices/{id}",
   // Flex OS read-only adapters (Mission Control/Pulse, Spotlight).
   "operations/overview", "search",
+  // Phase 5-B2B support and communications (each re-authorized by the backend).
+  "support/summary", "support/tickets", "support/tickets/{id}", "support/tickets/{id}/messages",
+  "support/assignees", "broadcasts", "broadcasts/audiences", "broadcasts/{id}",
+  "customer-controls/notification-templates", "notification-settings",
+  "customer-controls/configuration/support",
 ].map(re);
 
 const WRITE = [
@@ -41,6 +48,10 @@ const WRITE = [
   "customer-controls/discounts", "customer-controls/referral-rate", "refunds", "refunds/policy",
   "refunds/{id}/review", "refunds/{id}/payout-paid", "refunds/{id}/claimed-card",
   "resellers/{id}", "reseller-prices/{id}",
+  // Phase 5-B2B. Attachment replies use the dedicated multipart relay (app/api/support).
+  "support/tickets/{id}/reply", "support/tickets/{id}/assign", "support/tickets/{id}/priority",
+  "support/tickets/{id}/close", "support/tickets/{id}/reopen", "customer-controls/broadcasts",
+  "customer-controls/notification-templates/{event}", "notification-settings", "customer-controls/support",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
@@ -53,7 +64,7 @@ export function isAllowedAdminCall(method: string, path: string): boolean {
 const QUERY_KEYS = new Set([
   "page", "page_size", "telegram_id", "username", "blocked", "assignment", "user_id", "state",
   "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
-  "outcome", "fulfillment",
+  "outcome", "fulfillment", "queue", "category", "priority", "before",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 // Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.
@@ -84,3 +95,9 @@ const UUID_ONLY = new RegExp(`^${UUID}$`);
 export function isUuid(value: string): boolean {
   return UUID_ONLY.test(value);
 }
+
+// Private support attachments (see app/api/support): sniffed types, backend 10 MB contract.
+export const SUPPORT_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+export const MAX_SUPPORT_BYTES = 10 * 1024 * 1024;
+// A multipart request carrying one attachment, a caption and the version field.
+export const MAX_SUPPORT_UPLOAD = MAX_SUPPORT_BYTES + 64 * 1024;
