@@ -185,6 +185,27 @@ no remote GitHub Actions result or successful container boot is claimed here.
 See [the Phase 1 review](docs/PHASE1_REVIEW.md) for findings, corrections and Phase 2 readiness.
 See [the Phase 2 exit audit](docs/PHASE2_EXIT_AUDIT.md) for the current integrated baseline.
 
+### Phase 5-B3 backups, reports and bot content
+
+The worker runs Celery with embedded beat (run exactly one such worker); it drives payment,
+customer, subscription and backup schedules. Backups are written to the private 0700
+`backups` volume (`FLEXVPN_BACKUP_ROOT`); optional `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN` and
+`FLEXVPN_BACKUP_TELEGRAM_CHAT_ID` enable delivery to a dedicated backup bot. Restore is an
+operator procedure that never replaces the live database in place:
+
+```sh
+docker compose exec worker python -m flexvpn.backup_cli verify /var/lib/flexvpn/backups/<archive>.zip
+docker compose exec worker python -m flexvpn.backup_cli drill  /var/lib/flexvpn/backups/<archive>.zip
+docker compose exec worker python -m flexvpn.backup_cli stage  /var/lib/flexvpn/backups/<archive>.zip \
+    --database flexvpn_restored --files-root /var/lib/flexvpn/restored --confirm <sha256-prefix>
+docker compose exec worker python -m flexvpn.bot_content enable-bot   # break-glass maintenance off
+```
+
+`drill`/`stage` need a database role allowed to create databases. Details, the manifest format and
+the switch/rollback steps are in [docs/PHASE5B3_CHECKPOINT.md](docs/PHASE5B3_CHECKPOINT.md).
+Local backup tests need `pg_dump`/`pg_restore` at least as new as the server
+(`FLEXVPN_PG_BIN_DIR` selects a specific client version).
+
 ### Phase 3-C payment operations
 
 The backend now verifies Android SMS Gateway v1.77.0 events, parses Mellat/Tejarat
