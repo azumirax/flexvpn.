@@ -167,6 +167,7 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
             "orders.read",
             "resellers.read",
             "resellers.manage",
+            "subscriptions.manual_free",
         )
     )
     before["permissions"].sort(key=lambda row: row["key"])
