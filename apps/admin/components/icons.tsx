@@ -10,6 +10,14 @@ export type Glyph =
   | "attach" | "send" | "file" | "user_plus" | "flag";
 
 const PATHS: Record<Glyph, ReactNode> = {
+  chart: <path d="M4 20h16M7 16v-5M12 16V7M17 16v-8" />,
+  report: <path d="M6 3h9l3 3v15H6zM9 17v-3M12 17v-6M15 17v-4" />,
+  backup: <path d="M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 7v10c0 1.7 3.6 3 8 3M20 7v4M17 15v6M14 18l3 3 3-3" />,
+  palette: <path d="M12 21a9 9 0 1 1 9-9c0 2-1.6 3-3.5 3H15a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 21zM7.5 11.5h.01M10 7.5h.01M15 7.5h.01" />,
+  channel: <path d="M4 10v4h3l7 5V5L7 10zM18 9v6" />,
+  guide: <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5zM4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5M8 7h8M8 11h6" />,
+  image: <path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01" />,
+  power: <path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   sun: <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />,
   moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
