@@ -199,6 +199,9 @@ def notification_templates(session: Database, actor: CurrentAdmin) -> dict[str, 
             for key, template in TEMPLATES.items()
         },
         "overrides": row.settings.get("templates", {}) if row else {},
+        # Optimistic-concurrency token for per-template saves; null before the first save.
+        "revision": str(row.id) if row else None,
+        "updated_at": row.created_at.isoformat() if row else None,
     }
 
 
