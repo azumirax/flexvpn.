@@ -117,7 +117,7 @@ def upgrade() -> None:
         "backup_runs",
         sa.Column("id", sa.Uuid(), primary_key=True),
         sa.Column("trigger", sa.String(16), nullable=False),
-        sa.Column("state", sa.String(16), server_default="running", nullable=False),
+        sa.Column("state", sa.String(16), server_default="queued", nullable=False),
         sa.Column("requested_by_admin_id", sa.Uuid(), sa.ForeignKey("admins.id")),
         sa.Column("policy_id", sa.Uuid(), sa.ForeignKey("backup_policies.id")),
         sa.Column(
@@ -126,7 +126,7 @@ def upgrade() -> None:
             server_default=sa.text("clock_timestamp()"),
             nullable=False,
         ),
-        sa.Column("lease_until", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("lease_until", sa.DateTime(timezone=True)),
         sa.Column("finished_at", sa.DateTime(timezone=True)),
         sa.Column("archive_name", sa.String(100), unique=True),
         sa.Column("byte_size", sa.BigInteger()),
@@ -141,7 +141,8 @@ def upgrade() -> None:
             "trigger IN ('manual','scheduled','emergency')", name="ck_backup_run_trigger"
         ),
         sa.CheckConstraint(
-            "state IN ('running','succeeded','failed','deleted')", name="ck_backup_run_state"
+            "state IN ('queued','running','succeeded','failed','deleted')",
+            name="ck_backup_run_state",
         ),
         sa.CheckConstraint(
             "state != 'succeeded' OR (archive_name IS NOT NULL AND byte_size IS NOT NULL "
@@ -150,6 +151,9 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint(
             "(state = 'deleted') = (deleted_at IS NOT NULL)", name="ck_backup_run_deleted"
+        ),
+        sa.CheckConstraint(
+            "state != 'running' OR lease_until IS NOT NULL", name="ck_backup_run_lease"
         ),
         sa.CheckConstraint(
             "delivery_state IN ('not_configured','pending','sent','failed')",
