@@ -117,7 +117,15 @@ def _signal(
 
 @router.get("/operations/overview")
 def overview(request: Request, session: Database, actor: CurrentAdmin) -> Overview:
-    access = effective_access(session, actor.admin_id)
+    probe: Callable[[], dict[str, bool]] | None = getattr(request.app.state, "readiness", None)
+    return build_overview(session, actor.admin_id, probe)
+
+
+def build_overview(
+    session: Session, admin_id: UUID, probe: Callable[[], dict[str, bool]] | None
+) -> Overview:
+    """Shared by the Web Mission Control and the Telegram quick panel; caller authenticates."""
+    access = effective_access(session, admin_id)
     held = access.permissions
     if not access.is_owner and not held & OVERVIEW_PERMISSIONS:
         raise PermissionDenied("Operations permission required")
@@ -163,7 +171,7 @@ def overview(request: Request, session: Database, actor: CurrentAdmin) -> Overvi
         )
     services_scope = access.scopes.get(PermissionCode.SUBSCRIPTIONS_READ)
     if services_scope is not None:
-        scope = CustomerScope(actor.admin_id, services_scope)
+        scope = CustomerScope(admin_id, services_scope)
         signals.append(
             _signal(
                 session,
@@ -239,7 +247,6 @@ def overview(request: Request, session: Database, actor: CurrentAdmin) -> Overvi
                 OutboxEvent.created_at,
             ),
         )
-    probe: Callable[[], dict[str, bool]] | None = getattr(request.app.state, "readiness", None)
     return Overview(
         observed_at=session.scalar(select(func.now())) or datetime.now(),
         signals=signals,

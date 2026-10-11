@@ -25,7 +25,7 @@ def test_refund_disposable_roundtrip_and_metadata(engine):
     assert "refund_cases" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0021_reseller_orders_read"})
+    assert migration_heads() == frozenset({"0022_manual_free_permission"})
     command.downgrade(config(), "0010_promotions_controls")
     command.upgrade(config(), "head")
     command.check(config())
@@ -42,9 +42,8 @@ def test_refund_history_cannot_downgrade_or_mutate(engine, data, phase2_owner):
     with pytest.raises(DBAPIError, match="Paid provider history prevents downgrade"):
         command.downgrade(config(), "0010_promotions_controls")
     with engine.connect() as c:
-        assert (
-            c.scalar(text("SELECT version_num FROM alembic_version")) == "0021_reseller_orders_read"
-        )
+        version = c.scalar(text("SELECT version_num FROM alembic_version"))
+        assert version == "0022_manual_free_permission"
     for statement in [
         "DELETE FROM refund_cases",
         "UPDATE refund_cases SET state='PENDING_REVIEW'",

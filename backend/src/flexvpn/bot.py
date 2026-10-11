@@ -10,6 +10,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from sqlalchemy import create_engine
 
+from flexvpn.api import dependency_probe
 from flexvpn.bootstrap import BootstrapConfig, load_config
 from flexvpn.settings import Settings
 from flexvpn.telegram_bot.domain import BotDomain
@@ -31,7 +32,10 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
     router.callback_query.outer_middleware(identity)
     router.callback_query.middleware(NavigationStateMiddleware())
     dispatcher.include_router(router)
-    domain = BotDomain(engine, config)
+    # The same DB/schema/Redis readiness probe as the API, for the Telegram status screen.
+    domain = BotDomain(
+        engine, config, readiness=dependency_probe(engine, settings.redis_url.get_secret_value())
+    )
     # Durable outbox delivery shares this process's token, session and Telegram rate budget.
     delivery = asyncio.create_task(run_forever(engine, AiogramSender(bot)), name="delivery")
     try:

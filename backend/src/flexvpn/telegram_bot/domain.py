@@ -1,6 +1,7 @@
 """Telegram presentation facade over existing authoritative domain services."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlencode
@@ -67,8 +68,9 @@ from flexvpn.service_labels import LabelProposal, confirm_label, ensure_label, p
 from flexvpn.sms_config import now
 from flexvpn.storage import FileService
 from flexvpn.subscription_alerts import trusted_usage
+from flexvpn.telegram_bot.admin_quick import QUICK_PERMISSIONS, AdminQuickMixin
 from flexvpn.telegram_bot.dashboard import DashboardStats
-from flexvpn.telegram_bot.operations import PANEL_PERMISSIONS, OperationsMixin
+from flexvpn.telegram_bot.operations import OperationsMixin
 
 
 @dataclass(frozen=True)
@@ -174,11 +176,18 @@ class ServicePage:
 SERVICE_PAGE_SIZE = 8
 
 
-class BotDomain(OperationsMixin):
-    def __init__(self, engine: Engine, config: BootstrapConfig, files: FileService | None = None):
+class BotDomain(OperationsMixin, AdminQuickMixin):
+    def __init__(
+        self,
+        engine: Engine,
+        config: BootstrapConfig,
+        files: FileService | None = None,
+        readiness: Callable[[], dict[str, bool]] | None = None,
+    ):
         self.engine = engine
         self.config = config
         self._files = files
+        self.readiness = readiness
 
     def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
         with Session(self.engine) as session, session.begin():
@@ -254,6 +263,7 @@ class BotDomain(OperationsMixin):
                 or 0
             )
             admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
+            access = effective_access(session, admin_id) if admin_id else None
             return DashboardView(
                 DashboardStats(total, int(active), int(referral_count)),
                 bool(self._available_test_offers(session, user_id)),
@@ -261,14 +271,10 @@ class BotDomain(OperationsMixin):
                     admin_id
                     and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE)
                 ),
-                bool(
-                    admin_id
-                    and any(has_permission(session, admin_id, code) for code in PANEL_PERMISSIONS)
-                ),
+                # Visibility only: OWN-scoped grants count; every action re-authorizes.
+                bool(access and (access.is_owner or access.permissions & QUICK_PERMISSIONS)),
                 # Button visibility is UX only; the Mini App re-authorizes server-side.
-                f"{self.config.admin_url}/"
-                if admin_id and effective_access(session, admin_id).permissions
-                else None,
+                f"{self.config.admin_url}/" if access and access.permissions else None,
             )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:

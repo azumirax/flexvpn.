@@ -9,7 +9,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin
+from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin
 from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.customer_controls import require_membership
 from flexvpn.idempotency import Outcome, execute_once
@@ -248,7 +248,7 @@ def claim(
 
 def reset(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     user_id: UUID,
     *,
     offer_id: UUID | None,

@@ -83,3 +83,10 @@ read-only `fulfillment` filter (no setting).
 | Bank icons | Upload/select icon | No icon asset registry/upload | Q27 | No | B3 / Phase 6 |
 | Abuse rules | Configurable abuse thresholds | No model | Q63 | Yes | Later |
 | Campaigns / lotteries | Configurable campaigns | No model beyond discount codes and grants | Q46 | Yes | Later |
+
+## Telegram Admin Quick Operations (2026-10-11)
+
+No new editable setting. New permission `subscriptions.manual_free` (scopable; Persian label
+«ساخت رایگان سرویس از ربات تلگرام») appears in the existing role editor and is granted only
+explicitly. The «رو به اتمام» stock hint (≤ 5 units) is presentation-only and not a setting
+(owner question Q-T3).

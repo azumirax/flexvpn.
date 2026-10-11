@@ -164,6 +164,20 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 - Verification and limits are recorded in the checkpoint (Chromium emulation only; WebKit, real
   Android/iOS and real Telegram clients not tested). TASK 2 scope and all deferrals unchanged.
 
+### Telegram Admin Quick Operations — 2026-10-11 (`docs/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md`)
+
+- Separate owner-requested task after TASK 1 (PR #24 merged), branch
+  `feat/telegram-admin-quick-operations` from `116ac44`; replaces the standalone free-service
+  prompt. Not TASK 2: Support Inbox, broadcast workspace and notification Studio rows above are
+  unchanged; the bot reuses the existing Phase 4-B ticket/broadcast/emoji flows.
+- Delivered in the native bot: permission-aware quick menu, free service creation under the new
+  dedicated `subscriptions.manual_free` (migration `0022`, no backfill), Customer Quick View,
+  service quick management (existing enable/disable intents), payment review with three separate
+  decisions, wallet view + manual CASH credit, problem orders/status via the shared
+  `build_overview` (Mission Control logic unchanged), TestOffer resets, plan stock, block/unblock.
+- Verified locally with real PostgreSQL and fake Telegram transport; real Telegram clients and live
+  PasarGuard not exercised. Owner questions Q-T1–Q-T3 recorded in the checkpoint.
+
 ## 6. Required acceptance and reporting discipline
 
 A task's completion report must include: base/head SHA, branch, implemented and NOT implemented items, changed Admin pages/routes, backend API changes and migrations if any, permissions, mobile tested viewports, actual focused/full test counts, CI run URL/result or pending state, remaining owner questions and explicit confirmation no PR/merge/deploy. The current task may update its own matrix rows; do not mark future task rows complete. Owner decides PR creation/merging between TASK 1 and TASK 2. Do not let broad design work hide missing B2B functionality or vice versa.

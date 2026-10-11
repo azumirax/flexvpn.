@@ -22,7 +22,7 @@ from flexvpn.access import PermissionCode
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_directory import MAX_PAGE_SIZE, Page
 from flexvpn.admin_management_api import Database
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_permission
 from flexvpn.bank_parsers import StructuredProfile
 from flexvpn.customer_controls import list_balances
 from flexvpn.idempotency import Outcome, execute_once
@@ -137,6 +137,19 @@ class OrderSummary(BaseModel):
 FulfillmentFilter = Literal["pending", "delayed", "manual_review", "delivered"]
 
 
+def fulfillment_condition(fulfillment: FulfillmentFilter) -> ColumnElement[bool]:
+    """Orders whose delivery matches the filter; shared with the Telegram problem queue."""
+    delivery = [PaidFulfillment.order_id == ServiceOrder.id]
+    if fulfillment == "delayed":
+        delivery += [
+            PaidFulfillment.state == "pending",
+            PaidFulfillment.first_problem_at.is_not(None),
+        ]
+    else:
+        delivery.append(PaidFulfillment.state == fulfillment)
+    return select(PaidFulfillment.order_id).where(*delivery).exists()
+
+
 @router.get("/orders")
 def list_orders(
     session: Database,
@@ -158,15 +171,7 @@ def list_orders(
     if user_id:
         conditions.append(ServiceOrder.purchaser_user_id == user_id)
     if fulfillment:
-        delivery = [PaidFulfillment.order_id == ServiceOrder.id]
-        if fulfillment == "delayed":
-            delivery += [
-                PaidFulfillment.state == "pending",
-                PaidFulfillment.first_problem_at.is_not(None),
-            ]
-        else:
-            delivery.append(PaidFulfillment.state == fulfillment)
-        conditions.append(select(PaidFulfillment.order_id).where(*delivery).exists())
+        conditions.append(fulfillment_condition(fulfillment))
     where = and_(*conditions)
     total = session.scalar(select(func.count()).select_from(ServiceOrder).where(where)) or 0
     rows = list(
@@ -1000,6 +1005,11 @@ def wallet_owner(
 
 @router.get("/wallets/{user_id}")
 def wallet_detail(user_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    return wallet_view(session, actor, user_id)
+
+
+def wallet_view(session: Session, actor: AdminActor, user_id: UUID) -> dict[str, object]:
+    """Cash and promotional balances with holds and manual events; shared with Telegram."""
     require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)
     if (
         session.scalar(select(TelegramIdentity.user_id).where(TelegramIdentity.user_id == user_id))
