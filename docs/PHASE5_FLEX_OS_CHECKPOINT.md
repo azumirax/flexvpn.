@@ -9,6 +9,28 @@ container; **Browser-emulated** = Playwright Chromium against the production bui
 synthetic fake backend; **Not verified** = not executed. Nothing here is deployed or tested on a
 real phone or real Telegram client.
 
+## 0. Completion pass — 2026-10-11 (owner decisions O1–O5)
+
+Owner decisions: **O1** outbox/worker backlog stays owner-only; **O2** username search stays
+exact-match (no prefix search, no migration); **O3** fulfillment filtering added where the
+existing data supports it; **O4** system fonts kept; **O5** Graphite Dark Theme approved and now
+implemented and verified (browser emulation).
+
+| Item | Status | Evidence |
+| --- | --- | --- |
+| Graphite Dark Theme: Light (default) / Dark / System, saved per device, no flash, Telegram header/background + `theme-color` sync, System = Telegram scheme inside Telegram else OS, live `themeChanged`/OS changes | Verified locally + browser-emulated | `lib/theme.ts`, `components/theme.tsx`, `app/globals.css` (one `:root[data-theme="dark"]` token block); `admin-web.mjs` (resolution, boot script, WCAG token pairs both themes); visual §8 + full matrix in both themes |
+| Unsaved edits survive browser Back/Forward, Android Back, Telegram BackButton, in-app links and Spotlight; no history loops | Browser-emulated | `components/layers.tsx` (`useLeaveGuard`, guard layers), `components/studio.tsx`; visual §9 |
+| Orders fulfillment filter (`manual_review`, `delayed`, `pending`, `delivered`) + exact Mission Control/Workboard links | Verified locally | `finance_admin_api.py` `GET /admin/orders?fulfillment=`; `test_flex_os_operations.py::test_orders_fulfillment_filter_uses_stored_delivery_state`; visual §10 |
+| Pulse wording: PasarGuard group verification shown as a recorded verification, never live health | Verified locally + browser-emulated | `lib/operations.ts` `PROVIDER_LABELS`; `admin-web.mjs`; visual §10 |
+| The 23 previously unverified secondary pages | Browser-emulated at all 8 widths, Light + Dark, runtime errors, contrast, UI RBAC | visual §1 (40 routes) and §11 |
+| Role editor permission groups (B2A codes showed raw English) | Fixed (presentation only) | `components/role-editor.tsx`; visual §11 |
+| Generated `apps/*/AGENTS.md` / `CLAUDE.md` | `.gitignore` rules removed (could hide intentional docs); test harnesses start `next dev` without AI-agent detection variables, so tests no longer write those files | `apps/admin/tests/admin-web.mjs`, `apps/payment/tests/bff-security.mjs` |
+
+Accessibility finding fixed during this pass: the approved secondary `#367FA7` measures 4.42:1 on
+white, below 4.5:1 for text. It is kept for icons, focus and decoration (≥3:1), and a `--link`
+token (`#2E6F95`, 5.5:1) is used for text links. Light `--muted` moved from `#557385` to `#4F6C7E`
+because the rendered audit found 4.47:1 on pale tab backgrounds.
+
 ## 1. Scope delivered
 
 | Item | Status | Evidence |
@@ -31,7 +53,9 @@ pearl `#FBFDFE`), ink text `#12324A`, status pairs with ≥4.5:1 foreground/back
 shadow levels, three radii, one easing curve. Glass (`backdrop-filter`) only on the top bar and
 bottom bar; cards are solid (the previous blur on every card was removed for low-end phones).
 Inputs are 16 px (no iOS focus zoom), touch targets 44 px, `prefers-reduced-motion` and
-`forced-colors` handled. No dark Graphite theme was built (optional; not delivered incomplete).
+`forced-colors` handled. Graphite Dark (§0): deep graphite surfaces (`#0D1116` background,
+`#161D25` cards, `#1A222B` dialogs/sheets) with London Blue accents (`#276A91` filled buttons,
+`#A9D1EA` headings, `#8CC6E7` links), the same components driven by the same semantic tokens.
 Font stack keeps system fallbacks (no bundled Vazirmatn — no new asset/dependency added).
 
 ### Navigation
@@ -54,13 +78,18 @@ Permission-aware visibility is presentation only; every endpoint still authorize
 - Telegram: every optional call gated by `isVersionAtLeast` *and* method presence —
   BackButton (6.1), header/background colour to brand (6.1), HapticFeedback (6.1), closing
   confirmation (6.2), safe-area variables (8.0). Fullscreen, vertical-swipe and other optional
-  APIs are **not** used. The app keeps its own light theme in light or dark host themes
-  (`color-scheme: light`, explicit control colours). `initDataUnsafe` is never read; login is the
-  unchanged server-verified session.
+  APIs are **not** used. The app theme is the saved appearance (Light by default); in System mode
+  it follows Telegram's `colorScheme`/`themeChanged`, and Telegram's header/background are painted
+  with the active theme background. Form controls follow `color-scheme`. `initDataUnsafe` is never
+  read; the launch-hash theme parameters are used only for the pre-paint theme, never identity.
 - Back: each sheet/dialog/Spotlight owns one history entry; browser Back, Android back gesture
   and Telegram BackButton close the top layer; a busy (mutation in flight) dialog cannot be
-  dismissed; nested pages go back to their list. Not blocked: SPA browser-Back while a form is
-  dirty (only unload, Telegram close and in-app links are guarded).
+  dismissed; nested pages go back to their list. A dirty form (manual service, new admin, role
+  editor, open finance-settings editor) owns a non-modal guard entry: Back/Forward, Android Back
+  and Telegram BackButton restore it and show an in-app «تغییرات ذخیره نشده» dialog; «خروج بدون
+  ذخیره» performs exactly one navigation (one page back, or the parent list when the form was
+  opened directly); in-app links and Spotlight ask the same way; browser unload uses the native
+  prompt and Telegram close uses closing confirmation (6.2+).
 
 ## 2. Backend adapters (read-only, new file `backend/src/flexvpn/operations_api.py`)
 
@@ -117,7 +146,13 @@ runtime error.
 | `/resellers` | Retrofit | ✓ |
 | `/refunds` | Retrofit + `?state=` deep link | ✓ |
 | `/finance-settings` | Retrofit + Studio unsaved-change guard on open editors | ✓ |
-| `/services/[id]`, `/finance/journal/[id]`, `/refunds/[id]`, `/sms`, `/sms/[id]`, `/banks`, `/promotions`, `/referrals`, `/catalog`, `/catalog/products/[id]`, `/inventory`, `/inventory/[id]`, `/providers`, `/test-offers`, `/test-offers/[id]`, `/admins`, `/admins/new`, `/admins/[id]`, `/roles`, `/roles/new`, `/roles/[id]`, `/audit`, `/profile` | Shared retrofit only (no page code change) | **Not browser-verified** (typecheck/build only) |
+| `/services/[id]`, `/finance/journal/[id]`, `/refunds/[id]`, `/sms`, `/sms/[id]`, `/banks`, `/promotions`, `/referrals`, `/catalog`, `/catalog/products/[id]`, `/inventory`, `/inventory/[id]`, `/providers`, `/test-offers`, `/test-offers/[id]`, `/admins`, `/admins/[id]`, `/roles`, `/roles/[id]`, `/audit` | Shared retrofit | ✓ completion pass: 8 widths × Light/Dark, contrast audit, UI RBAC (§11) |
+| `/admins/new`, `/roles/new` | Shared retrofit + unsaved-change guard; role editor Persian group labels | ✓ (+ guard tests) |
+| `/profile` | Appearance switcher added | ✓ |
+
+All 40 routes above were rendered in both themes at every required width with zero horizontal
+overflow, zero runtime errors and no rendered text below WCAG AA (4.5:1 / 3:1 large) at 390 and
+1440 px.
 
 ## 4. Security and RBAC
 
@@ -144,6 +179,20 @@ runtime error.
 | `npm run test --workspace=@flexvpn/admin` | passed (route/workspace, Spotlight, platform, operations, BFF allow-list incl. new paths and `q`) |
 | `npm run test:bff --workspace=@flexvpn/payment` | passed |
 | `node tests/flex-os-visual.mjs` (Playwright 1.56 Chromium) | **324/324 checks passed** |
+
+### 5.0 Completion pass results (final build)
+
+| Command | Result |
+| --- | --- |
+| `ruff check` / `ruff format --check` / `mypy src` | pass / 194 files formatted / no issues (117 files) |
+| `pytest tests/test_flex_os_operations.py tests/test_admin_finance.py` | 17 passed (incl. new fulfillment-filter test) |
+| Full backend `pytest -q` | **1397 passed**, 0 failed (1171 s). A first attempt had 9 environment-only failures (empty `FLEXVPN_DATABASE_URL` from a shell-expansion mistake); those tests pass with the variable set and the suite was rerun clean |
+| `npm run lint` / `npm run typecheck` | clean |
+| `npm run build --workspace=@flexvpn/admin` | success |
+| `npm run test --workspace=@flexvpn/admin` | passed (adds theme resolution, boot script, WCAG token pairs in both themes, fulfillment, Pulse wording) |
+| `npm run test:bff --workspace=@flexvpn/payment` | passed; no AGENTS.md/CLAUDE.md written |
+| `node tests/flex-os-visual.mjs` (Light default) | **1402/1402** — 40 routes × 8 widths × Light/Dark layout + rendered contrast, devices, mobile, desktop, RBAC, Telegram, resilience, theme (§8), guard (§9), fulfillment (§10), secondary RBAC (§11) |
+| `THEME=dark` interaction sections (devices, mobile, desktop, telegram, resilience, rbac) | **86/86** |
 
 ### 5.1 Notes
 Local services: PostgreSQL 16 and Redis from the container image (CI uses PostgreSQL 17.11 /
@@ -173,10 +222,13 @@ required before release.
 ## 6. Limitations and deferrals
 
 - Flowboard shows the real order statuses (pending → reserved → review → paid), fulfillment
-  problem counts, provisioning/error services and pending refunds; the orders list has no
-  fulfillment-state filter, so fulfillment cards link to paid orders (O3).
-- Search: no username prefix/partial match (no index; exact only), no support tickets (TASK 2),
-  no Admin/role search beyond page names.
+  problem counts (linked to the exact `?fulfillment=` queues), provisioning/error services and
+  pending refunds. Fulfillment `pending` without a recorded problem is ordinary in-flight delivery.
+- Search: username search is exact by owner decision O2; no support tickets (TASK 2), no
+  Admin/role search beyond page names.
+- Unsaved-change guard: when a confirmation dialog is open above a dirty form and the save closes
+  the form, one extra (inert) history entry can remain; pressing Back then stays on the same page
+  once. The appearance preference is per device/browser (localStorage), not synced to the server.
 - Mission Control has no support-queue counts (no existing safe read contract; TASK 2).
 - Pulse is limited to readiness, SMS device heartbeats, provider group verification time and the
   owner-only outbox; no ping, throughput, CPU, uptime, connected users or live panel health.
@@ -185,16 +237,15 @@ required before release.
 - TASK 2 items untouched: Support Inbox, broadcasts, notification-template Studio, thresholds and
   support settings editors. B3/Phase 6/checkout deferrals unchanged (master plan §4).
 
-## 7. Owner questions
+## 7. Owner decisions (resolved)
 
-- **O1** Which role (if any besides the owner) may see the cross-domain worker/outbox backlog in
-  Pulse?
-- **O2** Should Spotlight support username prefix search? It needs a functional index migration
-  on `lower(telegram_identities.username)`.
-- **O3** Add a fulfillment-state filter to the orders list so «تحویل نیازمند بررسی» links to an
-  exact queue?
-- **O4** Bundle a Persian font (e.g. Vazirmatn, OFL) as a self-hosted asset, or keep system fonts?
-- **O5** Is an optional Graphite dark theme wanted in a later task?
+- **O1** Outbox/worker backlog: owner-only (unchanged behaviour).
+- **O2** Username search: exact match; no prefix search, no migration.
+- **O3** Fulfillment filter: implemented on the existing `PaidFulfillment` state (§0).
+- **O4** Fonts: system fonts kept.
+- **O5** Graphite Dark Theme: approved; implemented and verified in browser emulation (§0).
+
+No new open owner questions from this pass.
 
 ## 8. TASK 2 prerequisites
 

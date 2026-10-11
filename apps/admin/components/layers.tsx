@@ -194,9 +194,26 @@ export function LayerProvider({ children }: { children: ReactNode }) {
       navigate(href, options) {
         const go = () => (options?.replace ? router.replace(href) : router.push(href));
         const message = options?.force ? null : guardMessage();
-        if (message) setLeave({ message, proceed: () => leaveAll(go) });
-        else if (stack.current.length) leaveAll(go);
-        else go();
+        if (!message) {
+          if (stack.current.length) leaveAll(go);
+          else go();
+          return;
+        }
+        // Close modal layers (e.g. Spotlight) above the guard first, so "stay" returns to the form.
+        const modals = stack.current.filter((layer) => !layer.guard);
+        const ask = () => setLeave({ message, proceed: () => leaveAll(go) });
+        if (!modals.length) {
+          ask();
+          return;
+        }
+        stack.current = stack.current.filter((layer) => layer.guard);
+        sync();
+        for (const layer of modals) layer.close();
+        const entries = modals.filter((layer) => !layer.popped).length;
+        if (entries) {
+          pending.current = ask;
+          window.history.go(-entries);
+        } else ask();
       },
       depth,
     }),
