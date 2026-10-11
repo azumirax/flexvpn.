@@ -326,7 +326,16 @@ def read_checkout(
     order = session.get(ServiceOrder, attempt.order_id)
     assert order is not None
     now = _now(session)
-    expired = attempt.status == "expired" or (attempt.status in LIVE and now >= attempt.deadline)
+    review_final = (
+        session.scalar(select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id))
+        is not None
+    )
+    # A receipt sent inside the normal window stays under review after the deadline; the
+    # customer is never told "expired, pay again" (double-payment risk) or offered a late claim.
+    in_review = attempt.evidence_submitted_at is not None and not review_final
+    expired = not in_review and (
+        attempt.status == "expired" or (attempt.status in LIVE and now >= attempt.deadline)
+    )
     status = (
         "expired"
         if expired
@@ -335,15 +344,13 @@ def read_checkout(
             if order.status == "paid"
             else "cancelled"
             if order.status != "reserved"
+            else "evidence_submitted"
+            if in_review
             else attempt.status
         )
     )
     policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
     assert policy is not None
-    review_final = (
-        session.scalar(select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id))
-        is not None
-    )
     whole, fraction = divmod(attempt.expected_amount_rial, 10)
     toman = str(whole) + (f".{fraction}" if fraction else "")
     return CheckoutView(
@@ -362,6 +369,7 @@ def read_checkout(
         deadline=attempt.deadline,
         server_now=now,
         normal_receipt_allowed=not expired
+        and now < attempt.deadline
         and not review_final
         and attempt.status in LIVE
         and order.status == "reserved",
@@ -405,6 +413,9 @@ def create_late_claim(
             is not None
         ):
             raise ValueError("Review is finalized; contact payment support")
+        if attempt.evidence_submitted_at is not None:
+            # Closing here would cut the timely receipt's SMS grace short.
+            raise ValueError("Timely receipt is under review; contact payment support")
         if attempt.status in LIVE and _now(session) >= attempt.deadline:
             _close(session, attempt, actor.user_id, "expired", force_manual=True)
         if attempt.status != "expired":
