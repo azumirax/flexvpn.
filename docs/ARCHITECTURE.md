@@ -351,3 +351,20 @@ self-contained boot script in `<head>` sets `html[data-theme]` before paint, and
 `theme-color`. Components use semantic CSS tokens only; Graphite is a single token override
 block. Unsaved-change protection reuses the layer stack: a dirty form registers a non-modal
 guard entry (`useLeaveGuard`) so every Back path reaches it before leaving the page.
+
+## Phase 5-B2B Support and Communications (TASK 2)
+
+- Admin Web reuses the Phase 4-B domain: `support.py` admin operations accept the verified
+  Telegram principal **or** the authenticated Admin Web session (`AuthenticatedAdmin`, re-resolved
+  by `current_admin_id` per call). Neither identity is derived from the other; permissions are
+  rechecked in the acting transaction.
+- `support_admin_api.py` (`/admin/support/*`): bounded queue/list/detail/keyset-message reads,
+  ticket-bound attachment download (re-sniffed, no-store), idempotent version-checked mutations,
+  attachment reply (authorize → replay check → state check → private store → `admin_reply`).
+- `communications_api.py`: broadcast audiences/history/detail from persisted job/delivery rows
+  (`failed` and `uncertain` separate), per-template notification save over the versioned
+  `CustomerConfiguration` (advisory-locked merge with an `expected_revision`).
+- Delivery is unchanged: durable outbox + the bot's Telegram consumer; nothing is sent from a web
+  request. Web broadcasts are text only; copy/forward stays in the bot (verified private-chat source).
+- BFF: exact allow-list entries plus two dedicated relays (`/api/support/attachments/...`,
+  `/api/support/tickets/.../attachment-reply`) with the receipt relay's protections.
