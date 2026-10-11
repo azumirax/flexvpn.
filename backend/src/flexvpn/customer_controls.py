@@ -406,6 +406,74 @@ def save_configuration(
     ).result_id
 
 
+class StaleConfiguration(ValueError):
+    """The configuration changed after the editor loaded it."""
+
+
+def save_notification_template(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    *,
+    key: str,
+    event: str,
+    expected_revision: UUID | None,
+    enabled: bool,
+    text: str | None,
+) -> UUID:
+    """Change one template override on top of the current version (no lost concurrent edits).
+
+    A full NotificationConfiguration is still the stored, validated and audited unit; an override
+    that is enabled with the default text is removed, which restores the default.
+    """
+    from flexvpn.notification_templates import TEMPLATES, TemplateOverride
+
+    require_admin_permission(session, actor, PermissionCode.NOTIFICATION_SETTINGS_MANAGE)
+    if event not in TEMPLATES:
+        raise LookupError("Unknown notification template")
+    if text is not None and not text.strip():
+        raise ValueError("Template text is empty")
+
+    def effect() -> Outcome:
+        session.execute(select(func.pg_advisory_xact_lock(func.hashtext("config:notifications"))))
+        row = latest_configuration(session, "notifications")
+        if (row.id if row else None) != expected_revision:
+            raise StaleConfiguration("Notification templates changed")
+        stored = row.settings.get("templates", {}) if row else {}
+        templates: dict[str, object] = dict(stored) if isinstance(stored, dict) else {}
+        templates.pop(event, None)
+        if not enabled or text is not None:
+            templates[event] = TemplateOverride(enabled=enabled, text=text).model_dump(mode="json")
+        data = NotificationConfiguration.model_validate({"templates": templates})
+        config = CustomerConfiguration(
+            kind="notifications",
+            settings=data.model_dump(mode="json"),
+            actor_admin_id=actor.admin_id,
+        )
+        session.add(config)
+        session.flush()
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.CUSTOMER_CONFIGURED,
+            target_type=AuditTarget.CUSTOMER_CONFIGURATION,
+            target_id=config.id,
+        )
+        return Outcome("customer_configuration", config.id)
+
+    return execute_once(
+        session,
+        scope=f"customer.config.notification_template.{actor.admin_id}",
+        key=key,
+        request={
+            "event": event,
+            "expected_revision": str(expected_revision) if expected_revision else None,
+            "enabled": enabled,
+            "text": text,
+        },
+        effect=effect,
+    ).result_id
+
+
 def require_membership(session: Session, user_id: UUID) -> None:
     row = latest_configuration(session, "channels")
     if row is None:
@@ -618,7 +686,10 @@ class BroadcastProgress(BaseModel):
     expanded: bool
     queued: int
     sent: int
+    # Confirmed failures only; `uncertain` sends (lease lost mid-request) are never resent and
+    # may or may not have reached the recipient.
     failed: int
+    uncertain: int
     skipped: int
     pending: int
 
@@ -657,7 +728,8 @@ def broadcast_progress(
         expanded=job.complete,
         queued=int(queued or 0),
         sent=counts.get("sent", 0),
-        failed=counts.get("failed", 0) + counts.get("uncertain", 0),
+        failed=counts.get("failed", 0),
+        uncertain=counts.get("uncertain", 0),
         skipped=counts.get("skipped", 0),
         pending=max(0, int(queued or 0) - resolved)
         + counts.get("pending", 0)

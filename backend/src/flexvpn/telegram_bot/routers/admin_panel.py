@@ -422,6 +422,7 @@ def progress_text(item: BroadcastProgress) -> str:
         f"{jalali(item.created_at)} — {status}\n"
         f"✅ ارسال‌شده: {item.sent} · ❌ ناموفق: {item.failed} · ⏭ ردشده: {item.skipped}"
         f" · ⏳ در صف: {item.pending}"
+        + (f"\n❔ نامشخص (تکرار نمی‌شود): {item.uncertain}" if item.uncertain else "")
     )
 
 
