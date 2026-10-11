@@ -83,6 +83,10 @@ await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
 const backendAddress = backend.address();
 assert.equal(typeof backendAddress, "object");
 
+// `next dev` writes AGENTS.md/CLAUDE.md into the app when it detects an AI coding agent from these
+// variables; tests must never modify the working tree, so the child process does not inherit them.
+const AGENT_ENV = /^(AI_AGENT|ANTIGRAVITY_AGENT|AUGMENT_AGENT|CLAUDECODE|CLAUDE_CODE.*|CODEX_.*|COPILOT_.*|CURSOR_.*|GEMINI_CLI|OPENCODE_CLIENT|REPL_ID)$/;
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_ENV.test(name)));
 const nextPort = 3102;
 const nextProcess = spawn(
   process.execPath,
@@ -90,7 +94,7 @@ const nextProcess = spawn(
   {
     cwd: process.cwd(),
     env: {
-      ...process.env,
+      ...childEnv,
       FLEXVPN_API_INTERNAL_URL: `http://127.0.0.1:${backendAddress.port}`,
       NEXT_TELEMETRY_DISABLED: "1",
     },
