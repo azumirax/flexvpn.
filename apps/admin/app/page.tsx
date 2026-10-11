@@ -76,7 +76,7 @@ export default function MissionControl() {
   return (
     <>
       <section className="hero">
-        <h1>{greeting()}{profile.username ? <span dir="ltr">، @{profile.username}</span> : null}</h1>
+        <h1>{greeting()}</h1>
         <p>
           {profile.permissions.length === 0
             ? "هنوز دسترسی عملیاتی به این حساب داده نشده است؛ از مالک سامانه بخواهید نقش مناسب را تعیین کند."

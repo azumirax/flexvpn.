@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 
 import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
+import { useUnsavedGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
 import { buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
@@ -32,6 +33,8 @@ function Setting({ title, help, version, editable, saved, children, editor }: {
   children: ReactNode; editor: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  // An open editor holds an unpublished draft: warn before leaving (Studio foundation).
+  useUnsavedGuard(open, "ویرایش این تنظیم هنوز منتشر نشده است. از این صفحه خارج می‌شوید؟");
   return (
     <section className="card stack">
       <div className="section-head">
