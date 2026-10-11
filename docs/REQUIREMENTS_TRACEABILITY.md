@@ -1,5 +1,22 @@
 # FlexVPN — Requirements Traceability Register
 
+## Telegram Admin Quick Operations — 2026-10-11
+
+Branch `feat/telegram-admin-quick-operations`; evidence in
+`docs/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md`. Admin operations in the native bot reuse the
+existing domain services; the Admin Web Mini App stays the full management interface (Q47).
+
+| Requirement | Delivered in the Telegram quick panel | Remaining boundary |
+| --- | --- | --- |
+| Q47/Q48/Q53 (verified identity, granular RBAC, security) | `TelegramAdmin` principal re-resolved per action; exact permission + OWN/GLOBAL scope; private chats only; nonce-bound confirmation intents; dedicated `subscriptions.manual_free` | Web manual endpoint still `subscriptions.manage` (owner question Q-T1); real Telegram clients not exercised |
+| Q12/Q19/Q20 (On Hold, plan/Group mapping, usage view) | Free services use the plan's exact mapped Profile/Group and start On Hold; service view shows trusted usage with observation time | No live poll from Telegram |
+| Q15 (TestOffer resets with history) | View + reset one/all with reason (`test_offers.reset`) | — |
+| Q26/Q31/Q32, F15/F24 (manual review, single decision, others see result) | Queue/detail, protected receipt, three separate permission-exact decisions, decide-once | Manual SMS evidence linking stays Web/deferred |
+| Q35 (wallet) | Separate cash/promotional view; manual CASH credit only | No zeroing/debit/promotional grant in Telegram |
+| Q07/Q08/F13 (short messages, edited screens, emoji fallback) | One edited screen per flow; existing emoji registry with fallbacks | — |
+| Q42 (numeric ID only) | Lookup by numeric ID or Telegram-verified forward origin; usernames never resolve | — |
+| Q54 (audit) | Every mutation goes through the audited domain service with a recorded reason/note | — |
+
 ## Current Phase 5-B2A status — 2026-10-10
 
 Phase 5-B2A (Admin commerce & financial operations) on `feat/phase5-b2a-commerce-finance`;

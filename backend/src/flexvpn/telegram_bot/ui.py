@@ -180,13 +180,19 @@ async def incoming_attachment(
 
 
 async def send_file(
-    event: CallbackQuery, content: bytes, content_type: str, filename: str, caption: str
+    event: CallbackQuery,
+    content: bytes,
+    content_type: str,
+    filename: str,
+    caption: str,
+    *,
+    protect: bool = False,
 ) -> None:
     await answer_quietly(event)
     if not isinstance(event.message, Message):
         return
     payload = BufferedInputFile(content, filename=filename)
     if content_type in ("image/jpeg", "image/png", "image/webp"):
-        await event.message.answer_photo(payload, caption=caption)
+        await event.message.answer_photo(payload, caption=caption, protect_content=protect)
     else:
-        await event.message.answer_document(payload, caption=caption)
+        await event.message.answer_document(payload, caption=caption, protect_content=protect)
