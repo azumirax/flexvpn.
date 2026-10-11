@@ -11,7 +11,9 @@ import {
 } from "react";
 
 import { sharedBootstrap, type AdminProfile, type SessionState } from "../lib/session";
+import { LayerProvider } from "./layers";
 import { Shell } from "./shell";
+import { ToastProvider } from "./toast";
 import { Skeleton, StateCard, STATES } from "./ui";
 
 interface TelegramWebApp {
@@ -36,8 +38,8 @@ export type Method = "GET" | "POST" | "PUT";
 
 interface AdminContext {
   profile: AdminProfile;
-  api: <T>(path: string) => Promise<ApiResult<T>>;
-  request: <T>(method: Method, path: string, body?: unknown, idempotencyKey?: string) => Promise<ApiResult<T>>;
+  api: <T>(path: string, signal?: AbortSignal) => Promise<ApiResult<T>>;
+  request: <T>(method: Method, path: string, body?: unknown, idempotencyKey?: string, signal?: AbortSignal) => Promise<ApiResult<T>>;
   logout: () => Promise<void>;
 }
 
@@ -66,7 +68,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const request = useCallback(
-    async <T,>(method: Method, path: string, body?: unknown, idempotencyKey?: string): Promise<ApiResult<T>> => {
+    async <T,>(method: Method, path: string, body?: unknown, idempotencyKey?: string, signal?: AbortSignal): Promise<ApiResult<T>> => {
       try {
         const headers: Record<string, string> = {};
         if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -76,6 +78,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
           cache: "no-store",
+          signal,
         });
         if (response.status === 401) {
           // Never trust stale permission state: drop it and return to the safe screen.
@@ -98,7 +101,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
-  const api = useCallback(<T,>(path: string) => request<T>("GET", path), [request]);
+  const api = useCallback(<T,>(path: string, signal?: AbortSignal) => request<T>("GET", path, undefined, undefined, signal), [request]);
 
   const logout = useCallback(async () => {
     try {
@@ -116,7 +119,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   if (value) {
     return (
       <Context.Provider value={value}>
-        <Shell>{children}</Shell>
+        <LayerProvider>
+          <ToastProvider>
+            <Shell>{children}</Shell>
+          </ToastProvider>
+        </LayerProvider>
       </Context.Provider>
     );
   }

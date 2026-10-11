@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useAction, useLoad } from "../../../components/hooks";
+import { useLayers } from "../../../components/layers";
+import { useUnsavedGuard } from "../../../components/studio";
 import { useAdmin } from "../../../components/session";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../../components/ui";
 import type { Customer } from "../../../lib/customers";
@@ -26,7 +27,7 @@ interface Option {
 }
 
 export default function NewService() {
-  const router = useRouter();
+  const layers = useLayers();
   const { profile } = useAdmin();
   const lookup = useAction();
   const create = useAction();
@@ -57,9 +58,10 @@ export default function NewService() {
       profile_id: chosen.profile_id,
       reason: reason.trim(),
     });
-    if (result.ok) router.push(`/services/${result.data.id}`);
+    if (result.ok) layers.navigate(`/services/${result.data.id}`, { force: true });
   };
   const ready = Boolean(customer && chosen && reason.trim() && !customer.blocked);
+  useUnsavedGuard(Boolean(telegram.trim() || productId || reason.trim()), "فرم ساخت سرویس دستی تکمیل نشده است. بدون ساخت خارج می‌شوید؟");
 
   return (
     <>

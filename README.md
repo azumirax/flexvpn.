@@ -153,7 +153,17 @@ npm run lint
 npm run typecheck
 npm run build
 npm run test:bff --workspace=@flexvpn/payment
+npm run test --workspace=@flexvpn/admin
 docker compose config --quiet
+```
+
+Optional Flex OS browser check (production Admin build, synthetic fake backend, Chromium
+widths 320–1440 px, Android/iOS-like emulation, simulated Telegram host). Playwright is not a
+project dependency; point `PLAYWRIGHT_MODULE` at an existing installation:
+
+```sh
+npm run build --workspace=@flexvpn/admin
+cd apps/admin && PLAYWRIGHT_MODULE=/path/to/node_modules/playwright SHOTS=/tmp/flex-os-shots node tests/flex-os-visual.mjs
 ```
 
 Synthetic owner fixtures are created by integration tests only. There are no seeded plans,

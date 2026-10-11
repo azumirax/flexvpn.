@@ -2,14 +2,20 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
+import { Money, type Paged } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { Icon } from "../../../components/icons";
+import { Sheet } from "../../../components/layers";
 import { ResetPanel } from "../../../components/reset-panel";
 import { useAdmin } from "../../../components/session";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
+import { useToast } from "../../../components/toast";
+import { Badge, ConfirmDialog, CopyValue, Field, HelpTip, LoadGate, Notice, StatusChip } from "../../../components/ui";
 import type { Customer } from "../../../lib/customers";
+import { ORDER_KIND, ORDER_STATUS, orderTone, REFUND_STATES, refundTone } from "../../../lib/finance";
 import { dateTime, label, SERVICE_KINDS, SERVICE_STATES, telegramLabel } from "../../../lib/format";
+import { stateTone } from "../../../lib/services";
 
 interface AdminItem {
   id: string;
@@ -23,7 +29,13 @@ interface ServiceRow {
   plan_name: string | null;
   kind: string;
   state: string;
+  expiry_at: string | null;
 }
+interface OrderRow { id: string; kind: string; status: string; product_name: string; service_amount_rial: number; created_at: string; gift: boolean }
+interface Balance { available_rial: number; held_rial: number }
+interface Wallet { cash: Balance; promotional: Balance }
+interface RefundRow { id: string; state: string; created_at: string; cash_rial: number; bank_rial: number }
+interface ResellerView { reseller_active: boolean }
 
 function BlockControl({ customer, onDone }: { customer: Customer; onDone: () => void }) {
   const action = useAction();
@@ -128,65 +140,208 @@ function AssignmentControl({ customer, onDone }: { customer: Customer; onDone: (
   );
 }
 
+type Tab = "overview" | "services" | "orders" | "wallet" | "refunds" | "tests";
+
+function Section({ title, href, more, children }: { title: string; href?: string; more?: string; children: ReactNode }) {
+  return (
+    <section className="card list">
+      <div className="section-head">
+        <h2>{title}</h2>
+        {href ? <Link href={href} className="button quiet small">{more ?? "همه"} <Icon name="chevron" size={16} /></Link> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Loading({ status }: { status: string }) {
+  if (status === "loading") return <p className="muted" aria-busy="true">در حال دریافت…</p>;
+  if (status === "error") return <Notice>دریافت این بخش ممکن نبود.</Notice>;
+  if (status === "forbidden") return <p className="muted">برای این بخش دسترسی ندارید.</p>;
+  return null;
+}
+
+// Flex 360: one workspace over the existing per-domain endpoints. Each section loads only when
+// the session holds its permission; the backend still authorizes every request.
 export default function CustomerDetail() {
   const { id } = useParams<{ id: string }>();
   const { profile } = useAdmin();
+  const toast = useToast();
   const { status, data, reload } = useLoad<Customer>(`/api/admin/customers/${id}`);
   const can = (code: string) => profile.is_owner || profile.permissions.includes(code);
   const globalManage = profile.is_owner || profile.scopes?.["users.manage"] === "global";
-  const services = useLoad<{ items: ServiceRow[]; total: number }>(
-    can("subscriptions.read") ? `/api/admin/services?user_id=${id}&page_size=10` : null,
+  const [tab, setTab] = useState<Tab>("overview");
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const services = useLoad<Paged<ServiceRow>>(can("subscriptions.read") ? `/api/admin/services?user_id=${id}&page_size=10` : null);
+  const orders = useLoad<Paged<OrderRow>>(can("orders.read") ? `/api/admin/orders?user_id=${id}&page_size=10` : null);
+  const wallet = useLoad<Wallet>(can("wallet_admin.read") ? `/api/admin/wallets/${id}` : null);
+  const refunds = useLoad<RefundRow[]>(can("refunds.read") ? `/api/admin/refunds?user_id=${id}&limit=10` : null);
+  const reseller = useLoad<ResellerView>(can("resellers.read") && data ? `/api/admin/resellers/resolve?telegram_id=${data.telegram_id}` : null);
+
+  const tabs = ([
+    ["overview", "نمای کلی", true],
+    ["services", "سرویس‌ها", can("subscriptions.read")],
+    ["orders", "سفارش‌ها", can("orders.read")],
+    ["wallet", "کیف پول", can("wallet_admin.read")],
+    ["refunds", "بازپرداخت", can("refunds.read")],
+    ["tests", "تست رایگان", can("trials.read")],
+  ] as const).filter(([, , visible]) => visible);
+
+  const done = () => {
+    reload();
+    toast("تغییر ثبت شد.", "good");
+  };
+  const actions = data ? (
+    <div className="stack tight">
+      {can("users.block") ? <BlockControl customer={data} onDone={done} /> : null}
+      {globalManage && can("users.manage") ? <AssignmentControl customer={data} onDone={done} /> : null}
+      {can("subscriptions.manage") ? <Link className="button ghost small" href="/services/new">ساخت سرویس دستی (بدون کسر از کیف پول)</Link> : null}
+      {can("wallet_admin.read") ? <Link className="button ghost small" href={`/wallets/${data.user_id}`}>مدیریت کیف پول</Link> : null}
+      {can("resellers.read") ? <Link className="button ghost small" href="/resellers">وضعیت نمایندگی</Link> : null}
+    </div>
+  ) : null;
+  const hasActions = Boolean(data && (can("users.block") || (globalManage && can("users.manage")) || can("subscriptions.manage") || can("wallet_admin.read") || can("resellers.read")));
+
+  const serviceList = (limit?: number) => (
+    <>
+      <Loading status={services.status} />
+      {services.data && services.data.items.length === 0 ? <p className="muted">سرویسی ندارد.</p> : null}
+      <ul>
+        {services.data?.items.slice(0, limit).map((service) => (
+          <li key={service.id} className="row-item">
+            <Link className="item-link" href={`/services/${service.id}`}>
+              <strong>{service.label ?? service.plan_name ?? "سرویس"}</strong>
+              <span className="muted">{label(SERVICE_KINDS, service.kind)}{service.expiry_at ? ` · انقضا ${dateTime(service.expiry_at)}` : ""}</span>
+            </Link>
+            <span><Badge tone={stateTone(service.state)}>{label(SERVICE_STATES, service.state)}</Badge></span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+  const orderList = (limit?: number) => (
+    <>
+      <Loading status={orders.status} />
+      {orders.data && orders.data.items.length === 0 ? <p className="muted">سفارشی ثبت نکرده است.</p> : null}
+      <ul>
+        {orders.data?.items.slice(0, limit).map((order) => (
+          <li key={order.id} className="row-item">
+            <Link className="item-link" href={`/orders/${order.id}`}>
+              <strong>{order.product_name}</strong>
+              <span className="muted">{label(ORDER_KIND, order.kind)}{order.gift ? " · هدیه" : ""} · {dateTime(order.created_at)}</span>
+            </Link>
+            <span><Money rial={order.service_amount_rial} /></span>
+            <span><Badge tone={orderTone(order.status)}>{label(ORDER_STATUS, order.status)}</Badge></span>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 
   return (
-    <>
-      <p><Link href="/customers" className="muted">→ بازگشت به کاربران</Link></p>
-      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
-        {data ? (
-          <div className="stack">
-            <h1 dir="ltr">{telegramLabel(data.username, data.telegram_id)}</h1>
+    <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
+      {data ? (
+        <div className="c360">
+          <div className="c360-main">
             <section className="card">
-              <dl className="facts">
-                <dt>شناسهٔ تلگرام</dt><dd dir="ltr">{data.telegram_id}</dd>
-                <dt>عضویت</dt><dd>{dateTime(data.created_at)}</dd>
-                <dt>وضعیت</dt><dd>{data.blocked ? <Badge tone="bad">مسدود</Badge> : <Badge tone="good">فعال</Badge>}</dd>
-                <dt>تعداد سرویس</dt><dd>{data.service_count.toLocaleString("fa-IR")}</dd>
-                <dt>
-                  ارجاع <HelpTip title="ارجاع" text="ادمین محدود فقط کاربرانی را می‌بیند که به او ارجاع شده‌اند؛ کاربران بدون ارجاع فقط برای ادمین‌های با دسترسی کامل قابل مشاهده‌اند." />
-                </dt>
-                <dd>{data.assigned_admin_id ? (data.assigned_admin_username ? `@${data.assigned_admin_username}` : "یک ادمین") : "بدون ارجاع"}</dd>
-              </dl>
-              <div className="row">
-                {can("users.block") ? <BlockControl customer={data} onDone={reload} /> : null}
-                {globalManage && can("users.manage") ? <AssignmentControl customer={data} onDone={reload} /> : null}
-                {can("subscriptions.manage") ? <Link className="button ghost small" href="/services/new">ساخت سرویس دستی</Link> : null}
+              <div className="identity">
+                <span className="avatar" aria-hidden="true">{(data.username ?? "#").slice(0, 1).toUpperCase()}</span>
+                <div>
+                  <h1 dir="ltr" style={{ justifyContent: "flex-end" }}>{telegramLabel(data.username, data.telegram_id)}</h1>
+                  <div className="chips">
+                    {data.blocked ? <StatusChip tone="bad">مسدود</StatusChip> : <StatusChip tone="good">فعال</StatusChip>}
+                    {reseller.data?.reseller_active ? <StatusChip tone="info">نماینده</StatusChip> : null}
+                    {data.assigned_admin_id ? <StatusChip>ارجاع به {data.assigned_admin_username ? <bdi dir="ltr">@{data.assigned_admin_username}</bdi> : "یک ادمین"}</StatusChip> : null}
+                  </div>
+                </div>
               </div>
+              {hasActions ? (
+                <button type="button" className="button block mobile-actions" onClick={() => setActionsOpen(true)} aria-haspopup="dialog">
+                  اقدامات مشتری
+                </button>
+              ) : null}
             </section>
-            {can("subscriptions.read") ? (
-              <section className="card list">
-                <h2>سرویس‌های کاربر</h2>
-                {services.status === "error" ? <Notice>دریافت سرویس‌ها ممکن نبود.</Notice> : null}
-                {services.data && services.data.items.length === 0 ? <p className="muted">سرویسی ندارد.</p> : null}
+
+            <div className="tabs" role="tablist" aria-label="بخش‌های مشتری">
+              {tabs.map(([key, text]) => (
+                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+                  {text}
+                </button>
+              ))}
+            </div>
+
+            {tab === "overview" ? (
+              <>
+                <section className="card">
+                  <div className="kv">
+                    <div><span>شناسهٔ تلگرام</span><strong><CopyValue value={String(data.telegram_id)} label="شناسهٔ تلگرام" /></strong></div>
+                    <div><span>عضویت</span><strong>{dateTime(data.created_at)}</strong></div>
+                    <div><span>تعداد سرویس</span><strong>{data.service_count.toLocaleString("fa-IR")}</strong></div>
+                    {orders.data ? <div><span>سفارش‌ها</span><strong>{orders.data.total.toLocaleString("fa-IR")}</strong></div> : null}
+                    {wallet.data ? <div><span>موجودی نقدی قابل‌استفاده</span><strong><Money rial={wallet.data.cash.available_rial} /></strong></div> : null}
+                    {wallet.data ? <div><span>اعتبار هدیهٔ قابل‌استفاده</span><strong><Money rial={wallet.data.promotional.available_rial} /></strong></div> : null}
+                  </div>
+                  <p className="muted" style={{ marginTop: "0.75rem" }}>
+                    ارجاع{" "}
+                    <HelpTip title="ارجاع" text="ادمین محدود فقط کاربرانی را می‌بیند که به او ارجاع شده‌اند؛ کاربران بدون ارجاع فقط برای ادمین‌های با دسترسی کامل قابل مشاهده‌اند." />
+                    : {data.assigned_admin_id ? (data.assigned_admin_username ? <bdi dir="ltr">@{data.assigned_admin_username}</bdi> : "یک ادمین") : "بدون ارجاع"}
+                  </p>
+                </section>
+                {can("subscriptions.read") ? <Section title="سرویس‌های اخیر">{serviceList(3)}</Section> : null}
+                {can("orders.read") ? <Section title="سفارش‌های اخیر">{orderList(3)}</Section> : null}
+              </>
+            ) : null}
+            {tab === "services" ? (
+              <Section title="سرویس‌های کاربر" href={services.data && services.data.total > services.data.items.length ? "/services" : undefined} more="همهٔ سرویس‌ها">
+                {serviceList()}
+              </Section>
+            ) : null}
+            {tab === "orders" ? <Section title="سفارش‌های کاربر">{orderList()}</Section> : null}
+            {tab === "wallet" ? (
+              <Section title="کیف پول" href={`/wallets/${data.user_id}`} more="جزئیات و تعدیل">
+                <Loading status={wallet.status} />
+                {wallet.data ? (
+                  <div className="kv">
+                    <div><span>نقدی قابل‌استفاده</span><strong><Money rial={wallet.data.cash.available_rial} /></strong></div>
+                    <div><span>نقدی رزروشده</span><strong><Money rial={wallet.data.cash.held_rial} /></strong></div>
+                    <div><span>هدیهٔ قابل‌استفاده</span><strong><Money rial={wallet.data.promotional.available_rial} /></strong></div>
+                    <div><span>هدیهٔ رزروشده</span><strong><Money rial={wallet.data.promotional.held_rial} /></strong></div>
+                  </div>
+                ) : null}
+              </Section>
+            ) : null}
+            {tab === "refunds" ? (
+              <Section title="بازپرداخت‌ها">
+                <Loading status={refunds.status} />
+                {refunds.data && refunds.data.length === 0 ? <p className="muted">درخواست بازپرداختی ندارد.</p> : null}
                 <ul>
-                  {services.data?.items.map((service) => (
-                    <li key={service.id} className="row-item">
-                      <Link className="item-link" href={`/services/${service.id}`}>
-                        <strong>{service.label ?? service.plan_name ?? "سرویس"}</strong>
-                        <span className="muted">{label(SERVICE_KINDS, service.kind)}</span>
+                  {refunds.data?.map((refund) => (
+                    <li key={refund.id} className="row-item">
+                      <Link className="item-link" href={`/refunds/${refund.id}`}>
+                        <strong>{dateTime(refund.created_at)}</strong>
+                        <span className="muted">نقدی <Money rial={refund.cash_rial} /> · بانکی <Money rial={refund.bank_rial} /></span>
                       </Link>
-                      <Badge>{label(SERVICE_STATES, service.state)}</Badge>
+                      <span><Badge tone={refundTone(refund.state)}>{label(REFUND_STATES, refund.state)}</Badge></span>
                     </li>
                   ))}
                 </ul>
-                {services.data && services.data.total > services.data.items.length ? (
-                  <Link className="muted" href="/services">مشاهدهٔ همهٔ سرویس‌ها</Link>
-                ) : null}
-              </section>
+              </Section>
             ) : null}
-            {can("trials.read") ? <ResetPanel userId={data.user_id} /> : null}
+            {tab === "tests" ? <ResetPanel userId={data.user_id} /> : null}
           </div>
-        ) : null}
-      </LoadGate>
-    </>
+          {hasActions ? (
+            <aside className="c360-side desktop-only" aria-label="اقدامات مشتری">
+              <section className="card">
+                <h2>اقدامات</h2>
+                {actions}
+              </section>
+            </aside>
+          ) : null}
+          <Sheet open={actionsOpen} title="اقدامات مشتری" onClose={() => setActionsOpen(false)}>
+            {actions}
+          </Sheet>
+        </div>
+      ) : null}
+    </LoadGate>
   );
 }

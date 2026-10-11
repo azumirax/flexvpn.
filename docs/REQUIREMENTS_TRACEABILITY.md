@@ -104,7 +104,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | ID | Confirmed intent or corrected clarification | Canonical spec | Implementation status |
 |---|---|---|---|
 | Q01 | برند ربات و کانال FlexVPN؛ نام کاربری ربات @FlexVP_Bot. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | In progress — Admin: Flex OS light London Blue tokens implemented and browser-emulated (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`); customer bot/Mini App polish Phase 6 |
 | Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط مینی‌اپ پرداخت برای سفارش ساخته‌شده در ربات است (اصلاح پیش از فاز ۱). | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q05 | جلوه‌های بصری پیشرفته، بدون شلوغی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -172,15 +172,15 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 
 | ID | Confirmed intent | Canonical spec | Implementation status |
 |---|---|---|---|
-| F01 | رنگ London Blue؛ پالت مورد تأیید. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F02 | سبک Glassmorphism روشن. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F01 | رنگ London Blue؛ پالت مورد تأیید. | `FLEXVPN_SPEC.md` | In progress — Admin palette implemented (Flex OS TASK 1, browser-emulated); not deployed |
+| F02 | سبک Glassmorphism روشن. | `FLEXVPN_SPEC.md` | In progress — Admin: restrained glass bars + pearl surfaces (Flex OS TASK 1); real-device performance unverified |
 | F03 | خوشامدگویی فقط نخستین شروع ربات؛ دفعات بعد داشبورد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F04 | انیمیشن‌های پیشرفته اما سریع و قابل کاهش برای دستگاه کند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F05 | آیکون ترکیبی اختصاصی/خطی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F06 | گزینه پایین صفحه انتخاب شده؛ چون وب مشتری فقط پرداخت است، اقدام چسبنده پایین به‌جای ناوبری مینی‌اپ بی‌ربط. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F07 | لحن کوتاه و نیمه‌رسمی/نیمه‌صمیمی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F08 | فروشگاه مبتنی بر دسته‌بندی سپس پلن. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
-| F09 | پنل مدیریت ظاهری مجزا، مرتبط با برند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F09 | پنل مدیریت ظاهری مجزا، مرتبط با برند. | `FLEXVPN_SPEC.md` | In progress — Flex OS branded Admin shell, workspaces, Mission Control, Spotlight, Flex 360 (TASK 1, browser-emulated); TASK 2 communications pending |
 | F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F11 | تنها وب مشتری، پرداخت است؛ تم انتخابی برای کاربر نداریم؛ هویت ثابت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -569,3 +569,19 @@ automatic renewals, gifted purchases and gifted renewals.
 - No new provider contract, parallel worker, schema migration, Admin/Telegram UI, live
   PasarGuard mutation, x-ui integration or deployment is introduced. Migration head remains
   `0016_paid_fulfillment`; focused evidence is recorded in `IMPLEMENTATION_STATUS.md`.
+
+## Phase 5 Flex OS — TASK 1 requirement map (2026-10-11)
+
+Covered (Admin presentation and read-only operations, no business-rule change): **Q02, F01, F02,
+F09** (visual identity), **Q47** (Admin stays a Telegram Mini App on the existing server-verified
+session; Telegram features feature-detected), **Q52** (partial: bounded permission-aware search;
+CSV/Excel exports remain B3), **Q26/F24** (presentation only: review queue surfaced in Mission
+Control/Workboard; decisions unchanged). Not covered and unchanged: Q44/Q45 Admin editors and
+broadcasts (TASK 2), F16 (checkout phase), Q55/Q56 (B3). Evidence and limits:
+[PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md) — browser emulation only; no real
+Android/iOS/Telegram device test.
+
+Completion pass (2026-10-11): Graphite Dark Theme approved (O5) and implemented for the Admin
+(Light remains the default per Q02/F01); unsaved-change protection on every Back path; exact
+fulfillment queues (O3); all 40 Admin routes browser-emulated in both themes. Real-device and
+real-Telegram validation remains required before release.

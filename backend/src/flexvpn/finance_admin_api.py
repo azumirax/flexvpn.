@@ -128,6 +128,13 @@ class OrderSummary(BaseModel):
     created_at: datetime
     latest_attempt_status: str | None
     settled: bool
+    fulfillment_state: str | None = None
+    fulfillment_problem_at: datetime | None = None
+
+
+# "delayed" is a pending delivery that already hit a problem (same rule as the operations
+# overview); the other values are the stored PaidFulfillment states.
+FulfillmentFilter = Literal["pending", "delayed", "manual_review", "delivered"]
 
 
 @router.get("/orders")
@@ -139,6 +146,7 @@ def list_orders(
     status: Literal["pending", "reserved", "paid", "cancelled", "invalidated"] | None = None,
     kind: Literal["purchase", "renewal"] | None = None,
     user_id: UUID | None = None,
+    fulfillment: FulfillmentFilter | None = None,
 ) -> Page[OrderSummary]:
     require_admin_permission(session, actor, PermissionCode.ORDERS_READ)
     page, page_size = _bounds(page, page_size)
@@ -149,6 +157,16 @@ def list_orders(
         conditions.append(ServiceOrder.kind == kind)
     if user_id:
         conditions.append(ServiceOrder.purchaser_user_id == user_id)
+    if fulfillment:
+        delivery = [PaidFulfillment.order_id == ServiceOrder.id]
+        if fulfillment == "delayed":
+            delivery += [
+                PaidFulfillment.state == "pending",
+                PaidFulfillment.first_problem_at.is_not(None),
+            ]
+        else:
+            delivery.append(PaidFulfillment.state == fulfillment)
+        conditions.append(select(PaidFulfillment.order_id).where(*delivery).exists())
     where = and_(*conditions)
     total = session.scalar(select(func.count()).select_from(ServiceOrder).where(where)) or 0
     rows = list(
@@ -173,6 +191,10 @@ def list_orders(
         session.scalars(select(OrderSettlement.order_id).where(OrderSettlement.order_id.in_(ids)))
     )
     people = _customers(session, (order.purchaser_user_id for order, _ in rows))
+    deliveries = {
+        row.order_id: row
+        for row in session.scalars(select(PaidFulfillment).where(PaidFulfillment.order_id.in_(ids)))
+    }
     return Page(
         items=[
             OrderSummary(
@@ -189,6 +211,10 @@ def list_orders(
                 created_at=order.created_at,
                 latest_attempt_status=latest.get(order.id),
                 settled=order.id in settled,
+                fulfillment_state=deliveries[order.id].state if order.id in deliveries else None,
+                fulfillment_problem_at=deliveries[order.id].first_problem_at
+                if order.id in deliveries
+                else None,
             )
             for order, name in rows
         ],
