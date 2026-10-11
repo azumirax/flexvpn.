@@ -371,7 +371,12 @@ class OperationsMixin:
             .order_by(PaymentAttempt.created_at.desc())
             .limit(1)
         )
-        if attempt is None or attempt.status not in ("expired", "awaiting_evidence"):
+        if (
+            attempt is None
+            or attempt.status not in ("expired", "awaiting_evidence")
+            # A timely receipt is already under review; late payment is not its path.
+            or attempt.evidence_submitted_at is not None
+        ):
             return None
         at = session.scalar(select(func.clock_timestamp()))
         policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)

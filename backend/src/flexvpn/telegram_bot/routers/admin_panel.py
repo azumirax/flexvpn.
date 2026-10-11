@@ -128,9 +128,9 @@ def admin_ticket_text(view: AdminTicketView) -> str:
         lines.append(
             f"💰 کیف پول: نقدی {toman(context.wallet[0])} / هدیه {toman(context.wallet[1])} تومان"
         )
-    for label, service_state, expiry in context.services[:3]:
+    for label, service_state, expiry in (context.services or [])[:3]:
         lines.append(f"🛡️ {safe(label)} — {service_state} — {expiry_text(expiry)}")
-    for name, status, amount, created in context.orders[:3]:
+    for name, status, amount, created in (context.orders or [])[:3]:
         lines.append(f"🧾 {safe(name)} — {status} — {toman(amount)} تومان — {jalali(created)}")
     lines.append("")
     for item in view.messages:
