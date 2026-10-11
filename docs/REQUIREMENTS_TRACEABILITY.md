@@ -580,3 +580,8 @@ Control/Workboard; decisions unchanged). Not covered and unchanged: Q44/Q45 Admi
 broadcasts (TASK 2), F16 (checkout phase), Q55/Q56 (B3). Evidence and limits:
 [PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md) — browser emulation only; no real
 Android/iOS/Telegram device test.
+
+Completion pass (2026-10-11): Graphite Dark Theme approved (O5) and implemented for the Admin
+(Light remains the default per Q02/F01); unsaved-change protection on every Back path; exact
+fulfillment queues (O3); all 40 Admin routes browser-emulated in both themes. Real-device and
+real-Telegram validation remains required before release.

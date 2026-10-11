@@ -342,3 +342,12 @@ endpoints; no new state machine, money path or permission exists. Shared Studio 
 (`components/studio.tsx`) are presentation only. Details:
 [PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md), contract:
 [FLEX_OS_MASTER_PLAN.md](FLEX_OS_MASTER_PLAN.md).
+
+Appearance (TASK 1 completion pass): `lib/theme.ts` resolves Light (default) / Graphite Dark /
+System (Telegram `colorScheme` inside Telegram, otherwise `prefers-color-scheme`); a
+self-contained boot script in `<head>` sets `html[data-theme]` before paint, and
+`ThemeProvider` follows live OS/Telegram changes, persists the per-device choice in
+`localStorage` (`flexos:theme`, non-sensitive) and paints Telegram's header/background and
+`theme-color`. Components use semantic CSS tokens only; Graphite is a single token override
+block. Unsaved-change protection reuses the layer stack: a dirty form registers a non-modal
+guard entry (`useLeaveGuard`) so every Back path reaches it before leaving the page.

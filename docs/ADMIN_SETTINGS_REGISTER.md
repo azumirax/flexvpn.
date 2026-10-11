@@ -69,6 +69,11 @@ when supported). Spotlight lists the existing settings sections above as navigat
 filtered by their read permission. Notification templates, thresholds and support settings
 remain TASK 2.
 
+Completion pass: the Admin appearance (Light / Graphite Dark / System) is a **per-device
+presentation preference** stored in the browser (`localStorage` key `flexos:theme`), not a
+server setting; it is not audited or synced and grants nothing. The orders list gained a
+read-only `fulfillment` filter (no setting).
+
 ## Missing backend capability (deliberately NOT implemented)
 
 | Setting | Desired management | Missing backend | Spec | Owner clarification | Phase |

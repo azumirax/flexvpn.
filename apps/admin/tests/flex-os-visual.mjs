@@ -63,8 +63,9 @@ const overview = (role) => {
 };
 const CUSTOMER = { ...customer(1, "Ali_Rezaei_Very_Long_Username_32"), created_at: iso(9000), blocked: false, service_count: 2, assigned_admin_id: UUID(900), assigned_admin_username: "support_agent" };
 const ORDERS = [
-  { id: UUID(11), kind: "purchase", gift: false, status: "reserved", purchaser: customer(1, "Ali_Rezaei_Very_Long_Username_32"), product_name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت (ویژهٔ تست طولانی نام)", selling_price_rial: 2_500_000, price_policy: "list_price", discount_amount_rial: 0, service_amount_rial: 2_500_000, created_at: iso(30), latest_attempt_status: "evidence_submitted", settled: false },
-  { id: UUID(12), kind: "renewal", gift: true, status: "paid", purchaser: customer(2, null), product_name: "Silver 60d", selling_price_rial: 1_200_000, price_policy: "reseller_price", discount_amount_rial: 0, service_amount_rial: 1_100_000, created_at: iso(300), latest_attempt_status: "accepted", settled: true },
+  { id: UUID(11), kind: "purchase", gift: false, status: "reserved", purchaser: customer(1, "Ali_Rezaei_Very_Long_Username_32"), product_name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت (ویژهٔ تست طولانی نام)", selling_price_rial: 2_500_000, price_policy: "list_price", discount_amount_rial: 0, service_amount_rial: 2_500_000, created_at: iso(30), latest_attempt_status: "evidence_submitted", settled: false, fulfillment_state: null, fulfillment_problem_at: null },
+  { id: UUID(12), kind: "renewal", gift: true, status: "paid", purchaser: customer(2, null), product_name: "Silver 60d", selling_price_rial: 1_200_000, price_policy: "reseller_price", discount_amount_rial: 0, service_amount_rial: 1_100_000, created_at: iso(300), latest_attempt_status: "accepted", settled: true, fulfillment_state: "manual_review", fulfillment_problem_at: iso(40) },
+  { id: UUID(13), kind: "purchase", gift: false, status: "paid", purchaser: customer(3, "late_delivery"), product_name: "Bronze 7d", selling_price_rial: 500_000, price_policy: "list_price", discount_amount_rial: 0, service_amount_rial: 500_000, created_at: iso(90), latest_attempt_status: "accepted", settled: true, fulfillment_state: "pending", fulfillment_problem_at: iso(20) },
 ];
 const SERVICES = [
   { id: UUID(21), user_id: UUID(1), telegram_id: 7_000_000_001, username: "Ali_Rezaei_Very_Long_Username_32", label: "سرویس شخصی علی", kind: "paid", state: "active", plan_name: "پلن طلایی", traffic_bytes: 100e9, activation_at: iso(1000), expiry_at: iso(-20000), created_at: iso(1000), pending_operation: null, suspended_reason: null },
@@ -88,9 +89,14 @@ const routes = (role, url) => {
   }
   if (path === "customers") return page([CUSTOMER, { ...CUSTOMER, ...customer(2, null), blocked: true, assigned_admin_id: null, assigned_admin_username: null }]);
   if (path.startsWith("customers/")) return CUSTOMER;
-  if (path === "orders") return page(q.get("status") ? ORDERS.filter((o) => o.status === q.get("status")) : ORDERS);
+  if (path === "orders") {
+    observedQueries.push(url.search);
+    const f = q.get("fulfillment");
+    return page(ORDERS.filter((o) => (!q.get("status") || o.status === q.get("status")) && (!f || (f === "delayed" ? o.fulfillment_state === "pending" && o.fulfillment_problem_at : o.fulfillment_state === f))));
+  }
   if (path.startsWith("orders/")) return ORDER_DETAIL;
   if (path === "services") return page(q.get("state") ? SERVICES.filter((s) => s.state === q.get("state")) : SERVICES);
+  if (path.startsWith("services/")) return { ...SERVICES[0], provider_name: "PasarGuard-DE", group_name: "Germany — Frankfurt (پیش‌فرض)", duration_days: 30, duration_seconds: 2_592_000, sync_status: "fresh", last_synced_at: iso(5), remaining_bytes: 40e9, usage_observed_at: iso(5), can_disable: true, can_enable: false };
   if (path === "payments/reviews") return page(q.get("state") === "decided" ? [] : REVIEW_LIST);
   if (path.startsWith("payments/reviews/")) return REVIEW;
   if (path.startsWith("wallets/") && path !== "wallets/resolve") return { customer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), cash: { posted_rial: 5_000_000, held_rial: 0, available_rial: 5_000_000 }, promotional: { posted_rial: 120_000, held_rial: 20_000, available_rial: 100_000 }, holds: [], events: [] };
@@ -101,7 +107,7 @@ const routes = (role, url) => {
   if (path === "reseller-prices") return page([{ product_id: UUID(40), product_name: "پلن طلایی ۳۰ روزه", category_name: "ویژه", selectable: true, version_id: UUID(41), version_number: 3, traffic_bytes: 100e9, duration_days: 30, list_price_rial: 2_500_000, reseller: { id: UUID(42), revision: 1, price_rial: 2_000_000, list_price_rial: 2_500_000, is_current: true, created_at: iso(100) } }]);
   if (path === "finance/payments") return page([{ id: UUID(61), customer: customer(2, null), amount_rial: 1_100_000, purpose: "ORDER", provenance: "MANUAL", review_id: UUID(31), order_id: UUID(12), journal_entry_id: UUID(62), created_at: iso(290) }]);
   if (path === "finance/journal") return page([{ id: UUID(62), description: "تسویهٔ سفارش", business_reference: "order:12", correction_kind: null, posted_at: iso(290), amount_rial: 1_100_000 }]);
-  if (path === "admins") return page([{ id: UUID(900), username: "support_agent", telegram_id: 123456789, is_active: true }]);
+  if (path === "admins") return page([{ id: UUID(900), username: "support_agent", telegram_id: 123456789, is_active: true, is_owner: false, roles: [{ id: UUID(950), name: "پشتیبانی" }] }, { id: UUID(901), username: "flex_owner_with_a_long_name", telegram_id: 100000001, is_active: true, is_owner: true, roles: [{ id: UUID(951), name: "owner" }] }]);
   if (path === "payments/policy") return { id: UUID(70), created_at: iso(5000), window_seconds: 1800, sms_grace_seconds: 300, late_window_seconds: 3600, initial_uplift_toman: 1, step_toman: 1, max_uplift_toman: 999, receipt_max_bytes: 5_000_000, receipt_content_types: ["image/jpeg", "image/png"] };
   if (path === "refunds/policy") return { id: UUID(71), enabled: false, time_seconds: 86400, traffic_bytes: 200_000_000, policy_text: "" };
   if (path === "customer-controls/referral-rate") return { id: null, rate_bps: 500 };
@@ -109,10 +115,42 @@ const routes = (role, url) => {
   if (path === "manual-service/options") return [{ product_id: UUID(40), plan_name: "پلن طلایی", category_name: "ویژه", traffic_bytes: 100e9, duration_days: 30, profile_id: UUID(80), profile_label: "Default", group_name: "DE-1", group_verified_at: iso(60), stock_limited: false, stock_available: 0 }];
   if (path === "customer-controls/users/" + UUID(1) + "/block") return { blocked: false };
   if (path === "test-grants" || path.startsWith("test-offer-resets") || path.startsWith("customer-controls/promotional-grants/")) return [];
+  // Secondary pages (synthetic shapes matching the page interfaces).
+  if (/^subscriptions\/[^/]+\/history$/.test(path)) return [{ id: UUID(201), state: "on_hold", effective_at: iso(1000) }, { id: UUID(202), state: "active", effective_at: iso(900) }];
+  if (path.startsWith("finance/journal/")) return { id: UUID(62), description: "تسویهٔ سفارش پلن طلایی", business_reference: `order:${UUID(12)}`, status: "posted", correction_kind: null, posted_at: iso(290), lines: [{ side: "debit", amount_rial: 1_100_000, account_code: "1100", account_name: "بانک — کارت مقصد", classification: "asset" }, { side: "credit", amount_rial: 1_100_000, account_code: "4100", account_name: "درآمد فروش سرویس", classification: "revenue" }] };
+  if (path.startsWith("refunds/") && path !== "refunds/policy") return { id: UUID(51), order_id: UUID(12), user_id: UUID(2), subscription_id: UUID(21), state: "PENDING_REVIEW", category: "ORDINARY", cash_rial: 1_100_000, promo_rial: 0, bank_rial: 0, created_at: iso(20), decided_at: null, rejection_reason: null, claimed_card_masked: null, eligibility: { eligible: true, reason: "ELIGIBLE", evaluated_at: iso(20), settled_at: iso(290), time_seconds: 86400, traffic_limit_bytes: 200_000_000, consumed_bytes: 1_000_000, subscription_state: "active" }, list_price_rial: 1_200_000, discount_rial: 0, effects: [{ kind: "cash", amount_rial: 1_100_000, journal_entry_id: null }], audit: [{ action: "refund.requested", created_at: iso(20) }], payout: null };
+  if (path === "payments/sms") return page([{ id: UUID(301), device_label: "گوشی پیامک ۱", sender: "+98-BANK-MELLAT", is_test: false, mode: "SMS_ASSISTED", device_received_at: iso(3), ingested_at: iso(3), category: "CREDIT", amount_rial: 2_500_070, outcome: "REVIEW", reasons: ["AMOUNT_MISMATCH"] }]);
+  if (path.startsWith("payments/sms/")) return { event_id: UUID(301), is_test: false, mode: "SMS_ASSISTED", sender: "+98-BANK-MELLAT", device_received_at: iso(3), ingested_at: iso(3), signature_at: iso(3), parser: { parser_key: "mellat", parser_version: 2, category: "CREDIT", amount_rial: 2_500_070 }, candidates: [UUID(32)], outcome: "REVIEW", reasons: ["AMOUNT_MISMATCH"] };
+  if (path === "payments/devices") return [{ id: UUID(310), label: "گوشی پیامک ۱", external_id: "android-device-001", health: "ONLINE", last_heartbeat: iso(1), last_sms: iso(3), last_app_start: iso(600), destinations: [{ destination_id: UUID(321), sim_number: 1, bank_id: UUID(320), effective_mode: "MANUAL" }] }];
+  if (path === "payments/parsers") return [{ id: UUID(320), name: "ملت", is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false, profile: null, activated_at: iso(5000) }, destinations: [{ id: UUID(321), kind: "card", is_active: true, created_at: iso(6000) }] }];
+  if (path === "payments/senders") return [{ id: UUID(330), identity: "+98-BANK-MELLAT", bank_id: UUID(320), is_test: false, enabled: true }];
+  if (path === "payments/banks") return [{ id: UUID(320), key: "mellat", name: "ملت", icon_asset_id: null, is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false }, destinations: [{ id: UUID(321), kind: "card", is_active: true, payment_eligible: true, priority: 1, created_at: iso(6000), recipient_name: "نام گیرندهٔ نمونه", number_masked: "•••• 0000" }] }];
+  if (path === "catalog/categories") return [{ id: UUID(39), name: "ویژه", description: "پلن‌های پرسرعت با پشتیبانی اولویت‌دار", display_order: 1, state: "available" }, { id: UUID(38), name: "اقتصادی", description: null, display_order: 2, state: "disabled" }];
+  if (/^catalog\/categories\/[^/]+\/products$/.test(path)) return [{ id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" }];
+  if (/^catalog\/products\/[^/]+\/versions$/.test(path)) return [{ id: UUID(41), version_number: 3, duration_days: 30, traffic_bytes: 100e9, selling_price_rials: 2_500_000, cost_per_gb_rials: 15_000, availability: "available", is_current: true, created_at: iso(5000) }];
+  if (path.startsWith("catalog/products/")) return { id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" };
+  if (path === "provisioning-profiles") return [{ id: UUID(80), label: "Default — DE", enabled: true, provider_connection_id: UUID(81), provider_group_id: UUID(82), display_order: 1 }];
+  if (path === "discount-codes") return [{ id: UUID(90), code: "NOWRUZ1405", enabled: true, revision: 2, updated_at: iso(800), redemptions: 7, settings: { code: "NOWRUZ1405", kind: "percentage", value: 1500, product_ids: [], order_kind: "both", new_user_only: false, starts_at: null, ends_at: null, max_total_uses: 100, max_uses_per_user: 1, enabled: true } }];
+  if (path === "referrals/policies") return [{ id: UUID(95), rate_bps: 500, created_at: iso(9000) }];
+  if (path === "referrals/commissions") return page([{ order_id: UUID(12), referrer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), buyer: customer(2, null), rate_bps: 500, base_rial: 1_100_000, amount_rial: 55_000, journal_entry_id: UUID(63), created_at: iso(290) }]);
+  if (path === "inventory") return page([{ product_id: UUID(40), plan_name: "پلن طلایی ۳۰ روزه", category_name: "ویژه", product_state: "available", limited: true, count_renewals: false, available: 12, reserved: 1, consumed: 30 }]);
+  if (/^inventory\/[^/]+\/history$/.test(path)) return [{ id: UUID(401), kind: "added", added: 20, available: 20, reserved: 0, consumed: 0, created_at: iso(9000) }];
+  if (path.startsWith("inventory/")) return { enabled: true, count_renewals: false, available: 12, reserved: 1, consumed: 30, sold_out: false };
+  if (path === "providers/connections") return [{ id: UUID(81), name: "PasarGuard اصلی", endpoint: "https://panel.example.test:8443/api", enabled: true }];
+  if (/^providers\/connections\/[^/]+\/groups$/.test(path)) return [{ id: UUID(82), provider_connection_id: UUID(81), external_id: "12", name: "Germany — Frankfurt", enabled: true, verified_at: iso(60) }];
+  if (path === "test-offers") return [{ id: UUID(85), enabled: true, display_order: 1 }];
+  if (/^test-offers\/[^/]+\/versions$/.test(path)) return [{ id: UUID(86), version_number: 1, display_name: "تست یک‌ساعته", description: "برای آشنایی با کیفیت سرویس", traffic_bytes: 500e6, duration_seconds: 3600, profile_id: UUID(80), created_at: iso(5000) }];
+  if (path.startsWith("test-offers/")) return { offer: { id: UUID(85), enabled: true, display_order: 1 }, terms: { id: UUID(86), version_number: 1, display_name: "تست یک‌ساعته", description: "برای آشنایی با کیفیت سرویس", traffic_bytes: 500e6, duration_seconds: 3600, profile_id: UUID(80), created_at: iso(5000) } };
+  if (path.startsWith("admins/")) return { id: UUID(900), telegram_id: 123456789, username: "support_agent", is_active: true, is_owner: false, roles: [{ id: UUID(950), name: "پشتیبانی" }], permissions: [{ code: "users.read", scope: "own" }], assigned_customers: 1 };
+  if (path === "roles") return [{ id: UUID(950), name: "پشتیبانی", version: 3, is_system: false, permission_count: 1, admin_count: 1 }, { id: UUID(951), name: "owner", version: 1, is_system: true, permission_count: 1, admin_count: 1 }];
+  if (path.startsWith("roles/")) return { id: UUID(950), name: "پشتیبانی", version: 3, is_system: false, permissions: [{ code: "users.read", scope: "own" }] };
+  if (path === "permissions") return ALL.map((code) => ({ code, scopable: ["users.read", "users.block", "subscriptions.read", "subscriptions.manage"].includes(code) }));
+  if (path === "audit") return { items: [{ id: UUID(501), created_at: iso(5), action: "payment_review.decided", actor_kind: "admin", actor_username: "flex_owner_with_a_long_name", target_type: "payment_review", target_ref: UUID(31) }], page: 1, page_size: 25, has_more: false };
   return page([]);
 };
 
 const observedForbidden = [];
+const observedQueries = [];
 const backend = http.createServer((request, response) => {
   const url = new URL(request.url, "http://backend");
   const role = roleOf(request.headers.cookie);
@@ -222,29 +260,94 @@ async function overflow(tab) {
 const run = (name) => !process.env.ONLY || process.env.ONLY.split(",").includes(name);
 
 const PAGES = ["/", "/workboard", "/pulse", `/customers/${UUID(1)}`, "/customers", "/orders", `/orders/${UUID(11)}`, "/payments", `/payments/${UUID(31)}`, "/finance", "/wallets", `/wallets/${UUID(1)}`, "/resellers", "/services", "/services/new", "/refunds", "/finance-settings"];
-const WIDTHS = [320, 360, 375, 390, 430, 768, 1280, 1440];
+// The 23 routes that were only shared-retrofit before this pass.
+const SECONDARY = [`/services/${UUID(21)}`, `/finance/journal/${UUID(62)}`, `/refunds/${UUID(51)}`, "/sms", `/sms/${UUID(301)}`, "/banks", "/promotions", "/referrals", "/catalog", `/catalog/products/${UUID(40)}`, "/inventory", `/inventory/${UUID(40)}`, "/providers", "/test-offers", `/test-offers/${UUID(85)}`, "/admins", "/admins/new", `/admins/${UUID(900)}`, "/roles", "/roles/new", `/roles/${UUID(950)}`, "/audit", "/profile"];
+const ALL_PAGES = [...PAGES, ...SECONDARY];
+const THEMES = (process.env.THEMES ?? "light,dark").split(",");
 
-// 1. Layout matrix: every width × key page as owner (most content), no horizontal overflow.
-if (run("layout")) {
-  for (const width of WIDTHS) {
-    const mobile = width < 900;
-    const ctx = await context("owner", { viewport: { width, height: mobile ? 780 : 900 }, isMobile: mobile && width < 700, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 });
-    for (const path of PAGES) {
-      const errors = [];
-      const tab = await open(ctx, path, errors);
-      const result = await overflow(tab);
-      record(`layout ${width}px ${path}`, result.overflow <= 1 && errors.length === 0, `${result.overflow}px ${result.offenders.join(",")} ${errors.join(" | ")}`);
-      if ([360, 390, 768, 1440].includes(width) && ["/", `/customers/${UUID(1)}`, "/workboard", "/payments", "/orders", "/pulse", "/finance", "/resellers", "/wallets"].includes(path)) {
-        await tab.screenshot({ path: `${SHOTS}/w${width}${path.replace(/[/]/g, "_").replace(/-[0-9a-f-]+$/, "") || "_home"}.png`, fullPage: true });
+// WCAG contrast of rendered text against its effective (composited) background. Disabled
+// controls and visually hidden text are exempt (WCAG 1.4.3).
+async function contrastAudit(tab) {
+  return tab.evaluate(() => {
+    const parse = (value) => {
+      const m = /rgba?\(([^)]+)\)/.exec(value);
+      if (!m) return null;
+      const parts = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+    };
+    const lum = ({ r, g, b }) => {
+      const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const blend = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+    const background = (el) => {
+      const layers = [];
+      for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+        const c = parse(getComputedStyle(node).backgroundColor);
+        if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; }
       }
-      if (mobile) {
-        // Bottom bar touch targets and safe placement.
-        const nav = await tab.evaluate(() => [...document.querySelectorAll(".bottom-nav .nav-link")].map((el) => el.getBoundingClientRect().height));
-        record(`bottom nav targets ${width}px ${path}`, nav.length >= 3 && nav.every((h) => h >= 44), nav.join(","));
-      }
-      await tab.close();
+      let result = parse(getComputedStyle(document.body).backgroundColor) ?? { r: 255, g: 255, b: 255, a: 1 };
+      for (const layer of layers.reverse()) result = blend(layer, result);
+      return result;
+    };
+    const failures = [];
+    let checked = 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const el = node.parentElement;
+      if (!el || seen.has(el) || !node.textContent.trim()) continue;
+      seen.add(el);
+      if (el.closest(".visually-hidden, [disabled], [aria-disabled='true'], option, script, style, svg")) continue;
+      const box = el.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      let hidden = false;
+      for (let n = el; n; n = n.parentElement) { const st = getComputedStyle(n); if (st.visibility === "hidden" || st.display === "none" || Number(st.opacity) < 1) { hidden = true; break; } }
+      if (hidden) continue;
+      const style = getComputedStyle(el);
+      const fg = parse(style.color);
+      if (!fg) continue;
+      const bg = background(el);
+      const color = fg.a < 1 ? blend(fg, bg) : fg;
+      const a = lum(color), b = lum(bg);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      const size = Number.parseFloat(style.fontSize);
+      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+      checked += 1;
+      if (ratio < (large ? 3 : 4.5)) failures.push(`${el.tagName.toLowerCase()}.${(typeof el.className === "string" ? el.className : "").split(" ")[0]} "${node.textContent.trim().slice(0, 18)}" ${ratio.toFixed(2)}`);
     }
-    await ctx.close();
+    return { checked, failures: failures.slice(0, 6) };
+  });
+}
+const WIDTHS = (process.env.WIDTHS ?? "320,360,375,390,430,768,1280,1440").split(",").map(Number);
+
+// 1. Layout matrix: every width × every route × Light/Dark as owner (most content): no
+// horizontal overflow, no runtime error, 44 px bottom-bar targets; contrast audit at 390/1440.
+if (run("layout")) {
+  for (const theme of THEMES) {
+    for (const width of WIDTHS) {
+      const mobile = width < 900;
+      const ctx = await context("owner", { viewport: { width, height: mobile ? 780 : 900 }, isMobile: mobile && width < 700, hasTouch: mobile, deviceScaleFactor: mobile ? 2 : 1 }, theme);
+      for (const path of ALL_PAGES) {
+        const errors = [];
+        const tab = await open(ctx, path, errors);
+        const result = await overflow(tab);
+        const applied = await tab.evaluate(() => document.documentElement.dataset.theme);
+        record(`layout ${theme} ${width}px ${path}`, result.overflow <= 1 && errors.length === 0 && applied === theme, `${applied} ${result.overflow}px ${result.offenders.join(",")} ${errors.join(" | ")}`);
+        if (width === 390 || width === 1440) {
+          const audit = await contrastAudit(tab);
+          record(`contrast ${theme} ${width}px ${path}`, audit.checked > 0 && audit.failures.length === 0, `${audit.checked} checked; ${audit.failures.join("; ")}`);
+        }
+        const shoot = (width === 390 && (SECONDARY.includes(path) || ["/", `/customers/${UUID(1)}`, "/orders", "/payments", "/pulse", "/workboard"].includes(path))) || (width === 1440 && ["/", `/customers/${UUID(1)}`, "/orders", "/sms", "/catalog", "/roles/new"].includes(path));
+        if (shoot) await tab.screenshot({ path: `${SHOTS}/${theme}-w${width}${path.replace(/[/]/g, "_").replace(/_0{8}-[0-9a-f-]+/g, "_id") || "_home"}.png`, fullPage: width === 390 });
+        if (mobile) {
+          const nav = await tab.evaluate(() => [...document.querySelectorAll(".bottom-nav .nav-link")].map((el) => el.getBoundingClientRect().height));
+          record(`bottom nav targets ${theme} ${width}px ${path}`, nav.length >= 3 && nav.every((h) => h >= 44), nav.join(","));
+        }
+        await tab.close();
+      }
+      await ctx.close();
+    }
   }
 }
 
@@ -411,9 +514,12 @@ if (run("telegram")) {
     const errors = [];
     const tab = await open(ctx, "/", errors);
     const tg = await tab.evaluate(() => ({ calls: window.__tg.calls, height: document.documentElement.style.getPropertyValue("--app-height"), host: document.documentElement.dataset.hostTheme }));
-    record(`telegram ${scheme}: brand header colour set`, tg.calls.includes("header:#F5F9FC") && tg.calls.includes("bg:#F5F9FC"), JSON.stringify(tg.calls));
+    // Header/background follow the app theme (saved preference; Light when none).
+    const expectedBg = process.env.THEME === "dark" ? "#0D1116" : "#F5F9FC";
+    record(`telegram ${scheme}: header colour follows app theme`, tg.calls.includes(`header:${expectedBg}`) && tg.calls.includes(`bg:${expectedBg}`), JSON.stringify(tg.calls));
     record(`telegram ${scheme}: stable viewport height applied`, tg.height === "620px", tg.height);
-    record(`telegram ${scheme}: host theme recorded, app stays light`, tg.host === scheme && (await tab.evaluate(() => getComputedStyle(document.body).backgroundColor)) === "rgb(245, 249, 252)");
+    const expectedBody = process.env.THEME === "dark" ? "rgb(13, 17, 22)" : "rgb(245, 249, 252)";
+    record(`telegram ${scheme}: host theme recorded, explicit app theme kept`, tg.host === scheme && (await tab.evaluate(() => getComputedStyle(document.body).backgroundColor)) === expectedBody);
     const pads = await tab.evaluate(() => ({ top: getComputedStyle(document.querySelector(".topbar")).paddingTop, bottom: getComputedStyle(document.querySelector(".bottom-nav")).paddingBottom }));
     record(`telegram ${scheme}: safe areas applied once`, pads.top === "46px" && pads.bottom === "24px", JSON.stringify(pads));
     // Unstable viewport changes are ignored; stable ones applied.
@@ -495,6 +601,211 @@ if (run("resilience")) {
   await tab.waitForSelector(".spotlight-item >> text=پلن طلایی", { timeout: 5000 });
   record("superseded query result discarded", !(await tab.locator(".spotlight-item", { hasText: "@Ali_Rezaei" }).count()));
   await ctx.close();
+}
+
+// 8. Appearance: Light default, persistence, System (OS and Telegram), live changes, no flash,
+// Telegram header colours, switcher UI.
+if (run("theme")) {
+  const at = async (tab) => tab.evaluate(() => ({ theme: document.documentElement.dataset.theme, mode: document.documentElement.dataset.themeMode, bg: getComputedStyle(document.body).backgroundColor, meta: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") }));
+  // No preference → Light, even when the OS prefers dark.
+  {
+    const ctx = await context("owner", { ...devices["Pixel 7"], colorScheme: "dark" }, null);
+    const tab = await open(ctx, "/", []);
+    const state = await at(tab);
+    record("theme: default is Light without preference", state.theme === "light" && state.mode === "light" && state.bg === "rgb(245, 249, 252)", JSON.stringify(state));
+    // Switcher in the «بیشتر» sheet applies and persists.
+    await tab.getByRole("button", { name: "بیشتر" }).tap();
+    await tab.locator(".sheet .segment", { hasText: "تیره" }).tap();
+    const dark = await at(tab);
+    const stored = await tab.evaluate(() => localStorage.getItem("flexos:theme"));
+    record("theme: switcher applies Graphite and saves it", dark.theme === "dark" && stored === "dark" && dark.bg === "rgb(13, 17, 22)" && dark.meta === "#0D1116", JSON.stringify({ ...dark, stored }));
+    await tab.screenshot({ path: `${SHOTS}/theme-switcher-dark.png` });
+    await tab.goBack();
+    await tab.reload({ waitUntil: "load" });
+    await tab.waitForSelector("main.content");
+    record("theme: preference survives reload", (await at(tab)).theme === "dark");
+    await ctx.close();
+  }
+  // No flash: the theme is already applied when the first DOM content is parsed.
+  {
+    const ctx = await context("owner", { viewport: { width: 390, height: 844 } }, "dark");
+    await ctx.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        window.__firstTheme = document.documentElement.dataset.theme;
+        window.__firstBg = getComputedStyle(document.body).backgroundColor;
+      });
+    });
+    const tab = await open(ctx, "/orders", []);
+    const first = await tab.evaluate(() => ({ theme: window.__firstTheme, bg: window.__firstBg }));
+    record("theme: no light flash before hydration", first.theme === "dark" && first.bg === "rgb(13, 17, 22)", JSON.stringify(first));
+    await ctx.close();
+  }
+  // System follows the OS outside Telegram, live.
+  {
+    const ctx = await context("owner", { viewport: { width: 1280, height: 900 }, colorScheme: "dark" }, "system");
+    const tab = await open(ctx, "/", []);
+    const before = await at(tab);
+    await tab.emulateMedia({ colorScheme: "light" });
+    await tab.waitForTimeout(200);
+    const after = await at(tab);
+    record("theme: System follows OS and its live change", before.theme === "dark" && before.mode === "system" && after.theme === "light", `${before.theme}→${after.theme}`);
+    await tab.getByRole("button", { name: "ظاهر برنامه" }).click();
+    await tab.waitForSelector(".sheet .theme-switch");
+    record("theme: desktop top-bar switcher opens", await tab.isVisible(".sheet .segment[data-checked='true'] >> text=خودکار"));
+    await tab.screenshot({ path: `${SHOTS}/theme-desktop-switcher.png` });
+    await ctx.close();
+  }
+  // Inside Telegram, System follows the host scheme (not the OS) and themeChanged; header follows.
+  {
+    const ctx = await context("owner", { ...devices["Pixel 7"], colorScheme: "light" }, "system");
+    await ctx.addInitScript(telegramStub({ colorScheme: "dark" }));
+    const tab = await open(ctx, "/", []);
+    const dark = await at(tab);
+    const calls = await tab.evaluate(() => window.__tg.calls);
+    record("theme: Telegram dark host → Graphite in System mode", dark.theme === "dark" && calls.includes("header:#0D1116") && calls.includes("bg:#0D1116"), JSON.stringify({ dark, calls: calls.filter((c) => c.startsWith("header") || c.startsWith("bg")) }));
+    await tab.screenshot({ path: `${SHOTS}/telegram-system-dark.png` });
+    await tab.evaluate(() => { window.Telegram.WebApp.colorScheme = "light"; (window.__tg.handlers.themeChanged || []).forEach((h) => h()); });
+    await tab.waitForTimeout(150);
+    const light = await at(tab);
+    const later = await tab.evaluate(() => window.__tg.calls);
+    record("theme: Telegram themeChanged → Light + header repainted", light.theme === "light" && later.includes("header:#F5F9FC"), JSON.stringify(light));
+    await ctx.close();
+    // Explicit Light wins over a dark Telegram host.
+    const ctx2 = await context("owner", { ...devices["Pixel 7"] }, "light");
+    await ctx2.addInitScript(telegramStub({ colorScheme: "dark" }));
+    const tab2 = await open(ctx2, "/", []);
+    record("theme: explicit Light kept inside a dark Telegram host", (await at(tab2)).theme === "light");
+    await ctx2.close();
+  }
+  // Reduced motion in dark mode and a dark sheet/dialog contrast check.
+  {
+    const ctx = await context("owner", { ...devices["iPhone 14 Pro"], reducedMotion: "reduce" }, "dark");
+    const tab = await open(ctx, `/customers/${UUID(1)}`, []);
+    await tab.getByRole("button", { name: "اقدامات مشتری" }).tap();
+    await tab.locator(".sheet").getByRole("button", { name: "مسدودسازی کاربر" }).tap();
+    await tab.waitForSelector(".dialog");
+    const audit = await contrastAudit(tab);
+    const duration = await tab.evaluate(() => getComputedStyle(document.querySelector(".dialog")).animationDuration);
+    record("theme: dark dialog over sheet readable, reduced motion honoured", audit.failures.length === 0 && (duration === "0.001s" || duration === "1e-03s"), `${audit.failures.join("; ")} ${duration}`);
+    await tab.screenshot({ path: `${SHOTS}/dark-ios-emulated-dialog.png` });
+    await ctx.close();
+  }
+}
+
+// 9. Unsaved edits survive Back/Forward, Telegram BackButton, in-app links and Spotlight.
+if (run("guard")) {
+  const ctx = await context("owner", { ...devices["Pixel 7"] });
+  const errors = [];
+  const tab = await open(ctx, "/services", errors);
+  const field = () => tab.locator("main input").first();
+  await tab.goto(`${origin}/services/new`, { waitUntil: "load" });
+  await tab.waitForSelector("main input");
+  await field().fill("7000000001");
+  const depth = await tab.evaluate(() => history.length);
+  await tab.goBack();
+  await tab.waitForSelector("[role='alertdialog']");
+  record("guard: Back on a dirty form asks and keeps the page", new URL(tab.url()).pathname === "/services/new" && (await field().inputValue()) === "7000000001");
+  await tab.screenshot({ path: `${SHOTS}/guard-back-dialog.png` });
+  await tab.getByRole("button", { name: "ماندن و ادامهٔ ویرایش" }).tap();
+  await tab.goBack();
+  await tab.waitForSelector("[role='alertdialog']");
+  await tab.getByRole("button", { name: "ماندن و ادامهٔ ویرایش" }).tap();
+  const stable = await tab.evaluate(() => history.length);
+  record("guard: repeated Back never loops or grows history", stable === depth && (await field().inputValue()) === "7000000001", `${depth}→${stable}`);
+  // In-app link (bottom bar) asks too.
+  await tab.getByRole("link", { name: "خانه" }).tap();
+  await tab.waitForSelector("[role='alertdialog']");
+  record("guard: in-app link asks first", new URL(tab.url()).pathname === "/services/new");
+  await tab.getByRole("button", { name: "ماندن و ادامهٔ ویرایش" }).tap();
+  // Spotlight navigation asks too.
+  await tab.getByRole("button", { name: "جست‌وجو" }).tap();
+  await tab.locator(".spotlight-input input").fill("نماینده");
+  await tab.waitForTimeout(150);
+  await tab.keyboard.press("Enter");
+  await tab.waitForSelector("[role='alertdialog']");
+  record("guard: Spotlight navigation asks first", new URL(tab.url()).pathname === "/services/new");
+  await tab.getByRole("button", { name: "ماندن و ادامهٔ ویرایش" }).tap();
+  await tab.waitForTimeout(200);
+  // Leaving goes back exactly once to the previous page; Forward reopens a clean form.
+  await tab.goBack();
+  await tab.waitForSelector("[role='alertdialog']");
+  await tab.getByRole("button", { name: "خروج بدون ذخیره" }).tap();
+  await tab.waitForURL(/\/services$/);
+  await tab.waitForTimeout(250);
+  record("guard: leave returns to the previous page once", new URL(tab.url()).pathname === "/services" && !(await tab.isVisible("[role='alertdialog']")));
+  await tab.goForward();
+  await tab.waitForTimeout(400);
+  record("guard: Forward after leaving shows no stale prompt", !(await tab.isVisible("[role='alertdialog']")));
+  // Clean form: Back is not intercepted.
+  await tab.goto(`${origin}/services`, { waitUntil: "load" });
+  await tab.waitForSelector("main.content");
+  await tab.goto(`${origin}/services/new`, { waitUntil: "load" });
+  await tab.waitForSelector("main input");
+  await tab.goBack();
+  await tab.waitForURL(/\/services$/);
+  record("guard: clean form navigates back normally", !(await tab.isVisible("[role='alertdialog']")));
+  record("guard: no runtime errors", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+  // Telegram BackButton on a directly opened dirty form → ask, leave → parent list.
+  const tctx = await context("owner", { ...devices["Pixel 7"] });
+  await tctx.addInitScript(telegramStub({}));
+  const ttab = await open(tctx, "/roles/new", []);
+  await ttab.locator("main input").first().fill("نقش آزمایشی");
+  await ttab.waitForTimeout(200);
+  record("guard: Telegram BackButton visible while dirty", await ttab.evaluate(() => window.__tg.backVisible === true));
+  await ttab.evaluate(() => window.__tg.back());
+  await ttab.waitForSelector("[role='alertdialog']");
+  record("guard: Telegram BackButton asks first", new URL(ttab.url()).pathname === "/roles/new" && (await ttab.evaluate(() => window.__tg.calls.includes("guard:on"))));
+  await ttab.getByRole("button", { name: "خروج بدون ذخیره" }).tap();
+  await ttab.waitForURL(/\/roles$/);
+  record("guard: leaving a directly opened form goes to its parent list", new URL(ttab.url()).pathname === "/roles");
+  await tctx.close();
+}
+
+// 10. Fulfillment queues: Mission Control → exact filtered orders; Pulse wording.
+if (run("fulfillment")) {
+  const ctx = await context("owner", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const tab = await open(ctx, "/", []);
+  observedQueries.length = 0;
+  await tab.locator(".action-card", { hasText: "تحویل نیازمند بررسی" }).tap();
+  await tab.waitForURL(/\/orders/);
+  await settle(tab);
+  const items = await tab.$$eval(".list li .item-link strong", (els) => els.map((el) => el.textContent));
+  const select = await tab.locator("select").nth(2).inputValue();
+  record("fulfillment: Mission Control opens the exact manual-review queue", JSON.stringify(items) === JSON.stringify(["Silver 60d"]) && select === "manual_review" && observedQueries.some((q) => q.includes("fulfillment=manual_review")), `${JSON.stringify(items)} ${select} ${observedQueries.join(" ")}`);
+  await tab.goto(`${origin}/orders?fulfillment=delayed`, { waitUntil: "load" });
+  await tab.waitForSelector("main.content");
+  await settle(tab);
+  const delayed = await tab.$$eval(".list li .item-link strong", (els) => els.map((el) => el.textContent));
+  record("fulfillment: delayed deep link filters and badges", JSON.stringify(delayed) === JSON.stringify(["Bronze 7d"]) && (await tab.isVisible(".badge >> text=تحویل با تأخیر")), JSON.stringify(delayed));
+  await tab.goto(`${origin}/pulse`, { waitUntil: "load" });
+  await tab.waitForSelector(".pulse-row");
+  const provider = await tab.locator(".pulse-row", { hasText: "PasarGuard" }).innerText();
+  record("pulse: group verification never shown as live health", !/سالم/.test(provider) && /تأیید/.test(provider), provider.replace(/\s+/g, " "));
+  await ctx.close();
+}
+
+// 11. Secondary-page permissions: pages fail closed in the UI for roles without access.
+if (run("rbac2")) {
+  {
+    const ctx = await context("owner", { viewport: { width: 1280, height: 900 } });
+    const tab = await open(ctx, "/roles/new", []);
+    const raw = await tab.$$eval("main h2", (els) => els.map((el) => el.textContent.trim()).filter((t) => /^[a-z_]+$/.test(t)));
+    record("role editor: every permission group has a Persian label", raw.length === 0, raw.join(","));
+    await ctx.close();
+  }
+  for (const [role, path, allowed] of [
+    ["support", "/admins", false], ["support", "/roles/new", false], ["support", "/catalog", false], ["support", "/audit", false],
+    ["support", "/sms", false], ["support", "/banks", false], ["reviewer", "/inventory", false], ["reviewer", "/providers", false],
+    ["reviewer", `/refunds/${UUID(51)}`, false], ["reviewer", "/test-offers", false], ["support", "/profile", true],
+  ]) {
+    const ctx = await context(role, { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
+    const errors = [];
+    const tab = await open(ctx, path, errors);
+    const forbidden = await tab.isVisible("text=اجازهٔ دسترسی ندارید");
+    record(`rbac ${role} ${path} ${allowed ? "allowed" : "forbidden"}`, forbidden === !allowed && errors.length === 0, errors.join(" | "));
+    await ctx.close();
+  }
 }
 
 await browser.close();

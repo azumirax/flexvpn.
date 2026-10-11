@@ -16,6 +16,11 @@ export interface RoleData { id: string; name: string; version: number; is_system
 const GROUPS: Record<string, string> = {
   users: "کاربران", subscriptions: "سرویس‌ها", catalog: "پلن‌ها", pricing: "قیمت‌گذاری", inventory: "موجودی",
   providers: "سرویس‌دهنده", trials: "پلن‌های تست", admins: "ادمین‌ها", roles: "نقش‌ها", audit: "لاگ",
+  orders: "سفارش‌ها", resellers: "نمایندگان", payment_review: "بررسی پرداخت", sms: "پیامک بانکی",
+  parsers: "قالب پیامک", payments: "پرداخت و کارت‌ها", wallet_admin: "کیف پول", refunds: "بازپرداخت",
+  discounts: "تخفیف‌ها", promotional: "اعتبار هدیه", referral: "معرفی و پورسانت", broadcasts: "پیام همگانی",
+  channels: "کانال‌ها", guides: "راهنماها", support: "پشتیبانی", support_tickets: "تیکت‌ها", gifts: "هدیه‌ها",
+  auto_renew: "تمدید خودکار", notification_settings: "اعلان‌ها", bot_appearance: "ظاهر ربات",
 };
 
 export function RoleEditor({ role }: { role: RoleData | null }) {

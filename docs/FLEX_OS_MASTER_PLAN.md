@@ -120,11 +120,13 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 
 | Requirement | Task owner | Status at plan creation |
 | --- | --- | --- |
-| Flex OS design tokens, shell, mobile bottom tabs, responsive primitives, existing Admin retrofit | TASK 1 | Implemented on `feat/phase5-flex-os-foundation`; verified locally + browser-emulated; 23 detail/secondary pages shared-retrofit only (not browser-verified); real devices not tested |
+| Flex OS design tokens, shell, mobile bottom tabs, responsive primitives, existing Admin retrofit | TASK 1 | Implemented on `feat/phase5-flex-os-foundation`; all 40 Admin routes browser-emulated at 8 widths in Light and Dark (incl. the 23 secondary pages, completion pass); real devices not tested |
+| Graphite Dark Theme (Light default / Dark / System, Telegram + OS sync) | TASK 1 | Owner-approved (O5) 2026-10-11; implemented and verified locally + browser-emulated; real devices not tested |
+| Unsaved-change protection on Back/Forward, Android Back, Telegram BackButton | TASK 1 | Implemented, browser-emulated (completion pass) |
 | Permission-aware Mission Control and real action queue links | TASK 1 | Implemented + verified locally (adapter tests, browser-emulated UI); support counts left to TASK 2 |
 | Customer 360 navigation/context | TASK 1 | Implemented, browser-emulated |
-| Spotlight across verified read-only indexes/routes | TASK 1 | Implemented + verified locally; exact-match identity search only (owner question O2) |
-| Accurate read-only Flowboard/Pulse where supported | TASK 1 | Implemented in limited, truthful form (see checkpoint §6) |
+| Spotlight across verified read-only indexes/routes | TASK 1 | Implemented + verified locally; exact-match identity search (owner decision O2) |
+| Accurate read-only Flowboard/Pulse where supported | TASK 1 | Implemented in limited, truthful form; fulfillment queues exact via `GET /admin/orders?fulfillment=` (O3); Pulse never presents group verification as live health |
 | Support Inbox, threads, assignments, protected attachments | TASK 2 | Planned (backend foundation exists) |
 | Broadcast composer, audience count, safe Telegram source flow, progress | TASK 2 | Planned (backend foundation exists) |
 | Notification template Studio and mandatory protection | TASK 2 | Planned (backend foundation exists) |
@@ -148,6 +150,19 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
   real Telegram clients; Telegram docs unreachable from the sandbox — re-verify before deployment.
 - Open owner questions O1–O5 (outbox visibility role, username prefix index, fulfillment filter,
   bundled Persian font, Graphite theme). TASK 2 rows above are unchanged.
+
+### TASK 1 completion pass — 2026-10-11 (checkpoint §0)
+
+- Owner decisions: O1 outbox owner-only; O2 exact username search; O3 fulfillment filter where
+  safe; O4 system fonts; O5 Graphite Dark Theme approved — now implemented and verified (this
+  supersedes "dark Graphite optional" in §2 for TASK 1; Light stays the default).
+- Implemented: Graphite theme over the same semantic tokens with Light/Dark/System, per-device
+  preference, pre-paint boot script, Telegram header/background + theme-color sync; Back-safe
+  unsaved-change guard; read-only orders fulfillment filter (no migration); corrected Pulse
+  wording; the 23 secondary pages browser-verified in both themes; role-editor labels; generated
+  agent files no longer hidden by `.gitignore` nor produced by tests.
+- Verification and limits are recorded in the checkpoint (Chromium emulation only; WebKit, real
+  Android/iOS and real Telegram clients not tested). TASK 2 scope and all deferrals unchanged.
 
 ## 6. Required acceptance and reporting discipline
 

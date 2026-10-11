@@ -15,8 +15,12 @@ change. Details: [PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md); c
 | Flex 360 customer workspace | Browser-emulated | `flex-os-visual.mjs` |
 | Workboard (read-only Flowboard), Pulse | Browser-emulated; limited by available data | checkpoint §6 |
 | Studio foundations (editor/preview, sticky actions, unsaved guard) | Verified locally (guard browser-emulated) | used on تنظیمات مالی |
-| Existing pages retrofit | 17 routes browser-verified; 23 secondary routes shared retrofit only | checkpoint §3 |
-| Full backend regression | Verified locally | 1396 passed |
+| Existing pages retrofit | All 40 routes browser-verified in Light and Dark | checkpoint §3 |
+| Full backend regression | Verified locally | 1396 passed (first pass); completion pass: see checkpoint §5 |
+| Graphite Dark Theme (Light default / Dark / System), Telegram + OS sync, no flash | Verified locally + browser-emulated | `admin-web.mjs` (resolution, boot script, WCAG token pairs); `flex-os-visual.mjs` §1, §8 |
+| Unsaved-change guard on Back/Forward, Android Back, Telegram BackButton, links, Spotlight | Browser-emulated | `flex-os-visual.mjs` §9 |
+| Orders fulfillment filter `GET /admin/orders?fulfillment=` | Verified locally | `test_flex_os_operations.py` |
+| 23 secondary Admin pages | Browser-emulated (8 widths, Light + Dark, contrast, UI RBAC) | `flex-os-visual.mjs` §1, §11 |
 | Real Android/iOS browsers, Telegram clients, WebKit | Not verified | No device/WebKit access in this environment |
 | Support Inbox, broadcasts, notification Studio, thresholds/support settings | Not started (TASK 2) | master plan §3 |
 
