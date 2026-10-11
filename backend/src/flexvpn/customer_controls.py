@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Exists
 
 from flexvpn.access import PermissionCode, require_telegram_admin
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission, require_admin_scope
+from flexvpn.admin_sessions import (
+    AdminActor,
+    AuthenticatedAdmin,
+    require_admin_permission,
+    require_admin_scope,
+)
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
@@ -61,7 +66,7 @@ class WalletAdjustmentInput(BaseModel):
 
 
 def adjust_wallet(
-    session: Session, actor: AuthenticatedAdmin, *, key: str, data: WalletAdjustmentInput
+    session: Session, actor: AdminActor, *, key: str, data: WalletAdjustmentInput
 ) -> UUID:
     permission = (
         PermissionCode.PROMOTIONAL_GRANT
@@ -173,7 +178,7 @@ def adjust_wallet(
 
 def set_block(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     *,
     key: str,
     user_id: UUID,

@@ -23,6 +23,7 @@ from flexvpn.access import (
     effective_access,
 )
 from flexvpn.admin_sessions import (
+    AdminActor,
     AuthenticatedAdmin,
     require_admin_permission,
     require_admin_scope,
@@ -694,7 +695,7 @@ def list_customers(
     )
 
 
-def customer_detail(session: Session, actor: AuthenticatedAdmin, user_id: UUID) -> CustomerView:
+def customer_detail(session: Session, actor: AdminActor, user_id: UUID) -> CustomerView:
     scope = require_admin_scope(session, actor, PermissionCode.USERS_READ)
     row = session.execute(
         _customer_query(scope.user_filter(User.id)).where(User.id == user_id)
@@ -704,7 +705,7 @@ def customer_detail(session: Session, actor: AuthenticatedAdmin, user_id: UUID) 
     return _customer_view(row)
 
 
-def resolve_customer(session: Session, actor: AuthenticatedAdmin, telegram_id: int) -> CustomerView:
+def resolve_customer(session: Session, actor: AdminActor, telegram_id: int) -> CustomerView:
     """Exact Telegram ID → customer, only inside the caller's scope."""
     scope = require_admin_scope(session, actor, PermissionCode.USERS_READ)
     row = session.execute(

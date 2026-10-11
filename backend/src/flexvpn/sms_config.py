@@ -11,7 +11,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.admin_sessions import (
+    AdminActor,
+    AuthenticatedAdmin,
+    TelegramAdmin,
+    require_admin_permission,
+)
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.bank_parsers import StructuredProfile, normalize, sender_identity
 from flexvpn.ledger import require_transaction
@@ -64,9 +69,9 @@ def policy(session: Session) -> SmsPolicyInput:
     return SmsPolicyInput.model_validate(row.settings) if row else SmsPolicyInput()
 
 
-def authorize(session: Session, actor: AuthenticatedAdmin, permission: PermissionCode) -> None:
+def authorize(session: Session, actor: AdminActor, permission: PermissionCode) -> None:
     require_transaction(session)
-    if not isinstance(actor, AuthenticatedAdmin):
+    if not isinstance(actor, (AuthenticatedAdmin, TelegramAdmin)):
         raise TypeError("Authenticated admin required")
     require_admin_permission(session, actor, permission)
 

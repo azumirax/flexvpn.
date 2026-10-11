@@ -56,6 +56,18 @@ FLOW_CALLBACKS = {
     "SupportInput": (),
     "AdminInput": ("adm-bco:",),
     "LateReceipt": (),
+    # Admin quick-panel drafts survive only their own step buttons and the confirm button.
+    "AdminQuick": (
+        "qrs:",
+        "qps:",
+        "qpb:",
+        "qfw:",
+        "qfy:",
+        "qfk:",
+        "qfg:",
+        "qx:",
+        "qa:find:free",
+    ),
 }
 
 

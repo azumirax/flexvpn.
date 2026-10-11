@@ -7,6 +7,7 @@ def build_router() -> Router:
     from flexvpn.telegram_bot.routers import (
         admin_emoji,
         admin_panel,
+        admin_quick,
         commerce,
         customer,
         fallback,
@@ -22,6 +23,7 @@ def build_router() -> Router:
         services.router,
         support.router,
         customer.router,
+        admin_quick.router,
         admin_panel.router,
         admin_emoji.router,
         fallback.router,

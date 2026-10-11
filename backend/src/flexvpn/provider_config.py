@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.catalog import Availability, resolve_current_version
 from flexvpn.models import (
@@ -71,7 +71,7 @@ class TrialPolicyInput(BaseModel):
     max_per_user: int = Field(strict=True, gt=0, le=2**31 - 1)
 
 
-def authorize(session: Session, actor: AuthenticatedAdmin, permission: PermissionCode) -> None:
+def authorize(session: Session, actor: AdminActor, permission: PermissionCode) -> None:
     if not session.in_transaction():
         raise ValueError("Management requires a caller-owned transaction")
     require_admin_permission(session, actor, permission)
@@ -79,7 +79,7 @@ def authorize(session: Session, actor: AuthenticatedAdmin, permission: Permissio
 
 def audit(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     action: AuditAction,
     target: AuditTarget,
     target_id: UUID,

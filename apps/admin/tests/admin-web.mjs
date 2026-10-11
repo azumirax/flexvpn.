@@ -314,6 +314,7 @@ assert.equal(isStale(new Date(Date.now() - 3 * 86400_000).toISOString()), true);
 
 // --- Permission copy covers the registry used by the role editor; unknown codes fall back.
 assert.ok(Object.keys(PERMISSION_LABELS).includes("users.read"));
+assert.equal(permissionLabel("subscriptions.manual_free"), "ساخت رایگان سرویس از ربات تلگرام");
 for (const code of ["orders.read", "resellers.read", "resellers.manage"]) assert.notEqual(permissionLabel(code), code);
 assert.match(errorMessage("reseller_price_above_list"), /قیمت نماینده/);
 assert.equal(permissionLabel("mystery.code"), "mystery.code");

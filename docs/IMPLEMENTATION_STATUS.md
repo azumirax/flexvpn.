@@ -1,5 +1,25 @@
 # Implementation status
 
+## Telegram Admin Quick Operations — 2026-10-11
+
+Branch `feat/telegram-admin-quick-operations` from main `116ac44`; migration `0022` registers
+`subscriptions.manual_free` (no grant backfill). Details:
+[TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md](TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Permission-aware quick menu («عملیات سریع» + «بیشتر») in the native bot | Verified locally | `test_telegram_admin_quick.py` (menu visibility, ingress) |
+| Free service creation (self / other / from plan screen / from customer) via `create_manual_service` under dedicated `subscriptions.manual_free` | Verified locally | same: no order/hold/journal/payment, stock, audit, scope, idempotency, end-to-end handlers |
+| Verified Telegram admin principal (`TelegramAdmin`), fresh per-action authorization | Verified locally | revocation/deactivation/block tests |
+| Customer Quick View with permission/scope-gated actions | Verified locally | scope tests |
+| Service Quick Management (state, traffic, expiry, pending ops, failures, enable/disable intents) | Verified locally (mock PasarGuard) | disable→enable lifecycle test; no live provider |
+| Payment review queue/detail, protected receipt, three separate decisions via `decide_review` | Verified locally | decision isolation + end-to-end ACCEPT |
+| Wallet card + manual CASH credit (`cash_grant`) | Verified locally | ledger/idempotency test |
+| Problem orders and system status (reuses Flex OS `build_overview`) | Verified locally | overview permission test; existing `test_flex_os_operations.py` |
+| TestOffer view/reset, plan stock, block/unblock | Verified locally | permission tests |
+| Existing tickets, broadcasts, emoji management | Unchanged; reached from «بیشتر» | `test_phase4b_bot.py` |
+| Real Telegram clients / live PasarGuard | Not verified | no bot token or production access in this environment |
+
 ## Phase 5 — Flex OS Foundation (TASK 1) — 2026-10-11
 
 Branch `feat/phase5-flex-os-foundation` from main `1361a46`; no migration, no business-rule

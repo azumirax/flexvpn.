@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn.access import CustomerScope, PermissionCode, customer_scope, require_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
+from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import Admin, AdminLoginProof, AdminSession, User
 
 
@@ -40,6 +41,22 @@ class AuthenticatedAdmin:
     admin_id: UUID
     session_id: UUID
     expires_at: datetime
+
+
+@dataclass(frozen=True)
+class TelegramAdmin:
+    """An admin acting through verified Telegram bot ingress, not through a web session.
+
+    Build it only with `telegram_admin` from a VerifiedCustomerPrincipal created by the trusted
+    bot middleware. Every permission check re-resolves the Telegram account to the same active,
+    unblocked admin, so revocation, deactivation or a customer block apply to the next action.
+    """
+
+    admin_id: UUID
+    customer: VerifiedCustomerPrincipal
+
+
+AdminActor = AuthenticatedAdmin | TelegramAdmin
 
 
 @dataclass(frozen=True)
@@ -141,23 +158,47 @@ def authenticate_admin_session(session: Session, credential: str | None) -> Auth
     return _resolve(session, digest=hashlib.sha256(credential.encode("ascii")).hexdigest())
 
 
-def require_admin_permission(
-    session: Session, principal: AuthenticatedAdmin, permission: PermissionCode
-) -> None:
-    current = _resolve(session, session_id=principal.session_id)
-    if current.admin_id != principal.admin_id:
+def _telegram_admin_id(session: Session, customer: VerifiedCustomerPrincipal) -> UUID:
+    user_id = require_customer(session, customer)
+    admin_id = session.scalar(
+        select(Admin.id)
+        .join(User, User.id == Admin.user_id)
+        .where(Admin.user_id == user_id, Admin.is_active.is_(True), User.is_active.is_(True))
+    )
+    if admin_id is None:
         raise AuthenticationRequired("Admin authentication required")
-    require_permission(session, current.admin_id, permission)
+    return admin_id
+
+
+def telegram_admin(session: Session, customer: VerifiedCustomerPrincipal) -> TelegramAdmin:
+    """Resolve the active admin behind a verified Telegram principal (no permission implied)."""
+    return TelegramAdmin(_telegram_admin_id(session, customer), customer)
+
+
+def current_admin_id(session: Session, principal: AdminActor) -> UUID:
+    """Fresh identity check for either ingress; raises AuthenticationRequired when stale."""
+    if isinstance(principal, AuthenticatedAdmin):
+        admin_id = _resolve(session, session_id=principal.session_id).admin_id
+    elif isinstance(principal, TelegramAdmin):
+        admin_id = _telegram_admin_id(session, principal.customer)
+    else:
+        raise TypeError("Authenticated admin required")
+    if admin_id != principal.admin_id:
+        raise AuthenticationRequired("Admin authentication required")
+    return admin_id
+
+
+def require_admin_permission(
+    session: Session, principal: AdminActor, permission: PermissionCode
+) -> None:
+    require_permission(session, current_admin_id(session, principal), permission)
 
 
 def require_admin_scope(
-    session: Session, principal: AuthenticatedAdmin, permission: PermissionCode
+    session: Session, principal: AdminActor, permission: PermissionCode
 ) -> CustomerScope:
     """Permission plus its current customer scope, re-read from the database per call."""
-    current = _resolve(session, session_id=principal.session_id)
-    if current.admin_id != principal.admin_id:
-        raise AuthenticationRequired("Admin authentication required")
-    return customer_scope(session, current.admin_id, permission)
+    return customer_scope(session, current_admin_id(session, principal), permission)
 
 
 def revoke_admin_session(
