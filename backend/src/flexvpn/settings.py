@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     admin_session_lifetime_seconds: int = Field(default=28800, ge=60, le=86400)
     customer_payment_session_lifetime_seconds: int = Field(default=600, ge=60, le=900)
     telegram_init_data_max_age_seconds: int = Field(default=300, ge=60, le=600)
+    # Report exports above this many rows are refused (never silently truncated).
+    report_export_max_rows: int = Field(default=50_000, ge=1, le=1_000_000)
 
     @field_validator("admin_session_origins")
     @classmethod
