@@ -1,5 +1,21 @@
 # FlexVPN — Requirements Traceability Register
 
+## Phase 5-B3 — Advanced administration, BI, backups, content and settings — 2026-10-11
+
+Branch `feat/phase5-b3-advanced-management`; evidence in `docs/PHASE5B3_CHECKPOINT.md`.
+
+| Requirement | Delivered | Remaining boundary |
+| --- | --- | --- |
+| Q49 (owner dashboard: active users, today/month sales, top spenders; no pending/expiring lists) | `/business` from settled, immutable order/funding rows; Tehran days, Jalali months; active-customer definition; top spenders net of approved refunds; sales chart | **Net profit blocked** on the owner's recognition policy (checkpoint §4); Q49 stays In progress |
+| F21 (cost per GB, real profit after discount/cost) | Cost snapshot remains on orders; discounts, funding, uplift, refunds, commissions reported separately | Profit/COGS method needs owner decision; no number shown |
+| Q52 (reports, CSV/Excel, search, activity log) | 10 permission-scoped report families, filters, pagination, real CSV/XLSX, row cap, formula guard, audited `report_exports`; audit export | — |
+| Q54/Q55 (records, backup interval, easy tested restore) | Versioned schedule/retention/receipt count, consistent snapshot ZIP with manifest, verified publication, retention after success, emergency backup, verify/drill/stage CLI; real isolated restore test | Production restore remains an operator procedure by design; real server backup not executed |
+| Q50/Q56/Q64 (editable copy, images, banners, rules; global bot switch) | Typed versioned content (7 text slots, 2 banner slots), maintenance switch with bot middleware, charging pause, emergency CLI | Terms/privacy final wording is the owner's/legal; no generic website exists; final bot redesign Phase 6 |
+| Q21/Q22 (channels, guides/client apps) | Web editors over the existing contracts with validation and confirmation; server-side membership checks unchanged | Import buttons with custom URL schemes still need the HTTPS redirect design |
+| Q27 (bank catalog with icons) | Byte-validated icon registry, bank linking, attempt snapshot | Checkout icon display (Phase 6); actual licensed logos must be supplied by the owner |
+| §1.1 semantic emoji | Web master/toggles/remove/reset over the existing registry; Telegram editor keeps ID capture | Client rendering is Telegram's |
+| Q34, Q46 (campaigns), Q51, Q63, F16 | Not implemented (owner policy / checkout phase) | Listed in the settings register |
+
 ## Phase 5-B2B — Support, Communications & Final Integration — 2026-10-11
 
 Branch `feat/phase5-b2b-communications`; evidence in `docs/PHASE5B2B_CHECKPOINT.md`. Admin Web
