@@ -372,7 +372,9 @@ guard entry (`useLeaveGuard`) so every Back path reaches it before leaving the p
 ## Phase 5-B3 advanced administration
 
 - `business_reports` (pure read-only aggregate SQL over immutable order/funding/settlement/refund/
-  commission rows; Tehran/Jalali boundaries; report registry with per-family GLOBAL permissions) +
+  commission rows; Tehran/Jalali boundaries; report registry with per-family GLOBAL permissions;
+  owner-approved net profit from one union of revenue/refund/COGS/commission/ledger-credit parts
+  shared by dashboard periods, series and the daily profit report) +
   `report_export` (stdlib CSV/XLSX writers) + `reports_api`. Exports run on one REPEATABLE READ
   snapshot and append `report_exports` + audit before streaming.
 - `backups` (snapshot-consistent `pg_dump`, private-file selection, manifest, verification, retention,

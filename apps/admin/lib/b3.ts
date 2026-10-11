@@ -8,25 +8,32 @@ import { formatTomanExact } from "./money.ts";
 export interface SalesTotals {
   count: number; purchases: number; renewals: number; gifts: number;
   gross_list_rial: number; discount_rial: number; net_service_rial: number;
-  wallet_cash_rial: number; promotional_rial: number; bank_rial: number;
+  wallet_cash_rial: number; wallet_cash_real_money_rial: number; promotional_rial: number; bank_rial: number;
   unattributed_rial: number; uplift_rial: number;
 }
 export interface RefundTotals {
   count: number; cash_rial: number; promotional_rial: number; bank_rial: number;
   referral_recovered_rial: number; referral_unrecovered_rial: number;
 }
+export interface Profit {
+  recognized_revenue_rial: number; refunds_rial: number; net_revenue_rial: number;
+  cogs_rial: number; cogs_reversed_rial: number; net_cogs_rial: number;
+  commission_rial: number; commission_recovered_rial: number; net_commission_rial: number;
+  credit_expense_rial: number; net_profit_rial: number;
+}
 export interface Period {
   start: string; end: string; label: string;
   sales: SalesTotals; refunds: RefundTotals; commissions: { count: number; amount_rial: number };
+  profit: Profit;
 }
 export interface Dashboard {
   generated_at: string; timezone: string; calendar: string;
   customers: { registered: number; with_active_service: number; awaiting_first_connection: number; buyers: number };
   today: Period; yesterday: Period; month: Period; previous_month_same_span: Period;
   latest_settlement_at: string | null;
-  profit: { available: boolean; reason: string };
+  profit: { available: boolean; policy: string; vat_applied: boolean; promotional_liability_rial: number };
 }
-export interface SeriesPoint { key: string; start: string; count: number; net_service_rial: number; discount_rial: number }
+export interface SeriesPoint { key: string; start: string; count: number; net_service_rial: number; discount_rial: number; net_cogs_rial: number; net_profit_rial: number }
 export interface Series { granularity: "day" | "month"; timezone: string; points: SeriesPoint[]; generated_at: string }
 export interface TopCustomer {
   rank: number; user_id: string; telegram_id: number | null; username: string | null; orders: number;
@@ -54,6 +61,22 @@ export function change(current: number, previous: number): { text: string; tone:
 export function bars(values: readonly number[], height: number): number[] {
   const max = Math.max(0, ...values);
   return values.map((value) => (max === 0 || value <= 0 ? 0 : Math.max(2, Math.round((value / max) * height))));
+}
+
+// Signed bars around a baseline (profit can be negative); heights are integers, zero-safe.
+export function signedBars(values: readonly number[], height: number): { baseline: number; bars: { y: number; h: number; negative: boolean }[] } {
+  const top = Math.max(0, ...values);
+  const bottom = Math.max(0, ...values.map((v) => -v));
+  const span = top + bottom;
+  const baseline = span === 0 ? height : Math.round((top / span) * height);
+  return {
+    baseline,
+    bars: values.map((value) => {
+      if (span === 0 || value === 0) return { y: baseline, h: 0, negative: false };
+      const h = Math.max(2, Math.round((Math.abs(value) / span) * height));
+      return value > 0 ? { y: baseline - h, h, negative: false } : { y: baseline, h, negative: true };
+    }),
+  };
 }
 
 export function seriesLabel(point: SeriesPoint, granularity: "day" | "month"): string {
@@ -105,6 +128,10 @@ export function cellText(column: ReportColumn, value: unknown): string {
   if (column.kind === "datetime" && typeof value === "string") {
     const date = new Date(value);
     return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString("fa-IR", { timeZone: "Asia/Tehran" });
+  }
+  if (column.kind === "date" && typeof value === "string") {
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleDateString("fa-IR", { timeZone: "UTC" });
   }
   if (column.kind === "enum") return column.labels[String(value)] ?? String(value);
   if (column.kind === "id") return String(value).slice(0, 8);

@@ -23,7 +23,7 @@
 | Feature | Status | Backend API | Persisted model | UI route | Consumer | Permission | Audit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Business dashboard (sales, customers, refunds, commissions, series, top spenders) | Implemented | `GET /admin/business/{dashboard,sales-series,top-customers}` | read-only over orders/settlements/funding/allocations/refunds/commissions | `/business` | Admin | `business_dashboard.read` (+`users.read` GLOBAL for profile links) | read-only |
-| **Net profit** | **Blocked — owner decision** (§4) | none; `profit.available=false` | — | `/business` explains why | — | — | — |
+| **Net profit** (owner policy 2026-10-11) | Implemented (§4) | `GET /admin/business/dashboard` (`today/yesterday/month/previous_month_same_span.profit`), `sales-series` (`net_cogs_rial`, `net_profit_rial`), report `profit` + `cogs_rial` on `sales` | read-only over orders, settlements, refunds, effects, commissions, provider operations, ledger | `/business` (profit statements, sales/profit chart), `/reports` | Admin, CSV/XLSX | `business_dashboard.read` | export audited |
 | Reports (10 families) + CSV/XLSX export | Implemented | `GET /admin/reports`, `GET /admin/reports/{key}`, `POST /admin/reports/{key}/export` | `report_exports` (append-only) | `/reports` | Admin, files | per family (§5) + `reports.export` | `report.exported` |
 | Backups (schedule, retention, receipts count, manual run, download, delete, verify) | Implemented | `/admin/backups[...]` | `backup_policies` (append-only), `backup_runs` | `/backups` | worker `flexvpn.backup_operations` | `backups.read/manage/restore` | `backup.configured/created/downloaded/deleted/verified` |
 | Restore | Operator-assisted, tested (§6) | CLI `python -m flexvpn.backup_cli verify/drill/stage` | new DB + new files root | `/backups` (procedure, verify) | operator | shell access + DB role | emergency backup run recorded |
@@ -61,26 +61,63 @@
   start → now (compared with the same elapsed span of the previous Jalali month).
 - Integer rials end to end; exact toman display (`٫` decimal for odd rials).
 
-## 4. Owner decision required — profit recognition (blocking Q49 net profit / F21)
+## 4. Net profit — owner-approved recognition policy (authoritative, 2026-10-11)
 
-No approved recognition contract exists (FLEXVPN_SPEC §3 requires clarification). Nothing labelled
-«سود خالص» is computed or shown. Question for the owner (Persian):
+The owner approved these five decisions; they are implemented as FlexVPN policy (read-side only;
+no settlement, refund or ledger logic changed and nothing is posted to produce a figure):
 
-> **سؤال برای مالک:** سود خالص چطور محاسبه شود؟ لطفاً برای هر مورد یک گزینه انتخاب کنید:
-> ۱) **هزینهٔ هر گیگ**: (الف) کل حجم فروخته‌شده × هزینهٔ هر گیگِ ثبت‌شده در نسخهٔ پلن هنگام فروش؛ (ب) فقط حجم واقعاً مصرف‌شده.
-> ۲) **حجم منتقل‌شده در تمدید**: (الف) هزینه فقط یک بار، در فروش اول؛ (ب) دوباره در تمدید حساب نشود.
-> ۳) **زمان شناسایی درآمد**: (الف) کامل در لحظهٔ تسویه؛ (ب) تقسیم روی مدت سرویس.
-> ۴) **بازپرداخت**: (الف) در تاریخ بازپرداخت از سود همان دوره کم شود؛ (ب) به دورهٔ فروش اصلی برگردد.
-> ۵) **مالیات (VAT)**: آیا مالیات بر ارزش افزوده شامل قیمت‌ها است؟ اگر بله، با چه نرخی؟
-> پیشنهاد ساده و قابل‌دفاع: ۱-الف، ۲-الف، ۳-الف، ۴-الف و بدون VAT تا اعلام شما.
+1. **COGS** — for every settled paid purchase or renewal, the cost of the *newly purchased* traffic
+   from the order's immutable snapshot: `round_half_up(order.traffic_bytes × order.cost_per_gb_rial
+   / 10^9)` in exact integer rials (decimal GB = 1 000 000 000 bytes, the canonical catalog/display
+   convention; numeric SQL, no float, no bigint overflow). Today's catalog is never used.
+2. **Carried renewal traffic** — never re-costed: `order.traffic_bytes` is only the plan volume bought
+   by that order; carried bytes live on the subscription term, not the order.
+3. **Revenue** — post-discount `service_amount_rial` recognized at the `order_settlements` timestamp;
+   pending/reserved/cancelled/invalidated orders and provisioning time are never used.
+4. **Refunds** — approved cases (`BANK_PAYOUT_PENDING`/`COMPLETED`) at `decided_at`: refunded cash +
+   promotional + bank amounts, plus recovered referral commission. A later payout changes only the
+   state, never `decided_at`, so nothing is deducted twice. COGS is reversed in that period **only**
+   when no provider operation for the order is `succeeded`/`running`/`uncertain` (the entitlement was
+   provably never applied); otherwise the incurred cost stays.
+5. **VAT** — no VAT deduction or rate (`vat_applied=false`): the owner's current reporting
+   assumption, not a claim of legal exemption.
 
-Until answered, `GET /admin/business/dashboard` returns `profit.available=false` with the reason, and
-the UI explains that the shown amounts are sales, not profit. Q49 and F21 remain **In progress**.
+**Formula (per period, Asia/Tehran days / Jalali months):**
+
+```
+net_revenue    = Σ service_amount (settled in period) − Σ approved refunds (cash+promo+bank, decided in period)
+net_cogs       = Σ COGS(settled in period) − Σ COGS(refunded in period AND never delivered)
+net_commission = Σ referral commissions (created in period) − Σ recovered commission (refunds decided in period)
+credit_expense = ledger net (debit − credit) on admin.wallet_adjustments + promotions.adjustments, posted in period
+net_profit     = net_revenue − net_cogs − net_commission − credit_expense
+```
+
+Component treatment and double-count guards:
+
+- **Promotional funding**: promo-funded service amounts are revenue at settlement (they discharge a
+  credit liability); the credit itself is an expense when an admin grants it and is reversed when it
+  expires or is zeroed — exactly as the existing ledger posts it. Refund-restored promo is a liability
+  again (no new expense); if it later expires, the ledger reversal offsets the original grant. The
+  outstanding promotional balance is shown as a liability (`promotional_liability_rial`), not deducted.
+- **Wallet cash**: revenue when spent (discharges a deposit/refund/commission/admin-credit liability);
+  top-ups and internal wallet movements are never sales. `wallet_cash_real_money_rial` shows the
+  proven bank-origin part (the conservative provenance used for commissions).
+- **Uplift**: a separate liability, shown beside sales, never revenue or profit.
+- **Commissions**: expensed when created; recovered amounts reduce the expense in the refund period;
+  unrecovered amounts are a ledger reclassification of the same expense (shown, not deducted again).
+- **Discounts**: excluded from revenue (post-discount basis); the ledger's discount postings are not
+  a separate deduction.
+- **Not included (no sale)**: free manual services and TestOffers carry no order and therefore no
+  revenue or COGS; their provider cost is outside this statement.
+
+Evidence gaps: none required for these components. `unattributed_rial` exposes any settled amount
+without an immutable funding split (expected 0).
 
 ## 5. Reports and exports
 
 Registry (`business_reports.REPORTS`, no query designer, each with its own GLOBAL permission):
-`sales` (business_dashboard.read), `customers` (business_dashboard.read + users.read), `refunds`
+`profit` (business_dashboard.read; daily Tehran profit statement with every component and net
+profit), `sales` (business_dashboard.read; now includes the order's `cogs_rial`), `customers` (business_dashboard.read + users.read), `refunds`
 (refunds.read), `commissions` (referral.read), `ledger` (wallet_admin.read, posted entries with
 debit/credit totals), `services` (subscriptions.read, no links/credentials), `inventory`
 (inventory.read), `tickets` (support_tickets.read, **no customer identity or message content**),
@@ -196,6 +233,7 @@ Migration 0023: audit action/target checks, config kinds `maintenance`/`content`
 | Action | Endpoint | Permission | Effect | Test |
 | --- | --- | --- | --- | --- |
 | Open business dashboard / chart / top spenders | `GET /admin/business/*` | business_dashboard.read | read-only | `test_dashboard_kpis…`, `test_top_customers…`, `test_financial_aggregates_require…` |
+| Profit statements, profit chart, profit report/export | `GET /admin/business/dashboard`, `sales-series`, `/admin/reports/profit` | business_dashboard.read (+reports.export) | read-only (+audited export) | `tests/test_phase5b3_profit.py` |
 | Filter report rows | `GET /admin/reports/{key}` | family | read-only | `test_report_rows_filters_and_exports`, `test_report_registry_columns_match_queries` |
 | Export CSV/XLSX | `POST /admin/reports/{key}/export` | family + reports.export | file + `report_exports` + audit | same; `test_export_row_limit_is_explicit`, `test_formula_injection…`, BFF test |
 | Save backup policy | `POST /admin/backups/policy` | backups.manage | new policy row + audit | backup tests |

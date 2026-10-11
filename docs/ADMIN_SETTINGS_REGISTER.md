@@ -118,5 +118,6 @@ window, attachment types/10 MB, broadcast audiences, delivery retry/flood/uncert
 Still **not** implemented (owner/legal/phase dependency, no fake forms): wallet top-up bonus tiers
 (Q34), F16 checkout acknowledgment (checkout phase), manual SMS↔payment linking and raw SMS browser,
 abuse thresholds (Q63), campaigns/lotteries (Q46), non-buyer/reseller broadcast segments (Q51), Admin
-login throttling (release hardening), data-retention/erasure deadlines (legal), net-profit
-recognition policy (owner decision, see `PHASE5B3_CHECKPOINT.md` §4).
+login throttling (release hardening), data-retention/erasure deadlines (legal). Net-profit recognition is an
+owner-approved fixed policy (`PHASE5B3_CHECKPOINT.md` §4), not an editable setting; a VAT rate
+is not configured.
