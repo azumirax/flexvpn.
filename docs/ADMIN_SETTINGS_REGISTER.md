@@ -61,6 +61,14 @@ financial and refund finality, safe provider mutation rules, audit.
 | Backup interval / retention | — | — | B3 | Q55 |
 | Terms / privacy / site copy / banners | — | — | B3 | Q56 |
 
+## Flex OS TASK 1 (2026-10-11)
+
+No setting was added, removed or made editable. Existing editors on تنظیمات مالی now use the
+shared Studio unsaved-change guard (browser unload, in-app links, Telegram close confirmation
+when supported). Spotlight lists the existing settings sections above as navigation-only entries
+filtered by their read permission. Notification templates, thresholds and support settings
+remain TASK 2.
+
 ## Missing backend capability (deliberately NOT implemented)
 
 | Setting | Desired management | Missing backend | Spec | Owner clarification | Phase |
