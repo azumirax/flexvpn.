@@ -20,6 +20,8 @@ const READ = [
   "finance/payments", "discount-codes", "customer-controls/referral-rate", "referrals/policies",
   "referrals/commissions", "refunds", "refunds/policy", "refunds/{id}",
   "resellers", "resellers/resolve", "resellers/preview", "reseller-prices", "reseller-prices/{id}",
+  // Flex OS read-only adapters (Mission Control/Pulse, Spotlight).
+  "operations/overview", "search",
 ].map(re);
 
 const WRITE = [
@@ -54,12 +56,15 @@ const QUERY_KEYS = new Set([
   "outcome",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
+// Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.
+const SEARCH_KEY = "q";
+const SEARCH_VALUE = /^[\p{L}\p{N}\p{M} _.@:\-\u200c]{1,64}$/u;
 
 // Returns a rebuilt query string, or null if any key/value is outside the allow-list.
 export function safeQuery(params: URLSearchParams): string | null {
   const out = new URLSearchParams();
   for (const [key, value] of params) {
-    if (!QUERY_KEYS.has(key) || out.has(key) || !QUERY_VALUE.test(value)) return null;
+    if (key === SEARCH_KEY ? out.has(key) || !SEARCH_VALUE.test(value) : !QUERY_KEYS.has(key) || out.has(key) || !QUERY_VALUE.test(value)) return null;
     out.set(key, value);
   }
   return out.toString();

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { CustomerName, Money, type CustomerRef, type Paged } from "../../components/finance";
-import { useLoad, usePersistedState } from "../../components/hooks";
+import { linkedValue, useLoad, usePersistedState } from "../../components/hooks";
 import { Badge, Field, HelpTip, LoadGate, Pager, StateCard } from "../../components/ui";
 import { ATTEMPT_STATUS, ORDER_KIND, ORDER_STATUS, orderTone as statusTone, pageQuery } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
@@ -29,8 +29,10 @@ interface Filters { status: string; kind: string; page: number }
 const EMPTY: Filters = { status: "", kind: "", page: 1 };
 
 export default function Orders() {
-  const [filters, setFilters] = usePersistedState<Filters>("orders", EMPTY);
+  const [filters, setFilters] = usePersistedState<Filters>("orders", EMPTY, linkedValue("status", Object.keys(ORDER_STATUS)));
   const [draft, setDraft] = useState<Filters>(filters);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- show restored/linked filters in the form
+  useEffect(() => setDraft(filters), [filters]);
   const { status, data, reload } = useLoad<Paged<OrderRow>>(
     `/api/admin/orders?${pageQuery(filters.page, { status: filters.status, kind: filters.kind })}`,
   );

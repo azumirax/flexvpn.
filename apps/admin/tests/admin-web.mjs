@@ -10,49 +10,65 @@ import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, format
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, canAccess, drawerRoutes, isActive, primaryRoutes, routeFor, visibleRoutes } from "../lib/routes.ts";
+import { ADMIN_ROUTES, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
+import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
+import { actionItems, ago, countLabel, outboxStatus, providerStatus, readinessStatus, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 
 // --- Route registry and permission-aware navigation (presentation only).
-assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
-assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/", "/audit", "/profile"]);
+assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/pulse", "/profile"]);
+assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/", "/pulse", "/audit", "/profile"]);
 assert.equal(canAccess(routeFor("/audit"), ["users.read"]), false);
 assert.equal(new Set(ADMIN_ROUTES.map((r) => r.path)).size, ADMIN_ROUTES.length);
 assert.equal(routeFor("/unknown"), undefined);
 
-// --- Phase 5-B1 navigation: nested pages map to their section; mobile keeps few primary routes.
+// --- Nested pages map to their section and parent list.
 assert.equal(routeFor("/customers/00000000-0000-0000-0000-000000000001")?.path, "/customers");
 assert.equal(routeFor("/services/new")?.path, "/services");
 assert.equal(routeFor("/catalog/products/x")?.path, "/catalog");
 assert.equal(isActive(routeFor("/services"), "/services/new"), true);
 assert.equal(isActive(routeFor("/customers"), "/services/new"), false);
+assert.equal(parentPath("/services/new"), "/services");
+assert.equal(parentPath("/services"), null);
+assert.equal(parentPath("/finance/journal/x"), "/finance");
 const everything = ADMIN_ROUTES.flatMap((route) => route.permissions);
-assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
-assert.deepEqual(visibleRoutes(["users.read", "admins.read"]).map((r) => r.path), ["/", "/customers", "/admins", "/profile"]);
-assert.ok(primaryRoutes(everything).length <= 5);
-assert.deepEqual(drawerRoutes(["users.read"]).map((r) => r.path), []);
-assert.deepEqual(drawerRoutes(["catalog.read", "roles.read"]).map((r) => r.path), ["/catalog", "/roles"]);
+assert.deepEqual(visibleRoutes(["users.read", "admins.read"]).map((r) => r.path), ["/", "/pulse", "/customers", "/admins", "/profile"]);
 // Every section a role can see has a page; the registry has no dead links.
 import { existsSync } from "node:fs";
 for (const route of ADMIN_ROUTES) {
   const page = route.path === "/" ? "app/page.tsx" : `app${route.path}/page.tsx`;
   assert.equal(existsSync(new URL(`../${page}`, import.meta.url)), true, `missing page for ${route.path}`);
 }
-// Phase 5-B2A sections live in the drawer/sidebar; the mobile primary bar is unchanged.
+
+// --- Flex OS workspaces: only non-empty groups; support (TASK 2) has no page yet, so it is hidden.
+assert.deepEqual(workspaces([]).map((w) => w.key), ["operations", "system"]);
+assert.deepEqual(workspaces(everything).map((w) => w.key), ["operations", "customers", "commerce", "catalog", "system"]);
+assert.equal(workspaces(everything).some((w) => w.key === "support"), false);
+assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").routes.map((r) => r.path), ["/customers"]);
 assert.deepEqual(
-  drawerRoutes(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"]).map((r) => r.path),
+  workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
+    .find((w) => w.key === "commerce").routes.map((r) => r.path),
   ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
 );
+assert.equal(workspaceFor("/payments/x")?.key, "commerce");
+assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
+// Every route belongs to a declared workspace.
+for (const route of ADMIN_ROUTES) assert.ok(["operations", "customers", "commerce", "support", "catalog", "system"].includes(route.group), route.path);
+// Mobile bar: خانه always; کارتابل only with a readable queue (search/«بیشتر» are buttons).
+assert.deepEqual(mobileTabs([]).map((r) => r.path), ["/"]);
+assert.deepEqual(mobileTabs(["admins.read"]).map((r) => r.path), ["/"]);
+assert.deepEqual(mobileTabs(["refunds.read"]).map((r) => r.path), ["/", "/workboard"]);
+assert.equal(canAccess(routeFor("/workboard"), ["users.read"]), false);
 // orders.read and payment_review.read are independent (owner decision P1).
 assert.equal(canAccess(routeFor("/orders"), ["payment_review.read"]), false);
 assert.equal(canAccess(routeFor("/orders/x"), ["orders.read"]), true);
 assert.equal(canAccess(routeFor("/payments"), ["orders.read"]), false);
 assert.equal(canAccess(routeFor("/resellers"), ["pricing.manage", "catalog.manage"]), false);
 assert.equal(canAccess(routeFor("/resellers"), ["resellers.read"]), true);
-assert.deepEqual(primaryRoutes(everything).map((r) => r.path), ["/", "/customers", "/services", "/profile"]);
 assert.equal(routeFor("/payments/00000000-0000-0000-0000-000000000001")?.path, "/payments");
 assert.equal(routeFor("/finance/journal/x")?.path, "/finance");
 assert.equal(routeFor("/finance-settings")?.path, "/finance-settings");
@@ -62,6 +78,106 @@ assert.equal(visibleRoutes(["users.read"]).some((r) => r.path === "/wallets"), f
 // A denied (OWN-only or missing) permission hides the section: presentation only.
 assert.equal(canAccess(routeFor("/roles"), ["admins.read"]), false);
 assert.equal(canAccess(routeFor("/catalog"), ["pricing.read"]), true);
+
+// --- Spotlight: classification, normalization, permission-filtered local index, safe paths.
+assert.equal(normalizeQuery("  ۱۲۳٤  "), "1234");
+assert.equal(normalizeQuery("كيف"), "کیف");
+assert.equal(classify(""), "empty");
+assert.equal(classify("   "), "empty");
+assert.equal(classify("00000000-0000-0000-0000-00000000000A"), "uuid");
+assert.equal(classify("۷۰۰۰۰۰۱"), "telegram_id");
+assert.equal(classify("9223372036854775807"), "telegram_id");
+assert.equal(classify("9223372036854775808"), "text");
+assert.equal(classify("0"), "text");
+assert.equal(classify("@Flex_buyer"), "username");
+assert.equal(classify("ab"), "text");
+assert.equal(classify("پلن طلایی"), "text");
+assert.equal(shouldQueryServer("پ", ["catalog.read"]), false);
+assert.equal(shouldQueryServer("پلن", ["catalog.read"]), true);
+assert.equal(shouldQueryServer("پلن", ["users.read"]), false);
+assert.equal(shouldQueryServer("12345", ["audit.read"]), false);
+assert.equal(shouldQueryServer("12345", ["orders.read"]), true);
+assert.equal(searchPath("پلن طلایی"), `/api/admin/search?q=${encodeURIComponent("پلن طلایی")}`);
+assert.equal(searchPath("<script>"), null);
+assert.equal(searchPath("a%27"), null);
+assert.equal(foldText("مي\u200cخواهم"), "میخواهم");
+{
+  const none = localEntries([]);
+  assert.deepEqual(none.filter((e) => e.kind !== "page"), []);
+  assert.ok(!none.some((e) => e.href === "/payments"));
+  const reviewer = localEntries(["payment_review.read"]);
+  assert.ok(reviewer.some((e) => e.kind === "action" && e.href === "/payments"));
+  assert.ok(!reviewer.some((e) => e.href === "/services/new"));
+  const manager = localEntries(["subscriptions.manage"]);
+  assert.equal(rankLocal(manager, "سرویس دستی")[0].href, "/services/new");
+  assert.equal(rankLocal(localEntries(everything), "نماینده")[0].href, "/resellers");
+  assert.equal(rankLocal(localEntries(everything), "حساب")[0].href, "/profile");
+  assert.deepEqual(rankLocal(localEntries(everything), ""), []);
+  assert.ok(rankLocal(localEntries(everything), "ت").length <= 8);
+  // Every local destination is a registered route (no dead entries).
+  for (const entry of localEntries(everything)) assert.ok(routeFor(entry.href.split("?")[0]), entry.href);
+}
+assert.equal(hitHref({ kind: "payment_review", id: "x", title: null, subtitle: null, status: null }), "/payments/x");
+assert.equal(hitHref({ kind: "product", id: "p", title: "a", subtitle: null, status: null }), "/catalog/products/p");
+assert.equal(hitHref({ kind: "category", id: "c", title: "a", subtitle: null, status: null }), "/catalog");
+
+// --- Platform helpers: Telegram version gate and keyboard inset (toolbar noise ignored).
+assert.equal(versionAtLeast("8.0", "6.1"), true);
+assert.equal(versionAtLeast("6.10", "6.2"), true);
+assert.equal(versionAtLeast("6.1", "6.2"), false);
+assert.equal(versionAtLeast(undefined, "6.1"), false);
+assert.equal(versionAtLeast("7.7", "7.7"), true);
+assert.equal(keyboardInset(800, 500, 0), 300);
+assert.equal(keyboardInset(800, 740, 0), 0);
+assert.equal(keyboardInset(800, 450, 50), 300);
+assert.equal(keyboardInset(Number.NaN, 400, 0), 0);
+assert.equal(raisesKeyboard({ tagName: "INPUT", type: "text" }), true);
+assert.equal(raisesKeyboard({ tagName: "INPUT", type: "checkbox" }), false);
+assert.equal(raisesKeyboard({ tagName: "TEXTAREA" }), true);
+assert.equal(raisesKeyboard({ tagName: "BUTTON" }), false);
+assert.equal(raisesKeyboard(null), false);
+
+// --- Mission Control / Pulse: truthful urgency and status derivation.
+{
+  const now = Date.parse("2026-10-10T12:00:00Z");
+  const old = new Date(now - 3 * 3600_000).toISOString();
+  const fresh = new Date(now - 60_000).toISOString();
+  assert.equal(urgency({ key: "payment_reviews_pending", count: 0, capped: false, oldest_at: null }, now), "clear");
+  assert.equal(urgency({ key: "payment_reviews_pending", count: 2, capped: false, oldest_at: fresh }, now), "attention");
+  assert.equal(urgency({ key: "payment_reviews_pending", count: 2, capped: false, oldest_at: old }, now), "urgent");
+  assert.equal(countLabel({ count: 100, capped: true }), "۱۰۰+");
+  const items = actionItems({
+    observed_at: fresh, readiness: null, sms_devices: null, providers: null, outbox: null,
+    signals: [
+      { key: "sms_unprocessed", count: 0, capped: false, oldest_at: null },
+      { key: "mystery_future_signal", count: 9, capped: false, oldest_at: null },
+      { key: "payment_reviews_pending", count: 1, capped: false, oldest_at: old },
+    ],
+  }, now);
+  assert.deepEqual(items.map((i) => [i.key, i.urgency]), [["payment_reviews_pending", "urgent"], ["sms_unprocessed", "clear"]]);
+  assert.deepEqual(actionItems(null), []);
+  assert.equal(readinessStatus(true), "healthy");
+  assert.equal(readinessStatus(false), "error");
+  assert.equal(readinessStatus(undefined), "unavailable");
+  assert.equal(smsStatus(null), "unavailable");
+  assert.equal(smsStatus({ total: 0, health: {}, last_heartbeat_at: null }), "unavailable");
+  assert.equal(smsStatus({ total: 2, health: { ONLINE: 1, OFFLINE: 1 }, last_heartbeat_at: fresh }), "error");
+  assert.equal(smsStatus({ total: 1, health: { ONLINE: 1 }, last_heartbeat_at: fresh }), "healthy");
+  assert.equal(providerStatus({ enabled_connections: 1, latest_group_verified_at: fresh }, now), "healthy");
+  assert.equal(providerStatus({ enabled_connections: 1, latest_group_verified_at: new Date(now - 2 * 86400_000).toISOString() }, now), "stale");
+  assert.equal(providerStatus({ enabled_connections: 0, latest_group_verified_at: null }, now), "warning");
+  assert.equal(providerStatus(null, now), "unavailable");
+  const zero = { key: "x", count: 0, capped: false, oldest_at: null };
+  assert.equal(outboxStatus({ pending: zero, failed: { ...zero, count: 1 } }, now), "error");
+  assert.equal(outboxStatus({ pending: { ...zero, count: 3, oldest_at: old }, failed: zero }, now), "warning");
+  assert.equal(outboxStatus({ pending: zero, failed: zero }, now), "healthy");
+  assert.equal(outboxStatus(null, now), "unavailable");
+  assert.equal(snapshotStale(null, now), true);
+  assert.equal(snapshotStale(now - 30_000, now), false);
+  assert.equal(snapshotStale(now - 5 * 60_000, now), true);
+  assert.equal(ago(fresh, now), "۱ دقیقه پیش");
+  assert.equal(ago(null, now), "—");
+}
 
 // --- Money: integer rials only; tomans ×10 exactly once.
 assert.equal(tomanToRials("150000"), 1_500_000);
@@ -144,6 +260,18 @@ for (const [method, path] of [
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");
 for (const bad of ["admin_id=1", "page=1&page=2", "username=a%20b", "page=%3Cx%3E"]) assert.equal(safeQuery(new URLSearchParams(bad)), null, bad);
+// Flex OS adapters: read-only, GET only; Spotlight `q` accepts Persian text but nothing else.
+assert.equal(isAllowedAdminCall("GET", "operations/overview"), true);
+assert.equal(isAllowedAdminCall("GET", "search"), true);
+for (const method of ["POST", "PUT", "DELETE"]) {
+  assert.equal(isAllowedAdminCall(method, "operations/overview"), false);
+  assert.equal(isAllowedAdminCall(method, "search"), false);
+}
+assert.equal(isAllowedAdminCall("GET", "operations/overview/x"), false);
+assert.equal(safeQuery(new URLSearchParams({ q: "پلن طلایی" })), new URLSearchParams({ q: "پلن طلایی" }).toString());
+assert.equal(safeQuery(new URLSearchParams({ q: "@flex_buyer" })), "q=%40flex_buyer");
+for (const bad of ["<script>", "a'b", "a;b", "x".repeat(65), "", "a/b", "a%b"]) assert.equal(safeQuery(new URLSearchParams({ q: bad })), null, bad);
+assert.equal(safeQuery(new URLSearchParams("q=a&q=b")), null);
 assert.equal(safeCode("stale"), "stale");
 assert.equal(safeCode("SELECT * FROM users"), "conflict");
 assert.equal(safeCode({ x: 1 }), "conflict");
