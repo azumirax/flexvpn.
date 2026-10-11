@@ -19,8 +19,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import (
+    CustomerScope,
     PermissionCode,
     has_permission,
+    permission_scope,
     require_permission,
     require_telegram_admin,
 )
@@ -517,8 +519,9 @@ class CustomerContext:
     username: str | None
     active: bool
     blocked: bool
-    services: list[tuple[str, str, datetime | None]]
-    orders: list[tuple[str, str, int, datetime]]
+    # None when the admin lacks that section's own read grant (ticket access alone is not enough).
+    services: list[tuple[str, str, datetime | None]] | None
+    orders: list[tuple[str, str, int, datetime]] | None
     wallet: tuple[int, int] | None
 
 
@@ -545,42 +548,54 @@ def _admin_label(session: Session, admin_id: UUID | None) -> str | None:
     return f"@{row.username}" if row.username else str(row.telegram_id)
 
 
+def _service_rows(session: Session, user_id: UUID) -> list[tuple[str, str, datetime | None]]:
+    services = []
+    for sub, label in session.execute(
+        select(Subscription, ServicePresentation.label)
+        .outerjoin(
+            ServicePresentation,
+            (ServicePresentation.subscription_id == Subscription.id)
+            & ServicePresentation.released_at.is_(None),
+        )
+        .where(Subscription.user_id == user_id)
+        .order_by(Subscription.created_at.desc())
+        .limit(5)
+    ).tuples():
+        restriction = session.get(SubscriptionRestriction, sub.id)
+        state = sub.state if restriction is None else f"{sub.state}/{restriction.reason.lower()}"
+        services.append((label or str(sub.id)[:8], state, sub.expiry_at))
+    return services
+
+
 def _customer_context(session: Session, user_id: UUID, admin_id: UUID) -> CustomerContext:
     from flexvpn.wallet import read_wallets
 
     identity = session.scalar(select(TelegramIdentity).where(TelegramIdentity.user_id == user_id))
     user = session.get(User, user_id)
     assert user is not None
-    services = []
-    for sub in session.scalars(
-        select(Subscription)
-        .where(Subscription.user_id == user_id)
-        .order_by(Subscription.created_at.desc())
-        .limit(5)
-    ):
-        label = session.scalar(
-            select(ServicePresentation.label).where(ServicePresentation.subscription_id == sub.id)
-        )
-        restriction = session.get(SubscriptionRestriction, sub.id)
-        state = sub.state if restriction is None else f"{sub.state}/{restriction.reason.lower()}"
-        services.append((label or str(sub.id)[:8], state, sub.expiry_at))
-    orders = [
-        (name or "—", status, amount, created)
-        for name, status, amount, created in session.execute(
-            select(
-                Product.name,
-                ServiceOrder.status,
-                ServiceOrder.service_amount_rial,
-                ServiceOrder.created_at,
+    services = None
+    scope = permission_scope(session, admin_id, PermissionCode.SUBSCRIPTIONS_READ)
+    if scope is not None and CustomerScope(admin_id, scope).visible(session, user_id):
+        services = _service_rows(session, user_id)
+    orders = None
+    # Order and wallet reads have no customer-scoped (OWN) form, so only a GLOBAL grant counts.
+    if has_permission(session, admin_id, PermissionCode.ORDERS_READ):
+        orders = [
+            (name or "—", status, amount, created)
+            for name, status, amount, created in session.execute(
+                select(
+                    Product.name,
+                    ServiceOrder.status,
+                    ServiceOrder.service_amount_rial,
+                    ServiceOrder.created_at,
+                )
+                .join(Product, Product.id == ServiceOrder.product_id)
+                .where(ServiceOrder.purchaser_user_id == user_id)
+                .order_by(ServiceOrder.created_at.desc())
+                .limit(5)
             )
-            .join(Product, Product.id == ServiceOrder.product_id)
-            .where(ServiceOrder.purchaser_user_id == user_id)
-            .order_by(ServiceOrder.created_at.desc())
-            .limit(5)
-        )
-    ]
+        ]
     wallet = None
-    # Financial summary needs its own read grant in addition to ticket access.
     if has_permission(session, admin_id, PermissionCode.WALLET_ADMIN_READ):
         balances = (
             {

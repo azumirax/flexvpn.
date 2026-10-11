@@ -878,3 +878,21 @@ def test_database_requires_reservation_at_commit(engine, setup, data):
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(PaymentAttempt)) == 1
         assert session.scalar(select(func.count()).select_from(AmountReservation)) == 1
+
+
+def test_timely_receipt_stays_in_review_after_deadline(engine, setup, data, phase2_owner):  # noqa: F811
+    """A receipt sent inside the window is never shown as "expired, pay again" or late."""
+    configure(engine, phase2_owner, window_seconds=1)
+    with Session(engine) as session, session.begin():
+        _, view = attempt(session, data)
+    submit(engine, setup, data, view)
+    time.sleep(1.05)
+    with Session(engine) as session:
+        checkout = payments.read_checkout(session, data.actor, view.public_token, setup.files)
+        assert checkout.status == "evidence_submitted"
+        assert not checkout.normal_receipt_allowed and not checkout.late_payment_applicable
+    with Session(engine) as session, session.begin():
+        # The customer cannot cut the SMS grace short through the late path.
+        with pytest.raises(ValueError, match="under review"):
+            payments.create_late_claim(session, data.actor, view.public_token, key="late")
+        assert session.scalar(select(PaymentAttempt.status)) == "evidence_submitted"
