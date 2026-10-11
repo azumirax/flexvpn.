@@ -55,10 +55,16 @@ def test_overview_requires_session_and_includes_only_permitted_sections(engine, 
     assert browser.get("/admin/operations/overview").status_code == 401
     assert browser.get("/admin/search", params={"q": "abc"}).status_code == 401
 
-    nobody, _ = make_admin(engine, [])
-    body = as_admin(browser, nobody).get("/admin/operations/overview").json()
-    assert body["signals"] == []
-    assert body["sms_devices"] is None and body["providers"] is None and body["outbox"] is None
+    # Fail closed like every /admin route: no relevant permission, no data.
+    nobody, _ = make_admin(engine, [(P.AUDIT_READ, "global")])
+    assert as_admin(browser, nobody).get("/admin/operations/overview").status_code == 403
+    assert as_admin(browser, nobody).get("/admin/search", params={"q": "abc"}).status_code == 403
+    catalog, _ = make_admin(engine, [(P.CATALOG_READ, "global")])
+    assert as_admin(browser, catalog).get("/admin/operations/overview").status_code == 403
+    providers, _ = make_admin(engine, [(P.PROVIDERS_READ, "global")])
+    body = as_admin(browser, providers).get("/admin/operations/overview").json()
+    assert [item["key"] for item in body["signals"]] == ["provider_operations_uncertain"]
+    assert body["sms_devices"] is None and body["providers"] is not None and body["outbox"] is None
     # Readiness is the same public probe as /health/ready: booleans only, nothing secret.
     assert body["readiness"] == {"database": True, "schema": True, "redis": False}
 
@@ -230,9 +236,9 @@ def test_catalog_text_search_is_bounded_and_escapes_wildcards(engine, browser, p
     assert owner.get("/admin/search", params={"q": "%%"}).json()["hits"] == []
     assert owner.get("/admin/search", params={"q": "__"}).json()["hits"] == []
     reader, _ = make_admin(engine, [(P.PRICING_READ, "global")])
-    assert (
-        as_admin(browser, reader).get("/admin/search", params={"q": "طلایی"}).json()["hits"] == []
-    )
+    assert as_admin(browser, reader).get("/admin/search", params={"q": "طلایی"}).status_code == 403
+    users, _ = make_admin(engine, [(P.USERS_READ, "global")])
+    assert as_admin(browser, users).get("/admin/search", params={"q": "طلایی"}).json()["hits"] == []
 
 
 def test_search_input_validation(browser):

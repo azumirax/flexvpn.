@@ -7,9 +7,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { Overview } from "../lib/operations";
+import { OVERVIEW_PERMISSIONS } from "../lib/routes";
 import { useAdmin } from "./session";
 
-export type OverviewStatus = "loading" | "ready" | "error";
+// "forbidden": this role holds no overview permission, so nothing is requested.
+export type OverviewStatus = "loading" | "ready" | "error" | "forbidden";
 
 interface OverviewValue {
   status: OverviewStatus;
@@ -24,7 +26,8 @@ const Context = createContext<OverviewValue | null>(null);
 const VISIBLE_REFRESH_MS = 60_000;
 
 export function OverviewProvider({ children }: { children: ReactNode }) {
-  const { api } = useAdmin();
+  const { api, profile } = useAdmin();
+  const eligible = profile.is_owner || OVERVIEW_PERMISSIONS.some((code) => profile.permissions.includes(code));
   const [state, setState] = useState<{ status: OverviewStatus; data: Overview | null; fetchedAt: number | null }>({
     status: "loading",
     data: null,
@@ -34,6 +37,10 @@ export function OverviewProvider({ children }: { children: ReactNode }) {
   const fetchedAt = useRef<number | null>(null);
 
   const refresh = useCallback(() => {
+    if (!eligible) {
+      setState({ status: "forbidden", data: null, fetchedAt: null });
+      return;
+    }
     inflight.current?.abort();
     const controller = new AbortController();
     inflight.current = controller;
@@ -44,19 +51,21 @@ export function OverviewProvider({ children }: { children: ReactNode }) {
       if (result.ok) {
         fetchedAt.current = Date.now();
         setState({ status: "ready", data: result.data, fetchedAt: fetchedAt.current });
+      } else if (result.reason === "forbidden") {
+        setState({ status: "forbidden", data: null, fetchedAt: null });
       } else if (result.reason !== "unauthenticated") {
         // Keep the last snapshot visible but flagged; never invent replacement values.
         setState((previous) => ({ ...previous, status: "error" }));
       }
     });
-  }, [api]);
+  }, [api, eligible]);
 
   const refreshIfOlder = useCallback(
     (maxAgeMs: number) => {
-      if (inflight.current) return;
+      if (inflight.current || !eligible) return;
       if (fetchedAt.current === null || Date.now() - fetchedAt.current > maxAgeMs) refresh();
     },
-    [refresh],
+    [refresh, eligible],
   );
 
   useEffect(() => {

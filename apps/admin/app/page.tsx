@@ -94,9 +94,11 @@ export default function MissionControl() {
               {stale ? <span className="chip warn">قدیمی</span> : null}
             </>
           ) : null}
-          <button type="button" className="icon-button" aria-label="به‌روزرسانی" onClick={refresh} disabled={status === "loading"}>
-            <Icon name="refresh" size={18} />
-          </button>
+          {status === "forbidden" ? null : (
+            <button type="button" className="icon-button" aria-label="به‌روزرسانی" onClick={refresh} disabled={status === "loading"}>
+              <Icon name="refresh" size={18} />
+            </button>
+          )}
         </span>
       </div>
 
@@ -109,7 +111,7 @@ export default function MissionControl() {
         />
       ) : null}
       {status === "loading" && !data ? <SkeletonCards count={3} /> : null}
-      {data && items.length === 0 ? (
+      {status === "forbidden" || (data && items.length === 0) ? (
         <section className="card state compact">
           <p>برای نقش شما صف عملیاتی تعریف نشده است. از جست‌وجو یا فضاهای کاری استفاده کنید.</p>
         </section>

@@ -112,11 +112,18 @@ const routes = (role, url) => {
   return page([]);
 };
 
+const observedForbidden = [];
 const backend = http.createServer((request, response) => {
   const url = new URL(request.url, "http://backend");
   const role = roleOf(request.headers.cookie);
   if (!role || !PROFILES[role]) {
     response.writeHead(401, { "content-type": "application/json" }).end('{"detail":"unauthenticated"}');
+    return;
+  }
+  const overviewCodes = ["payment_review.read", "refunds.read", "orders.read", "subscriptions.read", "providers.read", "sms.read"];
+  if (url.pathname === "/admin/operations/overview" && !PROFILES[role].is_owner && !PROFILES[role].permissions.some((c) => overviewCodes.includes(c))) {
+    observedForbidden.push(role);
+    response.writeHead(403, { "content-type": "application/json" }).end('{"detail":"forbidden"}');
     return;
   }
   if (request.method !== "GET") {
@@ -364,7 +371,11 @@ if (run("rbac")) {
   await tab.waitForSelector("main.content");
   record("unauthorized route shows forbidden state", await tab.isVisible("text=اجازهٔ دسترسی ندارید"));
   await tab.goto(`${origin}/`, { waitUntil: "load" });
+  await tab.waitForSelector(".hero");
+  await settle(tab);
   record("support-only home has no finance cards", !(await tab.locator(".action-card", { hasText: "رسید" }).count()));
+  const emptyState = await tab.locator("main", { hasText: "صف عملیاتی تعریف نشده" }).count();
+  record("support-only home: no overview request, honest empty state", observedForbidden.length === 0 && emptyState > 0, `forbidden=${observedForbidden.join(",")} empty=${emptyState}`);
   const bottom = await tab.$$eval(".bottom-nav .nav-link", (els) => els.map((el) => el.textContent?.trim()));
   record("support-only bottom bar has no کارتابل", !bottom.some((t) => t?.includes("کارتابل")), JSON.stringify(bottom));
   await tab.screenshot({ path: `${SHOTS}/support-home.png` });
