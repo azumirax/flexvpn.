@@ -326,3 +326,60 @@ def test_notification_template_admin_api_and_unchanged_public_surface(
         for path in paths
         if "ticket" in path
     )
+
+
+def test_ticket_customer_context_requires_each_section_read_grant(engine, data):
+    """Q-B1: ticket access alone never reveals orders, services or wallet in the bot context."""
+    from test_orders_wallet import make_order
+
+    from flexvpn.access import Scope
+    from flexvpn.models import CustomerAssignment
+
+    ticket_id, _, _ = new_ticket(engine, data.actor)
+    read = PermissionCode.SUPPORT_TICKETS_READ
+    with Session(engine) as s, s.begin():
+        make_order(s, data)
+        support_only = telegram_admin(s, 5101, [read])
+        finance = telegram_admin(
+            s,
+            5102,
+            [read, PermissionCode.ORDERS_READ, PermissionCode.WALLET_ADMIN_READ],
+        )
+        scoped = telegram_admin(s, 5103, [read])
+        role_id = s.scalar(select(AdminRole.role_id).where(AdminRole.admin_id == scoped[1]))
+        s.add(
+            RolePermission(
+                role_id=role_id,
+                permission_key=PermissionCode.SUBSCRIPTIONS_READ.value,
+                scope=Scope.OWN,
+            )
+        )
+    with Session(engine) as s:
+        plain = support.admin_ticket(s, support_only[0], ticket_id).customer
+        assert (plain.services, plain.orders, plain.wallet) == (None, None, None)
+        assert plain.telegram_id == 111  # minimal identity for support work survives
+        full = support.admin_ticket(s, finance[0], ticket_id).customer
+        assert [row[2] for row in full.orders or []] == [500_001]
+        assert full.wallet == (0, 0) and full.services is None
+        # An OWN subscriptions grant covers only assigned customers.
+        assert support.admin_ticket(s, scoped[0], ticket_id).customer.services is None
+    with Session(engine) as s, s.begin():
+        s.add(
+            CustomerAssignment(
+                user_id=data.actor.user_id, admin_id=scoped[1], assigned_by_admin_id=scoped[1]
+            )
+        )
+    with Session(engine) as s:
+        assert support.admin_ticket(s, scoped[0], ticket_id).customer.services == []
+    with Session(engine) as s, s.begin():
+        s.execute(
+            RolePermission.__table__.delete().where(
+                RolePermission.permission_key == PermissionCode.ORDERS_READ.value,
+                RolePermission.role_id.in_(
+                    select(AdminRole.role_id).where(AdminRole.admin_id == finance[1])
+                ),
+            )
+        )
+    with Session(engine) as s:
+        revoked = support.admin_ticket(s, finance[0], ticket_id).customer
+        assert revoked.orders is None and revoked.wallet == (0, 0)
