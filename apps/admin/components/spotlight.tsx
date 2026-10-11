@@ -8,6 +8,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { AVAILABILITY, label, SERVICE_KINDS, SERVICE_STATES } from "../lib/format";
 import { DECISIONS, ORDER_KIND, ORDER_STATUS, REFUND_STATES } from "../lib/finance";
+import { CATEGORIES as TICKET_CATEGORIES, STATUS as TICKET_STATUS } from "../lib/support";
 import {
   classify,
   HIT_GROUPS,
@@ -42,13 +43,16 @@ function statusLabel(kind: SearchHit["kind"], status: string): string {
     case "order": return label(ORDER_STATUS, status);
     case "payment_review": return status === "pending" ? "در انتظار بررسی" : label(DECISIONS, status);
     case "refund": return label(REFUND_STATES, status);
+    case "ticket": return label(TICKET_STATUS, status);
     default: return label(AVAILABILITY, status);
   }
 }
 
 function fromHit(hit: SearchHit): Item {
   const titled = hit.kind === "service" && hit.title && SERVICE_KINDS[hit.title] ? { ...hit, title: `سرویس ${SERVICE_KINDS[hit.title]}` } : hit;
-  const shown = hitTitle(hit.kind === "order" && hit.subtitle ? { ...titled, subtitle: label(ORDER_KIND, hit.subtitle) } : titled, statusLabel);
+  const subtitle =
+    hit.kind === "order" && hit.subtitle ? label(ORDER_KIND, hit.subtitle) : hit.kind === "ticket" && hit.subtitle ? label(TICKET_CATEGORIES, hit.subtitle) : titled.subtitle;
+  const shown = hitTitle({ ...titled, subtitle }, statusLabel);
   return {
     key: `${hit.kind}:${hit.id}`,
     group: HIT_GROUPS[hit.kind].label,

@@ -37,6 +37,7 @@ from flexvpn.models import (
     SmsEvent,
     SmsProcessing,
     Subscription,
+    SupportTicket,
     TelegramIdentity,
 )
 from flexvpn.payment_matching import device_health
@@ -66,6 +67,7 @@ SEARCH_PERMISSIONS = frozenset(
         PermissionCode.PAYMENT_REVIEW_READ,
         PermissionCode.REFUNDS_READ,
         PermissionCode.CATALOG_READ,
+        PermissionCode.SUPPORT_TICKETS_READ,
     }
 )
 
@@ -261,7 +263,9 @@ def build_overview(
 
 
 class SearchHit(BaseModel):
-    kind: Literal["customer", "service", "order", "payment_review", "refund", "product", "category"]
+    kind: Literal[
+        "customer", "service", "order", "payment_review", "refund", "product", "category", "ticket"
+    ]
     id: UUID
     title: str | None
     subtitle: str | None
@@ -354,6 +358,20 @@ def _order_hits(session: Session, where: ColumnElement[bool]) -> list[SearchHit]
     ]
 
 
+def _ticket_hits(session: Session, where: ColumnElement[bool]) -> list[SearchHit]:
+    # Identity and state only; message content never appears in search results.
+    rows = session.execute(
+        select(SupportTicket.id, SupportTicket.number, SupportTicket.category, SupportTicket.status)
+        .where(where)
+        .order_by(SupportTicket.last_message_at.desc())
+        .limit(SEARCH_LIMIT)
+    ).tuples()
+    return [
+        SearchHit(kind="ticket", id=ticket_id, title=f"#{number}", subtitle=category, status=status)
+        for ticket_id, number, category, status in rows
+    ]
+
+
 @router.get("/search")
 def search(
     session: Database,
@@ -400,6 +418,8 @@ def search(
                         kind="refund", id=refund.id, title=None, subtitle=None, status=refund.state
                     )
                 )
+        if PermissionCode.SUPPORT_TICKETS_READ in held:
+            hits += _ticket_hits(session, SupportTicket.id == target)
         if PermissionCode.CATALOG_READ in held:
             product = session.get(Product, target)
             if product is not None:
@@ -430,6 +450,13 @@ def search(
                 TelegramIdentity.telegram_id == telegram_id
             )
             hits += _order_hits(session, ServiceOrder.purchaser_user_id.in_(purchaser))
+        if PermissionCode.SUPPORT_TICKETS_READ in held:
+            owner = select(TelegramIdentity.user_id).where(
+                TelegramIdentity.telegram_id == telegram_id
+            )
+            hits += _ticket_hits(
+                session, (SupportTicket.number == telegram_id) | SupportTicket.user_id.in_(owner)
+            )
         return SearchResult(query=text, interpreted_as="telegram_id", hits=hits)
 
     interpreted: Literal["username", "text"] = "text"
@@ -442,6 +469,11 @@ def search(
                 CustomerScope(actor.admin_id, users),
                 func.lower(TelegramIdentity.username) == text.lstrip("@").lower(),
             )
+        if PermissionCode.SUPPORT_TICKETS_READ in held:
+            owner = select(TelegramIdentity.user_id).where(
+                func.lower(TelegramIdentity.username) == text.lstrip("@").lower()
+            )
+            hits += _ticket_hits(session, SupportTicket.user_id.in_(owner))
     if len(text) >= 2 and PermissionCode.CATALOG_READ in held:
         pattern = _like(text.lstrip("@"))
         for product_id, name, state, category_id, category in session.execute(

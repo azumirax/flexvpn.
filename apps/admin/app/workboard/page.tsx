@@ -13,6 +13,7 @@ import { dateTime, label, SERVICE_STATES, telegramLabel } from "../../lib/format
 import { formatTomanExact } from "../../lib/money";
 import { ago, countLabel } from "../../lib/operations";
 import { routeFor } from "../../lib/routes";
+import { CATEGORIES, type TicketPage } from "../../lib/support";
 
 // Read-only view of the EXISTING lifecycle states: order (pending → reserved → paid), payment
 // review, fulfillment and the resulting service. Lanes are links; nothing can be dragged, and
@@ -138,6 +139,25 @@ function RefundLane() {
   );
 }
 
+// Read-only: the oldest tickets waiting for an admin; replying/closing happens in the inbox only.
+function SupportLane() {
+  const load = useLoad<TicketPage>("/api/admin/support/tickets?queue=waiting&page=1&page_size=5");
+  return (
+    <Lane step="پشتیبانی" title="تیکت‌های در انتظار پاسخ" count={load.data ? load.data.total.toLocaleString("fa-IR") : null} href="/support?queue=waiting" status={load.status === "ready" && !load.data ? "loading" : load.status}>
+      {load.data?.items.length ? (
+        load.data.items.map((ticket) => (
+          <Link key={ticket.id} href={`/support/${ticket.id}`} className="flow-item">
+            <strong>#{ticket.number.toLocaleString("fa-IR", { useGrouping: false })} · {label(CATEGORIES, ticket.category)}{ticket.priority === "high" ? " · فوری" : ""}</strong>
+            <span className="muted"><bdi dir="ltr">{telegramLabel(ticket.customer.username, ticket.customer.telegram_id)}</bdi> · {ago(ticket.last_message_at)}</span>
+          </Link>
+        ))
+      ) : (
+        <p className="muted">تیکتی منتظر پاسخ نیست.</p>
+      )}
+    </Lane>
+  );
+}
+
 function FulfillmentNote() {
   const { data } = useOverview();
   const manual = data?.signals.find((item) => item.key === "fulfillment_manual_review");
@@ -163,7 +183,7 @@ export default function Workboard() {
   const orders = can("orders.read");
   return (
     <>
-      <PageHeader title="کارتابل" help={help} subtitle="مسیر واقعی سفارش تا سرویس، بر اساس وضعیت‌های ثبت‌شده در سرور. برای اقدام، مورد را باز کنید." />
+      <PageHeader title="کارتابل" help={help} subtitle="مسیر واقعی سفارش تا سرویس و صف پشتیبانی، بر اساس وضعیت‌های ثبت‌شده در سرور. برای اقدام، مورد را باز کنید." />
       <div className="flow">
         {orders ? <OrderLane step="۱ · ثبت سفارش" status="pending" hint="سفارشی در انتظار تأمین نیست." /> : null}
         {orders ? <OrderLane step="۲ · کارت‌به‌کارت" status="reserved" hint="سفارشی در انتظار پرداخت نیست." /> : null}
@@ -185,6 +205,7 @@ export default function Workboard() {
         {can("subscriptions.read") ? <ServiceLane step="۵ · ساخت سرویس" state="provisioning" /> : null}
         {can("subscriptions.read") ? <ServiceLane step="نیازمند پیگیری" state="error" /> : null}
         {can("refunds.read") ? <RefundLane /> : null}
+        {can("support_tickets.read") ? <SupportLane /> : null}
       </div>
     </>
   );

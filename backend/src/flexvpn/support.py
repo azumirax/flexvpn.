@@ -1,6 +1,8 @@
-"""Native support tickets: customer conversations and RBAC-checked Telegram operations.
+"""Native support tickets: customer conversations and RBAC-checked admin operations.
 
-Every admin mutation locks the ticket, compares the version shown to that admin and
+Admins act through verified Telegram ingress or an authenticated Admin Web session; both are
+re-resolved and permission-checked in the acting transaction, and neither is derived from the
+other. Every admin mutation locks the ticket, compares the version shown to that admin and
 writes the append-only ticket event plus the shared audit record in one transaction.
 Attachments are validated by content, stored privately and never exposed by URL.
 """
@@ -16,7 +18,13 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from flexvpn.access import PermissionCode, has_permission, require_telegram_admin
+from flexvpn.access import (
+    PermissionCode,
+    has_permission,
+    require_permission,
+    require_telegram_admin,
+)
+from flexvpn.admin_sessions import AuthenticatedAdmin, current_admin_id
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
@@ -56,6 +64,22 @@ class StaleTicket(ValueError):
     """The ticket changed after the acting admin's screen was rendered."""
 
 
+class TicketClosed(ValueError):
+    pass
+
+
+class AssigneeUnavailable(ValueError):
+    pass
+
+
+class AttachmentRejected(ValueError):
+    pass
+
+
+# Verified Telegram principal (bot) or authenticated Admin Web session; never converted.
+SupportActor = VerifiedCustomerPrincipal | AuthenticatedAdmin
+
+
 def _now(session: Session) -> datetime:
     value = session.scalar(select(func.clock_timestamp()))
     assert isinstance(value, datetime)
@@ -92,11 +116,11 @@ def _attachment(session: Session, attachment_id: UUID | None) -> None:
         return
     record = session.get(StoredFile, attachment_id)
     if record is None or record.status != "stored" or record.byte_size > MAX_ATTACHMENT_BYTES:
-        raise ValueError("Attachment unavailable")
+        raise AttachmentRejected("Attachment unavailable")
     if session.scalar(
         select(SupportTicketMessage.id).where(SupportTicketMessage.attachment_id == attachment_id)
     ):
-        raise ValueError("Attachment already used")
+        raise AttachmentRejected("Attachment already used")
 
 
 def sniff(content: bytes) -> tuple[str, str] | None:
@@ -121,10 +145,10 @@ def display_name(name: str | None, extension: str) -> str:
 
 def store_attachment(files: FileService, content: bytes, declared_name: str | None) -> UUID:
     if not 0 < len(content) <= MAX_ATTACHMENT_BYTES:
-        raise ValueError("Attachment size not permitted")
+        raise AttachmentRejected("Attachment size not permitted")
     kind = sniff(content)
     if kind is None:
-        raise ValueError("Attachment type not permitted")
+        raise AttachmentRejected("Attachment type not permitted")
     content_type, extension = kind
     return files.store(
         io.BytesIO(content),
@@ -443,12 +467,17 @@ def customer_attachment(
     return record
 
 
-# Admin operations. The admin is resolved from the verified Telegram customer principal.
+# Admin operations. The admin is resolved from the verified Telegram customer principal or the
+# authenticated Admin Web session (revoked/expired sessions and deactivated admins fail here).
 
 
 def require_support_admin(
-    session: Session, actor: VerifiedCustomerPrincipal, permission: PermissionCode
+    session: Session, actor: SupportActor, permission: PermissionCode
 ) -> UUID:
+    if isinstance(actor, AuthenticatedAdmin):
+        admin_id = current_admin_id(session, actor)
+        require_permission(session, admin_id, permission)
+        return admin_id
     return require_telegram_admin(session, actor, permission)
 
 
@@ -456,7 +485,7 @@ Queue = Literal["waiting", "mine", "unassigned", "closed"]
 
 
 def admin_queue(
-    session: Session, actor: VerifiedCustomerPrincipal, queue: Queue, *, page: int = 0
+    session: Session, actor: SupportActor, queue: Queue, *, page: int = 0
 ) -> tuple[list[TicketSummary], bool]:
     admin_id = require_support_admin(session, actor, PermissionCode.SUPPORT_TICKETS_READ)
     if not 0 <= page <= 1000:
@@ -575,7 +604,7 @@ def _customer_context(session: Session, user_id: UUID, admin_id: UUID) -> Custom
 
 
 def admin_ticket(
-    session: Session, actor: VerifiedCustomerPrincipal, ticket_id: UUID, *, limit: int = 6
+    session: Session, actor: SupportActor, ticket_id: UUID, *, limit: int = 6
 ) -> AdminTicketView:
     admin_id = require_support_admin(session, actor, PermissionCode.SUPPORT_TICKETS_READ)
     ticket = session.get(SupportTicket, ticket_id, populate_existing=True)
@@ -600,15 +629,13 @@ def admin_ticket(
     )
 
 
-def admin_attachment(
-    session: Session, actor: VerifiedCustomerPrincipal, message_id: UUID
-) -> StoredFile:
+def admin_attachment(session: Session, actor: SupportActor, message_id: UUID) -> StoredFile:
     require_support_admin(session, actor, PermissionCode.SUPPORT_TICKETS_READ)
     return _attachment_of(session, message_id)[1]
 
 
 def _managed(
-    session: Session, actor: VerifiedCustomerPrincipal, ticket_id: UUID, expected_version: int
+    session: Session, actor: SupportActor, ticket_id: UUID, expected_version: int
 ) -> tuple[UUID, SupportTicket]:
     admin_id = require_support_admin(session, actor, PermissionCode.SUPPORT_TICKETS_MANAGE)
     ticket = _locked(session, ticket_id)
@@ -629,7 +656,7 @@ def _audit(session: Session, admin_id: UUID, action: AuditAction, ticket: Suppor
 
 def admin_reply(
     session: Session,
-    actor: VerifiedCustomerPrincipal,
+    actor: SupportActor,
     ticket_id: UUID,
     expected_version: int,
     *,
@@ -647,7 +674,7 @@ def admin_reply(
     if ticket.version != expected_version:
         raise StaleTicket("Ticket changed")
     if ticket.status != "open":
-        raise ValueError("Ticket closed")
+        raise TicketClosed("Ticket closed")
     _attachment(session, attachment_id)
     session.add(
         SupportTicketMessage(
@@ -673,7 +700,7 @@ def admin_reply(
 
 def admin_assign(
     session: Session,
-    actor: VerifiedCustomerPrincipal,
+    actor: SupportActor,
     ticket_id: UUID,
     expected_version: int,
     assignee_admin_id: UUID | None,
@@ -686,7 +713,7 @@ def admin_assign(
             or not assignee.is_active
             or not has_permission(session, assignee_admin_id, PermissionCode.SUPPORT_TICKETS_READ)
         ):
-            raise ValueError("Assignee unavailable")
+            raise AssigneeUnavailable("Assignee unavailable")
     if ticket.assigned_admin_id == assignee_admin_id:
         return ticket
     ticket.assigned_admin_id, ticket.version = assignee_admin_id, ticket.version + 1
@@ -704,7 +731,7 @@ def admin_assign(
 
 def admin_priority(
     session: Session,
-    actor: VerifiedCustomerPrincipal,
+    actor: SupportActor,
     ticket_id: UUID,
     expected_version: int,
     priority: Literal["normal", "high"],
@@ -722,7 +749,7 @@ def admin_priority(
 
 
 def admin_close(
-    session: Session, actor: VerifiedCustomerPrincipal, ticket_id: UUID, expected_version: int
+    session: Session, actor: SupportActor, ticket_id: UUID, expected_version: int
 ) -> SupportTicket:
     admin_id, ticket = _managed(session, actor, ticket_id, expected_version)
     if ticket.status == "closed":
@@ -737,7 +764,7 @@ def admin_close(
 
 
 def admin_reopen(
-    session: Session, actor: VerifiedCustomerPrincipal, ticket_id: UUID, expected_version: int
+    session: Session, actor: SupportActor, ticket_id: UUID, expected_version: int
 ) -> SupportTicket:
     admin_id, ticket = _managed(session, actor, ticket_id, expected_version)
     if ticket.status == "open":
@@ -750,7 +777,9 @@ def admin_reopen(
     return ticket
 
 
-def assignable_admins(session: Session, actor: VerifiedCustomerPrincipal) -> list[tuple[UUID, str]]:
+def assignable_admins(
+    session: Session, actor: SupportActor, *, limit: int = 10
+) -> list[tuple[UUID, str]]:
     require_support_admin(session, actor, PermissionCode.SUPPORT_TICKETS_MANAGE)
     result = []
     for admin in session.scalars(
@@ -758,4 +787,6 @@ def assignable_admins(session: Session, actor: VerifiedCustomerPrincipal) -> lis
     ):
         if has_permission(session, admin.id, PermissionCode.SUPPORT_TICKETS_READ):
             result.append((admin.id, _admin_label(session, admin.id) or "ادمین"))
-    return result[:10]
+            if len(result) == limit:
+                break
+    return result

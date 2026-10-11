@@ -1,5 +1,19 @@
 # FlexVPN — Requirements Traceability Register
 
+## Phase 5-B2B — Support, Communications & Final Integration — 2026-10-11
+
+Branch `feat/phase5-b2b-communications`; evidence in `docs/PHASE5B2B_CHECKPOINT.md`. Admin Web
+screens over the existing Phase 4-B support, broadcast and notification backend.
+
+| Requirement | Delivered | Remaining boundary |
+| --- | --- | --- |
+| Q44/Q61 (tickets with media, history, admin operations) | Admin Web inbox: real queues, exact search, full keyset history with events, reply, private image/PDF attachments, assign/priority/close/reopen | No live push; real Telegram delivery not exercised |
+| Q45, F22 (configurable usage/expiry notices) | Threshold editor over the versioned `AlertConfiguration`; saved values drive `evaluate_alerts` (tested) | — |
+| Q07/Q08 (concise, editable bot copy) | Notification Studio over the complete backend catalog with variable allow-lists, mandatory protection, restore default, stale-checked save | Premium/custom emoji editing stays B3/Phase 6 |
+| Q46 broadcast part (all users / historical buyers) | Broadcast workspace: approved audiences with counts, text composer, confirmation, persisted progress (failed vs uncertain); copy/forward via bot | No other segmentation (not approved) |
+| Q47/Q48/Q53/Q54/Q58/Q62 (RBAC, session, audit, security) | `support_tickets.read/manage`, `broadcasts.manage`, `notification_settings.read/manage`, `support.manage` enforced per endpoint; CSRF/Origin, explicit BFF allow-list, private no-store relays, idempotency, optimistic versions, audit via domain | Login throttling (release hardening) |
+| Q49/Q52 | Not in B2B | Phase 5-B3 |
+
 ## Telegram Admin Quick Operations — 2026-10-11
 
 Branch `feat/telegram-admin-quick-operations`; evidence in
@@ -163,8 +177,8 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | In progress — Phase 5-B2A completion: reseller eligibility, per-version reseller prices, purchaser-based quotes on all order routes, no discount stacking, Admin UI (`test_resellers.py`); live Telegram unverified |
 | Q42 | فقط شناسه عددی تلگرام و نام کاربری احتمالی؛ شماره تلفن لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/PHASE4B_CHECKPOINT.md` |
-| Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | In progress — typed configurable thresholds and Phase 4-B Telegram delivery verified; Admin Web editor Phase 5 |
+| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B bot; Phase 5-B2B Admin Web inbox) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/PHASE4B_CHECKPOINT.md`, `docs/PHASE5B2B_CHECKPOINT.md` |
+| Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Verified locally — typed configurable thresholds, Phase 4-B Telegram delivery and Phase 5-B2B Admin Web editor (persistence and effect tested); live Telegram not exercised |
 | Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and D.3 gift purchase/renewal foundation; gift renewal by one-time code implemented in Phase 4-B; other campaign features deferred; `PHASE3D3.md` |
 | Q47 | مدیریت فقط در مینی‌اپ تلگرام با اعتبارسنجی initData در سرور؛ شناسه عددی مجوز است، نه احراز هویت؛ بدون نام کاربری/رمز عبور. | `FLEXVPN_SPEC.md` §6 | In progress — separate admin session API foundation; Telegram initData verifier and management UI deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |

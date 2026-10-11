@@ -21,6 +21,15 @@ import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
+import {
+  attachmentUrl, EMPTY_FILTERS, eventText, mergeMessages, normalizeTicketSearch, QUEUE_KEYS, queueCount, replyProblem,
+  sniffAttachment, SUPPORT_ERRORS, supportUrgency, ticketsPath, timeline,
+} from "../lib/support.ts";
+import {
+  AUDIENCES, broadcastPhase, broadcastProblem, buildTemplateSave, codePoints, durationLabel, groupRows, insertAt,
+  normalizeSupport, parseTemplate, reasonLabel, renderPreview, resolvedShare, segments, sortedThresholds, splitSeconds,
+  STUDIO_ERRORS, supportProblems, TEMPLATE_INFO, templateProblem, templateRows, thresholdProblem, VARIABLE_INFO,
+} from "../lib/communications.ts";
 
 // --- Route registry and permission-aware navigation (presentation only).
 assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
@@ -50,10 +59,22 @@ for (const route of ADMIN_ROUTES) {
   assert.equal(existsSync(new URL(`../${page}`, import.meta.url)), true, `missing page for ${route.path}`);
 }
 
-// --- Flex OS workspaces: only non-empty groups; support (TASK 2) has no page yet, so it is hidden.
+// --- Flex OS workspaces: only non-empty groups; «پشتیبانی و ارتباطات» appears with its pages (B2B).
 assert.deepEqual(workspaces([]).map((w) => w.key), ["operations", "system"]);
-assert.deepEqual(workspaces(everything).map((w) => w.key), ["operations", "customers", "commerce", "catalog", "system"]);
-assert.equal(workspaces(everything).some((w) => w.key === "support"), false);
+assert.deepEqual(workspaces(everything).map((w) => w.key), ["operations", "customers", "commerce", "support", "catalog", "system"]);
+assert.deepEqual(workspaces(everything).find((w) => w.key === "support").routes.map((r) => r.path), ["/support", "/broadcasts", "/notifications", "/support-settings"]);
+assert.deepEqual(workspaces(["support_tickets.read"]).find((w) => w.key === "support").routes.map((r) => r.path), ["/support"]);
+assert.deepEqual(workspaces(["broadcasts.manage"]).find((w) => w.key === "support").routes.map((r) => r.path), ["/broadcasts"]);
+assert.equal(workspaces(["users.read"]).some((w) => w.key === "support"), false);
+assert.equal(canAccess(routeFor("/support/00000000-0000-0000-0000-000000000001"), ["support_tickets.read"]), true);
+assert.equal(canAccess(routeFor("/support/x"), ["support_tickets.manage"]), false);
+assert.equal(canAccess(routeFor("/notifications/test_ready"), ["notification_settings.read"]), true);
+assert.equal(canAccess(routeFor("/notifications"), ["notification_settings.manage"]), false);
+assert.equal(canAccess(routeFor("/support-settings"), ["support_tickets.manage"]), false);
+assert.equal(canAccess(routeFor("/broadcasts/x"), ["support.manage"]), false);
+assert.equal(parentPath("/support/x"), "/support");
+assert.equal(parentPath("/broadcasts/x"), "/broadcasts");
+assert.equal(canAccess(routeFor("/workboard"), ["support_tickets.read"]), true);
 assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").routes.map((r) => r.path), ["/customers"]);
 assert.deepEqual(
   workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
@@ -340,10 +361,10 @@ for (const [method, path] of [
 for (const [method, path] of [
   ["DELETE", `customers/${uuid}`], ["GET", "session/current"], ["POST", "auth/telegram"],
   ["GET", `payments/sms/${uuid}/raw`], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
-  ["GET", "customers/not-a-uuid"], ["POST", "customer-controls/broadcasts"], ["GET", "audit"],
+  ["GET", "customers/not-a-uuid"], ["GET", "customer-controls/broadcasts"], ["GET", "audit"],
   ["GET", `payments/reviews/${uuid}/receipts/${uuid}`], ["POST", "customer-controls/channels"],
   ["POST", `wallets/${uuid}`], ["GET", "refunds/not-a-uuid"], ["POST", `payments/reviews/${uuid}`],
-  ["PUT", "payments/policy"], ["GET", "customer-controls/notification-templates"],
+  ["PUT", "payments/policy"], ["POST", "customer-controls/notification-templates"],
   ["POST", `providers/mappings/${uuid}/enabled`], ["GET", "customers/"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");
@@ -363,6 +384,158 @@ assert.equal(safeQuery(new URLSearchParams("q=a&q=b")), null);
 assert.equal(safeCode("stale"), "stale");
 assert.equal(safeCode("SELECT * FROM users"), "conflict");
 assert.equal(safeCode({ x: 1 }), "conflict");
+
+// --- Phase 5-B2B: support/communications allow-list (exact pairs; uploads use their own relay).
+for (const [method, path] of [
+  ["GET", "support/summary"], ["GET", "support/tickets"], ["GET", `support/tickets/${uuid}`], ["GET", `support/tickets/${uuid}/messages`],
+  ["GET", "support/assignees"], ["POST", `support/tickets/${uuid}/reply`], ["POST", `support/tickets/${uuid}/assign`],
+  ["POST", `support/tickets/${uuid}/priority`], ["POST", `support/tickets/${uuid}/close`], ["POST", `support/tickets/${uuid}/reopen`],
+  ["GET", "broadcasts"], ["GET", "broadcasts/audiences"], ["GET", `broadcasts/${uuid}`], ["POST", "customer-controls/broadcasts"],
+  ["GET", "customer-controls/notification-templates"], ["POST", "customer-controls/notification-templates/test_ready"],
+  ["GET", "notification-settings"], ["POST", "notification-settings"], ["GET", "customer-controls/configuration/support"],
+  ["POST", "customer-controls/support"],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+for (const [method, path] of [
+  ["GET", `support/tickets/${uuid}/messages/${uuid}/attachment`], ["POST", `support/tickets/${uuid}/attachment-reply`],
+  ["POST", "support/tickets"], ["POST", `support/tickets/${uuid}`], ["GET", "support/tickets/1234"], ["POST", "broadcasts"],
+  ["POST", `broadcasts/${uuid}`], ["GET", "broadcasts/abc"], ["POST", "customer-controls/notification-templates/Test-Ready"],
+  ["POST", "customer-controls/notification-templates/../notifications"], ["POST", "customer-controls/notifications"],
+  ["GET", "customer-controls/configuration/channels"], ["GET", "customer-controls/configuration/guides"],
+  ["POST", "customer-controls/channels"], ["POST", "customer-controls/guides"], ["PUT", "notification-settings"],
+  ["GET", "auto-renew/settings"], ["POST", "service-validity/settings"],
+]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+assert.equal(safeQuery(new URLSearchParams(`queue=waiting&category=payment&priority=high&before=${uuid}&search=1042`)), `queue=waiting&category=payment&priority=high&before=${uuid}&search=1042`);
+assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
+
+// --- Support Inbox logic: exact search normalization, paging merge, timeline, validation.
+{
+  assert.equal(normalizeTicketSearch(" #۱۰۴۲ "), "1042");
+  assert.equal(normalizeTicketSearch("@Flex_buyer"), "@Flex_buyer");
+  assert.equal(normalizeTicketSearch("مشکل اتصال"), null);
+  assert.equal(normalizeTicketSearch("   "), null);
+  assert.equal(ticketsPath({ ...EMPTY_FILTERS, queue: "mine", page: 2, category: "payment", search: "#۱۰۴۲" }), "/api/admin/support/tickets?queue=mine&page=2&page_size=20&category=payment&search=1042");
+  assert.equal(ticketsPath({ ...EMPTY_FILTERS, queue: "all", search: "متن آزاد" }, uuid), `/api/admin/support/tickets?queue=all&page=1&page_size=20&user_id=${uuid}`);
+  assert.deepEqual(QUEUE_KEYS, ["waiting", "mine", "unassigned", "open", "closed"]);
+  const m = (id, at, body = id) => ({ id, author: "customer", admin: null, body, attachment: null, created_at: at });
+  const page2 = [m("a", "2026-10-01T10:00:00Z"), m("b", "2026-10-01T10:01:00Z")];
+  const page1 = [m("c", "2026-10-01T10:02:00Z"), m("d", "2026-10-01T10:02:00Z")];
+  // Pages, refreshes and replies arrive in any order; the thread stays complete and unique.
+  const merged = mergeMessages(mergeMessages(page1, page2), [...page1, m("e", "2026-10-01T10:05:00Z")]);
+  assert.deepEqual(merged.map((x) => x.id), ["a", "b", "c", "d", "e"]);
+  const events = [
+    { id: "e0", action: "created", actor_kind: "customer", actor: null, assignee: null, priority: null, created_at: "2026-10-01T09:59:59Z" },
+    { id: "e1", action: "assigned", actor_kind: "admin", actor: { id: "x", label: "@agent" }, assignee: { id: "x", label: "@agent" }, priority: null, created_at: "2026-10-01T10:03:00Z" },
+    { id: "e2", action: "admin_replied", actor_kind: "admin", actor: null, assignee: null, priority: null, created_at: "2026-10-01T10:04:00Z" },
+  ];
+  const rows = timeline(merged, events, true).filter((row) => row.kind !== "day").map((row) => row.key);
+  assert.deepEqual(rows, ["e:e0", "m:a", "m:b", "m:c", "m:d", "e:e1", "m:e"]);
+  // While older history is unloaded, older events are held back (never shown out of order).
+  assert.deepEqual(timeline(page1, events, false).filter((row) => row.kind === "event").map((row) => row.key), ["e:e1"]);
+  assert.equal(eventText(events[1]), "@agent تیکت را به @agent سپرد");
+  assert.equal(eventText({ ...events[0], action: "priority_changed", actor_kind: "admin", actor: { id: "y", label: "@boss" }, priority: "high" }), "@boss اولویت را «فوری» کرد");
+  assert.equal(replyProblem("  ", null), "متن پاسخ یا یک فایل لازم است.");
+  assert.equal(replyProblem("", { size: 10 }), null);
+  assert.match(replyProblem("", { size: 10 * 1024 * 1024 + 1 }), /۱۰ مگابایت/);
+  assert.match(replyProblem("x".repeat(4001), null), /حداکثر/);
+  assert.equal(sniffAttachment(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), "image/png");
+  assert.equal(sniffAttachment(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+  assert.equal(sniffAttachment(new TextEncoder().encode("RIFF0000WEBPVP8 ")), "image/webp");
+  assert.equal(sniffAttachment(new TextEncoder().encode("%PDF-1.7")), "application/pdf");
+  for (const bad of ["<svg onload=alert(1)>", "GIF89a", "<html>", "PK\u0003\u0004"]) assert.equal(sniffAttachment(new TextEncoder().encode(bad)), null, bad);
+  assert.equal(attachmentUrl(uuid, uuid), `/api/support/attachments/${uuid}/${uuid}`);
+  assert.equal(queueCount({ waiting: { count: 3 }, mine: { count: 1 }, unassigned: { count: 2 }, open: { count: 5 }, closed: 9 }, "closed"), 9);
+  assert.equal(queueCount(null, "waiting"), null);
+  assert.equal(supportUrgency({ count: 0, oldest_at: null }), "clear");
+  assert.equal(supportUrgency({ count: 2, oldest_at: new Date(Date.now() - 5 * 60_000).toISOString() }), "attention");
+  assert.equal(supportUrgency({ count: 2, oldest_at: new Date(Date.now() - 61 * 60_000).toISOString() }), "urgent");
+  for (const code of Object.keys(SUPPORT_ERRORS)) assert.equal(safeCode(code), code, code);
+}
+
+// --- Broadcasts: validation, truthful phases and segments.
+{
+  assert.equal(broadcastProblem("   "), "متن پیام خالی است.");
+  assert.equal(broadcastProblem("😀".repeat(4096)), null); // code points, as the backend counts
+  assert.match(broadcastProblem("x".repeat(4097)), /حداکثر/);
+  assert.equal(codePoints("😀a"), 2);
+  assert.equal(broadcastPhase({ expanded: false, pending: 0 }), "preparing");
+  assert.equal(broadcastPhase({ expanded: true, pending: 3 }), "sending");
+  assert.equal(broadcastPhase({ expanded: true, pending: 0 }), "finished");
+  const item = { queued: 10, sent: 5, failed: 1, uncertain: 1, skipped: 1, pending: 2 };
+  assert.deepEqual(segments(item).map((s) => [s.key, s.value]), [["sent", 5], ["failed", 1], ["uncertain", 1], ["skipped", 1], ["pending", 2]]);
+  assert.equal(resolvedShare(item), 0.8);
+  assert.equal(resolvedShare({ queued: 0, pending: 0 }), null);
+  assert.equal(reasonLabel("telegram.forbidden"), "کاربر ربات را مسدود کرده است");
+  assert.equal(reasonLabel("telegram.zzz"), "سایر موارد");
+  assert.deepEqual(Object.keys(AUDIENCES), ["all", "buyers"]);
+}
+
+// --- Notification Studio: parser mirrors Python str.format, allow-lists, preview, save payloads.
+{
+  const allowed = ["customer_name", "service"];
+  assert.deepEqual(parseTemplate("a {service} {{x}}"), [{ kind: "text", value: "a " }, { kind: "var", name: "service" }, { kind: "text", value: " {x}" }]);
+  for (const bad of ["{", "}", "{service", "{service!r}", "{service:>10}", "{}", "{a.b}", "{0}", "{x[0]}"]) assert.equal(parseTemplate(bad), null, bad);
+  assert.equal(templateProblem("سلام {service}", allowed), null);
+  assert.match(templateProblem("مبلغ {amount}", allowed), /amount/);
+  assert.match(templateProblem("{service!r}", allowed), /آکولاد/);
+  assert.equal(templateProblem("   ", allowed), "متن اعلان خالی است.");
+  assert.match(templateProblem("x".repeat(1501), allowed), /حداکثر/);
+  assert.equal(renderPreview("«{service}» برای {customer_name} {{ok}}", allowed), "«سرویس شخصی» برای @flex_customer {ok}");
+  // Sample values are plain text; markup-looking text stays literal.
+  assert.equal(renderPreview("<b>{service}</b>", allowed), "<b>سرویس شخصی</b>");
+  assert.deepEqual(insertAt("ab", 1, 1, "{service}"), { text: "a{service}b", caret: 10 });
+  const entry = { default: "پیش‌فرض {service}", variables: allowed, mandatory: false };
+  assert.deepEqual(buildTemplateSave("r1", true, "پیش‌فرض {service}", entry), { expected_revision: "r1", enabled: true, text: null });
+  assert.deepEqual(buildTemplateSave(null, false, "جدید", entry), { expected_revision: null, enabled: false, text: "جدید" });
+  assert.equal(buildTemplateSave(null, false, "x", { ...entry, mandatory: true }).enabled, true);
+  const catalog = {
+    catalog: { payment_confirmed: { default: "p", variables: ["amount"], mandatory: true }, future_event: { default: "f", variables: [], mandatory: false }, test_ready: entry },
+    overrides: { test_ready: { enabled: false, text: "سفارشی" } },
+    revision: "r1",
+    updated_at: null,
+  };
+  const rows = templateRows(catalog);
+  assert.equal(rows.find((r) => r.key === "test_ready").effective, "سفارشی");
+  assert.equal(rows.find((r) => r.key === "test_ready").enabled, false);
+  assert.equal(rows.find((r) => r.key === "payment_confirmed").customized, false);
+  // Every backend event renders, including unknown future keys (grouped under «سایر»).
+  assert.deepEqual(groupRows(rows).map((g) => [g.group.key, g.rows.map((r) => r.key)]), [["payments", ["payment_confirmed"]], ["trials", ["test_ready"]], ["other", ["future_event"]]]);
+  // Presentation labels cover the whole current backend catalog and every variable.
+  const source = readFileSync(new URL("../../../backend/src/flexvpn/notification_templates.py", import.meta.url), "utf8");
+  const keys = [...source.matchAll(/^    "([a-z_]+)": Template\(/gm)].map((match) => match[1]);
+  assert.ok(keys.length >= 27, "backend catalog parsed");
+  for (const key of keys) assert.ok(TEMPLATE_INFO[key], `missing label for ${key}`);
+  for (const block of source.matchAll(/frozenset\(\{([^}]*)\}\)/g)) {
+    for (const name of block[1].split(",").map((part) => part.trim().replace(/"/g, "")).filter(Boolean)) {
+      assert.ok(VARIABLE_INFO[name], `missing variable label ${name}`);
+    }
+  }
+  for (const code of Object.keys(STUDIO_ERRORS)) assert.equal(safeCode(code), code, code);
+}
+
+// --- Alert thresholds and support settings: exact units, backend bounds, URL safety.
+{
+  assert.deepEqual(splitSeconds(86400), { value: 1, unit: "day" });
+  assert.deepEqual(splitSeconds(21600), { value: 6, unit: "hour" });
+  assert.deepEqual(splitSeconds(90 * 60), { value: 90, unit: "minute" });
+  assert.equal(splitSeconds(90), null);
+  assert.equal(durationLabel(21600), "۶ ساعت");
+  const ok = { usage: [{ percentage: 80, enabled: true }, { percentage: 90, enabled: false }], time: [{ seconds: 86400, enabled: true }] };
+  assert.equal(thresholdProblem(ok), null);
+  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 100, enabled: true }] }), /۹۹/);
+  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 0, enabled: true }] }), /۹۹/);
+  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 80, enabled: true }, { percentage: 80, enabled: false }] }), /تکراری/);
+  assert.match(thresholdProblem({ ...ok, time: Array.from({ length: 11 }, (_, i) => ({ seconds: 3600 * (i + 1), enabled: true })) }), /۱۰/);
+  assert.match(thresholdProblem({ ...ok, time: [{ seconds: 31_536_001, enabled: true }] }), /۳۶۵/);
+  assert.deepEqual(sortedThresholds({ usage: [{ percentage: 90, enabled: true }, { percentage: 80, enabled: true }], time: [{ seconds: 3600, enabled: true }, { seconds: 86400, enabled: true }] }), {
+    usage: [{ percentage: 80, enabled: true }, { percentage: 90, enabled: true }],
+    time: [{ seconds: 86400, enabled: true }, { seconds: 3600, enabled: true }],
+  });
+  assert.deepEqual(supportProblems({ label: "پشتیبانی", message: "", contact_url: "https://t.me/flex" }), {});
+  assert.ok(supportProblems({ label: " ", message: "", contact_url: null }).label);
+  for (const bad of ["javascript:alert(1)", "t.me/flex", "ftp://x.test", "data:text/html,x"]) assert.ok(supportProblems({ label: "x", message: "", contact_url: bad }).contact_url, bad);
+  assert.ok(supportProblems({ label: "x", message: "m".repeat(4001), contact_url: null }).message);
+  assert.deepEqual(normalizeSupport({ label: " پشتیبانی ", message: "متن  \n", contact_url: "  " }), { label: "پشتیبانی", message: "متن", contact_url: null });
+}
 
 // --- Phase 5-B2A: finance allow-list, exact money, payload builders.
 for (const [method, path] of [
@@ -555,6 +728,7 @@ const cookieName = "__Host-flexvpn_admin_session";
 const observed = { auth: [], me: [], audit: [], logout: [], proxy: [] };
 let meStatus = 200;
 let proxyMode = "ok";
+let supportMode = "png";
 const backend = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -611,6 +785,24 @@ const backend = http.createServer(async (request, response) => {
       response.write(Buffer.alloc(1024));
       response.destroy();
     } else response.end(payload);
+  } else if (request.url.startsWith("/admin/support/")) {
+    observed.proxy.push({ method: request.method, ...record });
+    if (request.method === "POST") {
+      const modes = { stale: [409, '{"detail":"stale"}'], weird: [409, '{"detail":"private backend error"}'] };
+      const [status, payload] = modes[supportMode] ?? [200, JSON.stringify({ id: "t", version: 3, message_id: "m" })];
+      response.writeHead(status, { "content-type": "application/json", "set-cookie": "leak=1" }).end(payload);
+      return;
+    }
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+    const kinds = {
+      png: [200, { "content-type": "image/png" }, png],
+      pdf: [200, { "content-type": "application/pdf" }, Buffer.from("%PDF-1.7 x")],
+      spoofed: [200, { "content-type": "image/png" }, Buffer.from("<script>alert(1)</script>")],
+      svg: [200, { "content-type": "image/svg+xml" }, Buffer.from("<svg/>")],
+      missing: [404, { "content-type": "application/json" }, Buffer.from('{"detail":"private"}')],
+    };
+    const [status, headers, payload] = kinds[supportMode] ?? kinds.png;
+    response.writeHead(status, { ...headers, "set-cookie": "leak=1" }).end(payload);
   } else if (request.url === "/admin/session/logout") {
     observed.logout.push(record);
     response.writeHead(204).end();
@@ -797,6 +989,94 @@ try {
     assert.equal(missing.status, 404);
     assert.equal((await missing.text()).includes("private"), false);
     proxyMode = "ok";
+  }
+
+  // Private support attachments: two UUIDs only, sniffed allow-listed types, never cached.
+  {
+    const ticket = "00000000-0000-0000-0000-00000000000c";
+    const message = "00000000-0000-0000-0000-00000000000d";
+    const get = (path, headers = { Cookie: cookie }) => fetch(`${origin}/api/support/attachments/${path}`, { headers });
+    supportMode = "png";
+    const image = await get(`${ticket}/${message}`);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.match(image.headers.get("cache-control") ?? "", /no-store/);
+    assert.equal(image.headers.get("x-content-type-options"), "nosniff");
+    assert.match(image.headers.get("content-security-policy") ?? "", /sandbox/);
+    assert.match(image.headers.get("content-disposition") ?? "", /^inline; filename="ticket-attachment\.png"$/);
+    assert.equal(image.headers.get("set-cookie"), null);
+    assert.equal(observed.proxy.at(-1).url, `/admin/support/tickets/${ticket}/messages/${message}/attachment`);
+    assert.equal(observed.proxy.at(-1).headers.cookie, cookie);
+    supportMode = "pdf";
+    assert.match((await get(`${ticket}/${message}`)).headers.get("content-disposition") ?? "", /^attachment;/);
+    const calls = observed.proxy.length;
+    for (const path of [`${ticket}/..%2F..%2Fsession`, `x/${message}`, `${ticket}/${message}?path=/etc/passwd`, `${ticket}`]) {
+      assert.equal((await get(path)).status, 404, path);
+    }
+    assert.equal((await get(`${ticket}/${message}`, {})).status, 401);
+    assert.equal(observed.proxy.length, calls);
+    for (const mode of ["spoofed", "svg"]) {
+      supportMode = mode;
+      assert.equal((await get(`${ticket}/${message}`)).status, 502, mode);
+    }
+    supportMode = "missing";
+    const missing = await get(`${ticket}/${message}`);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.text()).includes("private"), false);
+
+    // Attachment reply relay: same-origin, cookie, key, multipart → sniffed base64 JSON.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7]);
+    const upload = (form, headers = {}) =>
+      fetch(`${origin}/api/support/tickets/${ticket}/attachment-reply`, {
+        method: "POST",
+        headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", Cookie: cookie, "Idempotency-Key": "abcdef12-0000-4000-8000-0000000000aa", ...headers },
+        body: form,
+      });
+    const form = (bytes, name = "رسید.png", body = "فایل راهنما") => {
+      const data = new FormData();
+      data.set("expected_version", "3");
+      data.set("body", body);
+      data.set("file", new Blob([bytes]), name);
+      return data;
+    };
+    supportMode = "ok";
+    const sent = await upload(form(png));
+    assert.equal(sent.status, 200, await sent.clone().text());
+    assert.equal(sent.headers.get("set-cookie"), null);
+    const forwarded = observed.proxy.at(-1);
+    assert.equal(forwarded.url, `/admin/support/tickets/${ticket}/attachment-reply`);
+    assert.equal(forwarded.headers["x-flexvpn-csrf"], "1");
+    assert.equal(forwarded.headers.origin, origin);
+    assert.equal(forwarded.headers["idempotency-key"], "abcdef12-0000-4000-8000-0000000000aa");
+    const payload = JSON.parse(forwarded.body);
+    assert.deepEqual(Buffer.from(payload.content_base64, "base64"), Buffer.from(png));
+    assert.equal(payload.expected_version, 3);
+    assert.equal(payload.body, "فایل راهنما");
+    assert.equal(payload.filename, "رسید.png");
+    const before = observed.proxy.length;
+    const html = await upload(form(new TextEncoder().encode("<html><script>x</script>")));
+    assert.equal(html.status, 409);
+    assert.deepEqual(await html.json(), { error: "conflict", code: "attachment_rejected" });
+    const big = new Uint8Array(10 * 1024 * 1024 + 1);
+    big.set(png);
+    assert.equal((await upload(form(big))).status, 409);
+    assert.equal((await upload(form(png), { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" })).status, 403);
+    assert.equal((await upload(form(png), { "Idempotency-Key": "bad key!" })).status, 400);
+    assert.equal((await upload(form(png), { Cookie: "" })).status, 401);
+    assert.equal((await upload(form(png, "x.png", "x".repeat(4001)))).status, 400);
+    assert.equal((await fetch(`${origin}/api/support/tickets/not-a-uuid/attachment-reply`, { method: "POST", headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", Cookie: cookie, "Idempotency-Key": "abcdef12" }, body: form(png) })).status, 404);
+    const json = await upload(JSON.stringify({ content_base64: "x" }), { "Content-Type": "application/json" });
+    assert.equal(json.status, 400);
+    assert.equal(observed.proxy.length, before);
+    for (const [mode, code] of [["stale", "stale"], ["weird", "conflict"]]) {
+      supportMode = mode;
+      const failed = await upload(form(png));
+      assert.equal(failed.status, 409);
+      const text = await failed.text();
+      assert.deepEqual(JSON.parse(text), { error: "conflict", code });
+      assert.equal(text.includes("private"), false);
+    }
+    supportMode = "png";
   }
 
   // Logout: same-origin only, revokes server-side, always clears the cookie.

@@ -18,6 +18,7 @@ export interface TelegramWebApp {
   viewportStableHeight?: number;
   ready?: () => void;
   expand?: () => void;
+  close?: () => void;
   isVersionAtLeast?: (version: string) => boolean;
   onEvent?: (event: string, handler: Handler) => void;
   offEvent?: (event: string, handler: Handler) => void;
@@ -44,6 +45,19 @@ export function supports(app: TelegramWebApp | null, feature: keyof typeof TELEG
   const required = TELEGRAM_FEATURES[feature];
   try {
     return typeof app.isVersionAtLeast === "function" ? app.isVersionAtLeast(required) : versionAtLeast(app.version, required);
+  } catch {
+    return false;
+  }
+}
+
+// Return to the bot chat (Mini App close, available since the first WebApp version). Only offered
+// inside a real Telegram host; ordinary browsers get instructions instead.
+export function closeToBot(): boolean {
+  const app = telegram();
+  if (!app || typeof app.close !== "function") return false;
+  try {
+    app.close();
+    return true;
   } catch {
     return false;
   }
