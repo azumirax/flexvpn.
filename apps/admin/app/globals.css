@@ -751,3 +751,29 @@ html[data-keyboard="open"] .conversation { height: calc(var(--app-height) - var(
 :root[data-theme="dark"] .progress .bad { background: #e0574a; }
 :root[data-theme="dark"] .progress .warn { background: #d9a43a; }
 @media (min-width: 600px) { .audience-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Phase 5-B3: KPI tiles, inline bar chart, bounded data tables and asset thumbnails. Tokens only,
+   so Light, Graphite Dark and System themes stay consistent; no blur, no animation. */
+.kpi-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 900px) { .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.kpi { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.7rem 0.8rem; display: grid; gap: 0.15rem; min-width: 0; }
+.kpi > span { color: var(--muted); font-size: 0.78rem; }
+.kpi strong { color: var(--primary); font-size: 1.1rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi small { font-size: 0.75rem; color: var(--muted); }
+.kpi small.good { color: var(--good); }
+.kpi small.bad { color: var(--bad); }
+.chart { width: 100%; height: auto; display: block; }
+.chart .bar { fill: var(--accent); }
+.chart .bar:hover, .chart .bar:focus-visible { fill: var(--primary); outline: none; }
+.chart text { fill: var(--muted); font-size: 10px; }
+.chart line { stroke: var(--line); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.data-table th, .data-table td { text-align: start; padding: 0.5rem 0.55rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.data-table th { color: var(--muted); font-weight: 600; background: var(--card); }
+.data-table td.num { font-variant-numeric: tabular-nums; }
+.asset-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.asset-thumb { width: 100%; height: 120px; object-fit: contain; background: var(--soft-2); border-radius: var(--radius-sm); }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: var(--touch); }
+.toggle-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.settings-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+@media (max-width: 480px) { .facts.stacked { grid-template-columns: minmax(0, 1fr); gap: 0.15rem; } .facts.stacked dd { margin-bottom: 0.45rem; } }

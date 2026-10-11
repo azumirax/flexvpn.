@@ -1,5 +1,15 @@
 // Presentation helpers for the read-only audit viewer; the backend owns the data.
 export const AUDIT_ACTIONS: readonly string[] = [
+  "report.exported",
+  "backup.configured",
+  "backup.created",
+  "backup.downloaded",
+  "backup.deleted",
+  "backup.verified",
+  "maintenance.changed",
+  "content.published",
+  "asset.uploaded",
+  "asset.archived",
   "customer.assigned",
   "reseller.changed",
   "reseller_price.set",
@@ -74,7 +84,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
 ];
 
 const NOUNS: Record<string, string> = {
-  admin: "ادمین", attempt: "تلاش پرداخت", bank: "بانک", broadcast: "پیام همگانی",
+  admin: "ادمین", asset: "تصویر", attempt: "تلاش پرداخت", backup: "پشتیبان",
+  content: "محتوای ربات", maintenance: "حالت نگهداری", report: "گزارش", bank: "بانک", broadcast: "پیام همگانی",
   category: "دسته‌بندی", customer: "کاربر", destination: "مقصد پرداخت", gift: "هدیه",
   group: "گروه", inventory: "موجودی", late_claim: "پرداخت دیرهنگام", mapping: "نگاشت",
   order: "سفارش", owner: "مالک", parser: "تحلیل‌گر پیامک", payment_policy: "سیاست پرداخت",
@@ -87,6 +98,8 @@ const NOUNS: Record<string, string> = {
 };
 
 const VERBS: Record<string, string> = {
+  archived: "بایگانی شد", downloaded: "دانلود شد", exported: "خروجی گرفته شد",
+  uploaded: "بارگذاری شد", verified: "اعتبارسنجی شد", deleted: "حذف شد",
   assigned: "ارجاع شد", cancelled: "لغو شد", changed: "تغییر کرد", set: "ثبت شد", card_read: "شماره کارت مشاهده شد",
   closed: "بسته شد", configured: "تنظیم شد", confirmed: "تأیید شد", controlled: "مدیریت شد",
   created: "ایجاد شد", decided: "تصمیم‌گیری شد", disable_requested: "درخواست غیرفعال‌سازی",

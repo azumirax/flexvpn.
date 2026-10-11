@@ -29,6 +29,10 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "auto_renew.read": "مشاهدهٔ تمدید خودکار", "auto_renew.manage": "مدیریت تمدید خودکار",
   "notification_settings.read": "مشاهدهٔ اعلان‌ها", "notification_settings.manage": "مدیریت اعلان‌ها",
   "bot_appearance.manage": "ظاهر ربات",
+  "business_dashboard.read": "داشبورد کسب‌وکار و گزارش فروش", "reports.export": "خروجی گرفتن از گزارش‌ها",
+  "backups.read": "مشاهدهٔ وضعیت پشتیبان‌گیری", "backups.manage": "مدیریت و دانلود پشتیبان",
+  "backups.restore": "اعتبارسنجی پشتیبان برای بازیابی", "maintenance.manage": "حالت نگهداری ربات",
+  "content.manage": "متن‌ها و بنرهای ربات",
 };
 
 export function permissionLabel(code: string): string {
@@ -71,6 +75,14 @@ const MESSAGES: Record<string, string> = {
   mandatory_template: "این اعلان اجباری است و غیرفعال نمی‌شود.",
   invalid_placeholder: "متن شامل متغیر یا قالب‌بندی غیرمجاز است.",
   busy: "درخواست قبلی هنوز در حال انجام است.",
+  export_too_large: "تعداد ردیف‌ها از سقف خروجی بیشتر است؛ بازهٔ تاریخ را کوچک‌تر کنید.",
+  asset_type_unsupported: "فقط تصویر PNG، JPEG یا WebP پذیرفته می‌شود.",
+  asset_too_large: "حجم تصویر بیش از حد مجاز است.",
+  asset_dimensions_invalid: "ابعاد تصویر مناسب نیست.",
+  asset_in_use: "این تصویر در حال استفاده است؛ اول جایگزینش کنید.",
+  asset_unavailable: "این تصویر برای این کار قابل استفاده نیست.",
+  confirmation_mismatch: "نام فایل واردشده با پشتیبان انتخاب‌شده یکسان نیست.",
+  insufficient_space: "فضای دیسک برای پشتیبان‌گیری کافی نیست.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {

@@ -33,7 +33,8 @@ import {
 
 // --- Route registry and permission-aware navigation (presentation only).
 assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
-assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/", "/audit", "/profile"]);
+// audit.read also opens the reports workspace (audit export report).
+assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/reports", "/", "/audit", "/profile"]);
 // Pulse needs an overview permission, matching the fail-closed backend adapter.
 assert.equal(canAccess(routeFor("/pulse"), ["catalog.read"]), false);
 assert.equal(canAccess(routeFor("/pulse"), ["sms.read"]), true);
@@ -61,7 +62,7 @@ for (const route of ADMIN_ROUTES) {
 
 // --- Flex OS workspaces: only non-empty groups; «پشتیبانی و ارتباطات» appears with its pages (B2B).
 assert.deepEqual(workspaces([]).map((w) => w.key), ["operations", "system"]);
-assert.deepEqual(workspaces(everything).map((w) => w.key), ["operations", "customers", "commerce", "support", "catalog", "system"]);
+assert.deepEqual(workspaces(everything).map((w) => w.key), ["business", "operations", "customers", "commerce", "support", "catalog", "settings", "system"]);
 assert.deepEqual(workspaces(everything).find((w) => w.key === "support").routes.map((r) => r.path), ["/support", "/broadcasts", "/notifications", "/support-settings"]);
 assert.deepEqual(workspaces(["support_tickets.read"]).find((w) => w.key === "support").routes.map((r) => r.path), ["/support"]);
 assert.deepEqual(workspaces(["broadcasts.manage"]).find((w) => w.key === "support").routes.map((r) => r.path), ["/broadcasts"]);
@@ -84,7 +85,7 @@ assert.deepEqual(
 assert.equal(workspaceFor("/payments/x")?.key, "commerce");
 assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
 // Every route belongs to a declared workspace.
-for (const route of ADMIN_ROUTES) assert.ok(["operations", "customers", "commerce", "support", "catalog", "system"].includes(route.group), route.path);
+for (const route of ADMIN_ROUTES) assert.ok(["business", "operations", "customers", "commerce", "support", "catalog", "settings", "system"].includes(route.group), route.path);
 // Mobile bar: خانه always; کارتابل only with a readable queue (search/«بیشتر» are buttons).
 assert.deepEqual(mobileTabs([]).map((r) => r.path), ["/"]);
 assert.deepEqual(mobileTabs(["admins.read"]).map((r) => r.path), ["/"]);
@@ -362,7 +363,7 @@ for (const [method, path] of [
   ["DELETE", `customers/${uuid}`], ["GET", "session/current"], ["POST", "auth/telegram"],
   ["GET", `payments/sms/${uuid}/raw`], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
   ["GET", "customers/not-a-uuid"], ["GET", "customer-controls/broadcasts"], ["GET", "audit"],
-  ["GET", `payments/reviews/${uuid}/receipts/${uuid}`], ["POST", "customer-controls/channels"],
+  ["GET", `payments/reviews/${uuid}/receipts/${uuid}`], ["POST", "customer-controls/notifications"],
   ["POST", `wallets/${uuid}`], ["GET", "refunds/not-a-uuid"], ["POST", `payments/reviews/${uuid}`],
   ["PUT", "payments/policy"], ["POST", "customer-controls/notification-templates"],
   ["POST", `providers/mappings/${uuid}/enabled`], ["GET", "customers/"],
@@ -400,9 +401,48 @@ for (const [method, path] of [
   ["POST", "support/tickets"], ["POST", `support/tickets/${uuid}`], ["GET", "support/tickets/1234"], ["POST", "broadcasts"],
   ["POST", `broadcasts/${uuid}`], ["GET", "broadcasts/abc"], ["POST", "customer-controls/notification-templates/Test-Ready"],
   ["POST", "customer-controls/notification-templates/../notifications"], ["POST", "customer-controls/notifications"],
+  ["PUT", "notification-settings"], ["PUT", "customer-controls/channels"],
+]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+// Phase 5-B3 helpers: chart geometry, comparisons, filters, export names and validation.
+{
+  const b3 = await import("../lib/b3.ts");
+  assert.deepEqual(b3.bars([0, 50, 100], 120), [0, 60, 120]);
+  assert.deepEqual(b3.bars([0, 0], 120), [0, 0]);
+  assert.equal(b3.change(0, 0), null);
+  assert.deepEqual(b3.change(150, 100), { text: "+۵۰٪", tone: "good" });
+  assert.equal(b3.reportFilterProblem({ ...b3.EMPTY_REPORT_FILTERS, date_from: "2026-10-12", date_to: "2026-10-11" }) !== null, true);
+  assert.equal(b3.reportQuery("sales", { ...b3.EMPTY_REPORT_FILTERS, kind: "renewal" }, 2), "/api/admin/reports/sales?page=2&page_size=25&kind=renewal");
+  assert.equal(b3.exportFilename('attachment; filename="flexvpn-sales-20261011-120000.xlsx"'), "flexvpn-sales-20261011-120000.xlsx");
+  assert.equal(b3.exportFilename('attachment; filename="../x.csv"'), null);
+  assert.equal(b3.cellText({ key: "a", label: "", kind: "money", labels: {} }, 5_000_005), "500,000٫۵ تومان".replace("500,000", (500000).toLocaleString("fa-IR")));
+  assert.equal(b3.cellText({ key: "a", label: "", kind: "enum", labels: { paid: "پولی" } }, "paid"), "پولی");
+  assert.equal(b3.contentProblem("{{emoji:gift}} سلام", 100, ["gift"]), null);
+  assert.notEqual(b3.contentProblem("{{order.amount}}", 100, ["gift"]), null);
+  assert.notEqual(b3.contentProblem("{{emoji:unknown}}", 100, ["gift"]), null);
+  assert.equal(b3.sniffImage(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+  assert.equal(b3.sniffImage(new TextEncoder().encode("<svg>")), null);
+  assert.deepEqual(Object.keys(b3.backupPolicyProblems({ enabled: true, interval_hours: 0, retention_count: 61, receipt_images: 25, include_support_attachments: true, include_sms_raw: true, telegram_delivery: false })), ["interval_hours", "retention_count"]);
+  const channel = { chat_id: -1001, title: "اخبار", join_url: "https://t.me/news", enabled: true, archived: false, display_order: 0 };
+  assert.deepEqual(b3.channelProblems({ enabled: true, message: "عضو شوید", channels: [channel], cache_seconds: 60 }), []);
+  assert.equal(b3.channelProblems({ enabled: true, message: "x", channels: [channel, { ...channel, chat_id: 5 }], cache_seconds: 60 }).length, 1);
+  assert.equal(b3.activeChannels({ enabled: true, message: "x", channels: [{ ...channel, archived: true }], cache_seconds: 0 }), 0);
+  const app = { name: "v2rayNG", download_url: "javascript:alert(1)", instructions: "", import_template: null };
+  assert.equal(b3.guideProblems({ platforms: [{ platform: "android", recommended: app, alternatives: [], enabled: true, display_order: 0 }] }).length, 1);
+  assert.equal(b3.backupOverdue({ policy: { enabled: true, interval_hours: 1 }, last_success_at: null }), true);
+}
+// Phase 5-B3: settings editors, BI/report reads, backup and content operations are allow-listed;
+// binary exports/downloads/uploads use dedicated relays and never the generic JSON proxy.
+for (const [method, path] of [
   ["GET", "customer-controls/configuration/channels"], ["GET", "customer-controls/configuration/guides"],
-  ["POST", "customer-controls/channels"], ["POST", "customer-controls/guides"], ["PUT", "notification-settings"],
-  ["GET", "auto-renew/settings"], ["POST", "service-validity/settings"],
+  ["POST", "customer-controls/channels"], ["POST", "customer-controls/guides"], ["GET", "auto-renew/settings"],
+  ["POST", "service-validity/settings"], ["GET", "business/dashboard"], ["GET", "reports/sales"], ["GET", "backups"],
+  ["POST", `backups/${uuid}/verify`], ["POST", "maintenance"], ["POST", "content/texts/store_intro"],
+  ["POST", `payments/banks/${uuid}/icon`], ["POST", "bot-appearance/emoji/gift/reset"],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+for (const [method, path] of [
+  ["POST", "reports/sales/export"], ["GET", `backups/${uuid}/download`], ["POST", "assets"], ["GET", `assets/${uuid}/content`],
+  ["GET", "reports/Sales"], ["GET", "reports/../backups"], ["POST", `backups/${uuid}/restore`], ["POST", "content/texts/../x"],
+  ["POST", "bot-appearance/emoji/gift/custom"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams(`queue=waiting&category=payment&priority=high&before=${uuid}&search=1042`)), `queue=waiting&category=payment&priority=high&before=${uuid}&search=1042`);
 assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
@@ -729,6 +769,7 @@ const observed = { auth: [], me: [], audit: [], logout: [], proxy: [] };
 let meStatus = 200;
 let proxyMode = "ok";
 let supportMode = "png";
+let b3Mode = "csv";
 const backend = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -802,6 +843,18 @@ const backend = http.createServer(async (request, response) => {
       missing: [404, { "content-type": "application/json" }, Buffer.from('{"detail":"private"}')],
     };
     const [status, headers, payload] = kinds[supportMode] ?? kinds.png;
+    response.writeHead(status, { ...headers, "set-cookie": "leak=1" }).end(payload);
+  } else if (request.url.startsWith("/admin/reports/") || request.url.startsWith("/admin/backups/") || request.url.startsWith("/admin/assets")) {
+    observed.proxy.push({ method: request.method, ...record });
+    const kinds = {
+      csv: [200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="flexvpn-sales-20261011-120000.csv"', "x-flexvpn-rows": "2" }, "\ufeffa,b\r\n"],
+      evilname: [200, { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="../../etc/passwd"' }, "x"],
+      html: [200, { "content-type": "text/html", "content-disposition": 'attachment; filename="flexvpn-sales-20261011-120000.csv"' }, "<script>"],
+      large: [409, { "content-type": "application/json" }, '{"detail":"export_too_large"}'],
+      zip: [200, { "content-type": "application/zip", "content-disposition": 'attachment; filename="flexvpn-backup-20261011T120000Z-0123abcd.zip"' }, "PK\u0003\u0004"],
+      asset: [200, { "content-type": "application/json" }, '{"id":"00000000-0000-4000-8000-000000000001"}'],
+    };
+    const [status, headers, payload] = kinds[b3Mode] ?? kinds.csv;
     response.writeHead(status, { ...headers, "set-cookie": "leak=1" }).end(payload);
   } else if (request.url === "/admin/session/logout") {
     observed.logout.push(record);
@@ -1077,6 +1130,54 @@ try {
       assert.equal(text.includes("private"), false);
     }
     supportMode = "png";
+  }
+
+  // Phase 5-B3 relays: export, backup download and image upload never pass arbitrary content.
+  {
+    const exportCall = (headers = same) => fetch(`${origin}/api/reports/sales/export`, { method: "POST", headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ format: "csv" }) });
+    assert.equal((await exportCall({ ...same, Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" })).status, 403);
+    const csv = await exportCall();
+    assert.equal(csv.status, 200);
+    assert.equal(csv.headers.get("content-disposition"), 'attachment; filename="flexvpn-sales-20261011-120000.csv"');
+    assert.equal(csv.headers.get("cache-control"), "no-store");
+    assert.equal(csv.headers.get("set-cookie"), null);
+    assert.equal(csv.headers.get("x-flexvpn-rows"), "2");
+    const sent = observed.proxy.at(-1);
+    assert.equal(sent.url, "/admin/reports/sales/export");
+    assert.equal(sent.headers["x-flexvpn-csrf"], "1");
+    for (const mode of ["evilname", "html"]) {
+      b3Mode = mode;
+      assert.equal((await exportCall()).status, 502, mode);
+    }
+    b3Mode = "large";
+    assert.deepEqual(await (await exportCall()).json(), { error: "conflict", code: "export_too_large" });
+    assert.equal((await fetch(`${origin}/api/reports/..%2Fbackups/export`, { method: "POST", headers: { ...same, Cookie: cookie }, body: "{}" })).status, 404);
+    b3Mode = "zip";
+    const zip = await fetch(`${origin}/api/backups/${uuid}/download`, { headers: { Cookie: cookie } });
+    assert.equal(zip.status, 200);
+    assert.equal(zip.headers.get("content-type"), "application/zip");
+    assert.equal(zip.headers.get("cache-control"), "no-store");
+    assert.equal((await fetch(`${origin}/api/backups/not-a-uuid/download`, { headers: { Cookie: cookie } })).status, 404);
+    b3Mode = "csv";
+    assert.equal((await fetch(`${origin}/api/backups/${uuid}/download`, { headers: { Cookie: cookie } })).status, 502);
+    const before = observed.proxy.length;
+    const svg = new FormData();
+    svg.set("file", new Blob(["<svg onload=alert(1)>"], { type: "image/png" }), "x.png");
+    svg.set("purpose", "banner");
+    svg.set("label", "x");
+    const rejected = await fetch(`${origin}/api/assets`, { method: "POST", headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", Cookie: cookie, "Idempotency-Key": "upload-key-1" }, body: svg });
+    assert.deepEqual(await rejected.json(), { error: "conflict", code: "asset_type_unsupported" });
+    assert.equal(observed.proxy.length, before);
+    b3Mode = "asset";
+    const image = new FormData();
+    image.set("file", new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1])]), "a.png");
+    image.set("purpose", "bank_icon");
+    image.set("label", "بانک");
+    const accepted = await fetch(`${origin}/api/assets`, { method: "POST", headers: { Origin: origin, "Sec-Fetch-Site": "same-origin", Cookie: cookie, "Idempotency-Key": "upload-key-2" }, body: image });
+    assert.equal(accepted.status, 200);
+    const forwarded = JSON.parse(observed.proxy.at(-1).body);
+    assert.equal(forwarded.purpose, "bank_icon");
+    assert.equal(Buffer.from(forwarded.content_base64, "base64")[0], 0x89);
   }
 
   // Logout: same-origin only, revokes server-side, always clears the cookie.
