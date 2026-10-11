@@ -20,8 +20,11 @@ import { buildTerms } from "../lib/test-offers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 
 // --- Route registry and permission-aware navigation (presentation only).
-assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/pulse", "/profile"]);
-assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/", "/pulse", "/audit", "/profile"]);
+assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
+assert.deepEqual(visibleRoutes(["audit.read"]).map((r) => r.path), ["/", "/audit", "/profile"]);
+// Pulse needs an overview permission, matching the fail-closed backend adapter.
+assert.equal(canAccess(routeFor("/pulse"), ["catalog.read"]), false);
+assert.equal(canAccess(routeFor("/pulse"), ["sms.read"]), true);
 assert.equal(canAccess(routeFor("/audit"), ["users.read"]), false);
 assert.equal(new Set(ADMIN_ROUTES.map((r) => r.path)).size, ADMIN_ROUTES.length);
 assert.equal(routeFor("/unknown"), undefined);
@@ -36,7 +39,7 @@ assert.equal(parentPath("/services/new"), "/services");
 assert.equal(parentPath("/services"), null);
 assert.equal(parentPath("/finance/journal/x"), "/finance");
 const everything = ADMIN_ROUTES.flatMap((route) => route.permissions);
-assert.deepEqual(visibleRoutes(["users.read", "admins.read"]).map((r) => r.path), ["/", "/pulse", "/customers", "/admins", "/profile"]);
+assert.deepEqual(visibleRoutes(["users.read", "admins.read"]).map((r) => r.path), ["/", "/customers", "/admins", "/profile"]);
 // Every section a role can see has a page; the registry has no dead links.
 import { existsSync } from "node:fs";
 for (const route of ADMIN_ROUTES) {

@@ -40,6 +40,11 @@ export interface AdminRoute {
   help?: { title: string; text: string };
 }
 
+// Mirrors backend OVERVIEW_PERMISSIONS: /admin/operations/overview fails closed without one.
+export const OVERVIEW_PERMISSIONS = [
+  "payment_review.read", "refunds.read", "orders.read", "subscriptions.read", "providers.read", "sms.read",
+] as const;
+
 // Queues the Workboard (Flowboard) can show; it opens only when one of them is readable.
 export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "subscriptions.read", "refunds.read"] as const;
 
@@ -54,7 +59,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     help: { title: "کارتابل", text: "نمای فقط‌خواندنی مسیر واقعی سفارش، پرداخت و تحویل. هر تصمیم فقط در صفحهٔ اصلی همان مورد و با دسترسی خودش گرفته می‌شود." },
   },
   {
-    path: "/pulse", title: "وضعیت سامانه", icon: "pulse", group: "operations", permissions: [], order: 14,
+    path: "/pulse", title: "وضعیت سامانه", icon: "pulse", group: "operations", permissions: OVERVIEW_PERMISSIONS, order: 14,
     keywords: ["pulse", "سلامت", "health"],
     help: { title: "وضعیت سامانه", text: "فقط نشانه‌هایی که سرور واقعاً بررسی می‌کند، با زمان آخرین مشاهده. داده‌ای که در دسترس نیست «نامشخص» نمایش داده می‌شود." },
   },

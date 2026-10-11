@@ -18,7 +18,7 @@ from sqlalchemy import ColumnElement, Select, func, select
 from sqlalchemy.orm import Session
 
 from flexvpn import sms_config
-from flexvpn.access import CustomerScope, PermissionCode, effective_access
+from flexvpn.access import CustomerScope, PermissionCode, PermissionDenied, effective_access
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_management_api import Database
 from flexvpn.models import (
@@ -46,6 +46,28 @@ router = APIRouter(prefix="/admin", tags=["admin operations"])
 # Counts are capped so a large backlog never turns a dashboard read into a full scan.
 COUNT_CAP = 100
 SEARCH_LIMIT = 5
+
+# Like every /admin route, both adapters fail closed for an admin holding none of these.
+OVERVIEW_PERMISSIONS = frozenset(
+    {
+        PermissionCode.PAYMENT_REVIEW_READ,
+        PermissionCode.REFUNDS_READ,
+        PermissionCode.ORDERS_READ,
+        PermissionCode.SUBSCRIPTIONS_READ,
+        PermissionCode.PROVIDERS_READ,
+        PermissionCode.SMS_READ,
+    }
+)
+SEARCH_PERMISSIONS = frozenset(
+    {
+        PermissionCode.USERS_READ,
+        PermissionCode.SUBSCRIPTIONS_READ,
+        PermissionCode.ORDERS_READ,
+        PermissionCode.PAYMENT_REVIEW_READ,
+        PermissionCode.REFUNDS_READ,
+        PermissionCode.CATALOG_READ,
+    }
+)
 
 
 class Signal(BaseModel):
@@ -97,6 +119,8 @@ def _signal(
 def overview(request: Request, session: Database, actor: CurrentAdmin) -> Overview:
     access = effective_access(session, actor.admin_id)
     held = access.permissions
+    if not access.is_owner and not held & OVERVIEW_PERMISSIONS:
+        raise PermissionDenied("Operations permission required")
     signals: list[Signal] = []
     if PermissionCode.PAYMENT_REVIEW_READ in held:
         signals.append(
@@ -331,6 +355,8 @@ def search(
 ) -> SearchResult:
     access = effective_access(session, actor.admin_id)
     held = access.permissions
+    if not held & SEARCH_PERMISSIONS:
+        raise PermissionDenied("Search permission required")
     users = access.scopes.get(PermissionCode.USERS_READ)
     services = access.scopes.get(PermissionCode.SUBSCRIPTIONS_READ)
     text = " ".join(q.translate(_DIGITS).split())
