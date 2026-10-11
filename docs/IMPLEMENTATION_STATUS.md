@@ -1,5 +1,25 @@
 # Implementation status
 
+## Phase 5-B2B — Support, Communications & Final Integration (TASK 2) — 2026-10-11
+
+Branch `feat/phase5-b2b-communications` from main `3ff1452`; no migration; no new permission
+code. Details: [PHASE5B2B_CHECKPOINT.md](PHASE5B2B_CHECKPOINT.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Support Inbox: real queues, counts, exact search, filters, pagination | Verified locally; browser-emulated | `test_phase5b2b_communications.py`; `b2b-visual.mjs` |
+| Conversation: complete keyset history, events, reply, attachments, stale/idempotent handling | Verified locally; browser-emulated | same |
+| Assign/priority/close/reopen with RBAC, audit and notification intents | Verified locally | same |
+| Web Admin principal on the shared support domain (no fabricated Telegram identity) | Verified locally | revoked/deactivated, Telegram path unchanged tests |
+| Private attachment download/upload relays (sniffed, 10 MB, ticket-bound, no-store) | Verified locally | backend tests + `admin-web.mjs` BFF tests |
+| Broadcast workspace: approved audiences + counts, text composer, confirmation, history/progress (failed vs uncertain) | Verified locally; browser-emulated | same; no network sends |
+| Copy/forward broadcasts | Bot handoff only (verified source) | checkpoint §2 |
+| Notification Studio: full catalog, per-template stale-checked save, mandatory protection, preview | Verified locally; browser-emulated | same |
+| Alert thresholds editor | Verified locally (persistence + `evaluate_alerts` effect); browser-emulated | same |
+| Support settings editor | Verified locally (persistence + bot `customer_content`); browser-emulated | same |
+| Mission Control / Workboard / Flex 360 / Spotlight support integration | Verified locally (search); browser-emulated | same |
+| Real Android/iOS devices, Telegram clients, WebKit | Not verified | not available in this environment |
+
 ## Telegram Admin Quick Operations — 2026-10-11
 
 Branch `feat/telegram-admin-quick-operations` from main `116ac44`; migration `0022` registers
@@ -42,7 +62,7 @@ change. Details: [PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md); c
 | Orders fulfillment filter `GET /admin/orders?fulfillment=` | Verified locally | `test_flex_os_operations.py` |
 | 23 secondary Admin pages | Browser-emulated (8 widths, Light + Dark, contrast, UI RBAC) | `flex-os-visual.mjs` §1, §11 |
 | Real Android/iOS browsers, Telegram clients, WebKit | Not verified | No device/WebKit access in this environment |
-| Support Inbox, broadcasts, notification Studio, thresholds/support settings | Not started (TASK 2) | master plan §3 |
+| Support Inbox, broadcasts, notification Studio, thresholds/support settings | Delivered in TASK 2 (see Phase 5-B2B above) | `PHASE5B2B_CHECKPOINT.md` |
 
 
 ## Phase 5-B2A — Admin commerce & financial operations — 2026-10-10

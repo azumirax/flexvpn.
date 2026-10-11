@@ -50,12 +50,12 @@ financial and refund finality, safe provider mutation rules, audit.
 | Inventory, renewal stock toggle | RW | `/admin/inventory/*` | موجودی (B1, done) | |
 | Provider Groups/Profiles, TestOffers | RW | B1 APIs | B1 screens (done) | Credentials stay server-side |
 | Service validity / auto-renew settings | RW | `/admin/service-validity/settings`, `/admin/auto-renew/settings` | Later (B3 settings console) | API exists; no B2A UI |
-| Notification thresholds (80/90 %, 24 h/6 h) | RW | `/admin/notification-settings` | B2B/B3 | Q45/F22 |
-| Notification templates | RW | `/admin/customer-controls/notifications`, `…/notification-templates` | B2B | |
+| Notification thresholds (80/90 %, 24 h/6 h) | RW | `/admin/notification-settings` | B2B — done (استودیوی اعلان‌ها › آستانهٔ هشدارها) | Q45/F22 |
+| Notification templates | RW | `/admin/customer-controls/notifications`, `…/notification-templates[/{event}]` | B2B — done (استودیوی اعلان‌ها) | |
 | Channel membership | RW | `/admin/customer-controls/channels` | B3 | |
 | Guides / client imports | RW | `/admin/customer-controls/guides` | B3 | |
-| Support configuration | RW | `/admin/customer-controls/support` | B2B | |
-| Broadcasts | operation | `/admin/customer-controls/broadcasts` | B2B | |
+| Support configuration | RW | `/admin/customer-controls/support` | B2B — done (تنظیمات پشتیبانی) | |
+| Broadcasts | operation | `/admin/customer-controls/broadcasts` | B2B — done (ارسال همگانی) | |
 | Bot appearance / premium emoji | RW (bot-side) | Telegram admin panel | B3 | |
 | Maintenance switch and message | partial (charging gate) | — | B3 | Native rendering deferred |
 | Backup interval / retention | — | — | B3 | Q55 |
@@ -90,3 +90,14 @@ No new editable setting. New permission `subscriptions.manual_free` (scopable; P
 «ساخت رایگان سرویس از ربات تلگرام») appears in the existing role editor and is granted only
 explicitly. The «رو به اتمام» stock hint (≤ 5 units) is presentation-only and not a setting
 (owner question Q-T3).
+
+## Phase 5-B2B (2026-10-11)
+
+| Setting (key · Persian label) | Backend | Read path | Mutation path | Validation | Permission | Admin page · UI | Versioning · audit · effect | Tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `notifications.templates[event].text / enabled` · متن و فعال‌بودن اعلان | RW | `GET /admin/customer-controls/notification-templates` (+`revision`) | `POST /admin/customer-controls/notification-templates/{event}` (`expected_revision`) — or existing whole-map `POST …/notifications` | per-event variable allow-list, no spec/conversion, ≤1500, non-blank; mandatory events cannot be disabled; restore = remove override | read `notification_settings.read`, write `notification_settings.manage` | استودیوی اعلان‌ها · Editable | new `CustomerConfiguration(kind=notifications)` row per save, `customer.configured` audit, stale 409; `notifications.render` uses it | `test_phase5b2b_communications.py`, `admin-web.mjs` |
+| `alerts.usage[] / alerts.time[]` · آستانهٔ هشدار مصرف و زمان | RW | `GET /admin/notification-settings` | `POST /admin/notification-settings` | 1–99 %, 1 s–365 d, ≤10 each, unique | same | استودیوی اعلان‌ها › آستانهٔ هشدارها · Editable | new `RenewalSettings` row, `renewal.configured` audit; `evaluate_alerts` once per cycle, highest/most urgent only | same |
+| `support.label / message / contact_url` · تنظیمات پشتیبانی | RW | `GET /admin/customer-controls/configuration/support` | `POST /admin/customer-controls/support` | label 1–200, message ≤4000, http(s) URL | `support.manage` | تنظیمات پشتیبانی · Editable | new `CustomerConfiguration(kind=support)` row + audit; bot `customer_content` | same |
+
+Not settings and not editable: queue semantics, three-open-ticket cap, seven-day customer reopen
+window, attachment types/10 MB, broadcast audiences, delivery retry/flood/uncertain rules.

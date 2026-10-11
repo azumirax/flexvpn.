@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { useCan } from "../components/finance";
 import { Icon, type Glyph } from "../components/icons";
 import { useOverview } from "../components/overview";
+import { SupportCards } from "../components/support-summary";
 import { useAdmin } from "../components/session";
 import { EmptyState, SkeletonCards, StateCard } from "../components/ui";
 import { dateTime } from "../lib/format";
@@ -41,6 +42,8 @@ const QUICK: readonly { href: string; icon: Glyph; text: string; permission: str
   { href: "/wallets", icon: "wallet", text: "کیف پول کاربران", permission: "wallet_admin.read" },
   { href: "/resellers", icon: "reseller", text: "نمایندگان", permission: "resellers.read" },
   { href: "/catalog", icon: "catalog", text: "پلن‌ها و قیمت", permission: "catalog.read" },
+  { href: "/support", icon: "inbox", text: "صندوق پشتیبانی", permission: "support_tickets.read" },
+  { href: "/broadcasts", icon: "broadcast", text: "ارسال همگانی", permission: "broadcasts.manage" },
 ];
 
 function greeting(): string {
@@ -58,6 +61,7 @@ export default function MissionControl() {
   const stale = snapshotStale(fetchedAt);
   const quick = QUICK.filter((entry) => can(entry.permission));
   const spaces = workspaces(profile.permissions);
+  const support = can("support_tickets.read");
 
   useEffect(() => {
     refreshIfOlder(60_000);
@@ -85,6 +89,7 @@ export default function MissionControl() {
         </p>
       </section>
 
+      {status === "forbidden" && support ? null : (
       <div className="section-title">
         <h2>نیازمند اقدام</h2>
         <span className="stamp">
@@ -102,6 +107,7 @@ export default function MissionControl() {
           )}
         </span>
       </div>
+      )}
 
       {status === "error" ? (
         <StateCard
@@ -112,7 +118,7 @@ export default function MissionControl() {
         />
       ) : null}
       {status === "loading" && !data ? <SkeletonCards count={3} /> : null}
-      {status === "forbidden" || (data && items.length === 0) ? (
+      {(status === "forbidden" && !support) || (data && items.length === 0 && !support) ? (
         <section className="card state compact">
           <p>برای نقش شما صف عملیاتی تعریف نشده است. از جست‌وجو یا فضاهای کاری استفاده کنید.</p>
         </section>
@@ -151,6 +157,8 @@ export default function MissionControl() {
           ))}
         </div>
       ) : null}
+
+      {support ? <SupportCards /> : null}
 
       {data ? (
         <>

@@ -6,7 +6,7 @@ export type IconKey =
   | "home" | "audit" | "user" | "users" | "services" | "catalog" | "inventory"
   | "providers" | "test" | "admins" | "roles" | "menu" | "orders" | "payments" | "bank" | "sms"
   | "wallet" | "finance" | "refund" | "discount" | "referral" | "reseller" | "settings"
-  | "flow" | "pulse" | "search" | "support";
+  | "flow" | "pulse" | "search" | "support" | "inbox" | "broadcast" | "bell" | "chat";
 
 export type WorkspaceKey = "operations" | "customers" | "commerce" | "support" | "catalog" | "system";
 
@@ -16,8 +16,7 @@ export interface Workspace {
   icon: IconKey;
 }
 
-// Order is the sidebar order. «پشتیبانی و ارتباطات» has no implemented page yet (TASK 2), so it
-// stays hidden: a workspace is shown only when it holds at least one visible route.
+// Order is the sidebar order. A workspace is shown only when it holds at least one visible route.
 export const WORKSPACES: readonly Workspace[] = [
   { key: "operations", title: "مرکز عملیات", icon: "home" },
   { key: "customers", title: "مشتریان", icon: "users" },
@@ -46,7 +45,11 @@ export const OVERVIEW_PERMISSIONS = [
 ] as const;
 
 // Queues the Workboard (Flowboard) can show; it opens only when one of them is readable.
-export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "subscriptions.read", "refunds.read"] as const;
+export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "subscriptions.read", "refunds.read", "support_tickets.read"] as const;
+
+// Support/communications pages; Mission Control and the Workboard read the support summary only
+// with support_tickets.read.
+export const SUPPORT_READ = "support_tickets.read";
 
 export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
@@ -76,6 +79,26 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
     path: "/payments", title: "بررسی پرداخت‌ها", icon: "payments", group: "commerce", permissions: ["payment_review.read"], order: 34, keywords: ["رسید", "receipt", "review"],
     help: { title: "بررسی پرداخت‌ها", text: "رسیدها و پیامک‌هایی که تطبیق خودکار نشده‌اند. هر مورد فقط یک‌بار و توسط یک ادمین تصمیم‌گیری می‌شود." },
+  },
+  {
+    path: "/support", title: "صندوق پشتیبانی", icon: "inbox", group: "support", permissions: [SUPPORT_READ], order: 36,
+    keywords: ["تیکت", "ticket", "پشتیبانی", "گفت‌وگو", "inbox"],
+    help: { title: "صندوق پشتیبانی", text: "تیکت‌های واقعی مشتریان از ربات تلگرام. پاسخ، واگذاری، اولویت و بستن با دسترسی «مدیریت تیکت‌ها» انجام می‌شود و همه‌چیز در تاریخچهٔ تیکت ثبت می‌شود." },
+  },
+  {
+    path: "/broadcasts", title: "ارسال همگانی", icon: "broadcast", group: "support", permissions: ["broadcasts.manage"], order: 37,
+    keywords: ["broadcast", "پیام همگانی", "اطلاعیه"],
+    help: { title: "ارسال همگانی", text: "پیام متنی برای همهٔ کاربران یا خریداران. ارسال به‌تدریج و با رعایت محدودیت تلگرام انجام می‌شود؛ «در صف» به معنی تحویل‌شده نیست." },
+  },
+  {
+    path: "/notifications", title: "استودیوی اعلان‌ها", icon: "bell", group: "support", permissions: ["notification_settings.read"], order: 38,
+    keywords: ["اعلان", "قالب پیام", "notification", "template", "هشدار", "آستانه"],
+    help: { title: "استودیوی اعلان‌ها", text: "متن پیام‌های خودکار ربات و آستانه‌های هشدار مصرف و زمان. اعلان‌های اجباری قابل خاموش شدن نیستند." },
+  },
+  {
+    path: "/support-settings", title: "تنظیمات پشتیبانی", icon: "settings", group: "support", permissions: ["support.manage"], order: 39,
+    keywords: ["تنظیمات پشتیبانی", "دکمه پشتیبانی", "support settings"],
+    help: { title: "تنظیمات پشتیبانی", text: "عنوان دکمه، پیام و نشانی تماس پشتیبانی که مشتری در ربات می‌بیند." },
   },
   { path: "/catalog", title: "پلن‌ها و قیمت", icon: "catalog", group: "catalog", permissions: ["catalog.read", "pricing.read"], order: 40, keywords: ["پلن", "plan", "product", "دسته"] },
   { path: "/inventory", title: "موجودی", icon: "inventory", group: "catalog", permissions: ["inventory.read"], order: 50, keywords: ["stock", "انبار"] },

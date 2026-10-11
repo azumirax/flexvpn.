@@ -316,4 +316,13 @@ def test_notification_template_admin_api_and_unchanged_public_surface(
     assert after["overrides"]["traffic_warning"]["text"] == "{percent} — {service}"
     paths = phase2_browser.get("/openapi.json").json()["paths"]
     assert non_admin_operations(paths) == REVIEWED_NON_ADMIN_OPERATIONS
-    assert not any("ticket" in path or "broadcast-media" in path for path in paths)
+    # Phase 5-B2B adds Admin Web ticket endpoints only; customers still have no HTTP ticket path.
+    assert not any(
+        ("ticket" in path and not path.startswith("/admin/")) or "broadcast-media" in path
+        for path in paths
+    )
+    assert all(
+        path.startswith(("/admin/support/", "/admin/customer-controls/notification-templates"))
+        for path in paths
+        if "ticket" in path
+    )

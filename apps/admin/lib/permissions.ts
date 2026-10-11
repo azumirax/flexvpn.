@@ -64,6 +64,13 @@ const MESSAGES: Record<string, string> = {
   invalid: "اطلاعات واردشده معتبر نیست.",
   reseller_price_above_list: "قیمت نماینده نمی‌تواند از قیمت عادی همان نسخهٔ پلن بیشتر باشد.",
   reseller_discount_unavailable: "کد تخفیف روی قیمت ویژهٔ نمایندگان اعمال نمی‌شود.",
+  ticket_closed: "این تیکت بسته شده است؛ برای پاسخ ابتدا آن را دوباره باز کنید.",
+  attachment_rejected: "فایل پذیرفته نشد. فقط تصویر JPEG/PNG/WebP یا PDF تا ۱۰ مگابایت مجاز است.",
+  idempotency_conflict: "این درخواست با درخواست قبلی هم‌خوان نیست. صفحه را تازه کنید.",
+  in_progress: "درخواست قبلی هنوز در حال انجام است. چند لحظه بعد دوباره بررسی کنید.",
+  mandatory_template: "این اعلان اجباری است و غیرفعال نمی‌شود.",
+  invalid_placeholder: "متن شامل متغیر یا قالب‌بندی غیرمجاز است.",
+  busy: "درخواست قبلی هنوز در حال انجام است.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {
