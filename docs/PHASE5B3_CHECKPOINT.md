@@ -264,3 +264,30 @@ Telegram button colours beyond the existing supported `style`, Q-T1/Q-T2/Q-T3 un
 Recorded in §12 after the final run (exact commands, counts and CI URL on the final SHA).
 Browser checks are emulation only; no physical Android/iPhone/Telegram client was used. No production
 data, Telegram send, PasarGuard call, real backup/restore, deployment, PR or merge was performed.
+
+## 12. Verification record
+
+Code head verified: `71c9708a93f2d0d9690ae660e3e1e76b0c725ffe` (owner-approved net profit). Later
+commits on this branch are documentation only.
+
+Local (PostgreSQL 17 test database, `TEST_DATABASE_URL` set as in README):
+
+| Check | Command (from `backend/`, the repo root, or `apps/admin/`) | Result |
+|---|---|---|
+| Full backend suite | `uv run pytest -q -p no:cacheprovider` | 1478 passed (1473 before profit + 5 profit tests) |
+| Profit + B3 focused | `uv run pytest -q tests/test_phase5b3_profit.py tests/test_phase5b3_reports.py tests/test_phase5b3_content.py tests/test_admin_core.py tests/test_refunds.py` | 94 passed |
+| Backend static | `uv run ruff format --check .`, `uv run ruff check .`, `uv run mypy src` | clean |
+| Admin web | root: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test --workspace=@flexvpn/admin` | clean / clean / built / passed |
+| Browser (emulated mobile + desktop) | `node tests/b3-visual.mjs` against the production build | 80 checks + flows passed |
+
+GitHub Actions (Foundation workflow: backend, web, containers):
+
+- #128 (docs) — success — https://github.com/azumirax/flexvpn./actions/runs/38162081188
+- #129 / #130 on `9c8ba0c` — success — https://github.com/azumirax/flexvpn./actions/runs/38162916693 ,
+  https://github.com/azumirax/flexvpn./actions/runs/38163795221
+- #131 (push) / #132 (pull_request) on `71c9708` — success —
+  https://github.com/azumirax/flexvpn./actions/runs/38165344468 ,
+  https://github.com/azumirax/flexvpn./actions/runs/38165346871
+
+Not exercised: physical Android/iPhone/Telegram clients, production data, live Telegram sends,
+PasarGuard, real backup/restore of production, deployment.
