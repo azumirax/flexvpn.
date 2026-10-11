@@ -88,7 +88,7 @@ function Frame({ children }: { children: ReactNode }) {
         )}
         <span className="topbar-title">
           <strong>{!current || current.path === "/" ? "Flex OS" : current.title}</strong>
-          <span>{!current || current.path === "/" ? "مرکز عملیات FlexVPN" : (space?.title ?? "مدیریت FlexVPN")}</span>
+          <span>{!current || current.path === "/" ? "مرکز عملیات FlexVPN" : parent ? "جزئیات" : (space?.title ?? "مدیریت FlexVPN")}</span>
         </span>
         <Link href="/" className="brand desktop-only">
           <span className="brand-mark"><Icon name="spark" size={18} /></span>
@@ -120,8 +120,12 @@ function Frame({ children }: { children: ReactNode }) {
       <main id="main" className="content" tabIndex={-1}>
         {current && current.path !== "/" ? (
           <nav className="page-context" aria-label="مسیر صفحه">
-            <span>{space?.title}</span>
-            <Icon name="chevron" size={14} />
+            {space && space.title !== current.title ? (
+              <>
+                <span>{space.title}</span>
+                <Icon name="chevron" size={14} />
+              </>
+            ) : null}
             {parent ? <Link href={parent}>{parentRoute?.title}</Link> : <span aria-current="page">{current.title}</span>}
             {parent ? (
               <>

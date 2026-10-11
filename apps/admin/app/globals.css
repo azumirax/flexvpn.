@@ -133,7 +133,7 @@ code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; 
 kbd, .kbd { font: 600 0.72rem/1 ui-monospace, Menlo, monospace; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; padding: 0.2rem 0.35rem; color: var(--muted); background: var(--pearl); direction: ltr; display: inline-block; }
 
 /* ---------------------------------------------------------------- shell */
-.shell { min-height: var(--app-height); display: grid; grid-template-rows: auto 1fr; }
+.shell { min-height: var(--app-height); display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
 .topbar {
   position: sticky; top: 0; z-index: var(--z-bar); display: flex; align-items: center; gap: 0.5rem;
   min-height: calc(var(--bar) + var(--sa-top)); padding: var(--sa-top) calc(0.75rem + var(--sa-right)) 0 calc(0.75rem + var(--sa-left));
@@ -527,3 +527,15 @@ html[data-keyboard="open"] .sticky-actions { position: static; }
 }
 .mobile-actions { margin-top: 0.85rem; }
 @media (min-width: 900px) { .mobile-actions { display: none; } }
+/* Long LTR identifiers (usernames, IDs) inside flex headings must wrap instead of widening the page. */
+h1, h2 { overflow-wrap: anywhere; }
+h1 > *, h2 > * { min-width: 0; overflow-wrap: anywhere; }
+/* Bottom bar items shrink under large text/zoom instead of widening the page. */
+.bottom-nav .nav-link { min-width: 0; padding-inline: 2px; }
+.bottom-nav .nav-link > span:not(.nav-count) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* List rows never grow past their card: long usernames/IDs wrap inside the cell. */
+.list li.row-item { grid-template-columns: minmax(0, 1fr); }
+.list li > * { overflow-wrap: anywhere; }
+@media (min-width: 900px) { .list li.row-item { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) auto; } }
+/* On phones the top bar already names the section; the breadcrumb is a desktop aid. */
+@media (max-width: 899px) { .page-context { display: none; } }

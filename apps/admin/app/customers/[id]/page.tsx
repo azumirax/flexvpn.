@@ -251,7 +251,7 @@ export default function CustomerDetail() {
                   <div className="chips">
                     {data.blocked ? <StatusChip tone="bad">مسدود</StatusChip> : <StatusChip tone="good">فعال</StatusChip>}
                     {reseller.data?.reseller_active ? <StatusChip tone="info">نماینده</StatusChip> : null}
-                    {data.assigned_admin_id ? <StatusChip>ارجاع به {data.assigned_admin_username ? `@${data.assigned_admin_username}` : "یک ادمین"}</StatusChip> : null}
+                    {data.assigned_admin_id ? <StatusChip>ارجاع به {data.assigned_admin_username ? <bdi dir="ltr">@{data.assigned_admin_username}</bdi> : "یک ادمین"}</StatusChip> : null}
                   </div>
                 </div>
               </div>
@@ -284,7 +284,7 @@ export default function CustomerDetail() {
                   <p className="muted" style={{ marginTop: "0.75rem" }}>
                     ارجاع{" "}
                     <HelpTip title="ارجاع" text="ادمین محدود فقط کاربرانی را می‌بیند که به او ارجاع شده‌اند؛ کاربران بدون ارجاع فقط برای ادمین‌های با دسترسی کامل قابل مشاهده‌اند." />
-                    : {data.assigned_admin_id ? (data.assigned_admin_username ? `@${data.assigned_admin_username}` : "یک ادمین") : "بدون ارجاع"}
+                    : {data.assigned_admin_id ? (data.assigned_admin_username ? <bdi dir="ltr">@{data.assigned_admin_username}</bdi> : "یک ادمین") : "بدون ارجاع"}
                   </p>
                 </section>
                 {can("subscriptions.read") ? <Section title="سرویس‌های اخیر">{serviceList(3)}</Section> : null}
