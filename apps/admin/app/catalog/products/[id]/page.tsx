@@ -9,7 +9,7 @@ import { useAdmin } from "../../../../components/session";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../../components/ui";
 import { buildVersion, type VersionForm } from "../../../../lib/catalog.ts";
 import { AVAILABILITY, dateTime, label } from "../../../../lib/format";
-import { formatBytes, formatToman } from "../../../../lib/money";
+import { formatBytes, formatTomanExact } from "../../../../lib/money";
 
 interface Product { id: string; name: string; state: string }
 interface Version {
@@ -100,8 +100,8 @@ export default function ProductPage() {
                         <span className="muted"> · {dateTime(version.created_at)}</span>
                       </span>
                       <span>{formatBytes(version.traffic_bytes)} · {version.duration_days.toLocaleString("fa-IR")} روز</span>
-                      <span>فروش: {formatToman(version.selling_price_rials)}</span>
-                      <span className="muted">هزینه/گیگ: {formatToman(version.cost_per_gb_rials)}</span>
+                      <span>فروش: {formatTomanExact(version.selling_price_rials)}</span>
+                      <span className="muted">هزینه/گیگ: {formatTomanExact(version.cost_per_gb_rials)}</span>
                     </li>
                   ))}
                 </ul>
@@ -151,7 +151,7 @@ export default function ProductPage() {
           title={`انتشار نسخهٔ ${next.toLocaleString("fa-IR")} پلن «${product.data.name}»`}
           summary={
             <>
-              <p>{formatBytes(built.payload.traffic_bytes)} · {built.payload.duration_days.toLocaleString("fa-IR")} روز · فروش {formatToman(built.payload.selling_price_rials)} · هزینه/گیگ {formatToman(built.payload.cost_per_gb_rials)}</p>
+              <p>{formatBytes(built.payload.traffic_bytes)} · {built.payload.duration_days.toLocaleString("fa-IR")} روز · فروش {formatTomanExact(built.payload.selling_price_rials)} · هزینه/گیگ {formatTomanExact(built.payload.cost_per_gb_rials)}</p>
               <p>{built.payload.availability === "available" ? "این نسخه بلافاصله نسخهٔ فعلی و قابل‌فروش می‌شود." : "پلن از فروش خارج می‌شود."} نسخه‌ها و سفارش‌های قبلی تغییر نمی‌کنند و موجودی دست‌نخورده می‌ماند.</p>
             </>
           }
