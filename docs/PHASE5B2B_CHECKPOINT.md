@@ -299,5 +299,8 @@ GitHub CI on the final pushed commit: see the final report.
   unchanged.
 - New owner question **Q-B1**: align the bot's ticket customer context with the Web permission
   separation (hide recent orders without `orders.read`)?
+  **Resolved 2026-10-11** in the cross-phase audit (A1): the bot context now requires
+  `orders.read`, scoped `subscriptions.read` and `wallet.admin.read` per section, like the Web
+  context. See [CROSS_PHASE_BUG_AUDIT.md](CROSS_PHASE_BUG_AUDIT.md).
 - Deferred unchanged: B3 (dashboards, reports, backups, content/emoji/banner editors), Phase 6
   customer bot UI, F16 checkout friction, payment-only Mini App support handoff implementation.

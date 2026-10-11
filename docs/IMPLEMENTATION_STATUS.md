@@ -1,5 +1,11 @@
 # Implementation status
 
+## Cross-phase bug audit — 2026-10-11
+
+Branch `fix/cross-phase-quality-audit` from main `b01331b`; no migration. Fixed: Q-B1 bot ticket
+context RBAC (P1), timely receipt shown as expired / offered a late claim (P2), floored catalog
+price display (P3). Details and evidence: [CROSS_PHASE_BUG_AUDIT.md](CROSS_PHASE_BUG_AUDIT.md).
+
 ## Phase 5-B2B — Support, Communications & Final Integration (TASK 2) — 2026-10-11
 
 Branch `feat/phase5-b2b-communications` from main `3ff1452`; no migration; no new permission
