@@ -47,7 +47,7 @@ export function classify(raw: string): QueryKind {
 
 // Permissions under which the backend search adapter can return anything.
 export const SEARCH_PERMISSIONS = [
-  "users.read", "subscriptions.read", "orders.read", "payment_review.read", "refunds.read", "catalog.read",
+  "users.read", "subscriptions.read", "orders.read", "payment_review.read", "refunds.read", "catalog.read", "support_tickets.read",
 ] as const;
 
 export function shouldQueryServer(raw: string, granted: readonly string[]): boolean {
@@ -91,6 +91,9 @@ const SETTINGS: readonly Omit<LocalEntry, "kind">[] = [
   { id: "set-reseller-prices", title: "قیمت ویژهٔ نمایندگان", subtitle: "نمایندگان", href: "/resellers", icon: "reseller", keywords: ["قیمت", "نماینده"], permissions: ["resellers.read"] },
   { id: "set-discounts", title: "کدهای تخفیف", subtitle: "تخفیف‌ها و اعتبار هدیه", href: "/promotions", icon: "discount", keywords: ["تخفیف", "کد"], permissions: ["discounts.read"] },
   { id: "set-inventory", title: "موجودی و ظرفیت فروش", subtitle: "موجودی", href: "/inventory", icon: "inventory", keywords: ["ظرفیت", "stock"], permissions: ["inventory.read"] },
+  { id: "set-notification-templates", title: "متن اعلان‌های خودکار ربات", subtitle: "استودیوی اعلان‌ها", href: "/notifications", icon: "bell", keywords: ["قالب", "پیام خودکار", "template"], permissions: ["notification_settings.read"] },
+  { id: "set-alert-thresholds", title: "آستانهٔ هشدار مصرف و زمان", subtitle: "استودیوی اعلان‌ها", href: "/notifications?tab=thresholds", icon: "bell", keywords: ["۸۰٪", "هشدار حجم", "threshold"], permissions: ["notification_settings.read"] },
+  { id: "set-support", title: "دکمه و پیام پشتیبانی ربات", subtitle: "تنظیمات پشتیبانی", href: "/support-settings", icon: "support", keywords: ["تماس", "پشتیبانی"], permissions: ["support.manage"] },
   { id: "set-profiles", title: "پروفایل‌های ساخت سرویس", subtitle: "سرویس‌دهنده", href: "/providers", icon: "providers", keywords: ["profile", "گروه"], permissions: ["providers.read"] },
 ];
 
@@ -100,6 +103,9 @@ const ACTIONS: readonly Omit<LocalEntry, "kind">[] = [
   { id: "act-new-admin", title: "افزودن ادمین", subtitle: "باز کردن فرم افزودن ادمین", href: "/admins/new", icon: "admins", keywords: ["ادمین جدید"], permissions: ["admins.manage"] },
   { id: "act-new-role", title: "ساخت نقش", subtitle: "باز کردن فرم نقش جدید", href: "/roles/new", icon: "roles", keywords: ["نقش جدید"], permissions: ["roles.manage"] },
   { id: "act-pending-reviews", title: "پرداخت‌های در انتظار بررسی", subtitle: "صف بررسی پرداخت", href: "/payments", icon: "payments", keywords: ["رسید", "تأیید"], permissions: ["payment_review.read"] },
+  { id: "act-waiting-tickets", title: "تیکت‌های در انتظار پاسخ", subtitle: "صندوق پشتیبانی", href: "/support?queue=waiting", icon: "inbox", keywords: ["تیکت", "پاسخ"], permissions: ["support_tickets.read"] },
+  { id: "act-my-tickets", title: "تیکت‌های من", subtitle: "صندوق پشتیبانی", href: "/support?queue=mine", icon: "inbox", keywords: ["تیکت من"], permissions: ["support_tickets.read"] },
+  { id: "act-new-broadcast", title: "نوشتن پیام همگانی", subtitle: "باز کردن فرم ارسال همگانی", href: "/broadcasts", icon: "broadcast", keywords: ["اطلاعیه", "broadcast"], permissions: ["broadcasts.manage"] },
 ];
 
 export function localEntries(granted: readonly string[]): LocalEntry[] {
@@ -141,7 +147,7 @@ export function rankLocal(entries: readonly LocalEntry[], raw: string, limit = 8
 }
 
 export interface SearchHit {
-  kind: "customer" | "service" | "order" | "payment_review" | "refund" | "product" | "category";
+  kind: "customer" | "service" | "order" | "payment_review" | "refund" | "product" | "category" | "ticket";
   id: string;
   title: string | null;
   subtitle: string | null;
@@ -157,6 +163,7 @@ export const HIT_GROUPS: Record<SearchHit["kind"], { label: string; icon: IconKe
   refund: { label: "بازپرداخت", icon: "refund", permission: "refunds.read" },
   product: { label: "پلن", icon: "catalog", permission: "catalog.read" },
   category: { label: "دسته", icon: "catalog", permission: "catalog.read" },
+  ticket: { label: "تیکت پشتیبانی", icon: "inbox", permission: "support_tickets.read" },
 };
 
 export function hitHref(hit: SearchHit): string {
@@ -167,6 +174,7 @@ export function hitHref(hit: SearchHit): string {
     case "payment_review": return `/payments/${hit.id}`;
     case "refund": return `/refunds/${hit.id}`;
     case "product": return `/catalog/products/${hit.id}`;
+    case "ticket": return `/support/${hit.id}`;
     default: return "/catalog";
   }
 }

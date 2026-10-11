@@ -144,9 +144,9 @@ export function linkedValues<K extends string>(spec: Record<K, readonly string[]
 }
 
 // Accepts a single allow-listed query value, for deep links into list filters.
-export function linkedValue<K extends string>(name: K, allowed: readonly string[]) {
-  return (params: URLSearchParams): Partial<Record<K, string>> | null => {
+export function linkedValue<K extends string, V extends string = string>(name: K, allowed: readonly V[]) {
+  return (params: URLSearchParams): Partial<Record<K, V>> | null => {
     const value = params.get(name);
-    return value && allowed.includes(value) ? ({ [name]: value } as Partial<Record<K, string>>) : null;
+    return value && (allowed as readonly string[]).includes(value) ? ({ [name]: value } as Partial<Record<K, V>>) : null;
   };
 }
