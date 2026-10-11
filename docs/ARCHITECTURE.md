@@ -320,3 +320,25 @@ live in `reseller_admin_api.py` (`resellers.read`/`resellers.manage`); order vie
 independent `orders.read`. Details:
 [PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md); settings:
 [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
+
+## Phase 5 Flex OS Admin foundation (TASK 1)
+
+The Admin web app is organized as **Flex OS**: workspaces declared in `apps/admin/lib/routes.ts`
+(`WORKSPACES`, `group` per route) drive the desktop sidebar, the mobile launcher sheet and
+Spotlight's page index; a workspace without a visible route (currently «پشتیبانی و ارتباطات»)
+is hidden. Providers, outermost first: `PlatformProvider` (Telegram feature detection, viewport
+and keyboard state; never authorization) → `SessionProvider` (unchanged server session) →
+`LayerProvider` (each sheet/dialog owns one history entry so Back/Escape/Telegram BackButton
+close the top layer first) → `ToastProvider` → `Shell` → `OverviewProvider` (one shared,
+non-polling snapshot of `GET /admin/operations/overview`).
+
+Two read-only backend adapters live in `backend/src/flexvpn/operations_api.py`: the overview
+(per-permission sections, OWN/GLOBAL scope, counts capped at 100, owner-only outbox, the public
+readiness booleans) and `GET /admin/search` (exact UUID/Telegram ID/username lookups and bounded
+catalog name matching). Both reuse `effective_access`/`CustomerScope`, write nothing, and are on
+the BFF GET allow-list only (`q` has its own Unicode validator). Mission Control, Workboard
+(read-only Flowboard over existing states), Pulse and Flex 360 consume these plus existing list
+endpoints; no new state machine, money path or permission exists. Shared Studio primitives
+(`components/studio.tsx`) are presentation only. Details:
+[PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md), contract:
+[FLEX_OS_MASTER_PLAN.md](FLEX_OS_MASTER_PLAN.md).

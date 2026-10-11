@@ -120,17 +120,34 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 
 | Requirement | Task owner | Status at plan creation |
 | --- | --- | --- |
-| Flex OS design tokens, shell, mobile bottom tabs, responsive primitives, existing Admin retrofit | TASK 1 | Planned |
-| Permission-aware Mission Control and real action queue links | TASK 1 | Planned |
-| Customer 360 navigation/context | TASK 1 | Planned |
-| Spotlight across verified read-only indexes/routes | TASK 1 | Planned |
-| Accurate read-only Flowboard/Pulse where supported | TASK 1 | Planned, conditional on real data |
+| Flex OS design tokens, shell, mobile bottom tabs, responsive primitives, existing Admin retrofit | TASK 1 | Implemented on `feat/phase5-flex-os-foundation`; verified locally + browser-emulated; 23 detail/secondary pages shared-retrofit only (not browser-verified); real devices not tested |
+| Permission-aware Mission Control and real action queue links | TASK 1 | Implemented + verified locally (adapter tests, browser-emulated UI); support counts left to TASK 2 |
+| Customer 360 navigation/context | TASK 1 | Implemented, browser-emulated |
+| Spotlight across verified read-only indexes/routes | TASK 1 | Implemented + verified locally; exact-match identity search only (owner question O2) |
+| Accurate read-only Flowboard/Pulse where supported | TASK 1 | Implemented in limited, truthful form (see checkpoint §6) |
 | Support Inbox, threads, assignments, protected attachments | TASK 2 | Planned (backend foundation exists) |
 | Broadcast composer, audience count, safe Telegram source flow, progress | TASK 2 | Planned (backend foundation exists) |
 | Notification template Studio and mandatory protection | TASK 2 | Planned (backend foundation exists) |
 | Notification threshold/support config existing settings editor | TASK 2 | Planned, fields gated by backend contracts |
 | Cross-task mobile regression/security checks | TASK 2 | Planned |
 | B3 advanced BI/backup/content and Phase 6 customer UI polish | Later phases | Deferred, explicitly retained |
+
+### TASK 1 progress — 2026-10-11 (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`)
+
+- Base `origin/main` 1361a46; branch `feat/phase5-flex-os-foundation`; no PR/merge/deploy.
+- Implemented: Flex OS tokens and shared components; workspace navigation (support workspace
+  hidden until TASK 2 adds a page); cross-platform layer (safe areas once, dvh + Telegram stable
+  height, keyboard via visualViewport, version-gated Telegram BackButton/colours/haptics/closing
+  confirmation); history-aware sheets/dialogs; Mission Control, Spotlight, Flex 360, read-only
+  Workboard (Flowboard) and Pulse; Studio foundations (editor/preview, sticky actions, unsaved guard).
+- Backend: read-only `GET /admin/operations/overview` and `GET /admin/search` (fail closed for
+  unrelated roles, permission- and scope-gated, capped/bounded); no migration; no financial/provider/RBAC policy change.
+- Verification: backend ruff/format/mypy, 7 new adapter tests, full backend suite; web lint,
+  typecheck, build, admin + payment tests; Playwright Chromium 324/324 (8 widths, Android-like and
+  iOS-like emulation on Chromium, simulated Telegram host). Not tested: WebKit, real Android/iOS,
+  real Telegram clients; Telegram docs unreachable from the sandbox — re-verify before deployment.
+- Open owner questions O1–O5 (outbox visibility role, username prefix index, fulfillment filter,
+  bundled Persian font, Graphite theme). TASK 2 rows above are unchanged.
 
 ## 6. Required acceptance and reporting discipline
 

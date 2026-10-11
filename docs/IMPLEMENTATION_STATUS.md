@@ -1,5 +1,26 @@
 # Implementation status
 
+## Phase 5 — Flex OS Foundation (TASK 1) — 2026-10-11
+
+Branch `feat/phase5-flex-os-foundation` from main `1361a46`; no migration, no business-rule
+change. Details: [PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md); contract:
+[FLEX_OS_MASTER_PLAN.md](FLEX_OS_MASTER_PLAN.md).
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| Flex OS design system, workspace shell, mobile bottom bar + launcher | Verified locally; browser-emulated | `admin-web.mjs`; `flex-os-visual.mjs` 324/324 (Chromium) |
+| Safe area / viewport / keyboard / Telegram feature-detected integration, history-aware Back | Browser-emulated (simulated Telegram host) | `flex-os-visual.mjs` §3, §6 |
+| Mission Control + `GET /admin/operations/overview` | Verified locally | `test_flex_os_operations.py`; browser-emulated UI |
+| Spotlight + `GET /admin/search` | Verified locally | `test_flex_os_operations.py`, `admin-web.mjs`; browser-emulated UI |
+| Flex 360 customer workspace | Browser-emulated | `flex-os-visual.mjs` |
+| Workboard (read-only Flowboard), Pulse | Browser-emulated; limited by available data | checkpoint §6 |
+| Studio foundations (editor/preview, sticky actions, unsaved guard) | Verified locally (guard browser-emulated) | used on تنظیمات مالی |
+| Existing pages retrofit | 17 routes browser-verified; 23 secondary routes shared retrofit only | checkpoint §3 |
+| Full backend regression | Verified locally | 1396 passed |
+| Real Android/iOS browsers, Telegram clients, WebKit | Not verified | No device/WebKit access in this environment |
+| Support Inbox, broadcasts, notification Studio, thresholds/support settings | Not started (TASK 2) | master plan §3 |
+
+
 ## Phase 5-B2A — Admin commerce & financial operations — 2026-10-10
 
 Branch `feat/phase5-b2a-commerce-finance` from main `5257f5a`; the completion commit adds
