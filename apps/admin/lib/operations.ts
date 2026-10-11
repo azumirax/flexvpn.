@@ -29,8 +29,8 @@ export const SIGNALS: Record<string, SignalMeta> = {
   payment_reviews_pending: { title: "رسیدهای در انتظار بررسی", hint: "پرداخت‌هایی که تطبیق خودکار نشدند و تصمیم ادمین لازم دارند.", href: "/payments", urgentAfterMinutes: 30 },
   refunds_pending_review: { title: "درخواست‌های بازپرداخت", hint: "منتظر بررسی طبق سیاست بازپرداخت.", href: "/refunds?state=PENDING_REVIEW", urgentAfterMinutes: 24 * 60 },
   refunds_payout_pending: { title: "واریزهای بانکی بازپرداخت", hint: "تأیید شده‌اند و منتظر ثبت واریز دستی هستند.", href: "/refunds?state=BANK_PAYOUT_PENDING", urgentAfterMinutes: 24 * 60 },
-  fulfillment_manual_review: { title: "تحویل نیازمند بررسی", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل خودکار آن‌ها متوقف شده است.", href: "/orders?status=paid", urgentAfterMinutes: 15 },
-  fulfillment_delayed: { title: "تحویل با تأخیر", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل آن‌ها با خطا تکرار می‌شود.", href: "/orders?status=paid", urgentAfterMinutes: 15 },
+  fulfillment_manual_review: { title: "تحویل نیازمند بررسی", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل خودکار آن‌ها متوقف شده است.", href: "/orders?fulfillment=manual_review", urgentAfterMinutes: 15 },
+  fulfillment_delayed: { title: "تحویل با تأخیر", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل آن‌ها با خطا تکرار می‌شود.", href: "/orders?fulfillment=delayed", urgentAfterMinutes: 15 },
   services_error: { title: "سرویس‌های دارای خطا", hint: "سرویس‌هایی که ساخت یا همگام‌سازی آن‌ها به خطا خورده است.", href: "/services?state=error", urgentAfterMinutes: 60 },
   provider_operations_uncertain: { title: "عملیات نامطمئن سرویس‌دهنده", hint: "نتیجهٔ عملیات روی پنل معلوم نیست و تا روشن‌شدن تکرار نمی‌شود.", href: "/services", urgentAfterMinutes: 30 },
   sms_unprocessed: { title: "پیامک‌های در صف پردازش", hint: "پیامک‌های دریافتی که هنوز تفسیر نشده‌اند.", href: "/sms", urgentAfterMinutes: 10 },
@@ -63,8 +63,15 @@ export function actionItems(overview: Overview | null, now = Date.now()): (Signa
 
 export type PulseStatus = "healthy" | "warning" | "error" | "stale" | "unavailable";
 
+// Readiness and heartbeat rows are live observations at `observed_at`.
 export const PULSE_LABELS: Record<PulseStatus, string> = {
-  healthy: "سالم (تأییدشده)", warning: "نیازمند توجه", error: "خطا", stale: "قدیمی", unavailable: "نامشخص",
+  healthy: "سالم در زمان مشاهده", warning: "نیازمند توجه", error: "خطا", stale: "قدیمی", unavailable: "نامشخص",
+};
+
+// PasarGuard group verification is a recorded past check, never live panel health; it gets its
+// own wording so a recent verification cannot read as "provider healthy".
+export const PROVIDER_LABELS: Record<PulseStatus, string> = {
+  healthy: "تأیید اخیر گروه‌ها", warning: "بدون اتصال یا تأیید", error: "خطا", stale: "تأیید قدیمی", unavailable: "نامشخص",
 };
 
 // The overview is a snapshot; once it is older than this on screen it is marked stale.

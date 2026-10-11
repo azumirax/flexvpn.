@@ -247,3 +247,45 @@ def test_search_input_validation(browser):
     assert browser.get("/admin/search").status_code == 422
     # Out-of-range numbers are not Telegram IDs and never reach an integer comparison.
     assert browser.get("/admin/search", params={"q": "9" * 19}).json()["interpreted_as"] == "text"
+
+
+def test_orders_fulfillment_filter_uses_stored_delivery_state(
+    engine, setup, data, browser, monkeypatch
+):
+    from flexvpn.models import PaidFulfillment
+
+    order, _, _ = pending_review(engine, setup, data, monkeypatch)
+    reader, _ = make_admin(engine, [(P.ORDERS_READ, "global")])
+    orders = as_admin(browser, reader)
+
+    def ids(value: str) -> list[str]:
+        response = orders.get("/admin/orders", params={"fulfillment": value})
+        assert response.status_code == 200, response.text
+        return [item["id"] for item in response.json()["items"]]
+
+    assert ids("manual_review") == [] and ids("delayed") == []
+    listed = orders.get("/admin/orders").json()["items"]
+    assert listed[0]["fulfillment_state"] is None
+    with Session(engine) as session, session.begin():
+        session.add(
+            PaidFulfillment(order_id=order.id, state="manual_review", first_problem_at=func.now())
+        )
+    assert ids("manual_review") == [str(order.id)] and ids("delayed") == ids("pending") == []
+    assert orders.get("/admin/orders").json()["items"][0]["fulfillment_state"] == "manual_review"
+    with Session(engine) as session, session.begin():
+        session.execute(
+            update(PaidFulfillment)
+            .where(PaidFulfillment.order_id == order.id)
+            .values(state="pending")
+        )
+    # "delayed" = pending with a recorded problem, the same rule as the overview signal.
+    assert ids("delayed") == ids("pending") == [str(order.id)] and ids("manual_review") == []
+    assert ids("delivered") == []
+    assert orders.get("/admin/orders", params={"fulfillment": "lost"}).status_code == 422
+    reviewer, _ = make_admin(engine, [(P.PAYMENT_REVIEW_READ, "global")])
+    assert (
+        as_admin(browser, reviewer)
+        .get("/admin/orders", params={"fulfillment": "delayed"})
+        .status_code
+        == 403
+    )

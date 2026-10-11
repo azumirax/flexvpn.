@@ -3,6 +3,8 @@ import Script from "next/script";
 
 import { PlatformProvider } from "../components/platform";
 import { SessionProvider } from "../components/session";
+import { ThemeProvider } from "../components/theme";
+import { THEME_BOOT_SCRIPT } from "../lib/theme";
 import "./globals.css";
 
 export const metadata: Metadata = { title: "Flex OS · مدیریت فلکس وی‌پی‌ان", robots: { index: false, follow: false } };
@@ -10,11 +12,18 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="fa" dir="rtl">
+    // suppressHydrationWarning: the boot script sets data-theme on <html> before React hydrates.
+    <html lang="fa" dir="rtl" data-theme="light" suppressHydrationWarning>
+      <head>
+        {/* Applies the saved appearance before first paint (no light/dark flash). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+      </head>
       <body>
         <Script src="https://telegram.org/js/telegram-web-app.js" strategy="beforeInteractive" />
         <PlatformProvider>
-          <SessionProvider>{children}</SessionProvider>
+          <ThemeProvider>
+            <SessionProvider>{children}</SessionProvider>
+          </ThemeProvider>
         </PlatformProvider>
       </body>
     </html>

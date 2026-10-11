@@ -10,6 +10,7 @@ import { Sheet } from "./layers";
 import { OverviewProvider, useOverview } from "./overview";
 import { useAdmin } from "./session";
 import { Spotlight } from "./spotlight";
+import { ThemeSwitcher, useTheme } from "./theme";
 import { Icon, Kbd, StateCard, STATES } from "./ui";
 
 function useIsMac(): boolean {
@@ -32,6 +33,8 @@ function Frame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [more, setMore] = useState(false);
   const [search, setSearch] = useState(false);
+  const [appearance, setAppearance] = useState(false);
+  const { theme } = useTheme();
   const mac = useIsMac();
   const waiting = useWaiting();
   const granted = profile.permissions;
@@ -105,6 +108,9 @@ function Frame({ children }: { children: ReactNode }) {
           <span className="role-chip">{profile.is_owner ? "مالک" : "ادمین"}</span>
           <span dir="ltr">{name}</span>
         </span>
+        <button type="button" className="icon-button desktop-only" aria-label="ظاهر برنامه" title="ظاهر برنامه" aria-haspopup="dialog" onClick={() => setAppearance(true)}>
+          <Icon name={theme === "dark" ? "moon" : "sun"} />
+        </button>
         <button type="button" className="icon-button desktop-only" aria-label="خروج" title="خروج" onClick={() => void logout()}>
           <Icon name="logout" />
         </button>
@@ -159,6 +165,9 @@ function Frame({ children }: { children: ReactNode }) {
         <MoreSheet onNavigate={() => setMore(false)} />
       </Sheet>
       <Spotlight open={search} onClose={() => setSearch(false)} />
+      <Sheet open={appearance} title="ظاهر برنامه" onClose={() => setAppearance(false)}>
+        <ThemeSwitcher />
+      </Sheet>
     </div>
   );
 }
@@ -201,6 +210,7 @@ function MoreSheet({ onNavigate }: { onNavigate: () => void }) {
           </div>
         </section>
       ))}
+      <ThemeSwitcher />
       <div className="launcher-foot">
         <span className="who">
           <span className="role-chip">{profile.is_owner ? "مالک" : "ادمین"}</span>
