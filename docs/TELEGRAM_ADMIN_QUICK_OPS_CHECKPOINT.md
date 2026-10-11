@@ -139,7 +139,16 @@ and scope cover this customer. Every sub-screen keeps the customer context and r
 
 ## 6. Final verification and CI
 
-Recorded in the final report and in `docs/IMPLEMENTATION_STATUS.md` once observed.
+- Full backend suite (local PostgreSQL 16): 1421 passed, 3 failed on the first run. Two were
+  `test_health.py` readiness tests failing only because Redis was not running locally (4/4 pass
+  with Redis). One was a real snapshot assertion in `test_test_offer_migration.py` that lists
+  permission keys added by later migrations; `subscriptions.manual_free` was added there, after
+  which all 45 migration tests pass.
+- ruff check/format and strict mypy clean; `alembic upgrade head` + `alembic check`, downgrade to
+  0021 and re-upgrade verified; downgrade refused while a grant exists.
+- Admin web: lint, typecheck, `admin-web.mjs`, payment BFF test and production build pass (local
+  Node 22; CI uses Node 24).
+- GitHub CI on the pushed SHA: see the final report.
 
 ## 7. Owner questions
 
