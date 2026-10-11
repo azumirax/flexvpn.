@@ -159,8 +159,10 @@ debit/credit totals), `services` (subscriptions.read, no links/credentials), `in
   support callbacks (`menu:support`, `tk*`), payment status/late receipt (`pay-status:`, `pay-late:`)
   and their text states. Existing orders/payments, settlement, SMS ingestion, provider reconciliation
   and outbox delivery continue; no broadcast is sent. Auto-renew evaluates to `ADMIN_PAUSED`
-  (`engine_or_bot_paused`) while preserving `desired_enabled`. Re-enable from the Web or by the
-  owner break-glass CLI.
+  (`engine_or_bot_paused`) while preserving `desired_enabled`; as for any global pause since D.4,
+  a customer with auto-renew on receives at most one deduplicated «auto-renew paused» notice per
+  renewal cycle (no maintenance broadcast). After re-enabling, the next evaluation resumes the
+  normal attempt/order pipeline. Re-enable from the Web or by the owner break-glass CLI.
 - **Texts**: plain text, HTML-escaped by the bot; only `{{emoji:<registry key>}}` placeholders, rendered
   through the registry (custom emoji only where configured and enabled). Unknown placeholders or other
   braces are refused (409 `invalid_placeholder`). `null` restores the default. Optimistic revision
