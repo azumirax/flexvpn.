@@ -16,7 +16,7 @@ from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain, CategoryView, PlanView
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.common import ensure_current_membership
+from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
@@ -85,10 +85,12 @@ async def buy_menu(
         [button("خرید هدیه جدید", callback_data="gift:start")],
         [button("تمدید هدیه با کد", callback_data="giftcode:start")],
     ]
-    await edit_or_send(
+    intro = (await asyncio.to_thread(bot_domain.texts, ("store_intro",)))["store_intro"]
+    await screen(
         callback,
-        "<b>خرید سرویس</b>\nنوع خرید را انتخاب کنید.",
+        f"<b>خرید سرویس</b>\n{intro}".rstrip(),
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        await asyncio.to_thread(bot_domain.banner, "store"),
     )
 
 

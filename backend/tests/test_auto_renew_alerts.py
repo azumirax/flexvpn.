@@ -516,6 +516,7 @@ def test_worker_registration_and_bounded_selection(engine, active):
         "flexvpn.payment_operations",
         "flexvpn.customer_operations",
         "flexvpn.subscription_operations",
+        "flexvpn.backup_operations",
     }
     assert subscription_alerts.maintenance(engine, limit=1) == 1
     with pytest.raises(ValueError):

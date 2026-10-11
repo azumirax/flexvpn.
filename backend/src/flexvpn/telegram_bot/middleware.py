@@ -6,7 +6,7 @@ from typing import Any
 
 from aiogram import BaseMiddleware
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Chat, TelegramObject, User
+from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, User
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -89,3 +89,39 @@ class NavigationStateMiddleware(BaseMiddleware):
                 if not callback_data.startswith(FLOW_CALLBACKS.get(group, ())):
                     await state.clear()
         return await handler(event, data)
+
+
+# During maintenance ordinary customers keep support and existing-payment status continuity.
+MAINTENANCE_CALLBACKS = ("menu:support", "tk", "pay-status:", "pay-late:")
+MAINTENANCE_STATES = ("SupportInput", "LateReceipt")
+
+
+class MaintenanceMiddleware(BaseMiddleware):
+    """Global customer-bot availability switch; admins and continuity flows pass through."""
+
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: dict[str, Any],
+    ) -> Any:
+        customer = data.get("customer")
+        domain = data.get("bot_domain")
+        if customer is None or domain is None:
+            return await handler(event, data)
+        available, message = await asyncio.to_thread(domain.bot_available, customer)
+        if available:
+            return await handler(event, data)
+        callback_data = getattr(event, "data", None)
+        if isinstance(callback_data, str) and callback_data.startswith(MAINTENANCE_CALLBACKS):
+            return await handler(event, data)
+        state = data.get("state")
+        if isinstance(event, Message) and isinstance(state, FSMContext):
+            current = await state.get_state()
+            if current is not None and current.split(":", 1)[0] in MAINTENANCE_STATES:
+                return await handler(event, data)
+        if isinstance(event, Message | CallbackQuery):
+            from flexvpn.telegram_bot.routers.common import show_maintenance
+
+            await show_maintenance(event, message)
+        return None

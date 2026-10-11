@@ -150,6 +150,7 @@ class DeleteInput(BaseModel):
 def delete_backup(
     run_id: UUID, data: DeleteInput, request: Request, session: Database, actor: CurrentAdmin
 ) -> None:
+    require_admin_permission(session, actor, PermissionCode.BACKUPS_MANAGE)
     run = session.get(BackupRun, run_id)
     if run is None or run.archive_name != data.confirm_name:
         raise HTTPException(409, "confirmation_mismatch")
