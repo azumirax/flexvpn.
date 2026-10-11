@@ -45,6 +45,3 @@ export function raisesKeyboard(element: { tagName?: string; type?: string; isCon
     (element.type ?? "text").toLowerCase(),
   );
 }
-
-// Brand colours handed to Telegram so the host header/background never contrasts with the app.
-export const HOST_COLORS = { header: "#F5F9FC", background: "#F5F9FC" } as const;

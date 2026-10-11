@@ -13,7 +13,10 @@ import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts
 import { ADMIN_ROUTES, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
-import { actionItems, ago, countLabel, outboxStatus, providerStatus, readinessStatus, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
+import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
+import { bootTheme, contrast, parseMode, resolveTheme, THEME_BACKGROUND, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "../lib/theme.ts";
+import { FULFILLMENT_FILTER } from "../lib/finance.ts";
+import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
@@ -181,6 +184,87 @@ assert.equal(raisesKeyboard(null), false);
   assert.equal(ago(fresh, now), "۱ دقیقه پیش");
   assert.equal(ago(null, now), "—");
 }
+
+// --- Graphite theme: default Light, explicit modes win, System follows Telegram then the OS.
+assert.equal(parseMode(null), "light");
+assert.equal(parseMode("garbage"), "light");
+assert.equal(parseMode("dark"), "dark");
+assert.equal(parseMode("system"), "system");
+assert.equal(resolveTheme("light", { telegram: "dark", prefersDark: true }), "light");
+assert.equal(resolveTheme("dark", { telegram: "light", prefersDark: false }), "dark");
+assert.equal(resolveTheme("system", { telegram: "dark", prefersDark: false }), "dark");
+assert.equal(resolveTheme("system", { telegram: "light", prefersDark: true }), "light");
+assert.equal(resolveTheme("system", { telegram: null, prefersDark: true }), "dark");
+assert.equal(resolveTheme("system", { telegram: null, prefersDark: false }), "light");
+assert.ok(THEME_BOOT_SCRIPT.includes(JSON.stringify(THEME_STORAGE_KEY)));
+{
+  // The boot script runs before paint with only browser globals.
+  const run = ({ stored, hash = "", prefersDark = false, telegram, storageThrows = false }) => {
+    const dataset = {};
+    globalThis.window = {
+      localStorage: { getItem: (key) => { if (storageThrows) throw new Error("blocked"); return key === THEME_STORAGE_KEY ? stored ?? null : null; } },
+      location: { hash },
+      matchMedia: () => ({ matches: prefersDark }),
+      Telegram: telegram ? { WebApp: telegram } : undefined,
+    };
+    globalThis.document = { documentElement: { dataset } };
+    bootTheme(THEME_STORAGE_KEY);
+    delete globalThis.window;
+    delete globalThis.document;
+    return `${dataset.themeMode}:${dataset.theme}`;
+  };
+  assert.equal(run({}), "light:light");
+  assert.equal(run({ prefersDark: true }), "light:light");
+  assert.equal(run({ storageThrows: true, prefersDark: true }), "light:light");
+  assert.equal(run({ stored: "dark" }), "dark:dark");
+  assert.equal(run({ stored: "system", prefersDark: true }), "system:dark");
+  assert.equal(run({ stored: "system", prefersDark: false }), "system:light");
+  const params = (bg) => `#tgWebAppData=x&tgWebAppThemeParams=${encodeURIComponent(JSON.stringify({ bg_color: bg }))}&tgWebAppVersion=8.0`;
+  assert.equal(run({ stored: "system", hash: params("#17212b"), prefersDark: false }), "system:dark");
+  assert.equal(run({ stored: "system", hash: params("#ffffff"), prefersDark: true }), "system:light");
+  assert.equal(run({ stored: "system", hash: "#tgWebAppThemeParams=%7Bbroken", prefersDark: true }), "system:dark");
+  assert.equal(run({ stored: "system", telegram: { initData: "x", colorScheme: "dark" } }), "system:dark");
+  // The WebApp object outside Telegram (no initData) never overrides the OS.
+  assert.equal(run({ stored: "system", telegram: { initData: "", colorScheme: "light" }, prefersDark: true }), "system:dark");
+  assert.equal(run({ stored: "light", hash: params("#000000") }), "light:light");
+}
+{
+  // WCAG contrast of the real CSS tokens (both themes): body text 4.5:1, filled buttons 4.5:1.
+  const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+  const block = (selector) => {
+    const start = css.indexOf(`${selector} {`);
+    assert.ok(start >= 0, selector);
+    return css.slice(start, css.indexOf("\n}", start));
+  };
+  const tokens = (text) => Object.fromEntries([...text.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1], m[2]]));
+  const light = tokens(block(":root"));
+  const dark = { ...light, ...tokens(block(':root[data-theme="dark"]')) };
+  assert.equal(light.bg.toLowerCase(), THEME_BACKGROUND.light.toLowerCase());
+  assert.equal(dark.bg.toLowerCase(), THEME_BACKGROUND.dark.toLowerCase());
+  const pairs = [
+    ["ink", "bg"], ["ink", "card"], ["ink", "surface"], ["ink", "input-bg"], ["muted", "card"], ["muted", "bg"],
+    ["muted", "surface"], ["primary", "card"], ["primary", "bg"], ["link", "card"], ["link", "bg"], ["link", "soft-2"], ["on-brand", "brand"],
+    ["on-brand", "brand-hover"], ["on-danger", "danger"], ["good", "good-bg"], ["warn", "warn-bg"], ["bad", "bad-bg"],
+    ["info", "info-bg"], ["on-toast", "toast-bg"], ["on-toast", "toast-good"], ["on-toast", "toast-bad"], ["primary", "soft-2"],
+  ];
+  for (const [name, palette] of [["light", light], ["dark", dark]]) {
+    for (const [fg, bg] of pairs) {
+      const ratio = contrast(palette[fg], palette[bg]);
+      assert.ok(ratio !== null && ratio >= 4.5, `${name}: --${fg} on --${bg} = ${ratio?.toFixed(2)}`);
+    }
+    // Icons and focus outlines are non-text UI: 3:1.
+    for (const bg of ["card", "bg", "soft-2"]) assert.ok(contrast(palette.accent, palette[bg]) >= 3, `${name}: accent on ${bg}`);
+  }
+}
+
+// --- Fulfillment filter matches the backend Literal; Mission Control links to exact queues.
+assert.deepEqual(Object.keys(FULFILLMENT_FILTER).sort(), ["delayed", "delivered", "manual_review", "pending"]);
+assert.equal(SIGNALS.fulfillment_manual_review.href, "/orders?fulfillment=manual_review");
+assert.equal(SIGNALS.fulfillment_delayed.href, "/orders?fulfillment=delayed");
+assert.equal(safeQuery(new URLSearchParams("fulfillment=delayed&page=1")), "fulfillment=delayed&page=1");
+// Recent group verification is a recorded check: never labelled as healthy/live.
+for (const text of Object.values(PROVIDER_LABELS)) assert.doesNotMatch(text, /سالم|زنده/);
+assert.match(PULSE_LABELS.healthy, /زمان مشاهده/);
 
 // --- Money: integer rials only; tomans ×10 exactly once.
 assert.equal(tomanToRials("150000"), 1_500_000);

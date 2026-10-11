@@ -175,8 +175,9 @@ const telegramStub = ({ version = "8.0", colorScheme = "light", stable = 0 } = {
     BackButton: { show() { __tg.calls.push('back:show'); __tg.backVisible = true; }, hide() { __tg.backVisible = false; }, onClick(cb) { __tg.back = cb; }, offClick(cb) { if (__tg.back === cb) __tg.back = null; } },
   } };`;
 
-async function context(role, options = {}) {
+async function context(role, options = {}, theme = process.env.THEME ?? null) {
   const ctx = await browser.newContext({ locale: "fa-IR", ...options });
+  if (theme) await ctx.addInitScript((mode) => { try { localStorage.setItem("flexos:theme", mode); } catch {} }, theme);
   await ctx.addCookies([{ name: "__Host-flexvpn_admin_session", value: credentialFor(role), domain: "localhost", path: "/", secure: true, httpOnly: true, sameSite: "Strict" }]);
   await ctx.route(/telegram\.org/, (route) => route.abort());
   return ctx;

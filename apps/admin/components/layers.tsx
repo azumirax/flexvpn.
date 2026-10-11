@@ -3,6 +3,9 @@
 // Transient layers (sheets, dialogs, Spotlight) and Back behaviour. Each open layer owns one
 // history entry, so browser Back, the Android back gesture and Telegram's BackButton close the
 // top layer first instead of leaving the Admin. Nested pages go back to their parent list.
+// A dirty form registers a non-modal *guard* layer the same way: Back reaches the guard's entry
+// first, the entry is restored and an in-app confirmation decides; "leave" performs exactly one
+// real navigation, so Back can never loop.
 
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -29,6 +32,8 @@ interface Layer {
   path?: string;
   // False while a mutation is in flight: Back/Escape then keep the layer open.
   canClose?: () => boolean;
+  // Unsaved-change guard: never modal (no scroll lock, no Escape); Back asks before leaving.
+  guard?: string;
 }
 
 interface LayerApi {
@@ -36,6 +41,9 @@ interface LayerApi {
   // Close from the UI; `after` runs once the layer's history entry is gone (e.g. to navigate).
   dismiss: (id: string, after?: () => void) => void;
   forget: (id: string) => void;
+  // In-app navigation that respects unsaved-change guards (asks first when one is active).
+  // `force` (after a successful save) releases guards without asking.
+  navigate: (href: string, options?: { replace?: boolean; force?: boolean }) => void;
   depth: number;
 }
 
@@ -51,14 +59,36 @@ export function LayerProvider({ children }: { children: ReactNode }) {
   const stack = useRef<Layer[]>([]);
   const pending = useRef<(() => void) | null>(null);
   const [depth, setDepth] = useState(0);
+  const [leave, setLeave] = useState<{ message: string; proceed: () => void } | null>(null);
   const router = useRouter();
   const pathname = usePathname();
   const visits = useRef(0);
+  const leaving = useRef(leave);
+  useEffect(() => {
+    leaving.current = leave;
+  }, [leave]);
 
   const sync = useCallback(() => {
     setDepth(stack.current.length);
-    document.documentElement.classList.toggle("scroll-locked", stack.current.length > 0);
+    document.documentElement.classList.toggle("scroll-locked", stack.current.some((layer) => !layer.guard));
   }, []);
+
+  const guardMessage = useCallback(() => [...stack.current].reverse().find((layer) => layer.guard)?.guard ?? null, []);
+
+  // Drop every layer and its history entries in one step, then run `after` (navigation).
+  const leaveAll = useCallback(
+    (after: () => void, extra = 0) => {
+      const entries = stack.current.filter((layer) => !layer.popped).length;
+      const closing = stack.current.splice(0);
+      sync();
+      for (const layer of closing) if (!layer.guard) layer.close();
+      if (entries + extra > 0) {
+        pending.current = after;
+        window.history.go(-(entries + extra));
+      } else after();
+    },
+    [sync],
+  );
 
   useEffect(() => {
     visits.current += 1;
@@ -69,6 +99,20 @@ export function LayerProvider({ children }: { children: ReactNode }) {
       const top = stack.current[stack.current.length - 1];
       if (top && topLayerState() !== top.id && top.canClose && !top.canClose()) {
         window.history.pushState({ ...(window.history.state ?? {}), [KEY]: top.id }, "");
+        return;
+      }
+      if (top?.guard && topLayerState() !== top.id && !pending.current) {
+        // Back reached a dirty form: restore its entry and ask. Leaving goes one page back
+        // (or to the parent list when this page was opened directly).
+        window.history.pushState({ ...(window.history.state ?? {}), [KEY]: top.id }, "");
+        setLeave({
+          message: top.guard,
+          proceed: () => {
+            const parent = parentPath(window.location.pathname);
+            if (visits.current > 1) leaveAll(() => undefined, 1);
+            else leaveAll(() => (parent ? router.replace(parent) : undefined));
+          },
+        });
         return;
       }
       if (top && topLayerState() !== top.id) {
@@ -82,19 +126,38 @@ export function LayerProvider({ children }: { children: ReactNode }) {
       after?.();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !stack.current.length) return;
-      event.preventDefault();
+      if (event.key !== "Escape") return;
+      if (leaving.current) {
+        event.preventDefault();
+        setLeave(null);
+        return;
+      }
       const top = stack.current[stack.current.length - 1];
+      if (!top || top.guard) return;
+      event.preventDefault();
       if (top.canClose && !top.canClose()) return;
       window.history.back();
     };
+    // In-app links while a form is dirty: ask first, then navigate once.
+    const click = (event: MouseEvent) => {
+      const message = guardMessage();
+      if (!message || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+      const href = anchor?.getAttribute("href") ?? "";
+      if (!anchor || anchor.getAttribute("target") === "_blank" || !href.startsWith("/") || href === window.location.pathname) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setLeave({ message, proceed: () => leaveAll(() => router.push(href)) });
+    };
     window.addEventListener("popstate", pop);
     document.addEventListener("keydown", escape);
+    document.addEventListener("click", click, true);
     return () => {
       window.removeEventListener("popstate", pop);
       document.removeEventListener("keydown", escape);
+      document.removeEventListener("click", click, true);
     };
-  }, [sync]);
+  }, [sync, guardMessage, leaveAll, router]);
 
   const api = useMemo<LayerApi>(
     () => ({
@@ -128,9 +191,16 @@ export function LayerProvider({ children }: { children: ReactNode }) {
         sync();
         if (!layer.popped && topLayerState() === id && window.location.pathname === layer.path) window.history.back();
       },
+      navigate(href, options) {
+        const go = () => (options?.replace ? router.replace(href) : router.push(href));
+        const message = options?.force ? null : guardMessage();
+        if (message) setLeave({ message, proceed: () => leaveAll(go) });
+        else if (stack.current.length) leaveAll(go);
+        else go();
+      },
       depth,
     }),
-    [depth, sync],
+    [depth, sync, guardMessage, leaveAll, router],
   );
 
   // Telegram BackButton mirrors the same rule: visible for an open layer or a nested page.
@@ -154,7 +224,43 @@ export function LayerProvider({ children }: { children: ReactNode }) {
     return () => button.offClick(onBack);
   }, [depth, parent, router]);
 
-  return <Context.Provider value={api}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={api}>
+      {children}
+      {leave ? (
+        <LeaveDialog
+          message={leave.message}
+          onStay={() => setLeave(null)}
+          onLeave={() => {
+            const proceed = leave.proceed;
+            setLeave(null);
+            proceed();
+          }}
+        />
+      ) : null}
+    </Context.Provider>
+  );
+}
+
+function LeaveDialog({ message, onStay, onLeave }: { message: string; onStay: () => void; onLeave: () => void }) {
+  const box = useFocusTrap(true);
+  const titleId = useId();
+  return (
+    <div className="overlay" role="presentation">
+      <div ref={box} className="dialog card" role="alertdialog" aria-modal="true" aria-labelledby={titleId}>
+        <h2 id={titleId}>تغییرات ذخیره نشده</h2>
+        <p className="dialog-body">{message}</p>
+        <div className="row end">
+          <button type="button" className="button ghost" data-autofocus onClick={onStay}>
+            ماندن و ادامهٔ ویرایش
+          </button>
+          <button type="button" className="button danger" onClick={onLeave}>
+            خروج بدون ذخیره
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function useLayers(): LayerApi {
@@ -180,6 +286,19 @@ export function useLayer(open: boolean, onClose: () => void, busy = false): (aft
     // eslint-disable-next-line react-hooks/exhaustive-deps -- register once per open
   }, [open, id]);
   return useCallback((after?: () => void) => layers.dismiss(id, after), [layers, id]);
+}
+
+// While `dirty`, this page owns a guard entry: Back/Forward, Android Back, Telegram BackButton
+// and in-app links ask before discarding edits. Clearing `dirty` releases the entry.
+export function useLeaveGuard(dirty: boolean, message: string) {
+  const layers = useLayers();
+  const id = useId();
+  useEffect(() => {
+    if (!dirty) return;
+    layers.open({ id, close: () => undefined, popped: false, guard: message });
+    return () => layers.forget(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- register once per dirty period
+  }, [dirty, id, message]);
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';

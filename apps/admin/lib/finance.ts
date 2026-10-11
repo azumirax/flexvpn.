@@ -14,6 +14,11 @@ export const ATTEMPT_STATUS: Record<string, string> = {
 export const FUNDING_MODE: Record<string, string> = { cash: "نقدی", bonus: "اعتبار هدیه", combined: "ترکیبی" };
 export const HOLD_STATUS: Record<string, string> = { active: "رزرو فعال", released: "آزادشده", consumed: "مصرف‌شده" };
 export const FULFILLMENT: Record<string, string> = { pending: "در انتظار تحویل", delivered: "تحویل‌شده", manual_review: "نیازمند بررسی" };
+// Orders-list filter values accepted by GET /admin/orders?fulfillment= ("delayed" = pending with a
+// recorded delivery problem, the same rule as the Mission Control signal).
+export const FULFILLMENT_FILTER: Record<string, string> = {
+  manual_review: "نیازمند بررسی", delayed: "با تأخیر (خطای تکرارشونده)", pending: "در انتظار تحویل", delivered: "تحویل‌شده",
+};
 export const DECISIONS: Record<string, string> = {
   ACCEPT: "تأیید برای سفارش", AUTO_ACCEPT: "تأیید خودکار", CASH_CREDIT: "واریز به کیف پول نقدی", REJECT: "رد / نامرتبط",
 };

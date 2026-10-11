@@ -15,6 +15,7 @@ import {
   countLabel,
   outboxStatus,
   providerStatus,
+  PROVIDER_LABELS,
   PULSE_LABELS,
   pulseTone,
   readinessStatus,
@@ -62,12 +63,12 @@ export default function MissionControl() {
     refreshIfOlder(60_000);
   }, [refreshIfOlder]);
 
-  const pulse: { label: string; status: PulseStatus }[] = data
+  const pulse: { label: string; status: PulseStatus; labels?: Record<PulseStatus, string> }[] = data
     ? [
         { label: "پایگاه داده", status: readinessStatus(data.readiness?.database) },
         { label: "صف و کش (Redis)", status: readinessStatus(data.readiness?.redis) },
         ...(data.sms_devices ? [{ label: "گوشی‌های پیامک", status: smsStatus(data.sms_devices) }] : []),
-        ...(data.providers ? [{ label: "سرویس‌دهنده", status: providerStatus(data.providers) }] : []),
+        ...(data.providers ? [{ label: "تأیید گروه‌های سرویس‌دهنده", status: providerStatus(data.providers), labels: PROVIDER_LABELS }] : []),
         ...(data.outbox ? [{ label: "صف پردازش", status: outboxStatus(data.outbox) }] : []),
       ]
     : [];
@@ -160,10 +161,10 @@ export default function MissionControl() {
           <Link href="/pulse" className="action-card" data-urgency={worst ? (worst.status === "error" ? "urgent" : "attention") : "clear"}>
             <span className="ac-icon"><Icon name="pulse" /></span>
             <span className="ac-text">
-              <strong>{worst ? `${worst.label}: ${PULSE_LABELS[worst.status]}` : "نشانه‌های بررسی‌شده سالم هستند"}</strong>
+              <strong>{worst ? `${worst.label}: ${(worst.labels ?? PULSE_LABELS)[worst.status]}` : "در نشانه‌های بررسی‌شده مشکلی دیده نشد"}</strong>
               <span>{pulse.map((entry) => `${entry.label} ${entry.status === "healthy" ? "✓" : "•"}`).join("  ")}</span>
             </span>
-            <span className={`chip ${pulseTone(worst?.status ?? "healthy")}`}>{PULSE_LABELS[worst?.status ?? "healthy"]}</span>
+            <span className={`chip ${pulseTone(worst?.status ?? "healthy")}`}>{worst ? (worst.labels ?? PULSE_LABELS)[worst.status] : "بدون مشکل مشاهده‌شده"}</span>
           </Link>
         </>
       ) : null}

@@ -12,6 +12,7 @@ import {
   countLabel,
   outboxStatus,
   providerStatus,
+  PROVIDER_LABELS,
   PULSE_LABELS,
   pulseTone,
   readinessStatus,
@@ -21,7 +22,7 @@ import {
 } from "../../lib/operations";
 import { routeFor } from "../../lib/routes";
 
-function Row({ title, status, detail }: { title: string; status: PulseStatus; detail: ReactNode }) {
+function Row({ title, status, detail, labels = PULSE_LABELS }: { title: string; status: PulseStatus; detail: ReactNode; labels?: Record<PulseStatus, string> }) {
   const tone = pulseTone(status);
   return (
     <div className="pulse-row">
@@ -30,7 +31,7 @@ function Row({ title, status, detail }: { title: string; status: PulseStatus; de
         <strong>{title}</strong>
         <span>{detail}</span>
       </span>
-      <span className={`chip ${tone}`}>{PULSE_LABELS[status]}</span>
+      <span className={`chip ${tone}`}>{labels[status]}</span>
     </div>
   );
 }
@@ -85,9 +86,10 @@ export default function Pulse() {
             ) : null}
             {data.providers ? (
               <Row
-                title="سرویس‌دهنده (PasarGuard)"
+                title="تأیید گروه‌های PasarGuard"
+                labels={PROVIDER_LABELS}
                 status={providerStatus(data.providers)}
-                detail={`${data.providers.enabled_connections.toLocaleString("fa-IR")} اتصال فعال · آخرین تأیید گروه‌ها ${ago(data.providers.latest_group_verified_at)} (سلامت زندهٔ پنل اندازه‌گیری نمی‌شود)`}
+                detail={`${data.providers.enabled_connections.toLocaleString("fa-IR")} اتصال فعال · آخرین تأیید گروه‌ها ${ago(data.providers.latest_group_verified_at)}. این زمان آخرین بررسی ثبت‌شده است، نه سلامت زندهٔ پنل.`}
               />
             ) : null}
             {data.outbox ? (

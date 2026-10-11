@@ -53,7 +53,7 @@ export function isAllowedAdminCall(method: string, path: string): boolean {
 const QUERY_KEYS = new Set([
   "page", "page_size", "telegram_id", "username", "blocked", "assignment", "user_id", "state",
   "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
-  "outcome",
+  "outcome", "fulfillment",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 // Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.

@@ -6,7 +6,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { HOST_COLORS, keyboardInset, raisesKeyboard, TELEGRAM_FEATURES, versionAtLeast } from "../lib/platform";
+import { keyboardInset, raisesKeyboard, TELEGRAM_FEATURES, versionAtLeast } from "../lib/platform";
 
 type Handler = (payload?: { isStateStable?: boolean }) => void;
 
@@ -75,8 +75,8 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const guards = useRef(0);
 
-  // Telegram host: brand-coloured header/background (readable in light or dark host themes) and
-  // the stable viewport height, updated only once a resize settles to avoid thrashing.
+  // Telegram host: record its scheme and apply the stable viewport height, updated only once a
+  // resize settles to avoid thrashing.
   useEffect(() => {
     const app = telegram();
     if (!app) return;
@@ -84,16 +84,9 @@ export function PlatformProvider({ children }: { children: ReactNode }) {
     setInTelegram(true);
     const root = document.documentElement;
     root.dataset.host = "telegram";
+    // Host colours follow the app theme (components/theme.tsx); only record the host scheme here.
     const paint = () => {
       root.dataset.hostTheme = app.colorScheme === "dark" ? "dark" : "light";
-      if (supports(app, "headerColor")) {
-        try {
-          app.setHeaderColor?.(HOST_COLORS.header);
-          app.setBackgroundColor?.(HOST_COLORS.background);
-        } catch {
-          // Older clients may reject custom colours; the page still renders its own theme.
-        }
-      }
     };
     const resize: Handler = (payload) => {
       if (payload && payload.isStateStable === false) return;

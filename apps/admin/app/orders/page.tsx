@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { CustomerName, Money, type CustomerRef, type Paged } from "../../components/finance";
-import { linkedValue, useLoad, usePersistedState } from "../../components/hooks";
+import { linkedValues, useLoad, usePersistedState } from "../../components/hooks";
 import { Badge, Field, HelpTip, LoadGate, Pager, StateCard } from "../../components/ui";
-import { ATTEMPT_STATUS, ORDER_KIND, ORDER_STATUS, orderTone as statusTone, pageQuery } from "../../lib/finance";
+import { ATTEMPT_STATUS, FULFILLMENT, FULFILLMENT_FILTER, ORDER_KIND, ORDER_STATUS, orderTone as statusTone, pageQuery } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
 
@@ -24,17 +24,23 @@ interface OrderRow {
   created_at: string;
   latest_attempt_status: string | null;
   settled: boolean;
+  fulfillment_state?: string | null;
+  fulfillment_problem_at?: string | null;
 }
-interface Filters { status: string; kind: string; page: number }
-const EMPTY: Filters = { status: "", kind: "", page: 1 };
+interface Filters { status: string; kind: string; fulfillment: string; page: number }
+const EMPTY: Filters = { status: "", kind: "", fulfillment: "", page: 1 };
 
 export default function Orders() {
-  const [filters, setFilters] = usePersistedState<Filters>("orders", EMPTY, linkedValue("status", Object.keys(ORDER_STATUS)));
+  const [filters, setFilters] = usePersistedState<Filters>(
+    "orders",
+    EMPTY,
+    linkedValues({ status: Object.keys(ORDER_STATUS), fulfillment: Object.keys(FULFILLMENT_FILTER) }),
+  );
   const [draft, setDraft] = useState<Filters>(filters);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- show restored/linked filters in the form
   useEffect(() => setDraft(filters), [filters]);
   const { status, data, reload } = useLoad<Paged<OrderRow>>(
-    `/api/admin/orders?${pageQuery(filters.page, { status: filters.status, kind: filters.kind })}`,
+    `/api/admin/orders?${pageQuery(filters.page, { status: filters.status, kind: filters.kind, fulfillment: filters.fulfillment })}`,
   );
   const help = routeFor("/orders")?.help;
   return (
@@ -52,6 +58,12 @@ export default function Orders() {
             <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
               <option value="">همه</option>
               {Object.entries(ORDER_KIND).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            </select>
+          </Field>
+          <Field label="تحویل">
+            <select value={draft.fulfillment} onChange={(e) => setDraft({ ...draft, fulfillment: e.target.value })}>
+              <option value="">همه</option>
+              {Object.entries(FULFILLMENT_FILTER).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
             </select>
           </Field>
         </div>
@@ -79,6 +91,8 @@ export default function Orders() {
                   <span className="row">
                     <Badge tone={statusTone(order.status)}>{label(ORDER_STATUS, order.status)}</Badge>
                     {order.price_policy === "reseller_price" ? <Badge>قیمت نماینده</Badge> : null}
+                    {order.fulfillment_state === "manual_review" ? <Badge tone="bad">{FULFILLMENT.manual_review}</Badge> : null}
+                    {order.fulfillment_state === "pending" && order.fulfillment_problem_at ? <Badge tone="warn">تحویل با تأخیر</Badge> : null}
                     {order.latest_attempt_status && order.status !== "paid" ? (
                       <Badge>{label(ATTEMPT_STATUS, order.latest_attempt_status)}</Badge>
                     ) : null}

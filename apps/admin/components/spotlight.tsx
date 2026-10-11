@@ -4,7 +4,6 @@
 // filtered by the session's permissions; records come from the bounded, server-authorized
 // /api/admin/search adapter. Selecting a result only navigates; nothing is executed from here.
 
-import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { AVAILABILITY, label, SERVICE_KINDS, SERVICE_STATES } from "../lib/format";
@@ -22,7 +21,7 @@ import {
   type SearchHit,
 } from "../lib/spotlight";
 import { Icon, type Glyph } from "./icons";
-import { useFocusTrap, useLayer } from "./layers";
+import { useFocusTrap, useLayer, useLayers } from "./layers";
 import { useAdmin } from "./session";
 import { Kbd } from "./ui";
 
@@ -75,8 +74,8 @@ export function Spotlight({ open, onClose }: { open: boolean; onClose: () => voi
 
 function Palette({ onClose }: { onClose: () => void }) {
   const { profile, api } = useAdmin();
-  const router = useRouter();
   const dismiss = useLayer(true, onClose);
+  const layers = useLayers();
   const box = useFocusTrap(true);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -124,7 +123,8 @@ function Palette({ onClose }: { onClose: () => void }) {
 
   const go = (item: Item | undefined) => {
     if (!item) return;
-    dismiss(() => router.push(item.href));
+    // Closes Spotlight and navigates once; asks first when a form below has unsaved edits.
+    layers.navigate(item.href);
   };
 
   const keys = (event: React.KeyboardEvent<HTMLInputElement>) => {

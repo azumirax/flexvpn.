@@ -1,10 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { permissionLabel, SCOPE_HELP, scopeLabel } from "../lib/permissions";
 import { useAction, useLoad } from "./hooks";
+import { useLayers } from "./layers";
+import { useUnsavedGuard } from "./studio";
 import { useAdmin } from "./session";
 import { ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "./ui";
 
@@ -18,7 +19,7 @@ const GROUPS: Record<string, string> = {
 };
 
 export function RoleEditor({ role }: { role: RoleData | null }) {
-  const router = useRouter();
+  const layers = useLayers();
   const { profile } = useAdmin();
   const registry = useLoad<Registry[]>("/api/admin/permissions");
   const action = useAction();
@@ -41,8 +42,12 @@ export function RoleEditor({ role }: { role: RoleData | null }) {
     const result = role
       ? await action.run("POST", `/api/admin/roles/${role.id}`, { name: name.trim(), permissions, expected_version: role.version })
       : await action.run("POST", "/api/admin/roles", { name: name.trim(), permissions });
-    if (result.ok) router.push("/roles");
+    if (result.ok) layers.navigate("/roles", { force: true });
   };
+  const initial = JSON.stringify(Object.fromEntries((role?.permissions ?? []).map((g) => [g.code, g.scope])));
+  const sortedPicked = JSON.stringify(Object.fromEntries(Object.entries(picked).sort(([a], [b]) => a.localeCompare(b))));
+  const sortedInitial = JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(initial) as Record<string, string>).sort(([a], [b]) => a.localeCompare(b))));
+  useUnsavedGuard(!readOnly && (name.trim() !== (role?.name ?? "").trim() || sortedPicked !== sortedInitial), "تغییرات این نقش ذخیره نشده است. بدون ذخیره خارج می‌شوید؟");
 
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); setConfirming(true); }}>

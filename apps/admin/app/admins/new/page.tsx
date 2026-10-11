@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { useAction, useLoad } from "../../../components/hooks";
+import { useLayers } from "../../../components/layers";
+import { useUnsavedGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, Notice } from "../../../components/ui";
 import { normalizeDigits } from "../../../lib/money";
 import { telegramLabel } from "../../../lib/format";
@@ -13,7 +14,7 @@ interface Identity { user_id: string; telegram_id: number; username: string | nu
 interface Role { id: string; name: string; is_system: boolean }
 
 export default function NewAdmin() {
-  const router = useRouter();
+  const layers = useLayers();
   const lookup = useAction();
   const create = useAction();
   const roles = useLoad<Role[]>("/api/admin/roles");
@@ -39,8 +40,9 @@ export default function NewAdmin() {
       user_id: identity.user_id,
       role_ids: picked,
     });
-    if (result.ok) router.push(`/admins/${result.data.id}`);
+    if (result.ok) layers.navigate(`/admins/${result.data.id}`, { force: true });
   };
+  useUnsavedGuard(Boolean(telegram.trim() || picked.length), "افزودن ادمین تکمیل نشده است. بدون ذخیره خارج می‌شوید؟");
 
   return (
     <>

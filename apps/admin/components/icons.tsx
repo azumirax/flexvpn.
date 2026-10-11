@@ -6,10 +6,13 @@ import type { IconKey } from "../lib/routes";
 
 export type Glyph =
   | IconKey | "logout" | "info" | "alert" | "refresh" | "lock" | "telegram" | "check" | "close" | "chevron"
-  | "back" | "copy" | "clock" | "plus" | "spark" | "external";
+  | "back" | "copy" | "clock" | "plus" | "spark" | "external" | "sun" | "moon" | "auto";
 
 const PATHS: Record<Glyph, ReactNode> = {
   close: <path d="M6 6l12 12M18 6 6 18" />,
+  sun: <path d="M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />,
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
+  auto: <path d="M12 21a9 9 0 1 0 0-18v18zM12 3a9 9 0 0 1 0 18" />,
   chevron: <path d="M14 6l-6 6 6 6" />,
   back: <path d="M10 6l6 6-6 6" />,
   copy: <path d="M9 9h10v11H9zM5 15V4h10" />,

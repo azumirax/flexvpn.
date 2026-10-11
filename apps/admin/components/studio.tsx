@@ -6,13 +6,15 @@
 
 import { useEffect, useId, useState, type ReactNode } from "react";
 
+import { useLeaveGuard } from "./layers";
 import { usePlatform } from "./platform";
 
-// Warns before losing unsaved edits: browser unload, Telegram close (when supported) and in-app
-// link navigation. Browser Back inside the SPA is not blocked; the form state is simply kept
-// until the page unmounts.
+// Protects unsaved edits: browser Back/Forward, Android Back and Telegram BackButton (history
+// guard with an in-app confirmation), in-app links, browser unload, and Telegram close (when
+// supported). Clearing `dirty` releases every guard.
 export function useUnsavedGuard(dirty: boolean, message = "تغییرات ذخیره نشده‌اند. از این صفحه خارج می‌شوید؟") {
   const { guardClosing } = usePlatform();
+  useLeaveGuard(dirty, message);
   useEffect(() => {
     if (!dirty) return;
     guardClosing(true);
@@ -20,24 +22,12 @@ export function useUnsavedGuard(dirty: boolean, message = "تغییرات ذخی
       event.preventDefault();
       event.returnValue = "";
     };
-    const click = (event: MouseEvent) => {
-      const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
-      if (!anchor || event.defaultPrevented || anchor.getAttribute("target") === "_blank") return;
-      const href = anchor.getAttribute("href") ?? "";
-      if (!href.startsWith("/") || href === window.location.pathname) return;
-      if (!window.confirm(message)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
     window.addEventListener("beforeunload", unload);
-    document.addEventListener("click", click, true);
     return () => {
       guardClosing(false);
       window.removeEventListener("beforeunload", unload);
-      document.removeEventListener("click", click, true);
     };
-  }, [dirty, guardClosing, message]);
+  }, [dirty, guardClosing]);
 }
 
 // Form + live preview. Desktop: two columns. Phone: a segmented switch between the two panes so

@@ -144,9 +144,16 @@ function FulfillmentNote() {
   const delayed = data?.signals.find((item) => item.key === "fulfillment_delayed");
   if (!manual && !delayed) return null;
   return (
-    <p className="notice warn" role="status">
-      تحویل نیازمند بررسی: {manual ? countLabel(manual) : "—"} · تحویل با تأخیر: {delayed ? countLabel(delayed) : "—"}
-    </p>
+    <div className="stack tight">
+      <Link href="/orders?fulfillment=manual_review" className="flow-item">
+        <strong>تحویل نیازمند بررسی: {manual ? countLabel(manual) : "—"}</strong>
+        <span className="muted">{manual?.oldest_at ? `قدیمی‌ترین ${ago(manual.oldest_at)}` : "موردی نیست"}</span>
+      </Link>
+      <Link href="/orders?fulfillment=delayed" className="flow-item">
+        <strong>تحویل با تأخیر: {delayed ? countLabel(delayed) : "—"}</strong>
+        <span className="muted">{delayed?.oldest_at ? `اولین خطا ${ago(delayed.oldest_at)}` : "موردی نیست"}</span>
+      </Link>
+    </div>
   );
 }
 

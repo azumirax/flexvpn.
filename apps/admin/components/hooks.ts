@@ -131,6 +131,18 @@ export function usePersistedState<T>(
   return [value, update];
 }
 
+// Several allow-listed query values at once; null when none of them is present and valid.
+export function linkedValues<K extends string>(spec: Record<K, readonly string[]>) {
+  return (params: URLSearchParams): Partial<Record<K, string>> | null => {
+    const found: Partial<Record<K, string>> = {};
+    for (const name of Object.keys(spec) as K[]) {
+      const value = params.get(name);
+      if (value && spec[name].includes(value)) found[name] = value;
+    }
+    return Object.keys(found).length ? found : null;
+  };
+}
+
 // Accepts a single allow-listed query value, for deep links into list filters.
 export function linkedValue<K extends string>(name: K, allowed: readonly string[]) {
   return (params: URLSearchParams): Partial<Record<K, string>> | null => {
