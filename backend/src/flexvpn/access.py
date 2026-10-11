@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, exists, select, true
+from sqlalchemy import ColumnElement, exists, or_, select, true
 from sqlalchemy.orm import QueryableAttribute, Session
 
 from flexvpn.models import (
@@ -72,6 +72,9 @@ class PermissionCode(StrEnum):
     PRICING_MANAGE = "pricing.manage"
     SUBSCRIPTIONS_READ = "subscriptions.read"
     SUBSCRIPTIONS_MANAGE = "subscriptions.manage"
+    # Free (no order, no wallet) manual service from the Telegram quick panel; never implied
+    # by subscriptions.manage or by being an admin.
+    SUBSCRIPTIONS_MANUAL_FREE = "subscriptions.manual_free"
     TRIALS_READ = "trials.read"
     TRIALS_MANAGE = "trials.manage"
     PROVIDERS_READ = "providers.read"
@@ -95,6 +98,7 @@ SCOPABLE = frozenset(
         PermissionCode.USERS_BLOCK,
         PermissionCode.SUBSCRIPTIONS_READ,
         PermissionCode.SUBSCRIPTIONS_MANAGE,
+        PermissionCode.SUBSCRIPTIONS_MANUAL_FREE,
     }
 )
 
@@ -179,6 +183,8 @@ class CustomerScope:
 
     admin_id: UUID
     scope: Scope
+    # Set only where a permission's OWN scope also covers the admin's own verified account.
+    self_user_id: UUID | None = None
 
     @property
     def is_global(self) -> bool:
@@ -187,12 +193,15 @@ class CustomerScope:
     def user_filter(self, user_id_column: QueryableAttribute[UUID]) -> ColumnElement[bool]:
         if self.is_global:
             return true()
-        return user_id_column.in_(
+        assigned = user_id_column.in_(
             select(CustomerAssignment.user_id).where(CustomerAssignment.admin_id == self.admin_id)
         )
+        if self.self_user_id is not None:
+            return or_(assigned, user_id_column == self.self_user_id)
+        return assigned
 
     def visible(self, session: Session, user_id: UUID) -> bool:
-        if self.is_global:
+        if self.is_global or (self.self_user_id is not None and user_id == self.self_user_id):
             return True
         return (
             session.scalar(

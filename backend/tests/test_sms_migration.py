@@ -51,7 +51,7 @@ def test_phase3c_checkpoint_retains_payment_receipts_and_prior_history(
     command.upgrade(config, "head")
     command.check(config)
     assert snapshot() == before
-    assert migration_heads() == frozenset({"0021_reseller_orders_read"})
+    assert migration_heads() == frozenset({"0022_manual_free_permission"})
     with Session(engine) as session:
         assert session.scalar(select(PaymentReceipt.id))
 

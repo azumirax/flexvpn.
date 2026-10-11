@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -14,11 +15,17 @@ from sqlalchemy.orm import Session
 
 from flexvpn import inventory, subscriptions
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission, require_admin_scope
+from flexvpn.admin_sessions import (
+    AdminActor,
+    AuthenticatedAdmin,
+    require_admin_permission,
+    require_admin_scope,
+)
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.gifts import recipient_available
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
+    Admin,
     ManualService,
     ProviderBinding,
     ProviderConnection,
@@ -242,10 +249,30 @@ class ManualServiceInput(BaseModel):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+MANUAL_SERVICE_PERMISSIONS = frozenset(
+    {PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.SUBSCRIPTIONS_MANUAL_FREE}
+)
+
+
 def create_manual_service(
-    session: Session, actor: AuthenticatedAdmin, *, key: str, data: ManualServiceInput
+    session: Session,
+    actor: AdminActor,
+    *,
+    key: str,
+    data: ManualServiceInput,
+    permission: PermissionCode = PermissionCode.SUBSCRIPTIONS_MANAGE,
 ) -> UUID:
-    scope = require_admin_scope(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
+    """One admin-granted service on the plan's exact mapping: no order, payment or wallet effect.
+
+    The Web panel authorizes with subscriptions.manage; the Telegram quick panel passes the
+    dedicated subscriptions.manual_free, whose OWN scope also covers the admin's own account.
+    """
+    if permission not in MANUAL_SERVICE_PERMISSIONS:
+        raise ValueError("Unsupported manual-service authority")
+    scope = require_admin_scope(session, actor, permission)
+    if permission is PermissionCode.SUBSCRIPTIONS_MANUAL_FREE and not scope.is_global:
+        own_user = session.scalar(select(Admin.user_id).where(Admin.id == actor.admin_id))
+        scope = replace(scope, self_user_id=own_user)
     scope.ensure(session, data.user_id)  # before any idempotent replay; re-checked under lock
     pipeline_lock(session)
 

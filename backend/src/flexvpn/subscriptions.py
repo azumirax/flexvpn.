@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_scope
+from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_scope
 from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.models import (
     ProductProviderMapping,
@@ -718,7 +718,7 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
 
 
 def request_disable(
-    session: Session, actor: AuthenticatedAdmin, subscription_id: UUID, business_key: UUID
+    session: Session, actor: AdminActor, subscription_id: UUID, business_key: UUID
 ) -> ProviderOperation:
     """Audited intent only; the last confirmed state survives until verified success."""
     scope = require_admin_scope(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
@@ -757,7 +757,7 @@ def request_disable(
 
 
 def request_enable(
-    session: Session, actor: AuthenticatedAdmin, subscription_id: UUID, business_key: UUID
+    session: Session, actor: AdminActor, subscription_id: UUID, business_key: UUID
 ) -> ProviderOperation:
     scope = require_admin_scope(session, actor, PermissionCode.SUBSCRIPTIONS_MANAGE)
     subscription = _subscription(session, subscription_id)

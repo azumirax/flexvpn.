@@ -76,18 +76,30 @@ def test_admin_panel_entry_replaces_emoji_shortcut():
 
 
 def test_admin_panel_denies_without_fresh_permission(monkeypatch):
+    from flexvpn.access import Scope
+    from flexvpn.telegram_bot.admin_quick import QuickAccess
+    from flexvpn.telegram_bot.routers import admin_quick
+
     rendered = AsyncMock()
-    monkeypatch.setattr(admin_panel, "edit_or_send", rendered)
+    monkeypatch.setattr(admin_quick, "edit_or_send", rendered)
     callback = SimpleNamespace(data="admin:menu", answer=AsyncMock())
-    domain = SimpleNamespace(panel_permissions=MagicMock(return_value=set()))
-    asyncio.run(admin_panel.panel(callback, ACTOR, domain))
+    state = AsyncMock()
+    domain = SimpleNamespace(
+        quick_access=MagicMock(return_value=None),
+        emojis=MagicMock(return_value={}),
+        pending_review_count=MagicMock(return_value=None),
+        config=SimpleNamespace(admin_url="https://admin.example.test"),
+    )
+    asyncio.run(admin_quick.quick_menu(callback, ACTOR, domain, state))
     callback.answer.assert_awaited_with("دسترسی ندارید.", show_alert=True)
     rendered.assert_not_awaited()
-    domain.panel_permissions.return_value = {PermissionCode.SUPPORT_TICKETS_READ}
-    asyncio.run(admin_panel.panel(callback, ACTOR, domain))
+    domain.quick_access.return_value = QuickAccess(
+        False, {PermissionCode.SUPPORT_TICKETS_READ: Scope.GLOBAL}
+    )
+    asyncio.run(admin_quick.quick_menu(callback, ACTOR, domain, state))
     markup = rendered.await_args.args[2]
-    assert _texts(markup)[:1] == ["تیکت‌ها"] and "پیام همگانی" not in _texts(markup)
-    assert _texts(markup)[-1] == "بازگشت"  # depth 1: Back only.
+    # Ticket access alone: no quick operations, only «More» (tickets live there) and Back.
+    assert _texts(markup) == ["بیشتر …", "بازگشت"]
 
 
 def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
@@ -316,12 +328,14 @@ def test_order_intents_use_per_render_nonce_and_reject_nonce_free_callbacks(monk
     domain = SimpleNamespace(
         plan=MagicMock(return_value=plan),
         create_order=MagicMock(side_effect=lambda actor, product, key: keys.append(key) or created),
+        quick_access=MagicMock(return_value=None),  # an ordinary customer
     )
     query = SimpleNamespace(data=f"plan:{pack_uuid(product_id)}", answer=AsyncMock())
 
     async def exercise():
         await commerce.purchase_confirmation(query, ACTOR, domain)
         first = _order_markup_callback(rendered, "order-new:")
+        assert "🎁 ساخت رایگان سرویس" not in _texts(rendered.await_args.args[2])
         await commerce.purchase_confirmation(query, ACTOR, domain)
         second = _order_markup_callback(rendered, "order-new:")
         assert first != second and len(first.encode()) <= 64

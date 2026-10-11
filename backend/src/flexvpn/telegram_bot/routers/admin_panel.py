@@ -1,5 +1,7 @@
 """Telegram operational panel: tickets, broadcasts and receipt evidence.
 
+The panel home (`admin:menu`) lives in admin_quick; these screens are its existing tools.
+
 Button visibility follows current permissions, but every handler calls a domain service
 that rechecks RBAC in its own transaction. Ticket mutations carry the version shown on
 screen; a concurrent change by another admin is reported instead of being overwritten.
@@ -64,28 +66,6 @@ class AdminInput(StatesGroup):
 
 async def _deny(callback: CallbackQuery) -> None:
     await callback.answer(DENIED, show_alert=True)
-
-
-@router.callback_query(F.data == "admin:menu")
-async def panel(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
-) -> None:
-    permissions = await asyncio.to_thread(bot_domain.panel_permissions, customer)
-    if not permissions:
-        await _deny(callback)
-        return
-    rows = []
-    if PermissionCode.SUPPORT_TICKETS_READ in permissions:
-        rows.append([button("تیکت‌ها", callback_data="adm-tq:waiting:0", style="primary")])
-    if PermissionCode.BROADCASTS_MANAGE in permissions:
-        rows.append([button("پیام همگانی", callback_data="adm-bc")])
-    if PermissionCode.BOT_APPEARANCE_MANAGE in permissions:
-        rows.append([button("مدیریت ایموجی‌ها", callback_data="emoji:menu")])
-    await edit_or_send(
-        callback,
-        "<b>پنل مدیریت</b>\nبخش موردنظر را انتخاب کنید.",
-        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
-    )
 
 
 # Tickets.
@@ -418,12 +398,14 @@ async def receipt_file(
     except (ValueError, LookupError, OSError):
         await callback.answer("رسید در دسترس نیست.", show_alert=True)
         return
+    # Private financial evidence: protected from forwarding and saving in Telegram.
     await send_file(
         callback,
         payload.content,
         payload.content_type,
         payload.filename,
-        "رسید پرداخت — بررسی و تصمیم از پنل مدیریت انجام می‌شود.",
+        "رسید پرداخت — مشاهدهٔ رسید پرداخت را تأیید نمی‌کند؛ تصمیم را جداگانه ثبت کنید.",
+        protect=True,
     )
 
 

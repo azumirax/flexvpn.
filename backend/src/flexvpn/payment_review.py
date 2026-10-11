@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin
+from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
@@ -60,7 +60,7 @@ class ReviewView(BaseModel):
     decided_at: datetime | None
 
 
-def read_review(session: Session, actor: AuthenticatedAdmin, review_id: UUID) -> ReviewView:
+def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewView:
     authorize(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
     review = session.get(PaymentReview, review_id)
     if review is None:
@@ -119,7 +119,7 @@ def read_review(session: Session, actor: AuthenticatedAdmin, review_id: UUID) ->
 
 
 def decide_review(
-    session: Session, actor: AuthenticatedAdmin, review_id: UUID, data: DecisionInput, *, key: str
+    session: Session, actor: AdminActor, review_id: UUID, data: DecisionInput, *, key: str
 ) -> UUID:
     data = DecisionInput.model_validate(data)
     permission = {

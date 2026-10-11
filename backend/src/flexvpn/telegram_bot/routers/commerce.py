@@ -8,6 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
+from flexvpn.access import PermissionCode
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.renewal_codes import MESSAGES
 from flexvpn.support import sniff
@@ -149,6 +150,10 @@ async def purchase_confirmation(
             )
         ]
     ]
+    # Admin-only shortcut; the free-creation flow re-authorizes subscriptions.manual_free.
+    access = await asyncio.to_thread(bot_domain.quick_access, customer)
+    if access is not None and access.has(PermissionCode.SUBSCRIPTIONS_MANUAL_FREE):
+        rows.append([button("🎁 ساخت رایگان سرویس", callback_data=cb("qfp", product_id))])
     await edit_or_send(
         callback,
         text,
