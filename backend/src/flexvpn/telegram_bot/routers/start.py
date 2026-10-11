@@ -69,3 +69,16 @@ async def home(
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
     await show_dashboard(callback, bot_domain, customer)
+
+
+@router.callback_query(F.data == "maintenance:recheck")
+async def maintenance_recheck(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    # Reached only when the maintenance middleware lets the customer through again.
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    await show_dashboard(callback, bot_domain, customer)

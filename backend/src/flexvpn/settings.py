@@ -28,6 +28,23 @@ class Settings(BaseSettings):
     admin_session_lifetime_seconds: int = Field(default=28800, ge=60, le=86400)
     customer_payment_session_lifetime_seconds: int = Field(default=600, ge=60, le=900)
     telegram_init_data_max_age_seconds: int = Field(default=300, ge=60, le=600)
+    # Private backup archives (0700, outside any public/static path) and PostgreSQL client tools.
+    backup_root: Path = Path("/var/lib/flexvpn/backups")
+    backup_max_bytes: int = Field(default=5 * 1024**3, ge=1024 * 1024, le=200 * 1024**3)
+    pg_bin_dir: Path | None = None
+    # Optional dedicated Telegram backup destination; credentials come from the environment only.
+    backup_telegram_bot_token: SecretStr | None = None
+    backup_telegram_chat_id: int | None = None
+
+    @field_validator("backup_root")
+    @classmethod
+    def validate_backup_root(cls, root: Path) -> Path:
+        from flexvpn.storage import validate_root
+
+        return validate_root(root)
+
+    # Report exports above this many rows are refused (never silently truncated).
+    report_export_max_rows: int = Field(default=50_000, ge=1, le=1_000_000)
 
     @field_validator("admin_session_origins")
     @classmethod

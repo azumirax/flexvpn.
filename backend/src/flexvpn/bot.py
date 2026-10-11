@@ -14,7 +14,11 @@ from flexvpn.api import dependency_probe
 from flexvpn.bootstrap import BootstrapConfig, load_config
 from flexvpn.settings import Settings
 from flexvpn.telegram_bot.domain import BotDomain
-from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
+from flexvpn.telegram_bot.middleware import (
+    MaintenanceMiddleware,
+    NavigationStateMiddleware,
+    TrustedIdentityMiddleware,
+)
 from flexvpn.telegram_bot.routers import build_router
 from flexvpn.telegram_delivery import AiogramSender, run_forever
 
@@ -30,6 +34,9 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
     identity = TrustedIdentityMiddleware(engine)
     router.message.outer_middleware(identity)
     router.callback_query.outer_middleware(identity)
+    maintenance = MaintenanceMiddleware()
+    router.message.outer_middleware(maintenance)
+    router.callback_query.outer_middleware(maintenance)
     router.callback_query.middleware(NavigationStateMiddleware())
     dispatcher.include_router(router)
     # The same DB/schema/Redis readiness probe as the API, for the Telegram status screen.

@@ -9,6 +9,16 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    REPORT_EXPORTED = "report.exported"
+    BACKUP_CONFIGURED = "backup.configured"
+    BACKUP_CREATED = "backup.created"
+    BACKUP_DOWNLOADED = "backup.downloaded"
+    BACKUP_DELETED = "backup.deleted"
+    BACKUP_VERIFIED = "backup.verified"
+    MAINTENANCE_CHANGED = "maintenance.changed"
+    CONTENT_PUBLISHED = "content.published"
+    ASSET_UPLOADED = "asset.uploaded"
+    ASSET_ARCHIVED = "asset.archived"
     CUSTOMER_ASSIGNED = "customer.assigned"
     RESELLER_CHANGED = "reseller.changed"
     RESELLER_PRICE_SET = "reseller_price.set"
@@ -83,6 +93,9 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    REPORT_EXPORT = "report_export"
+    BACKUP = "backup"
+    MEDIA_ASSET = "media_asset"
     RESELLER = "reseller"
     RESELLER_PRICE = "reseller_price"
     TICKET = "ticket"

@@ -13,8 +13,10 @@ from sqlalchemy.engine import Engine
 from flexvpn.admin_auth import router as admin_session_router
 from flexvpn.admin_console_api import router as admin_console_router
 from flexvpn.admin_management_api import router as admin_management_router
+from flexvpn.backups_api import router as backups_router
 from flexvpn.catalog_api import router as catalog_router
 from flexvpn.communications_api import router as communications_router
+from flexvpn.content_api import router as content_router
 from flexvpn.customer_admin_api import router as customer_admin_router
 from flexvpn.customer_payment_api import router as customer_payment_router
 from flexvpn.finance_admin_api import router as finance_admin_router
@@ -23,6 +25,7 @@ from flexvpn.operations_api import router as operations_router
 from flexvpn.payment_api import router as payment_router
 from flexvpn.refund_api import router as refund_router
 from flexvpn.renewal_admin_api import router as renewal_admin_router
+from flexvpn.reports_api import router as reports_router
 from flexvpn.reseller_admin_api import router as reseller_admin_router
 from flexvpn.schema import migration_heads
 from flexvpn.settings import Settings
@@ -96,6 +99,9 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
     app.include_router(operations_router)
     app.include_router(support_admin_router)
     app.include_router(communications_router)
+    app.include_router(reports_router)
+    app.include_router(backups_router)
+    app.include_router(content_router)
     check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())
     app.state.readiness = check
 
