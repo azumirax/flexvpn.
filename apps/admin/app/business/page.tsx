@@ -7,8 +7,8 @@ import { useLoad } from "../../components/hooks";
 import { useAdmin } from "../../components/session";
 import { LoadGate, Notice, PageHeader, Pager, StateCard, StatusChip } from "../../components/ui";
 import {
-  bars, change, seriesLabel, TOP_PERIODS, toman,
-  type Dashboard, type Period, type Series, type TopCustomers,
+  change, seriesLabel, signedBars, TOP_PERIODS, toman,
+  type Dashboard, type Period, type Series, type SeriesPoint, type TopCustomers,
 } from "../../lib/b3";
 import { dateTime, telegramLabel } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
@@ -40,7 +40,8 @@ function PeriodBreakdown({ title, period, compare, compareLabel }: { title: stri
         <Kpi label="تخفیف داده‌شده" value={toman(sales.discount_rial)} hint={`قیمت فهرست: ${toman(sales.gross_list_rial)}`} />
       </div>
       <dl className="facts stacked">
-        <dt>سهم کیف پول نقدی</dt><dd><span className="money">{toman(sales.wallet_cash_rial)}</span></dd>
+        <dt>سهم کیف پول نقدی</dt>
+        <dd><span className="money">{toman(sales.wallet_cash_rial)}</span> (اثبات‌شده از واریز بانکی: <span className="money">{toman(sales.wallet_cash_real_money_rial)}</span>)</dd>
         <dt>سهم اعتبار هدیه</dt><dd><span className="money">{toman(sales.promotional_rial)}</span></dd>
         <dt>سهم پرداخت بانکی</dt><dd><span className="money">{toman(sales.bank_rial)}</span></dd>
         <dt>افزایش یکتای پرداخت (جدا از فروش)</dt><dd><span className="money">{toman(sales.uplift_rial)}</span></dd>
@@ -58,40 +59,49 @@ function PeriodBreakdown({ title, period, compare, compareLabel }: { title: stri
 
 function SalesChart() {
   const [granularity, setGranularity] = useState<"day" | "month">("day");
+  const [metric, setMetric] = useState<"sales" | "profit">("sales");
   const length = granularity === "day" ? 30 : 12;
   const load = useLoad<Series>(`/api/admin/business/sales-series?granularity=${granularity}&length=${length}`);
   const points = load.data?.granularity === granularity ? load.data.points : [];
-  const heights = bars(points.map((p) => p.net_service_rial), 120);
+  const value = (p: SeriesPoint) => (metric === "sales" ? p.net_service_rial : p.net_profit_rial);
+  const geometry = signedBars(points.map(value), 120);
   const width = Math.max(points.length, 1) * 16;
-  const total = points.reduce((sum, p) => sum + p.net_service_rial, 0);
+  const total = points.reduce((sum, p) => sum + value(p), 0);
+  const empty = points.every((p) => p.count === 0 && p.net_profit_rial === 0);
   return (
     <section className="card stack">
       <div className="section-head">
-        <h2>روند فروش خالص</h2>
-        <div className="tabs" role="tablist" aria-label="بازهٔ نمودار">
-          <button type="button" role="tab" aria-selected={granularity === "day"} onClick={() => setGranularity("day")}>۳۰ روز</button>
-          <button type="button" role="tab" aria-selected={granularity === "month"} onClick={() => setGranularity("month")}>۱۲ ماه شمسی</button>
+        <h2>{metric === "sales" ? "روند فروش خالص" : "روند سود خالص"}</h2>
+        <div className="row">
+          <div className="tabs" role="tablist" aria-label="شاخص نمودار">
+            <button type="button" role="tab" aria-selected={metric === "sales"} onClick={() => setMetric("sales")}>فروش</button>
+            <button type="button" role="tab" aria-selected={metric === "profit"} onClick={() => setMetric("profit")}>سود</button>
+          </div>
+          <div className="tabs" role="tablist" aria-label="بازهٔ نمودار">
+            <button type="button" role="tab" aria-selected={granularity === "day"} onClick={() => setGranularity("day")}>۳۰ روز</button>
+            <button type="button" role="tab" aria-selected={granularity === "month"} onClick={() => setGranularity("month")}>۱۲ ماه شمسی</button>
+          </div>
         </div>
       </div>
       <LoadGate status={load.status === "ready" && !points.length ? "loading" : load.status} onRetry={load.reload}>
-        {total === 0 ? (
-          <StateCard title="فروشی در این بازه ثبت نشده" text="نمودار فقط فروش‌های تسویه‌شده را نشان می‌دهد." />
+        {empty ? (
+          <StateCard title="فروشی در این بازه ثبت نشده" text="نمودار فقط رکوردهای تسویه‌شده و قطعی را نشان می‌دهد." />
         ) : (
           <>
-            <svg className="chart" viewBox={`0 0 ${width} 140`} role="img" aria-label="نمودار ستونی فروش خالص" preserveAspectRatio="none">
-              <line x1="0" y1="130" x2={width} y2="130" />
+            <svg className="chart" viewBox={`0 0 ${width} 130`} role="img" aria-label={metric === "sales" ? "نمودار ستونی فروش خالص" : "نمودار ستونی سود خالص"} preserveAspectRatio="none">
+              <line x1="0" y1={geometry.baseline} x2={width} y2={geometry.baseline} />
               {points.map((point, index) => (
                 <rect
                   key={point.key}
-                  className="bar"
+                  className={geometry.bars[index].negative ? "bar negative" : "bar"}
                   tabIndex={0}
                   x={width - (index + 1) * 16 + 3}
-                  y={130 - heights[index]}
+                  y={geometry.bars[index].y}
                   width={10}
-                  height={heights[index]}
+                  height={geometry.bars[index].h}
                   rx={2}
                 >
-                  <title>{`${seriesLabel(point, granularity)}: ${toman(point.net_service_rial)} · ${fa(point.count)} فروش`}</title>
+                  <title>{`${seriesLabel(point, granularity)}: فروش ${toman(point.net_service_rial)} · سود ${toman(point.net_profit_rial)} · ${fa(point.count)} فروش`}</title>
                 </rect>
               ))}
             </svg>
@@ -101,6 +111,41 @@ function SalesChart() {
           </>
         )}
       </LoadGate>
+    </section>
+  );
+}
+
+function ProfitStatement({ title, period, compare, compareLabel }: { title: string; period: Period; compare: Period; compareLabel: string }) {
+  const p = period.profit;
+  const line = (label: string, rial: number, sign: "+" | "−" | "=" = "−") => (
+    <>
+      <dt>{label}</dt>
+      <dd><span className="money">{sign === "=" ? "" : `${sign} `}{toman(rial)}</span></dd>
+    </>
+  );
+  return (
+    <section className="card stack">
+      <div className="section-head">
+        <h2>{title}</h2>
+        <span className="stamp">مقایسه با {compareLabel}</span>
+      </div>
+      <div className="kpi-grid">
+        <Kpi label="سود خالص" value={toman(p.net_profit_rial)} delta={compare.profit.net_profit_rial > 0 ? change(p.net_profit_rial, compare.profit.net_profit_rial) : null} hint={p.net_profit_rial < 0 ? "زیان در این دوره" : undefined} />
+        <Kpi label="درآمد خالص" value={toman(p.net_revenue_rial)} hint="فروش پس از تخفیف منهای بازپرداخت" />
+        <Kpi label="هزینهٔ حجم فروخته‌شده" value={toman(p.net_cogs_rial)} hint="فقط حجم تازه؛ حجم منتقل‌شده دوباره حساب نمی‌شود" />
+        <Kpi label="پورسانت و اعتبار هدیه" value={toman(p.net_commission_rial + p.credit_expense_rial)} />
+      </div>
+      <dl className="facts stacked">
+        {line("درآمد شناسایی‌شده (زمان تسویه، پس از تخفیف)", p.recognized_revenue_rial, "+")}
+        {line("بازپرداخت تأییدشده در این دوره", p.refunds_rial)}
+        {line("هزینهٔ حجم تازهٔ فروخته‌شده (نسخهٔ ثبت‌شده)", p.cogs_rial)}
+        {line("برگشت هزینهٔ سرویس‌های هرگز تحویل‌نشده", p.cogs_reversed_rial, "+")}
+        {line("پورسانت معرفی", p.commission_rial)}
+        {line("پورسانت برگشتی در بازپرداخت", p.commission_recovered_rial, "+")}
+        {line("هزینهٔ اعتبار هدیه/دستی (خالص اعطا و انقضا)", p.credit_expense_rial)}
+        <dt><strong>سود خالص</strong></dt>
+        <dd><strong className="money">{toman(p.net_profit_rial)}</strong></dd>
+      </dl>
     </section>
   );
 }
@@ -160,7 +205,7 @@ export default function BusinessDashboard() {
       <PageHeader
         title="داشبورد کسب‌وکار"
         help={routeFor("/business")?.help}
-        subtitle="فقط فروش‌های تسویه‌شده با مبلغ ثبت‌شده در خود سفارش. صف‌های پرداخت و سرویس‌های رو به اتمام در «مرکز عملیات» هستند."
+        subtitle="فروش و سود از رکوردهای قطعی و تغییرناپذیر سفارش، تسویه، بازپرداخت و دفتر کل. صف‌های پرداخت و سرویس‌های رو به اتمام در «مرکز عملیات» هستند."
         actions={<button type="button" className="button ghost" onClick={load.reload} disabled={load.status === "loading"}>به‌روزرسانی</button>}
       />
       <LoadGate status={load.status === "ready" && !data ? "loading" : load.status} onRetry={load.reload}>
@@ -180,15 +225,22 @@ export default function BusinessDashboard() {
             </section>
             <PeriodBreakdown title="امروز (به وقت تهران)" period={data.today} compare={data.yesterday} compareLabel="کل دیروز" />
             <PeriodBreakdown title={`ماه جاری ${data.month.label.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`} period={data.month} compare={data.previous_month_same_span} compareLabel="همین تعداد روز از ماه قبل" />
+            <ProfitStatement title="سود و زیان امروز" period={data.today} compare={data.yesterday} compareLabel="کل دیروز" />
+            <ProfitStatement title="سود و زیان ماه جاری" period={data.month} compare={data.previous_month_same_span} compareLabel="همین تعداد روز از ماه قبل" />
             <section className="card stack">
               <div className="section-head">
-                <h2>سود خالص</h2>
-                <StatusChip tone="warn">در انتظار تصمیم مالک</StatusChip>
+                <h2>روش محاسبهٔ سود</h2>
+                <StatusChip tone="good">مصوب مالک</StatusChip>
               </div>
-              <p>
-                سود خالص نمایش داده نمی‌شود چون روش رسمی محاسبه هنوز تأیید نشده است: هزینهٔ هر گیگ بر اساس حجم فروخته‌شده یا مصرف‌شده،
-                حجم انتقالی تمدید، تقسیم درآمد در طول مدت سرویس، اثر بازپرداخت و مالیات. مبالغ بالا «فروش» هستند، نه «سود».
+              <p className="muted">
+                درآمد در زمان تسویه و پس از تخفیف شناسایی می‌شود؛ هزینه فقط برای حجم تازهٔ خریداری‌شده و با هزینهٔ هر گیگِ ثبت‌شده در همان سفارش
+                (گرد به نزدیک‌ترین ریال)؛ بازپرداخت، پورسانت برگشتی و هزینهٔ سرویس هرگز تحویل‌نشده در دورهٔ تأیید بازپرداخت؛ اعتبار هدیه هنگام اعطا هزینه
+                و هنگام انقضا برگشت می‌خورد. افزایش یکتای پرداخت جزو درآمد نیست. مالیات بر ارزش افزوده کسر نمی‌شود (فرض فعلی گزارش، نه ادعای معافیت).
               </p>
+              <dl className="facts stacked">
+                <dt>مانده اعتبار هدیهٔ کاربران (بدهی؛ هنگام اعطا هزینه شده)</dt>
+                <dd><span className="money">{toman(data.profit.promotional_liability_rial)}</span></dd>
+              </dl>
             </section>
             <SalesChart />
             <TopSpenders />

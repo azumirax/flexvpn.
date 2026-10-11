@@ -777,3 +777,4 @@ html[data-keyboard="open"] .conversation { height: calc(var(--app-height) - var(
 .toggle-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
 .settings-grid { display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
 @media (max-width: 480px) { .facts.stacked { grid-template-columns: minmax(0, 1fr); gap: 0.15rem; } .facts.stacked dd { margin-bottom: 0.45rem; } }
+.chart .bar.negative { fill: var(--bad); }

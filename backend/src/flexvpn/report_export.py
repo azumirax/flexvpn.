@@ -10,7 +10,7 @@ import io
 import re
 import zipfile
 from collections.abc import Iterable, Iterator, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from tempfile import SpooledTemporaryFile
 from typing import IO
 from uuid import UUID
@@ -50,6 +50,8 @@ def cell(column: Column, value: object) -> str | int | None:
         return "بله" if value else "خیر"
     if column.kind == "datetime" and isinstance(value, datetime):
         return jalali_text(value)
+    if column.kind == "date" and isinstance(value, date):
+        return str(jdatetime.date.fromgregorian(date=value).strftime("%Y/%m/%d"))
     if column.kind == "enum":
         return column.labels.get(str(value), str(value))
     if isinstance(value, UUID):

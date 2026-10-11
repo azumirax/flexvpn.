@@ -201,7 +201,8 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
   (hub, تنظیمات ربات, کانال‌ها, راهنمای اتصال, متن‌ها و بنرها, ایموجی‌ها, آیکون بانک‌ها); «پشتیبان‌گیری و
   بازیابی» under سیستم. Mission Control stays the operational home; Spotlight lists the new pages and
   settings by server permission.
-- Net profit blocked on an owner decision; restore is an operator procedure (no HTTP restore).
+- Net profit implemented under the owner-approved recognition policy (2026-10-11); restore is an
+  operator procedure (no HTTP restore).
 
 ## 6. Required acceptance and reporting discipline
 

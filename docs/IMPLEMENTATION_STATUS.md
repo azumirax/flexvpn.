@@ -8,7 +8,7 @@ Branch `feat/phase5-b3-advanced-management`, migration `0023_phase5_b3_managemen
 | Module | Status | Evidence |
 | --- | --- | --- |
 | Business dashboard (sales, customers, refunds, commissions, chart, top spenders) | Verified (local) | `test_phase5b3_reports.py` |
-| Net profit | **Blocked** — owner recognition decision (checkpoint §4) | `profit.available=false` asserted |
+| Net profit (owner-approved policy 2026-10-11: settlement-time revenue, new-traffic COGS from order snapshot, refunds in decision period, ledger credit expense, no VAT) | Verified (local) | `test_phase5b3_profit.py` (purchase, discount, mixed funding, commission, renewal carryover, refund period, payout no double count, catalog edit, partial GB, Tehran day, permissions) |
 | Reports + CSV/XLSX export | Verified (local) | `test_phase5b3_reports.py`, admin BFF test |
 | Backups (schedule, retention, verify, download, delete, Telegram via injected sender) | Verified (local) | `test_phase5b3_backups.py` |
 | Restore (isolated drill, staged restore after emergency backup) | Verified (local, synthetic) | `test_backup_loss_isolated_restore_and_integrity`, CLI test |

@@ -408,6 +408,10 @@ for (const [method, path] of [
   const b3 = await import("../lib/b3.ts");
   assert.deepEqual(b3.bars([0, 50, 100], 120), [0, 60, 120]);
   assert.deepEqual(b3.bars([0, 0], 120), [0, 0]);
+  const signed = b3.signedBars([30, -10, 0], 120);
+  assert.equal(signed.baseline, 90);
+  assert.deepEqual(signed.bars, [{ y: 0, h: 90, negative: false }, { y: 90, h: 30, negative: true }, { y: 90, h: 0, negative: false }]);
+  assert.equal(b3.cellText({ key: "d", label: "", kind: "date", labels: {} }, "2026-10-11"), new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR", { timeZone: "UTC" }));
   assert.equal(b3.change(0, 0), null);
   assert.deepEqual(b3.change(150, 100), { text: "+۵۰٪", tone: "good" });
   assert.equal(b3.reportFilterProblem({ ...b3.EMPTY_REPORT_FILTERS, date_from: "2026-10-12", date_to: "2026-10-11" }) !== null, true);
