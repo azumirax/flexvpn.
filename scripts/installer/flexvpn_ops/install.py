@@ -89,6 +89,8 @@ class Answers:
 
 def source_revision(runner: Runner) -> tuple[str, str, bool, str]:
     """(commit, describe, dirty, origin url) of the checkout the installer runs from."""
+    if not system.which("git"):
+        raise InstallError("Git is required to read the checkout. Install it with: sudo apt-get install -y git")
     if not (SOURCE_ROOT / ".git").exists() or not (SOURCE_ROOT / "compose.yaml").is_file():
         raise InstallError(
             f"{SOURCE_ROOT} is not a FlexVPN git checkout. Clone the repository with git and run "

@@ -108,15 +108,17 @@ def plan(
                 docker_rm("image", "rm", *images, check=False),
             )
         )
-    for line in proxy.remove(instance, runner, ui, dry_run=True):
-        if line.startswith("remove ") and line.endswith((".caddy", ".conf")):
-
-            def remove_proxy() -> None:
-                proxy.remove(instance, runner, ui)
-
-            items.append(Item(line + " (and reload the proxy)", remove_proxy))
-        elif line.startswith("SKIP"):
+    proxy_lines = proxy.remove(instance, runner, ui, dry_run=True)
+    for line in proxy_lines:
+        if line.startswith("SKIP"):
             items.append(Item(line, None))
+    removals = [line for line in proxy_lines if line.startswith("remove ")]
+    if removals:
+
+        def remove_proxy() -> None:
+            proxy.remove(instance, runner, ui)
+
+        items.append(Item("; ".join(removals) + " (validated, then the proxy is reloaded)", remove_proxy))
     volumes = [v for v in _ids(runner, "volume", instance, "{{.Name}}") if v.startswith(instance.project + "_")]
     if purge:
         if volumes:
