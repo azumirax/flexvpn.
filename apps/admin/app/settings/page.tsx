@@ -26,6 +26,7 @@ const SECTIONS: readonly { title: string; items: readonly Destination[] }[] = [
     title: "فروش و پرداخت",
     items: [
       { href: "/finance-settings", title: "تنظیمات مالی", text: "مهلت پرداخت، افزایش یکتا، پیامک، بازپرداخت و پورسانت", icon: "settings" },
+      { href: "/wallet-settings", title: "تنظیمات کیف پول", text: "شارژ مستقیم، پاداش شارژ، انتقال و مکث پیش از پرداخت", icon: "wallet" },
       { href: "/banks", title: "بانک‌ها و کارت‌ها", text: "مقصدهای واریز و چرخش کارت", icon: "bank" },
       { href: "/bank-icons", title: "آیکون بانک‌ها", text: "تصویر تأییدشدهٔ هر بانک", icon: "image" },
     ],

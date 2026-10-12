@@ -34,6 +34,9 @@ const READ = [
   "backups", "maintenance", "content", "assets", "payments/bank-icons", "bot-appearance/emoji",
   "service-validity/settings", "auto-renew/settings", "customer-controls/configuration/channels",
   "customer-controls/configuration/guides",
+  // Phase 6 wallet top-up/bonus/transfer and checkout acknowledgment settings, wallet activity.
+  "customer-controls/configuration/wallet", "customer-controls/configuration/checkout",
+  "wallet-topups", "wallet-transfers",
 ].map(re);
 
 const WRITE = [
@@ -63,6 +66,8 @@ const WRITE = [
   "payments/banks/{id}/icon", "bot-appearance/master", "bot-appearance/emoji/{event}",
   "bot-appearance/emoji/{event}/reset", "service-validity/settings", "auto-renew/settings",
   "customer-controls/channels", "customer-controls/guides",
+  // Phase 6.
+  "customer-controls/wallet", "customer-controls/checkout", "wallet-transfers/{id}/reverse",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
