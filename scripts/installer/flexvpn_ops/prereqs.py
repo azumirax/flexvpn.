@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import ssl
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -222,7 +223,10 @@ def _add_docker_repo(runner: Runner, ui: UI) -> list[str]:
             raise PrereqError(f"{DOCKER_SOURCE} exists with unexpected content; review it manually.")
         ui.info(f"Reusing existing {DOCKER_SOURCE}.")
         return created
-    with urllib.request.urlopen(DOCKER_KEY_URL, timeout=30) as response:  # noqa: S310
+    # Use the distribution CA bundle explicitly: minimal images lack OpenSSL's default cafile.
+    bundle = Path("/etc/ssl/certs/ca-certificates.crt")
+    context = ssl.create_default_context(cafile=str(bundle) if bundle.is_file() else None)
+    with urllib.request.urlopen(DOCKER_KEY_URL, timeout=30, context=context) as response:  # noqa: S310
         armored = response.read(200_000).decode("ascii")
     fingerprint = openpgp_fingerprint(armored)
     if fingerprint != DOCKER_KEY_FINGERPRINT:
