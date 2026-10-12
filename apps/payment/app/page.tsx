@@ -94,6 +94,22 @@ function clock(seconds: number): string {
   return text.replace(/\d/g, (digit) => persian.format(Number(digit)));
 }
 
+// The payment session is short-lived; reopening from the bot issues a fresh one for the
+// same payment (same amount and deadline while the window is open).
+const SESSION_EXPIRED =
+  "زمان نشست امن پرداخت تمام شده است. به ربات برگردید و دکمهٔ پرداخت همین سفارش یا شارژ را دوباره بزنید.";
+
+class SessionExpired extends Error {
+  constructor() {
+    super(SESSION_EXPIRED);
+  }
+}
+
+async function ensureOk(response: Response, fallback: string): Promise<void> {
+  if (response.status === 401) throw new SessionExpired();
+  if (!response.ok) throw new Error(await responseError(response, fallback));
+}
+
 async function responseError(response: Response, fallback: string): Promise<string> {
   try {
     const payload = (await response.json()) as { error?: string };
@@ -126,7 +142,7 @@ export default function Home() {
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/checkout", { cache: "no-store" });
-    if (!response.ok) throw new Error(await responseError(response, "وضعیت پرداخت در دسترس نیست."));
+    await ensureOk(response, "وضعیت پرداخت در دسترس نیست.");
     const next = (await response.json()) as Checkout;
     setOffset(new Date(next.server_now).getTime() - Date.now());
     setCheckout(next);
@@ -192,7 +208,13 @@ export default function Home() {
   // Pending states refresh quietly so a review result appears without user action.
   useEffect(() => {
     if (!checkout || !["awaiting_evidence", "evidence_submitted"].includes(checkout.status)) return;
-    const timer = window.setInterval(() => void refresh().catch(() => undefined), 20000);
+    const timer = window.setInterval(
+      () =>
+        void refresh().catch((caught) => {
+          if (caught instanceof SessionExpired) setError(caught.message);
+        }),
+      20000,
+    );
     return () => window.clearInterval(timer);
   }, [checkout, refresh]);
 
@@ -229,7 +251,8 @@ export default function Home() {
       await task();
     } catch (caught) {
       haptic("error");
-      setActionError(caught instanceof Error ? caught.message : "انجام نشد؛ دوباره تلاش کنید.");
+      if (caught instanceof SessionExpired) setError(caught.message);
+      else setActionError(caught instanceof Error ? caught.message : "انجام نشد؛ دوباره تلاش کنید.");
     } finally {
       setBusy(false);
     }
@@ -237,7 +260,7 @@ export default function Home() {
 
   const post = async (path: string, fallback: string) => {
     const response = await fetch(path, { method: "POST" });
-    if (!response.ok) throw new Error(await responseError(response, fallback));
+    await ensureOk(response, fallback);
     return response.json() as Promise<Record<string, unknown>>;
   };
 
@@ -276,7 +299,7 @@ export default function Home() {
         },
         body: file,
       });
-      if (!response.ok) throw new Error(await responseError(response, "رسید ارسال نشد."));
+      await ensureOk(response, "رسید ارسال نشد.");
       haptic("success");
       flash("رسید دریافت شد");
       await refresh();
@@ -426,7 +449,7 @@ export default function Home() {
               )}
               {lateUpload && <p>درخواست واریز خارج از زمان ثبت شد. رسید را با دکمه پایین صفحه بفرستید.</p>}
               <h2>پرداخت جدید</h2>
-              <p>برای پرداخت دوباره به ربات برگردید و «پرداخت جدید» را بزنید تا مبلغ و مهلت تازه بگیرید.</p>
+              <p>برای پرداخت دوباره به ربات برگردید و از وضعیت همین پرداخت، دکمهٔ پرداخت را بزنید تا مبلغ و مهلت تازه بگیرید.</p>
               <button className="ghost" onClick={backToBot}>بازگشت به ربات</button>
             </section>
           )}
