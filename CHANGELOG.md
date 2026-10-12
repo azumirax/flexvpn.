@@ -33,6 +33,7 @@ No release has been tagged yet.
 ### Fixed
 - Installed instances trust `X-Forwarded-*` from their own Docker network gateway so SMS
   webhooks proxied over HTTPS are accepted (plain HTTP is still refused).
+- Generated Nginx sites add an IPv6 listener only when the host supports IPv6.
 
 Earlier development (Phases 1–6: bot, payment Mini App, Flex OS, payments, SMS matching,
 wallet, referrals, refunds, PasarGuard provider, backups) is documented in the checkpoint files

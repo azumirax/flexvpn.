@@ -1,6 +1,7 @@
 """Regressions found by the disposable GitHub Actions installation."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -100,3 +101,18 @@ def test_nginx_ipv6_listener_only_when_the_host_supports_ipv6(instance) -> None:
     assert "listen [::]" not in without and without.count("listen 8443 ssl;") == 2
     with_v6 = proxy.render_nginx(instance, ipv6=True)
     assert with_v6.count("listen [::]:8443 ssl;") == 2
+
+
+def test_server_tools_are_english_only() -> None:
+    # The installer and manager must never show Persian/Arabic-script text to the operator.
+    root = Path(__file__).resolve().parents[1]
+    sources = [*root.joinpath("flexvpn_ops").glob("*.py"), root / "main.py"]
+    sources += [root.parents[0] / "install.sh", root.parents[0] / "preflight.sh"]
+    arabic_script = re.compile("[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sources
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if arabic_script.search(line)
+    ]
+    assert len(sources) > 10 and not offenders
