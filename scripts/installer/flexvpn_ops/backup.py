@@ -20,6 +20,18 @@ from flexvpn_ops.system import CommandError, Runner
 from flexvpn_ops.ui import UI
 
 FORMAT = 1
+# Fixed by the first-install wizard; a restore from another instance (server migration) brings
+# the old instance's bot configuration, so the manifest must describe the same identity.
+IDENTITY_KEYS = (
+    "admin_host",
+    "payment_host",
+    "admin_origin",
+    "payment_origin",
+    "owner_telegram_id",
+    "owner_username",
+    "bot_id",
+    "bot_username",
+)
 BACKUP_ID = re.compile(r"^\d{8}T\d{6}Z-(manual|pre-update|pre-restore|imported)$")
 FILE_VOLUMES = ("configuration", "private-files")
 KINDS = ("manual", "pre-update", "pre-restore", "imported")
@@ -347,6 +359,19 @@ def restore_impact(compose: Compose, since: str) -> dict[str, str]:
     return {label: (compose.db_scalar(sql) or "unknown") for label, sql in queries.items()}
 
 
+def identity_of(snapshot: Snapshot) -> dict[str, Any]:
+    """Domains, owner and bot of the instance that created the backup."""
+    try:
+        data = json.loads((snapshot.path / "instance" / "manifest.json").read_text(encoding="utf-8"))
+        settings = data["settings"]
+        identity = {key: settings.get(key) for key in IDENTITY_KEYS}
+    except (OSError, ValueError, KeyError, TypeError):
+        raise BackupError("The backup does not contain the original instance manifest.") from None
+    if not identity["admin_origin"] or not identity["bot_id"]:
+        raise BackupError("The backup's instance manifest is incomplete.")
+    return identity
+
+
 def check_compatible(instance: Instance, snapshot: Snapshot, compose: Compose) -> list[str]:
     """Hard incompatibilities; empty means restorable with this code."""
     problems = []
@@ -371,8 +396,14 @@ def restore(
     snapshot: Snapshot,
     *,
     keep_maintenance: bool = True,
+    adopt_identity: bool = False,
 ) -> None:
-    """Caller has obtained all confirmations. Takes a pre-restore backup first."""
+    """Caller has obtained all confirmations. Takes a pre-restore backup first.
+
+    adopt_identity: the backup comes from another instance (server migration); this instance
+    takes over its domains, owner and bot, which the restored configuration volume contains.
+    """
+    identity = identity_of(snapshot) if adopt_identity else {}
     pre = create(instance, compose, runner, ui, kind="pre-restore", writers_stopped=False)
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     retained = f"flexvpn_before_restore_{stamp}"
@@ -429,6 +460,15 @@ def restore(
             timeout=3600,
         )
     compose.run("run", "--rm", "migrate", timeout=1800)
+    if identity:
+        from urllib.parse import urlsplit
+
+        from flexvpn_ops import install
+
+        instance.settings.update(identity)
+        instance.settings.setdefault("proxy", {})["https_port"] = urlsplit(identity["admin_origin"]).port or 443
+        instance.save()
+        install.write_override(instance)
     if keep_maintenance:
         compose.run(
             "run",
@@ -444,6 +484,17 @@ def restore(
             timeout=300,
         )
     compose.start(running)
+    if identity:
+        from flexvpn_ops import proxy
+
+        try:
+            instance.settings["proxy"]["state"] = proxy.apply(instance, runner, ui)
+        except (proxy.ProxyError, CommandError) as error:
+            ui.warn(f"Update the reverse proxy for the restored domains: {error}")
+        ui.warn(
+            "Private settings of the old server (PasarGuard credentials, backup bot) were not copied; "
+            "set them again with `sudo flexvpn config`. Point the restored domains' DNS at this server."
+        )
     instance.add_history(
         "restore", "completed", backup=snapshot.id, pre_restore_backup=pre.id, retained_database=retained
     )

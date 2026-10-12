@@ -889,6 +889,20 @@ def cmd_restore(args: argparse.Namespace, ui: UI, runner: Runner, instance: Inst
         )
         if args.allow_other_instance:
             problems.pop()
+    foreign = snapshot.meta.get("instance_id") != instance.instance_id
+    if foreign and not problems:
+        identity = backup.identity_of(snapshot)
+        other = install.instance_using_bot(int(identity["bot_id"]))
+        if other and other != instance.name:
+            problems.append(
+                f"The backup's bot is used by instance '{other}' on this server; one bot needs one instance."
+            )
+        else:
+            ui.warn(
+                f"This instance will take over the backup's identity: {identity['admin_origin']}, "
+                f"{identity['payment_origin']}, bot @{identity.get('bot_username') or identity['bot_id']}, "
+                f"owner {identity['owner_telegram_id']}."
+            )
     if problems:
         for problem in problems:
             ui.fail(problem)
@@ -912,7 +926,7 @@ def cmd_restore(args: argparse.Namespace, ui: UI, runner: Runner, instance: Inst
         return 1
     keep = ui.confirm("Keep customers in maintenance mode until you reconcile payments (recommended)?", default=True)
     with instance.lock():
-        backup.restore(instance, compose, runner, ui, snapshot, keep_maintenance=keep)
+        backup.restore(instance, compose, runner, ui, snapshot, keep_maintenance=keep, adopt_identity=foreign)
     result = health.wait_ready(instance, compose)
     for probe in result.probes:
         ui.status_line(probe.label, probe.name, probe.detail)
