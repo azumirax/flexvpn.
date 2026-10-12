@@ -268,13 +268,14 @@ def apply(
 
     ui.section("Stop and back up")
     stopped_at = manifest.now()
+    running = compose.running() or [name for name in docker.WRITERS if name != "bot"]
     compose.run("stop", *docker.WRITERS, timeout=300)
     try:
         snapshot = backup.create(instance, compose, runner, ui, kind="pre-update", writers_stopped=True)
     except backup.BackupError as error:
         ui.fail(str(error))
         _switch_code(instance, runner, old_commit, old_describe)
-        compose.run("up", "-d", *docker.LONG_RUNNING, timeout=600)
+        compose.start(running, check=False)
         reopen()
         instance.add_history("update", "aborted-backup", source=old_commit, target=target.commit)
         instance.save()
@@ -289,7 +290,7 @@ def apply(
         if revision == old_revision:
             ui.fail("The migration failed and PostgreSQL rolled it back; the schema is unchanged.")
             _switch_code(instance, runner, old_commit, old_describe)
-            compose.run("up", "-d", *docker.LONG_RUNNING, timeout=600)
+            compose.start(running, check=False)
             reopen()
             instance.add_history(
                 "update", "rolled-back-migration", source=old_commit, target=target.commit, backup=snapshot.id
@@ -316,12 +317,11 @@ def apply(
         return 2
 
     ui.section("Start")
-    compose.run(
-        "up", "-d", "--wait", "--wait-timeout", "300", "api", "worker", "admin", "payment", check=False, timeout=900
-    )
-    compose.run("up", "-d", "bot", check=False, timeout=300)
+    compose.start(running, check=False)
     result = health.wait_ready(instance, compose)
-    bot_ok, bot_detail = health.wait_bot(compose)
+    bot_ok, bot_detail = (
+        health.wait_bot(compose) if "bot" in running else (True, "not running (left stopped as before)")
+    )
     resumed_at = manifest.now()
     if not result.core_ok:
         instance.data["status"] = "degraded"

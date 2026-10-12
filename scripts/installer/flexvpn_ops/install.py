@@ -67,6 +67,7 @@ class Answers:
     certs: dict[str, str] = field(default_factory=dict)
     ports: dict[str, int] = field(default_factory=lambda: dict(config.DEFAULT_PORTS))
     maintenance_on_start: bool = True
+    start_bot: bool = True
     sms_gateway_planned: bool = False
     pasarguard_origin: str = ""
     pasarguard_api_key: str = ""
@@ -321,6 +322,9 @@ def wizard(ui: UI, runner: Runner, answers: Answers, report: preflight.Report) -
     ui.write("  banks and cards in the Admin. Admins are not affected. You open the bot later with")
     ui.write("  `sudo flexvpn bot open` (or the Admin's bot settings).")
     answers.maintenance_on_start = ui.confirm("  Start the customer bot in maintenance mode?", default=True)
+    ui.write("  Telegram delivers a bot's updates to one program only. If another program still uses")
+    ui.write("  this token, answer No, stop that program first, then run `sudo flexvpn start bot`.")
+    answers.start_bot = ui.confirm("  Start the Telegram bot at the end of the installation?", default=True)
 
     ui.section("Optional: Android SMS gateway")
     ui.write("  Automatic card-to-card matching uses an Android phone running SMS Gateway for")
@@ -411,6 +415,7 @@ def summary(ui: UI, answers: Answers, prereq_actions: list[str]) -> None:
         ("Loopback ports", ", ".join(f"{k} 127.0.0.1:{v}" for k, v in answers.ports.items())),
         ("Database password", "generated (hidden)"),
         ("Maintenance mode at start", "yes" if answers.maintenance_on_start else "no"),
+        ("Start the bot now", "yes" if answers.start_bot else "no (start later with `sudo flexvpn start bot`)"),
         (
             "SMS gateway",
             "planned (configure in Admin)" if answers.sms_gateway_planned else "not planned (manual review)",
@@ -446,6 +451,7 @@ def _settings_from(answers: Answers) -> dict[str, Any]:
         "ports": dict(answers.ports),
         "proxy": proxy_settings,
         "maintenance_on_start": answers.maintenance_on_start,
+        "start_bot": answers.start_bot,
         "sms_gateway_planned": answers.sms_gateway_planned,
     }
 
@@ -693,8 +699,12 @@ def execute(
 
     if phase(10, "services", "Start the API, worker, web apps and bot"):
         ensure_proxy_trust(instance, compose, runner)
-        compose.run("up", "-d", "--wait", "--wait-timeout", "300", "api", "worker", "admin", "payment", timeout=900)
-        compose.run("up", "-d", "bot", timeout=300)
+        services = ["api", "worker", "admin", "payment"]
+        if instance.settings.get("start_bot", True):
+            services.append("bot")
+        else:
+            ui.info("The bot is not started (your choice). Start it later with: sudo flexvpn start bot")
+        compose.start(services)
         instance.mark_phase("services")
 
     if phase(11, "proxy", "Configure HTTPS reverse-proxy routes"):
@@ -709,7 +719,10 @@ def execute(
 
     ui.step(12, total, "Verify health")
     result = health.wait_ready(instance, compose)
-    ok, detail = health.wait_bot(compose)
+    if instance.settings.get("start_bot", True):
+        ok, detail = health.wait_bot(compose)
+    else:
+        ok, detail = False, "not started (start it with `sudo flexvpn start bot`)"
     final = health.collect(instance, compose, public=True)
     print_health(ui, final)
     if final.core_ok:
@@ -853,6 +866,7 @@ def answers_from_file(data: dict[str, Any]) -> Answers:
         "backup_chat_id",
         "telegram_checks",
         "owner_started_bot",
+        "start_bot",
     }
     unknown = set(data) - allowed
     if unknown:
@@ -887,6 +901,7 @@ def answers_from_file(data: dict[str, Any]) -> Answers:
         if len(set(answers.ports.values())) != 3:
             raise ValueError("ports must be distinct")
         answers.maintenance_on_start = bool(data.get("maintenance_on_start", True))
+        answers.start_bot = bool(data.get("start_bot", True))
         answers.sms_gateway_planned = bool(data.get("sms_gateway_planned", False))
         if data.get("pasarguard_origin") or data.get("pasarguard_api_key"):
             answers.pasarguard_origin = config.https_origin(str(data.get("pasarguard_origin", "")))
@@ -1125,6 +1140,7 @@ def _resume(instance: Instance, args: Any, ui: UI, runner: Runner, answers_data:
         payment_host=settings["payment_host"],
         ports=dict(settings["ports"]),
         maintenance_on_start=bool(settings.get("maintenance_on_start", True)),
+        start_bot=bool(settings.get("start_bot", True)),
     )
     if not instance.phase_done("bootstrap"):
         if answers_data is not None:

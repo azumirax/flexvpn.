@@ -14,7 +14,6 @@ from flexvpn_ops.system import CommandError, Runner, version_tuple, which
 MIN_COMPOSE = (2, 24, 4)  # `!override` / `!reset` merge tags used by the generated override
 MIN_ENGINE = (20, 10, 0)
 RECOMMENDED_ENGINE = (24, 0, 0)
-LONG_RUNNING = ("api", "worker", "admin", "payment", "bot")
 WRITERS = ("bot", "worker", "api", "admin", "payment")
 ALL_SERVICES = ("db", "redis", "api", "worker", "admin", "payment", "bot")
 
@@ -177,6 +176,18 @@ class Compose:
                     "status": str(row.get("Status", "")),
                 }
         return states
+
+    def running(self, services: tuple[str, ...] = WRITERS) -> list[str]:
+        states = self.service_states()
+        return [name for name in services if states.get(name, {}).get("state") in ("running", "restarting")]
+
+    def start(self, services: list[str] | tuple[str, ...], *, check: bool = True) -> None:
+        """Start services, waiting for health; the bot has no health check and starts last."""
+        core = [name for name in services if name != "bot"]
+        if core:
+            self.run("up", "-d", "--wait", "--wait-timeout", "300", *core, check=check, timeout=900)
+        if "bot" in services:
+            self.run("up", "-d", "bot", check=check, timeout=300)
 
     def psql(self, sql: str) -> list[list[str]]:
         """Read-only query in the instance database via the db container's local socket."""
