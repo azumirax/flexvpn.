@@ -574,6 +574,13 @@ def cmd_bot(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance
                 ("Bot", f"@{settings.get('bot_username') or '?'} (id {settings.get('bot_id')})"),
                 ("Owner Telegram ID", str(settings.get("owner_telegram_id"))),
                 ("Container", compose.service_states().get("bot", {}).get("state", "missing")),
+                (
+                    "Container restarts",
+                    runner.run(
+                        ["docker", "inspect", "--format", "{{.RestartCount}}", f"{instance.project}-bot-1"], check=False
+                    ).stdout.strip()
+                    or "-",
+                ),
                 ("Polling", detail),
                 ("Customer access", maintenance_state(compose)),
                 ("Owner test message", settings.get("owner_message_verified", "not verified yet")),
