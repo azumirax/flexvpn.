@@ -70,7 +70,9 @@ def test_docker_key_fingerprint_verified_without_gpg() -> None:
     assert prereqs.openpgp_fingerprint(armored) == prereqs.DOCKER_KEY_FINGERPRINT
 
 
-@pytest.mark.parametrize("payload", ["not a key", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nAAAA\n-----END PGP PUBLIC KEY BLOCK-----"])
+@pytest.mark.parametrize(
+    "payload", ["not a key", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nAAAA\n-----END PGP PUBLIC KEY BLOCK-----"]
+)
 def test_malformed_keys_refused(payload: str) -> None:
     with pytest.raises((prereqs.PrereqError, ValueError)):
         prereqs.openpgp_fingerprint(payload)
@@ -129,7 +131,12 @@ PERSIAN_OR_ARABIC = re.compile("[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
 
 def test_server_tools_contain_no_persian_or_arabic_strings() -> None:
     """The server-side installer and manager are English-only by requirement."""
-    for path in [*PACKAGE.rglob("*.py"), PACKAGE.parent / "main.py", PACKAGE.parents[1] / "install.sh", PACKAGE.parents[1] / "preflight.sh"]:
+    for path in [
+        *PACKAGE.rglob("*.py"),
+        PACKAGE.parent / "main.py",
+        PACKAGE.parents[1] / "install.sh",
+        PACKAGE.parents[1] / "preflight.sh",
+    ]:
         assert not PERSIAN_OR_ARABIC.search(path.read_text(encoding="utf-8")), path
 
 
@@ -260,6 +267,8 @@ def test_manifest_writable_by_others_is_refused(instance) -> None:
 def test_registry_mismatch_is_refused(instance, registry: Path) -> None:
     instance.state_dir.mkdir(parents=True)
     instance.save()
-    manifest.write_private_json(registry / "demo.json", {"instance": "demo", "instance_id": "other", "base_dir": str(instance.base_dir)})
+    manifest.write_private_json(
+        registry / "demo.json", {"instance": "demo", "instance_id": "other", "base_dir": str(instance.base_dir)}
+    )
     with pytest.raises(manifest.ManifestError):
         manifest.load_registered("demo")

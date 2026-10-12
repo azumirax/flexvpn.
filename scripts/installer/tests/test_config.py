@@ -70,7 +70,14 @@ def test_domains_normalized_and_reserved_names_flagged() -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["http://panel.example.com", "https://user:pw@panel.example.com", "https://panel.example.com/?q=1", "https://p.example.com/#x", "https://p.example.com/$(id)", "https://p.example.com:99999"],
+    [
+        "http://panel.example.com",
+        "https://user:pw@panel.example.com",
+        "https://panel.example.com/?q=1",
+        "https://p.example.com/#x",
+        "https://p.example.com/$(id)",
+        "https://p.example.com:99999",
+    ],
 )
 def test_provider_origin_rejected(value: str) -> None:
     with pytest.raises(ValueError):
@@ -85,7 +92,18 @@ def test_api_key_rejected(value: str) -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["relative/path", "/", "/etc", "/etc/flexvpn", "/opt", "/tmp/x", "/opt/../etc/x", "/opt/flex vpn/x", "/var/lib", "/proc/1/x"],
+    [
+        "relative/path",
+        "/",
+        "/etc",
+        "/etc/flexvpn",
+        "/opt",
+        "/tmp/x",
+        "/opt/../etc/x",
+        "/opt/flex vpn/x",
+        "/var/lib",
+        "/proc/1/x",
+    ],
 )
 def test_base_dir_rejected(value: str) -> None:
     with pytest.raises(ValueError):
@@ -147,7 +165,11 @@ def test_env_file_must_be_private(tmp_path: Path, instance) -> None:
 
 
 def test_override_contains_no_secrets_and_scopes_ports(instance) -> None:
-    values = {"FLEXVPN_DB_PASSWORD": "b" * 48, "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN": "", "PASARGUARD_E2_TEST_API_KEY": ""}
+    values = {
+        "FLEXVPN_DB_PASSWORD": "b" * 48,
+        "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN": "",
+        "PASARGUARD_E2_TEST_API_KEY": "",
+    }
     text = config.render_override(instance, values)
     assert "b" * 48 not in text
     assert "${FLEXVPN_DB_PASSWORD:?" in text
@@ -173,11 +195,27 @@ def test_effective_compose_configuration_publishes_only_loopback(tmp_path: Path,
     override.write_text(config.render_override(instance, values))
     result = subprocess.run(
         [
-            "docker", "compose", "--project-name", "flexvpn-demo", "--project-directory", str(REPO),
-            "--env-file", str(env), "-f", str(REPO / "compose.yaml"), "-f", str(override),
-            "--profile", "bot", "config", "--format", "json",
+            "docker",
+            "compose",
+            "--project-name",
+            "flexvpn-demo",
+            "--project-directory",
+            str(REPO),
+            "--env-file",
+            str(env),
+            "-f",
+            str(REPO / "compose.yaml"),
+            "-f",
+            str(override),
+            "--profile",
+            "bot",
+            "config",
+            "--format",
+            "json",
         ],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     data = json.loads(result.stdout)
     published = sorted(

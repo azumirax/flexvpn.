@@ -22,8 +22,14 @@ def ui() -> UI:
 @pytest.fixture
 def instance(tmp_path: Path) -> Instance:
     base = tmp_path / "opt" / "flexvpn" / "demo"
-    item = manifest.new_instance("demo", "11111111-2222-3333-4444-555555555555", base, tmp_path / "backups" / "demo", "flexvpn-demo")
-    item.data["source"] = {"repository": "https://github.com/azumirax/flexvpn..git", "commit": "a" * 40, "describe": "test"}
+    item = manifest.new_instance(
+        "demo", "11111111-2222-3333-4444-555555555555", base, tmp_path / "backups" / "demo", "flexvpn-demo"
+    )
+    item.data["source"] = {
+        "repository": "https://github.com/azumirax/flexvpn..git",
+        "commit": "a" * 40,
+        "describe": "test",
+    }
     item.data["settings"] = {
         "admin_host": "admin.example.test",
         "payment_host": "pay.example.test",
