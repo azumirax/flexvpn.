@@ -1,5 +1,10 @@
 # Manual installation and upgrade (owner-run)
 
+> **Most operators should use the guided installer** (`sudo bash scripts/install.sh`, see the
+> [installation guide](installation/README.md)). It performs these steps with isolation,
+> verified backups, updates and uninstall. This page is the manual alternative for operators who
+> want to manage Compose themselves; do not mix both methods on one instance.
+
 This guide is for the owner's own server. Nothing in it was executed against a live server during
 development. Run every step yourself, in order, and stop at the first failure. Sections marked
 **fresh install** or **upgrade** apply only to that case.
@@ -35,6 +40,9 @@ FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600
 # Optional dedicated backup bot:
 FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN=
 FLEXVPN_BACKUP_TELEGRAM_CHAT_ID=
+# Addresses whose X-Forwarded-* headers the API trusts (see §4). Set the gateway after the
+# first start; until then proxied SMS webhooks are refused as plain HTTP.
+FLEXVPN_FORWARDED_ALLOW_IPS=127.0.0.1,::1
 ```
 
 Generate the password with `openssl rand -base64 36 | tr -d '/+='`. Use a shell alias for the rest:
@@ -112,6 +120,19 @@ Install Caddy on the host, copy `docs/deploy/Caddyfile.example` to `/etc/caddy/C
 both example domains, then `sudo systemctl reload caddy`. Only the two web apps (and the SMS
 webhook path on the admin domain) are public; the API, PostgreSQL and Redis stay on loopback /
 the internal network.
+
+**SMS webhooks through the proxy.** The API accepts SMS webhooks only over HTTPS and learns the
+original scheme from `X-Forwarded-Proto`. Docker forwards the proxy's connection to the API from
+the Compose network's gateway address, so that address must be trusted — and nothing else:
+
+```sh
+docker network inspect flexvpn_default --format '{{range .IPAM.Config}}{{.Gateway}} {{end}}'
+```
+
+Put the printed address(es) after the loopback entries, for example
+`FLEXVPN_FORWARDED_ALLOW_IPS=127.0.0.1,::1,172.18.0.1`, then `fx up -d api`. Never use `*`.
+(The network is named `<project>_default`; `flexvpn_default` when the checkout directory or
+`COMPOSE_PROJECT_NAME` is `flexvpn`, otherwise use `docker network ls` to find it.)
 
 ## 5. Health checks
 
