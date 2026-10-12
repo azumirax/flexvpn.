@@ -1552,14 +1552,15 @@ def main(argv: list[str] | None = None) -> int:
                 ui.fail("--non-interactive requires --answers FILE.")
                 return 2
             return install.run(args, ui, runner)
-        if args.command == "help" and not system.is_root():
-            return cmd_help(args, ui, runner, None)
+        if args.command == "help":
+            # Help never prompts: it names an instance only when that is unambiguous.
+            names = sorted(manifest.registered()) if system.is_root() else []
+            chosen = args.instance or (names[0] if len(names) == 1 else None)
+            return cmd_help(args, ui, runner, manifest.load_registered(chosen) if chosen else None)
         require_root(ui)
         instance = resolve_instance(args, ui)
         if instance.state_dir.is_dir():
             ui.open_log(instance.log_path)
-        if args.command == "help":
-            return cmd_help(args, ui, runner, instance)
         if args.command is None:
             if not ui.interactive:
                 parser.print_help()
