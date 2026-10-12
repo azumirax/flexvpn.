@@ -513,3 +513,6 @@ def maintenance(session: Session) -> None:
         session.refresh(attempt, with_for_update=True)
         _close(session, attempt, owner, "expired")
         reevaluate_attempt(session, attempt.id)
+    from flexvpn.customer_wallet import expire_abandoned_topups
+
+    expire_abandoned_topups(session)

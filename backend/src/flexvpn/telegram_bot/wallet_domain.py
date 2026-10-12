@@ -150,6 +150,8 @@ class WalletMixin:
                 return PaymentDetail("cash_credited")
             if view.status == "cancelled":
                 return PaymentDetail("closed")
+            if view.status == "expired":
+                return PaymentDetail("lapsed")
             return self._attempt_detail(
                 session, PaymentAttempt.topup_id == topup_id, view.payment_state
             )

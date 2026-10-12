@@ -594,7 +594,8 @@ GUARDS = """
 CREATE FUNCTION protect_wallet_topup() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Top-up history cannot be deleted'; END IF;
-    IF OLD.status!='pending' OR NEW.status NOT IN ('pending','credited','cash_credited','cancelled')
+    IF OLD.status!='pending'
+       OR NEW.status NOT IN ('pending','credited','cash_credited','cancelled','expired')
        OR (to_jsonb(NEW)-ARRAY['status','closed_at','payment_id','bonus_grant_id'])
           IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['status','closed_at','payment_id','bonus_grant_id'])
     THEN
@@ -729,7 +730,7 @@ def upgrade() -> None:
         sa.Column("closed_at", sa.DateTime(timezone=True)),
         sa.CheckConstraint("amount_rial > 0 AND amount_rial % 10 = 0", name="ck_topup_amount"),
         sa.CheckConstraint(
-            "status IN ('pending','credited','cash_credited','cancelled')",
+            "status IN ('pending','credited','cash_credited','cancelled','expired')",
             name="ck_topup_status",
         ),
         sa.CheckConstraint("(status = 'pending') = (closed_at IS NULL)", name="ck_topup_closed"),
@@ -741,6 +742,13 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_topup_user_time", "wallet_topups", ["user_id", "created_at"])
+    # Open requests: the per-customer cap and the abandoned-request sweep read only these.
+    op.create_index(
+        "ix_topup_pending",
+        "wallet_topups",
+        ["created_at"],
+        postgresql_where=sa.text("status = 'pending'"),
+    )
     op.alter_column("payment_attempts", "order_id", nullable=True)
     op.add_column(
         "payment_attempts",
@@ -750,6 +758,12 @@ def upgrade() -> None:
     )
     op.create_check_constraint(
         "ck_attempt_target", "payment_attempts", "(order_id IS NULL) != (topup_id IS NULL)"
+    )
+    op.create_index(
+        "ix_attempt_topup_time",
+        "payment_attempts",
+        ["topup_id", "created_at"],
+        postgresql_where=sa.text("topup_id IS NOT NULL"),
     )
     op.create_index(
         "uq_attempt_active_topup",
@@ -881,9 +895,11 @@ def downgrade() -> None:
     op.alter_column("customer_payment_sessions", "order_id", nullable=False)
     op.drop_index("uq_attempt_accepted_topup", table_name="payment_attempts")
     op.drop_index("uq_attempt_active_topup", table_name="payment_attempts")
+    op.drop_index("ix_attempt_topup_time", table_name="payment_attempts")
     op.drop_constraint("ck_attempt_target", "payment_attempts", type_="check")
     op.drop_column("payment_attempts", "topup_id")
     op.alter_column("payment_attempts", "order_id", nullable=False)
+    op.drop_index("ix_topup_pending", table_name="wallet_topups")
     op.drop_index("ix_topup_user_time", table_name="wallet_topups")
     op.drop_table("wallet_topups")
     for key in PERMISSIONS:

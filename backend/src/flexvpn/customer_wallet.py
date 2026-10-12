@@ -54,8 +54,10 @@ from flexvpn.outbox import enqueue
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.wallet import lock_wallets, spendable
 
-# Open (unpaid) top-up requests per customer; a technical anti-abuse bound, not a business rule.
+# Open (unpaid) top-up requests per customer (owner decision P6-7).
 MAX_PENDING_TOPUPS = 3
+# A request never opened for payment holds no amount and no reservation; it lapses after this.
+UNPAID_TOPUP_LIFETIME = timedelta(hours=1)
 TRANSFER_WINDOW = timedelta(hours=24)
 
 
@@ -324,6 +326,85 @@ def cancel_topup(
         effect=effect,
     )
     return read_topup(session, actor, topup_id)
+
+
+def expire_abandoned_topups(session: Session, *, limit: int = 200) -> int:
+    """Close pending top-ups that nothing can still pay, so they stop counting toward P6-7.
+
+    A request stays open while an attempt is live, any review is undecided, any receipt lacks
+    a decided review (reviews are created asynchronously) or a late claim is still possible.
+    After the late window no receipt can be submitted for any of its attempts, so closing
+    removes no payment path (later money follows the order rule: support + wallet credit).
+    """
+    from flexvpn.models import PaymentPolicyVersion, PaymentReceipt
+    from flexvpn.payment_settlement import lock_topup
+    from flexvpn.payments import LIVE
+
+    require_transaction(session)
+    pipeline_lock(session)
+    current = now(session)
+    live = (
+        select(PaymentAttempt.id)
+        .where(PaymentAttempt.topup_id == WalletTopup.id, PaymentAttempt.status.in_(LIVE))
+        .exists()
+    )
+    undecided = (
+        select(PaymentReview.id)
+        .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
+        .where(PaymentAttempt.topup_id == WalletTopup.id, PaymentReview.decision.is_(None))
+        .exists()
+    )
+    # No request closes before UNPAID_TOPUP_LIFETIME; a short payment policy only delays it.
+    candidates = list(
+        session.scalars(
+            select(WalletTopup.id)
+            .where(
+                WalletTopup.status == "pending",
+                WalletTopup.created_at <= current - UNPAID_TOPUP_LIFETIME,
+                ~live,
+                ~undecided,
+            )
+            .order_by(WalletTopup.created_at)
+            .limit(limit)
+        )
+    )
+    closed = 0
+    # The pipeline lock is held from the query on, so its live/undecided filters stay true.
+    for topup_id in candidates:
+        topup = lock_topup(session, topup_id)
+        ids = list(
+            session.scalars(select(PaymentAttempt.id).where(PaymentAttempt.topup_id == topup.id))
+        )
+        if ids:
+            decided = set(
+                session.scalars(
+                    select(PaymentReview.attempt_id).where(
+                        PaymentReview.attempt_id.in_(ids), PaymentReview.decision.is_not(None)
+                    )
+                )
+            )
+            receipts = session.scalars(
+                select(PaymentReceipt.attempt_id).where(PaymentReceipt.attempt_id.in_(ids))
+            )
+            if any(attempt_id not in decided for attempt_id in receipts):
+                continue
+            windows = session.execute(
+                select(PaymentAttempt.deadline, PaymentPolicyVersion.late_window_seconds)
+                .join(
+                    PaymentPolicyVersion,
+                    PaymentPolicyVersion.id == PaymentAttempt.policy_version_id,
+                )
+                .where(PaymentAttempt.id.in_(ids))
+            ).all()
+            horizon = max(deadline + timedelta(seconds=late) for deadline, late in windows)
+        else:
+            horizon = topup.created_at + UNPAID_TOPUP_LIFETIME
+        if current < horizon:
+            continue
+        topup.status, topup.closed_at = "expired", current
+        session.flush()
+        closed += 1
+    return closed
 
 
 # ---------------------------------------------------------------- transfers
