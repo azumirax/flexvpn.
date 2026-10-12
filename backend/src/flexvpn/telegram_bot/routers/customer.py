@@ -10,6 +10,7 @@ from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, hours_text
+from flexvpn.telegram_bot.guides import PLATFORM_NAMES, builtin_guide_text, guide_platforms
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
 from flexvpn.telegram_bot.ui import (
@@ -23,13 +24,6 @@ from flexvpn.telegram_bot.ui import (
 from flexvpn.telegram_bot.wallet_domain import joined_text
 
 router = Router(name="customer")
-
-PLATFORMS = {
-    "android": "Android",
-    "ios": "iOS",
-    "windows": "Windows",
-    "macos": "macOS",
-}
 
 
 @router.callback_query(F.data == "menu:account")
@@ -148,13 +142,9 @@ async def guides_screen(
     bot_domain: BotDomain,
 ) -> None:
     config = await asyncio.to_thread(bot_domain.guides, customer)
-    platforms = sorted(
-        (item for item in config.platforms if item.enabled),
-        key=lambda item: (item.display_order, item.platform),
-    )
     rows = [
-        [button(PLATFORMS[item.platform], callback_data=f"guide:{item.platform}")]
-        for item in platforms
+        [button(PLATFORM_NAMES[platform], callback_data=f"guide:{platform}")]
+        for platform in guide_platforms(config)
     ]
     intro = (await asyncio.to_thread(bot_domain.texts, ("guides_intro",)))["guides_intro"]
     text = intro if rows else "در حال حاضر راهنمای فعالی وجود ندارد."
@@ -174,24 +164,26 @@ async def guide_detail(
 ) -> None:
     platform = (callback.data or "").split(":", 1)[1]
     config = await asyncio.to_thread(bot_domain.guides, customer)
-    guide = next(
-        (item for item in config.platforms if item.enabled and item.platform == platform), None
-    )
-    if guide is None:
+    if platform not in guide_platforms(config):
         await callback.answer("این راهنما دیگر در دسترس نیست.", show_alert=True)
+        return
+    guide = next((item for item in config.platforms if item.platform == platform), None)
+    navigation = Navigation(2, "menu:guides")
+    if guide is None:
+        await edit_or_send(
+            callback,
+            builtin_guide_text(platform, with_link=False),
+            keyboard(add_navigation([], navigation)),
+        )
         return
     rows = [[button(f"دانلود {guide.recommended.name}", url=str(guide.recommended.download_url))]]
     for alternative in guide.alternatives:
         rows.append([button(f"دانلود {alternative.name}", url=str(alternative.download_url))])
     text = (
-        f"<b>{PLATFORMS[guide.platform]} — {safe(guide.recommended.name)}</b>\n"
+        f"<b>{PLATFORM_NAMES[guide.platform]} — {safe(guide.recommended.name)}</b>\n"
         f"{safe(guide.recommended.instructions)}"
     )
-    await edit_or_send(
-        callback,
-        text,
-        keyboard(add_navigation(rows, Navigation(2, "menu:guides"))),
-    )
+    await edit_or_send(callback, text, keyboard(add_navigation(rows, navigation)))
 
 
 @router.callback_query(F.data == "menu:test")
