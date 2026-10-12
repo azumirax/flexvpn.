@@ -656,6 +656,7 @@ def execute(
         compose.run("config", "--quiet", timeout=120)
         _check_published_ports(instance, compose)
         _owned_volumes_ok(instance, runner)
+        ensure_proxy_trust(instance, compose, runner)
         instance.mark_phase("compose")
 
     if phase(6, "images", "Build container images"):
@@ -689,6 +690,7 @@ def execute(
         instance.mark_phase("maintenance")
 
     if phase(10, "services", "Start the API, worker, web apps and bot"):
+        ensure_proxy_trust(instance, compose, runner)
         compose.run("up", "-d", "--wait", "--wait-timeout", "300", "api", "worker", "admin", "payment", timeout=900)
         compose.run("up", "-d", "bot", timeout=300)
         instance.mark_phase("services")
@@ -720,6 +722,35 @@ def execute(
     instance.save()
     if not ok:
         ui.warn(f"Bot: {detail}")
+
+
+def network_gateways(instance: Instance, runner: Runner) -> list[str] | None:
+    result = runner.run(
+        [
+            "docker",
+            "network",
+            "inspect",
+            "--format",
+            "{{range .IPAM.Config}}{{.Gateway}} {{end}}",
+            f"{instance.project}_default",
+        ],
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    return [item for item in result.stdout.split() if item]
+
+
+def ensure_proxy_trust(instance: Instance, compose: Compose, runner: Runner) -> None:
+    """Record this instance's network gateway as the only non-loopback trusted proxy address."""
+    gateways = network_gateways(instance, runner)
+    if gateways is None:
+        compose.run("up", "--no-start", "db", "redis", timeout=600)
+        gateways = network_gateways(instance, runner) or []
+    if instance.settings.get("proxy_trust") != gateways:
+        instance.settings["proxy_trust"] = gateways
+        instance.save()
+    write_override(instance)
 
 
 def write_override(instance: Instance) -> None:

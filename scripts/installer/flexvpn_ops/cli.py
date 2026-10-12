@@ -988,6 +988,7 @@ def cmd_repair(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         compose.run("config", "--quiet", timeout=120)
         install._check_published_ports(instance, compose)
         install._owned_volumes_ok(instance, runner)
+        install.ensure_proxy_trust(instance, compose, runner)
         if not install.images_present(instance, runner):
             install.build_images(instance, compose, runner, ui)
         compose.run(
