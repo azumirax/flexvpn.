@@ -207,7 +207,9 @@ def notification_templates(session: Database, actor: CurrentAdmin) -> dict[str, 
 
 @router.get("/configuration/{kind}")
 def configuration(
-    kind: Literal["channels", "guides", "support"], session: Database, actor: CurrentAdmin
+    kind: Literal["channels", "guides", "support", "wallet", "checkout"],
+    session: Database,
+    actor: CurrentAdmin,
 ) -> dict[str, object]:
     require_admin_permission(session, actor, controls.CONFIG_PERMISSIONS[kind])
     row = controls.latest_configuration(session, kind)

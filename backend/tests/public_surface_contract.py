@@ -13,6 +13,12 @@ REVIEWED_NON_ADMIN_OPERATIONS = frozenset(
         ("/customer/payment/session", "POST"),
         ("/customer/payment/checkout", "GET"),
         ("/customer/payment/receipt", "POST"),
+        # Phase 6: same session-pinned payment-only scope (acknowledgment, late path, support).
+        ("/customer/payment/acknowledge", "POST"),
+        ("/customer/payment/bank-icon", "GET"),
+        ("/customer/payment/late-claim", "POST"),
+        ("/customer/payment/late-receipt", "POST"),
+        ("/customer/payment/support", "POST"),
     }
 )
 

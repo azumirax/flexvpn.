@@ -87,6 +87,8 @@ class PermissionCode(StrEnum):
     BACKUPS_RESTORE = "backups.restore"
     MAINTENANCE_MANAGE = "maintenance.manage"
     CONTENT_MANAGE = "content.manage"
+    # Phase 6: wallet top-up, top-up bonus and transfer settings (not wallet balance actions).
+    WALLET_SETTINGS_MANAGE = "wallet_settings.manage"
 
 
 class PermissionDenied(Exception):
