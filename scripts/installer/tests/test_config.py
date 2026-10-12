@@ -4,8 +4,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import REPO, SYNTHETIC_TOKEN
 
+from conftest import REPO, SYNTHETIC_TOKEN
 from flexvpn_ops import config
 
 

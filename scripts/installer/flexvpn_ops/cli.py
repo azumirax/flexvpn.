@@ -521,7 +521,7 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         install.write_override(instance)
         compose.run("config", "--quiet", timeout=120)
         ui.info(f"Applying: recreate {', '.join(restart)}")
-        compose.run("up", "-d", "--no-deps", *restart, timeout=600)
+        compose.run("up", "-d", "--no-deps", "--wait", "--wait-timeout", "300", *restart, timeout=900)
         if action == "set-ports":
             try:
                 instance.settings.setdefault("proxy", {})["state"] = proxy.apply(instance, runner, ui)

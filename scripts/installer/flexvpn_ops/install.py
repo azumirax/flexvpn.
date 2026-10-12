@@ -150,6 +150,28 @@ def install_manager(source: Path, runner: Runner, ui: UI) -> None:
 # -- wizard -----------------------------------------------------------------------------------
 
 
+def instance_using_bot(bot_id: int) -> str | None:
+    """Name of another installed instance that already polls this bot."""
+    for name in manifest.registered():
+        try:
+            other = manifest.load_registered(name)
+        except (manifest.ManifestError, OSError, ValueError):
+            continue
+        if other.settings.get("bot_id") == bot_id and other.status != "app-removed":
+            return name
+    return None
+
+
+def check_bot_unused(token: str) -> str:
+    owner = instance_using_bot(config.bot_id_of(token))
+    if owner:
+        raise ValueError(
+            f"This bot is already used by FlexVPN instance '{owner}'. A bot token must be polled by "
+            "exactly one program; create another bot in @BotFather for this instance."
+        )
+    return token
+
+
 def telegram_notice(ui: UI) -> None:
     ui.header("Before you continue: prepare your Telegram bot")
     ui.write("  1. In Telegram, open @BotFather, send /newbot (or /mybots for an existing bot)")
@@ -216,7 +238,7 @@ def wizard(ui: UI, runner: Runner, answers: Answers, report: preflight.Report) -
     ui.section("Telegram bot")
     ui.write("  [required] Bot token from @BotFather. Shape: 123456789:AA... It is hidden while you")
     ui.write("  type and stored only in the instance's private configuration volume.")
-    answers.bot_token = ui.ask_secret("  Bot token", validate=config.bot_token)
+    answers.bot_token = ui.ask_secret("  Bot token", validate=lambda value: check_bot_unused(config.bot_token(value)))
     bot_id = config.bot_id_of(answers.bot_token)
     ui.write("  [required] Main owner's numeric Telegram user ID (the account that pressed START).")
 
@@ -808,7 +830,7 @@ def answers_from_file(data: dict[str, Any]) -> Answers:
     try:
         answers.instance = config.instance_name(str(data.get("instance", "main")))
         answers.base_dir = config.base_dir(str(data.get("base_dir", DEFAULT_PREFIX / answers.instance)))
-        answers.bot_token = config.bot_token(str(data.get("bot_token", "")))
+        answers.bot_token = check_bot_unused(config.bot_token(str(data.get("bot_token", ""))))
         answers.owner_telegram_id = config.telegram_id(str(data.get("owner_telegram_id", "")))
         if answers.owner_telegram_id == config.bot_id_of(answers.bot_token):
             raise ValueError("owner_telegram_id is the bot's own ID")
