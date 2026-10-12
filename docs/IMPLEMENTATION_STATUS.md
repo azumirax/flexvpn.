@@ -1,5 +1,24 @@
 # Implementation status
 
+## Public release preparation — installer, server manager and bilingual documentation — 2026-10-12
+
+Branch `feat/public-release-installer-docs`; evidence in `docs/PUBLIC_RELEASE_CHECKPOINT.md`.
+No business rule, ledger, authorization or subscription behaviour changed. Nothing deployed.
+
+| Module | Status | Evidence |
+| --- | --- | --- |
+| Read-only preflight (OS, resources, ports, proxies, panels, Docker projects) | Verified (sandbox, CI) | `test_core.py`, CI "Preflight is read-only" |
+| Guided installer, consented prerequisites, resumable phases | Verified (sandbox Ubuntu 22.04/24.04, CI) | `test_core.py`, `test_regressions.py`, CI disposable-install |
+| Scoped Caddy / Nginx integration, manual mode | Caddy verified (sandbox, CI); Nginx rendering and routing verified with Nginx 1.27 in a container; host-Nginx installer flow unit-tested | `test_safety.py`, `test_regressions.py` |
+| English-only `flexvpn` manager (status, logs, doctor, config, bot, provider, payments) | Verified (sandbox, CI) | `test_server_tools_are_english_only`, CI manager step |
+| Backups, verify, export/import, guarded restore, server migration | Verified (sandbox; CI backup/verify/restore) | `test_safety.py`, CI |
+| Updates from the official repository with backup and health gate | Verified (sandbox with a local release repository) | `test_safety.py` |
+| App-only uninstall, repair, purge of owned resources only | Verified (sandbox, CI) | CI removal and purge steps |
+| Proxied SMS webhook scheme (`FORWARDED_ALLOW_IPS` gateway trust) | Verified (sandbox through Caddy and Nginx) | `test_config.py` |
+| Bilingual README, installation guides, troubleshooting, FAQ; project files | Complete | `scripts/docs/check_links.py` in CI |
+| Real DNS/TLS, Telegram, bank SMS, PasarGuard; arm64; non-Ubuntu | Pending owner live execution | `PUBLIC_RELEASE_CHECKPOINT.md` §3 |
+| Licence, visibility, PasarGuard test hostname in history | Owner decision | `PUBLIC_RELEASE_CHECKPOINT.md` §4–5 |
+
 ## Phase 6 — Customer Telegram experience, wallet and payment-only Mini App — 2026-10-11
 
 Branch `feat/phase6-stage-a-customer-preview`, migration `0024_phase6_customer_wallet`; evidence in

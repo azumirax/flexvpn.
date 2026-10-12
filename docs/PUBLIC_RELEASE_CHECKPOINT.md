@@ -1,0 +1,126 @@
+# Public release preparation — checkpoint (2026-10-12)
+
+Branch `feat/public-release-installer-docs`, started from `main` at `0ede7bd` (Phase 6 merged).
+Nothing was deployed on a real server; no live Telegram, bank, SMS or PasarGuard service was
+contacted; repository visibility, releases and licensing were not changed.
+
+## 1. Audit and reuse map
+
+| Existing component | Reused by the installer/manager |
+| --- | --- |
+| `compose.yaml` (dev stack) | base file of every instance; a generated override removes DB/Redis host ports, sets secrets, labels, loopback ports, restart policy |
+| `docs/deploy/compose.production.example.yaml`, `Caddyfile.example` | design source for the generated override and site file; kept for manual deployment |
+| `flexvpn.bootstrap` first-install wizard | unchanged business logic; new `--stdin` (token never on a command line) and `--rotate-token` (same bot only) |
+| `flexvpn.bot_content` maintenance setting | new CLI `enable-bot | disable-bot | status` used around updates and restores |
+| Alembic migration service | run once per install/update in a single transaction; `alembic current` in status/doctor |
+| `/health/ready`, web `/health` | health gate for install, update, restore and repair |
+| Admin ZIP backups (`backup_cli`) | kept; server backups add database dump, volumes, configuration and settings |
+
+No wallet, payment, review, SMS, provisioning, RBAC or ledger code was changed. The only
+deployment defect found in existing behaviour — proxied SMS webhooks rejected as plain HTTP —
+is fixed in the generated override (`FORWARDED_ALLOW_IPS` = loopback + instance gateway) and
+documented for manual deployments.
+
+## 2. Deliverables matrix
+
+| # | Deliverable | Paths | Evidence |
+| --- | --- | --- | --- |
+| 1 | English home page | `README.md` | link checker (CI), rendered on GitHub branch view |
+| 2 | Persian home page | `README.fa.md` | link checker; section-by-section parity with English |
+| 3 | Illustrated installation guides | `docs/installation/README.md`, `README.fa.md` | 17 matching sections; link/anchor checker |
+| 4 | Screenshots and diagrams | `docs/assets/installation/` (8 labelled SVG diagrams, 21 terminal images rendered from captured real sessions, 2 Flex OS screenshots of a real build with synthetic data) | `scripts/docs/render-installation-images.sh`; Telegram preparation is a labelled illustration, not a screenshot |
+| 5 | Read-only preflight | `scripts/preflight.sh`, `flexvpn_ops/preflight.py` | CI: filesystem unchanged after preflight; tests for ports, proxies, panels, cgroup container detection |
+| 6 | Installer with consented prerequisites | `scripts/install.sh`, `flexvpn_ops/install.py`, `prereqs.py` | sandbox: clean Ubuntu 22.04 and 24.04 containers (Docker repo, key fingerprint verified); CI: real install with Caddy from the Ubuntu archive |
+| 7 | Wizard with validation and redaction | `install.py`, `config.py` | `test_config.py`, `test_core.py`; PTY-driven interactive runs (`tests/e2e/drive.py`) |
+| 8 | Telegram START before install; checks | `install.py`, `telegram.py` | fake Bot API on loopback (getMe, getWebhookInfo, consented sendMessage; never getUpdates) |
+| 9 | Busy-server coexistence and proxy integration | `preflight.py`, `proxy.py` | sandbox with Xray-like :443, panel on :8000, host PostgreSQL :5432, foreign Compose project — untouched; Caddy scoped site validated and served (local CA); Nginx site validated with `nginx -t` and served by Nginx 1.27 (container, host network); validation failure rolls back |
+| 10 | English-only `flexvpn` manager | `flexvpn_ops/cli.py` | `test_server_tools_are_english_only`; CI runs status, doctor, config, payments, provider, help, bot open, backup |
+| 11 | Safe updates | `flexvpn_ops/update.py` | sandbox: check, dry-run, apply, failed migration → old version restarted, database unchanged; tests for unofficial origin, update channels and downgrade refusal |
+| 12 | Two-level uninstall | `flexvpn_ops/uninstall.py` | CI: app-only removal keeps the five volumes, purge removes only this instance and leaves the unrelated container, its volume and listener intact; sandbox: `repair` after app-only removal restores the instance |
+| 13 | Isolated instances, secure examples | `config.py`, `manifest.py` | sandbox: four concurrent instances; tests for name/path/volume collisions |
+| 14 | Bilingual troubleshooting/FAQ and project files | `docs/TROUBLESHOOTING(.fa).md`, `docs/FAQ(.fa).md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `SUPPORT.md`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `docs/README.md`, `docs/CONFIGURATION.md`, `docs/DEVELOPMENT.md` | link checker |
+| 15 | Security and history audit | this file §4 | scan commands below |
+| 16 | Automated tests | `scripts/installer/tests/` (117 tests), `.github/workflows/installer.yml` | Python 3.10 and 3.12 jobs; disposable-install job |
+| 17 | Links and images resolve | `scripts/docs/check_links.py` | CI step "Documentation links, images and anchors resolve" |
+| 18 | Unmerged PR | GitHub pull request from this branch | — |
+
+Backend: the full suite passed locally after the backend hooks (1522 passed, 11 skipped — the
+skips are backup-tool tests without local `pg_dump`); Foundation CI runs it with the tools.
+
+## 3. Test matrix status
+
+| Scenario | How | Result |
+| --- | --- | --- |
+| Clean supported image, prerequisites absent → plan → accept → install | Ubuntu 24.04/22.04 containers; GitHub runner | pass |
+| Unsupported distribution/CPU, apt busy, package failure | unit tests | refused or reported with rerun hint |
+| Docker/Compose present (acceptable and too old) | sandbox, unit tests | reused / refused below 2.24.4 |
+| Occupied 80/443 and internal ports, existing Caddy/Nginx | sandbox, unit tests | alternative ports proposed; scoped sites only |
+| Existing VPN panels, foreign Compose projects/volumes, several FlexVPN instances | sandbox | untouched; collisions refused |
+| Invalid token/ID, bot not started, Telegram unreachable, bot used by another instance | unit tests, fake Bot API | clear errors; install continues where safe |
+| Interrupted install, resume | sandbox (aborted and interrupted runs), unit tests | resumable; recorded prerequisites kept |
+| Failed migration, partial start, accurate status | sandbox, unit tests | FAIL shown per service |
+| Update check/dry-run/apply, failed update recovery | sandbox with a local release repository | pass |
+| Backup, verify, export/import, guarded restore, server migration | sandbox; CI (backup, verify, guarded restore) | pass |
+| App-only uninstall, purge dry-run, purge | sandbox; CI | only owned resources removed |
+| Path traversal, symlinks, injection, unofficial update source | unit tests (`test_safety.py`) | refused |
+| README links, assets, anchors | `check_links.py` | pass |
+
+Not verified (owner steps): public DNS and ACME certificates, real Telegram clients and Mini
+Apps, real bank SMS and payments, a real PasarGuard panel, host-installed Nginx through the full
+installer flow (rendering and routing were verified with Nginx in a container), Traefik (use
+manual mode), arm64, non-Ubuntu distributions.
+
+Measured: one idle instance used about 1.0–1.1 GiB RAM without the bot; installation used
+about 3.6 GB of disk for images and build cache; the CI install step took about 3¾ minutes.
+
+## 4. Security and history audit
+
+Scanned every commit reachable in this clone (152 commits) and the working tree for: Telegram
+bot tokens, private keys, cloud/GitHub/Slack tokens, IBANs, 16-digit card-like numbers, Iranian
+mobile numbers, e-mail addresses, password/API-key assignments, `.env`/key/dump/backup/archive
+files and receipt images.
+
+- **No credentials, private keys, real card or account numbers, receipts, dumps or backups
+  were found.** Matches were synthetic test values (for example the CI token
+  `123456789:AAsynthetic…`), UUID fixtures, lockfile hashes and commit IDs.
+- **Owner decision needed:** the hostname of the owner's PasarGuard *test* panel appears in
+  `backend/src/flexvpn/e2_live.py`, `docs/PHASE3E3_CHECKPOINT.md` and in
+  history since commit `a3d4490`. It is not a credential, but publishing reveals that server.
+  Options: accept it, replace it in the working tree (history still contains it), or rewrite
+  history before publication (coordinated force-push; never done silently). Moving the panel
+  or putting it behind access control removes the exposure regardless.
+- The provider adapter resolves credentials only for `secret://pasarguard/e2-test` with the
+  matching origin (`PASARGUARD_E2_TEST_*`); operators must use that reference name. A neutral
+  name is a future backend change, deliberately not made here.
+- Installer security: code runs from the cloned checkout only; updates fetch from the official
+  repository with fast-forward checks; no `curl | bash`; secrets on stdin or in 0600 files;
+  subprocesses use argument lists (no shell); domains, names, ports and paths are validated;
+  removal acts only on resources labelled with the instance ID.
+
+## 5. Licence and publication (owner decisions)
+
+No licence file exists and none was added. Options for the owner: proprietary / all rights
+reserved (current state), source-available (e.g. a non-commercial licence), or an open-source
+licence such as AGPL-3.0 (network use must share changes), GPL-3.0, Apache-2.0 or MIT. Choosing
+one is a legal decision; the README states that no licence has been granted.
+
+Suggested GitHub "About": *Self-hosted Telegram platform for selling and managing VPN
+subscriptions — Persian bot, payment-only Mini App, Flex OS admin, PasarGuard integration and a
+guided server installer.* Topics: `telegram-bot`, `telegram-mini-app`, `vpn`, `pasarguard`,
+`self-hosted`, `fastapi`, `aiogram`, `nextjs`, `docker-compose`, `persian`.
+
+Owner publication steps, in order:
+1. Review and merge the pull request.
+2. Decide the PasarGuard test hostname question (§4) and the licence (§5).
+3. Enable *Private vulnerability reporting* (SECURITY.md relies on it).
+4. Install on a fresh disposable server with real DNS, run the live checklist in
+   `PHASE6_CHECKPOINT.md` §8, then on the production server.
+5. Tag the first release (`v1.0.0`); `flexvpn update` follows release tags by default.
+6. Change visibility to public, set the About text and topics.
+
+## 6. Verdict
+
+**READY FOR OWNER PUBLICATION REVIEW** — conditional on green CI for the final commit of the
+pull request. Publication itself remains blocked on the owner decisions above (licence,
+PasarGuard test hostname, visibility) and on live verification, none of which can be completed
+by development work.

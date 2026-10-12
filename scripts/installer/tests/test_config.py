@@ -179,6 +179,16 @@ def test_override_contains_no_secrets_and_scopes_ports(instance) -> None:
     assert "PASARGUARD_E2_TEST_API_KEY" not in text  # optional credentials only when configured
 
 
+def test_override_trusts_forwarded_headers_only_from_loopback_and_the_instance_gateway(instance) -> None:
+    # Proxied SMS webhooks need their HTTPS scheme; trusting any other address would let a
+    # container on another network forge it.
+    values = {"FLEXVPN_DB_PASSWORD": "b" * 48}
+    assert 'FORWARDED_ALLOW_IPS: "127.0.0.1,::1"' in config.render_override(instance, values)
+    instance.settings["proxy_trust"] = ["172.21.0.1"]
+    text = config.render_override(instance, values)
+    assert 'FORWARDED_ALLOW_IPS: "127.0.0.1,::1,172.21.0.1"' in text
+
+
 @pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI not installed")
 def test_effective_compose_configuration_publishes_only_loopback(tmp_path: Path, instance) -> None:
     values = {
