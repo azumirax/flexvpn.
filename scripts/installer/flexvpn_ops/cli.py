@@ -235,12 +235,12 @@ def cmd_service(args: argparse.Namespace, ui: UI, runner: Runner, instance: Inst
         if not confirm(ui, args, f"{args.action.capitalize()} now?"):
             return 1
     with instance.lock():
+        if "bot" in targets and args.action in ("start", "stop"):
+            # Remember the operator's intent so repair, restore and updates respect it.
+            instance.settings["start_bot"] = args.action == "start"
+            instance.save()
         if args.action == "start":
-            core = [s for s in targets if s != "bot"]
-            if core:
-                compose.run("up", "-d", "--wait", "--wait-timeout", "300", *core, timeout=900)
-            if "bot" in targets:
-                compose.run("up", "-d", "bot", timeout=300)
+            compose.start(targets)
         elif args.action == "stop":
             compose.run("stop", *services, timeout=600)
         else:
@@ -775,13 +775,14 @@ def cmd_backup(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             if not confirm(ui, args, "Stop them briefly now?"):
                 return 1
         with instance.lock():
+            running = compose.running()
             if args.consistent:
                 compose.run("stop", *docker.WRITERS, timeout=300)
             try:
                 snapshot = backup.create(instance, compose, runner, ui, kind="manual", writers_stopped=args.consistent)
             finally:
                 if args.consistent:
-                    compose.run("up", "-d", *docker.LONG_RUNNING, timeout=600)
+                    compose.start(running, check=False)
         ui.info(f"Copy it off the server: sudo flexvpn backup export {snapshot.id} --to /root/{snapshot.id}.tar.gz")
         return 0
     if action == "list":
@@ -998,22 +999,10 @@ def cmd_repair(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         install.ensure_proxy_trust(instance, compose, runner)
         if not install.images_present(instance, runner):
             install.build_images(instance, compose, runner, ui)
-        compose.run(
-            "up",
-            "-d",
-            "--wait",
-            "--wait-timeout",
-            "300",
-            "db",
-            "redis",
-            "api",
-            "worker",
-            "admin",
-            "payment",
-            check=False,
-            timeout=900,
-        )
-        compose.run("up", "-d", "bot", check=False, timeout=300)
+        wanted = ["db", "redis", "api", "worker", "admin", "payment"]
+        if instance.settings.get("start_bot", True):
+            wanted.append("bot")
+        compose.start(wanted, check=False)
         try:
             instance.settings.setdefault("proxy", {})["state"] = proxy.apply(instance, runner, ui)
         except (proxy.ProxyError, CommandError) as error:

@@ -377,6 +377,7 @@ def restore(
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     retained = f"flexvpn_before_restore_{stamp}"
     ui.info("Stopping this instance's application services ...")
+    running = compose.running() or [name for name in docker.WRITERS if name != "bot"]
     compose.run("stop", *docker.WRITERS, timeout=300)
     _admin_sql(
         compose,
@@ -403,7 +404,7 @@ def restore(
         ui.fail("The database restore failed; reinstating the original database.")
         _admin_sql(compose, "DROP DATABASE IF EXISTS flexvpn")
         _admin_sql(compose, f'ALTER DATABASE "{retained}" RENAME TO flexvpn')
-        compose.run("up", "-d", *docker.LONG_RUNNING, timeout=600)
+        compose.start(running, check=False)
         raise BackupError(f"Restore failed; the previous database is active again. {error}") from None
     image = db_image(compose)
     for volume in FILE_VOLUMES:
@@ -442,8 +443,7 @@ def restore(
             check=False,
             timeout=300,
         )
-    compose.run("up", "-d", "--wait", "--wait-timeout", "300", "api", "worker", "admin", "payment", timeout=900)
-    compose.run("up", "-d", "bot", timeout=300)
+    compose.start(running)
     instance.add_history(
         "restore", "completed", backup=snapshot.id, pre_restore_backup=pre.id, retained_database=retained
     )
