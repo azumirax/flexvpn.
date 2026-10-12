@@ -9,6 +9,7 @@ from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
+from flexvpn.telegram_bot.formatting import bytes_text, hours_text
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
 from flexvpn.telegram_bot.ui import (
@@ -19,6 +20,7 @@ from flexvpn.telegram_bot.ui import (
     money_toman,
     safe,
 )
+from flexvpn.telegram_bot.wallet_domain import joined_text
 
 router = Router(name="customer")
 
@@ -30,43 +32,26 @@ PLATFORMS = {
 }
 
 
-@router.callback_query(F.data == "menu:wallet")
-async def wallet_screen(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    cash, promotional, support = await asyncio.to_thread(bot_domain.wallet, customer)
-    text = (
-        "<b>کیف پول / شارژ</b>\n"
-        f"موجودی نقدی: <b>{money_toman(cash)} تومان</b>\n"
-        f"اعتبار هدیه‌ای: <b>{money_toman(promotional)} تومان</b>"
-    )
-    rows = []
-    if support.contact_url:
-        text += "\n\nدرخواست شارژ با هماهنگی پشتیبانی انجام می‌شود و خودکار نیست."
-        rows.append([button("درخواست شارژ حساب", url=str(support.contact_url))])
-    else:
-        text += "\n\nشارژ مستقیم کیف پول در حال حاضر در دسترس نیست."
-    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
-
-
 @router.callback_query(F.data == "menu:account")
 async def account_screen(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    account = await asyncio.to_thread(bot_domain.account, customer)
-    username = f"@{account.username}" if account.username else "ثبت نشده"
+    summary = await asyncio.to_thread(bot_domain.account_summary, customer)
+    username = f"@{summary.username}" if summary.username else "ثبت نشده"
     rows = [
         [
             button(
                 "کپی شناسه عددی",
                 callback_data="account:copy",
-                copy_value=str(account.telegram_id),
+                copy_value=str(summary.telegram_id),
             )
-        ]
+        ],
+        [
+            button("سرویس‌های من", callback_data="menu:services"),
+            button("کیف پول", callback_data="menu:wallet"),
+        ],
     ]
     # Policy pages appear only once the owner has published their text.
     policies = await asyncio.to_thread(bot_domain.texts, ("terms", "privacy"))
@@ -77,11 +62,20 @@ async def account_screen(
             if policies[key]
         ]
     )
+    active = f"سرویس فعال: <b>{summary.active_services}</b>"
+    if summary.awaiting_first_connection:
+        active += f" · آماده اولین اتصال: <b>{summary.awaiting_first_connection}</b>"
     await edit_or_send(
         callback,
-        "<b>حساب کاربری</b>\n"
-        f"شناسه تلگرام: <code>{account.telegram_id}</code>\n"
-        f"نام کاربری: <b>{safe(username)}</b>",
+        "<b>👤 حساب کاربری</b>\n"
+        f"شناسه تلگرام: <code>{summary.telegram_id}</code>\n"
+        f"نام کاربری: <b>{safe(username)}</b>\n"
+        f"عضویت از: {joined_text(summary.joined_at)}\n\n"
+        f"{active}\n"
+        f"مجموع خریدها: <b>{money_toman(summary.total_purchase_rial)} تومان</b>\n"
+        f"سرویس‌های ساخته‌شده: <b>{summary.subscriptions_created}</b>\n"
+        f"تراکنش‌ها: <b>{summary.transactions}</b>\n"
+        f"زیرمجموعه‌ها: <b>{summary.referrals}</b>",
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
     )
 
@@ -214,9 +208,16 @@ async def test_offers_screen(
         await callback.answer("تست رایگان در حال حاضر در دسترس نیست.", show_alert=True)
         return
     rows = [[button(item.name, callback_data=cb("test-claim", item.id))] for item in offers]
+    details = "\n".join(
+        f"• <b>{safe(item.name)}</b> — {bytes_text(item.traffic_bytes)} · "
+        f"{hours_text(item.duration_seconds)}"
+        + (f"\n  {safe(item.description)}" if item.description else "")
+        for item in offers
+    )
     await edit_or_send(
         callback,
-        "<b>تست رایگان</b>\nیکی از گزینه‌های فعال را انتخاب کنید.",
+        "<b>🧪 تست رایگان</b>\n"
+        f"{details}\n\nهر تست یک بار قابل دریافت است و زمان آن از اولین اتصال شروع می‌شود.",
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
     )
 
@@ -241,6 +242,13 @@ async def test_offer_claim(
         return
     await edit_or_send(
         callback,
-        "درخواست تست ثبت شد و در حال آماده‌سازی است.",
-        keyboard(add_navigation([], Navigation(1, "nav:home"))),
+        "🧪 <b>درخواست تست ثبت شد.</b>\n"
+        "سرویس تست در حال آماده‌سازی است و پس از آماده شدن همین‌جا اطلاع داده می‌شود. "
+        "زمان آن از اولین اتصال شروع می‌شود.",
+        keyboard(
+            add_navigation(
+                [[button("سرویس‌های من", callback_data="menu:services", style="primary")]],
+                Navigation(1, "nav:home"),
+            )
+        ),
     )

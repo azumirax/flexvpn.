@@ -207,17 +207,78 @@ async def create_purchase_order(
 
 
 async def _show_order(
-    event: CallbackQuery, order_id: UUID, amount_rial: int, warning: str | None = None
+    event: CallbackQuery,
+    order_id: UUID,
+    amount_rial: int,
+    warning: str | None = None,
 ) -> None:
     rows = [
-        [button("پرداخت", callback_data=cb("pay", order_id), style="primary")],
+        [button("پرداخت", callback_data=cb("payf", order_id), style="primary")],
         [button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))],
     ]
     text = f"<b>سفارش ساخته شد.</b>\nمبلغ: <b>{money_toman(amount_rial)} تومان</b>\n"
     if warning:
         text += f"{safe(warning)}\n"
-    text += "با انتخاب پرداخت، ابتدا موجودی کیف پول شما استفاده می‌شود."
+    text += "در مرحله بعد روش پرداخت را انتخاب می‌کنید."
     await edit_or_send(event, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+
+
+# Funding choice codes carried in the callback: cash, bonus, combined, bank only.
+FUNDING_CHOICES = {"c": ("cash", True), "b": ("bonus", True), "x": ("combined", True)}
+FUNDING_CHOICES["n"] = ("cash", False)
+
+
+@router.callback_query(F.data.startswith("payf:"))
+async def funding_choice(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    """Show which balance pays the order; skipped when there is nothing to choose."""
+    try:
+        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        options = await asyncio.to_thread(bot_domain.funding_options, customer, order_id)
+    except (ValueError, LookupError, PermissionError):
+        await callback.answer("این سفارش دیگر قابل پرداخت نیست.", show_alert=True)
+        return
+    promo = 0 if options.gift else options.promotional_rial
+    if options.funded_mode is not None or (promo == 0 and options.cash_rial == 0):
+        await _pay(callback, bot, customer, bot_domain, order_id, "n" if not promo else "x")
+        return
+    amount = options.amount_rial
+    rows = []
+    if promo and options.cash_rial:
+        rows.append(
+            [
+                button(
+                    "ترکیبی: اعتبار هدیه + نقدی",
+                    callback_data=cb("pay", order_id, "x"),
+                    style="primary",
+                )
+            ]
+        )
+    if promo:
+        rows.append([button("استفاده از اعتبار هدیه", callback_data=cb("pay", order_id, "b"))])
+    if options.cash_rial:
+        rows.append([button("استفاده از موجودی نقدی", callback_data=cb("pay", order_id, "c"))])
+    rows.append([button("پرداخت کامل کارت‌به‌کارت", callback_data=cb("pay", order_id, "n"))])
+    text = (
+        "<b>انتخاب روش پرداخت</b>\n"
+        f"مبلغ سفارش: <b>{money_toman(amount)} تومان</b>\n"
+        f"موجودی نقدی: {money_toman(options.cash_rial)} تومان\n"
+    )
+    if options.gift:
+        text += "برای خرید هدیه فقط موجودی نقدی یا کارت‌به‌کارت قابل استفاده است.\n"
+    else:
+        text += f"اعتبار هدیه: {money_toman(options.promotional_rial)} تومان\n"
+    text += (
+        "\nاگر موجودی انتخابی کافی نباشد، باقی‌مانده با کارت‌به‌کارت پرداخت می‌شود. "
+        "در حالت ترکیبی ابتدا اعتبار هدیه و سپس موجودی نقدی استفاده می‌شود."
+    )
+    await edit_or_send(
+        callback, text, keyboard(add_navigation(rows, Navigation(2, cb("pay-status", order_id))))
+    )
 
 
 @router.callback_query(F.data.startswith("pay:"))
@@ -227,23 +288,53 @@ async def payment(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
+    parts = (callback.data or "").split(":")
+    choice = parts[2] if len(parts) == 3 else "x"
+    try:
+        order_id = unpack_uuid(parts[1])
+        if len(parts) > 3 or choice not in FUNDING_CHOICES:
+            raise ValueError("Malformed callback")
+    except (ValueError, IndexError):
+        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    await _pay(callback, bot, customer, bot_domain, order_id, choice)
+
+
+async def _pay(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    order_id: UUID,
+    choice: str,
+) -> None:
+    from flexvpn.orders import FundingMode
+
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
+    mode, use_wallet = FUNDING_CHOICES[choice]
     try:
-        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        handoff = await bot_domain.payment_handoff(customer, order_id)
+        me = await bot.me()
+        handoff = await bot_domain.payment_handoff(
+            customer,
+            order_id,
+            mode=FundingMode(mode),
+            use_wallet=use_wallet,
+            bot_username=me.username,
+        )
     except (ValueError, LookupError, PermissionError):
         await callback.answer("پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
         return
     rows = []
-    text = "پرداخت تأیید شد و سرویس در حال آماده‌سازی است."
+    text = "✅ پرداخت از کیف پول انجام شد و سرویس در حال آماده‌سازی است."
     if not handoff.paid and handoff.url:
-        text = ""
+        text = "<b>پرداخت کارت‌به‌کارت</b>\n"
         if handoff.wallet_rial:
-            text += f"پرداخت از کیف پول: <b>{money_toman(handoff.wallet_rial)} تومان</b>\n"
+            text += f"از کیف پول: <b>{money_toman(handoff.wallet_rial)} تومان</b>\n"
         text += (
-            f"مبلغ پایه پرداخت بانکی: <b>{money_toman(handoff.bank_rial)} تومان</b>\n"
-            "مبلغ دقیق قابل واریز را در صفحه پرداخت ببینید."
+            f"باقی‌مانده: <b>{money_toman(handoff.bank_rial)} تومان</b>\n"
+            "مبلغ دقیق قابل واریز، شماره کارت و مهلت پرداخت در صفحه پرداخت نمایش داده می‌شود. "
+            "پس از واریز، رسید را همان‌جا ارسال کنید."
         )
         rows.append([button("باز کردن صفحه پرداخت", web_app_url=handoff.url, style="primary")])
     rows.append([button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id))])
@@ -262,11 +353,16 @@ async def payment_status(
 ) -> None:
     try:
         order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        text = await asyncio.to_thread(bot_domain.payment_status, customer, order_id)
+        detail = await asyncio.to_thread(bot_domain.order_detail, customer, order_id)
     except (ValueError, LookupError, PermissionError):
         await callback.answer("وضعیت سفارش در دسترس نیست.", show_alert=True)
         return
+    text = payment_state_text(detail)
     rows = [[button("بررسی دوباره", callback_data=cb("pay-status", order_id))]]
+    if detail.state in {"unpaid", "awaiting", "cash_credited"}:
+        rows.insert(0, [button("پرداخت", callback_data=cb("payf", order_id), style="primary")])
+    if detail.state in {"rejected", "in_review", "cash_credited"}:
+        rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment")])
     late = await asyncio.to_thread(bot_domain.late_state, customer, order_id)
     if late.available:
         text += (
@@ -277,6 +373,37 @@ async def payment_status(
         rows.insert(0, [button("واریز خارج از زمان", callback_data=cb("pay-late", order_id))])
         rows.insert(1, [button("پرداخت جدید", callback_data=cb("pay", order_id))])
     await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+
+
+PAYMENT_STATES = {
+    "unpaid": "هنوز پرداختی برای این سفارش ثبت نشده است.",
+    "awaiting": "منتظر واریز و ارسال رسید در صفحه پرداخت هستیم.",
+    "in_review": (
+        "🧾 رسید شما دریافت شد و در حال بررسی است. نتیجه همین‌جا اطلاع داده می‌شود.\n"
+        "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا ۲۴ ساعت طول بکشد."
+    ),
+    "expired": "مهلت پرداخت این سفارش تمام شده است.",
+    "paid": "✅ پرداخت تأیید شده و سرویس در حال آماده‌سازی است.",
+    "delivered": "✅ پرداخت تأیید شده و سرویس آماده است.",
+    "closed": "این سفارش دیگر قابل پرداخت نیست.",
+}
+
+
+def payment_state_text(detail: object) -> str:
+    from flexvpn.telegram_bot.wallet_domain import PaymentDetail
+
+    assert isinstance(detail, PaymentDetail)
+    if detail.state == "rejected":
+        return "⚠️ رسید پرداخت تأیید نشد.\n" + (
+            f"دلیل: {safe(detail.reason)}" if detail.reason else ""
+        )
+    if detail.state == "cash_credited":
+        amount = money_toman(detail.cash_credited_rial or 0)
+        return (
+            f"💰 مبلغ واریزی شما ({amount} تومان) پس از بررسی به کیف پول نقدی اضافه شد.\n"
+            "می‌توانید سفارش را با موجودی کیف پول پرداخت کنید."
+        )
+    return PAYMENT_STATES.get(detail.state, "وضعیت پرداخت در حال بررسی است.")
 
 
 class LateReceipt(StatesGroup):

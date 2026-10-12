@@ -119,7 +119,8 @@ async def ticket_category(callback: CallbackQuery, state: FSMContext) -> None:
         await callback.answer("این گزینه معتبر نیست.", show_alert=True)
         return
     await state.set_state(SupportInput.new_ticket)
-    await state.update_data(ticket_category=category)
+    # Payment context comes only from a verified Mini App handoff, never from this menu.
+    await state.update_data(ticket_category=category, payment_attempt=None)
     await edit_or_send(
         callback,
         f"<b>{CATEGORIES[category]}</b>\n"
@@ -156,10 +157,18 @@ async def ticket_message(
 ) -> None:
     data = await state.get_data()
     category = str(data.get("ticket_category", "other"))
+    reference = data.get("payment_attempt")
     try:
+        payment_attempt = unpack_uuid(reference) if isinstance(reference, str) else None
         body, attachment_id = await _payload(message, bot, bot_domain)
         view = await asyncio.to_thread(
-            bot_domain.create_ticket, customer, category, body, attachment_id, _source(message)
+            bot_domain.create_ticket,
+            customer,
+            category,
+            body,
+            attachment_id,
+            _source(message),
+            payment_attempt,
         )
     except AttachmentTooLarge:
         await message.answer(ERRORS["attachment"])

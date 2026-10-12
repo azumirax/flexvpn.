@@ -10,6 +10,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 from pydantic import SecretStr
 
+from flexvpn.customer_controls import GuideConfiguration
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
@@ -25,6 +26,7 @@ from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     button,
+    dashboard_message,
     edit_or_send,
     keyboard,
     money_toman,
@@ -66,14 +68,57 @@ _bytes = bytes_text
 _expiry = expiry_text
 
 
+STATE_HINTS = {
+    "provisioning": "سرویس در حال آماده‌سازی است؛ پس از آماده شدن اطلاع می‌دهیم.",
+    "on_hold": "زمان سرویس از اولین اتصال موفق شروع می‌شود.",
+    "expired": "اعتبار سرویس تمام شده است؛ با تمدید دوباره قابل استفاده می‌شود.",
+    "disabled": "سرویس غیرفعال است؛ برای پیگیری با پشتیبانی در ارتباط باشید.",
+    "error": "سرویس نیازمند بررسی است و موضوع در حال پیگیری است.",
+}
+
+
+def _usage_bar(remaining: int | None, total: int | None) -> str:
+    if remaining is None or not total:
+        return ""
+    filled = max(0, min(10, round(10 * remaining / total)))
+    return f"{'▰' * filled}{'▱' * (10 - filled)} {round(100 * remaining / total)}٪\n"
+
+
 def _service_text(service: ServiceView) -> str:
-    return (
-        f"<b>{safe(service.label)}</b>\n"
+    text = (
+        f"<b>🛡️ {safe(service.label)}</b>\n"
         f"وضعیت: <b>{STATE_LABELS.get(service.state, 'نامشخص')}</b>\n"
         f"پلن: <b>{safe(service.plan_name or '—')}</b>\n"
-        f"حجم باقی‌مانده: <b>{_bytes(service.remaining_bytes)}</b>\n"
-        f"اعتبار: <b>{_expiry(service.expiry_at)}</b>"
+        f"📦 حجم باقی‌مانده: <b>{_bytes(service.remaining_bytes)}</b>"
+        + (f" از {_bytes(service.purchased_bytes)}" if service.purchased_bytes else "")
+        + "\n"
+        + _usage_bar(service.remaining_bytes, service.purchased_bytes)
+        + f"⏳ اعتبار: <b>{_expiry(service.expiry_at)}</b>"
     )
+    if service.remaining_seconds is not None and service.state == "active":
+        days = -(-service.remaining_seconds // 86400)
+        text += f" ({days} روز مانده)"
+    hint = STATE_HINTS.get(service.state)
+    return text + (f"\n<i>{hint}</i>" if hint else "")
+
+
+def _card(service: ServiceView) -> bytes | None:
+    from flexvpn.telegram_bot.dashboard import ServiceCardStats, render_service_card
+
+    if service.state not in ("active", "on_hold", "expired", "disabled"):
+        return None
+    try:
+        return render_service_card(
+            ServiceCardStats(
+                service.remaining_bytes,
+                service.purchased_bytes,
+                service.remaining_seconds,
+                service.term_seconds,
+                service.state,
+            )
+        )
+    except ValueError:
+        return None
 
 
 async def _show_service(
@@ -111,11 +156,15 @@ async def _show_service(
         page = await asyncio.to_thread(domain.service_page_index, actor, service.id)
     except (ValueError, LookupError, PermissionError):
         page = 0
-    await edit_or_send(
-        callback,
-        _service_text(service),
-        keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}"))),
-    )
+    image = await asyncio.to_thread(_card, service)
+    markup = keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
+    if image is None:
+        await edit_or_send(callback, _service_text(service), markup)
+    else:
+        # One concise graphic card per service; text fallback when rendering is unavailable.
+        await dashboard_message(
+            callback, caption=_service_text(service), image=image, reply_markup=markup
+        )
 
 
 async def _show_services(
@@ -612,15 +661,122 @@ async def service_link(
     rows = [
         [button("کپی لینک", callback_data="svc-copy", copy_value=value, style="primary")],
         [button("نمایش QR", callback_data=cb("svc-qr", subscription_id))],
-        [button("آموزش اتصال", callback_data="menu:guides")],
     ]
+    guides = await asyncio.to_thread(bot_domain.guides, customer)
+    platform_buttons = [
+        button(PLATFORM_NAMES[platform], callback_data=cb("svc-gd", subscription_id, platform))
+        for platform in guide_platforms(guides)
+    ]
+    rows.extend(platform_buttons[index : index + 2] for index in range(0, len(platform_buttons), 2))
     await edit_or_send(
         callback,
-        "<b>لینک اتصال</b>\n"
+        "<b>🔗 لینک اتصال</b>\n"
         f"<code>{safe(value)}</code>\n\n"
         "این لینک شخصی است؛ آن را در اختیار دیگران قرار ندهید. "
-        "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند.",
+        "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند."
+        + ("\n\nبرای راهنمای اتصال، دستگاه خود را انتخاب کنید." if platform_buttons else ""),
         keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
+PLATFORM_NAMES = {"android": "اندروید", "ios": "آیفون (iOS)", "windows": "ویندوز", "macos": "مک"}
+# Owner-approved client apps, shown until the Admin configures that platform's guide. Download
+# links are never invented: the customer installs from the official store.
+BUILTIN_GUIDE_APPS = {
+    "android": ("v2rayNG", "HAPP"),
+    "ios": ("Streisand", "HAPP"),
+    "windows": ("NetMod",),
+    "macos": ("Streisand", "HAPP"),
+}
+
+
+def guide_platforms(config: GuideConfiguration) -> list[str]:
+    """Enabled Admin guides first; platforms the Admin never configured use the built-in apps."""
+    configured = sorted(config.platforms, key=lambda item: (item.display_order, item.platform))
+    named = {item.platform for item in config.platforms}
+    return [item.platform for item in configured if item.enabled] + [
+        platform for platform in PLATFORM_NAMES if platform not in named
+    ]
+
+
+def builtin_guide_text(platform: str) -> str:
+    apps = BUILTIN_GUIDE_APPS[platform]
+    return (
+        f"<b>{PLATFORM_NAMES[platform]} — {' یا '.join(apps)}</b>\n"
+        f"۱. یکی از برنامه‌های {'، '.join(apps)} را از فروشگاه رسمی دستگاه خود نصب کنید.\n"
+        "۲. لینک اتصال را با دکمهٔ زیر کپی کنید.\n"
+        "۳. در برنامه، گزینهٔ افزودن یا وارد کردن لینک از کلیپ‌بورد را بزنید.\n"
+        "۴. سرویس افزوده‌شده را انتخاب و متصل کنید."
+    )
+
+
+@router.callback_query(F.data.startswith("svc-gd:"))
+async def service_guide(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    """Device guide beside the link: copy, recommended apps and import steps.
+
+    Telegram inline buttons only open http(s)/tg links, so client import schemes are never
+    offered as buttons; the customer copies the link and follows the app's import steps.
+    """
+    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+        return
+    parts = (callback.data or "").split(":")
+    try:
+        if len(parts) != 3 or parts[2] not in PLATFORM_NAMES:
+            raise ValueError("Malformed callback")
+        subscription_id = unpack_uuid(parts[1])
+        link = await bot_domain.access_link(customer, subscription_id)
+        config = await asyncio.to_thread(bot_domain.guides, customer)
+    except PermissionError:
+        await show_membership_gate(callback, bot_domain, customer)
+        return
+    except (ValueError, LookupError, ProviderError):
+        await callback.answer("راهنمای این سرویس فعلاً در دسترس نیست.", show_alert=True)
+        return
+    if parts[2] not in guide_platforms(config):
+        await callback.answer("این راهنما دیگر در دسترس نیست.", show_alert=True)
+        return
+    rows = [
+        [
+            button(
+                "کپی لینک اتصال",
+                callback_data="svc-copy",
+                copy_value=link.get_secret_value(),
+                style="primary",
+            )
+        ],
+    ]
+    guide = next((item for item in config.platforms if item.platform == parts[2]), None)
+    if guide is None:
+        await edit_or_send(
+            callback,
+            builtin_guide_text(parts[2]),
+            keyboard(add_navigation(rows, Navigation(4, cb("svc-link", subscription_id)))),
+        )
+        return
+    rows.append(
+        [button(f"دانلود {guide.recommended.name}", url=str(guide.recommended.download_url))]
+    )
+    rows.extend(
+        [button(f"دانلود {app.name}", url=str(app.download_url))] for app in guide.alternatives
+    )
+    text = (
+        f"<b>{PLATFORM_NAMES[guide.platform]} — {safe(guide.recommended.name)}</b>\n"
+        "۱. برنامه را نصب کنید.\n۲. لینک اتصال را کپی کنید.\n"
+        "۳. طبق راهنمای زیر لینک را در برنامه وارد کنید.\n\n"
+        f"{safe(guide.recommended.instructions)}"
+    )
+    for app in guide.alternatives:
+        if app.instructions:
+            text += f"\n\n<b>{safe(app.name)}</b>\n{safe(app.instructions)}"
+    await edit_or_send(
+        callback,
+        text[:3900],
+        keyboard(add_navigation(rows, Navigation(4, cb("svc-link", subscription_id)))),
     )
 
 

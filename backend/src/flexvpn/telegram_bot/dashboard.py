@@ -1,10 +1,20 @@
-"""Dependency-free deterministic London Blue dashboard graphic."""
+"""Dependency-free deterministic London Blue graphics: main dashboard and service card.
 
+Everything is drawn from real backend values with anti-aliased vector primitives (no fonts,
+no image libraries). Persian digits are vector strokes; labels stay in the Telegram caption,
+which Telegram shapes correctly for Persian RTL text.
+"""
+
+import math
 import struct
 import zlib
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
+
+Color = tuple[int, int, int]
+Point = tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -18,72 +28,294 @@ class DashboardStats:
             raise ValueError("Dashboard values must be non-negative integers")
 
 
+@dataclass(frozen=True)
+class ServiceCardStats:
+    """Remaining traffic and time for one service; None means not known (never guessed)."""
+
+    remaining_bytes: int | None
+    total_bytes: int | None
+    remaining_seconds: int | None
+    total_seconds: int | None
+    state: str
+
+    def __post_init__(self) -> None:
+        for value in (
+            self.remaining_bytes,
+            self.total_bytes,
+            self.remaining_seconds,
+            self.total_seconds,
+        ):
+            if value is not None and (type(value) is not int or value < 0):
+                raise ValueError("Service card values must be non-negative integers")
+
+
 WIDTH, HEIGHT = 960, 320
 BACKGROUND = (245, 249, 252)
 PRIMARY = (22, 75, 105)
 ACCENT = (54, 127, 167)
 SOFT = (215, 233, 244)
 WHITE = (255, 255, 255)
+MUTED = (120, 152, 172)
+WARNING = (196, 120, 40)
 
 
-SEGMENTS = {
-    "0": "abcedf",
-    "1": "bc",
-    "2": "abdeg",
-    "3": "abcdg",
-    "4": "bcfg",
-    "5": "acdfg",
-    "6": "acdefg",
-    "7": "abc",
-    "8": "abcdefg",
-    "9": "abcdfg",
-    ",": "h",
-    ".": "h",
+class Canvas:
+    def __init__(self, width: int, height: int, color: Color) -> None:
+        self.width, self.height = width, height
+        self.pixels = bytearray(bytes(color) * width * height)
+
+    def blend(self, x: int, y: int, color: Color, alpha: float) -> None:
+        if alpha <= 0 or not (0 <= x < self.width and 0 <= y < self.height):
+            return
+        index = (y * self.width + x) * 3
+        if alpha >= 1:
+            self.pixels[index : index + 3] = bytes(color)
+            return
+        for channel in range(3):
+            old = self.pixels[index + channel]
+            self.pixels[index + channel] = int(old + (color[channel] - old) * alpha + 0.5)
+
+    def gradient(self, top: Color, bottom: Color) -> None:
+        for row in range(self.height):
+            t = row / max(1, self.height - 1)
+            color = bytes(int(a + (b - a) * t + 0.5) for a, b in zip(top, bottom, strict=True))
+            start = row * self.width * 3
+            self.pixels[start : start + self.width * 3] = color * self.width
+
+    def rect(self, x: int, y: int, width: int, height: int, color: Color) -> None:
+        for row in range(max(0, y), min(self.height, y + height)):
+            start = (row * self.width + max(0, x)) * 3
+            end = (row * self.width + min(self.width, x + width)) * 3
+            if end > start:
+                self.pixels[start:end] = bytes(color) * ((end - start) // 3)
+
+    def rounded(
+        self,
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+        radius: int,
+        color: Color,
+        alpha: float = 1,
+    ) -> None:
+        """Anti-aliased rounded rectangle; only the corner rows need coverage math."""
+        for row in range(max(0, y), min(self.height, y + height)):
+            dy = 0.0
+            if row < y + radius:
+                dy = y + radius - row - 0.5
+            elif row >= y + height - radius:
+                dy = row + 0.5 - (y + height - radius)
+            if dy <= 0:
+                if alpha >= 1:
+                    self.rect(x, row, width, 1, color)
+                else:
+                    for column in range(max(0, x), min(self.width, x + width)):
+                        self.blend(column, row, color, alpha)
+                continue
+            inset = radius - math.sqrt(max(0.0, radius * radius - dy * dy))
+            left, right = x + inset, x + width - inset
+            for column in range(max(0, int(left) - 1), min(self.width, int(right) + 2)):
+                coverage = min(column + 1, right) - max(column, left)
+                if coverage > 0:
+                    self.blend(column, row, color, min(1.0, coverage) * alpha)
+
+    def shadow(self, x: int, y: int, width: int, height: int, radius: int) -> None:
+        for spread, alpha in ((9, 0.03), (5, 0.045), (2, 0.06)):
+            self.rounded(
+                x - spread,
+                y - spread + 7,
+                width + 2 * spread,
+                height + 2 * spread,
+                radius + spread,
+                PRIMARY,
+                alpha,
+            )
+
+    def circle(self, cx: float, cy: float, radius: float, color: Color, alpha: float = 1) -> None:
+        for row in range(int(cy - radius) - 1, int(cy + radius) + 2):
+            for column in range(int(cx - radius) - 1, int(cx + radius) + 2):
+                distance = math.hypot(column + 0.5 - cx, row + 0.5 - cy)
+                self.blend(column, row, color, max(0.0, min(1.0, radius - distance + 0.5)) * alpha)
+
+    def stroke(self, points: Sequence[Point], width: float, color: Color) -> None:
+        """Round-capped polyline with per-pixel distance coverage inside its bounding box."""
+        half = width / 2
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        segments = list(zip(points, points[1:], strict=False)) or [(points[0], points[0])]
+        for row in range(int(min(ys) - half) - 1, int(max(ys) + half) + 2):
+            for column in range(int(min(xs) - half) - 1, int(max(xs) + half) + 2):
+                px, py = column + 0.5, row + 0.5
+                distance = min(_segment_distance(px, py, a, b) for a, b in segments)
+                self.blend(column, row, color, max(0.0, min(1.0, half - distance + 0.5)))
+
+    def arc(
+        self,
+        cx: float,
+        cy: float,
+        radius: float,
+        width: float,
+        start: float,
+        sweep: float,
+        color: Color,
+    ) -> None:
+        """Ring segment clockwise from `start` (radians, 0 = top) covering `sweep` radians."""
+        if sweep <= 0:
+            return
+        outer, inner = radius + width / 2, radius - width / 2
+        for row in range(int(cy - outer) - 1, int(cy + outer) + 2):
+            for column in range(int(cx - outer) - 1, int(cx + outer) + 2):
+                dx, dy = column + 0.5 - cx, row + 0.5 - cy
+                distance = math.hypot(dx, dy)
+                coverage = min(outer - distance + 0.5, distance - inner + 0.5)
+                if coverage <= 0:
+                    continue
+                angle = (math.atan2(dx, -dy) - start) % (2 * math.pi)
+                if angle <= sweep:
+                    self.blend(column, row, color, min(1.0, coverage))
+
+    def png(self) -> bytes:
+        raw = b"".join(
+            b"\x00" + bytes(self.pixels[row * self.width * 3 : (row + 1) * self.width * 3])
+            for row in range(self.height)
+        )
+        header = struct.pack(">IIBBBBB", self.width, self.height, 8, 2, 0, 0, 0)
+        return (
+            b"\x89PNG\r\n\x1a\n"
+            + _chunk(b"IHDR", header)
+            + _chunk(b"IDAT", zlib.compress(raw, 9))
+            + _chunk(b"IEND", b"")
+        )
+
+
+def _segment_distance(px: float, py: float, a: Point, b: Point) -> float:
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length = dx * dx + dy * dy
+    t = 0.0 if length == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def _ellipse(cx: float, cy: float, rx: float, ry: float, steps: int = 28) -> list[Point]:
+    return [
+        (cx + rx * math.sin(2 * math.pi * i / steps), cy - ry * math.cos(2 * math.pi * i / steps))
+        for i in range(steps + 1)
+    ]
+
+
+# Persian (Extended Arabic-Indic) digits as strokes in a 0..1 box, advance 0.62 of height.
+GLYPHS: dict[str, list[list[Point]]] = {
+    "0": [_ellipse(0.31, 0.58, 0.05, 0.06, 12)],
+    "1": [[(0.24, 0.1), (0.3, 0.2), (0.31, 0.92)]],
+    "2": [[(0.22, 0.92), (0.24, 0.4), (0.2, 0.1)], [(0.24, 0.38), (0.4, 0.36), (0.5, 0.12)]],
+    "3": [
+        [(0.18, 0.92), (0.2, 0.4), (0.16, 0.1)],
+        [(0.2, 0.38), (0.31, 0.34), (0.35, 0.14), (0.4, 0.34), (0.52, 0.32), (0.56, 0.1)],
+    ],
+    "4": [
+        [(0.42, 0.92), (0.42, 0.08)],
+        [(0.42, 0.12), (0.2, 0.18), (0.24, 0.3), (0.42, 0.32)],
+        [(0.42, 0.36), (0.16, 0.44), (0.22, 0.58), (0.42, 0.6)],
+    ],
+    "5": [
+        [(0.31, 0.24), (0.12, 0.62), (0.18, 0.86), (0.31, 0.92)]
+        + [(0.44, 0.86), (0.5, 0.62), (0.31, 0.24)]
+    ],
+    "6": [
+        [(0.5, 0.1), (0.24, 0.12), (0.16, 0.26), (0.28, 0.38)]
+        + [(0.46, 0.4), (0.36, 0.64), (0.18, 0.92)]
+    ],
+    "7": [[(0.1, 0.1), (0.31, 0.92), (0.52, 0.1)]],
+    "8": [[(0.1, 0.92), (0.31, 0.1), (0.52, 0.92)]],
+    "9": [_ellipse(0.28, 0.3, 0.15, 0.17, 20), [(0.43, 0.3), (0.42, 0.92)]],
+    ",": [[(0.16, 0.84), (0.11, 0.98)]],
+    ".": [_ellipse(0.13, 0.9, 0.03, 0.03, 8)],
 }
+ADVANCE = {",": 0.3, ".": 0.3}
+GAP = 0.06
 
 
-def _rect(
-    pixels: bytearray, x: int, y: int, width: int, height: int, color: tuple[int, int, int]
+def _text_width(text: str, size: float) -> float:
+    advance = sum(ADVANCE.get(char, 0.62) * size for char in text)
+    return advance + max(0, len(text) - 1) * GAP * size
+
+
+def draw_number(
+    canvas: Canvas, text: str, center_x: float, top: float, size: float, color: Color
 ) -> None:
-    for row in range(max(0, y), min(HEIGHT, y + height)):
-        start = (row * WIDTH + max(0, x)) * 3
-        end = (row * WIDTH + min(WIDTH, x + width)) * 3
-        pixels[start:end] = bytes(color) * ((end - start) // 3)
+    x = center_x - _text_width(text, size) / 2
+    weight = max(2.5, size * 0.11)
+    for char in text:
+        for path in GLYPHS.get(char, []):
+            canvas.stroke([(x + px * size, top + py * size) for px, py in path], weight, color)
+        x += ADVANCE.get(char, 0.62) * size + GAP * size
 
 
-def _digit(
-    pixels: bytearray, character: str, x: int, y: int, scale: int, color: tuple[int, int, int]
-) -> int:
-    if character in {",", "."}:
-        _rect(pixels, x, y + 8 * scale, scale, scale, color)
-        return 2 * scale
-    active = SEGMENTS.get(character, "")
-    horizontal = {
-        "a": (x + scale, y, 4 * scale, scale),
-        "g": (x + scale, y + 5 * scale, 4 * scale, scale),
-        "d": (x + scale, y + 10 * scale, 4 * scale, scale),
-    }
-    vertical = {
-        "f": (x, y + scale, scale, 4 * scale),
-        "b": (x + 5 * scale, y + scale, scale, 4 * scale),
-        "e": (x, y + 6 * scale, scale, 4 * scale),
-        "c": (x + 5 * scale, y + 6 * scale, scale, 4 * scale),
-    }
-    for segment in active:
-        if segment in horizontal:
-            _rect(pixels, *horizontal[segment], color)
-        elif segment in vertical:
-            _rect(pixels, *vertical[segment], color)
-    return 7 * scale
+def fit_number(text: str, maximum: float, width: float) -> float:
+    return min(maximum, width / max(1.0, _text_width(text, 1.0)))
 
 
-def _number(pixels: bytearray, text: str, center_x: int, y: int, *, scale: int = 4) -> None:
-    widths = [2 * scale if char in {",", "."} else 7 * scale for char in text]
-    total = sum(widths)
-    x = center_x - total // 2
-    for character, width in zip(text, widths, strict=True):
-        _digit(pixels, character, x, y, scale, PRIMARY)
-        x += width
+Icon = Callable[[Canvas, float, float], None]
+
+
+def icon_wallet(canvas: Canvas, cx: float, cy: float) -> None:
+    canvas.stroke([(cx - 12, cy - 13), (cx + 8, cy - 18), (cx + 10, cy - 12)], 3, WHITE)
+    canvas.rounded(int(cx - 16), int(cy - 11), 32, 23, 5, WHITE)
+    canvas.rounded(int(cx + 3), int(cy - 4), 13, 9, 3, ACCENT)
+    canvas.circle(cx + 8, cy + 0.5, 2, WHITE)
+
+
+def icon_shield(canvas: Canvas, cx: float, cy: float) -> None:
+    outline = [
+        (cx, cy - 17),
+        (cx + 14, cy - 11),
+        (cx + 12, cy + 4),
+        (cx, cy + 17),
+        (cx - 12, cy + 4),
+        (cx - 14, cy - 11),
+        (cx, cy - 17),
+    ]
+    canvas.stroke(outline, 4, WHITE)
+    canvas.stroke([(cx - 6, cy), (cx - 1, cy + 5), (cx + 7, cy - 5)], 4, WHITE)
+
+
+def icon_people(canvas: Canvas, cx: float, cy: float) -> None:
+    canvas.circle(cx - 6, cy - 7, 6, WHITE)
+    canvas.circle(cx + 9, cy - 4, 5, WHITE)
+    canvas.arc(cx - 6, cy + 13, 11, 4, -math.pi / 2, math.pi, WHITE)
+    canvas.arc(cx + 9, cy + 13, 8, 3.5, -math.pi / 2, math.pi, WHITE)
+
+
+def icon_box(canvas: Canvas, cx: float, cy: float) -> None:
+    outline = [
+        (cx - 14, cy - 7),
+        (cx, cy - 14),
+        (cx + 14, cy - 7),
+        (cx, cy),
+        (cx - 14, cy - 7),
+        (cx - 14, cy + 9),
+        (cx, cy + 16),
+        (cx + 14, cy + 9),
+        (cx + 14, cy - 7),
+    ]
+    canvas.stroke(outline, 3, WHITE)
+    canvas.stroke([(cx, cy), (cx, cy + 16)], 3, WHITE)
+
+
+def icon_hourglass(canvas: Canvas, cx: float, cy: float) -> None:
+    canvas.stroke([(cx - 11, cy - 15), (cx + 11, cy - 15)], 3.5, WHITE)
+    canvas.stroke([(cx - 11, cy + 15), (cx + 11, cy + 15)], 3.5, WHITE)
+    canvas.stroke([(cx - 8, cy - 15), (cx + 8, cy + 15)], 3, WHITE)
+    canvas.stroke([(cx + 8, cy - 15), (cx - 8, cy + 15)], 3, WHITE)
+
+
+def _grouped(value: int) -> str:
+    return f"{value:,}"
 
 
 def _toman(rial: int) -> str:
@@ -91,31 +323,82 @@ def _toman(rial: int) -> str:
     return f"{whole:,}" + (f".{remainder}" if remainder else "")
 
 
-def _chunk(kind: bytes, data: bytes) -> bytes:
-    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+def _backdrop(canvas: Canvas, band: int) -> None:
+    canvas.gradient((236, 245, 251), (247, 251, 253))
+    canvas.rect(0, 0, canvas.width, band, PRIMARY)
+    # Restrained glass highlights on the London Blue band.
+    canvas.circle(canvas.width - 90, -10, 70, ACCENT, 0.35)
+    canvas.circle(120, band - 6, 46, ACCENT, 0.22)
+    canvas.rounded(canvas.width // 2 - 60, 22, 120, 10, 5, WHITE, 0.55)
 
 
 def render_png(stats: DashboardStats) -> bytes:
-    pixels = bytearray(bytes(BACKGROUND) * WIDTH * HEIGHT)
-    _rect(pixels, 0, 0, WIDTH, 16, PRIMARY)
-    _rect(pixels, 48, 42, WIDTH - 96, 44, SOFT)
-    for left in (50, 350, 650):
-        _rect(pixels, left, 112, 260, 166, WHITE)
-        _rect(pixels, left, 112, 260, 10, ACCENT)
-        _rect(pixels, left + 98, 140, 64, 14, SOFT)
-    # RTL order: referrals left, active services center, wallet right.
-    _number(pixels, f"{stats.referrals:,}", 180, 188)
-    _number(pixels, f"{stats.active_services:,}", 480, 188)
-    _number(pixels, _toman(stats.wallet_rial), 780, 188, scale=3)
-    raw = b"".join(
-        b"\x00" + pixels[row * WIDTH * 3 : (row + 1) * WIDTH * 3] for row in range(HEIGHT)
+    """Three RTL indicators: wallet RIGHT, active services CENTER, referrals LEFT."""
+    canvas = Canvas(WIDTH, HEIGHT, BACKGROUND)
+    _backdrop(canvas, 72)
+    cards: tuple[tuple[int, str, Icon], ...] = (
+        (40, _grouped(stats.referrals), icon_people),
+        (350, _grouped(stats.active_services), icon_shield),
+        (660, _toman(stats.wallet_rial), icon_wallet),
     )
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + _chunk(b"IHDR", struct.pack(">IIBBBBB", WIDTH, HEIGHT, 8, 2, 0, 0, 0))
-        + _chunk(b"IDAT", zlib.compress(raw, 9))
-        + _chunk(b"IEND", b"")
+    for left, value, icon in cards:
+        canvas.shadow(left, 92, 260, 196, 26)
+        canvas.rounded(left, 92, 260, 196, 26, WHITE)
+        canvas.circle(left + 130, 132, 30, ACCENT)
+        icon(canvas, left + 130, 132)
+        size = fit_number(value, 62, 220)
+        draw_number(canvas, value, left + 130, 188 + (62 - size) / 2, size, PRIMARY)
+        canvas.rounded(left + 100, 268, 60, 6, 3, SOFT)
+    return canvas.png()
+
+
+def render_service_card(stats: ServiceCardStats) -> bytes:
+    """One concise card: remaining traffic ring (right) and remaining time ring (left)."""
+    canvas = Canvas(720, 300, BACKGROUND)
+    _backdrop(canvas, 62)
+    canvas.shadow(30, 72, 660, 208, 26)
+    canvas.rounded(30, 72, 660, 208, 26, WHITE)
+    rings: tuple[tuple[int, int | None, int | None, Icon, str], ...] = (
+        (520, stats.remaining_bytes, stats.total_bytes, icon_box, _gb_text(stats.remaining_bytes)),
+        (
+            200,
+            stats.remaining_seconds,
+            stats.total_seconds,
+            icon_hourglass,
+            _days_text(stats.remaining_seconds),
+        ),
     )
+    inactive = stats.state not in ("active", "on_hold")
+    for cx, remaining, total, icon, label in rings:
+        cy = 176
+        canvas.arc(cx, cy, 74, 14, 0, 2 * math.pi, SOFT)
+        if remaining is not None and total:
+            share = max(0.0, min(1.0, remaining / total))
+            color = WARNING if share < 0.15 or inactive else ACCENT
+            canvas.arc(cx, cy, 74, 14, 0, 2 * math.pi * share, color)
+        canvas.circle(cx, cy - 28, 22, ACCENT)
+        icon(canvas, cx, cy - 28)
+        if label:
+            size = fit_number(label, 40, 104)
+            draw_number(canvas, label, cx, cy + 6 + (40 - size) / 2, size, PRIMARY)
+        else:
+            canvas.rounded(cx - 22, cy + 20, 44, 8, 4, MUTED)
+    return canvas.png()
+
+
+def _gb_text(value: int | None) -> str:
+    if value is None:
+        return ""
+    gigabytes = value / 1_000_000_000
+    if gigabytes >= 10:
+        return _grouped(int(gigabytes))
+    return f"{int(gigabytes * 10) / 10:.1f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
+
+
+def _days_text(seconds: int | None) -> str:
+    if seconds is None:
+        return ""
+    return _grouped(max(0, math.ceil(seconds / 86400)))
 
 
 def render_preview_svg(stats: DashboardStats) -> str:
