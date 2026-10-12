@@ -133,6 +133,17 @@ def write_manual_snippets(instance: Instance) -> list[Path]:
 
 
 def _reload(runner: Runner, service: str, fallback: list[str]) -> None:
+    try:
+        _reload_or_start(runner, service, fallback)
+    except CommandError as error:
+        raise ProxyError(
+            f"The validated FlexVPN routes are in place, but {service} could not be reloaded "
+            f"({_first_error(error.output) or 'not running'}). Start or reload {service} yourself, "
+            "then run `sudo flexvpn config proxy-apply`."
+        ) from None
+
+
+def _reload_or_start(runner: Runner, service: str, fallback: list[str]) -> None:
     if system.systemd_running() and system.which("systemctl"):
         active = runner.run(["systemctl", "is-active", "--quiet", service], check=False)
         if active.returncode == 0:

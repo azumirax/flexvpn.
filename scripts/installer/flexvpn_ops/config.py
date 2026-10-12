@@ -357,6 +357,10 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
         "migrate": {},
         "setup": {},
         "api": {
+            # The host reverse proxy reaches the API through this network's gateway; trusting
+            # X-Forwarded-Proto from it (and loopback) lets the API see the original HTTPS scheme
+            # that the SMS webhook requires. Nothing else can reach the loopback-only port.
+            "FORWARDED_ALLOW_IPS": ",".join(["127.0.0.1", "::1", *settings.get("proxy_trust", [])]),
             "FLEXVPN_ADMIN_SESSION_ORIGINS": json.dumps([settings["admin_origin"]]),
             "FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS": lifetime,
             **backup_env,
