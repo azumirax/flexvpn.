@@ -316,13 +316,11 @@ def remove(instance: Instance, runner: Runner, ui: UI, *, dry_run: bool = False)
         import_line = f"import {path.parent}/*.caddy"
         lines = [line for line in original_caddyfile.splitlines() if line not in (IMPORT_MARKER, import_line)]
         write_text_private(caddyfile, "\n".join(lines).rstrip("\n") + "\n", 0o644)
+    validate = (
+        ["caddy", "validate", "--config", str(caddyfile), "--adapter", "caddyfile"] if is_caddy else ["nginx", "-t"]
+    )
     try:
-        if is_caddy:
-            runner.run(["caddy", "validate", "--config", str(caddyfile), "--adapter", "caddyfile"], timeout=120)
-            _reload(runner, "caddy", ["caddy", "reload", "--config", str(caddyfile), "--adapter", "caddyfile"])
-        else:
-            runner.run(["nginx", "-t"], timeout=60)
-            _reload(runner, "nginx", ["nginx", "-s", "reload"])
+        runner.run(validate, timeout=120)
     except CommandError as error:
         write_text_private(path, content, 0o644)
         if remove_import:
@@ -330,6 +328,14 @@ def remove(instance: Instance, runner: Runner, ui: UI, *, dry_run: bool = False)
         raise ProxyError(
             "Proxy validation failed after removal; the file was restored. " + _first_error(error.output)
         ) from None
+    reload_warning = ""
+    try:
+        if is_caddy:
+            _reload(runner, "caddy", ["caddy", "reload", "--config", str(caddyfile), "--adapter", "caddyfile"])
+        else:
+            _reload(runner, "nginx", ["nginx", "-s", "reload"])
+    except ProxyError:
+        reload_warning = "caddy" if is_caddy else "nginx"
     if remove_import:
         try:
             path.parent.rmdir()
@@ -338,7 +344,12 @@ def remove(instance: Instance, runner: Runner, ui: UI, *, dry_run: bool = False)
         instance.owned["caddy_import_added"] = False
     instance.owned.pop("proxy_file", None)
     instance.save()
-    ui.ok("Removed this instance's reverse-proxy file and reloaded the proxy.")
+    if reload_warning:
+        ui.warn(
+            f"Removed this instance's proxy file, but {reload_warning} is not running; reload it when you start it."
+        )
+    else:
+        ui.ok("Removed this instance's reverse-proxy file and reloaded the proxy.")
     return actions
 
 
