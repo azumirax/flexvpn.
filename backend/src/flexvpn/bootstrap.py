@@ -6,6 +6,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 from pathlib import Path
 from typing import Annotated
@@ -189,15 +190,68 @@ def install(engine: Engine, config: BootstrapConfig, path: Path) -> bool:
     return True
 
 
+def rotate_token(path: Path, new_token: SecretStr) -> None:
+    """Replace only the bot token of an installed configuration, for the same Telegram bot.
+
+    The owner and both origins stay unchanged; a token of a different bot is refused because
+    every customer chat belongs to the bot that is already installed.
+    """
+    current = load_config(path)
+    rotated = BootstrapConfig.model_validate({**current.model_dump(), "bot_token": new_token})
+    old_bot = current.bot_token.get_secret_value().split(":", 1)[0]
+    if rotated.bot_token.get_secret_value().split(":", 1)[0] != old_bot:
+        raise ValueError("New token belongs to a different bot")
+    if rotated.bot_token == current.bot_token:
+        raise ValueError("New token equals the installed token")
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            payload = rotated.model_dump(mode="json")
+            payload["bot_token"] = rotated.bot_token.get_secret_value()
+            json.dump(payload, handle)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="FlexVPN first-install wizard")
-    parser.add_argument(
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument(
         "--from-file", type=Path, help="Read an existing private config for unattended/recovery use"
+    )
+    source_group.add_argument(
+        "--stdin",
+        action="store_true",
+        help="Read the JSON configuration from standard input (used by the server installer)",
+    )
+    parser.add_argument(
+        "--rotate-token",
+        action="store_true",
+        help="Replace the installed bot token with a new token of the same bot",
     )
     args = parser.parse_args()
     settings = Settings()
-    try:
+    if args.rotate_token:
         if args.from_file:
+            parser.exit(2, "--rotate-token reads the new token from a hidden prompt or --stdin.\n")
+        try:
+            if args.stdin:
+                token = SecretStr(json.loads(sys.stdin.read())["bot_token"])
+            else:
+                token = SecretStr(getpass.getpass("New Telegram Bot Token (hidden): "))
+            rotate_token(settings.config_file, token)
+        except (ValidationError, ValueError, OSError, KeyError, TypeError):
+            parser.exit(1, "Token rotation refused; the installed configuration is unchanged.\n")
+        print("Bot token rotated. Restart the API and bot services.")
+        return
+    try:
+        if args.stdin:
+            config = BootstrapConfig.model_validate_json(sys.stdin.read())
+        elif args.from_file:
             source = Path(args.from_file)
             if source.is_symlink() or not source.is_file() or source.stat().st_mode & 0o077:
                 raise ValueError("Input configuration must have private permissions (0600)")

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Installation help
+    url: https://github.com/azumirax/flexvpn./blob/main/SUPPORT.md
+    about: Read the support guide and collect diagnostics before opening an issue.
+  - name: Security vulnerability
+    url: https://github.com/azumirax/flexvpn./blob/main/SECURITY.md
+    about: Report vulnerabilities privately, never in a public issue.

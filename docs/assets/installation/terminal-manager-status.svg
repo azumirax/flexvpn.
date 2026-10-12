@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="750" height="887" viewBox="0 0 750 887" role="img" aria-label="sudo flexvpn status">
+<title>sudo flexvpn status</title>
+<rect width="750" height="887" rx="10" fill="#0f1d27"/>
+<rect width="750" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="750" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="375.0" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">sudo flexvpn status</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"></text>
+<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="98"><tspan fill="#67e8f9" font-weight="700">FlexVPN&#160;instance&#160;&#x27;edge&#x27;&#160;-&#160;overview</tspan></text>
+<text x="18" y="117"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="136"><tspan fill="#e2edf5">&#160;&#160;Instance&#160;status&#160;&#160;&#160;&#160;degraded</tspan></text>
+<text x="18" y="155"><tspan fill="#e2edf5">&#160;&#160;Installed&#160;version&#160;&#160;d9a2cb6-dirty&#160;(commit&#160;d9a2cb602a59,&#160;channel&#160;pinned)</tspan></text>
+<text x="18" y="174"><tspan fill="#e2edf5">&#160;&#160;Last&#160;known&#160;good&#160;&#160;&#160;&#160;d9a2cb602a59&#160;at&#160;2026-10-12T10:54:58Z</tspan></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;Compose&#160;project&#160;&#160;&#160;&#160;flexvpn-edge</tspan></text>
+<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;Install&#160;directory&#160;&#160;/opt/flexvpn/edge</tspan></text>
+<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;Admin&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;https://admin.edge-demo.example</tspan></text>
+<text x="18" y="250"><tspan fill="#e2edf5">&#160;&#160;Payment&#160;Mini&#160;App&#160;&#160;&#160;https://pay.edge-demo.example</tspan></text>
+<text x="18" y="269"><tspan fill="#e2edf5">&#160;&#160;Bot&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;@FlexShopBot&#160;(id&#160;223456789)</tspan></text>
+<text x="18" y="288"><tspan fill="#e2edf5">&#160;&#160;Owner&#160;Telegram&#160;ID&#160;&#160;100000001</tspan></text>
+<text x="18" y="307"><tspan fill="#e2edf5">&#160;&#160;Customer&#160;bot&#160;&#160;&#160;&#160;&#160;&#160;&#160;maintenance&#160;mode&#160;(customers&#160;see&#160;the&#160;maintenance&#160;message)</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;Reverse&#160;proxy&#160;&#160;&#160;&#160;&#160;&#160;manual&#160;(manual)</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;API&#160;started&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;2026-10-12T11:12:52.674708765Z</tspan></text>
+<text x="18" y="364"></text>
+<text x="18" y="383"><tspan fill="#e2edf5" font-weight="700">---&#160;Services&#160;---</tspan></text>
+<text x="18" y="402"><tspan fill="#e2edf5">&#160;&#160;Service&#160;&#160;State&#160;&#160;&#160;&#160;Health</tspan></text>
+<text x="18" y="421"><tspan fill="#e2edf5">&#160;&#160;db&#160;&#160;&#160;&#160;&#160;&#160;&#160;running&#160;&#160;healthy</tspan></text>
+<text x="18" y="440"><tspan fill="#e2edf5">&#160;&#160;redis&#160;&#160;&#160;&#160;running&#160;&#160;healthy</tspan></text>
+<text x="18" y="459"><tspan fill="#e2edf5">&#160;&#160;api&#160;&#160;&#160;&#160;&#160;&#160;running&#160;&#160;healthy</tspan></text>
+<text x="18" y="478"><tspan fill="#e2edf5">&#160;&#160;worker&#160;&#160;&#160;running&#160;&#160;healthy</tspan></text>
+<text x="18" y="497"><tspan fill="#e2edf5">&#160;&#160;admin&#160;&#160;&#160;&#160;running&#160;&#160;healthy</tspan></text>
+<text x="18" y="516"><tspan fill="#e2edf5">&#160;&#160;payment&#160;&#160;running&#160;&#160;healthy</tspan></text>
+<text x="18" y="535"><tspan fill="#e2edf5">&#160;&#160;bot&#160;&#160;&#160;&#160;&#160;&#160;exited&#160;&#160;&#160;-</tspan></text>
+<text x="18" y="554"></text>
+<text x="18" y="573"><tspan fill="#e2edf5" font-weight="700">---&#160;Resource&#160;usage&#160;(docker&#160;stats)&#160;---</tspan></text>
+<text x="18" y="592"><tspan fill="#e2edf5">&#160;&#160;Container&#160;&#160;CPU&#160;&#160;&#160;&#160;Memory</tspan></text>
+<text x="18" y="611"><tspan fill="#e2edf5">&#160;&#160;admin-1&#160;&#160;&#160;&#160;0.02%&#160;&#160;80.3MiB</tspan></text>
+<text x="18" y="630"><tspan fill="#e2edf5">&#160;&#160;api-1&#160;&#160;&#160;&#160;&#160;&#160;0.24%&#160;&#160;233.7MiB</tspan></text>
+<text x="18" y="649"><tspan fill="#e2edf5">&#160;&#160;db-1&#160;&#160;&#160;&#160;&#160;&#160;&#160;0.01%&#160;&#160;65.57MiB</tspan></text>
+<text x="18" y="668"><tspan fill="#e2edf5">&#160;&#160;payment-1&#160;&#160;0.00%&#160;&#160;75.75MiB</tspan></text>
+<text x="18" y="687"><tspan fill="#e2edf5">&#160;&#160;redis-1&#160;&#160;&#160;&#160;3.16%&#160;&#160;5.301MiB</tspan></text>
+<text x="18" y="706"><tspan fill="#e2edf5">&#160;&#160;worker-1&#160;&#160;&#160;0.19%&#160;&#160;536.6MiB</tspan></text>
+<text x="18" y="725"></text>
+<text x="18" y="744"><tspan fill="#e2edf5" font-weight="700">---&#160;Health&#160;checks&#160;---</tspan></text>
+<text x="18" y="763"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;containers:&#160;all&#160;core&#160;containers&#160;running&#160;and&#160;healthy</tspan></text>
+<text x="18" y="782"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;api:&#160;ready&#160;(database,&#160;migrations,&#160;Redis)</tspan></text>
+<text x="18" y="801"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;admin:&#160;responding</tspan></text>
+<text x="18" y="820"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;payment:&#160;responding</tspan></text>
+<text x="18" y="839"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;schema:&#160;0024_phase6_customer_wallet&#160;(head)</tspan></text>
+<text x="18" y="858"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">INFO</tspan><tspan fill="#e2edf5">&#160;&#160;bot:&#160;stopped&#160;by&#160;the&#160;operator&#x27;s&#160;choice;&#160;start&#160;it&#160;with&#160;`sudo&#160;flexvpn&#160;start&#160;bot`</tspan></text>
+</g>
+</svg>

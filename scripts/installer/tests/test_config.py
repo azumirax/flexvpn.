@@ -1,0 +1,244 @@
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from conftest import REPO, SYNTHETIC_TOKEN
+from flexvpn_ops import config
+
+
+@pytest.mark.parametrize("value", ["main", "shop-2", "a1"])
+def test_instance_names_accepted(value: str) -> None:
+    assert config.instance_name(value) == value
+
+
+@pytest.mark.parametrize("value", ["", "-main", "main-", "Main;rm -rf /", "a--b", "x" * 25, "../etc", "ma in"])
+def test_instance_names_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        config.instance_name(value)
+
+
+def test_bot_token_shape_and_id() -> None:
+    assert config.bot_token(f"  {SYNTHETIC_TOKEN} ") == SYNTHETIC_TOKEN
+    assert config.bot_id_of(SYNTHETIC_TOKEN) == 123456789
+
+
+@pytest.mark.parametrize("value", ["123:short", "abc:" + "A" * 35, "123456789:" + "A" * 29, "123 456:" + "A" * 35, ""])
+def test_bot_token_rejected_without_echo(value: str) -> None:
+    with pytest.raises(ValueError) as error:
+        config.bot_token(value)
+    assert value.strip() == "" or value not in str(error.value)
+
+
+@pytest.mark.parametrize("value", ["@owner", "0123", "-5", "12a", "", str(2**63)])
+def test_telegram_id_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        config.telegram_id(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://admin.example.com",
+        "admin.example.com/path",
+        "admin..example.com",
+        "-admin.example.com",
+        "192.0.2.10",
+        "localhost",
+        "admin.example.com;reboot",
+        "admin.exa mple.com",
+        "a.b$(id)",
+        "пример.рф",
+    ],
+)
+def test_domains_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        config.domain(value)
+
+
+def test_domains_normalized_and_reserved_names_flagged() -> None:
+    assert config.domain("Admin.Example.COM.") == "admin.example.com"
+    assert config.domain("xn--mgbh0fb.xn--kgbechtv") == "xn--mgbh0fb.xn--kgbechtv"
+    assert config.is_reserved_domain("pay.example.test")
+    assert config.is_reserved_domain("admin.example.com")
+    assert not config.is_reserved_domain("admin.flexvpn-owner.ir")
+    assert config.origin("admin.example.com", 443) == "https://admin.example.com"
+    assert config.origin("admin.example.com", 8443) == "https://admin.example.com:8443"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://panel.example.com",
+        "https://user:pw@panel.example.com",
+        "https://panel.example.com/?q=1",
+        "https://p.example.com/#x",
+        "https://p.example.com/$(id)",
+        "https://p.example.com:99999",
+    ],
+)
+def test_provider_origin_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        config.https_origin(value)
+
+
+@pytest.mark.parametrize("value", ["short", "has space here", "quote'inside", "dollar$value", "new\nline12345"])
+def test_api_key_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        config.api_key(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "relative/path",
+        "/",
+        "/etc",
+        "/etc/flexvpn",
+        "/opt",
+        "/tmp/x",
+        "/opt/../etc/x",
+        "/opt/flex vpn/x",
+        "/var/lib",
+        "/proc/1/x",
+    ],
+)
+def test_base_dir_rejected(value: str) -> None:
+    with pytest.raises(ValueError):
+        config.base_dir(value)
+
+
+def test_base_dir_normalized() -> None:
+    assert config.base_dir("/opt//flexvpn/./main/") == Path("/opt/flexvpn/main")
+    assert config.base_dir("/srv/apps/flexvpn") == Path("/srv/apps/flexvpn")
+
+
+def test_ports_and_lifetimes() -> None:
+    assert config.port("18000") == 18000
+    for bad in ("80", "1023", "70000", "x"):
+        with pytest.raises(ValueError):
+            config.port(bad)
+    assert config.session_lifetime("600") == 600
+    with pytest.raises(ValueError):
+        config.session_lifetime("901")
+
+
+def test_generated_passwords_are_strong_and_unique() -> None:
+    values = {config.generate_password() for _ in range(50)}
+    assert len(values) == 50
+    assert all(len(v) == 48 and all(c in "0123456789abcdef" for c in v) for v in values)
+
+
+def test_env_round_trip_and_redaction(instance) -> None:
+    values = {
+        "FLEXVPN_DB_PASSWORD": "f" * 48,
+        "FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "0",
+        "PASARGUARD_E2_TEST_PANEL_ORIGIN": "https://panel.example.test:8443",
+        "PASARGUARD_E2_TEST_API_KEY": "secret-key-value",
+    }
+    text = config.render_env(values, instance)
+    parsed = config.parse_env(text)
+    assert parsed["FLEXVPN_DB_PASSWORD"] == "f" * 48
+    assert parsed["FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN"] == ""
+    shown = config.redacted_env(parsed)
+    assert shown["FLEXVPN_DB_PASSWORD"] == "set (hidden)"
+    assert shown["PASARGUARD_E2_TEST_API_KEY"] == "set (hidden)"
+    assert "f" * 48 not in json.dumps(shown)
+
+
+@pytest.mark.parametrize("line", ["UNKNOWN=1", "FLEXVPN_DB_PASSWORD=$(id)", "FLEXVPN_DB_PASSWORD='quoted'", "garbage"])
+def test_env_parser_rejects_unexpected_content(line: str) -> None:
+    with pytest.raises(ValueError):
+        config.parse_env(line + "\n")
+
+
+def test_env_file_must_be_private(tmp_path: Path, instance) -> None:
+    path = tmp_path / "instance.env"
+    config.write_env(path, {"FLEXVPN_DB_PASSWORD": "a" * 48}, instance)
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert config.read_env(path)["FLEXVPN_DB_PASSWORD"] == "a" * 48
+    path.chmod(0o644)
+    with pytest.raises(ValueError):
+        config.read_env(path)
+
+
+def test_override_contains_no_secrets_and_scopes_ports(instance) -> None:
+    values = {
+        "FLEXVPN_DB_PASSWORD": "b" * 48,
+        "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN": "",
+        "PASARGUARD_E2_TEST_API_KEY": "",
+    }
+    text = config.render_override(instance, values)
+    assert "b" * 48 not in text
+    assert "${FLEXVPN_DB_PASSWORD:?" in text
+    assert "ports: !reset []" in text
+    assert '"127.0.0.1:18000:8000"' in text
+    assert "11111111-2222-3333-4444-555555555555" in text
+    assert "PASARGUARD_E2_TEST_API_KEY" not in text  # optional credentials only when configured
+
+
+def test_override_trusts_forwarded_headers_only_from_loopback_and_the_instance_gateway(instance) -> None:
+    # Proxied SMS webhooks need their HTTPS scheme; trusting any other address would let a
+    # container on another network forge it.
+    values = {"FLEXVPN_DB_PASSWORD": "b" * 48}
+    assert 'FORWARDED_ALLOW_IPS: "127.0.0.1,::1"' in config.render_override(instance, values)
+    instance.settings["proxy_trust"] = ["172.21.0.1"]
+    text = config.render_override(instance, values)
+    assert 'FORWARDED_ALLOW_IPS: "127.0.0.1,::1,172.21.0.1"' in text
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI not installed")
+def test_effective_compose_configuration_publishes_only_loopback(tmp_path: Path, instance) -> None:
+    values = {
+        "FLEXVPN_DB_PASSWORD": "c" * 48,
+        "FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "0",
+        "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN": SYNTHETIC_TOKEN.replace("1234", "9876"),
+        "FLEXVPN_BACKUP_TELEGRAM_CHAT_ID": "-1001234567890",
+        "PASARGUARD_E2_TEST_PANEL_ORIGIN": "https://panel.example.test",
+        "PASARGUARD_E2_TEST_API_KEY": "key-for-tests-only",
+    }
+    env = tmp_path / "instance.env"
+    config.write_env(env, values, instance)
+    override = tmp_path / "compose.instance.yaml"
+    override.write_text(config.render_override(instance, values))
+    result = subprocess.run(
+        [
+            "docker",
+            "compose",
+            "--project-name",
+            "flexvpn-demo",
+            "--project-directory",
+            str(REPO),
+            "--env-file",
+            str(env),
+            "-f",
+            str(REPO / "compose.yaml"),
+            "-f",
+            str(override),
+            "--profile",
+            "bot",
+            "config",
+            "--format",
+            "json",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    data = json.loads(result.stdout)
+    published = sorted(
+        (name, port.get("host_ip"), int(port["published"]))
+        for name, service in data["services"].items()
+        for port in service.get("ports", []) or []
+    )
+    assert published == [("admin", "127.0.0.1", 13001), ("api", "127.0.0.1", 18000), ("payment", "127.0.0.1", 13002)]
+    api_env = data["services"]["api"]["environment"]
+    assert api_env["FLEXVPN_ADMIN_SESSION_ORIGINS"] == '["https://admin.example.test"]'
+    assert api_env["FLEXVPN_DATABASE_URL"].endswith("@db:5432/flexvpn")
+    assert data["services"]["worker"]["environment"]["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] == "0"
+    assert data["services"]["api"]["image"] == f"flexvpn-demo-backend:{'a' * 12}"
+    assert data["volumes"]["postgres"]["labels"]["io.flexvpn.instance-id"] == instance.instance_id
+    assert data["services"]["db"]["labels"]["io.flexvpn.instance"] == "demo"
+    assert data["name"] == "flexvpn-demo"

@@ -1,0 +1,133 @@
+name: Installer
+on:
+  # Pull requests run on their pull_request event only; push runs are limited to main so a
+  # PR commit is not tested twice.
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # A newer commit on the same pull request supersedes the older run; main is never cancelled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        # Ubuntu 22.04 ships Python 3.10, Ubuntu 24.04 ships 3.12.
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest==9.1.1 ruff==0.16.9
+      - run: ruff check --config scripts/installer/ruff.toml scripts/installer scripts/docs
+      - run: ruff format --check --config scripts/installer/ruff.toml scripts/installer scripts/docs
+      - run: shellcheck scripts/install.sh scripts/preflight.sh scripts/docs/render-installation-images.sh
+      - run: python -m pytest -q scripts/installer/tests
+      - name: Documentation links, images and anchors resolve
+        run: python -I scripts/docs/check_links.py
+
+  disposable-install:
+    # A real installation on a throwaway GitHub runner: real image builds, Caddy from the
+    # Ubuntu archive under systemd, synthetic owner/bot values and reserved example domains.
+    # No Telegram, payment or provider service is contacted.
+    runs-on: ubuntu-latest
+    needs: checks
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unrelated workload that must stay untouched
+        run: |
+          docker run -d --name unrelated-panel -p 127.0.0.1:2053:80 -v unrelated-data:/data alpine:3.20 \
+            sh -c 'echo keep-me > /data/marker; exec sleep infinity'
+          python3 -m http.server 8000 --bind 127.0.0.1 >/dev/null 2>&1 &
+      - name: Preflight is read-only
+        run: |
+          touch "$RUNNER_TEMP/marker"; sleep 1
+          sudo bash scripts/preflight.sh --offline
+          changed=$(sudo find /etc /opt /usr/local /var/backups "$GITHUB_WORKSPACE" -xdev \
+            -newer "$RUNNER_TEMP/marker" -print 2>/dev/null | head -20)
+          echo "$changed"
+          test -z "$changed"
+      - name: Non-interactive installation (Caddy, real image builds)
+        run: |
+          umask 077
+          ANSWERS="$RUNNER_TEMP/answers.json"
+          cat > "$ANSWERS" <<'EOF'
+          {
+            "instance": "ci",
+            "bot_token": "123456789:AAsyntheticCiTokenNotReal_0123456789",
+            "owner_telegram_id": 100000001,
+            "proxy_mode": "caddy",
+            "admin_domain": "admin.flexvpn-ci.example",
+            "payment_domain": "pay.flexvpn-ci.example",
+            "maintenance_on_start": true,
+            "start_bot": false,
+            "telegram_checks": false,
+            "owner_started_bot": true
+          }
+          EOF
+          set +e
+          sudo bash scripts/install.sh --non-interactive --answers "$ANSWERS" --accept-prerequisites --accept-plan --offline
+          code=$?
+          set -e
+          # 0 = healthy, 3 = installed with warnings (reserved domains cannot get certificates,
+          # and the synthetic bot token cannot reach Telegram).
+          test "$code" = 0 -o "$code" = 3
+          # The bot was not started, so nothing contacted api.telegram.org.
+          test -z "$(sudo docker ps -q --filter name=flexvpn-ci-bot)"
+          # The installer only reads the operator's checkout; it must stay usable by its owner.
+          test "$(stat -c %U .git/index)" = "$(id -un)"
+          git status --short
+      - name: Manager overview, diagnostics and English-only output
+        run: |
+          sudo flexvpn status --no-https
+          sudo flexvpn doctor --offline
+          sudo flexvpn config show | tee "$RUNNER_TEMP/config.txt"
+          ! grep -q AAsyntheticCiTokenNotReal "$RUNNER_TEMP/config.txt"
+          ! sudo grep -rq AAsyntheticCiTokenNotReal /opt/flexvpn/ci/state
+          sudo flexvpn payments
+          sudo flexvpn provider
+          sudo flexvpn help | grep -q "Installation guide (English)"
+          sudo test "$(sudo stat -c %a /opt/flexvpn/ci/instance.env)" = 600
+          sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          sudo test -f /etc/caddy/flexvpn.d/ci.caddy
+      - name: Backup, verify and guarded restore
+        run: |
+          sudo flexvpn backup create
+          id=$(sudo ls /var/backups/flexvpn/ci | head -1)
+          sudo flexvpn backup verify "$id"
+          sudo flexvpn bot open --yes
+          before=$(sudo docker exec flexvpn-ci-db-1 psql -U flexvpn -d flexvpn -Atc 'select count(*) from customer_configurations')
+          echo '[["Type '"'"'ci'"'"' to continue","ci"],["Type '"'"'RESTORE'"'"' to continue","RESTORE"],["maintenance mode until","n"]]' \
+            | sudo python3 scripts/installer/tests/e2e/drive.py "$RUNNER_TEMP/restore.txt" -- flexvpn restore "$id"
+          after=$(sudo docker exec flexvpn-ci-db-1 psql -U flexvpn -d flexvpn -Atc 'select count(*) from customer_configurations')
+          test "$after" -lt "$before"
+          sudo docker exec flexvpn-ci-db-1 psql -U flexvpn -d flexvpn -Atc "select datname from pg_database where datname like 'flexvpn_before_restore_%'" | grep -q .
+      - name: Application-only removal keeps data
+        run: |
+          sudo flexvpn uninstall --yes --confirm-instance ci
+          test -z "$(sudo docker ps -aq --filter label=io.flexvpn.instance=ci)"
+          test "$(sudo docker volume ls -q --filter label=io.flexvpn.instance=ci | wc -l)" = 5
+          sudo test ! -e /etc/caddy/flexvpn.d/ci.caddy
+      - name: Full purge removes only this instance
+        run: |
+          sudo flexvpn uninstall --purge --include-backups --dry-run
+          sudo flexvpn uninstall --purge --include-backups --yes --confirm-instance ci
+          test -z "$(sudo docker volume ls -q --filter label=io.flexvpn.instance=ci)"
+          sudo test ! -e /opt/flexvpn/ci
+          test ! -e /usr/local/bin/flexvpn
+          ! grep -q flexvpn /etc/caddy/Caddyfile
+          test "$(docker exec unrelated-panel cat /data/marker)" = keep-me
+          curl -fsS http://127.0.0.1:8000/ >/dev/null
+      - name: Logs on failure
+        if: failure()
+        run: |
+          sudo tail -n 200 /opt/flexvpn/ci/state/flexvpn-ops.log || true
+          sudo docker ps -a || true

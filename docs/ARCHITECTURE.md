@@ -390,3 +390,25 @@ guard entry (`useLeaveGuard`) so every Back path reaches it before leaving the p
 - Admin Web: dedicated BFF relays for binary data (`/api/reports/[report]/export`,
   `/api/backups/[id]/download`, `/api/assets`, `/api/assets/[id]`); everything else via the
   allow-listed JSON proxy.
+
+## Server installation and operations (public release preparation)
+
+The installer, preflight and `flexvpn` manager (`scripts/installer/flexvpn_ops`, standard-library
+Python 3.10+, English only) deploy an **instance**: one Compose project `flexvpn-<instance>` built
+from a pinned checkout of the official repository plus a generated override. The application
+code and business rules are unchanged; the backend gained only `bootstrap --stdin`,
+`bootstrap --rotate-token` (same bot) and `bot_content enable-bot|disable-bot|status`.
+
+| Concern | Design |
+| --- | --- |
+| Isolation | resources named `flexvpn-<instance>-*`/`_*` and labelled `io.flexvpn.instance-id`; every destructive action filters by that ID; no global prune; other projects, services and proxy sites are never touched |
+| Network | PostgreSQL and Redis unpublished; API, Admin and payment on configurable `127.0.0.1` ports; public HTTPS through a scoped Caddy/Nginx site (validated before reload, rolled back on failure) or a manual proxy |
+| Secrets | `instance.env` (0600, whitelisted keys), configuration volume (`bootstrap.json` 0600); token passed on stdin; logs and summaries redacted |
+| Proxy trust | `FORWARDED_ALLOW_IPS` = loopback + the instance network gateway, so proxied SMS webhooks keep their HTTPS scheme |
+| State | `state/manifest.json` (identity, settings, phases, history), `/etc/flexvpn/instances/`, recorded prerequisites; installation phases are resumable |
+| Backups | database dump, volume archives, configuration and settings with checksums; verify runs `pg_restore --list`; restore needs typed confirmations and keeps a pre-restore backup and the previous database |
+| Updates | official repository only, fast-forward to release tags (or `--channel main`), images built while the old version runs, writers stopped, verified backup, one-transaction migrations, health gate, maintenance mode around the switch, never downgrades |
+| Uninstall | application only (data kept; `repair` reinstalls) or purge with typed confirmation; shared software (Docker, Caddy, Nginx) is never removed |
+
+User-facing documentation: [installation guide](installation/README.md),
+[configuration reference](CONFIGURATION.md); evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md).

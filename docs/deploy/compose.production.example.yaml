@@ -34,6 +34,9 @@ services:
       FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS: ${FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS:-600}
       FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN: ${FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN:-}
       FLEXVPN_BACKUP_TELEGRAM_CHAT_ID: ${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID:-}
+      # Loopback plus this project's network gateway (DEPLOYMENT_MANUAL.md §4) so proxied SMS
+      # webhooks keep their HTTPS scheme. Never "*".
+      FORWARDED_ALLOW_IPS: ${FLEXVPN_FORWARDED_ALLOW_IPS:-127.0.0.1,::1}
     # The base file binds the API to loopback only (127.0.0.1:8000); the host reverse proxy uses it
     # solely for /webhooks/sms/*. Never bind it to a public interface.
     restart: unless-stopped
