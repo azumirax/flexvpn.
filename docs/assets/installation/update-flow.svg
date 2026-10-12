@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="470" viewBox="0 0 1000 470" role="img" aria-label="Update workflow with backup and failure handling">
+  <title>Update workflow with backup and failure handling</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#367FA7"/></marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#b5463f"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #12384f; }
+      .title { font-size: 20px; font-weight: 700; fill: #164B69; }
+      .h { font-size: 13px; font-weight: 700; }
+      .s { font-size: 11.5px; fill: #3f5b6d; }
+      .step { fill: #ffffff; stroke: #367FA7; stroke-width: 1.4; }
+      .fail { fill: #fdeeed; stroke: #b5463f; stroke-width: 1.3; }
+      .line { stroke: #367FA7; stroke-width: 2; fill: none; marker-end: url(#a); }
+      .red { stroke: #b5463f; stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; marker-end: url(#r); }
+    </style>
+  </defs>
+  <rect width="1000" height="470" fill="#F5F9FC"/>
+  <text x="30" y="38" class="title">`sudo flexvpn update`</text>
+  <text x="30" y="60" class="s">Diagram. Only the official repository, fast-forward only (no downgrades). `--check` and `--dry-run` change nothing.</text>
+
+  <rect x="30" y="85" width="150" height="70" rx="9" class="step"/><text x="42" y="110" class="h">1 Check</text><text x="42" y="130" class="s">fetch, release tags,</text><text x="42" y="146" class="s">commits, migrations</text>
+  <rect x="200" y="85" width="150" height="70" rx="9" class="step"/><text x="212" y="110" class="h">2 Confirm</text><text x="212" y="130" class="s">health, disk, open</text><text x="212" y="146" class="s">payments/reviews</text>
+  <rect x="370" y="85" width="150" height="70" rx="9" class="step"/><text x="382" y="110" class="h">3 Maintenance</text><text x="382" y="130" class="s">customers see the</text><text x="382" y="146" class="s">maintenance message</text>
+  <rect x="540" y="85" width="150" height="70" rx="9" class="step"/><text x="552" y="110" class="h">4 Build</text><text x="552" y="130" class="s">new images while the</text><text x="552" y="146" class="s">old version runs</text>
+  <rect x="710" y="85" width="260" height="70" rx="9" class="step"/><text x="722" y="110" class="h">5 Stop writers + verified backup</text><text x="722" y="130" class="s">API, worker, web apps, bot of this</text><text x="722" y="146" class="s">instance only; database stays up</text>
+  <rect x="710" y="200" width="260" height="70" rx="9" class="step"/><text x="722" y="225" class="h">6 Migrate</text><text x="722" y="245" class="s">Alembic in one PostgreSQL transaction</text>
+  <rect x="440" y="200" width="250" height="70" rx="9" class="step"/><text x="452" y="225" class="h">7 Start + health gate</text><text x="452" y="245" class="s">containers, /health/ready, web apps,</text><text x="452" y="261" class="s">schema at the new head</text>
+  <rect x="200" y="200" width="220" height="70" rx="9" class="step"/><text x="212" y="225" class="h">8 Reopen</text><text x="212" y="245" class="s">leave maintenance mode, record</text><text x="212" y="261" class="s">last-known-good + history</text>
+  <path d="M180 120 L198 120" class="line"/><path d="M350 120 L368 120" class="line"/><path d="M520 120 L538 120" class="line"/><path d="M690 120 L708 120" class="line"/>
+  <path d="M840 155 L840 198" class="line"/><path d="M710 235 L692 235" class="line"/><path d="M440 235 L422 235" class="line"/>
+
+  <rect x="30" y="310" width="300" height="130" rx="9" class="fail"/>
+  <text x="42" y="334" class="h">Step 4 or 5 fails (build / backup)</text>
+  <text x="42" y="356" class="s">Code switched back, old version still running /</text>
+  <text x="42" y="374" class="s">restarted, maintenance reopened. Nothing migrated.</text>
+  <rect x="350" y="310" width="300" height="130" rx="9" class="fail"/>
+  <text x="362" y="334" class="h">Step 6 fails (migration)</text>
+  <text x="362" y="356" class="s">Schema unchanged (rolled back): old version restarted.</text>
+  <text x="362" y="374" class="s">Schema partly changed: services stay stopped; prefer</text>
+  <text x="362" y="392" class="s">a forward fix; restore of the pre-update backup only</text>
+  <text x="362" y="410" class="s">by your explicit command. No automatic downgrade.</text>
+  <rect x="670" y="310" width="300" height="130" rx="9" class="fail"/>
+  <text x="682" y="334" class="h">Step 7 fails (health gate)</text>
+  <text x="682" y="356" class="s">The bot stays in maintenance mode. The old version</text>
+  <text x="682" y="374" class="s">is NOT started on the new schema. Inspect</text>
+  <text x="682" y="392" class="s">`sudo flexvpn logs` / `doctor`; fix forward.</text>
+</svg>

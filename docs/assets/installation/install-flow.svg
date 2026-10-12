@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="520" viewBox="0 0 1000 520" role="img" aria-label="Installer flow from read-only check to verified instance">
+  <title>Installer flow from read-only check to verified instance</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#367FA7"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #12384f; }
+      .title { font-size: 20px; font-weight: 700; fill: #164B69; }
+      .n { font-size: 13px; font-weight: 700; fill: #ffffff; }
+      .h { font-size: 14px; font-weight: 700; }
+      .s { font-size: 12px; fill: #3f5b6d; }
+      .card { fill: #ffffff; stroke: #367FA7; stroke-width: 1.5; }
+      .safe { fill: #e8f6ee; stroke: #2f8f5b; stroke-width: 1.5; }
+      .act { fill: #eaf3fa; stroke: #164B69; stroke-width: 1.5; }
+      .line { stroke: #367FA7; stroke-width: 2; fill: none; marker-end: url(#a); }
+    </style>
+  </defs>
+  <rect width="1000" height="520" fill="#F5F9FC"/>
+  <text x="30" y="38" class="title">What `sudo bash scripts/install.sh` does</text>
+  <text x="30" y="60" class="s">Diagram. Green steps change nothing on the server. Nothing is installed or written before your explicit approval.</text>
+
+  <g>
+    <rect x="30" y="85" width="175" height="120" rx="10" class="safe"/>
+    <circle cx="52" cy="108" r="13" fill="#2f8f5b"/><text x="47" y="113" class="n">1</text>
+    <text x="72" y="113" class="h">Server check</text>
+    <text x="42" y="138" class="s">read-only preflight:</text>
+    <text x="42" y="156" class="s">OS, CPU, RAM, disk,</text>
+    <text x="42" y="174" class="s">Docker, ports, proxies,</text>
+    <text x="42" y="192" class="s">VPN panels, paths</text>
+  </g>
+  <g>
+    <rect x="225" y="85" width="175" height="120" rx="10" class="act"/>
+    <circle cx="247" cy="108" r="13" fill="#164B69"/><text x="242" y="113" class="n">2</text>
+    <text x="267" y="113" class="h">Prerequisites</text>
+    <text x="237" y="138" class="s">exact list of missing</text>
+    <text x="237" y="156" class="s">software: Docker, Compose,</text>
+    <text x="237" y="174" class="s">curl, CA certificates;</text>
+    <text x="237" y="192" class="s">installed only on "yes"</text>
+  </g>
+  <g>
+    <rect x="420" y="85" width="175" height="120" rx="10" class="safe"/>
+    <circle cx="442" cy="108" r="13" fill="#2f8f5b"/><text x="437" y="113" class="n">3</text>
+    <text x="462" y="113" class="h">Telegram &amp; wizard</text>
+    <text x="432" y="138" class="s">press START in your bot,</text>
+    <text x="432" y="156" class="s">hidden token, owner ID,</text>
+    <text x="432" y="174" class="s">domains, HTTPS mode,</text>
+    <text x="432" y="192" class="s">ports, optional services</text>
+  </g>
+  <g>
+    <rect x="615" y="85" width="175" height="120" rx="10" class="safe"/>
+    <circle cx="637" cy="108" r="13" fill="#2f8f5b"/><text x="632" y="113" class="n">4</text>
+    <text x="657" y="113" class="h">Review</text>
+    <text x="627" y="138" class="s">final checks with your</text>
+    <text x="627" y="156" class="s">choices + redacted</text>
+    <text x="627" y="174" class="s">summary; "Apply this</text>
+    <text x="627" y="192" class="s">configuration now?"</text>
+  </g>
+  <g>
+    <rect x="810" y="85" width="160" height="120" rx="10" class="act"/>
+    <circle cx="832" cy="108" r="13" fill="#164B69"/><text x="827" y="113" class="n">5</text>
+    <text x="852" y="113" class="h">Install</text>
+    <text x="822" y="138" class="s">12 resumable phases</text>
+    <text x="822" y="156" class="s">(see below), progress</text>
+    <text x="822" y="174" class="s">saved after each one</text>
+  </g>
+  <path d="M205 145 L223 145" class="line"/><path d="M400 145 L418 145" class="line"/>
+  <path d="M595 145 L613 145" class="line"/><path d="M790 145 L808 145" class="line"/>
+
+  <rect x="30" y="235" width="940" height="200" rx="12" fill="#ffffff" stroke="#9bbcd1"/>
+  <text x="50" y="262" class="h">Installation phases (each recorded in /opt/flexvpn/&lt;instance&gt;/state/manifest.json)</text>
+  <text x="50" y="292" class="s">1  directories (0750 / 0700)</text>
+  <text x="50" y="318" class="s">2  pinned source checkout</text>
+  <text x="50" y="344" class="s">3  `flexvpn` manager command</text>
+  <text x="50" y="370" class="s">4  instance.env (0600, generated DB password)</text>
+  <text x="365" y="292" class="s">5  Compose override (loopback ports only), validated</text>
+  <text x="365" y="318" class="s">6  build images from the pinned source</text>
+  <text x="365" y="344" class="s">7  PostgreSQL + Redis, migrations to head</text>
+  <text x="365" y="370" class="s">8  owner + bot configuration (token on stdin)</text>
+  <text x="680" y="292" class="s">9  maintenance mode (safe start)</text>
+  <text x="680" y="318" class="s">10 start api, worker, admin, payment (+ bot)</text>
+  <text x="680" y="344" class="s">11 scoped proxy routes: validate, then reload</text>
+  <text x="680" y="370" class="s">12 health: services, schema, bot, HTTPS</text>
+  <text x="50" y="418" class="s">Interrupted or failed? Fix the cause and run  sudo bash scripts/install.sh --resume &lt;instance&gt;  — completed phases are skipped.</text>
+
+  <rect x="30" y="455" width="940" height="44" rx="10" class="safe"/>
+  <text x="50" y="482" class="s">Never done: stopping or reconfiguring other services, firewall/SSH/DNS changes, reusing another project's volumes, replacing a shared proxy config.</text>
+</svg>

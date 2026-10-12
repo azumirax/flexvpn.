@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400" role="img" aria-label="Server backups and guarded restore">
+  <title>Server backups and guarded restore</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#367FA7"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #12384f; }
+      .title { font-size: 20px; font-weight: 700; fill: #164B69; }
+      .h { font-size: 14px; font-weight: 700; }
+      .s { font-size: 12px; fill: #3f5b6d; }
+      .card { fill: #ffffff; stroke: #367FA7; stroke-width: 1.4; }
+      .warn { fill: #fff7e8; stroke: #c98a17; stroke-width: 1.4; }
+      .line { stroke: #367FA7; stroke-width: 2; fill: none; marker-end: url(#a); }
+    </style>
+  </defs>
+  <rect width="1000" height="400" fill="#F5F9FC"/>
+  <text x="30" y="38" class="title">`flexvpn backup` and `flexvpn restore`</text>
+  <text x="30" y="60" class="s">Diagram. Server backups complement the Admin's scheduled ZIP backups; both stay private (0600/0700).</text>
+
+  <rect x="30" y="85" width="440" height="270" rx="12" class="card"/>
+  <text x="50" y="112" class="h">Backup /var/backups/flexvpn/&lt;instance&gt;/&lt;time&gt;-&lt;kind&gt;/</text>
+  <text x="50" y="140" class="s">database.dump      complete pg_dump (custom format), same server version</text>
+  <text x="50" y="162" class="s">configuration.tar.gz  bot configuration volume</text>
+  <text x="50" y="184" class="s">private-files.tar.gz  all receipts, SMS evidence, attachments</text>
+  <text x="50" y="206" class="s">instance/          instance.env, override, manifest</text>
+  <text x="50" y="228" class="s">metadata.json      SHA-256 of every file, schema revision, commit</text>
+  <text x="50" y="262" class="s">Verified at creation: checksums, `pg_restore --list`, safe archive paths.</text>
+  <text x="50" y="284" class="s">Kinds: manual, pre-update, pre-restore (never pruned automatically).</text>
+  <text x="50" y="306" class="s">Copy off the server: sudo flexvpn backup export &lt;id&gt; --to FILE</text>
+  <text x="50" y="328" class="s">It contains secrets and customer data: store it encrypted and offline.</text>
+
+  <rect x="510" y="85" width="460" height="270" rx="12" class="warn"/>
+  <text x="530" y="112" class="h">Restore (always explicit, interactive)</text>
+  <text x="530" y="140" class="s">1  verify integrity and schema compatibility with the installed code</text>
+  <text x="530" y="162" class="s">2  show what would be lost (payments, orders, top-ups after the backup)</text>
+  <text x="530" y="184" class="s">3  type the instance name, then type RESTORE</text>
+  <text x="530" y="206" class="s">4  pre-restore backup of the current state</text>
+  <text x="530" y="228" class="s">5  current database kept as flexvpn_before_restore_&lt;time&gt;</text>
+  <text x="530" y="250" class="s">6  restore, migrate forward, restart services that were running</text>
+  <text x="530" y="272" class="s">7  optional: keep customers in maintenance mode</text>
+  <text x="530" y="306" class="s">Reconcile bank deposits, SMS and receipts that happened after</text>
+  <text x="530" y="328" class="s">the backup before reopening the bot. Never restored automatically.</text>
+  <path d="M470 220 L508 220" class="line"/>
+</svg>

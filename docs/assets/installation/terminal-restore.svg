@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1262" height="678" viewBox="0 0 1262 678" role="img" aria-label="sudo flexvpn restore &lt;id&gt; (typed confirmations)">
+<title>sudo flexvpn restore &lt;id&gt; (typed confirmations)</title>
+<rect width="1262" height="678" rx="10" fill="#0f1d27"/>
+<rect width="1262" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="1262" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="631.0" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">sudo flexvpn restore &lt;id&gt; (typed confirmations)</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"></text>
+<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="98"><tspan fill="#67e8f9" font-weight="700">Restore&#160;backup&#160;20261012T104222Z-manual</tspan></text>
+<text x="18" y="117"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="136"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Integrity&#160;verified&#160;(1097&#160;database&#160;objects).</tspan></text>
+<text x="18" y="155"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;Restoring&#160;replaces&#160;the&#160;CURRENT&#160;database&#160;and&#160;private&#160;files&#160;with&#160;the&#160;state&#160;of&#160;2026-10-12T10:42:24Z.</tspan></text>
+<text x="18" y="174"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;Everything&#160;recorded&#160;after&#160;that&#160;time&#160;is&#160;removed&#160;from&#160;FlexVPN,&#160;including:</tspan></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;accepted&#160;payments:&#160;0</tspan></text>
+<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;orders:&#160;0</tspan></text>
+<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;wallet&#160;top-ups:&#160;0</tspan></text>
+<text x="18" y="250"><tspan fill="#e2edf5">&#160;&#160;payment&#160;receipts:&#160;0</tspan></text>
+<text x="18" y="269"><tspan fill="#e2edf5">&#160;&#160;ledger&#160;journal&#160;entries:&#160;0</tspan></text>
+<text x="18" y="288"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;Bank&#160;deposits,&#160;SMS&#160;and&#160;receipts&#160;after&#160;the&#160;backup&#160;must&#160;be&#160;reconciled&#160;manually&#160;afterwards.</tspan></text>
+<text x="18" y="307"><tspan fill="#e2edf5">&#160;&#160;Before&#160;restoring,&#160;a&#160;pre-restore&#160;backup&#160;is&#160;taken&#160;and&#160;the&#160;current&#160;database&#160;is&#160;kept&#160;inside</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;PostgreSQL&#160;under&#160;a&#160;new&#160;name,&#160;so&#160;this&#160;restore&#160;itself&#160;can&#160;be&#160;undone.</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">Step&#160;1&#160;of&#160;2:&#160;confirm&#160;the&#160;instance.</tspan></text>
+<text x="18" y="364"><tspan fill="#e2edf5">Type&#160;&#x27;main&#x27;&#160;to&#160;continue,&#160;or&#160;press&#160;Enter&#160;to&#160;abort:&#160;main</tspan></text>
+<text x="18" y="383"><tspan fill="#e2edf5">Step&#160;2&#160;of&#160;2:&#160;confirm&#160;that&#160;later&#160;data&#160;will&#160;be&#160;removed.</tspan></text>
+<text x="18" y="402"><tspan fill="#e2edf5">Type&#160;&#x27;RESTORE&#x27;&#160;to&#160;continue,&#160;or&#160;press&#160;Enter&#160;to&#160;abort:&#160;RESTORE</tspan></text>
+<text x="18" y="421"><tspan fill="#e2edf5">Keep&#160;customers&#160;in&#160;maintenance&#160;mode&#160;until&#160;you&#160;reconcile&#160;payments&#160;(recommended)?&#160;[Y/n]:&#160;n</tspan></text>
+<text x="18" y="440"><tspan fill="#e2edf5">&#160;&#160;Creating&#160;backup&#160;20261012T104252Z-pre-restore&#160;...</tspan></text>
+<text x="18" y="459"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Backup&#160;20261012T104252Z-pre-restore&#160;created&#160;and&#160;verified&#160;(0.6&#160;MB)&#160;in&#160;/var/backups/flexvpn/main/20261012T104252Z-pre-restore</tspan></text>
+<text x="18" y="478"><tspan fill="#e2edf5">&#160;&#160;Stopping&#160;this&#160;instance&#x27;s&#160;application&#160;services&#160;...</tspan></text>
+<text x="18" y="497"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Restored&#160;backup&#160;20261012T104222Z-manual.</tspan></text>
+<text x="18" y="516"><tspan fill="#e2edf5">&#160;&#160;Safety&#160;copies:&#160;backup&#160;20261012T104252Z-pre-restore,&#160;and&#160;the&#160;previous&#160;database&#160;kept&#160;as&#160;&#x27;flexvpn_before_restore_20261012104254&#x27;&#160;inside&#160;PostgreSQL.</tspan></text>
+<text x="18" y="535"><tspan fill="#e2edf5">&#160;&#160;Drop&#160;it&#160;after&#160;verification&#160;with:&#160;sudo&#160;flexvpn&#160;restore&#160;--drop-retained&#160;flexvpn_before_restore_20261012104254</tspan></text>
+<text x="18" y="554"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;containers:&#160;all&#160;core&#160;containers&#160;running&#160;and&#160;healthy</tspan></text>
+<text x="18" y="573"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;api:&#160;ready&#160;(database,&#160;migrations,&#160;Redis)</tspan></text>
+<text x="18" y="592"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;admin:&#160;responding</tspan></text>
+<text x="18" y="611"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;payment:&#160;responding</tspan></text>
+<text x="18" y="630"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;schema:&#160;0024_phase6_customer_wallet&#160;(head)</tspan></text>
+<text x="18" y="649"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#f87171">FAIL</tspan><tspan fill="#e2edf5">&#160;&#160;bot:&#160;the&#160;bot&#160;cannot&#160;reach&#160;api.telegram.org&#160;(DNS,&#160;routing&#160;or&#160;egress&#160;filtering)</tspan></text>
+</g>
+</svg>

@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="600" viewBox="0 0 1000 600" role="img" aria-label="FlexVPN architecture: one isolated instance per server">
+  <title>FlexVPN architecture: one isolated instance per server</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#367FA7"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #12384f; }
+      .title { font-size: 20px; font-weight: 700; fill: #164B69; }
+      .h { font-size: 14px; font-weight: 700; }
+      .s { font-size: 12px; fill: #3f5b6d; }
+      .card { fill: #ffffff; stroke: #367FA7; stroke-width: 1.5; }
+      .ext { fill: #fff7e8; stroke: #c98a17; stroke-width: 1.5; }
+      .zone { fill: #eaf3fa; stroke: #164B69; stroke-width: 2; stroke-dasharray: 6 4; }
+      .line { stroke: #367FA7; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .dash { stroke: #c98a17; stroke-width: 2; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="1000" height="600" fill="#F5F9FC"/>
+  <text x="30" y="38" class="title">FlexVPN architecture (one isolated instance)</text>
+  <text x="30" y="60" class="s">Diagram. Every server installation has its own bot, owner, database, files, domains and backups.</text>
+
+  <!-- outside world -->
+  <rect x="30" y="90" width="190" height="70" rx="10" class="ext"/>
+  <text x="45" y="118" class="h">Customers &amp; admins</text>
+  <text x="45" y="138" class="s">Telegram app (bot chats,</text>
+  <text x="45" y="153" class="s">Admin + payment Mini Apps)</text>
+  <rect x="30" y="200" width="190" height="60" rx="10" class="ext"/>
+  <text x="45" y="226" class="h">Telegram Bot API</text>
+  <text x="45" y="246" class="s">api.telegram.org (polling)</text>
+  <rect x="30" y="300" width="190" height="60" rx="10" class="ext"/>
+  <text x="45" y="326" class="h">Android SMS gateway</text>
+  <text x="45" y="346" class="s">optional, bank SMS webhooks</text>
+  <rect x="30" y="400" width="190" height="60" rx="10" class="ext"/>
+  <text x="45" y="426" class="h">PasarGuard panel</text>
+  <text x="45" y="446" class="s">VPN provider API (optional)</text>
+
+  <!-- reverse proxy -->
+  <rect x="270" y="180" width="170" height="130" rx="10" class="card"/>
+  <text x="285" y="206" class="h">HTTPS reverse proxy</text>
+  <text x="285" y="226" class="s">Caddy / Nginx / your proxy</text>
+  <text x="285" y="248" class="s">admin.example.com</text>
+  <text x="285" y="266" class="s">pay.example.com</text>
+  <text x="285" y="288" class="s">ports 80/443 (or 8443)</text>
+
+  <!-- instance zone -->
+  <rect x="480" y="80" width="490" height="490" rx="14" class="zone"/>
+  <text x="500" y="106" class="h">Docker Compose project flexvpn-&lt;instance&gt;</text>
+  <text x="500" y="124" class="s">private network; host ports bound to 127.0.0.1 only</text>
+
+  <rect x="500" y="145" width="140" height="62" rx="9" class="card"/>
+  <text x="512" y="170" class="h">admin</text>
+  <text x="512" y="190" class="s">Flex OS (Next.js)</text>
+  <rect x="500" y="225" width="140" height="62" rx="9" class="card"/>
+  <text x="512" y="250" class="h">payment</text>
+  <text x="512" y="270" class="s">payment-only Mini App</text>
+  <rect x="680" y="185" width="130" height="62" rx="9" class="card"/>
+  <text x="692" y="210" class="h">api</text>
+  <text x="692" y="230" class="s">FastAPI</text>
+  <rect x="500" y="335" width="140" height="62" rx="9" class="card"/>
+  <text x="512" y="360" class="h">bot</text>
+  <text x="512" y="380" class="s">aiogram + delivery</text>
+  <rect x="680" y="335" width="130" height="62" rx="9" class="card"/>
+  <text x="692" y="360" class="h">worker</text>
+  <text x="692" y="380" class="s">Celery + beat</text>
+  <rect x="845" y="185" width="110" height="62" rx="9" class="card"/>
+  <text x="857" y="210" class="h">db</text>
+  <text x="857" y="230" class="s">PostgreSQL 17</text>
+  <rect x="845" y="335" width="110" height="62" rx="9" class="card"/>
+  <text x="857" y="360" class="h">redis</text>
+  <text x="857" y="380" class="s">Redis 8</text>
+
+  <rect x="500" y="430" width="455" height="125" rx="9" fill="#ffffff" stroke="#9bbcd1"/>
+  <text x="515" y="455" class="h">Labelled volumes and host files of this instance only</text>
+  <text x="515" y="477" class="s">volumes: postgres, redis, configuration, private-files, backups</text>
+  <text x="515" y="496" class="s">/opt/flexvpn/&lt;instance&gt;: pinned code, instance.env (0600), state/manifest.json</text>
+  <text x="515" y="515" class="s">/var/backups/flexvpn/&lt;instance&gt;: verified server backups (0700)</text>
+  <text x="515" y="534" class="s">/usr/local/bin/flexvpn: English-only server manager</text>
+
+  <!-- arrows -->
+  <path d="M125 160 L125 198" class="dash"/>
+  <path d="M220 125 L355 125 L355 178" class="line"/>
+  <path d="M220 330 L268 300" class="line"/>
+  <path d="M440 205 L498 180" class="line"/>
+  <path d="M440 255 L498 255" class="line"/>
+  <path d="M440 298 L665 298 L700 249" class="dash"/>
+  <text x="448" y="316" class="s">/webhooks/sms/* only</text>
+  <path d="M640 176 L678 205" class="line"/>
+  <path d="M640 256 L678 230" class="line"/>
+  <path d="M810 216 L843 216" class="line"/>
+  <path d="M810 366 L843 366" class="line"/>
+  <path d="M498 366 L470 366 L470 395 L245 395 L245 247 L222 247" class="dash"/>
+  <text x="300" y="412" class="s">bot polls Telegram</text>
+  <path d="M745 397 L745 415 L460 415 L460 445 L222 445" class="dash"/>
+  <text x="236" y="480" class="s">worker → provider (off by default)</text>
+  <text x="680" y="315" class="s">api, worker and bot use db + redis</text>
+</svg>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="859" height="678" viewBox="0 0 859 678" role="img" aria-label="Step 5: installation phases and health">
+<title>Step 5: installation phases and health</title>
+<rect width="859" height="678" rx="10" fill="#0f1d27"/>
+<rect width="859" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="859" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="429.5" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">Step 5: installation phases and health</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"><tspan fill="#67e8f9" font-weight="700">Step&#160;5:&#160;Installing</tspan></text>
+<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="98"><tspan fill="#7cb7ff" font-weight="700">[1/12]&#160;Create&#160;directories</tspan></text>
+<text x="18" y="117"><tspan fill="#7cb7ff" font-weight="700">[2/12]&#160;Place&#160;the&#160;pinned&#160;FlexVPN&#160;source</tspan></text>
+<text x="18" y="136"><tspan fill="#7cb7ff" font-weight="700">[3/12]&#160;Install&#160;the&#160;`flexvpn`&#160;manager&#160;command</tspan></text>
+<text x="18" y="155"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Installed&#160;the&#160;`flexvpn`&#160;manager&#160;command&#160;(/usr/local/bin/flexvpn).</tspan></text>
+<text x="18" y="174"><tspan fill="#7cb7ff" font-weight="700">[4/12]&#160;Write&#160;private&#160;settings&#160;(instance.env,&#160;mode&#160;0600)</tspan></text>
+<text x="18" y="193"><tspan fill="#7cb7ff" font-weight="700">[5/12]&#160;Generate&#160;and&#160;validate&#160;the&#160;Compose&#160;configuration</tspan></text>
+<text x="18" y="212"><tspan fill="#7cb7ff" font-weight="700">[6/12]&#160;Build&#160;container&#160;images</tspan></text>
+<text x="18" y="231"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;TEST&#160;HOOK:&#160;images&#160;were&#160;derived&#160;from&#160;pre-built&#160;test&#160;images,&#160;not&#160;built&#160;from&#160;this&#160;source.</tspan></text>
+<text x="18" y="250"><tspan fill="#7cb7ff" font-weight="700">[7/12]&#160;Start&#160;PostgreSQL&#160;and&#160;Redis,&#160;apply&#160;database&#160;migrations</tspan></text>
+<text x="18" y="269"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Database&#160;schema&#160;at&#160;0024_phase6_customer_wallet.</tspan></text>
+<text x="18" y="288"><tspan fill="#7cb7ff" font-weight="700">[8/12]&#160;Create&#160;the&#160;owner&#160;and&#160;the&#160;private&#160;bot&#160;configuration</tspan></text>
+<text x="18" y="307"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Installation&#160;created.</tspan></text>
+<text x="18" y="326"><tspan fill="#7cb7ff" font-weight="700">[9/12]&#160;Apply&#160;the&#160;safe-start&#160;choice</tspan></text>
+<text x="18" y="345"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Customer&#160;bot&#160;starts&#160;in&#160;maintenance&#160;mode&#160;(admins&#160;unaffected).</tspan></text>
+<text x="18" y="364"><tspan fill="#7cb7ff" font-weight="700">[10/12]&#160;Start&#160;the&#160;API,&#160;worker,&#160;web&#160;apps&#160;and&#160;bot</tspan></text>
+<text x="18" y="383"><tspan fill="#e2edf5">&#160;&#160;The&#160;bot&#160;is&#160;not&#160;started&#160;(your&#160;choice).&#160;Start&#160;it&#160;later&#160;with:&#160;sudo&#160;flexvpn&#160;start&#160;bot</tspan></text>
+<text x="18" y="402"><tspan fill="#7cb7ff" font-weight="700">[11/12]&#160;Configure&#160;HTTPS&#160;reverse-proxy&#160;routes</tspan></text>
+<text x="18" y="421"><tspan fill="#4ade80">[&#160;OK&#160;]</tspan><tspan fill="#e2edf5">&#160;Caddy&#160;site&#160;file&#160;/etc/caddy/flexvpn.d/docs.caddy&#160;validated&#160;and&#160;Caddy&#160;reloaded.</tspan></text>
+<text x="18" y="440"><tspan fill="#7cb7ff" font-weight="700">[12/12]&#160;Verify&#160;health</tspan></text>
+<text x="18" y="459"></text>
+<text x="18" y="478"><tspan fill="#e2edf5" font-weight="700">---&#160;Health&#160;---</tspan></text>
+<text x="18" y="497"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;containers:&#160;all&#160;core&#160;containers&#160;running&#160;and&#160;healthy</tspan></text>
+<text x="18" y="516"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;api:&#160;ready&#160;(database,&#160;migrations,&#160;Redis)</tspan></text>
+<text x="18" y="535"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;admin:&#160;responding</tspan></text>
+<text x="18" y="554"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;payment:&#160;responding</tspan></text>
+<text x="18" y="573"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#4ade80">PASS</tspan><tspan fill="#e2edf5">&#160;&#160;schema:&#160;0024_phase6_customer_wallet&#160;(head)</tspan></text>
+<text x="18" y="592"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">INFO</tspan><tspan fill="#e2edf5">&#160;&#160;bot:&#160;stopped&#160;by&#160;the&#160;operator&#x27;s&#160;choice;&#160;start&#160;it&#160;with&#160;`sudo&#160;flexvpn&#160;start&#160;bot`</tspan></text>
+<text x="18" y="611"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#facc15">WARN</tspan><tspan fill="#e2edf5">&#160;&#160;https-admin:&#160;https://admin.flexvpn-demo.example:8443:&#160;not&#160;reachable&#160;(ConnectionResetError)</tspan></text>
+<text x="18" y="630"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#facc15">WARN</tspan><tspan fill="#e2edf5">&#160;&#160;https-payment:&#160;https://pay.flexvpn-demo.example:8443:&#160;not&#160;reachable&#160;(ConnectionResetError)</tspan></text>
+<text x="18" y="649"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;Bot:&#160;not&#160;started&#160;(start&#160;it&#160;with&#160;`sudo&#160;flexvpn&#160;start&#160;bot`)</tspan></text>
+</g>
+</svg>

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="733" height="754" viewBox="0 0 733 754" role="img" aria-label="sudo flexvpn update --dry-run (local test repository with test releases)">
+<title>sudo flexvpn update --dry-run (local test repository with test releases)</title>
+<rect width="733" height="754" rx="10" fill="#0f1d27"/>
+<rect width="733" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="733" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="366.5" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">sudo flexvpn update --dry-run (local test repository with test releases)</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"></text>
+<text x="18" y="79"><tspan fill="#e2edf5">========================================</tspan></text>
+<text x="18" y="98"><tspan fill="#e2edf5">Update&#160;from&#160;GitHub</tspan></text>
+<text x="18" y="117"><tspan fill="#e2edf5">========================================</tspan></text>
+<text x="18" y="136"></text>
+<text x="18" y="155"><tspan fill="#e2edf5">---&#160;Version&#160;---</tspan></text>
+<text x="18" y="174"><tspan fill="#e2edf5">&#160;&#160;Installed&#160;&#160;16af2e8&#160;(16af2e83f5d7)</tspan></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;Available&#160;&#160;v1.0.2&#160;(168ae59a1d07)</tspan></text>
+<text x="18" y="212"></text>
+<text x="18" y="231"><tspan fill="#e2edf5">---&#160;Changes&#160;(2&#160;commits)&#160;---</tspan></text>
+<text x="18" y="250"><tspan fill="#e2edf5">&#160;&#160;168ae59&#160;test&#160;release&#160;v1.0.2&#160;(failing&#160;migration)</tspan></text>
+<text x="18" y="269"><tspan fill="#e2edf5">&#160;&#160;a90fbd4&#160;test&#160;release&#160;v1.0.1</tspan></text>
+<text x="18" y="288"></text>
+<text x="18" y="307"><tspan fill="#e2edf5">---&#160;Release&#160;notes&#160;---</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;#&#160;Changelog</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;</tspan></text>
+<text x="18" y="364"><tspan fill="#e2edf5">&#160;&#160;##&#160;v1.0.1&#160;(sandbox&#160;test&#160;release)</tspan></text>
+<text x="18" y="383"><tspan fill="#e2edf5">&#160;&#160;-&#160;E2E:&#160;no-op&#160;migration&#160;0025.</tspan></text>
+<text x="18" y="402"><tspan fill="#e2edf5">&#160;&#160;</tspan></text>
+<text x="18" y="421"><tspan fill="#e2edf5">&#160;&#160;##&#160;v1.0.2&#160;(sandbox&#160;test&#160;release)</tspan></text>
+<text x="18" y="440"><tspan fill="#e2edf5">&#160;&#160;-&#160;E2E:&#160;failing&#160;migration&#160;0026.</tspan></text>
+<text x="18" y="459"></text>
+<text x="18" y="478"><tspan fill="#e2edf5">---&#160;Compatibility&#160;---</tspan></text>
+<text x="18" y="497"><tspan fill="#e2edf5">[WARN]&#160;Database&#160;migrations&#160;will&#160;run:&#160;A&#160;0025_e2e_noop,&#160;A&#160;0026_e2e_fails</tspan></text>
+<text x="18" y="516"><tspan fill="#e2edf5">&#160;&#160;Migrations&#160;may&#160;be&#160;irreversible.&#160;The&#160;older&#160;version&#160;cannot&#160;run&#160;on&#160;the&#160;newer&#160;schema.</tspan></text>
+<text x="18" y="535"></text>
+<text x="18" y="554"><tspan fill="#e2edf5">---&#160;Steps&#160;that&#160;`flexvpn&#160;update`&#160;performs&#160;---</tspan></text>
+<text x="18" y="573"><tspan fill="#e2edf5">&#160;&#160;1.&#160;Check&#160;health,&#160;free&#160;space&#160;and&#160;payment/review&#160;activity</tspan></text>
+<text x="18" y="592"><tspan fill="#e2edf5">&#160;&#160;2.&#160;Put&#160;the&#160;customer&#160;bot&#160;in&#160;maintenance&#160;mode&#160;(unless&#160;it&#160;already&#160;is)</tspan></text>
+<text x="18" y="611"><tspan fill="#e2edf5">&#160;&#160;3.&#160;Check&#160;out&#160;the&#160;target&#160;and&#160;build&#160;new&#160;images&#160;(the&#160;old&#160;version&#160;keeps&#160;running)</tspan></text>
+<text x="18" y="630"><tspan fill="#e2edf5">&#160;&#160;4.&#160;Stop&#160;only&#160;this&#160;instance&#x27;s&#160;API,&#160;worker,&#160;web&#160;apps&#160;and&#160;bot</tspan></text>
+<text x="18" y="649"><tspan fill="#e2edf5">&#160;&#160;5.&#160;Create&#160;and&#160;verify&#160;a&#160;full&#160;pre-update&#160;backup</tspan></text>
+<text x="18" y="668"><tspan fill="#e2edf5">&#160;&#160;6.&#160;Apply&#160;database&#160;migrations</tspan></text>
+<text x="18" y="687"><tspan fill="#e2edf5">&#160;&#160;7.&#160;Start&#160;the&#160;new&#160;version&#160;and&#160;wait&#160;for&#160;health&#160;checks</tspan></text>
+<text x="18" y="706"><tspan fill="#e2edf5">&#160;&#160;8.&#160;Reopen&#160;the&#160;bot&#160;to&#160;customers&#160;only&#160;if&#160;everything&#160;is&#160;healthy</tspan></text>
+<text x="18" y="725"><tspan fill="#e2edf5">&#160;&#160;Dry&#160;run:&#160;nothing&#160;was&#160;changed.</tspan></text>
+</g>
+</svg>
