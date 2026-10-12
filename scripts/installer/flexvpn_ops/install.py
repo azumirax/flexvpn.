@@ -89,7 +89,11 @@ class Answers:
 
 
 def source_revision(runner: Runner) -> tuple[str, str, bool, str]:
-    """(commit, describe, dirty, origin url) of the checkout the installer runs from."""
+    """(commit, describe, dirty, origin url) of the checkout the installer runs from.
+
+    Read-only: `--no-optional-locks` and no `describe --dirty`, which would rewrite the index of
+    the operator's checkout as root.
+    """
     if not system.which("git"):
         raise InstallError("Git is required to read the checkout. Install it with: sudo apt-get install -y git")
     if not (SOURCE_ROOT / ".git").exists() or not (SOURCE_ROOT / "compose.yaml").is_file():
@@ -97,9 +101,9 @@ def source_revision(runner: Runner) -> tuple[str, str, bool, str]:
             f"{SOURCE_ROOT} is not a FlexVPN git checkout. Clone the repository with git and run "
             "scripts/install.sh from inside it."
         )
-    git = ["git", "-c", f"safe.directory={SOURCE_ROOT}", "-C", str(SOURCE_ROOT)]
+    git = ["git", "--no-optional-locks", "-c", f"safe.directory={SOURCE_ROOT}", "-C", str(SOURCE_ROOT)]
     commit = runner.run([*git, "rev-parse", "HEAD"]).stdout.strip()
-    describe = runner.run([*git, "describe", "--tags", "--always", "--dirty"], check=False).stdout.strip()
+    describe = runner.run([*git, "describe", "--tags", "--always"], check=False).stdout.strip()
     dirty = bool(runner.run([*git, "status", "--porcelain", "--untracked-files=no"]).stdout.strip())
     origin = runner.run([*git, "remote", "get-url", "origin"], check=False).stdout.strip()
     return commit, describe or commit[:12], dirty, origin
@@ -777,7 +781,7 @@ def print_health(ui: UI, result: health.Health) -> None:
     ui.section("Health")
     for probe in result.probes:
         ui.status_line(
-            "PASS" if probe.ok else "WARN" if probe.name.startswith(("https", "bot")) else "FAIL",
+            probe.label,
             probe.name,
             probe.detail,
         )

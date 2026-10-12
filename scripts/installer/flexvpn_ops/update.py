@@ -47,7 +47,7 @@ class UpdatePlan:
 
 
 def _git(instance: Instance) -> list[str]:
-    return ["git", "-c", f"safe.directory={instance.app_dir}", "-C", str(instance.app_dir)]
+    return ["git", "--no-optional-locks", "-c", f"safe.directory={instance.app_dir}", "-C", str(instance.app_dir)]
 
 
 def fetch(instance: Instance, runner: Runner) -> None:
@@ -328,7 +328,7 @@ def apply(
         instance.add_history("update", "unhealthy", source=old_commit, target=target.commit, backup=snapshot.id)
         instance.save()
         for probe in result.probes:
-            ui.status_line("PASS" if probe.ok else "FAIL", probe.name, probe.detail)
+            ui.status_line(probe.label, probe.name, probe.detail)
         ui.fail(
             "The new version is not healthy. The customer bot stays in maintenance mode. The schema "
             "was migrated, so the old version must not be started. Inspect `sudo flexvpn logs` and "

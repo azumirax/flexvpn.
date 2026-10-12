@@ -32,6 +32,17 @@ class Probe:
     name: str
     ok: bool
     detail: str
+    # An expected, operator-chosen state (e.g. bot deliberately not started): shown as INFO.
+    info: bool = False
+
+    @property
+    def label(self) -> str:
+        if self.info:
+            return "INFO"
+        if self.ok:
+            return "PASS"
+        # Public HTTPS and Telegram depend on DNS/egress outside this server's control.
+        return "WARN" if self.name.startswith(("https", "bot")) else "FAIL"
 
 
 @dataclass
@@ -39,8 +50,8 @@ class Health:
     probes: list[Probe] = field(default_factory=list)
     services: dict[str, dict[str, str]] = field(default_factory=dict)
 
-    def add(self, name: str, ok: bool, detail: str) -> Probe:
-        probe = Probe(name, ok, detail)
+    def add(self, name: str, ok: bool, detail: str, *, info: bool = False) -> Probe:
+        probe = Probe(name, ok, detail, info)
         self.probes.append(probe)
         return probe
 
@@ -171,7 +182,14 @@ def collect(instance: Instance, compose: Compose, *, public: bool = True) -> Hea
             "schema", False, f"database {revision or 'unknown'}, code head {', '.join(sorted(heads)) or 'unknown'}"
         )
     bot = services.get("bot", {})
-    if bot.get("state") in ("running", "restarting"):
+    if bot.get("state") not in ("running", "restarting") and not instance.settings.get("start_bot", True):
+        health.add(
+            "bot",
+            True,
+            "stopped by the operator's choice; start it with `sudo flexvpn start bot`",
+            info=True,
+        )
+    elif bot.get("state") in ("running", "restarting"):
         ok, detail = bot_log_state(compose)
         restarts = compose.runner.run(
             ["docker", "inspect", "--format", "{{.RestartCount}}", f"{instance.project}-bot-1"], check=False
