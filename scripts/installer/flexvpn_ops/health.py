@@ -171,8 +171,16 @@ def collect(instance: Instance, compose: Compose, *, public: bool = True) -> Hea
             "schema", False, f"database {revision or 'unknown'}, code head {', '.join(sorted(heads)) or 'unknown'}"
         )
     bot = services.get("bot", {})
-    if bot.get("state") == "running":
+    if bot.get("state") in ("running", "restarting"):
         ok, detail = bot_log_state(compose)
+        restarts = compose.runner.run(
+            ["docker", "inspect", "--format", "{{.RestartCount}}", f"{instance.project}-bot-1"], check=False
+        ).stdout.strip()
+        if restarts.isdigit() and int(restarts) >= 3:
+            ok = False
+            detail += (
+                f"; the bot container restarted {restarts} times (stop it with `sudo flexvpn stop bot` until fixed)"
+            )
         health.add("bot", ok, detail)
     else:
         health.add("bot", False, f"bot container {bot.get('state') or 'not created'}")

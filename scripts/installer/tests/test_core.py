@@ -294,3 +294,30 @@ def test_prerequisite_record_survives_aborted_runs(registry: Path) -> None:
     assert data["packages"] == ["caddy", "curl", "docker-ce"]
     assert data["files"] == ["/etc/apt/sources.list.d/docker.list"]
     assert prereqs.record_path().stat().st_mode & 0o777 == 0o600
+
+
+def test_unsupported_distribution_gets_no_automatic_installation(monkeypatch: pytest.MonkeyPatch, ui) -> None:
+    from flexvpn_ops import docker, system
+    from flexvpn_ops.system import OsInfo, Runner
+
+    monkeypatch.setattr(
+        system, "os_info", lambda root=Path("/"): OsInfo("debian", "12", "Debian GNU/Linux 12", "bookworm", "")
+    )
+    monkeypatch.setattr(prereqs.system, "os_info", system.os_info)
+    monkeypatch.setattr(docker, "inspect_docker", lambda runner: docker.DockerState(False, False, "", "", "missing"))
+    monkeypatch.setattr(prereqs.system, "which", lambda name: None)
+    plan = prereqs.plan(Runner(ui))
+    assert plan.empty and plan.blockers and "not a verified distribution" in plan.blockers[0]
+
+
+def test_busy_or_interrupted_package_manager_refuses(monkeypatch: pytest.MonkeyPatch, ui) -> None:
+    from flexvpn_ops.system import Runner
+
+    plan = prereqs.PrereqPlan([prereqs.Action("Install curl", ("curl",))])
+    monkeypatch.setattr(prereqs.system, "package_manager_busy", lambda: ["unattended-upgr"])
+    with pytest.raises(prereqs.PrereqError, match="unattended-upgrades"):
+        prereqs.execute(Runner(ui), ui, plan)
+    monkeypatch.setattr(prereqs.system, "package_manager_busy", lambda: [])
+    monkeypatch.setattr(prereqs.system, "dpkg_interrupted", lambda: True)
+    with pytest.raises(prereqs.PrereqError, match="dpkg --audit"):
+        prereqs.execute(Runner(ui), ui, plan)
