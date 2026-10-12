@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -5,13 +6,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from flexvpn.bootstrap import BootstrapConfig, install, load_config, main, save_config
+from flexvpn.bootstrap import (
+    BootstrapConfig,
+    install,
+    load_config,
+    main,
+    rotate_token,
+    save_config,
+)
 from flexvpn.models import (
     Admin,
     AdminRole,
@@ -243,3 +251,92 @@ def test_first_install_prompts_without_source_edits(
     assert result.owner_username is None
     assert result.owner_telegram_id == bootstrap_config.owner_telegram_id
     assert "Installation created" in capsys.readouterr().out
+
+
+def _rotation_token(bot_id: str) -> str:
+    return f"{bot_id}:" + "rotated_synthetic_token_" * 2
+
+
+def test_token_rotation_keeps_owner_and_origins(
+    bootstrap_config: BootstrapConfig, tmp_path: Path
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    save_config(bootstrap_config, path)
+    bot_id = bootstrap_config.bot_token.get_secret_value().split(":")[0]
+    rotate_token(path, SecretStr(_rotation_token(bot_id)))
+    rotated = load_config(path)
+    assert rotated.bot_token.get_secret_value() == _rotation_token(bot_id)
+    assert rotated.model_dump(exclude={"bot_token"}) == bootstrap_config.model_dump(
+        exclude={"bot_token"}
+    )
+    assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("case", ["other_bot", "same_token", "malformed", "missing"])
+def test_token_rotation_refusals_leave_file_unchanged(
+    bootstrap_config: BootstrapConfig, tmp_path: Path, case: str
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    if case == "missing":
+        with pytest.raises(OSError):
+            rotate_token(path, bootstrap_config.bot_token)
+        assert not path.exists()
+        return
+    save_config(bootstrap_config, path)
+    before = path.read_bytes()
+    bot_id = bootstrap_config.bot_token.get_secret_value().split(":")[0]
+    token = {
+        "other_bot": _rotation_token(str(int(bot_id) + 1)),
+        "same_token": bootstrap_config.bot_token.get_secret_value(),
+        "malformed": "not-a-token",
+    }[case]
+    with pytest.raises((ValueError, ValidationError)):
+        rotate_token(path, SecretStr(token))
+    assert path.read_bytes() == before
+    assert [entry.name for entry in tmp_path.iterdir()] == ["bootstrap.json"]
+
+
+def test_rotation_cli_reads_stdin_without_echoing_tokens(
+    bootstrap_config: BootstrapConfig, tmp_path: Path
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    save_config(bootstrap_config, path)
+    environment = {**os.environ, "FLEXVPN_CONFIG_FILE": str(path)}
+    bot_id = bootstrap_config.bot_token.get_secret_value().split(":")[0]
+    for token, expected in ((_rotation_token("1"), 1), (_rotation_token(bot_id), 0)):
+        result = subprocess.run(
+            [sys.executable, "-m", "flexvpn.bootstrap", "--rotate-token", "--stdin"],
+            input=json.dumps({"bot_token": token}),
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == expected, result.stderr
+        assert token not in result.stdout + result.stderr
+    assert load_config(path).bot_token.get_secret_value() == _rotation_token(bot_id)
+
+
+@pytest.mark.integration
+def test_cli_installs_from_stdin_without_echoing_token(
+    engine: Engine, bootstrap_config: BootstrapConfig, tmp_path: Path
+) -> None:
+    path = tmp_path / "runtime" / "bootstrap.json"
+    payload = bootstrap_config.model_dump(mode="json")
+    payload["bot_token"] = bootstrap_config.bot_token.get_secret_value()
+    environment = {**os.environ, "FLEXVPN_CONFIG_FILE": str(path)}
+    outputs = []
+    for _ in range(2):
+        result = subprocess.run(
+            [sys.executable, "-m", "flexvpn.bootstrap", "--stdin"],
+            input=json.dumps(payload),
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        outputs.append(result.stdout)
+        assert payload["bot_token"] not in result.stdout + result.stderr
+    assert "created" in outputs[0] and "unchanged" in outputs[1]
+    assert load_config(path) == bootstrap_config

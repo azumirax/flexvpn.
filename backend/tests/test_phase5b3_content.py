@@ -127,6 +127,13 @@ def test_emergency_enable_and_bot_availability(engine, data, phase2_owner, boots
     assert domain.bot_available(VerifiedCustomerPrincipal(owner_user))[0] is True
     bot_content.emergency_enable_bot(engine)
     assert domain.bot_available(data.actor)[0] is True
+    # The server manager's update switch writes the same audited configuration.
+    bot_content.emergency_set_bot(engine, enabled=False)
+    assert domain.bot_available(data.actor)[0] is False
+    with Session(engine) as s:
+        assert bot_content.maintenance_active(s)
+    bot_content.emergency_set_bot(engine, enabled=True)
+    assert domain.bot_available(data.actor)[0] is True
 
 
 def _event(data: str | None):
