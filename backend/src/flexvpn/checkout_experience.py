@@ -11,6 +11,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from flexvpn.customer_controls import CheckoutConfiguration, latest_configuration
@@ -83,21 +84,26 @@ def present_acknowledgement(
     require_transaction(session)
     user_id = require_customer(session, actor)
     _owned_attempt(session, user_id, attempt_id)
-    row = session.get(PaymentAcknowledgement, attempt_id, with_for_update=True)
+    row = session.get(PaymentAcknowledgement, attempt_id)
     if row is None:
         required, config, successes = _required(session, user_id)
         if not required:
             return _view(session, None)
-        row = PaymentAcknowledgement(
-            attempt_id=attempt_id,
-            user_id=user_id,
-            required_seconds=config.acknowledgement_seconds,
-            success_threshold=config.acknowledgement_success_threshold,
-            prior_successes=successes,
-            presented_at=now(session),
+        # Concurrent first loads (launch and refresh) start one timer; the loser keeps it.
+        session.execute(
+            insert(PaymentAcknowledgement)
+            .values(
+                attempt_id=attempt_id,
+                user_id=user_id,
+                required_seconds=config.acknowledgement_seconds,
+                success_threshold=config.acknowledgement_success_threshold,
+                prior_successes=successes,
+                presented_at=now(session),
+            )
+            .on_conflict_do_nothing(index_elements=["attempt_id"])
         )
-        session.add(row)
-        session.flush()
+        row = session.get(PaymentAcknowledgement, attempt_id, populate_existing=True)
+        assert row is not None
     return _view(session, row)
 
 

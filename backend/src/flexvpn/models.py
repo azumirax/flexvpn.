@@ -1220,6 +1220,12 @@ class PaymentAttempt(Base):
             unique=True,
             postgresql_where=text("status = 'accepted' AND topup_id IS NOT NULL"),
         ),
+        Index(
+            "ix_attempt_topup_time",
+            "topup_id",
+            "created_at",
+            postgresql_where=text("topup_id IS NOT NULL"),
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     order_id: Mapped[UUID | None] = mapped_column(ForeignKey("order_funding.order_id"))
@@ -2917,7 +2923,7 @@ class WalletTopup(Base):
     __table_args__ = (
         CheckConstraint("amount_rial > 0 AND amount_rial % 10 = 0", name="ck_topup_amount"),
         CheckConstraint(
-            "status IN ('pending','credited','cash_credited','cancelled')",
+            "status IN ('pending','credited','cash_credited','cancelled','expired')",
             name="ck_topup_status",
         ),
         CheckConstraint("(status = 'pending') = (closed_at IS NULL)", name="ck_topup_closed"),
@@ -2928,6 +2934,7 @@ class WalletTopup(Base):
             name="ck_topup_bonus",
         ),
         Index("ix_topup_user_time", "user_id", "created_at"),
+        Index("ix_topup_pending", "created_at", postgresql_where=text("status = 'pending'")),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))

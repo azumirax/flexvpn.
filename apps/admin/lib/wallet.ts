@@ -163,6 +163,7 @@ export const TOPUP_STATUS: Record<string, string> = {
   credited: "شارژ شد",
   cash_credited: "واریز مبلغ واقعی",
   cancelled: "لغو شده",
+  expired: "منقضی (پرداخت نشد)",
 };
 
 export const PAYMENT_STATE: Record<string, string> = {

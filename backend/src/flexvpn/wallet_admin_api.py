@@ -51,7 +51,7 @@ def topups(
     session: Database,
     actor: CurrentAdmin,
     user_id: UUID | None = None,
-    status: Literal["pending", "credited", "cash_credited", "cancelled"] | None = None,
+    status: Literal["pending", "credited", "cash_credited", "cancelled", "expired"] | None = None,
     limit: int = Query(50, ge=1, le=200),
 ) -> list[TopupRow]:
     require_admin_permission(session, actor, PermissionCode.WALLET_ADMIN_READ)

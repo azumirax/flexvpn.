@@ -1,11 +1,14 @@
+# ruff: noqa: F811
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from test_orders_wallet import data  # noqa: F401
+from test_payments import setup  # noqa: F401
 
 from flexvpn.access import PermissionCode
 from flexvpn.models import Permission
@@ -62,6 +65,65 @@ def test_phase6_schema_guards_and_exact_roundtrip(engine):
     for name, body in previous.items():
         assert _definition(engine, name) == body
     command.upgrade(config(), "head")
+
+
+def test_settled_order_history_crosses_0024_unchanged_and_still_pays(
+    engine, setup, data, phase2_owner
+):
+    """Representative Phase 3-5 money: a settled bank order and its ledger survive 0024."""
+    from test_payments import attempt, submit
+
+    from flexvpn.models import PaymentAttempt, PaymentReview, ServiceOrder
+    from flexvpn.payment_matching import reevaluate_attempt
+    from flexvpn.payment_review import DecisionInput, decide_review
+
+    with Session(engine) as session, session.begin():
+        order, view = attempt(session, data)
+    submit(engine, setup, data, view)
+    with Session(engine) as session, session.begin():
+        reevaluate_attempt(session, session.scalar(select(PaymentAttempt.id)))
+        decide_review(
+            session,
+            phase2_owner.principal,
+            session.scalar(select(PaymentReview.id)),
+            DecisionInput(action="ACCEPT", note="ok", actual_amount_rial=view.expected_amount_rial),
+            key="accept",
+        )
+
+    def snapshot():
+        with engine.connect() as connection:
+            return {
+                table: sorted(
+                    connection.scalars(
+                        text(f"SELECT (to_jsonb(t) - 'topup_id')::text FROM {table} t")
+                    )
+                )
+                for table in (
+                    "service_orders",
+                    "order_funding",
+                    "payment_attempts",
+                    "payment_reviews",
+                    "payment_receipts",
+                    "accepted_payments",
+                    "payment_allocations",
+                    "order_settlements",
+                    "journal_entries",
+                    "journal_lines",
+                    "wallet_accounts",
+                    "admin_audit_logs",
+                )
+            }
+
+    before = snapshot()
+    command.downgrade(config(), "0023_phase5_b3_management")
+    assert snapshot() == before
+    command.upgrade(config(), "head")
+    assert snapshot() == before
+    with Session(engine) as session, session.begin():
+        assert session.get(ServiceOrder, order.id).status == "paid"
+        # Existing purchase flows keep working on the upgraded schema.
+        _, fresh = attempt(session, data)
+        assert fresh.status == "awaiting_evidence"
 
 
 def test_downgrade_refuses_to_discard_phase6_history(engine):

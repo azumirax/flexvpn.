@@ -33,6 +33,7 @@ TOPUP_STATES = {
     "credited": "تأیید و واریز شد",
     "cash_credited": "پس از بررسی به کیف پول واریز شد",
     "cancelled": "لغو شد",
+    "expired": "منقضی شد",
 }
 
 
@@ -305,6 +306,10 @@ TOPUP_DETAIL = {
     "paid": "✅ شارژ تأیید و به کیف پول اضافه شد.",
     "cash_credited": "💰 مبلغ واریزی پس از بررسی به کیف پول نقدی اضافه شد.",
     "closed": "این درخواست لغو شده است.",
+    "lapsed": (
+        "مهلت این درخواست تمام شده است. اگر واریز کرده‌اید، از «پشتیبانی پرداخت» پیگیری کنید؛ "
+        "برای شارژ تازه، درخواست جدید ثبت کنید."
+    ),
 }
 
 
@@ -330,7 +335,7 @@ async def topup_status(
     if view.status == "pending" and detail.state in {"unpaid", "awaiting", "expired", "rejected"}:
         rows.append([button("پرداخت", callback_data=cb("tu-pay", topup_id), style="primary")])
         rows.append([button("لغو درخواست", callback_data=cb("tu-x", topup_id), style="danger")])
-    if detail.state in {"rejected", "in_review"}:
+    if detail.state in {"rejected", "in_review", "lapsed"}:
         rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment")])
     rows.append([button("بررسی دوباره", callback_data=cb("tu-st", topup_id))])
     await edit_or_send(callback, text, _wallet_nav(rows, 2, "wallet:topups"))
@@ -466,13 +471,16 @@ async def transfer_amount(
     if not allowance["min_rial"] <= amount <= allowance["max_rial"]:
         await message.answer("این مبلغ در محدوده مجاز انتقال نیست؛ مبلغ دیگری بفرستید.")
         return
-    await state.update_data(transfer_amount=amount)
+    # The confirmation is bound to this exact amount and recipient: an older confirm button
+    # (shown for a different amount) can never execute the newest entry.
+    nonce = new_nonce()
+    await state.update_data(transfer_amount=amount, transfer_nonce=nonce)
     who = f"@{target.username}" if target.username else "بدون نام کاربری"
     rows = [
         [
             button(
                 "تأیید انتقال",
-                callback_data=f"tr-ok:{new_nonce()}",
+                callback_data=f"tr-ok:{nonce}",
                 style="success",
             )
         ],
@@ -501,8 +509,15 @@ async def transfer_confirm(
     recipient, amount = data.get("transfer_to"), data.get("transfer_amount")
     try:
         nonce = valid_nonce((callback.data or "").split(":", 1)[1])
-        if not isinstance(recipient, int) or not isinstance(amount, int):
-            raise ValueError("Transfer expired")
+        if (
+            not isinstance(recipient, int)
+            or not isinstance(amount, int)
+            or nonce != data.get("transfer_nonce")
+        ):
+            await callback.answer(
+                "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
+            )
+            return
         view = await asyncio.to_thread(
             bot_domain.create_transfer,
             customer,
