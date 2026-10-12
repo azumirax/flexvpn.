@@ -265,6 +265,9 @@ def test_payment_handoff_reports_wallet_and_bank_parts(monkeypatch, bootstrap_co
     monkeypatch.setattr(BotDomain, "_attempt_key", lambda self, a, o: "generation-key")
     monkeypatch.setattr(domain_module.paid_checkout, "fund_order", fund)
     monkeypatch.setattr(domain_module.paid_checkout, "create_bank_attempt", bank)
+    monkeypatch.setattr(
+        domain_module.orders, "read_order", lambda s, a, o: SimpleNamespace(status="pending")
+    )
     handoff = asyncio.run(BotDomain(object(), bootstrap_config).payment_handoff(actor, order_id))
     assert (handoff.wallet_rial, handoff.bank_rial) == (1500, 900)
     assert bank.await_args.kwargs["key"] == "generation-key"

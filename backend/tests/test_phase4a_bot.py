@@ -212,7 +212,8 @@ def test_payment_handoff_is_scoped_to_one_order(monkeypatch, bootstrap_config):
     async def fund(engine, principal, selected_order, **kwargs):
         assert engine is sentinel
         assert principal == actor and selected_order == order_id
-        assert kwargs["key"] == f"telegram-pay:{order_id}"
+        # Phase 6: the funding choice (default combined, wallet allowed) is part of the key.
+        assert kwargs["key"] == f"telegram-pay:{order_id}:combined:1"
         return SimpleNamespace(status="reserved", funding=None)
 
     async def attempt(engine, principal, selected_order, **kwargs):
@@ -226,6 +227,11 @@ def test_payment_handoff_is_scoped_to_one_order(monkeypatch, bootstrap_config):
     monkeypatch.setattr(bot_domain_module.paid_checkout, "create_bank_attempt", attempt)
     monkeypatch.setattr(
         BotDomain, "_attempt_key", lambda self, actor, order: f"telegram-attempt:{order}"
+    )
+    monkeypatch.setattr(
+        bot_domain_module.orders,
+        "read_order",
+        lambda session, principal, selected: SimpleNamespace(status="pending"),
     )
     handoff = asyncio.run(BotDomain(sentinel, bootstrap_config).payment_handoff(actor, order_id))
     assert handoff.order_id == order_id and not handoff.paid
@@ -622,6 +628,7 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
     second = phase_data.domain.services(phase_data.actor)[1]
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "_card", lambda item: None)  # text fallback path
     callback = SimpleNamespace(data="menu:services", answer=AsyncMock())
     domain = SimpleNamespace(
         services_page=MagicMock(

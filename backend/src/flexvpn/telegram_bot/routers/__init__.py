@@ -14,6 +14,7 @@ def build_router() -> Router:
         services,
         start,
         support,
+        wallet,
     )
 
     router = Router(name="telegram")
@@ -22,6 +23,7 @@ def build_router() -> Router:
         commerce.router,
         services.router,
         support.router,
+        wallet.router,
         customer.router,
         admin_quick.router,
         admin_panel.router,

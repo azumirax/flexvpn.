@@ -101,13 +101,17 @@ RESTRICTION = {
     "VOLUNTARY_DELETE": "حذف‌شده توسط مشتری",
 }
 ORDER_STATUS = {
+    "topup_pending": "شارژ در انتظار پرداخت",
+    "topup_credited": "شارژ تأییدشده",
+    "topup_cash_credited": "واریز به کیف پول",
+    "topup_cancelled": "شارژ لغوشده",
     "pending": "در انتظار تأمین",
     "reserved": "در انتظار پرداخت",
     "paid": "پرداخت‌شده",
     "cancelled": "لغوشده",
     "invalidated": "نامعتبرشده",
 }
-ORDER_KIND = {"purchase": "خرید", "renewal": "تمدید"}
+ORDER_KIND = {"purchase": "خرید", "renewal": "تمدید", "topup": "شارژ کیف پول"}
 FULFILLMENT = {
     "pending": "در انتظار تحویل",
     "delivered": "تحویل‌شده",
