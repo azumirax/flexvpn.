@@ -135,7 +135,8 @@ shellcheck scripts/install.sh scripts/preflight.sh scripts/docs/render-installat
 python3 -I scripts/docs/check_links.py                     # Markdown links, images and anchors
 ```
 
-The `Installer` workflow also performs a real installation on a disposable GitHub runner
+CI (`Foundation` and `Installer`) runs on pull requests, pushes to `main` and manual dispatch;
+a newer commit on a pull request cancels its older run. The `Installer` workflow also performs a real installation on a disposable GitHub runner
 (image builds, Caddy, backup, guarded restore, removal and purge). For local end-to-end runs
 use a throwaway VM or container, never a server with real data. Test-only hooks:
 `FLEXVPN_OPS_TEST_BASE_IMAGES=backend=IMAGE,web=IMAGE` (derive instance images from pre-built
