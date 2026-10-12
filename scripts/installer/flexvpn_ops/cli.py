@@ -202,7 +202,7 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         ui.table([("Container", "CPU", "Memory"), *sorted(usage)])
     ui.section("Health checks")
     for probe in result.probes:
-        ui.status_line("PASS" if probe.ok else "FAIL", probe.name, probe.detail)
+        ui.status_line(probe.label, probe.name, probe.detail)
     return 0 if result.core_ok else 3
 
 
@@ -249,7 +249,7 @@ def cmd_service(args: argparse.Namespace, ui: UI, runner: Runner, instance: Inst
     if args.action != "stop":
         result = health.wait_ready(instance, compose, timeout=120)
         for probe in result.probes:
-            ui.status_line("PASS" if probe.ok else "FAIL", probe.name, probe.detail)
+            ui.status_line(probe.label, probe.name, probe.detail)
     return 0
 
 
@@ -314,6 +314,7 @@ def cmd_doctor(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         ports={},
         domains=(settings.get("admin_host", ""), settings.get("payment_host", "")),
         resume=True,
+        installed=True,
     )
     report = preflight.run(runner, plan, network_checks=not args.offline)
     add = report.add
@@ -378,7 +379,7 @@ def cmd_doctor(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             )
         except OSError:
             add(f"perm:{path.name}", "Instance", "FAIL", f"{path.name}", "missing", "Restore it from a backup.")
-    git = ["git", "-c", f"safe.directory={instance.app_dir}", "-C", str(instance.app_dir)]
+    git = ["git", "--no-optional-locks", "-c", f"safe.directory={instance.app_dir}", "-C", str(instance.app_dir)]
     head = runner.run([*git, "rev-parse", "HEAD"], check=False).stdout.strip()
     dirty = runner.run([*git, "status", "--porcelain", "--untracked-files=no"], check=False).stdout.strip()
     add(
@@ -396,7 +397,7 @@ def cmd_doctor(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         add(
             f"health:{probe.name}",
             "Health",
-            "PASS" if probe.ok else ("WARN" if probe.name.startswith(("https", "bot")) else "FAIL"),
+            probe.label,
             probe.name,
             probe.detail,
         )
@@ -914,7 +915,7 @@ def cmd_restore(args: argparse.Namespace, ui: UI, runner: Runner, instance: Inst
         backup.restore(instance, compose, runner, ui, snapshot, keep_maintenance=keep)
     result = health.wait_ready(instance, compose)
     for probe in result.probes:
-        ui.status_line("PASS" if probe.ok else "FAIL", probe.name, probe.detail)
+        ui.status_line(probe.label, probe.name, probe.detail)
     return 0 if result.core_ok else 3
 
 

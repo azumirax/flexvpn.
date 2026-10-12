@@ -17,7 +17,10 @@ from flexvpn_ops.ui import UI
 PASS, WARN, FAIL, INFO = "PASS", "WARN", "FAIL", "INFO"
 CHECKED_PORTS = (22, 80, 443, 5432, 6379, 8000, 3001, 3002)
 MIN_MEMORY_MB, RECOMMENDED_MEMORY_MB = 1800, 3800
+# Before installing, images still have to be built; afterwards the instance needs headroom for
+# backups, logs and the image build of an update (checked again by `flexvpn update`).
 MIN_DISK_GB, RECOMMENDED_DISK_GB = 10, 20
+INSTALLED_MIN_DISK_GB, INSTALLED_RECOMMENDED_DISK_GB = 2, 5
 MIN_INODES = 200_000
 
 # Process names, container name/image fragments and paths of software commonly found on VPN
@@ -68,6 +71,8 @@ class Plan:
     proxy_mode: str = ""
     https_port: int = 443
     resume: bool = False
+    # Diagnostics of an existing installation (operational thresholds instead of install ones).
+    installed: bool = False
 
     @property
     def project(self) -> str:
@@ -112,26 +117,26 @@ class Report:
         )
 
 
+CONTAINER_CGROUP_MARKERS = ("docker", "containerd", "libpod", "/lxc/", "kubepods", "buildkit")
+
+
 def _process_names() -> tuple[set[str], set[str]]:
-    """(host process names, names of processes running inside containers)."""
+    """(host process names, names of processes running inside containers).
+
+    The cgroup path identifies container processes; a host systemd service with its own mount
+    namespace (for example a sandboxed Caddy or Nginx unit) is still a host service.
+    """
     host: set[str] = set()
     contained: set[str] = set()
-    try:
-        own_namespace = os.readlink("/proc/self/ns/mnt")
-    except OSError:
-        own_namespace = ""
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
             continue
         try:
             name = (entry / "comm").read_text().strip()
+            cgroup = (entry / "cgroup").read_text()
         except OSError:
             continue
-        try:
-            namespace = os.readlink(entry / "ns" / "mnt")
-        except OSError:
-            namespace = own_namespace
-        (host if namespace == own_namespace else contained).add(name)
+        (contained if any(marker in cgroup for marker in CONTAINER_CGROUP_MARKERS) else host).add(name)
     return host, contained
 
 
@@ -290,10 +295,16 @@ def run(
         gigabytes = free / 1024**3
         status = PASS
         remedy = ""
-        if gigabytes < MIN_DISK_GB:
-            status, remedy = FAIL, f"Free at least {MIN_DISK_GB} GB ({RECOMMENDED_DISK_GB} GB recommended)."
-        elif gigabytes < RECOMMENDED_DISK_GB:
-            status, remedy = WARN, f"{RECOMMENDED_DISK_GB} GB free space is recommended."
+        if plan.installed:
+            minimum, recommended = INSTALLED_MIN_DISK_GB, INSTALLED_RECOMMENDED_DISK_GB
+            purpose = "for backups, logs and updates (an update needs about 4 GB)"
+        else:
+            minimum, recommended = MIN_DISK_GB, RECOMMENDED_DISK_GB
+            purpose = "to build the images and run FlexVPN"
+        if gigabytes < minimum:
+            status, remedy = FAIL, f"Free at least {minimum} GB {purpose}; {recommended} GB recommended."
+        elif gigabytes < recommended:
+            status, remedy = WARN, f"{recommended} GB free space is recommended {purpose}."
         report.add(f"disk:{label}", "Resources", status, f"Disk space ({label})", f"{gigabytes:.1f} GB free", remedy)
         if inodes < MIN_INODES:
             report.add(
@@ -444,7 +455,7 @@ def run(
     container_ports = facts.get("container_ports", {})
     for number in CHECKED_PORTS:
         found = [lsn for lsn in listeners if lsn.port == number]
-        users = "; ".join(f"{lsn.process_label} on {lsn.scope}" for lsn in found)
+        users = "; ".join(sorted({f"{lsn.process_label} on {lsn.scope}" for lsn in found}))
         owner = container_ports.get(number)
         if owner:
             users = f"{users} (published by container {owner})" if users else f"container {owner}"
