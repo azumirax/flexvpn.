@@ -9,7 +9,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from flexvpn_ops import docker, system
+from flexvpn_ops import docker, manifest, system
 from flexvpn_ops.system import CommandError, Runner
 from flexvpn_ops.ui import UI
 
@@ -30,6 +30,31 @@ APT_ENV = {"DEBIAN_FRONTEND": "noninteractive", "NEEDRESTART_MODE": "l"}
 
 class PrereqError(RuntimeError):
     pass
+
+
+def record_path() -> Path:
+    return manifest.REGISTRY_DIR.parent / "installed-prerequisites.json"
+
+
+def recorded() -> dict[str, list[str]]:
+    """Software this installer added to the server, kept even if an installation aborts later."""
+    try:
+        data = manifest.read_private_json(record_path())
+    except (OSError, ValueError, manifest.ManifestError):
+        return {"packages": [], "files": []}
+    return {key: sorted({str(item) for item in data.get(key, [])}) for key in ("packages", "files")}
+
+
+def _record(packages: list[str], files: list[str]) -> None:
+    current = recorded()
+    manifest.write_private_json(
+        record_path(),
+        {
+            "packages": sorted({*current["packages"], *packages}),
+            "files": sorted({*current["files"], *files}),
+            "updated_at": manifest.now(),
+        },
+    )
 
 
 @dataclass
@@ -228,6 +253,7 @@ def execute(runner: Runner, ui: UI, prereq_plan: PrereqPlan) -> tuple[list[str],
     wanted = [package for action in prereq_plan.actions for package in action.packages]
     before = {package: system.package_installed(package) for package in wanted}
     created: list[str] = []
+    installed: list[str] = []
     updated = False
     for action in prereq_plan.actions:
         ui.info(action.description)
@@ -250,5 +276,7 @@ def execute(runner: Runner, ui: UI, prereq_plan: PrereqPlan) -> tuple[list[str],
                     )
         except (CommandError, OSError) as error:
             raise PrereqError(f"{action.description} failed: {error}") from None
-    installed = [package for package, was in before.items() if not was and system.package_installed(package)]
+        finally:
+            installed = [p for p, was in before.items() if not was and system.package_installed(p)]
+            _record(installed, created)
     return installed, created

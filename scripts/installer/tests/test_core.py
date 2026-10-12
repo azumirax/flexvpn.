@@ -285,3 +285,12 @@ def test_second_instance_cannot_reuse_a_bot(instance, registry: Path) -> None:
     with pytest.raises(ValueError, match="already used by FlexVPN instance 'demo'"):
         install.check_bot_unused(SYNTHETIC_TOKEN)
     assert install.check_bot_unused(SECOND_TOKEN) == SECOND_TOKEN
+
+
+def test_prerequisite_record_survives_aborted_runs(registry: Path) -> None:
+    prereqs._record(["curl", "docker-ce"], ["/etc/apt/sources.list.d/docker.list"])
+    prereqs._record(["caddy", "curl"], [])
+    data = prereqs.recorded()
+    assert data["packages"] == ["caddy", "curl", "docker-ce"]
+    assert data["files"] == ["/etc/apt/sources.list.d/docker.list"]
+    assert prereqs.record_path().stat().st_mode & 0o777 == 0o600
