@@ -131,5 +131,9 @@ a persisted, versioned backend and an Admin editor.
 | `wallet.transfer_enabled / transfer_min_rial / transfer_max_rial / transfer_daily_count / transfer_daily_max_rial` · انتقال موجودی | RW | same | same | off by default; enabled needs min, max, daily count (1–100) | same | same | rolling 24 h; cash only | same |
 | `checkout.acknowledgement_seconds / acknowledgement_success_threshold` · مکث مطالعه پیش از پرداخت | RW | `GET /admin/customer-controls/configuration/checkout` | `POST /admin/customer-controls/checkout` | 0–60 s (0 = off), 0–1000 payments (0 = off); defaults 5 s / 2 | `payments.manage` | تنظیمات کیف پول › مکث مطالعه · Editable | new `kind=checkout` row, `customer.configured`; enforced at Mini App receipt ingress | `test_phase6_api.py` |
 
-Not settings: three open top-ups per customer, one-hour payment-support link lifetime, built-in guide
-app names (shown only for platforms the Admin has not configured).
+Not settings: three open top-ups per customer (P6-7), expiry of abandoned top-ups (after the
+payment policy's late window; never-paid requests after one hour), one-hour payment-support link
+lifetime, built-in guide app names (shown only for platforms the Admin has not configured).
+Deployment environment: `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` (60–900, default 600)
+is passed by the production compose example. Wallet and checkout settings follow the existing
+customer-settings model (new audited version per save, last write wins, no revision check).

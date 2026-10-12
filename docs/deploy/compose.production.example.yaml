@@ -31,6 +31,7 @@ services:
       <<: *production-backend-env
       # The exact HTTPS origin of the admin Mini App (the admin_url given to the setup wizard).
       FLEXVPN_ADMIN_SESSION_ORIGINS: '["${FLEXVPN_ADMIN_ORIGIN:?set FLEXVPN_ADMIN_ORIGIN}"]'
+      FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS: ${FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS:-600}
       FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN: ${FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN:-}
       FLEXVPN_BACKUP_TELEGRAM_CHAT_ID: ${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID:-}
     # The base file binds the API to loopback only (127.0.0.1:8000); the host reverse proxy uses it
