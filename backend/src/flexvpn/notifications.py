@@ -31,6 +31,8 @@ from flexvpn.models import (
     SupportTicket,
     TelegramIdentity,
     User,
+    WalletTopup,
+    WalletTransfer,
 )
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
@@ -311,7 +313,64 @@ def _revoked(session: Session, claim: Claim) -> Resolved:
     return sub.user_id, "service_deleted", context
 
 
+def _topup_credited(session: Session, claim: Claim) -> Resolved:
+    topup = session.get(WalletTopup, claim.aggregate_id)
+    if topup is None or topup.status != "credited" or topup.payment_id is None:
+        return None
+    from flexvpn.models import AcceptedPayment
+
+    payment = session.get(AcceptedPayment, topup.payment_id)
+    assert payment is not None
+    bonus = (
+        f"\n🎁 پاداش شارژ: {toman(topup.bonus_rial)} تومان اعتبار هدیه"
+        if topup.bonus_grant_id is not None
+        else ""
+    )
+    return (
+        topup.user_id,
+        "topup_credited",
+        Context({"amount": toman(payment.amount_rial), "bonus": bonus}),
+    )
+
+
+def _cash_credited(session: Session, claim: Claim) -> Resolved:
+    from flexvpn.models import AcceptedPayment
+
+    payment = session.get(AcceptedPayment, claim.aggregate_id)
+    if payment is None or payment.purpose != "CASH_WALLET":
+        return None
+    context = Context({"amount": toman(payment.amount_rial)})
+    context.buttons.append([("کیف پول", "menu:wallet", "callback")])
+    return payment.user_id, "payment_cash_credited", context
+
+
+def _review_completed(session: Session, claim: Claim) -> Resolved:
+    review = session.get(PaymentReview, claim.aggregate_id)
+    attempt = session.get(PaymentAttempt, review.attempt_id) if review else None
+    if review is None or attempt is None or review.decision != "REJECT":
+        return None  # Acceptance and cash credit have their own customer intents.
+    from flexvpn.payment_review import payer
+    from flexvpn.payments import attempt_purpose
+
+    context = Context({"title": attempt_purpose(session, attempt)[1], "reason": review.note or "—"})
+    context.buttons.append([("پشتیبانی", "menu:support", "callback")])
+    return payer(session, attempt), "payment_rejected", context
+
+
+def _transfer_received(session: Session, claim: Claim) -> Resolved:
+    transfer = session.get(WalletTransfer, claim.aggregate_id)
+    if transfer is None or transfer.reversed_at is not None:
+        return None
+    context = Context({"amount": toman(transfer.amount_rial)})
+    context.buttons.append([("کیف پول", "menu:wallet", "callback")])
+    return transfer.recipient_user_id, "transfer_received", context
+
+
 CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
+    "customer.topup_credited": _topup_credited,
+    "customer.cash_credited": _cash_credited,
+    "customer.transfer_received": _transfer_received,
+    "payment.review_completed": _review_completed,
     "customer.order_paid": _order_paid,
     "customer.service_ready": _service_ready,
     "customer.fulfillment_delayed": lambda s, c: _order_customer(s, c, "fulfillment_delayed"),
@@ -372,11 +431,14 @@ class AdminNotice:
 def _review_text(session: Session, claim: Claim) -> str | None:
     review = session.get(PaymentReview, claim.aggregate_id)
     attempt = session.get(PaymentAttempt, review.attempt_id) if review else None
-    order = session.get(ServiceOrder, attempt.order_id) if attempt else None
-    if review is None or attempt is None or order is None or review.decision is not None:
+    if review is None or attempt is None or review.decision is not None:
         return None
+    from flexvpn.payment_review import payer
+    from flexvpn.payments import attempt_purpose
+
+    order = session.get(ServiceOrder, attempt.order_id) if attempt.order_id else None
     identity = session.scalar(
-        select(TelegramIdentity).where(TelegramIdentity.user_id == order.purchaser_user_id)
+        select(TelegramIdentity).where(TelegramIdentity.user_id == payer(session, attempt))
     )
     who = f"{identity.telegram_id}" if identity else "—"
     if identity and identity.username:
@@ -384,8 +446,12 @@ def _review_text(session: Session, claim: Claim) -> str | None:
     return (
         "🧾 رسید پرداخت نیازمند بررسی است\n"
         f"کاربر: {who}\n"
-        f"سفارش: {str(order.id)[:8]} — {_order_plan(session, order)}\n"
-        f"مبلغ مورد انتظار: {toman(attempt.expected_amount_rial)} تومان\n"
+        + (
+            f"سفارش: {str(order.id)[:8]} — {_order_plan(session, order)}\n"
+            if order
+            else f"{attempt_purpose(session, attempt)[1]}\n"
+        )
+        + f"مبلغ مورد انتظار: {toman(attempt.expected_amount_rial)} تومان\n"
         f"مقصد: {attempt.bank_name}\n"
         f"علت: {', '.join(review.reasons) or '—'}"
     )

@@ -1,5 +1,8 @@
 // Presentation helpers for the read-only audit viewer; the backend owns the data.
 export const AUDIT_ACTIONS: readonly string[] = [
+  "topup.created",
+  "topup.cancelled",
+  "transfer.created",
   "report.exported",
   "backup.configured",
   "backup.created",
@@ -95,6 +98,7 @@ const NOUNS: Record<string, string> = {
   role: "نقش", session: "نشست مدیریت", sms: "پیامک", subscription: "سرویس",
   test_offer: "تست رایگان", ticket: "تیکت", trial: "دوره آزمایشی",
   trial_policy: "سیاست آزمایشی", user: "کاربر", version: "نسخه",
+  topup: "شارژ کیف پول", transfer: "انتقال موجودی",
 };
 
 const VERBS: Record<string, string> = {

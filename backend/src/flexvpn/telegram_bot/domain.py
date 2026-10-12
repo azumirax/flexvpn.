@@ -4,7 +4,6 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
-from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -13,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn import (
     auto_renew,
+    customer_wallet,
     gifts,
     orders,
     paid_checkout,
@@ -71,6 +71,7 @@ from flexvpn.subscription_alerts import trusted_usage
 from flexvpn.telegram_bot.admin_quick import QUICK_PERMISSIONS, AdminQuickMixin
 from flexvpn.telegram_bot.dashboard import DashboardStats
 from flexvpn.telegram_bot.operations import OperationsMixin
+from flexvpn.telegram_bot.wallet_domain import WalletMixin
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,7 @@ class DashboardView:
     emoji_admin: bool
     admin_panel: bool = False
     admin_app_url: str | None = None
+    topup_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -120,6 +122,8 @@ class ServiceView:
     auto_renew_enabled: bool
     auto_renew_state: str | None
     auto_renew_reason: str | None
+    remaining_seconds: int | None = None
+    term_seconds: int | None = None
 
 
 @dataclass(frozen=True)
@@ -176,7 +180,7 @@ class ServicePage:
 SERVICE_PAGE_SIZE = 8
 
 
-class BotDomain(OperationsMixin, AdminQuickMixin):
+class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
     def __init__(
         self,
         engine: Engine,
@@ -275,6 +279,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin):
                 bool(access and (access.is_owner or access.permissions & QUICK_PERMISSIONS)),
                 # Button visibility is UX only; the Mini App re-authorizes server-side.
                 f"{self.config.admin_url}/" if access and access.permissions else None,
+                customer_wallet.wallet_configuration(session)[1].topup_enabled,
             )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:
@@ -624,12 +629,29 @@ class BotDomain(OperationsMixin, AdminQuickMixin):
         return f"{base}:{closed}" if closed else base
 
     async def payment_handoff(
-        self, actor: VerifiedCustomerPrincipal, order_id: UUID
+        self,
+        actor: VerifiedCustomerPrincipal,
+        order_id: UUID,
+        *,
+        mode: orders.FundingMode = orders.FundingMode.COMBINED,
+        use_wallet: bool = True,
+        bot_username: str | None = None,
     ) -> PaymentHandoff:
-        key = f"telegram-pay:{order_id}"
-        view = await paid_checkout.fund_order(
-            self.engine, actor, order_id, key=key, mode=orders.FundingMode.COMBINED
-        )
+        with Session(self.engine) as session:
+            status = orders.read_order(session, actor, order_id).status
+        if status == "pending":
+            # The customer's funding choice is frozen once; a repeated tap replays it.
+            view = await paid_checkout.fund_order(
+                self.engine,
+                actor,
+                order_id,
+                key=f"telegram-pay:{order_id}:{mode.value}:{int(use_wallet)}",
+                mode=mode,
+                use_wallet=use_wallet,
+            )
+        else:
+            with Session(self.engine) as session:
+                view = orders.read_order(session, actor, order_id)
         funding = view.funding
         wallet_rial = (
             funding.cash_contribution_rial + funding.promotional_contribution_rial if funding else 0
@@ -642,12 +664,11 @@ class BotDomain(OperationsMixin, AdminQuickMixin):
             order_id,
             key=await asyncio.to_thread(self._attempt_key, actor, order_id),
         )
-        query = urlencode({"checkout": attempt.public_token})
         return PaymentHandoff(
             order_id,
             False,
             attempt.public_token,
-            f"{self.config.payment_url}/?{query}",
+            self.payment_url(attempt.public_token, bot_username),
             wallet_rial,
             funding.bank_base_remainder_rial if funding else 0,
         )
@@ -734,6 +755,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin):
             )
         usage = trusted_usage(session, sub, term) if term and sub.state == "active" else None
         pref = session.get(AutoRenewPreference, sub.id)
+        remaining_seconds = (
+            max(0, int((sub.expiry_at - now(session)).total_seconds())) if sub.expiry_at else None
+        )
         return ServiceView(
             sub.id,
             presentation.label,
@@ -746,6 +770,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin):
             bool(pref and pref.desired_enabled),
             pref.operational_state if pref else None,
             pref.reason if pref else None,
+            remaining_seconds,
+            term.duration_seconds if term else None,
         )
 
     def service(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> ServiceView:

@@ -1,5 +1,31 @@
 # Implementation status
 
+## Phase 6 — Customer Telegram experience, wallet and payment-only Mini App — 2026-10-11
+
+Branch `feat/phase6-stage-a-customer-preview`, migration `0024_phase6_customer_wallet`; evidence in
+`docs/PHASE6_CHECKPOINT.md`; owner installation in `docs/DEPLOYMENT_MANUAL.md`. Nothing deployed.
+
+| Module | Status | Evidence |
+| --- | --- | --- |
+| Dashboard image (wallet right, services center, referrals left) and service card image | Verified (local) | `test_phase6_bot.py`, rendered PNG review |
+| Funding choice (cash / bonus / combined / none) before payment | Verified (local) | `test_phase6_bot.py` |
+| Wallet history, direct top-up through the existing payment pipeline | Verified (local) | `test_phase6_wallet.py`, `test_phase6_api.py` |
+| Tiered top-up bonus (off by default, no built-in values) | Verified (local) | `test_phase6_wallet.py` |
+| Cash transfers by numeric Telegram ID, Admin reversal | Verified (local) | `test_phase6_wallet.py`, `test_phase6_api.py` |
+| Device guides (Admin-configured or built-in approved apps; no invented links) | Verified (local) | `test_phase6_bot.py` |
+| Account summary | Verified (local) | `test_phase6_wallet.py` |
+| Payment-only Mini App redesign, late payment, support handoff, bank icon | Verified (local, browser emulation) | `test_phase6_api.py`, `bff-security.mjs`, headless screenshots |
+| F16 acknowledgement (5 s until 2 successful payments, Admin-set, server-timed) | Verified (local) | `test_phase6_api.py`, `test_phase6_wallet.py` |
+| Admin `/wallet-settings`, `/wallet-activity`, top-up review | Implemented; lint/typecheck/unit tests | `admin-web.mjs`, `test_phase6_api.py` |
+| Production compose override + Caddy example | Config validated (`docker compose config`) | `docs/deploy/` |
+| Real Telegram clients, real bank SMS/payments, PasarGuard | Pending owner live execution | `PHASE6_CHECKPOINT.md` §8 |
+
+Final audit 2026-10-12 (`PHASE6_CHECKPOINT.md` §9): eight defects fixed with regression tests
+(abandoned top-up expiry, acknowledgement insert race, stale transfer confirmation, main-menu
+wallet charge, main-menu guide fallback, exhausted service label, Mini App session expiry,
+deployment manual upgrade/rollback safety). Verdict: development complete, pending owner live
+verification.
+
 ## Phase 5-B3 — Advanced administration, BI, backups, content and settings — 2026-10-11
 
 Branch `feat/phase5-b3-advanced-management`, migration `0023_phase5_b3_management`; evidence in

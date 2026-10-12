@@ -60,6 +60,7 @@ from flexvpn.models import (
     TestOffer,
     TestOfferReset,
     TestOfferVersion,
+    WalletTopup,
 )
 from flexvpn.operations_api import Overview, build_overview
 from flexvpn.subscription_alerts import trusted_usage
@@ -210,7 +211,7 @@ class SmsLine:
 @dataclass(frozen=True)
 class ReviewCard:
     id: UUID
-    order_id: UUID
+    order_id: UUID | None
     customer: Identity
     product_name: str
     order_kind: str
@@ -435,9 +436,11 @@ class AdminQuickMixin:
                         select(func.count())
                         .select_from(PaymentReview)
                         .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
-                        .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                        .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                        .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
                         .where(
-                            ServiceOrder.purchaser_user_id == user_id,
+                            func.coalesce(ServiceOrder.purchaser_user_id, WalletTopup.user_id)
+                            == user_id,
                             PaymentReview.decision.is_(None),
                         )
                     )
@@ -740,10 +743,12 @@ class AdminQuickMixin:
             sms_config.authorize(
                 session, self._admin(session, actor), PermissionCode.PAYMENT_REVIEW_READ
             )
+            payer = func.coalesce(ServiceOrder.purchaser_user_id, WalletTopup.user_id)
             base = (
-                select(PaymentReview, ServiceOrder.purchaser_user_id, PaymentAttempt)
+                select(PaymentReview, payer, PaymentAttempt)
                 .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
-                .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
             )
             where: list[ColumnElement[bool]]
             order: tuple[Any, ...]
@@ -751,14 +756,15 @@ class AdminQuickMixin:
                 where = [PaymentReview.decision.is_(None)]
                 order = (PaymentReview.created_at, PaymentReview.id)
             else:
-                where = [ServiceOrder.purchaser_user_id == user_id]
+                where = [payer == user_id]
                 order = (PaymentReview.decision.is_not(None), PaymentReview.created_at.desc())
             total = int(
                 session.scalar(
                     select(func.count())
                     .select_from(PaymentReview)
                     .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
-                    .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                    .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+                    .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
                     .where(*where)
                 )
                 or 0
@@ -791,9 +797,10 @@ class AdminQuickMixin:
         with Session(self.engine) as session, session.begin():
             admin = self._admin(session, actor)
             view = payment_review.read_review(session, admin, review_id)
-            order = session.get(ServiceOrder, view.order_id)
+            order = session.get(ServiceOrder, view.order_id) if view.order_id else None
+            topup = session.get(WalletTopup, view.topup_id) if view.topup_id else None
             attempt = session.get(PaymentAttempt, view.attempt_id)
-            assert order is not None and attempt is not None
+            assert attempt is not None and (order is not None or topup is not None)
             sms = tuple(
                 SmsLine(
                     UUID(str(item["event_id"])),
@@ -815,14 +822,16 @@ class AdminQuickMixin:
             )
             return ReviewCard(
                 id=view.id,
-                order_id=order.id,
+                order_id=order.id if order else None,
                 customer=self._identity(session, view.customer_id),
-                product_name=session.scalar(
-                    select(Product.name).where(Product.id == order.product_id)
-                )
-                or "—",
-                order_kind=order.kind,
-                order_status=order.status,
+                product_name=(
+                    session.scalar(select(Product.name).where(Product.id == order.product_id))
+                    or "—"
+                    if order
+                    else "شارژ کیف پول"
+                ),
+                order_kind=order.kind if order else "topup",
+                order_status=order.status if order else f"topup_{topup.status}" if topup else "",
                 bank_name=attempt.bank_name,
                 expected_amount_rial=view.expected_amount_rial,
                 deadline=view.deadline,

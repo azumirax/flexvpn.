@@ -26,7 +26,7 @@ def test_phase3c_checkpoint_retains_payment_receipts_and_prior_history(
                     connection.scalars(
                         text(
                             f"SELECT (to_jsonb(t) - ARRAY['discount_amount_rial', "
-                            "'discount_snapshot_id', 'cash_real_money_rial'])::text "
+                            "'discount_snapshot_id', 'cash_real_money_rial', 'topup_id'])::text "
                             f"FROM {table} t"
                         )
                     )
@@ -51,7 +51,7 @@ def test_phase3c_checkpoint_retains_payment_receipts_and_prior_history(
     command.upgrade(config, "head")
     command.check(config)
     assert snapshot() == before
-    assert migration_heads() == frozenset({"0023_phase5_b3_management"})
+    assert migration_heads() == frozenset({"0024_phase6_customer_wallet"})
     with Session(engine) as session:
         assert session.scalar(select(PaymentReceipt.id))
 

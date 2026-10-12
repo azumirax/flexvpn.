@@ -118,6 +118,30 @@ def legacy_inventory_schema(
     # Historical 0012 catalogs predate provisioning-profile publication gates.
     monkeypatch.setattr(catalog, "_configured_version", lambda: true())
 
+    # Current payment queries name payment_attempts.topup_id and outer-join wallet_topups (0024).
+    # The 0012 schema gets a NULL column and an empty table, removed before the first real
+    # migration step of the test.
+    with engine.begin() as connection:
+        connection.execute(text("ALTER TABLE payment_attempts ADD COLUMN topup_id uuid"))
+        connection.execute(
+            text("CREATE TABLE wallet_topups (id uuid PRIMARY KEY, user_id uuid, status text)")
+        )
+    shim = [True]
+
+    def migrating(run):  # type: ignore[no-untyped-def]
+        def wrapper(*args, **kwargs):  # type: ignore[no-untyped-def]
+            if shim:
+                shim.clear()
+                with engine.begin() as connection:
+                    connection.execute(text("ALTER TABLE payment_attempts DROP COLUMN topup_id"))
+                    connection.execute(text("DROP TABLE wallet_topups"))
+            return run(*args, **kwargs)
+
+        return wrapper
+
+    monkeypatch.setattr(command, "upgrade", migrating(command.upgrade))
+    monkeypatch.setattr(command, "downgrade", migrating(command.downgrade))
+
 
 @pytest.fixture
 def phase2_owner(engine: Engine, bootstrap_config: BootstrapConfig, tmp_path: Path):

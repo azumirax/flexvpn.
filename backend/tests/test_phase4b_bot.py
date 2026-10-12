@@ -105,6 +105,7 @@ def test_admin_panel_denies_without_fresh_permission(monkeypatch):
 def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "_card", lambda item: None)  # text fallback path
     for kind, renew in (("paid", True), ("trial", False)):
         item = service(kind)
         domain = SimpleNamespace(
@@ -123,7 +124,12 @@ def test_link_screen_copy_button_and_no_activation_claim(monkeypatch):
     monkeypatch.setattr(services, "edit_or_send", rendered)
     monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
     sub_id = uuid4()
-    domain = SimpleNamespace(access_link=AsyncMock(return_value=SecretStr("https://x.test/s/t")))
+    from flexvpn.customer_controls import GuideConfiguration
+
+    domain = SimpleNamespace(
+        access_link=AsyncMock(return_value=SecretStr("https://x.test/s/t")),
+        guides=MagicMock(return_value=GuideConfiguration()),
+    )
     callback = SimpleNamespace(data=f"svc-link:{pack_uuid(sub_id)}", answer=AsyncMock())
     asyncio.run(services.service_link(callback, object(), ACTOR, domain))
     text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
@@ -260,8 +266,10 @@ def test_payment_status_offers_late_payment_only_when_available(monkeypatch):
     monkeypatch.setattr(commerce, "edit_or_send", rendered)
     order_id = uuid4()
     callback = SimpleNamespace(data=f"pay-status:{pack_uuid(order_id)}", answer=AsyncMock())
+    from flexvpn.telegram_bot.wallet_domain import PaymentDetail
+
     domain = SimpleNamespace(
-        payment_status=MagicMock(return_value="پرداخت هنوز تأیید نشده است."),
+        order_detail=MagicMock(return_value=PaymentDetail("expired")),
         late_state=MagicMock(return_value=LateState(False, False)),
     )
     asyncio.run(commerce.payment_status(callback, ACTOR, domain))

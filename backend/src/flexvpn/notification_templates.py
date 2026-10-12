@@ -139,6 +139,28 @@ TEMPLATES: dict[str, Template] = {
         frozenset({"customer_name", "service"}),
         mandatory=True,
     ),
+    "topup_credited": Template(
+        "💰 شارژ کیف پول به مبلغ {amount} تومان تأیید شد و به موجودی نقدی شما اضافه شد.{bonus}",
+        frozenset({"customer_name", "amount", "bonus"}),
+        mandatory=True,
+    ),
+    "payment_cash_credited": Template(
+        "💰 مبلغ {amount} تومان پس از بررسی رسید به کیف پول نقدی شما واریز شد.\n"
+        "در صورت نیاز، از همین موجودی برای پرداخت سفارش استفاده کنید.",
+        frozenset({"customer_name", "amount"}),
+        mandatory=True,
+    ),
+    "payment_rejected": Template(
+        "⚠️ رسید پرداخت شما ({title}) تأیید نشد.\nدلیل: {reason}\n"
+        "اگر مبلغی واریز کرده‌اید، از بخش پشتیبانی پیگیری کنید.",
+        frozenset({"customer_name", "title", "reason"}),
+        mandatory=True,
+    ),
+    "transfer_received": Template(
+        "💰 مبلغ {amount} تومان از کاربر دیگری به کیف پول نقدی شما منتقل شد.",
+        frozenset({"customer_name", "amount"}),
+        mandatory=True,
+    ),
     "service_deleted": Template(
         "🗑 سرویس «{service}» به‌طور کامل حذف شد و دیگر قابل استفاده نیست.",
         frozenset({"customer_name", "service"}),

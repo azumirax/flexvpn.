@@ -5,7 +5,7 @@ import http from "node:http";
 const checkoutToken = "p".repeat(43);
 const credential = `fvps_${"s".repeat(43)}`;
 let checkoutUnauthorized = false;
-const observed = { sessions: [], checkouts: [], receipts: [] };
+const observed = { sessions: [], checkouts: [], receipts: [], actions: [], icons: [] };
 
 async function body(request) {
   const chunks = [];
@@ -56,7 +56,27 @@ const backend = http.createServer(async (request, response) => {
     );
     return;
   }
-  if (request.url === "/customer/payment/receipt" && request.method === "POST") {
+  const actions = {
+    "/customer/payment/acknowledge": { required: true, seconds: 5, remaining_seconds: 0, acknowledged: true },
+    "/customer/payment/late-claim": { late_claimed: true },
+    "/customer/payment/support": { reference: "r".repeat(24) },
+  };
+  if (request.url in actions && request.method === "POST") {
+    observed.actions.push({ path: request.url, authorization: request.headers.authorization });
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify(actions[request.url]));
+    return;
+  }
+  if (request.url === "/customer/payment/bank-icon" && request.method === "GET") {
+    observed.icons.push(request.headers.authorization);
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end("<script>not an image</script>");
+    return;
+  }
+  if (
+    (request.url === "/customer/payment/receipt" || request.url === "/customer/payment/late-receipt") &&
+    request.method === "POST"
+  ) {
     observed.receipts.push({
       authorization: request.headers.authorization,
       idempotency: request.headers["idempotency-key"],
@@ -169,6 +189,43 @@ try {
   assert.equal(observed.receipts[0].authorization, `Bearer ${credential}`);
   assert.equal(observed.receipts[0].idempotency, "bff-security-receipt");
   assert.deepEqual(observed.receipts[0].body, receiptBytes);
+
+  // Phase 6 relays: same-origin only, credential attached server-side, fixed backend paths.
+  for (const path of ["acknowledge", "late-claim", "support"]) {
+    const crossOrigin = await fetch(`${origin}/api/${path}`, {
+      method: "POST",
+      headers: { Origin: "https://attacker.example", "Sec-Fetch-Site": "cross-site", Cookie: cookie },
+    });
+    assert.equal(crossOrigin.status, 403);
+    const relayed = await fetch(`${origin}/api/${path}`, {
+      method: "POST",
+      headers: { ...sameOriginHeaders, Cookie: cookie },
+    });
+    assert.equal(relayed.status, 200);
+    assert.equal((await relayed.text()).includes(credential), false);
+    const anonymous = await fetch(`${origin}/api/${path}`, { method: "POST", headers: sameOriginHeaders });
+    assert.equal(anonymous.status, 401);
+  }
+  assert.deepEqual(
+    observed.actions.map((item) => [item.path, item.authorization]),
+    ["acknowledge", "late-claim", "support"].map((path) => [`/customer/payment/${path}`, `Bearer ${credential}`]),
+  );
+  const late = await fetch(`${origin}/api/late-receipt`, {
+    method: "POST",
+    headers: {
+      ...sameOriginHeaders,
+      Cookie: cookie,
+      "Content-Type": "application/pdf",
+      "Idempotency-Key": "bff-late-receipt",
+    },
+    body: receiptBytes,
+  });
+  assert.equal(late.status, 200);
+  assert.equal(observed.receipts.length, 2);
+  // A non-image upstream body is never relayed as a bank icon.
+  const icon = await fetch(`${origin}/api/bank-icon`, { headers: { Cookie: cookie } });
+  assert.equal(icon.status, 404);
+  assert.deepEqual(observed.icons, [`Bearer ${credential}`]);
 
   checkoutUnauthorized = true;
   const expired = await fetch(`${origin}/api/checkout`, { headers: { Cookie: cookie } });
