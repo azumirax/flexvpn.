@@ -10,6 +10,9 @@ flows, live provider fulfillment and final Bot/Admin/payment interfaces remain d
 Read [the specification](FLEXVPN_SPEC.md), [contributor instructions](AGENTS.md),
 [architecture](docs/ARCHITECTURE.md) and [implementation status](docs/IMPLEMENTATION_STATUS.md).
 
+Owner production installation, upgrade, health checks and rollback: [docs/DEPLOYMENT_MANUAL.md](docs/DEPLOYMENT_MANUAL.md)
+(Phase 6 evidence and live checks: [docs/PHASE6_CHECKPOINT.md](docs/PHASE6_CHECKPOINT.md)).
+
 ## Tools
 
 - Python 3.12; uv 0.12.19. `backend/uv.lock` pins resolved Python dependencies.
@@ -36,8 +39,8 @@ payment 3002, PostgreSQL 5432 and Redis 6379.
 
 This Compose file is for local development: its database password is deliberately a local
 fixture, and all host ports bind to loopback. Production credentials, reverse proxy/TLS,
-backup destinations and deployment overrides belong to Phase 7. Do not use these defaults
-as a production deployment.
+backup destinations and deployment overrides are described in `docs/DEPLOYMENT_MANUAL.md`
+(examples in `docs/deploy/`). Do not use these defaults as a production deployment.
 
 ## First-install wizard
 

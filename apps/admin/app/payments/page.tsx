@@ -11,7 +11,8 @@ import { routeFor } from "../../lib/routes";
 
 interface ReviewRow {
   id: string;
-  order_id: string;
+  order_id: string | null;
+  purpose?: string;
   customer: CustomerRef;
   expected_amount_rial: number;
   bank_name: string;
@@ -45,7 +46,9 @@ export default function Payments() {
                 <li key={review.id} className="row-item">
                   <Link className="item-link" href={`/payments/${review.id}`}>
                     <strong><Money rial={review.expected_amount_rial} /></strong>
-                    <span className="muted">{review.bank_name} · {dateTime(review.created_at)}</span>
+                    <span className="muted">
+                      {review.purpose === "topup" ? "شارژ کیف پول · " : ""}{review.bank_name} · {dateTime(review.created_at)}
+                    </span>
                   </Link>
                   <span><CustomerName customer={review.customer} /></span>
                   <span className="muted">

@@ -87,6 +87,20 @@ def payment_browser(
         yield client
 
 
+@pytest.fixture
+def no_acknowledgement(engine, phase2_owner):
+    """Phase 4 receipt-transport tests predate the Phase 6 reading acknowledgment."""
+    from flexvpn.customer_controls import CheckoutConfiguration, save_configuration
+
+    with Session(engine) as session, session.begin():
+        save_configuration(
+            session,
+            phase2_owner.principal,
+            key="no-ack",
+            data=CheckoutConfiguration(acknowledgement_seconds=0),
+        )
+
+
 def exchange(payment_browser, bootstrap_config, token: str, *, telegram_id: int = 111):
     return payment_browser.post(
         "/customer/payment/session",
@@ -332,7 +346,7 @@ def test_payment_api_invalid_signature_and_expired_init_data_fail_closed(
 
 
 def test_receipt_api_uses_only_session_attempt_and_never_foreign_query_target(
-    engine, setup, data, bootstrap_config, payment_browser
+    engine, setup, data, bootstrap_config, payment_browser, no_acknowledgement
 ):
     other = replace(data, actor=data.recipient, recipient=data.actor)
     with Session(engine) as session, session.begin():
@@ -369,7 +383,7 @@ def test_receipt_api_uses_only_session_attempt_and_never_foreign_query_target(
 
 
 def test_receipt_api_lookup_or_access_loss_is_unauthorized_not_server_error(
-    engine, setup, data, bootstrap_config, payment_browser, monkeypatch
+    engine, setup, data, bootstrap_config, payment_browser, monkeypatch, no_acknowledgement
 ):
     from flexvpn import customer_payment_api
 

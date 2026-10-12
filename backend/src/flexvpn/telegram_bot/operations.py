@@ -93,6 +93,7 @@ class OperationsMixin:
         body: str | None,
         attachment_id: UUID | None,
         source_key: str,
+        payment_attempt_id: UUID | None = None,
     ) -> support.TicketView:
         with Session(self.engine) as session, session.begin():
             ticket = support.create_ticket(
@@ -102,6 +103,7 @@ class OperationsMixin:
                 body=body,
                 attachment_id=attachment_id,
                 source_key=source_key,
+                payment_attempt_id=payment_attempt_id,
             )
             return support.customer_ticket(session, actor, ticket.id)
 

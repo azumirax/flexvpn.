@@ -132,6 +132,15 @@ def admin_ticket_text(view: AdminTicketView) -> str:
         lines.append(f"🛡️ {safe(label)} — {service_state} — {expiry_text(expiry)}")
     for name, status, amount, created in (context.orders or [])[:3]:
         lines.append(f"🧾 {safe(name)} — {status} — {toman(amount)} تومان — {jalali(created)}")
+    if view.payment is not None:
+        payment = view.payment
+        lines.append(
+            f"💳 پرداخت مرتبط: {safe(payment.title)} — {toman(payment.expected_amount_rial)}"
+            f" تومان — {safe(payment.bank_name)} — مهلت {jalali(payment.deadline)}"
+            f" — رسید: {payment.receipts}"
+            + (" — واریز خارج از زمان" if payment.late_claimed else "")
+            + (f" — بررسی: {payment.decision}" if payment.decision else "")
+        )
     lines.append("")
     for item in view.messages:
         who = "پشتیبانی" if item.author == "admin" else "کاربر"

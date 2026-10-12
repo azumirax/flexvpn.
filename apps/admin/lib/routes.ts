@@ -40,6 +40,7 @@ export const SETTINGS_PERMISSIONS = [
   "maintenance.manage", "auto_renew.read", "subscriptions.read", "channels.manage", "guides.manage",
   "content.manage", "bot_appearance.manage", "payments.manage", "notification_settings.read",
   "support.manage", "refunds.read", "referral.read", "sms.read", "backups.read",
+  "wallet_settings.manage",
 ] as const;
 
 export interface AdminRoute {
@@ -133,6 +134,16 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/banks", title: "بانک‌ها و کارت‌ها", icon: "bank", group: "commerce", permissions: ["payments.manage"], order: 72, keywords: ["کارت", "شبا", "bank"] },
   { path: "/sms", title: "پیامک بانکی", icon: "sms", group: "commerce", permissions: ["sms.read"], order: 73, keywords: ["sms", "گوشی", "قالب"] },
   { path: "/wallets", title: "کیف پول کاربران", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
+  {
+    path: "/wallet-activity", title: "شارژ و انتقال کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74.5,
+    keywords: ["شارژ کیف پول", "انتقال", "transfer", "topup", "پاداش"],
+    help: { title: "شارژ و انتقال کیف پول", text: "درخواست‌های شارژ مستقیم کیف پول و انتقال‌های نقدی بین کاربران. تأیید شارژ فقط از «بررسی پرداخت‌ها» انجام می‌شود." },
+  },
+  {
+    path: "/wallet-settings", title: "تنظیمات کیف پول", icon: "settings", group: "commerce", permissions: ["wallet_settings.manage", "payments.manage"], order: 79.05,
+    keywords: ["شارژ", "پاداش", "انتقال", "حداقل", "تأیید پیش از پرداخت", "bonus", "transfer"],
+    help: { title: "تنظیمات کیف پول", text: "شارژ مستقیم، پاداش پلکانی شارژ، انتقال بین کاربران و مکث مطالعه پیش از پرداخت. همهٔ ویژگی‌های کیف پول به‌طور پیش‌فرض خاموش‌اند." },
+  },
   {
     path: "/finance", title: "امور مالی", icon: "finance", group: "commerce", permissions: ["payment_review.read", "wallet_admin.read"], order: 75, keywords: ["دفتر کل", "journal", "سند"],
     help: { title: "امور مالی", text: "پرداخت‌های تأییدشده و اسناد دفتر کل به‌صورت فقط‌خواندنی. گزارش و خروجی فایل در «گزارش‌ها و خروجی‌ها» است." },

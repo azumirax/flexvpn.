@@ -176,7 +176,9 @@ def test_refund_termination_releases_service_label(engine, data, phase2_owner):
 
 def test_service_list_is_always_compact_first(monkeypatch):
     actor = VerifiedCustomerPrincipal(uuid4())
-    only = SimpleNamespace(id=uuid4(), label="سرویس آبی", state="active")
+    only = SimpleNamespace(
+        id=uuid4(), label="سرویس آبی", state="active", remaining_bytes=10 * 1024**3
+    )
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
     domain = SimpleNamespace(
@@ -265,6 +267,9 @@ def test_payment_handoff_reports_wallet_and_bank_parts(monkeypatch, bootstrap_co
     monkeypatch.setattr(BotDomain, "_attempt_key", lambda self, a, o: "generation-key")
     monkeypatch.setattr(domain_module.paid_checkout, "fund_order", fund)
     monkeypatch.setattr(domain_module.paid_checkout, "create_bank_attempt", bank)
+    monkeypatch.setattr(
+        domain_module.orders, "read_order", lambda s, a, o: SimpleNamespace(status="pending")
+    )
     handoff = asyncio.run(BotDomain(object(), bootstrap_config).payment_handoff(actor, order_id))
     assert (handoff.wallet_rial, handoff.bank_rial) == (1500, 900)
     assert bank.await_args.kwargs["key"] == "generation-key"

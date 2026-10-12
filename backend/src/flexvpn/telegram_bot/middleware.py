@@ -56,6 +56,8 @@ FLOW_CALLBACKS = {
     "SupportInput": (),
     "AdminInput": ("adm-bco:",),
     "LateReceipt": (),
+    # Wallet top-up amount and transfer steps continue only through their own buttons.
+    "WalletInput": ("tu-amt:", "tu-ok:", "tr-ok:"),
     # Admin quick-panel drafts survive only their own step buttons and the confirm button.
     "AdminQuick": (
         "qrs:",

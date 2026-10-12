@@ -158,7 +158,7 @@ class AdminAuditLog(Base):
                 "'reseller_price.set', 'report.exported', 'backup.configured', "
                 "'backup.created', 'backup.downloaded', 'backup.deleted', 'backup.verified', "
                 "'maintenance.changed', 'content.published', 'asset.uploaded', "
-                "'asset.archived')"
+                "'asset.archived', 'topup.created', 'topup.cancelled', 'transfer.created')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -173,7 +173,8 @@ class AdminAuditLog(Base):
                 "'payment_review', 'discount_policy', 'referral_policy', 'customer_control', '"
                 "customer_config', 'broadcast', 'refund', 'refund_policy', "
                 "'profile', 'test_offer', 'test_reset', 'ticket', 'reseller', "
-                "'reseller_price', 'report_export', 'backup', 'media_asset')"
+                "'reseller_price', 'report_export', 'backup', 'media_asset', "
+                "'wallet_topup', 'wallet_transfer')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -188,7 +189,10 @@ class AdminAuditLog(Base):
                 "('attempt.created','attempt.expired','attempt.cancelled') AND "
                 "target_type = 'attempt') OR (action = 'receipt.submitted' AND "
                 "target_type = 'receipt') OR (action = 'late_claim.created' AND "
-                "target_type = 'late_claim'))) OR (actor_admin_id IS NULL AND "
+                "target_type = 'late_claim') OR (action IN "
+                "('topup.created','topup.cancelled') AND target_type = 'wallet_topup') OR "
+                "(action = 'transfer.created' AND target_type = 'wallet_transfer'))) OR "
+                "(actor_admin_id IS NULL AND "
                 "actor_user_id IS NULL AND action = 'parser.suspended' AND "
                 "target_type = 'bank_parser')"
             ),
@@ -1202,9 +1206,32 @@ class PaymentAttempt(Base):
             postgresql_where=text("status IN ('awaiting_evidence','evidence_submitted')"),
         ),
         Index("ix_attempt_deadline", "deadline"),
+        # An attempt pays exactly one service order or one wallet top-up.
+        CheckConstraint("(order_id IS NULL) != (topup_id IS NULL)", name="ck_attempt_target"),
+        Index(
+            "uq_attempt_active_topup",
+            "topup_id",
+            unique=True,
+            postgresql_where=text("status IN ('awaiting_evidence','evidence_submitted')"),
+        ),
+        Index(
+            "uq_attempt_accepted_topup",
+            "topup_id",
+            unique=True,
+            postgresql_where=text("status = 'accepted' AND topup_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_attempt_topup_time",
+            "topup_id",
+            "created_at",
+            postgresql_where=text("topup_id IS NOT NULL"),
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    order_id: Mapped[UUID] = mapped_column(ForeignKey("order_funding.order_id"))
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("order_funding.order_id"))
+    topup_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("wallet_topups.id", name="fk_attempt_topup")
+    )
     destination_id: Mapped[UUID] = mapped_column(ForeignKey("bank_destinations.id"))
     policy_version_id: Mapped[UUID] = mapped_column(ForeignKey("payment_policy_versions.id"))
     bank_name: Mapped[str] = mapped_column(String(200))
@@ -1249,7 +1276,7 @@ class CustomerPaymentSession(Base):
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
-    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"))
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("service_orders.id"))
     attempt_id: Mapped[UUID] = mapped_column()
     credential_digest: Mapped[str] = mapped_column(String(64), unique=True)
     init_data_digest: Mapped[str] = mapped_column(String(64), unique=True)
@@ -1494,7 +1521,7 @@ class AcceptedPayment(Base):
     __table_args__ = (
         CheckConstraint("amount_rial > 0", name="ck_accepted_amount"),
         CheckConstraint(
-            "purpose IN ('ORDER','CASH_WALLET') AND provenance IN ('AUTO','MANUAL')",
+            "purpose IN ('ORDER','CASH_WALLET','TOPUP') AND provenance IN ('AUTO','MANUAL')",
             name="ck_accepted_type",
         ),
         CheckConstraint(
@@ -1604,7 +1631,7 @@ class PromotionalGrant(Base):
         UniqueConstraint("user_id", "journal_entry_id", name="uq_promo_credit"),
         CheckConstraint("amount_rial > 0", name="ck_promo_grant_amount"),
         CheckConstraint(
-            "source IN ('manual','campaign','compensation','ledger','legacy')",
+            "source IN ('manual','campaign','compensation','ledger','legacy','topup_bonus')",
             name="ck_promo_source",
         ),
         Index("ix_promo_user_expiry", "user_id", "expires_at", "created_at"),
@@ -1710,7 +1737,8 @@ class CustomerConfiguration(Base):
     __tablename__ = "customer_configurations"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('channels','guides','support','notifications','maintenance','content')",
+            "kind IN ('channels','guides','support','notifications','maintenance','content',"
+            "'wallet','checkout')",
             name="ck_customer_config_kind",
         ),
     )
@@ -2635,6 +2663,10 @@ class SupportTicket(Base):
     )
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_by: Mapped[str | None] = mapped_column(String(16))
+    # Set only by a verified payment-support handoff from the payment Mini App.
+    payment_attempt_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("payment_attempts.id", name="fk_ticket_payment_attempt")
+    )
 
 
 class SupportTicketMessage(Base):
@@ -2878,3 +2910,122 @@ class MediaAsset(Base):
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archived_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+
+
+class WalletTopup(Base):
+    """A customer's request to charge the cash wallet by card-to-card transfer.
+
+    Only a verified bank payment for one of its attempts credits cash; the bonus rate and amount
+    are frozen from the wallet configuration when the request is created.
+    """
+
+    __tablename__ = "wallet_topups"
+    __table_args__ = (
+        CheckConstraint("amount_rial > 0 AND amount_rial % 10 = 0", name="ck_topup_amount"),
+        CheckConstraint(
+            "status IN ('pending','credited','cash_credited','cancelled','expired')",
+            name="ck_topup_status",
+        ),
+        CheckConstraint("(status = 'pending') = (closed_at IS NULL)", name="ck_topup_closed"),
+        CheckConstraint(
+            "bonus_rate_bps BETWEEN 0 AND 10000 AND bonus_rial >= 0 "
+            "AND bonus_rial <= amount_rial AND (bonus_expiry_days IS NULL OR "
+            "bonus_expiry_days BETWEEN 1 AND 3650)",
+            name="ck_topup_bonus",
+        ),
+        Index("ix_topup_user_time", "user_id", "created_at"),
+        Index("ix_topup_pending", "created_at", postgresql_where=text("status = 'pending'")),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    configuration_id: Mapped[UUID] = mapped_column(ForeignKey("customer_configurations.id"))
+    bonus_rate_bps: Mapped[int] = mapped_column(Integer, server_default="0")
+    bonus_rial: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    bonus_expiry_days: Mapped[int | None] = mapped_column(Integer)
+    payment_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("accepted_payments.id", use_alter=True, name="wallet_topups_payment_id_fkey"),
+        unique=True,
+    )
+    bonus_grant_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("promotional_grants.id"), unique=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __mapper_args__ = {"eager_defaults": True}
+
+
+class WalletTransfer(Base):
+    """Cash-only customer-to-customer transfer; one posted journal, one optional reversal."""
+
+    __tablename__ = "wallet_transfers"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_rial > 0 AND sender_user_id != recipient_user_id", name="ck_transfer_amount"
+        ),
+        CheckConstraint(
+            "(reversed_at IS NULL) = (reversal_entry_id IS NULL) AND "
+            "(reversed_at IS NULL) = (reversal_admin_id IS NULL) AND "
+            "(reversed_at IS NULL) = (reversal_reason IS NULL)",
+            name="ck_transfer_reversal",
+        ),
+        Index("ix_transfer_sender_time", "sender_user_id", "created_at"),
+        Index("ix_transfer_recipient_time", "recipient_user_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    sender_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    recipient_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    configuration_id: Mapped[UUID] = mapped_column(ForeignKey("customer_configurations.id"))
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reversal_entry_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("journal_entries.id"), unique=True
+    )
+    reversal_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    reversal_reason: Mapped[str | None] = mapped_column(String(1000))
+    __mapper_args__ = {"eager_defaults": True}
+
+
+class PaymentAcknowledgement(Base):
+    """Server-side reading-time record for the pre-payment acknowledgment (never payment proof)."""
+
+    __tablename__ = "payment_acknowledgements"
+    __table_args__ = (
+        CheckConstraint(
+            "required_seconds BETWEEN 1 AND 60 AND success_threshold >= 1 "
+            "AND prior_successes >= 0 AND prior_successes < success_threshold",
+            name="ck_acknowledgement_policy",
+        ),
+    )
+    attempt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_attempts.id"), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    required_seconds: Mapped[int] = mapped_column(Integer)
+    success_threshold: Mapped[int] = mapped_column(Integer)
+    prior_successes: Mapped[int] = mapped_column(Integer)
+    presented_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentSupportHandoff(Base):
+    """Opaque short-lived reference from the payment Mini App to the bot's support flow."""
+
+    __tablename__ = "payment_support_handoffs"
+    __table_args__ = (
+        CheckConstraint("token_digest ~ '^[0-9a-f]{64}$'", name="ck_support_handoff_digest"),
+        CheckConstraint("expires_at > created_at", name="ck_support_handoff_expiry"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    token_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    attempt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_attempts.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

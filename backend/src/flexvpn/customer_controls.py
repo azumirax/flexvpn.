@@ -350,20 +350,138 @@ class SupportConfiguration(BaseModel):
     contact_url: HttpUrl | None = None
 
 
+MAX_RIAL = 2**63 - 1
+
+
+def _whole_toman(value: int | None) -> None:
+    if value is not None and value % 10:
+        raise ValueError("Wallet amounts must be whole tomans")
+
+
+class BonusTier(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    min_amount_rial: int = Field(strict=True, gt=0, le=MAX_RIAL)
+    rate_bps: int = Field(strict=True, ge=1, le=10000)
+    max_bonus_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
+
+    @model_validator(mode="after")
+    def whole(self) -> "BonusTier":
+        _whole_toman(self.min_amount_rial)
+        _whole_toman(self.max_bonus_rial)
+        return self
+
+
+class WalletConfiguration(BaseModel):
+    """Owner-set wallet top-up, top-up bonus and transfer rules; every feature defaults OFF.
+
+    No amount, rate or limit has a built-in value: an enabled feature requires explicit values.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    topup_enabled: bool = False
+    topup_min_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
+    topup_max_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
+    topup_presets_rial: list[int] = Field(default_factory=list, max_length=6)
+    bonus_enabled: bool = False
+    bonus_tiers: list[BonusTier] = Field(default_factory=list, max_length=10)
+    bonus_expiry_days: int | None = Field(default=None, strict=True, ge=1, le=3650)
+    transfer_enabled: bool = False
+    transfer_min_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
+    transfer_max_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
+    transfer_daily_count: int | None = Field(default=None, strict=True, ge=1, le=100)
+    transfer_daily_max_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
+
+    @model_validator(mode="after")
+    def coherent(self) -> "WalletConfiguration":
+        for value in (
+            self.topup_min_rial,
+            self.topup_max_rial,
+            self.transfer_min_rial,
+            self.transfer_max_rial,
+            self.transfer_daily_max_rial,
+            *self.topup_presets_rial,
+        ):
+            _whole_toman(value)
+        if (
+            self.topup_min_rial
+            and self.topup_max_rial
+            and self.topup_min_rial > self.topup_max_rial
+        ):
+            raise ValueError("Top-up minimum exceeds maximum")
+        if self.topup_enabled and (self.topup_min_rial is None or self.topup_max_rial is None):
+            raise ValueError("Enabled top-up requires minimum and maximum amounts")
+        if len(set(self.topup_presets_rial)) != len(self.topup_presets_rial):
+            raise ValueError("Duplicate top-up presets")
+        if any(
+            type(value) is not int
+            or (self.topup_min_rial is not None and value < self.topup_min_rial)
+            or (self.topup_max_rial is not None and value > self.topup_max_rial)
+            for value in self.topup_presets_rial
+        ):
+            raise ValueError("Top-up presets must lie within the allowed range")
+        if len({tier.min_amount_rial for tier in self.bonus_tiers}) != len(self.bonus_tiers):
+            raise ValueError("Duplicate bonus tier thresholds")
+        if self.bonus_enabled and (not self.topup_enabled or not self.bonus_tiers):
+            raise ValueError("Enabled bonus requires enabled top-up and at least one tier")
+        if (
+            self.transfer_min_rial
+            and self.transfer_max_rial
+            and self.transfer_min_rial > self.transfer_max_rial
+        ):
+            raise ValueError("Transfer minimum exceeds maximum")
+        if self.transfer_enabled and (
+            self.transfer_min_rial is None
+            or self.transfer_max_rial is None
+            or self.transfer_daily_count is None
+        ):
+            raise ValueError("Enabled transfer requires amount limits and a daily count")
+        return self
+
+    def bonus_for(self, amount_rial: int) -> tuple[int, int]:
+        """(rate_bps, bonus_rial) of the single highest tier reached; tiers never stack."""
+        if not self.bonus_enabled:
+            return 0, 0
+        reached = [tier for tier in self.bonus_tiers if tier.min_amount_rial <= amount_rial]
+        if not reached:
+            return 0, 0
+        tier = max(reached, key=lambda item: item.min_amount_rial)
+        bonus = amount_rial * tier.rate_bps // 10000  # Rounded down to a whole rial (spec §11).
+        if tier.max_bonus_rial is not None:
+            bonus = min(bonus, tier.max_bonus_rial)
+        return tier.rate_bps, bonus
+
+
+class CheckoutConfiguration(BaseModel):
+    """Pre-payment reading acknowledgment (F16); 0 in either field turns it off."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    acknowledgement_seconds: int = Field(default=5, strict=True, ge=0, le=60)
+    acknowledgement_success_threshold: int = Field(default=2, strict=True, ge=0, le=1000)
+
+
 Configuration = (
-    ChannelConfiguration | GuideConfiguration | SupportConfiguration | NotificationConfiguration
+    ChannelConfiguration
+    | GuideConfiguration
+    | SupportConfiguration
+    | NotificationConfiguration
+    | WalletConfiguration
+    | CheckoutConfiguration
 )
 CONFIG_TYPES: dict[str, type[BaseModel]] = {
     "channels": ChannelConfiguration,
     "guides": GuideConfiguration,
     "support": SupportConfiguration,
     "notifications": NotificationConfiguration,
+    "wallet": WalletConfiguration,
+    "checkout": CheckoutConfiguration,
 }
 CONFIG_PERMISSIONS = {
     "channels": PermissionCode.CHANNELS_MANAGE,
     "guides": PermissionCode.GUIDES_MANAGE,
     "support": PermissionCode.SUPPORT_MANAGE,
     "notifications": PermissionCode.NOTIFICATION_SETTINGS_MANAGE,
+    "wallet": PermissionCode.WALLET_SETTINGS_MANAGE,
+    "checkout": PermissionCode.PAYMENTS_MANAGE,
 }
 
 

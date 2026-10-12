@@ -25,6 +25,7 @@ MAIN_MENU_EMOJI_KEYS = (
     "buy",
     "service",
     "wallet",
+    "payment",
     "test",
     "account",
     "referral",
@@ -57,6 +58,8 @@ def main_menu_rows(
         ]
     )
     optional = []
+    if view.topup_enabled:
+        optional.append(item("payment", "شارژ کیف پول", "wallet:topup"))
     if view.test_available:
         optional.append(item("test", "تست رایگان", "menu:test"))
     optional.extend(

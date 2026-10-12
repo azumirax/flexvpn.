@@ -14,6 +14,45 @@ from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_
 router = Router(name="start")
 
 
+def _support_token(message: Message) -> str | None:
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].startswith("pay_"):
+        return None
+    return parts[1][4:]
+
+
+async def _payment_support(
+    message: Message,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext | None,
+    token: str,
+) -> None:
+    """Open a payment ticket from the Mini App's opaque reference, never from raw IDs."""
+    from flexvpn.telegram_bot.callbacks import pack_uuid
+    from flexvpn.telegram_bot.navigation import Navigation
+    from flexvpn.telegram_bot.routers.support import SupportInput
+    from flexvpn.telegram_bot.ui import add_navigation, keyboard, safe
+
+    try:
+        attempt_id, title = await asyncio.to_thread(bot_domain.payment_support, customer, token)
+    except (LookupError, ValueError, PermissionError):
+        attempt_id = None
+    if state is not None:
+        await state.set_state(SupportInput.new_ticket)
+        await state.update_data(
+            ticket_category="payment",
+            payment_attempt=pack_uuid(attempt_id) if attempt_id else None,
+        )
+    context = f"\nموضوع: <b>{safe(title)}</b>" if attempt_id else ""
+    await message.answer(
+        "<b>🎧 پشتیبانی پرداخت</b>"
+        f"{context}\n"
+        "مشکل پرداخت را بنویسید. می‌توانید تصویر رسید یا فایل PDF را هم همراه توضیح بفرستید.",
+        reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
+    )
+
+
 def _referral_token(message: Message) -> str | None:
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) != 2 or not parts[1].startswith("ref_"):
@@ -33,6 +72,10 @@ async def command_start(
     if state is not None:
         # A restart of the conversation must not leave a stale text prompt consuming input.
         await state.clear()
+    support_token = _support_token(message)
+    if support_token is not None:
+        await _payment_support(message, customer, bot_domain, state, support_token)
+        return
     token = _referral_token(message)
     if token:
         # Attribute before the channel gate so a first visitor's invitation is not lost.

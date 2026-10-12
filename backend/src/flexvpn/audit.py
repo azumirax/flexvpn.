@@ -9,6 +9,9 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    TOPUP_CREATED = "topup.created"
+    TOPUP_CANCELLED = "topup.cancelled"
+    TRANSFER_CREATED = "transfer.created"
     REPORT_EXPORTED = "report.exported"
     BACKUP_CONFIGURED = "backup.configured"
     BACKUP_CREATED = "backup.created"
@@ -93,6 +96,8 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    WALLET_TOPUP = "wallet_topup"
+    WALLET_TRANSFER = "wallet_transfer"
     REPORT_EXPORT = "report_export"
     BACKUP = "backup"
     MEDIA_ASSET = "media_asset"
@@ -208,6 +213,9 @@ def record_payment_action(
         AuditAction.ATTEMPT_CANCELLED: AuditTarget.ATTEMPT,
         AuditAction.RECEIPT_SUBMITTED: AuditTarget.RECEIPT,
         AuditAction.LATE_CLAIM_CREATED: AuditTarget.LATE_CLAIM,
+        AuditAction.TOPUP_CREATED: AuditTarget.WALLET_TOPUP,
+        AuditAction.TOPUP_CANCELLED: AuditTarget.WALLET_TOPUP,
+        AuditAction.TRANSFER_CREATED: AuditTarget.WALLET_TRANSFER,
     }
     if not session.in_transaction() or allowed.get(action) != target_type:
         raise ValueError("Registered payment action and transaction required")

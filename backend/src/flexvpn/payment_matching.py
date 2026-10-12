@@ -27,6 +27,7 @@ from flexvpn.models import (
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
+    WalletTopup,
 )
 from flexvpn.outbox import enqueue
 from flexvpn.sms_config import SmsPolicyInput, account_hash, now, pipeline_lock, policy
@@ -342,9 +343,14 @@ def evaluate(session: Session, event: SmsEvent, result: SmsProcessing) -> None:
         )
         if review and review.decision:
             reasons.append("REVIEW_FINALIZED")
-        order = session.get(ServiceOrder, eligible.order_id)
-        if order is None or order.status != "reserved":
-            reasons.append("ORDER_CLOSED")
+        if eligible.topup_id is not None:
+            topup = session.get(WalletTopup, eligible.topup_id)
+            if topup is None or topup.status != "pending":
+                reasons.append("ORDER_CLOSED")
+        else:
+            order = session.get(ServiceOrder, eligible.order_id)
+            if order is None or order.status != "reserved":
+                reasons.append("ORDER_CLOSED")
     if result.category == "CREDIT" and not candidates:
         related = [
             a
@@ -395,17 +401,29 @@ def evaluate(session: Session, event: SmsEvent, result: SmsProcessing) -> None:
                 session.flush()
                 return
     if eligible and not reasons:
-        from flexvpn.payment_settlement import lock_order, settle_order
+        from flexvpn.payment_settlement import lock_order, lock_topup, settle_order, settle_topup
 
-        lock_order(session, eligible.order_id)
-        review = ensure_review(session, eligible, [], event.id)
-        settle_order(
-            session,
-            eligible.order_id,
-            attempt_id=eligible.id,
-            review_id=review.id,
-            event_id=event.id,
-        )
+        if eligible.topup_id is not None:
+            lock_topup(session, eligible.topup_id)
+            review = ensure_review(session, eligible, [], event.id)
+            settle_topup(
+                session,
+                eligible.topup_id,
+                attempt_id=eligible.id,
+                review_id=review.id,
+                event_id=event.id,
+            )
+        else:
+            assert eligible.order_id is not None
+            lock_order(session, eligible.order_id)
+            review = ensure_review(session, eligible, [], event.id)
+            settle_order(
+                session,
+                eligible.order_id,
+                attempt_id=eligible.id,
+                review_id=review.id,
+                event_id=event.id,
+            )
         result.outcome = "SETTLED"
     else:
         result.outcome = "REVIEW" if candidates else "UNMATCHED"
@@ -485,9 +503,16 @@ def maintenance(session: Session) -> None:
         )
     )
     for attempt in attempts:
-        from flexvpn.payment_settlement import lock_order
+        from flexvpn.payment_settlement import lock_order, lock_topup
 
-        order = lock_order(session, attempt.order_id)
+        if attempt.topup_id is not None:
+            owner = lock_topup(session, attempt.topup_id).user_id
+        else:
+            assert attempt.order_id is not None
+            owner = lock_order(session, attempt.order_id).purchaser_user_id
         session.refresh(attempt, with_for_update=True)
-        _close(session, attempt, order.purchaser_user_id, "expired")
+        _close(session, attempt, owner, "expired")
         reevaluate_attempt(session, attempt.id)
+    from flexvpn.customer_wallet import expire_abandoned_topups
+
+    expire_abandoned_topups(session)

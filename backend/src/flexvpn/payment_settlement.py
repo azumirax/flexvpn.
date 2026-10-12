@@ -28,6 +28,7 @@ from flexvpn.models import (
     SmsEvent,
     SmsEvidenceConsumption,
     WalletHold,
+    WalletTopup,
 )
 from flexvpn.outbox import enqueue
 from flexvpn.sms_config import now, pipeline_lock
@@ -71,7 +72,7 @@ def lock_order(session: Session, order_id: UUID) -> ServiceOrder:
 
 def _bank_payment(
     session: Session,
-    order: ServiceOrder,
+    user_id: UUID,
     attempt: PaymentAttempt,
     review: PaymentReview,
     entry: JournalEntry,
@@ -94,7 +95,7 @@ def _bank_payment(
         review_id=review.id,
         sms_event_id=event_id,
         destination_id=attempt.destination_id,
-        user_id=order.purchaser_user_id,
+        user_id=user_id,
         amount_rial=amount,
         purpose=purpose,
         provenance="MANUAL" if actor_id else "AUTO",
@@ -225,7 +226,7 @@ def settle_order(
         if attempt and review:
             payment = _bank_payment(
                 session,
-                order,
+                order.purchaser_user_id,
                 attempt,
                 review,
                 entry,
@@ -305,7 +306,7 @@ def settle_order(
 
 def credit_cash(
     session: Session,
-    order: ServiceOrder,
+    user_id: UUID,
     attempt: PaymentAttempt,
     review: PaymentReview,
     *,
@@ -314,7 +315,7 @@ def credit_cash(
     actor_id: UUID,
     bank_reference: str | None,
 ) -> AcceptedPayment:
-    wallets = lock_wallets(session, order.purchaser_user_id)
+    wallets = lock_wallets(session, user_id)
     cash = next(w for w in wallets if w.source == "cash")
     entry = create_entry(
         session,
@@ -333,7 +334,7 @@ def credit_cash(
     )
     payment = _bank_payment(
         session,
-        order,
+        user_id,
         attempt,
         review,
         entry,
@@ -346,7 +347,183 @@ def credit_cash(
     post_entry(session, entry.id)
     review.decision, review.actor_admin_id = "CASH_CREDIT", actor_id
     review.actual_amount_rial, review.decided_at = amount_rial, now(session)
+    if attempt.topup_id is not None:
+        # A top-up whose money arrived as a different amount is closed by that cash credit;
+        # a cash credit never grants the top-up bonus (spec §4.1).
+        topup = lock_topup(session, attempt.topup_id)
+        if topup.status == "pending":
+            topup.status, topup.closed_at, topup.payment_id = (
+                "cash_credited",
+                now(session),
+                payment.id,
+            )
+            session.flush()
+            from flexvpn.payments import close_topup_attempts
+
+            close_topup_attempts(session, topup.id, topup.user_id)
+    enqueue(
+        session,
+        event_type="customer.cash_credited",
+        aggregate_type="payment",
+        aggregate_id=payment.id,
+        payload={"payment_id": str(payment.id)},
+        deduplication_key=f"customer.cash_credited.{payment.id}",
+    )
     return payment
+
+
+def lock_topup(session: Session, topup_id: UUID) -> WalletTopup:
+    pipeline_lock(session)
+    topup = session.scalar(
+        select(WalletTopup)
+        .where(WalletTopup.id == topup_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if topup is None:
+        raise LookupError("Top-up not found")
+    return topup
+
+
+TOPUP_BONUS_ACCOUNT = "wallet.topup_bonus"
+
+
+def settle_topup(
+    session: Session,
+    topup_id: UUID,
+    *,
+    attempt_id: UUID,
+    review_id: UUID,
+    event_id: UUID | None = None,
+    actor_id: UUID | None = None,
+    bank_reference: str | None = None,
+) -> AcceptedPayment:
+    """Credit a verified exact top-up payment to cash, then its frozen bonus as promotion.
+
+    The customer transferred the exact quoted amount, so cash receives exactly that verified
+    amount. A pending top-up settles once (status, unique accepted attempt and DB guards).
+    """
+    with session.begin_nested():
+        topup = lock_topup(session, topup_id)
+        attempt = session.get(PaymentAttempt, attempt_id, with_for_update=True)
+        review = session.get(PaymentReview, review_id, with_for_update=True)
+        if topup.status != "pending":
+            raise ValueError("Only a pending top-up may be credited")
+        if (
+            attempt is None
+            or review is None
+            or attempt.topup_id != topup.id
+            or review.attempt_id != attempt.id
+            or attempt.status not in {"awaiting_evidence", "evidence_submitted", "expired"}
+        ):
+            raise ValueError("Top-up settlement requires its own attempt and review")
+        wallets = {w.source: w for w in lock_wallets(session, topup.user_id)}
+        amount = attempt.expected_amount_rial
+        entry = create_entry(
+            session,
+            description="Verified bank payment credited to the cash wallet (top-up)",
+            business_reference=f"topup.settle.{topup.id}",
+            lines=[
+                LineInput(
+                    account_id=accounting_account(
+                        session, f"bank.{attempt.destination_id.hex}", "asset"
+                    ),
+                    side="debit",
+                    amount_rials=amount,
+                ),
+                LineInput(
+                    account_id=wallets["cash"].account_id, side="credit", amount_rials=amount
+                ),
+            ],
+        )
+        payment = _bank_payment(
+            session,
+            topup.user_id,
+            attempt,
+            review,
+            entry,
+            amount,
+            event_id,
+            actor_id,
+            "TOPUP",
+            bank_reference,
+        )
+        post_entry(session, entry.id)
+        current = now(session)
+        attempt.status, attempt.closed_at = "accepted", current
+        session.flush()
+        reservation = session.scalar(
+            select(AmountReservation)
+            .where(AmountReservation.attempt_id == attempt.id)
+            .with_for_update()
+        )
+        assert reservation is not None
+        if reservation.status == "held":
+            reservation.status, reservation.released_at = "released", current
+        review.decision = "ACCEPT" if actor_id else "AUTO_ACCEPT"
+        review.actor_admin_id, review.actual_amount_rial, review.decided_at = (
+            actor_id,
+            amount,
+            current,
+        )
+        bonus_grant = (
+            _grant_topup_bonus(session, topup, wallets["promotional"]) if topup.bonus_rial else None
+        )
+        # One closing update: the pending top-up becomes credited with its payment and bonus.
+        topup.status, topup.closed_at, topup.payment_id = "credited", current, payment.id
+        topup.bonus_grant_id = bonus_grant
+        session.flush()
+        from flexvpn.payments import close_topup_attempts
+
+        close_topup_attempts(session, topup.id, topup.user_id)
+        enqueue(
+            session,
+            event_type="customer.topup_credited",
+            aggregate_type="wallet_topup",
+            aggregate_id=topup.id,
+            payload={"topup_id": str(topup.id)},
+            deduplication_key=f"customer.topup_credited.{topup.id}",
+        )
+        session.flush()
+        return payment
+
+
+def _grant_topup_bonus(session: Session, topup: WalletTopup, promotional: object) -> UUID:
+    from datetime import timedelta
+
+    from flexvpn.models import PromotionalGrant, WalletAccount
+
+    assert isinstance(promotional, WalletAccount)
+    entry = create_entry(
+        session,
+        description="Wallet top-up bonus (promotional credit)",
+        business_reference=f"topup.bonus.{topup.id}",
+        lines=[
+            LineInput(
+                account_id=accounting_account(session, TOPUP_BONUS_ACCOUNT, "expense"),
+                side="debit",
+                amount_rials=topup.bonus_rial,
+            ),
+            LineInput(
+                account_id=promotional.account_id, side="credit", amount_rials=topup.bonus_rial
+            ),
+        ],
+    )
+    expires = (
+        now(session) + timedelta(days=topup.bonus_expiry_days) if topup.bonus_expiry_days else None
+    )
+    grant = PromotionalGrant(
+        user_id=topup.user_id,
+        amount_rial=topup.bonus_rial,
+        source="topup_bonus",
+        reason="Wallet top-up bonus",
+        journal_entry_id=entry.id,
+        expires_at=expires,
+    )
+    session.add(grant)
+    session.flush()
+    post_entry(session, entry.id)
+    return grant.id
 
 
 def settle_wallet_order(

@@ -235,10 +235,19 @@ def create_ticket(
     body: str | None,
     attachment_id: UUID | None = None,
     source_key: str | None = None,
+    payment_attempt_id: UUID | None = None,
 ) -> SupportTicket:
     user_id = require_customer(session, actor)
     if category not in CATEGORIES:
         raise ValueError("Unknown category")
+    if payment_attempt_id is not None:
+        # Only a verified handoff for the customer's own payment may link its context.
+        from flexvpn.models import PaymentAttempt
+        from flexvpn.payment_review import payer
+
+        attempt = session.get(PaymentAttempt, payment_attempt_id)
+        if category != "payment" or attempt is None or payer(session, attempt) != user_id:
+            raise ValueError("Payment context unavailable")
     text, source = _body(body), _source(source_key)
     if text is None and attachment_id is None:
         raise ValueError("Message required")
@@ -255,7 +264,9 @@ def create_ticket(
     if (open_count or 0) >= MAX_OPEN_TICKETS:
         raise PermissionError("Too many open tickets")
     _attachment(session, attachment_id)
-    ticket = SupportTicket(user_id=user_id, category=category)
+    ticket = SupportTicket(
+        user_id=user_id, category=category, payment_attempt_id=payment_attempt_id
+    )
     session.add(ticket)
     session.flush()
     session.add(
@@ -526,6 +537,20 @@ class CustomerContext:
 
 
 @dataclass(frozen=True)
+class PaymentContext:
+    """Payment-support handoff context; shown only to payment reviewers (spec §4.2)."""
+
+    title: str
+    status: str
+    expected_amount_rial: int
+    bank_name: str
+    deadline: datetime
+    receipts: int
+    late_claimed: bool
+    decision: str | None
+
+
+@dataclass(frozen=True)
 class AdminTicketView:
     ticket: TicketSummary
     customer: CustomerContext
@@ -533,6 +558,42 @@ class AdminTicketView:
     assignee: str | None
     history: list[tuple[str, datetime]]
     can_manage: bool
+    payment: PaymentContext | None = None
+
+
+def _payment_context(
+    session: Session, ticket: SupportTicket, admin_id: UUID
+) -> PaymentContext | None:
+    if ticket.payment_attempt_id is None or not has_permission(
+        session, admin_id, PermissionCode.PAYMENT_REVIEW_READ
+    ):
+        return None
+    from flexvpn.models import LatePaymentClaim, PaymentAttempt, PaymentReceipt, PaymentReview
+    from flexvpn.payments import attempt_purpose
+
+    attempt = session.get(PaymentAttempt, ticket.payment_attempt_id)
+    if attempt is None:
+        return None
+    return PaymentContext(
+        attempt_purpose(session, attempt)[1],
+        attempt.status,
+        attempt.expected_amount_rial,
+        attempt.bank_name,
+        attempt.deadline,
+        int(
+            session.scalar(
+                select(func.count())
+                .select_from(PaymentReceipt)
+                .where(PaymentReceipt.attempt_id == attempt.id)
+            )
+            or 0
+        ),
+        session.scalar(select(LatePaymentClaim.id).where(LatePaymentClaim.attempt_id == attempt.id))
+        is not None,
+        session.scalar(
+            select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id)
+        ),
+    )
 
 
 def _admin_label(session: Session, admin_id: UUID | None) -> str | None:
@@ -641,6 +702,7 @@ def admin_ticket(
         _admin_label(session, ticket.assigned_admin_id),
         history,
         has_permission(session, admin_id, PermissionCode.SUPPORT_TICKETS_MANAGE),
+        _payment_context(session, ticket, admin_id),
     )
 
 
