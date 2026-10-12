@@ -284,6 +284,107 @@ def test_builtin_guides_name_approved_apps_without_links_and_respect_admin_choic
     callback.answer.assert_awaited_with("این راهنما دیگر در دسترس نیست.", show_alert=True)
 
 
+def test_stale_transfer_confirm_never_executes_a_newer_amount(monkeypatch):
+    monkeypatch.setattr(wallet, "edit_or_send", AsyncMock())
+    monkeypatch.setattr(wallet, "ensure_current_membership", AsyncMock(return_value=True))
+    domain = SimpleNamespace(
+        transfer_allowance=MagicMock(
+            return_value={"min_rial": 10_000, "max_rial": 20_000_000, "remaining_count": 2}
+        ),
+        transfer_recipient=MagicMock(return_value=TransferRecipient(uuid4(), 222, None)),
+        create_transfer=MagicMock(
+            return_value=SimpleNamespace(amount_rial=100_000, recipient_telegram_id=222)
+        ),
+    )
+    state = _state()
+
+    async def exercise():
+        await state.set_state(wallet.WalletInput.transfer_amount)
+        await state.update_data(transfer_to=222)
+        first = SimpleNamespace(text="10000", answer=AsyncMock())
+        await wallet.transfer_amount(first, ACTOR, domain, state)
+        old = _buttons(first.answer.await_args.kwargs["reply_markup"])[0].callback_data
+        second = SimpleNamespace(text="1000000", answer=AsyncMock())
+        await wallet.transfer_amount(second, ACTOR, domain, state)
+        # The confirm shown for 10,000 toman must not send the newer 1,000,000 entry.
+        callback = SimpleNamespace(data=old, answer=AsyncMock())
+        await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
+        domain.create_transfer.assert_not_called()
+        callback.answer.assert_awaited_with(
+            "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
+        )
+        latest = _buttons(second.answer.await_args.kwargs["reply_markup"])[0].callback_data
+        callback = SimpleNamespace(data=latest, answer=AsyncMock())
+        await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
+        assert domain.create_transfer.call_args.args[1:] == (222, 10_000_000)
+
+    asyncio.run(exercise())
+
+
+def test_main_menu_offers_direct_wallet_charge_only_when_enabled():
+    from flexvpn.bot_appearance import EffectiveEmoji
+    from flexvpn.telegram_bot.domain import DashboardView
+    from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
+
+    emoji = {key: EffectiveEmoji(key, "•", None, None, None, True) for key in MAIN_MENU_EMOJI_KEYS}
+    stats = DashboardStats(0, 0, 0)
+    off = main_menu_rows(DashboardView(stats, False, False), emoji)
+    on = main_menu_rows(DashboardView(stats, False, False, topup_enabled=True), emoji)
+    data_of = lambda rows: [b.callback_data for row in rows for b in row]  # noqa: E731
+    assert "wallet:topup" not in data_of(off)
+    assert data_of(on).count("wallet:topup") == 1
+    assert {"menu:wallet", "menu:buy", "menu:services", "menu:support"} <= set(data_of(on))
+
+
+def test_guides_menu_offers_builtin_apps_when_admin_configured_none(monkeypatch):
+    from flexvpn.telegram_bot.routers import customer
+
+    shown, rendered = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(customer, "screen", shown)
+    monkeypatch.setattr(customer, "edit_or_send", rendered)
+    domain = SimpleNamespace(
+        guides=MagicMock(return_value=GuideConfiguration()),
+        texts=MagicMock(return_value={"guides_intro": "راهنما"}),
+        banner=MagicMock(return_value=None),
+    )
+    callback = SimpleNamespace(data="menu:guides", answer=AsyncMock())
+    asyncio.run(customer.guides_screen(callback, ACTOR, domain))
+    assert [b.callback_data for b in _buttons(shown.await_args.args[2])][:4] == [
+        "guide:android",
+        "guide:ios",
+        "guide:windows",
+        "guide:macos",
+    ]
+    callback = SimpleNamespace(data="guide:windows", answer=AsyncMock())
+    asyncio.run(customer.guide_detail(callback, ACTOR, domain))
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
+    assert "NetMod" in text and "سرویس‌های من" in text
+    assert all(b.url is None for b in _buttons(markup)), "no invented download links"
+
+
+def test_exhausted_and_lapsed_states_are_explained(monkeypatch):
+    exhausted = SimpleNamespace(state="active", remaining_bytes=0)
+    assert services.display_state(exhausted) == "exhausted"
+    assert services.display_state(SimpleNamespace(state="active", remaining_bytes=5)) == "active"
+    assert services.display_state(SimpleNamespace(state="on_hold", remaining_bytes=0)) == "on_hold"
+    assert services.STATE_LABELS["exhausted"] and services.STATE_HINTS["exhausted"]
+    rendered = AsyncMock()
+    monkeypatch.setattr(wallet, "edit_or_send", rendered)
+    topup_id = uuid4()
+    domain = SimpleNamespace(
+        topup=MagicMock(
+            return_value=SimpleNamespace(amount_rial=500_000, bonus_rial=0, status="expired")
+        ),
+        topup_detail=MagicMock(return_value=SimpleNamespace(state="lapsed", reason=None)),
+    )
+    callback = SimpleNamespace(data=f"tu-st:{pack_uuid(topup_id)}", answer=AsyncMock())
+    asyncio.run(wallet.topup_status(callback, ACTOR, domain))
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
+    assert "مهلت این درخواست تمام شده" in text
+    labels = _texts(markup)
+    assert "پرداخت" not in labels and "پشتیبانی پرداخت" in labels
+
+
 def test_payment_support_start_opens_linked_payment_ticket():
     attempt_id = uuid4()
     domain = SimpleNamespace(payment_support=MagicMock(return_value=(attempt_id, "شارژ کیف پول")))

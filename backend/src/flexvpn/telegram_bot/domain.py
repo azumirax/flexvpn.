@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn import (
     auto_renew,
+    customer_wallet,
     gifts,
     orders,
     paid_checkout,
@@ -80,6 +81,7 @@ class DashboardView:
     emoji_admin: bool
     admin_panel: bool = False
     admin_app_url: str | None = None
+    topup_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -277,6 +279,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 bool(access and (access.is_owner or access.permissions & QUICK_PERMISSIONS)),
                 # Button visibility is UX only; the Mini App re-authorizes server-side.
                 f"{self.config.admin_url}/" if access and access.permissions else None,
+                customer_wallet.wallet_configuration(session)[1].topup_enabled,
             )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:

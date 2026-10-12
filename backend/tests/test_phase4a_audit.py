@@ -176,7 +176,9 @@ def test_refund_termination_releases_service_label(engine, data, phase2_owner):
 
 def test_service_list_is_always_compact_first(monkeypatch):
     actor = VerifiedCustomerPrincipal(uuid4())
-    only = SimpleNamespace(id=uuid4(), label="سرویس آبی", state="active")
+    only = SimpleNamespace(
+        id=uuid4(), label="سرویس آبی", state="active", remaining_bytes=10 * 1024**3
+    )
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
     domain = SimpleNamespace(

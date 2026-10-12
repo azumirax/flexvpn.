@@ -10,7 +10,6 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 from pydantic import SecretStr
 
-from flexvpn.customer_controls import GuideConfiguration
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
@@ -20,6 +19,7 @@ from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text
+from flexvpn.telegram_bot.guides import PLATFORM_NAMES, builtin_guide_text, guide_platforms
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.commerce import _show_order, split_intent
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
@@ -48,6 +48,7 @@ STATE_LABELS = {
     "expired": "منقضی",
     "disabled": "غیرفعال",
     "error": "نیازمند بررسی",
+    "exhausted": "حجم تمام شده",
 }
 
 AUTO_STATES = {
@@ -74,7 +75,15 @@ STATE_HINTS = {
     "expired": "اعتبار سرویس تمام شده است؛ با تمدید دوباره قابل استفاده می‌شود.",
     "disabled": "سرویس غیرفعال است؛ برای پیگیری با پشتیبانی در ارتباط باشید.",
     "error": "سرویس نیازمند بررسی است و موضوع در حال پیگیری است.",
+    "exhausted": "حجم این سرویس تمام شده است؛ برای ادامه، گزینهٔ تمدید را ببینید.",
 }
+
+
+def display_state(service: ServiceView) -> str:
+    """Presentation state: an active service with no traffic left is shown as exhausted."""
+    if service.state == "active" and service.remaining_bytes == 0:
+        return "exhausted"
+    return service.state
 
 
 def _usage_bar(remaining: int | None, total: int | None) -> str:
@@ -87,7 +96,7 @@ def _usage_bar(remaining: int | None, total: int | None) -> str:
 def _service_text(service: ServiceView) -> str:
     text = (
         f"<b>🛡️ {safe(service.label)}</b>\n"
-        f"وضعیت: <b>{STATE_LABELS.get(service.state, 'نامشخص')}</b>\n"
+        f"وضعیت: <b>{STATE_LABELS.get(display_state(service), 'نامشخص')}</b>\n"
         f"پلن: <b>{safe(service.plan_name or '—')}</b>\n"
         f"📦 حجم باقی‌مانده: <b>{_bytes(service.remaining_bytes)}</b>"
         + (f" از {_bytes(service.purchased_bytes)}" if service.purchased_bytes else "")
@@ -98,7 +107,7 @@ def _service_text(service: ServiceView) -> str:
     if service.remaining_seconds is not None and service.state == "active":
         days = -(-service.remaining_seconds // 86400)
         text += f" ({days} روز مانده)"
-    hint = STATE_HINTS.get(service.state)
+    hint = STATE_HINTS.get(display_state(service))
     return text + (f"\n<i>{hint}</i>" if hint else "")
 
 
@@ -177,7 +186,7 @@ async def _show_services(
     rows = [
         [
             button(
-                f"{item.label} — {STATE_LABELS.get(item.state, 'نامشخص')}",
+                f"{item.label} — {STATE_LABELS.get(display_state(item), 'نامشخص')}",
                 callback_data=cb("svc", item.id),
             )
         ]
@@ -676,37 +685,6 @@ async def service_link(
         "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند."
         + ("\n\nبرای راهنمای اتصال، دستگاه خود را انتخاب کنید." if platform_buttons else ""),
         keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
-    )
-
-
-PLATFORM_NAMES = {"android": "اندروید", "ios": "آیفون (iOS)", "windows": "ویندوز", "macos": "مک"}
-# Owner-approved client apps, shown until the Admin configures that platform's guide. Download
-# links are never invented: the customer installs from the official store.
-BUILTIN_GUIDE_APPS = {
-    "android": ("v2rayNG", "HAPP"),
-    "ios": ("Streisand", "HAPP"),
-    "windows": ("NetMod",),
-    "macos": ("Streisand", "HAPP"),
-}
-
-
-def guide_platforms(config: GuideConfiguration) -> list[str]:
-    """Enabled Admin guides first; platforms the Admin never configured use the built-in apps."""
-    configured = sorted(config.platforms, key=lambda item: (item.display_order, item.platform))
-    named = {item.platform for item in config.platforms}
-    return [item.platform for item in configured if item.enabled] + [
-        platform for platform in PLATFORM_NAMES if platform not in named
-    ]
-
-
-def builtin_guide_text(platform: str) -> str:
-    apps = BUILTIN_GUIDE_APPS[platform]
-    return (
-        f"<b>{PLATFORM_NAMES[platform]} — {' یا '.join(apps)}</b>\n"
-        f"۱. یکی از برنامه‌های {'، '.join(apps)} را از فروشگاه رسمی دستگاه خود نصب کنید.\n"
-        "۲. لینک اتصال را با دکمهٔ زیر کپی کنید.\n"
-        "۳. در برنامه، گزینهٔ افزودن یا وارد کردن لینک از کلیپ‌بورد را بزنید.\n"
-        "۴. سرویس افزوده‌شده را انتخاب و متصل کنید."
     )
 
 
