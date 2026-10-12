@@ -1,0 +1,64 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not post secrets or private data**: bot tokens, passwords, API keys, bank card or
+        account numbers, receipts, SMS text, customer data or backups. Security problems must be
+        reported privately as described in SECURITY.md.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Installer / preflight
+        - flexvpn server manager
+        - Telegram bot
+        - Payment Mini App
+        - Flex OS (Admin)
+        - Payments / SMS matching
+        - PasarGuard provider
+        - Backups / restore / update
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ...\n3. ..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FlexVPN commit or version
+      description: Shown by `sudo flexvpn status`.
+  - type: input
+    id: os
+    attributes:
+      label: Server operating system
+      placeholder: Ubuntu 24.04 amd64
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Relevant, redacted output of `sudo flexvpn doctor` or `sudo flexvpn logs --errors`.
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I removed tokens, passwords, bank details, customer data and other private values.
+          required: true

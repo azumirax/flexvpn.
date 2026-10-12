@@ -17,3 +17,11 @@ node_modules/
 bootstrap.json
 .local/
 dist/
+# Server secrets, dumps and backups never belong in the checkout.
+instance.env
+flexvpn.env
+compose.instance.yaml
+compose.production.yaml
+*.dump
+*.pgdump
+flexvpn-backup-*

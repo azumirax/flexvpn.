@@ -132,6 +132,7 @@ python3 -m pytest -q scripts/installer/tests
 ruff check --config scripts/installer/ruff.toml scripts/installer
 ruff format --check --config scripts/installer/ruff.toml scripts/installer
 shellcheck scripts/install.sh scripts/preflight.sh scripts/docs/render-installation-images.sh
+python3 -I scripts/docs/check_links.py                     # Markdown links, images and anchors
 ```
 
 The `Installer` workflow also performs a real installation on a disposable GitHub runner
