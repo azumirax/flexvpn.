@@ -34,8 +34,8 @@ DEFAULT_PREFIX = Path("/opt/flexvpn")
 BACKUP_PREFIX = Path(os.environ.get("FLEXVPN_OPS_BACKUP_PREFIX", "/var/backups/flexvpn"))
 PHASES = (
     "directories",
-    "manager",
     "source",
+    "manager",
     "environment",
     "compose",
     "images",
@@ -462,17 +462,35 @@ def images_present(instance: Instance, runner: Runner) -> bool:
 
 
 def build_images(instance: Instance, compose: Compose, runner: Runner, ui: UI) -> None:
-    if os.environ.get("FLEXVPN_OPS_PREBUILT_IMAGES") == "1" and images_present(instance, runner):
-        ui.info("Using pre-loaded images (test hook FLEXVPN_OPS_PREBUILT_IMAGES=1).")
-        return
-    ui.info("Building images from the pinned source (5-15 minutes on a small server)...")
-    compose.run("build", "--pull", timeout=3600)
-    instance.owned["images"] = sorted(
-        {
-            *instance.owned.get("images", []),
-            *(f"{n}:{instance.image_tag}" for n in config.image_names(instance).values()),
-        }
-    )
+    tag = instance.image_tag
+    names = config.image_names(instance)
+    test_bases = os.environ.get("FLEXVPN_OPS_TEST_BASE_IMAGES", "")
+    if test_bases:
+        # Test hook for sandboxes without package mirrors: derive instance-labelled images from
+        # images built elsewhere ("backend=IMAGE,web=IMAGE"). Never used by real installations.
+        bases = dict(item.split("=", 1) for item in test_bases.split(","))
+        for key, name in names.items():
+            runner.run(
+                [
+                    "docker",
+                    "build",
+                    "--quiet",
+                    "--tag",
+                    f"{name}:{tag}",
+                    "--label",
+                    f"io.flexvpn.instance-id={instance.instance_id}",
+                    "--label",
+                    f"io.flexvpn.instance={instance.name}",
+                    "-",
+                ],
+                input_text=f"FROM {bases[key]}\n",
+                timeout=600,
+            )
+        ui.warn("TEST HOOK: images were derived from pre-built test images, not built from this source.")
+    else:
+        ui.info("Building images from the pinned source (5-15 minutes on a small server)...")
+        compose.run("build", "--pull", timeout=3600)
+    instance.owned["images"] = sorted({*instance.owned.get("images", []), *(f"{n}:{tag}" for n in names.values())})
 
 
 def bootstrap(compose: Compose, answers: Answers) -> str:
@@ -555,12 +573,7 @@ def execute(
         instance.mark_phase("directories")
         manifest.register(instance)
 
-    if phase(2, "manager", "Install the `flexvpn` manager command"):
-        install_manager(SOURCE_ROOT, runner, ui)
-        instance.owned["manager"] = True
-        instance.mark_phase("manager")
-
-    if phase(3, "source", "Place the pinned FlexVPN source"):
+    if phase(2, "source", "Place the pinned FlexVPN source"):
         app = instance.app_dir
         if app.exists():
             head = runner.run(
@@ -588,6 +601,11 @@ def execute(
             runner.run(["chown", "-R", "root:root", str(app)])
             runner.run(["chmod", "-R", "go-w", str(app)])
         instance.mark_phase("source")
+
+    if phase(3, "manager", "Install the `flexvpn` manager command"):
+        install_manager(instance.app_dir, runner, ui)
+        instance.owned["manager"] = True
+        instance.mark_phase("manager")
 
     if phase(4, "environment", "Write private settings (instance.env, mode 0600)"):
         values = config.read_env(instance.env_file) if instance.env_file.exists() else {}

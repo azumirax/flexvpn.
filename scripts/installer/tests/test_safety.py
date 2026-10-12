@@ -21,10 +21,14 @@ def fake_tool(directory: Path, name: str, script: str) -> None:
 def caddy_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instance):
     etc = tmp_path / "etc-caddy"
     etc.mkdir()
-    (etc / "Caddyfile").write_text("# operator's existing configuration\nshop.example.org {\n\trespond \"hi\"\n}\n")
+    (etc / "Caddyfile").write_text('# operator\'s existing configuration\nshop.example.org {\n\trespond "hi"\n}\n')
     bin_dir = tmp_path / "bin"
     # Fake caddy: validation fails when the marker file exists; reload records the call.
-    fake_tool(bin_dir, "caddy", f'[ "$1" = validate ] && [ -e {tmp_path}/fail ] && {{ echo "Error: bad site"; exit 1; }}; echo "$@" >> {tmp_path}/calls; exit 0')
+    fake_tool(
+        bin_dir,
+        "caddy",
+        f'[ "$1" = validate ] && [ -e {tmp_path}/fail ] && {{ echo "Error: bad site"; exit 1; }}; echo "$@" >> {tmp_path}/calls; exit 0',
+    )
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     monkeypatch.setattr(proxy, "CADDY_DIR", etc)
     monkeypatch.setattr(proxy.system, "systemd_running", lambda: False)
@@ -91,7 +95,7 @@ def test_nginx_requires_inclusion_and_rolls_back(tmp_path: Path, monkeypatch: py
     instance.settings["proxy"] = {"mode": "nginx", "https_port": 443, **certs}
     bin_dir = tmp_path / "bin"
     # nginx -T output does not mention the file: conf.d is not included.
-    fake_tool(bin_dir, "nginx", 'exit 0')
+    fake_tool(bin_dir, "nginx", "exit 0")
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     monkeypatch.setattr(proxy, "NGINX_DIR", etc)
     monkeypatch.setattr(proxy.system, "systemd_running", lambda: False)
@@ -192,7 +196,13 @@ def test_import_refuses_traversal_and_multiple_roots(instance, ui, tmp_path: Pat
 
 
 def git(*args: str, cwd: Path) -> str:
-    return subprocess.run(["git", "-c", "user.email=t@example.test", "-c", "user.name=t", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", "-c", "user.email=t@example.test", "-c", "user.name=t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
 
 @pytest.fixture
