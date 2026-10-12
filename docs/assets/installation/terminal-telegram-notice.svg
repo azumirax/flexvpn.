@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="733" height="374" viewBox="0 0 733 374" role="img" aria-label="Step 3: Telegram preparation notice">
+<title>Step 3: Telegram preparation notice</title>
+<rect width="733" height="374" rx="10" fill="#0f1d27"/>
+<rect width="733" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="733" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="366.5" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">Step 3: Telegram preparation notice</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"><tspan fill="#67e8f9" font-weight="700">Before&#160;you&#160;continue:&#160;prepare&#160;your&#160;Telegram&#160;bot</tspan></text>
+<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">==============================================</tspan></text>
+<text x="18" y="98"><tspan fill="#e2edf5">&#160;&#160;1.&#160;In&#160;Telegram,&#160;open&#160;@BotFather,&#160;send&#160;/newbot&#160;(or&#160;/mybots&#160;for&#160;an&#160;existing&#160;bot)</tspan></text>
+<text x="18" y="117"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;and&#160;copy&#160;the&#160;bot&#160;token.&#160;Keep&#160;it&#160;private:&#160;anyone&#160;with&#160;it&#160;controls&#160;the&#160;bot.</tspan></text>
+<text x="18" y="136"><tspan fill="#e2edf5">&#160;&#160;2.&#160;Open&#160;YOUR&#160;new&#160;bot&#160;in&#160;Telegram&#160;with&#160;the&#160;account&#160;that&#160;will&#160;own&#160;FlexVPN&#160;and</tspan></text>
+<text x="18" y="155"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;press&#160;START&#160;(or&#160;send&#160;/start).</tspan></text>
+<text x="18" y="174"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;Telegram&#160;bots&#160;cannot&#160;start&#160;a&#160;private&#160;chat&#160;with&#160;someone&#160;who&#160;never&#160;started</tspan></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;them,&#160;so&#160;without&#160;this&#160;step&#160;the&#160;bot&#160;cannot&#160;message&#160;you.</tspan></text>
+<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;3.&#160;Find&#160;your&#160;numeric&#160;Telegram&#160;user&#160;ID&#160;(digits&#160;only,&#160;e.g.&#160;123456789).&#160;A&#160;@username</tspan></text>
+<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;is&#160;not&#160;an&#160;ID&#160;and&#160;never&#160;proves&#160;ownership.</tspan></text>
+<text x="18" y="250"></text>
+<text x="18" y="269"><tspan fill="#e2edf5">&#160;&#160;Pressing&#160;START&#160;does&#160;not&#160;configure&#160;anything&#160;by&#160;itself:&#160;the&#160;bot&#160;answers&#160;only&#160;after</tspan></text>
+<text x="18" y="288"><tspan fill="#e2edf5">&#160;&#160;this&#160;installation&#160;finishes&#160;and&#160;its&#160;services&#160;are&#160;running.</tspan></text>
+<text x="18" y="307"><tspan fill="#e2edf5">&#160;&#160;Do&#160;not&#160;run&#160;this&#160;token&#160;in&#160;another&#160;bot&#160;program&#160;at&#160;the&#160;same&#160;time:&#160;Telegram&#160;delivers</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;updates&#160;to&#160;only&#160;one&#160;consumer,&#160;and&#160;two&#160;would&#160;conflict.</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;Have&#160;you&#160;created&#160;the&#160;bot&#160;AND&#160;pressed&#160;START&#160;in&#160;it&#160;with&#160;the&#160;owner&#160;account?&#160;[y/N]:&#160;y</tspan></text>
+</g>
+</svg>

@@ -331,6 +331,11 @@ def save_maintenance(
 
 def emergency_enable_bot(engine: Engine) -> UUID:
     """Operator break-glass: re-enable the customer bot as the installed owner (audited)."""
+    return emergency_set_bot(engine, enabled=True)
+
+
+def emergency_set_bot(engine: Engine, *, enabled: bool) -> UUID:
+    """Operator switch used by the server manager around updates (audited as the owner)."""
     with Session(engine) as session, session.begin():
         owner = session.scalar(select(Installation.owner_admin_id))
         if owner is None:
@@ -339,7 +344,7 @@ def emergency_enable_bot(engine: Engine) -> UUID:
         return _write_maintenance(
             session,
             owner,
-            MaintenanceConfiguration(customer_bot_enabled=True, message=current.message),
+            MaintenanceConfiguration(customer_bot_enabled=enabled, message=current.message),
         )
 
 
@@ -350,10 +355,15 @@ if __name__ == "__main__":
 
     from flexvpn.settings import Settings
 
-    if sys.argv[1:] != ["enable-bot"]:
-        raise SystemExit("usage: python -m flexvpn.bot_content enable-bot")
+    commands = ("enable-bot", "disable-bot", "status")
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        raise SystemExit("usage: python -m flexvpn.bot_content {enable-bot|disable-bot|status}")
     engine = create_engine(Settings().database_url.get_secret_value())
     try:
-        print(emergency_enable_bot(engine))
+        if sys.argv[1] == "status":
+            with Session(engine) as session:
+                print("maintenance" if maintenance_active(session) else "enabled")
+        else:
+            print(emergency_set_bot(engine, enabled=sys.argv[1] == "enable-bot"))
     finally:
         engine.dispose()

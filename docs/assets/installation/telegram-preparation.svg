@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="400" viewBox="0 0 1000 400" role="img" aria-label="Illustration of preparing the Telegram bot before installation (not a Telegram screenshot)">
+  <title>Preparing the Telegram bot before installation (illustration, not a Telegram screenshot)</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#367FA7"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #12384f; }
+      .title { font-size: 20px; font-weight: 700; fill: #164B69; }
+      .h { font-size: 15px; font-weight: 700; fill: #164B69; }
+      .s { font-size: 12px; fill: #3f5b6d; }
+      .m { font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace; font-size: 12px; fill: #12384f; }
+      .phone { fill: #ffffff; stroke: #9bbcd1; stroke-width: 2; }
+      .bubble { fill: #eaf3fa; }
+      .me { fill: #d9f2e3; }
+      .btn { fill: #367FA7; }
+      .line { stroke: #367FA7; stroke-width: 2; fill: none; marker-end: url(#a); }
+    </style>
+  </defs>
+  <rect width="1000" height="400" fill="#F5F9FC"/>
+  <text x="30" y="36" class="title">Before installing: create the bot, press START, find your numeric ID</text>
+  <text x="30" y="58" class="s">ILLUSTRATION — simplified drawing, not a screenshot of Telegram. Values shown are fake examples.</text>
+
+  <rect x="40" y="80" width="280" height="290" rx="22" class="phone"/>
+  <text x="60" y="110" class="h">1. @BotFather</text>
+  <rect x="60" y="125" width="110" height="28" rx="12" class="me"/><text x="72" y="144" class="m">/newbot</text>
+  <rect x="60" y="163" width="230" height="44" rx="12" class="bubble"/><text x="72" y="182" class="s">Choose a name and a username</text><text x="72" y="199" class="s">ending in "bot" (e.g. MyShopBot)</text>
+  <rect x="60" y="217" width="240" height="80" rx="12" class="bubble"/><text x="72" y="237" class="s">Use this token to access the HTTP API:</text><text x="72" y="259" class="m">123456789:AAExample...</text><text x="72" y="283" class="s">Keep it secret.</text>
+  <text x="60" y="325" class="s">Copy the token. Paste it into the</text>
+  <text x="60" y="343" class="s">installer's hidden prompt only.</text>
+
+  <rect x="360" y="80" width="280" height="290" rx="22" class="phone"/>
+  <text x="380" y="110" class="h">2. Your new bot</text>
+  <rect x="380" y="125" width="240" height="70" rx="12" class="bubble"/><text x="392" y="148" class="s">Open t.me/&lt;your_bot_username&gt;</text><text x="392" y="168" class="s">with the account that will own</text><text x="392" y="186" class="s">FlexVPN.</text>
+  <rect x="400" y="215" width="200" height="40" rx="10" class="btn"/><text x="470" y="241" class="h" style="fill:#ffffff">START</text>
+  <text x="380" y="290" class="s">Bots cannot message someone who</text>
+  <text x="380" y="308" class="s">never started them. The bot replies</text>
+  <text x="380" y="326" class="s">only after installation finishes.</text>
+
+  <rect x="680" y="80" width="280" height="290" rx="22" class="phone"/>
+  <text x="700" y="110" class="h">3. Your numeric user ID</text>
+  <rect x="700" y="125" width="240" height="70" rx="12" class="bubble"/><text x="712" y="148" class="s">A user-info bot or your Telegram</text><text x="712" y="168" class="s">client shows your ID, e.g.</text><text x="712" y="188" class="m">Id: 100000001</text>
+  <text x="700" y="225" class="s">Digits only. A @username is not an ID</text>
+  <text x="700" y="243" class="s">and never proves ownership.</text>
+  <text x="700" y="275" class="s">The installer can send one test message to</text>
+  <text x="700" y="293" class="s">this ID (only with your permission) to prove</text>
+  <text x="700" y="311" class="s">that you pressed START.</text>
+
+  <path d="M320 225 L358 225" class="line"/><path d="M640 225 L678 225" class="line"/>
+</svg>
