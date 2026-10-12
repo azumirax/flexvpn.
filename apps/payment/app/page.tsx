@@ -1,9 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+type Acknowledgement = {
+  required: boolean;
+  seconds: number;
+  remaining_seconds: number;
+  acknowledged: boolean;
+};
 
 type Checkout = {
   status: string;
+  purpose: string;
+  title: string;
+  rejection_reason: string | null;
+  late_claimed: boolean;
+  bank_icon_available: boolean;
+  acknowledgement: Acknowledgement;
   bank_name: string;
   destination_kind: string;
   recipient_name: string;
@@ -14,57 +27,141 @@ type Checkout = {
   deadline: string;
   server_now: string;
   normal_receipt_allowed: boolean;
+  late_payment_applicable: boolean;
+};
+
+type WebApp = {
+  initData?: string;
+  ready?: () => void;
+  expand?: () => void;
+  close?: () => void;
+  openTelegramLink?: (url: string) => void;
+  HapticFeedback?: { notificationOccurred?: (kind: "success" | "error" | "warning") => void };
 };
 
 declare global {
   interface Window {
-    Telegram?: { WebApp?: { initData?: string; ready?: () => void; expand?: () => void } };
+    Telegram?: { WebApp?: WebApp };
   }
 }
 
-const statusText: Record<string, string> = {
-  awaiting_evidence: "در انتظار پرداخت و رسید",
-  evidence_submitted: "رسید دریافت شد و در حال بررسی است",
-  accepted: "پرداخت تأیید شد",
-  expired: "مهلت پرداخت به پایان رسیده است",
-  cancelled: "این پرداخت لغو شده است",
+const PURPOSE: Record<string, string> = {
+  purchase: "خرید سرویس",
+  renewal: "تمدید سرویس",
+  gift: "خرید هدیه",
+  topup: "شارژ کیف پول",
 };
+
+type Tone = "info" | "ok" | "wait" | "bad";
+
+const STATUS: Record<string, { title: string; tone: Tone; note: string }> = {
+  awaiting_evidence: {
+    title: "منتظر واریز شما",
+    tone: "info",
+    note: "مبلغ دقیق را به کارت زیر واریز کنید و سپس رسید را بفرستید.",
+  },
+  evidence_submitted: {
+    title: "رسید دریافت شد",
+    tone: "wait",
+    note: "پرداخت در حال بررسی است و نتیجه در ربات اطلاع داده می‌شود. نیازی به پرداخت دوباره نیست.",
+  },
+  accepted: { title: "پرداخت تأیید شد", tone: "ok", note: "نتیجه در ربات هم اطلاع داده شده است." },
+  cash_credited: {
+    title: "مبلغ به کیف پول واریز شد",
+    tone: "ok",
+    note: "مبلغ واریزی پس از بررسی به موجودی نقدی کیف پول شما اضافه شد.",
+  },
+  rejected: { title: "رسید تأیید نشد", tone: "bad", note: "برای پیگیری یا پرداخت دوباره به ربات برگردید یا با پشتیبانی در تماس باشید." },
+  expired: { title: "مهلت پرداخت تمام شد", tone: "bad", note: "این مبلغ دیگر برای واریز معتبر نیست." },
+  cancelled: { title: "این پرداخت بسته شده است", tone: "bad", note: "برای ادامه به ربات برگردید." },
+};
+
+const persian = new Intl.NumberFormat("fa-IR");
+
+function toman(value: string): string {
+  const [whole, fraction] = value.split(".");
+  const grouped = persian.format(Number(whole));
+  return fraction ? `${grouped}٫${persian.format(Number(fraction))}` : grouped;
+}
+
+function groupDestination(value: string, kind: string): string {
+  return kind === "card" && /^\d{16}$/.test(value) ? value.replace(/(\d{4})(?=\d)/g, "$1 ") : value;
+}
+
+function clock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  const text = `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+  return text.replace(/\d/g, (digit) => persian.format(Number(digit)));
+}
 
 async function responseError(response: Response, fallback: string): Promise<string> {
   try {
-    const payload = (await response.json()) as { error?: string; detail?: string };
-    return payload.error || payload.detail || fallback;
+    const payload = (await response.json()) as { error?: string };
+    return payload.error || fallback;
   } catch {
     return fallback;
   }
 }
 
+function haptic(kind: "success" | "error" | "warning") {
+  try {
+    window.Telegram?.WebApp?.HapticFeedback?.notificationOccurred?.(kind);
+  } catch {}
+}
+
 export default function Home() {
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [toast, setToast] = useState("");
   const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
+  const [readLeft, setReadLeft] = useState(0);
+  const botName = useRef<string | null>(null);
+  // initData is single-use server-side; never exchange it twice (e.g. a re-run effect).
+  const launched = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/checkout", { cache: "no-store" });
     if (!response.ok) throw new Error(await responseError(response, "وضعیت پرداخت در دسترس نیست."));
-    setCheckout((await response.json()) as Checkout);
+    const next = (await response.json()) as Checkout;
+    setOffset(new Date(next.server_now).getTime() - Date.now());
+    setCheckout(next);
+    if (next.acknowledgement.required && !next.acknowledgement.acknowledged) {
+      // The server timer is authoritative; this only paces the button.
+      setReadLeft(next.acknowledgement.remaining_seconds);
+    }
   }, []);
 
   useEffect(() => {
+    if (launched.current) return;
+    launched.current = true;
     const launch = async () => {
       try {
         const webApp = window.Telegram?.WebApp;
         webApp?.ready?.();
         webApp?.expand?.();
-        const initData = webApp?.initData;
-        const order = new URLSearchParams(window.location.search).get("checkout");
+        const params = new URLSearchParams(window.location.search);
+        const bot = params.get("bot");
+        if (bot && /^[A-Za-z0-9_]{5,32}$/.test(bot)) {
+          botName.current = bot;
+          try {
+            sessionStorage.setItem("flexvpn-bot", bot);
+          } catch {}
+        } else {
+          try {
+            botName.current = sessionStorage.getItem("flexvpn-bot");
+          } catch {}
+        }
+        const order = params.get("checkout");
         if (!order) {
           await refresh();
           return;
         }
+        const initData = webApp?.initData;
         if (!initData) throw new Error("این صفحه باید از دکمه پرداخت داخل ربات باز شود.");
         const session = await fetch("/api/session", {
           method: "POST",
@@ -83,32 +180,95 @@ export default function Home() {
     void launch();
   }, [refresh]);
 
-  const copy = async (value: string) => {
+  // One clock drives the payment countdown and the reading timer.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(Date.now());
+      setReadLeft((value) => (value > 0 ? value - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Pending states refresh quietly so a review result appears without user action.
+  useEffect(() => {
+    if (!checkout || !["awaiting_evidence", "evidence_submitted"].includes(checkout.status)) return;
+    const timer = window.setInterval(() => void refresh().catch(() => undefined), 20000);
+    return () => window.clearInterval(timer);
+  }, [checkout, refresh]);
+
+  const remaining = useMemo(() => {
+    if (!checkout) return 0;
+    return (new Date(checkout.deadline).getTime() - (now + offset)) / 1000;
+  }, [checkout, now, offset]);
+
+  const windowShare = useMemo(() => {
+    if (!checkout) return 0;
+    const total = (new Date(checkout.deadline).getTime() - new Date(checkout.server_now).getTime()) / 1000;
+    return total > 0 ? Math.max(0, Math.min(1, remaining / Math.max(total, remaining))) : 0;
+  }, [checkout, remaining]);
+
+  const flash = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2200);
+  };
+
+  const copy = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      setNotice("کپی شد.");
+      haptic("success");
+      flash(`${label} کپی شد`);
     } catch {
-      setNotice("کپی خودکار در دسترس نیست؛ مقدار را دستی کپی کنید.");
+      flash("کپی خودکار در دسترس نیست؛ مقدار را دستی کپی کنید.");
     }
   };
 
-  // Action failures stay beside the checkout so the customer can retry; only a failed
-  // launch replaces the whole page.
-  const recheck = async () => {
+  const run = async (task: () => Promise<void>) => {
+    setBusy(true);
     setActionError("");
     try {
-      await refresh();
+      await task();
     } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "وضعیت پرداخت در دسترس نیست.");
+      haptic("error");
+      setActionError(caught instanceof Error ? caught.message : "انجام نشد؛ دوباره تلاش کنید.");
+    } finally {
+      setBusy(false);
     }
   };
 
-  const submitReceipt = async (file: File) => {
-    setUploading(true);
-    setNotice("");
-    setActionError("");
-    try {
-      const response = await fetch("/api/receipt", {
+  const post = async (path: string, fallback: string) => {
+    const response = await fetch(path, { method: "POST" });
+    if (!response.ok) throw new Error(await responseError(response, fallback));
+    return response.json() as Promise<Record<string, unknown>>;
+  };
+
+  const acknowledge = () =>
+    run(async () => {
+      await post("/api/acknowledge", "کمی صبر کنید و دوباره تلاش کنید.");
+      await refresh();
+    });
+
+  const lateClaim = () =>
+    run(async () => {
+      await post("/api/late-claim", "مهلت واریز خارج از زمان به پایان رسیده است.");
+      await refresh();
+    });
+
+  const support = () =>
+    run(async () => {
+      const result = await post("/api/support", "اتصال به پشتیبانی انجام نشد.");
+      const reference = typeof result.reference === "string" ? result.reference : "";
+      const webApp = window.Telegram?.WebApp;
+      if (botName.current && reference && webApp?.openTelegramLink) {
+        webApp.openTelegramLink(`https://t.me/${botName.current}?start=pay_${reference}`);
+        webApp.close?.();
+      } else {
+        flash("به ربات برگردید و از «پشتیبانی» تیکت پرداخت ثبت کنید.");
+      }
+    });
+
+  const submitReceipt = (file: File, late: boolean) =>
+    run(async () => {
+      const response = await fetch(late ? "/api/late-receipt" : "/api/receipt", {
         method: "POST",
         headers: {
           "Content-Type": file.type || "application/octet-stream",
@@ -117,65 +277,206 @@ export default function Home() {
         body: file,
       });
       if (!response.ok) throw new Error(await responseError(response, "رسید ارسال نشد."));
-      setNotice("رسید دریافت شد؛ نتیجه پس از بررسی اعلام می‌شود.");
+      haptic("success");
+      flash("رسید دریافت شد");
       await refresh();
-    } catch (caught) {
-      setActionError(caught instanceof Error ? caught.message : "رسید ارسال نشد.");
-    } finally {
-      setUploading(false);
-    }
-  };
+    });
+
+  const backToBot = () => window.Telegram?.WebApp?.close?.();
+
+  const status = checkout ? (STATUS[checkout.status] ?? STATUS.evidence_submitted) : null;
+  const gate = Boolean(
+    checkout?.normal_receipt_allowed &&
+      checkout.acknowledgement.required &&
+      !checkout.acknowledgement.acknowledged,
+  );
+  const showDetails = Boolean(
+    checkout &&
+      !gate &&
+      (["awaiting_evidence", "evidence_submitted"].includes(checkout.status) ||
+        (checkout.status === "rejected" && checkout.normal_receipt_allowed)),
+  );
+  const canUpload = Boolean(checkout?.normal_receipt_allowed && !gate);
+  const lateUpload = Boolean(
+    checkout?.status === "expired" && checkout.late_claimed && checkout.late_payment_applicable,
+  );
 
   return (
-    <main>
-      <header>
-        <span className="brand-mark">F</span>
-        <div><strong>FlexVPN</strong><small>پرداخت امن سفارش</small></div>
+    <main className={canUpload || lateUpload ? "with-action" : undefined}>
+      <header className="brand">
+        <span className="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z" />
+          </svg>
+        </span>
+        <div>
+          <strong>FlexVPN</strong>
+          <small>پرداخت امن کارت‌به‌کارت</small>
+        </div>
+        {checkout && <span className="chip">{PURPOSE[checkout.purpose] ?? "پرداخت"}</span>}
       </header>
-      {loading && <section className="panel center">در حال بررسی سفارش…</section>}
-      {error && <section className="panel error">{error}</section>}
-      {checkout && !error && (
+
+      {loading && (
+        <section className="glass skeleton" aria-busy="true">
+          <span />
+          <span />
+          <span />
+        </section>
+      )}
+      {error && (
+        <section className="glass state bad" role="alert">
+          <h1>پرداخت در دسترس نیست</h1>
+          <p>{error}</p>
+          <button className="ghost" onClick={backToBot}>بازگشت به ربات</button>
+        </section>
+      )}
+
+      {checkout && status && !error && (
         <>
-          <section className="panel status">
-            <small>وضعیت فعلی</small>
-            <h1>{statusText[checkout.status] || "در حال بررسی"}</h1>
-            <p>
-              {checkout.status === "expired" || checkout.status === "cancelled"
-                ? "برای پرداخت دوباره، در ربات روی «پرداخت» همین سفارش بزنید."
-                : "نتیجه فقط بر اساس تأیید سامانه نمایش داده می‌شود."}
-            </p>
+          <section className={`glass state ${status.tone}`} aria-live="polite">
+            <div className="state-head">
+              <span className={`dot ${status.tone}`} aria-hidden="true" />
+              <h1>{status.title}</h1>
+            </div>
+            <p className="title">{checkout.title}</p>
+            {status.note && <p>{status.note}</p>}
+            {checkout.status === "rejected" && checkout.rejection_reason && (
+              <p className="reason">دلیل: {checkout.rejection_reason}</p>
+            )}
+            {checkout.status === "awaiting_evidence" && remaining > 0 && (
+              <div className="countdown" role="timer" aria-label="زمان باقی‌مانده">
+                <div className="bar">
+                  <span style={{ width: `${windowShare * 100}%` }} />
+                </div>
+                <b>{clock(remaining)}</b>
+              </div>
+            )}
           </section>
-          <section className="panel details">
-            <h2>اطلاعات پرداخت</h2>
-            <div><span>مبلغ دقیق</span><b>{checkout.exact_amount_toman} تومان</b></div>
-            <button onClick={() => void copy(checkout.toman_copy_value)}>کپی مبلغ</button>
-            <div><span>{checkout.bank_name}</span><b>{checkout.recipient_name}</b></div>
-            <div className="destination"><span>مقصد واریز</span><b dir="ltr">{checkout.destination_copy_value}</b></div>
-            <button onClick={() => void copy(checkout.destination_copy_value)}>کپی مقصد</button>
-          </section>
-          {checkout.normal_receipt_allowed && (
-            <section className="panel receipt">
-              <h2>ارسال رسید</h2>
-              <p>تصویر PNG یا JPEG، یا فایل PDF رسید را انتخاب کنید.</p>
-              <label className={uploading ? "disabled" : "primary"}>
-                {uploading ? "در حال ارسال…" : "انتخاب و ارسال رسید"}
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,application/pdf"
-                  disabled={uploading}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void submitReceipt(file);
-                  }}
-                />
-              </label>
+
+          {gate && (
+            <section className="glass notice">
+              <h2>پیش از پرداخت بخوانید</h2>
+              <ul>
+                <li>
+                  فقط <b>مبلغ دقیق</b> نمایش‌داده‌شده را واریز کنید؛ حتی چند تومان اختلاف، تأیید را به
+                  بررسی دستی می‌برد.
+                </li>
+                <li>
+                  بررسی واریزهای غیردقیق ممکن است <b>تا ۲۴ ساعت</b> طول بکشد.
+                </li>
+                <li>پس از واریز، تصویر یا فایل رسید را در همین صفحه بفرستید. رسید به‌تنهایی تأیید پرداخت نیست.</li>
+                <li>پس از پایان مهلت، به این کارت واریز نکنید.</li>
+              </ul>
+              <button className="primary" disabled={readLeft > 0 || busy} onClick={() => void acknowledge()}>
+                {readLeft > 0 ? `متوجه شدم (${persian.format(readLeft)})` : "متوجه شدم"}
+              </button>
             </section>
           )}
-          {actionError && <section className="panel error">{actionError}</section>}
-          <button className="refresh" onClick={() => void recheck()}>بررسی دوباره وضعیت</button>
-          {notice && <p className="notice">{notice}</p>}
+
+          {showDetails && (
+            <section className="glass pay">
+              <div className="amount">
+                <small>مبلغ دقیق قابل واریز</small>
+                <b>
+                  {toman(checkout.exact_amount_toman)} <span>تومان</span>
+                </b>
+                <button className="copy" onClick={() => void copy(checkout.toman_copy_value, "مبلغ")}>
+                  کپی مبلغ
+                </button>
+              </div>
+              <div className="destination">
+                <div className="bank">
+                  {checkout.bank_icon_available ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src="/api/bank-icon" alt="" width={40} height={40} />
+                  ) : (
+                    <span className="bank-fallback" aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        <path d="M3 10h18L12 4 3 10Zm2 2h2v6H5v-6Zm4 0h2v6H9v-6Zm4 0h2v6h-2v-6Zm4 0h2v6h-2v-6ZM3 20h18v2H3v-2Z" />
+                      </svg>
+                    </span>
+                  )}
+                  <div>
+                    <b>{checkout.bank_name}</b>
+                    <small>به نام {checkout.recipient_name}</small>
+                  </div>
+                </div>
+                <button
+                  className="number"
+                  dir="ltr"
+                  onClick={() => void copy(checkout.destination_copy_value, "شماره کارت")}
+                >
+                  {groupDestination(checkout.destination_copy_value, checkout.destination_kind)}
+                  <span>کپی</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {checkout.status === "expired" && (
+            <section className="glass">
+              {checkout.late_payment_applicable && !checkout.late_claimed && (
+                <>
+                  <h2>پیش از پایان مهلت واریز کرده‌اید؟</h2>
+                  <p>رسید را برای بررسی دستی بفرستید. این مبلغ دوباره رزرو نمی‌شود و تأیید آن خودکار نیست.</p>
+                  <button className="primary" disabled={busy} onClick={() => void lateClaim()}>
+                    واریز خارج از زمان
+                  </button>
+                </>
+              )}
+              {lateUpload && <p>درخواست واریز خارج از زمان ثبت شد. رسید را با دکمه پایین صفحه بفرستید.</p>}
+              <h2>پرداخت جدید</h2>
+              <p>برای پرداخت دوباره به ربات برگردید و «پرداخت جدید» را بزنید تا مبلغ و مهلت تازه بگیرید.</p>
+              <button className="ghost" onClick={backToBot}>بازگشت به ربات</button>
+            </section>
+          )}
+
+          {(checkout.status === "accepted" || checkout.status === "cash_credited") && (
+            <section className="glass">
+              <button className="primary" onClick={backToBot}>بازگشت به ربات</button>
+            </section>
+          )}
+
+          {actionError && (
+            <section className="glass state bad" role="alert">
+              <p>{actionError}</p>
+            </section>
+          )}
+
+          <div className="links">
+            <button className="ghost" disabled={busy} onClick={() => void run(refresh)}>
+              بررسی دوباره وضعیت
+            </button>
+            <button className="ghost" disabled={busy} onClick={() => void support()}>
+              مشکل در پرداخت؟ ارتباط با پشتیبانی
+            </button>
+          </div>
+
+          {(canUpload || lateUpload) && (
+            <footer className="action">
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/png,image/jpeg,application/pdf"
+                disabled={busy}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void submitReceipt(file, lateUpload && !canUpload);
+                }}
+              />
+              <button className="primary" disabled={busy} onClick={() => fileInput.current?.click()}>
+                {busy ? "در حال ارسال…" : lateUpload && !canUpload ? "ارسال رسید برای بررسی دستی" : "ارسال رسید واریز"}
+              </button>
+              <small>تصویر JPG/PNG یا فایل PDF رسید</small>
+            </footer>
+          )}
         </>
+      )}
+      {toast && (
+        <p className="toast" role="status">
+          {toast}
+        </p>
       )}
     </main>
   );
