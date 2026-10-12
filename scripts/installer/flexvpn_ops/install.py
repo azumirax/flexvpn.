@@ -818,6 +818,15 @@ def finish_message(ui: UI, instance: Instance) -> None:
 
 
 def offer_test_message(ui: UI, instance: Instance, token: str) -> None:
+    """Optional last step: cancelling it never changes the result of the installation."""
+    try:
+        _offer_test_message(ui, instance, token)
+    except (Abort, KeyboardInterrupt):
+        ui.write("")
+        ui.info("Test message skipped. Send it later with: sudo flexvpn bot test-message")
+
+
+def _offer_test_message(ui: UI, instance: Instance, token: str) -> None:
     if not token or not ui.interactive:
         return
     ui.section("Owner test message")
