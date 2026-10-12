@@ -14,7 +14,7 @@ Branch `feat/phase5-b3-advanced-management`; evidence in `docs/PHASE5B3_CHECKPOI
 | Q21/Q22 (channels, guides/client apps) | Web editors over the existing contracts with validation and confirmation; server-side membership checks unchanged | Import buttons with custom URL schemes still need the HTTPS redirect design |
 | Q27 (bank catalog with icons) | Byte-validated icon registry, bank linking, attempt snapshot | Checkout icon display (Phase 6); actual licensed logos must be supplied by the owner |
 | §1.1 semantic emoji | Web master/toggles/remove/reset over the existing registry; Telegram editor keeps ID capture | Client rendering is Telegram's |
-| Q34, Q46 (campaigns), Q51, Q63, F16 | Not implemented (owner policy / checkout phase) | Listed in the settings register |
+| Q46 (campaigns), Q51, Q63 | Not implemented (owner policy) | Listed in the settings register; Q34 and F16 delivered in Phase 6 |
 
 ## Phase 5-B2B — Support, Communications & Final Integration — 2026-10-11
 
@@ -182,10 +182,10 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q30 | اختلاف قیمت بسیار اندک و فقط رو به بالا، مقدار افزایش و سقف قابل مدیریت. | `FLEXVPN_SPEC.md` | In progress — typed upward-only policy and separately posted matching uplift verified; Admin UI deferred |
 | Q31 | موارد اختلاف/ابهام با اعلان و رسید به مدیر، تأیید/رد و علت نمایان به خریدار. | `FLEXVPN_SPEC.md` | In progress — review evidence/reasons, accept/cash-credit/reject and notification intents verified; Telegram delivery/customer reason UI deferred |
 | Q32 | بعد از ۱۵ دقیقه عدم تأیید رسید، فوراً مدیران مطلع شوند؛ حالت دستی بدون انتظار SMS؛ کار سایر مدیران به‌روزرسانی و قفل شود. | `FLEXVPN_SPEC.md` | In progress — deadline alert, immediate manual mode, health failover and multi-admin finalization verified; Telegram notification editing/UI deferred |
-| Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — cash-only transfers, Admin limits off by default, Admin reversal; live Telegram pending owner |
+| Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — top-up through the exact-amount pipeline; tiered bonus off by default; live payment pending owner |
 | Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — frozen cash/promotional funding consumed atomically with exact bank remainder settlement; customer UI deferred |
-| Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — account summary and paged wallet history |
 | Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | In progress — D.2 backend refund foundation; exact validation in PHASE3D2.md; final Telegram/Admin UI and live provider deferred |
 | Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |
 | Q39 | پاداش اضافیِ جدا از برنامه کمیسیون درصدی لازم نیست؛ پاسخ ۲۰ تکمیلی مبنا است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -234,7 +234,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | In progress — receipt mandatory for bank acceptance, timely receipt mandatory for AUTO, private retained multiple receipts verified; UI deferred |
-| F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented — payment/checkout acknowledgment friction (5 s initial delay; Admin-set prior successful visit/payment threshold); deferred to the payment-only Mini App checkout phase; not a refund rule |
+| F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — server-timed 5 s acknowledgement until 2 successful payments, both Admin-set; not a refund rule |
 | F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B typed/versioned toman policy, integer-rial conversion and atomic exact reservations verified; Admin UI deferred |
 | F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | In progress — §4.1 timely-receipt SMS grace exception, manual-only one-hour late claim, retained evidence and immediate new purchase verified; a timely receipt past the deadline reports pending review, never expired/late (audit A2); UI deferred |
@@ -632,3 +632,11 @@ Completion pass (2026-10-11): Graphite Dark Theme approved (O5) and implemented 
 (Light remains the default per Q02/F01); unsaved-change protection on every Back path; exact
 fulfillment queues (O3); all 40 Admin routes browser-emulated in both themes. Real-device and
 real-Telegram validation remains required before release.
+
+## Phase 6 requirement map (2026-10-11)
+
+Covered (local evidence in [PHASE6_CHECKPOINT.md](PHASE6_CHECKPOINT.md) §7): **Q03–Q05, Q07, Q09–Q12,
+Q16, Q20–Q23, Q29, Q31, Q33–Q36; F01–F03, F06–F08, F10–F12, F15–F17, F19.** Unchanged: Q-T1/Q-T2/Q-T3,
+refund policy (Q37/F23), renewal rules (Q13/F22), manual Admin creation never debits the wallet.
+Pending owner live execution: real Telegram clients (Android/iOS/desktop), real bank SMS and card
+payments, PasarGuard on a test node.

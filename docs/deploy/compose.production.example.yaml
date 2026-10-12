@@ -1,0 +1,54 @@
+# EXAMPLE production override for the owner's manual installation (see docs/DEPLOYMENT_MANUAL.md).
+# Copy it outside the repository (for example /opt/flexvpn/compose.production.yaml), keep the real
+# values in a root-owned 0600 env file, and start with:
+#   docker compose --env-file /opt/flexvpn/flexvpn.env \
+#     -f compose.yaml -f /opt/flexvpn/compose.production.yaml up -d --build --wait
+# Nothing here contains a secret: every value comes from the env file.
+
+x-production-backend-env: &production-backend-env
+  FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:${FLEXVPN_DB_PASSWORD:?set FLEXVPN_DB_PASSWORD}@db:5432/flexvpn
+  FLEXVPN_REDIS_URL: redis://redis:6379/0
+  FLEXVPN_CONFIG_FILE: /run/flexvpn/bootstrap.json
+  FLEXVPN_PRIVATE_STORAGE_ROOT: /var/lib/flexvpn/private
+  FLEXVPN_BACKUP_ROOT: /var/lib/flexvpn/backups
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${FLEXVPN_DB_PASSWORD:?set FLEXVPN_DB_PASSWORD}
+    # Database and Redis are reachable only on the internal Compose network.
+    ports: !reset []
+    restart: unless-stopped
+  redis:
+    ports: !reset []
+    restart: unless-stopped
+  migrate:
+    environment: *production-backend-env
+  setup:
+    environment: *production-backend-env
+  api:
+    environment:
+      <<: *production-backend-env
+      # The exact HTTPS origin of the admin Mini App (the admin_url given to the setup wizard).
+      FLEXVPN_ADMIN_SESSION_ORIGINS: '["${FLEXVPN_ADMIN_ORIGIN:?set FLEXVPN_ADMIN_ORIGIN}"]'
+      FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN: ${FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN:-}
+      FLEXVPN_BACKUP_TELEGRAM_CHAT_ID: ${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID:-}
+    # The base file binds the API to loopback only (127.0.0.1:8000); the host reverse proxy uses it
+    # solely for /webhooks/sms/*. Never bind it to a public interface.
+    restart: unless-stopped
+  worker:
+    environment:
+      <<: *production-backend-env
+      # Provider mutations (PasarGuard create/renew/delete) stay off until the owner enables them.
+      FLEXVPN_PROVIDER_MUTATIONS_ENABLED: ${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}
+      FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN: ${FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN:-}
+      FLEXVPN_BACKUP_TELEGRAM_CHAT_ID: ${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID:-}
+    restart: unless-stopped
+  bot:
+    environment: *production-backend-env
+    restart: unless-stopped
+  # Web apps listen on loopback only; the TLS reverse proxy (see Caddyfile.example) publishes them.
+  admin:
+    restart: unless-stopped
+  payment:
+    restart: unless-stopped
