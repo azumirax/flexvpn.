@@ -131,6 +131,10 @@ export const TEMPLATE_GROUPS: readonly TemplateGroup[] = [
 // itself always comes from the backend; an unknown future key falls back to «سایر اعلان‌ها».
 export const TEMPLATE_INFO: Record<string, { group: string; title: string; help: string }> = {
   payment_confirmed: { group: "payments", title: "تأیید پرداخت", help: "پس از تسویهٔ پرداخت سفارش برای خریدار ارسال می‌شود." },
+  payment_rejected: { group: "payments", title: "رد رسید پرداخت", help: "وقتی رسید رد می‌شود؛ دلیل نوشته‌شده توسط بررسی‌کننده به مشتری نمایش داده می‌شود." },
+  payment_cash_credited: { group: "payments", title: "واریز مبلغ واقعی به کیف پول", help: "وقتی بررسی‌کننده مبلغ واقعی واریزی را به کیف پول نقدی اضافه می‌کند." },
+  topup_credited: { group: "payments", title: "تأیید شارژ کیف پول", help: "پس از تأیید پرداخت شارژ؛ پاداش در صورت وجود در همین پیام ذکر می‌شود." },
+  transfer_received: { group: "payments", title: "دریافت انتقال کیف پول", help: "برای گیرندهٔ انتقال نقدی از کاربر دیگر؛ هویت فرستنده نمایش داده نمی‌شود." },
   fulfillment_delayed: { group: "provisioning", title: "تأخیر در آماده‌سازی", help: "وقتی پرداخت ثبت شده ولی ساخت سرویس طول کشیده است." },
   service_ready: { group: "provisioning", title: "آماده شدن سرویس", help: "پس از ساخت موفق سرویس؛ زمان سرویس از اولین اتصال شروع می‌شود." },
   service_activated: { group: "provisioning", title: "اولین اتصال", help: "وقتی اولین اتصال سرویس ثبت و اعتبار آن شروع می‌شود." },
@@ -174,6 +178,9 @@ export const VARIABLE_INFO: Record<string, { title: string; sample: string }> = 
   days: { title: "تعداد روز", sample: "۳۰" },
   detail: { title: "جزئیات", sample: "۵۰٬۰۰۰ تومان پورسانت ثبت شد." },
   ticket: { title: "شمارهٔ تیکت", sample: "۱۰۴۲" },
+  bonus: { title: "سطر پاداش شارژ (در صورت وجود)", sample: "\n🎁 پاداش شارژ: ۲۵٬۰۰۰ تومان اعتبار هدیه" },
+  title: { title: "عنوان پرداخت", sample: "شارژ کیف پول" },
+  reason: { title: "دلیل رد", sample: "مبلغ رسید با مبلغ سفارش یکسان نیست." },
 };
 
 export function templateInfo(key: string): { group: string; title: string; help: string } {

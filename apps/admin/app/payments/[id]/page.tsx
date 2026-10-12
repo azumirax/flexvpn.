@@ -22,7 +22,8 @@ interface SmsEvidence {
 }
 interface Review {
   id: string;
-  order_id: string;
+  order_id: string | null;
+  topup_id: string | null;
   customer_id: string;
   expected_amount_rial: number;
   deadline: string;
@@ -68,10 +69,19 @@ function ReceiptPreview({ reviewId, receiptId, at }: { reviewId: string; receipt
   );
 }
 
+// A wallet top-up uses the same three decisions; acceptance credits the exact amount to cash.
+const TOPUP_TEXT: Partial<Record<Action, { title: string; text: string }>> = {
+  ACCEPT: { title: "تأیید شارژ کیف پول", text: "مبلغ دقیق واریز شده است؛ همین مبلغ به کیف پول نقدی و پاداش ثبت‌شده (در صورت وجود) به اعتبار هدیه اضافه می‌شود." },
+  CASH_CREDIT: { title: "واریز مبلغ واقعی به کیف پول نقدی", text: "مبلغ واریزی با مبلغ درخواست متفاوت است؛ مبلغ واقعی بدون پاداش به کیف پول نقدی اضافه می‌شود." },
+  REJECT: { title: "رد / نامرتبط", text: "رسید یا پیامک به این شارژ مربوط نیست؛ هیچ اثر مالی ایجاد نمی‌شود. دلیل رد به مشتری نمایش داده می‌شود." },
+};
+
 function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Action) => void }) {
   const can = useCan();
   const action = useAction();
-  const allowed = ACTIONS.filter((item) => can(item.permission));
+  const allowed = ACTIONS.filter((item) => can(item.permission)).map((item) =>
+    review.topup_id ? { ...item, ...TOPUP_TEXT[item.action] } : item,
+  );
   const production = review.sms.filter((sms) => !sms.is_test);
   const [form, setForm] = useState<DecisionForm>({
     action: allowed[0]?.action ?? "REJECT", note: "", amount: "", smsEventId: production.length === 1 ? production[0].event_id : "",
@@ -90,7 +100,7 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
       ? typeof selected?.parsed?.amount_rial === "number" && selected.parsed.category === "CREDIT" && selected.parsed.amount_rial !== enteredRial
       : form.action === "CASH_CREDIT" && enteredRial !== null && credits.some((sms) => sms.parsed?.amount_rial !== enteredRial);
   const needsSms = form.action !== "REJECT" && review.sms.length > 0;
-  const choice = ACTIONS.find((item) => item.action === form.action)!;
+  const choice = allowed.find((item) => item.action === form.action)!;
 
   const open = () => {
     const built = buildDecision(form, review.expected_amount_rial);
@@ -110,7 +120,9 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
     }
   };
   const summary =
-    form.action === "ACCEPT"
+    form.action === "ACCEPT" && review.topup_id
+      ? `مبلغ ${formatTomanExact(review.expected_amount_rial)} به کیف پول نقدی مشتری اضافه می‌شود. این تصمیم قطعی است.`
+      : form.action === "ACCEPT"
       ? `سفارش با مبلغ ${formatTomanExact(review.expected_amount_rial)} تسویه می‌شود. این تصمیم قطعی است.`
       : form.action === "CASH_CREDIT"
         ? `مبلغ ${enteredRial !== null ? formatTomanExact(enteredRial) : "—"} به کیف پول نقدی مشتری اضافه می‌شود و سفارش تسویه نمی‌شود. این تصمیم قطعی است.`
@@ -163,7 +175,7 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
           </Field>
         </>
       ) : null}
-      <Field label={form.action === "REJECT" ? "دلیل رد (لازم)" : "توضیح بررسی (لازم)"}>
+      <Field label={form.action === "REJECT" ? "دلیل رد (لازم؛ به مشتری نمایش داده می‌شود)" : "توضیح بررسی (لازم)"}>
         <textarea value={form.note} maxLength={2000} rows={2} onChange={(e) => setForm({ ...form, note: e.target.value })} />
       </Field>
       {problem ? <Notice>{problem}</Notice> : null}
@@ -193,7 +205,9 @@ export default function ReviewDetail() {
   const can = useCan();
   const { status, data, reload } = useLoad<Review>(`/api/admin/payments/reviews/${id}`);
   // Order context is a separate permission (orders.read); review decisions never depend on it.
-  const order = useLoad<OrderContext>(data && can("orders.read") ? `/api/admin/orders/${data.order_id}` : null);
+  const order = useLoad<OrderContext>(
+    data?.order_id && can("orders.read") ? `/api/admin/orders/${data.order_id}` : null,
+  );
   const [chosen, setChosen] = useState<Action | null>(null);
   const finishedByOther = chosen && data?.decision && data.decision !== chosen;
   return (
@@ -215,11 +229,13 @@ export default function ReviewDetail() {
                     <dt>مشتری</dt><dd>
                       {order.data ? <CustomerName customer={order.data.purchaser} /> : can("users.read") ? <Link href={`/customers/${data.customer_id}`}>مشاهدهٔ کاربر</Link> : <ShortId id={data.customer_id} />}
                     </dd>
-                    <dt>سفارش</dt>
+                    <dt>{data.topup_id ? "نوع" : "سفارش"}</dt>
                     <dd>
-                      {can("orders.read") ? (
+                      {data.topup_id ? (
+                        <Badge tone="neutral">شارژ کیف پول</Badge>
+                      ) : data.order_id && can("orders.read") ? (
                         <Link href={`/orders/${data.order_id}`}>{order.data ? `${label(ORDER_KIND, order.data.kind)} · ${order.data.product_name ?? ""}` : "مشاهدهٔ سفارش"}</Link>
-                      ) : <ShortId id={data.order_id} />}
+                      ) : data.order_id ? <ShortId id={data.order_id} /> : null}
                     </dd>
                     <dt>مبلغ دقیق مورد انتظار</dt><dd><strong><Money rial={data.expected_amount_rial} /></strong></dd>
                     <dt>مهلت پرداخت</dt><dd>{dateTime(data.deadline)}</dd>

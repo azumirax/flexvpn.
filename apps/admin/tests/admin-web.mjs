@@ -21,6 +21,7 @@ import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
+import { bonusPreview, buildCheckout, buildWallet, walletForm } from "../lib/wallet.ts";
 import {
   attachmentUrl, EMPTY_FILTERS, eventText, mergeMessages, normalizeTicketSearch, QUEUE_KEYS, queueCount, replyProblem,
   sniffAttachment, SUPPORT_ERRORS, supportUrgency, ticketsPath, timeline,
@@ -30,6 +31,42 @@ import {
   normalizeSupport, parseTemplate, reasonLabel, renderPreview, resolvedShare, segments, sortedThresholds, splitSeconds,
   STUDIO_ERRORS, supportProblems, TEMPLATE_INFO, templateProblem, templateRows, thresholdProblem, VARIABLE_INFO,
 } from "../lib/communications.ts";
+
+// --- Phase 6 wallet settings: tomans/percents ↔ rials/bps, explicit values, no stacking.
+{
+  const off = walletForm({
+    topup_enabled: false, topup_min_rial: null, topup_max_rial: null, topup_presets_rial: [], bonus_enabled: false,
+    bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null,
+    transfer_daily_count: null, transfer_daily_max_rial: null,
+  });
+  assert.deepEqual(buildWallet(off), { ok: true, payload: {
+    topup_enabled: false, topup_min_rial: null, topup_max_rial: null, topup_presets_rial: [], bonus_enabled: false,
+    bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null,
+    transfer_daily_count: null, transfer_daily_max_rial: null,
+  } });
+  assert.equal(buildWallet({ ...off, topupEnabled: true }).ok, false);
+  assert.equal(buildWallet({ ...off, bonusEnabled: true, tiers: [{ minToman: "100000", percent: "5", capToman: "" }] }).ok, false);
+  const enabled = buildWallet({
+    ...off, topupEnabled: true, topupMin: "۱۰٬۰۰۰", topupMax: "5000000", presets: "100000، 500000",
+    bonusEnabled: true, tiers: [{ minToman: "100000", percent: "5", capToman: "" }, { minToman: "1000000", percent: "10", capToman: "80000" }],
+    bonusExpiryDays: "30", transferEnabled: true, transferMin: "1000", transferMax: "200000", transferDailyCount: "2",
+  });
+  assert.equal(enabled.ok, true);
+  assert.deepEqual(enabled.payload.topup_presets_rial, [1_000_000, 5_000_000]);
+  assert.deepEqual(enabled.payload.bonus_tiers[1], { min_amount_rial: 10_000_000, rate_bps: 1000, max_bonus_rial: 800_000 });
+  assert.equal(bonusPreview(enabled.payload, 999_990), 0);
+  assert.equal(bonusPreview(enabled.payload, 2_000_000), 100_000);
+  assert.equal(bonusPreview(enabled.payload, 50_000_000), 800_000);
+  assert.equal(buildWallet({ ...off, topupEnabled: true, topupMin: "100", topupMax: "50", presets: "" }).ok, false);
+  assert.deepEqual(buildCheckout("5", "2"), { ok: true, payload: { acknowledgement_seconds: 5, acknowledgement_success_threshold: 2 } });
+  assert.deepEqual(buildCheckout("0", "0").ok, true);
+  assert.equal(buildCheckout("61", "2").ok, false);
+  assert.equal(isAllowedAdminCall("POST", "customer-controls/wallet"), true);
+  assert.equal(isAllowedAdminCall("GET", "customer-controls/configuration/wallet"), true);
+  assert.equal(isAllowedAdminCall("POST", "wallet-transfers/00000000-0000-0000-0000-000000000000/reverse"), true);
+  assert.equal(isAllowedAdminCall("GET", "wallet-transfers/x/reverse"), false);
+  assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ، پاداش و انتقال کیف پول");
+}
 
 // --- Route registry and permission-aware navigation (presentation only).
 assert.deepEqual(visibleRoutes([]).map((r) => r.path), ["/", "/profile"]);
@@ -80,7 +117,7 @@ assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").r
 assert.deepEqual(
   workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
     .find((w) => w.key === "commerce").routes.map((r) => r.path),
-  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
+  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/wallet-activity", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings", "/wallet-settings"],
 );
 assert.equal(workspaceFor("/payments/x")?.key, "commerce");
 assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
