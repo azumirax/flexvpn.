@@ -640,3 +640,7 @@ Q16, Q20–Q23, Q29, Q31, Q33–Q36; F01–F03, F06–F08, F10–F12, F15–F17,
 refund policy (Q37/F23), renewal rules (Q13/F22), manual Admin creation never debits the wallet.
 Pending owner live execution: real Telegram clients (Android/iOS/desktop), real bank SMS and card
 payments, PasarGuard on a test node.
+
+Final audit (2026-10-12): all 23 sections of the original Phase 6 prompt and decisions P6-1…P6-9
+re-verified in code with eight fixes; requirement-by-requirement matrix and verdict in
+[PHASE6_CHECKPOINT.md](PHASE6_CHECKPOINT.md) §9.

@@ -20,6 +20,12 @@ Branch `feat/phase6-stage-a-customer-preview`, migration `0024_phase6_customer_w
 | Production compose override + Caddy example | Config validated (`docker compose config`) | `docs/deploy/` |
 | Real Telegram clients, real bank SMS/payments, PasarGuard | Pending owner live execution | `PHASE6_CHECKPOINT.md` §8 |
 
+Final audit 2026-10-12 (`PHASE6_CHECKPOINT.md` §9): eight defects fixed with regression tests
+(abandoned top-up expiry, acknowledgement insert race, stale transfer confirmation, main-menu
+wallet charge, main-menu guide fallback, exhausted service label, Mini App session expiry,
+deployment manual upgrade/rollback safety). Verdict: development complete, pending owner live
+verification.
+
 ## Phase 5-B3 — Advanced administration, BI, backups, content and settings — 2026-10-11
 
 Branch `feat/phase5-b3-advanced-management`, migration `0023_phase5_b3_management`; evidence in
