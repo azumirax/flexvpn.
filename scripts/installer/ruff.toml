@@ -1,0 +1,9 @@
+# Server tools run on the host's system Python (Ubuntu 22.04 ships 3.10) with the standard
+# library only.
+target-version = "py310"
+line-length = 120
+
+[lint]
+select = ["E", "F", "I", "UP", "B"]
+# The formatter enforces the line length for code; long English messages stay on one line.
+ignore = ["E501"]
