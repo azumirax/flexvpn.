@@ -390,12 +390,24 @@ class EventView(BaseModel):
     created_at: datetime
 
 
+class PaymentBrief(BaseModel):
+    title: str
+    status: str
+    expected_amount_rial: int
+    bank_name: str
+    deadline: datetime
+    receipts: int
+    late_claimed: bool
+    decision: str | None
+
+
 class TicketDetail(BaseModel):
     ticket: TicketItem
     customer: CustomerContext
     services: list[ServiceBrief] | None
     orders: list[OrderBrief] | None
     wallet: WalletBrief | None
+    payment: PaymentBrief | None = None
     events: list[EventView]
     message_count: int
     can_manage: bool
@@ -502,6 +514,11 @@ def ticket(ticket_id: UUID, session: Database, actor: CurrentAdmin) -> TicketDet
         services=services,
         orders=orders,
         wallet=wallet,
+        payment=(
+            PaymentBrief.model_validate(context.__dict__)
+            if (context := support._payment_context(session, row, admin_id))
+            else None
+        ),
         events=[
             EventView(
                 id=e.id,

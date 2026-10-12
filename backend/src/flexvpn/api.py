@@ -32,6 +32,7 @@ from flexvpn.settings import Settings
 from flexvpn.subscription_api import router as subscription_router
 from flexvpn.support_admin_api import router as support_admin_router
 from flexvpn.test_offer_api import router as test_offer_router
+from flexvpn.wallet_admin_api import router as wallet_admin_router
 
 
 def dependency_probe(engine: Engine, redis_url: str) -> Callable[[], dict[str, bool]]:
@@ -88,6 +89,7 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
     app.include_router(catalog_router)
     app.include_router(customer_payment_router)
     app.include_router(customer_admin_router)
+    app.include_router(wallet_admin_router)
     app.include_router(subscription_router)
     app.include_router(payment_router)
     app.include_router(finance_admin_router)

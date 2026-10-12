@@ -60,7 +60,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0023_phase5_b3_management"})
+        assert migration_heads() == frozenset({"0024_phase6_customer_wallet"})
         assert snapshot() == before
         for table in ("service_orders", "order_funding", "wallet_holds"):
             for column in inspect(engine).get_columns(table):

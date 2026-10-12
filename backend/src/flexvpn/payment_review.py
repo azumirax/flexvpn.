@@ -23,8 +23,15 @@ from flexvpn.models import (
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
+    WalletTopup,
 )
-from flexvpn.payment_settlement import credit_cash, lock_order, settle_order
+from flexvpn.payment_settlement import (
+    credit_cash,
+    lock_order,
+    lock_topup,
+    settle_order,
+    settle_topup,
+)
 from flexvpn.sms_config import authorize, now, pipeline_lock
 
 
@@ -43,7 +50,8 @@ class ReviewView(BaseModel):
     model_config = ConfigDict(frozen=True)
     id: UUID
     attempt_id: UUID
-    order_id: UUID
+    order_id: UUID | None
+    topup_id: UUID | None = None
     customer_id: UUID
     destination_id: UUID
     expected_amount_rial: int
@@ -67,8 +75,7 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         raise LookupError("Review not found")
     attempt = session.get(PaymentAttempt, review.attempt_id)
     assert attempt is not None
-    order = session.get(ServiceOrder, attempt.order_id)
-    assert order is not None
+    customer_id = payer(session, attempt)
     receipts = list(
         session.scalars(
             select(PaymentReceipt)
@@ -100,8 +107,9 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
     return ReviewView(
         id=review.id,
         attempt_id=attempt.id,
-        order_id=order.id,
-        customer_id=order.purchaser_user_id,
+        order_id=attempt.order_id,
+        topup_id=attempt.topup_id,
+        customer_id=customer_id,
         destination_id=attempt.destination_id,
         expected_amount_rial=attempt.expected_amount_rial,
         deadline=attempt.deadline,
@@ -116,6 +124,17 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         actual_amount_rial=review.actual_amount_rial,
         decided_at=review.decided_at,
     )
+
+
+def payer(session: Session, attempt: PaymentAttempt) -> UUID:
+    """The customer who owns the order or top-up an attempt pays for."""
+    if attempt.topup_id is not None:
+        topup = session.get(WalletTopup, attempt.topup_id)
+        assert topup is not None
+        return topup.user_id
+    order = session.get(ServiceOrder, attempt.order_id)
+    assert order is not None
+    return order.purchaser_user_id
 
 
 def decide_review(
@@ -136,7 +155,11 @@ def decide_review(
             raise LookupError("Review not found")
         attempt = session.get(PaymentAttempt, review.attempt_id)
         assert attempt is not None
-        order = lock_order(session, attempt.order_id)
+        if attempt.topup_id is not None:
+            lock_topup(session, attempt.topup_id)
+        else:
+            assert attempt.order_id is not None
+            lock_order(session, attempt.order_id)
         session.refresh(attempt, with_for_update=True)
         session.refresh(review, with_for_update=True)
         if review.decision is not None:
@@ -198,7 +221,7 @@ def decide_review(
                 raise ValueError("Select the linked bank evidence for its single-use claim")
             credit_cash(
                 session,
-                order,
+                payer(session, attempt),
                 attempt,
                 review,
                 amount_rial=actual,
@@ -221,20 +244,32 @@ def decide_review(
                 and not data.override_reason
             ):
                 raise ValueError("Parsed amount mismatch requires explicit override reason")
-            settle_order(
-                session,
-                order.id,
-                attempt_id=attempt.id,
-                review_id=review.id,
-                event_id=event_id,
-                actor_id=actor.admin_id,
-                bank_reference=data.bank_reference,
-            )
+            if attempt.topup_id is not None:
+                settle_topup(
+                    session,
+                    attempt.topup_id,
+                    attempt_id=attempt.id,
+                    review_id=review.id,
+                    event_id=event_id,
+                    actor_id=actor.admin_id,
+                    bank_reference=data.bank_reference,
+                )
+            else:
+                assert attempt.order_id is not None
+                settle_order(
+                    session,
+                    attempt.order_id,
+                    attempt_id=attempt.id,
+                    review_id=review.id,
+                    event_id=event_id,
+                    actor_id=actor.admin_id,
+                    bank_reference=data.bank_reference,
+                )
         session.flush()
-        if data.action in {"REJECT", "CASH_CREDIT"}:
+        if data.action in {"REJECT", "CASH_CREDIT"} and attempt.order_id is not None:
             from flexvpn.inventory import release
 
-            release(session, order.id)
+            release(session, attempt.order_id)
         record_admin_action(
             session,
             actor_admin_id=actor.admin_id,

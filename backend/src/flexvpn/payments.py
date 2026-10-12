@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, BinaryIO
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -37,6 +37,7 @@ from flexvpn.models import (
     PaymentReceipt,
     PaymentReview,
     ServiceOrder,
+    WalletTopup,
 )
 from flexvpn.payment_config import read_transfer_details
 from flexvpn.storage import FileService
@@ -71,6 +72,10 @@ class CheckoutView(BaseModel):
     model_config = ConfigDict(frozen=True)
     public_token: str
     status: str
+    purpose: str
+    title: str
+    rejection_reason: str | None = None
+    late_claimed: bool = False
     bank_name: str
     bank_icon_asset_id: UUID | None
     destination_kind: str
@@ -120,8 +125,12 @@ def _owned(
     user_id = require_customer(session, actor)
     query = (
         select(PaymentAttempt)
-        .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
-        .where(PaymentAttempt.public_token == token, ServiceOrder.purchaser_user_id == user_id)
+        .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+        .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
+        .where(
+            PaymentAttempt.public_token == token,
+            or_(ServiceOrder.purchaser_user_id == user_id, WalletTopup.user_id == user_id),
+        )
     )
     if lock:
         query = query.with_for_update(of=PaymentAttempt)
@@ -167,9 +176,10 @@ def _close(
     assert reservation is not None
     reservation.status, reservation.released_at = "released", now
     session.flush()
-    from flexvpn.inventory import release
+    if attempt.order_id is not None:
+        from flexvpn.inventory import release
 
-    release(session, attempt.order_id)
+        release(session, attempt.order_id)
     _event(
         session,
         user_id,
@@ -177,6 +187,16 @@ def _close(
         AuditTarget.ATTEMPT,
         attempt.id,
     )
+
+
+def close_topup_attempts(session: Session, topup_id: UUID, user_id: UUID) -> None:
+    """Called under the top-up lock when it closes; retained evidence stays reviewable."""
+    for attempt in session.scalars(
+        select(PaymentAttempt)
+        .where(PaymentAttempt.topup_id == topup_id, PaymentAttempt.status.in_(LIVE))
+        .with_for_update()
+    ):
+        _close(session, attempt, user_id, "cancelled")
 
 
 def close_order_attempts(session: Session, order_id: UUID, user_id: UUID) -> None:
@@ -241,65 +261,7 @@ def create_attempt(
         if existing:
             _close(session, existing, user_id, "expired", force_manual=True)
         reserve(session, order)
-        policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
-        if policy is None:
-            raise PaymentUnavailable("Payment policy is not configured")
-        destinations = session.execute(
-            select(BankDestination, Bank)
-            .join(Bank)
-            .where(BankDestination.is_active, BankDestination.payment_eligible, Bank.is_active)
-            .order_by(BankDestination.priority, BankDestination.id)
-            .with_for_update(read=True)
-        ).all()
-        for destination, bank in destinations:
-            for uplift in range(
-                policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial
-            ):
-                if avoid_amount is not None and avoid_amount[1] == base + uplift:
-                    continue
-                if base + uplift > 2**63 - 1:
-                    raise ValueError("Payable amount exceeds integer rial storage")
-                try:
-                    with session.begin_nested():
-                        now = _now(session)
-                        attempt = PaymentAttempt(
-                            order_id=order.id,
-                            destination_id=destination.id,
-                            policy_version_id=policy.id,
-                            bank_name=bank.name,
-                            bank_icon_asset_id=bank.icon_asset_id,
-                            destination_kind=destination.kind,
-                            base_remainder_rial=base,
-                            uplift_rial=uplift,
-                            expected_amount_rial=base + uplift,
-                            public_token=secrets.token_urlsafe(32),
-                            created_at=now,
-                            deadline=now + timedelta(seconds=policy.window_seconds),
-                        )
-                        session.add(attempt)
-                        session.flush()
-                        session.add(
-                            AmountReservation(
-                                attempt_id=attempt.id,
-                                destination_id=destination.id,
-                                exact_amount_rial=base + uplift,
-                            )
-                        )
-                        session.flush()
-                        _event(
-                            session,
-                            user_id,
-                            AuditAction.ATTEMPT_CREATED,
-                            AuditTarget.ATTEMPT,
-                            attempt.id,
-                        )
-                        return Outcome("payment_attempt", attempt.id)
-                except IntegrityError as exc:
-                    if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
-                        "uq_reservation_held_amount"
-                    ):
-                        raise
-        raise PaymentUnavailable("Exact payment amounts are temporarily unavailable")
+        return quote_attempt(session, user_id, base, order_id=order.id, avoid_amount=avoid_amount)
 
     result = execute_once(
         session,
@@ -316,6 +278,99 @@ def create_attempt(
     return AttemptView.model_validate(attempt)
 
 
+def quote_attempt(
+    session: Session,
+    user_id: UUID,
+    base: int,
+    *,
+    order_id: UUID | None = None,
+    topup_id: UUID | None = None,
+    avoid_amount: tuple[UUID, int] | None = None,
+) -> Outcome:
+    """Reserve one unique exact amount on an eligible destination for an order or a top-up.
+
+    Orders and top-ups share one reservation space, so concurrently matchable attempts on a
+    destination never quote the same exact amount. Caller holds the pipeline lock.
+    """
+    policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
+    if policy is None:
+        raise PaymentUnavailable("Payment policy is not configured")
+    destinations = session.execute(
+        select(BankDestination, Bank)
+        .join(Bank)
+        .where(BankDestination.is_active, BankDestination.payment_eligible, Bank.is_active)
+        .order_by(BankDestination.priority, BankDestination.id)
+        .with_for_update(read=True)
+    ).all()
+    for destination, bank in destinations:
+        for uplift in range(
+            policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial
+        ):
+            if avoid_amount is not None and avoid_amount[1] == base + uplift:
+                continue
+            if base + uplift > 2**63 - 1:
+                raise ValueError("Payable amount exceeds integer rial storage")
+            try:
+                with session.begin_nested():
+                    now = _now(session)
+                    attempt = PaymentAttempt(
+                        order_id=order_id,
+                        topup_id=topup_id,
+                        destination_id=destination.id,
+                        policy_version_id=policy.id,
+                        bank_name=bank.name,
+                        bank_icon_asset_id=bank.icon_asset_id,
+                        destination_kind=destination.kind,
+                        base_remainder_rial=base,
+                        uplift_rial=uplift,
+                        expected_amount_rial=base + uplift,
+                        public_token=secrets.token_urlsafe(32),
+                        created_at=now,
+                        deadline=now + timedelta(seconds=policy.window_seconds),
+                    )
+                    session.add(attempt)
+                    session.flush()
+                    session.add(
+                        AmountReservation(
+                            attempt_id=attempt.id,
+                            destination_id=destination.id,
+                            exact_amount_rial=base + uplift,
+                        )
+                    )
+                    session.flush()
+                    _event(
+                        session,
+                        user_id,
+                        AuditAction.ATTEMPT_CREATED,
+                        AuditTarget.ATTEMPT,
+                        attempt.id,
+                    )
+                    return Outcome("payment_attempt", attempt.id)
+            except IntegrityError as exc:
+                if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
+                    "uq_reservation_held_amount"
+                ):
+                    raise
+    raise PaymentUnavailable("Exact payment amounts are temporarily unavailable")
+
+
+def attempt_purpose(session: Session, attempt: PaymentAttempt) -> tuple[str, str]:
+    """(purpose, short Persian title) shown on the payment page; never service details."""
+    if attempt.topup_id is not None:
+        return "topup", "شارژ کیف پول"
+    order = session.get(ServiceOrder, attempt.order_id)
+    assert order is not None
+    from flexvpn.models import GiftConfirmation, Product
+
+    plan = session.scalar(select(Product.name).where(Product.id == order.product_id)) or ""
+    gift = session.get(GiftConfirmation, order.id) is not None
+    if gift or order.purchaser_user_id != order.beneficiary_user_id:
+        return "gift", f"هدیه — {plan}" if plan else "هدیه"
+    if order.kind == "renewal":
+        return "renewal", f"تمدید — {plan}" if plan else "تمدید سرویس"
+    return "purchase", f"خرید — {plan}" if plan else "خرید سرویس"
+
+
 def read_checkout(
     session: Session, actor: VerifiedCustomerPrincipal, token: str, files: FileService
 ) -> CheckoutView:
@@ -323,13 +378,19 @@ def read_checkout(
     destination = session.get(BankDestination, attempt.destination_id)
     assert destination is not None
     details = read_transfer_details(files, destination.details_file_id)
-    order = session.get(ServiceOrder, attempt.order_id)
-    assert order is not None
-    now = _now(session)
-    review_final = (
-        session.scalar(select(PaymentReview.decision).where(PaymentReview.attempt_id == attempt.id))
-        is not None
+    order = session.get(ServiceOrder, attempt.order_id) if attempt.order_id else None
+    topup = session.get(WalletTopup, attempt.topup_id) if attempt.topup_id else None
+    # Settled target / still open for this payment, for an order or a wallet top-up alike.
+    settled = (order is not None and order.status == "paid") or (
+        topup is not None and topup.status == "credited"
     )
+    target_open = (order is not None and order.status == "reserved") or (
+        topup is not None and topup.status == "pending"
+    )
+    now = _now(session)
+    review = session.scalar(select(PaymentReview).where(PaymentReview.attempt_id == attempt.id))
+    decision = review.decision if review else None
+    review_final = decision is not None
     # A receipt sent inside the normal window stays under review after the deadline; the
     # customer is never told "expired, pay again" (double-payment risk) or offered a late claim.
     in_review = attempt.evidence_submitted_at is not None and not review_final
@@ -337,18 +398,25 @@ def read_checkout(
         attempt.status == "expired" or (attempt.status in LIVE and now >= attempt.deadline)
     )
     status = (
-        "expired"
+        "accepted"
+        if settled and attempt.status == "accepted"
+        else "rejected"
+        if decision == "REJECT"
+        else "cash_credited"
+        if decision == "CASH_CREDIT"
+        else "expired"
         if expired
         else (
             "accepted"
-            if order.status == "paid"
+            if settled
             else "cancelled"
-            if order.status != "reserved"
+            if not target_open
             else "evidence_submitted"
             if in_review
             else attempt.status
         )
     )
+    purpose, title = attempt_purpose(session, attempt)
     policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
     assert policy is not None
     whole, fraction = divmod(attempt.expected_amount_rial, 10)
@@ -356,6 +424,14 @@ def read_checkout(
     return CheckoutView(
         public_token=attempt.public_token,
         status=status,
+        purpose=purpose,
+        title=title,
+        # The reviewer's rejection reason is written for the buyer (spec §4: visible reason).
+        rejection_reason=review.note if review and decision == "REJECT" else None,
+        late_claimed=session.scalar(
+            select(LatePaymentClaim.id).where(LatePaymentClaim.attempt_id == attempt.id)
+        )
+        is not None,
         bank_name=attempt.bank_name,
         bank_icon_asset_id=attempt.bank_icon_asset_id,
         destination_kind=attempt.destination_kind,
@@ -372,7 +448,7 @@ def read_checkout(
         and now < attempt.deadline
         and not review_final
         and attempt.status in LIVE
-        and order.status == "reserved",
+        and target_open,
         late_payment_applicable=expired
         and not review_final
         and now < attempt.deadline + timedelta(seconds=(policy.late_window_seconds)),
@@ -470,8 +546,12 @@ def _receipt_context(
     if submission_type == "normal":
         if attempt.status == "expired" or _now(session) >= attempt.deadline:
             raise NormalWindowExpired()
-        order = session.get(ServiceOrder, attempt.order_id)
-        if attempt.status not in LIVE or order is None or order.status != "reserved":
+        order = session.get(ServiceOrder, attempt.order_id) if attempt.order_id else None
+        topup = session.get(WalletTopup, attempt.topup_id) if attempt.topup_id else None
+        target_open = (order is not None and order.status == "reserved") or (
+            topup is not None and topup.status == "pending"
+        )
+        if attempt.status not in LIVE or not target_open:
             raise ValueError("Attempt is not open for normal evidence")
     elif submission_type == "late":
         if _now(session) >= attempt.deadline + timedelta(seconds=policy.late_window_seconds):
@@ -598,6 +678,8 @@ def prepare_new_purchase(
     original = _owned(session, actor, token)
     if _now(session) < original.deadline or original.status not in (*LIVE, "expired"):
         raise ValueError("New purchase from an expired checkout required")
+    if original.order_id is None:
+        raise ValueError("A top-up is paid again from the wallet screen")
     old_order = session.get(ServiceOrder, original.order_id)
     assert old_order is not None
     return create_order(

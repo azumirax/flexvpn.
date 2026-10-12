@@ -11,7 +11,7 @@ from uuid import UUID
 
 from aiogram.types import User as TelegramUser
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
@@ -20,6 +20,7 @@ from flexvpn.models import (
     PaymentAttempt,
     ServiceOrder,
     TelegramIdentity,
+    WalletTopup,
 )
 from flexvpn.sms_config import pipeline_lock
 
@@ -42,7 +43,7 @@ class VerifiedTelegramWebAppPrincipal:
 class PaymentSessionPrincipal:
     actor: VerifiedCustomerPrincipal
     session_id: UUID
-    order_id: UUID
+    order_id: UUID | None
     attempt_id: UUID
     checkout_token: SecretStr
     expires_at: datetime
@@ -159,10 +160,11 @@ def issue_payment_session(
         raise PaymentAuthenticationRequired("Payment authentication required") from None
     attempt = session.scalar(
         select(PaymentAttempt)
-        .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+        .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+        .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
         .where(
             PaymentAttempt.public_token == checkout_token,
-            ServiceOrder.purchaser_user_id == user_id,
+            or_(ServiceOrder.purchaser_user_id == user_id, WalletTopup.user_id == user_id),
         )
         .with_for_update(of=PaymentAttempt)
         .execution_options(populate_existing=True)
@@ -230,11 +232,12 @@ def authenticate_payment_session(
         raise PaymentAuthenticationRequired("Payment authentication required") from None
     attempt = session.scalar(
         select(PaymentAttempt)
-        .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+        .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+        .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
         .where(
             PaymentAttempt.id == stored.attempt_id,
-            PaymentAttempt.order_id == stored.order_id,
-            ServiceOrder.purchaser_user_id == user_id,
+            PaymentAttempt.order_id.is_not_distinct_from(stored.order_id),
+            or_(ServiceOrder.purchaser_user_id == user_id, WalletTopup.user_id == user_id),
         )
     )
     if attempt is None:

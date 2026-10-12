@@ -63,6 +63,7 @@ from flexvpn.models import (
     TelegramIdentity,
     WalletAccount,
     WalletHold,
+    WalletTopup,
 )
 from flexvpn.promotions import promotional_available
 from flexvpn.storage import FileService, LocalPrivateStorage
@@ -191,7 +192,8 @@ def list_orders(
         .where(PaymentAttempt.order_id.in_(ids))
         .order_by(PaymentAttempt.order_id, PaymentAttempt.created_at)
     ).tuples():
-        latest[order_id] = attempt_status
+        if order_id is not None:
+            latest[order_id] = attempt_status
     settled = set(
         session.scalars(select(OrderSettlement.order_id).where(OrderSettlement.order_id.in_(ids)))
     )
@@ -399,7 +401,9 @@ def order_detail(order_id: UUID, session: Database, actor: CurrentAdmin) -> dict
 class ReviewSummary(BaseModel):
     id: UUID
     attempt_id: UUID
-    order_id: UUID
+    order_id: UUID | None
+    topup_id: UUID | None = None
+    purpose: str = "order"
     customer: Customer
     expected_amount_rial: int
     bank_name: str
@@ -431,9 +435,14 @@ def list_reviews(
     )
     rows = list(
         session.execute(
-            select(PaymentReview, PaymentAttempt, ServiceOrder.purchaser_user_id)
+            select(
+                PaymentReview,
+                PaymentAttempt,
+                func.coalesce(ServiceOrder.purchaser_user_id, WalletTopup.user_id),
+            )
             .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
-            .join(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+            .outerjoin(ServiceOrder, ServiceOrder.id == PaymentAttempt.order_id)
+            .outerjoin(WalletTopup, WalletTopup.id == PaymentAttempt.topup_id)
             .where(where)
             .order_by(*order)
             .limit(page_size)
@@ -467,6 +476,8 @@ def list_reviews(
                 id=review.id,
                 attempt_id=attempt.id,
                 order_id=attempt.order_id,
+                topup_id=attempt.topup_id,
+                purpose="topup" if attempt.topup_id else "order",
                 customer=people[user],
                 expected_amount_rial=attempt.expected_amount_rial,
                 bank_name=attempt.bank_name,
