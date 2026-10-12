@@ -1064,8 +1064,10 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
             "channel": "pinned",
         }
         instance.data["settings"] = _settings_from(answers)
-        instance.owned["packages"] = installed_packages
-        instance.owned["files"] = created_files
+        # Includes software added by earlier, aborted runs of this installer on this server.
+        previous = prereqs.recorded()
+        instance.owned["packages"] = sorted({*installed_packages, *previous["packages"]})
+        instance.owned["files"] = sorted({*created_files, *previous["files"]})
         instance.data["ops_version"] = OPS_VERSION
         instance.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         ui.open_log(instance.log_path)
