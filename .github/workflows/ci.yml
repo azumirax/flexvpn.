@@ -1,10 +1,21 @@
 name: Foundation
-on: [push, pull_request]
+on:
+  # Pull requests run on their pull_request event only; push runs are limited to main so a
+  # PR commit is not tested twice.
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  # A newer commit on the same pull request supersedes the older run; main is never cancelled.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17.11-alpine
@@ -110,6 +121,7 @@ jobs:
           PY
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
