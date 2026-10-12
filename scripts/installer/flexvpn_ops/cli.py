@@ -272,8 +272,8 @@ def cmd_logs(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instanc
         else:
             ui.warn("Proxy logs are available only for a systemd-managed Caddy or Nginx.")
     for name in services:
-        if name not in SERVICES:
-            ui.fail(f"Unknown service '{name}'. Choose from: {', '.join(SERVICES)}, proxy")
+        if name not in (*SERVICES, "migrate"):
+            ui.fail(f"Unknown service '{name}'. Choose from: {', '.join(SERVICES)}, migrate, proxy")
             return 2
     if services or not args.services:
         command = [*compose.base_args(), "logs", "--no-color", "--tail", str(args.tail)]
@@ -1417,7 +1417,7 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("services", nargs="*", help=", ".join(SERVICES) + " (default: all)")
         sub.add_argument("--yes", action="store_true")
     logs = commands.add_parser("logs", help="view redacted logs")
-    logs.add_argument("services", nargs="*", help=", ".join(SERVICES) + ", proxy")
+    logs.add_argument("services", nargs="*", help=", ".join(SERVICES) + ", migrate, proxy")
     logs.add_argument("--tail", type=int, default=200)
     logs.add_argument("--since", help="e.g. 30m, 2h, 2024-01-01T00:00:00")
     logs.add_argument("--follow", "-f", action="store_true")
