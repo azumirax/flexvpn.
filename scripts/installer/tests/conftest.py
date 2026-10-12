@@ -12,6 +12,7 @@ from flexvpn_ops.ui import UI  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[3]
 SYNTHETIC_TOKEN = "123456789:" + "AAsyntheticTestTokenNotReal_0123456789"
+SECOND_TOKEN = "223456789:" + "AAsecondSyntheticTokenNotReal_987654321"
 
 
 @pytest.fixture

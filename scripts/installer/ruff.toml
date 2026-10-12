@@ -7,3 +7,6 @@ line-length = 120
 select = ["E", "F", "I", "UP", "B"]
 # The formatter enforces the line length for code; long English messages stay on one line.
 ignore = ["E501"]
+
+[lint.isort]
+known-first-party = ["flexvpn_ops", "conftest"]

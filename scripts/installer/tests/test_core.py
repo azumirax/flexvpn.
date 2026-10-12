@@ -8,8 +8,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-from conftest import SYNTHETIC_TOKEN
 
+from conftest import SECOND_TOKEN, SYNTHETIC_TOKEN
 from flexvpn_ops import manifest, ports, prereqs, telegram
 from flexvpn_ops.ui import UI, NeedsInput
 
@@ -154,6 +154,7 @@ def test_all_user_visible_literals_are_ascii() -> None:
 class FakeTelegram(BaseHTTPRequestHandler):
     calls: list[str] = []
     webhook = ""
+    bots = {SYNTHETIC_TOKEN: (123456789, "FlexTestBot"), SECOND_TOKEN: (223456789, "FlexShopBot")}
     started_chats: set[int] = {100000001}
 
     def log_message(self, *args: object) -> None:
@@ -172,10 +173,11 @@ class FakeTelegram(BaseHTTPRequestHandler):
         assert match
         token, method = match.groups()
         self.calls.append(method)
-        if token != SYNTHETIC_TOKEN:
+        if token not in self.bots:
             self._reply(401, {"ok": False, "error_code": 401, "description": "Unauthorized"})
         elif method == "getMe":
-            self._reply(200, {"ok": True, "result": {"id": 123456789, "is_bot": True, "username": "FlexTestBot"}})
+            bot_id, username = self.bots[token]
+            self._reply(200, {"ok": True, "result": {"id": bot_id, "is_bot": True, "username": username}})
         elif method == "getWebhookInfo":
             self._reply(200, {"ok": True, "result": {"url": self.webhook, "pending_update_count": 0}})
         elif method == "sendMessage":
@@ -272,3 +274,14 @@ def test_registry_mismatch_is_refused(instance, registry: Path) -> None:
     )
     with pytest.raises(manifest.ManifestError):
         manifest.load_registered("demo")
+
+
+def test_second_instance_cannot_reuse_a_bot(instance, registry: Path) -> None:
+    from flexvpn_ops import install
+
+    instance.state_dir.mkdir(parents=True)
+    instance.save()
+    manifest.register(instance)
+    with pytest.raises(ValueError, match="already used by FlexVPN instance 'demo'"):
+        install.check_bot_unused(SYNTHETIC_TOKEN)
+    assert install.check_bot_unused(SECOND_TOKEN) == SECOND_TOKEN

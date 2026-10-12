@@ -23,6 +23,7 @@ BOT_PROBLEMS = {
     "can't use getUpdates method while webhook is active": "a webhook is set for this token",
     "TelegramUnauthorizedError": "Telegram rejected the bot token",
     "Bot configuration missing or invalid": "bot configuration is missing; run `sudo flexvpn repair`",
+    "TelegramNetworkError": "the bot cannot reach api.telegram.org (DNS, routing or egress filtering)",
 }
 
 
