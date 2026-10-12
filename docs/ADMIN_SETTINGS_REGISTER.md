@@ -78,8 +78,6 @@ read-only `fulfillment` filter (no setting).
 
 | Setting | Desired management | Missing backend | Spec | Owner clarification | Phase |
 | --- | --- | --- | --- | --- | --- |
-| Wallet top-up bonus tiers | Tiered % bonus | No top-up flow or tier model | Q34 | Yes (tiers, caps, promo vs cash) | Later |
-| Payment/checkout acknowledgment friction (F16) | Initial 5 s disabled acknowledgment; Admin-set count of prior successful visits/payments after which the friction is suppressed | No persisted checkout-UX setting and no per-customer successful visit/payment counter exposed to the Mini App; client timer alone is not security | §Payments, F16 (not a refund rule — earlier B2A text was wrong) | No (values approved, model missing) | Payment-only Mini App / checkout phase |
 | Abuse rules | Configurable abuse thresholds | No model | Q63 | Yes | Later |
 | Campaigns / lotteries | Configurable campaigns | No model beyond discount codes and grants | Q46 | Yes | Later |
 
@@ -115,9 +113,23 @@ window, attachment types/10 MB, broadcast audiences, delivery retry/flood/uncert
 | `channels` / `guides` | RW (existing) | `configuration/{kind}` | existing POSTs | existing + Web validation | `channels.manage` / `guides.manage` | کانال‌ها / راهنمای اتصال · Editable | existing | existing |
 | `bot_appearance.*` · ایموجی | RW (existing domain) | `GET /admin/bot-appearance/emoji` | `/admin/bot-appearance/{master,emoji/{key},emoji/{key}/reset}` | no Web entry of new IDs | `bot_appearance.manage` | ایموجی‌های ربات · Editable | `bot_appearance_events` | same |
 
-Still **not** implemented (owner/legal/phase dependency, no fake forms): wallet top-up bonus tiers
-(Q34), F16 checkout acknowledgment (checkout phase), manual SMS↔payment linking and raw SMS browser,
+Still **not** implemented (owner/legal/phase dependency, no fake forms): manual SMS↔payment linking and raw SMS browser,
 abuse thresholds (Q63), campaigns/lotteries (Q46), non-buyer/reseller broadcast segments (Q51), Admin
 login throttling (release hardening), data-retention/erasure deadlines (legal). Net-profit recognition is an
 owner-approved fixed policy (`PHASE5B3_CHECKPOINT.md` §4), not an editable setting; a VAT rate
 is not configured.
+
+## Phase 6 (2026-10-11)
+
+Wallet top-up bonus tiers (Q34) and the F16 acknowledgement moved out of "missing": both now have
+a persisted, versioned backend and an Admin editor.
+
+| Setting (key · Persian label) | Backend | Read path | Mutation path | Validation | Permission | Admin page · UI | Versioning · audit · effect | Tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `wallet.topup_enabled / topup_min_rial / topup_max_rial / topup_presets_rial` · شارژ مستقیم | RW | `GET /admin/customer-controls/configuration/wallet` | `POST /admin/customer-controls/wallet` | off by default; enabled needs min and max; whole toman; ≤6 presets inside range | `wallet_settings.manage` (new) | تنظیمات کیف پول · Editable (confirmed) | new `customer_configurations(kind=wallet)` row, `customer.configured`; bot wallet screen, `create_topup` | `test_phase6_wallet.py`, `test_phase6_api.py` |
+| `wallet.bonus_enabled / bonus_tiers[] / bonus_expiry_days` · پاداش پلکانی شارژ | RW | same | same | off by default; needs top-up on and ≥1 tier; ≤10 tiers, unique thresholds, 0.01–100 %, optional cap; expiry 1–3650 days | same | same | frozen on each top-up request; highest tier only, rounded down | same |
+| `wallet.transfer_enabled / transfer_min_rial / transfer_max_rial / transfer_daily_count / transfer_daily_max_rial` · انتقال موجودی | RW | same | same | off by default; enabled needs min, max, daily count (1–100) | same | same | rolling 24 h; cash only | same |
+| `checkout.acknowledgement_seconds / acknowledgement_success_threshold` · مکث مطالعه پیش از پرداخت | RW | `GET /admin/customer-controls/configuration/checkout` | `POST /admin/customer-controls/checkout` | 0–60 s (0 = off), 0–1000 payments (0 = off); defaults 5 s / 2 | `payments.manage` | تنظیمات کیف پول › مکث مطالعه · Editable | new `kind=checkout` row, `customer.configured`; enforced at Mini App receipt ingress | `test_phase6_api.py` |
+
+Not settings: three open top-ups per customer, one-hour payment-support link lifetime, built-in guide
+app names (shown only for platforms the Admin has not configured).

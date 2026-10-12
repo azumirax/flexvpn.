@@ -1,0 +1,17 @@
+# EXAMPLE TLS reverse proxy (Caddy obtains certificates automatically). Replace both domains with
+# the HTTPS origins entered in the setup wizard. Only the two web apps are public; the API,
+# database and Redis stay private. The SMS gateway webhook is served by the API under
+# /webhooks/sms/ and is published only on the admin domain when the Android SMS phone is used.
+
+admin.example.com {
+	encode zstd gzip
+	handle /webhooks/sms/* {
+		reverse_proxy 127.0.0.1:8000
+	}
+	reverse_proxy 127.0.0.1:3001
+}
+
+pay.example.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3002
+}
