@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from flexvpn_ops import health, install, preflight, system
+from flexvpn_ops import health, install, preflight, proxy, system
 from flexvpn_ops.system import Runner
 
 
@@ -84,3 +84,19 @@ def test_proxy_recommendation_never_displaces_port_owners(
     report = preflight.Report()
     preflight._web_ports(listeners, set(port80 + port443), preflight.Plan(), report)
     assert report.facts["proxy_recommendation"] == expected
+
+
+def test_nginx_ipv6_listener_only_when_the_host_supports_ipv6(instance) -> None:
+    # Regression: an unconditional `listen [::]` made `nginx -t` fail on hosts without IPv6.
+    instance.settings["proxy"] = {
+        "mode": "nginx",
+        "https_port": 8443,
+        "admin_cert": "/c/a.crt",
+        "admin_key": "/c/a.key",
+        "payment_cert": "/c/p.crt",
+        "payment_key": "/c/p.key",
+    }
+    without = proxy.render_nginx(instance, ipv6=False)
+    assert "listen [::]" not in without and without.count("listen 8443 ssl;") == 2
+    with_v6 = proxy.render_nginx(instance, ipv6=True)
+    assert with_v6.count("listen [::]:8443 ssl;") == 2

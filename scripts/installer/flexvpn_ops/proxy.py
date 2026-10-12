@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import time
 from pathlib import Path
 
@@ -67,7 +68,20 @@ def render_caddy(instance: Instance) -> str:
     )
 
 
-def render_nginx(instance: Instance) -> str:
+def ipv6_available() -> bool:
+    # Nginx refuses the whole configuration when an IPv6 listener cannot be created.
+    if not socket.has_ipv6:
+        return False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM):
+            return True
+    except OSError:
+        return False
+
+
+def render_nginx(instance: Instance, *, ipv6: bool | None = None) -> str:
+    if ipv6 is None:
+        ipv6 = ipv6_available()
     admin, payment = hosts(instance)
     ports = instance.settings["ports"]
     proxy = instance.settings.get("proxy", {})
@@ -84,7 +98,7 @@ def render_nginx(instance: Instance) -> str:
         block = [
             "server {",
             f"    listen {https_port} ssl;",
-            f"    listen [::]:{https_port} ssl;",
+            *([f"    listen [::]:{https_port} ssl;"] if ipv6 else []),
             f"    server_name {host};",
             f"    ssl_certificate {cert};",
             f"    ssl_certificate_key {key};",
