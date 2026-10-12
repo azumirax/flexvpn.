@@ -61,3 +61,26 @@ def test_reading_the_source_checkout_never_rewrites_its_index(
     commit, _, _, _ = install.source_revision(Runner(ui))
     assert len(commit) == 40
     assert (index.stat().st_mtime_ns, index.stat().st_ino) == before
+
+
+@pytest.mark.parametrize(
+    ("port80", "port443", "expected"),
+    [
+        ([], [], "caddy"),
+        ([], ["xray"], "caddy-alt-port"),
+        (["caddy"], ["xray"], "caddy-alt-port"),
+        (["haproxy"], ["xray"], "manual"),
+        (["nginx"], ["nginx"], "nginx"),
+    ],
+)
+def test_proxy_recommendation_never_displaces_port_owners(
+    monkeypatch: pytest.MonkeyPatch, port80: list[str], port443: list[str], expected: str
+) -> None:
+    from flexvpn_ops import ports
+
+    listeners = [ports.Listener("0.0.0.0", 80, 1, port80)] if port80 else []
+    listeners += [ports.Listener("0.0.0.0", 443, 2, port443)] if port443 else []
+    monkeypatch.setattr(preflight.system, "which", lambda name: f"/usr/bin/{name}")
+    report = preflight.Report()
+    preflight._web_ports(listeners, set(port80 + port443), preflight.Plan(), report)
+    assert report.facts["proxy_recommendation"] == expected

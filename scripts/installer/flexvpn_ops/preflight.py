@@ -651,12 +651,13 @@ def _web_ports(listeners: list[ports.Listener], processes: set[str], plan: Plan,
             "Host Nginx serves 80/443: FlexVPN can add its own server blocks "
             "(requires existing TLS certificates for both names)."
         )
-    elif not owners[80] and owners[443]:
+    elif owners[443] and (not owners[80] or (set(owners[80]) <= {"caddy"} and system.which("caddy"))):
         recommendation = "caddy-alt-port"
         detail = (
             "443 is used by "
             + ", ".join(owners[443])
-            + "; port 80 is free, so Caddy can serve FlexVPN on another HTTPS port "
+            + ("; port 80 is free" if not owners[80] else "; your Caddy serves port 80")
+            + ", so Caddy can serve FlexVPN on another HTTPS port "
             "(for example 8443) without touching it."
         )
     else:

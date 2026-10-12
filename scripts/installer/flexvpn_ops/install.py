@@ -277,16 +277,19 @@ def wizard(ui: UI, runner: Runner, answers: Answers, report: preflight.Report) -
         if check.id == "proxy":
             ui.write(f"  Detected: {check.detail}")
     answers.proxy_mode = ui.choose("  How should HTTPS reach FlexVPN?", options, default_mode)
-    default_https = 8443 if recommendation == "caddy-alt-port" and answers.proxy_mode == "caddy" else 443
     owners = report.facts.get("web_port_owners", {})
-    if answers.proxy_mode == "caddy" and owners.get(443) and set(owners.get(443, [])) - {"caddy"}:
+    # Never propose the HTTPS port of another program: FlexVPN does not displace it.
+    proxy_name = {"caddy": "caddy", "nginx": "nginx"}.get(answers.proxy_mode)
+    foreign_443 = set(owners.get(443, [])) - {proxy_name} if proxy_name else set()
+    default_https = 8443 if foreign_443 else 443
+    if answers.proxy_mode == "caddy" and foreign_443:
         ui.warn(
             "Port 443 is used by another program; Caddy will use a different HTTPS port. FlexVPN never displaces it."
         )
     answers.https_port = int(
         ui.ask("  Public HTTPS port", default=str(default_https), validate=lambda v: str(config.https_port(v)))
     )
-    if answers.proxy_mode == "caddy" and answers.https_port != 443 and owners.get(80):
+    if answers.proxy_mode == "caddy" and answers.https_port != 443 and set(owners.get(80, [])) - {"caddy"}:
         ui.warn("Port 80 is busy: Caddy needs port 80 (or 443) to obtain certificates. Consider manual mode.")
     answers.admin_host = ui.ask("  [required] Admin domain (e.g. admin.example.com)", validate=config.domain)
 
