@@ -76,7 +76,8 @@ def render(lines: list[str], title: str) -> str:
         pieces = []
         for text, color, bold in spans(line):
             attributes = f' fill="{color or FOREGROUND}"' + (' font-weight="700"' if bold else "")
-            pieces.append(f"<tspan{attributes}>{html.escape(text)}</tspan>")
+            # Non-breaking spaces keep indentation and table alignment in every SVG viewer.
+            pieces.append(f"<tspan{attributes}>{html.escape(text).replace(' ', '&#160;')}</tspan>")
         out.append(f'<text x="{PAD}" y="{y}">{"".join(pieces)}</text>')
         y += LINE_HEIGHT
     out += ["</g>", "</svg>"]

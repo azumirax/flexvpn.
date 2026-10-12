@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="431" viewBox="0 0 540 431" role="img" aria-label="sudo flexvpn (interactive menu)">
+<title>sudo flexvpn (interactive menu)</title>
+<rect width="540" height="431" rx="10" fill="#0f1d27"/>
+<rect width="540" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="540" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="270.0" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">sudo flexvpn (interactive menu)</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"><tspan fill="#67e8f9" font-weight="700">====================================================</tspan></text>
+<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">FlexVPN&#160;Server&#160;Manager&#160;-&#160;instance&#160;&#x27;main&#x27;&#160;(installed)</tspan></text>
+<text x="18" y="98"><tspan fill="#67e8f9" font-weight="700">====================================================</tspan></text>
+<text x="18" y="117"><tspan fill="#e2edf5">&#160;&#160;&#160;1.&#160;System&#160;Overview&#160;&amp;&#160;Health</tspan></text>
+<text x="18" y="136"><tspan fill="#e2edf5">&#160;&#160;&#160;2.&#160;Start&#160;/&#160;Stop&#160;/&#160;Restart&#160;Services</tspan></text>
+<text x="18" y="155"><tspan fill="#e2edf5">&#160;&#160;&#160;3.&#160;View&#160;Logs</tspan></text>
+<text x="18" y="174"><tspan fill="#e2edf5">&#160;&#160;&#160;4.&#160;Diagnostics&#160;&amp;&#160;Conflict&#160;Check</tspan></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;&#160;5.&#160;Configuration&#160;&amp;&#160;Domains</tspan></text>
+<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;&#160;6.&#160;Bot&#160;&amp;&#160;Owner&#160;Settings</tspan></text>
+<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;&#160;7.&#160;Provider&#160;Connections</tspan></text>
+<text x="18" y="250"><tspan fill="#e2edf5">&#160;&#160;&#160;8.&#160;Payments&#160;&amp;&#160;SMS&#160;Health</tspan></text>
+<text x="18" y="269"><tspan fill="#e2edf5">&#160;&#160;&#160;9.&#160;Create&#160;/&#160;Verify&#160;Backups</tspan></text>
+<text x="18" y="288"><tspan fill="#e2edf5">&#160;&#160;10.&#160;Restore&#160;Backup</tspan></text>
+<text x="18" y="307"><tspan fill="#e2edf5">&#160;&#160;11.&#160;Update&#160;from&#160;GitHub</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;12.&#160;Repair&#160;&amp;&#160;Maintenance</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;13.&#160;Uninstall&#160;FlexVPN</tspan></text>
+<text x="18" y="364"><tspan fill="#e2edf5">&#160;&#160;14.&#160;Help&#160;&amp;&#160;Documentation</tspan></text>
+<text x="18" y="383"><tspan fill="#e2edf5">&#160;&#160;&#160;0.&#160;Exit</tspan></text>
+<text x="18" y="402"><tspan fill="#e2edf5">Select&#160;an&#160;option:&#160;1</tspan></text>
+</g>
+</svg>

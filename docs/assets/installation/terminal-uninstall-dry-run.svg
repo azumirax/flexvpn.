@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1749" height="469" viewBox="0 0 1749 469" role="img" aria-label="sudo flexvpn uninstall --purge --include-backups --dry-run">
+<title>sudo flexvpn uninstall --purge --include-backups --dry-run</title>
+<rect width="1749" height="469" rx="10" fill="#0f1d27"/>
+<rect width="1749" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="1749" height="10" fill="#1b2f3d"/>
+<circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
+<text x="874.5" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">sudo flexvpn uninstall --purge --include-backups --dry-run</text>
+<g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
+<text x="18" y="60"></text>
+<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="98"><tspan fill="#67e8f9" font-weight="700">FULL&#160;DATA&#160;PURGE&#160;-&#160;instance&#160;&#x27;edge&#x27;</tspan></text>
+<text x="18" y="117"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
+<text x="18" y="136"></text>
+<text x="18" y="155"><tspan fill="#e2edf5" font-weight="700">---&#160;Will&#160;be&#160;removed&#160;---</tspan></text>
+<text x="18" y="174"><tspan fill="#e2edf5">&#160;&#160;-&#160;stop&#160;and&#160;remove&#160;containers:&#160;flexvpn-edge-admin-1,&#160;flexvpn-edge-api-1,&#160;flexvpn-edge-bot-1,&#160;flexvpn-edge-db-1,&#160;flexvpn-edge-migrate-1,&#160;flexvpn-edge-payment-1,&#160;flexvpn-edge-redis-1,&#160;flexvpn-edge-worker-1</tspan></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;-&#160;remove&#160;networks:&#160;flexvpn-edge_default</tspan></text>
+<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;-&#160;remove&#160;this&#160;instance&#x27;s&#160;built&#160;images:&#160;flexvpn-edge-web:d9a2cb602a59,&#160;flexvpn-edge-backend:d9a2cb602a59</tspan></text>
+<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;-&#160;DELETE&#160;data&#160;volumes&#160;(database,&#160;Redis,&#160;configuration,&#160;receipts,&#160;app&#160;backups):&#160;flexvpn-edge_backups,&#160;flexvpn-edge_configuration,&#160;flexvpn-edge_postgres,&#160;flexvpn-edge_private-files,&#160;flexvpn-edge_redis</tspan></text>
+<text x="18" y="250"><tspan fill="#e2edf5">&#160;&#160;-&#160;DELETE&#160;/opt/flexvpn/edge&#160;(code,&#160;private&#160;settings,&#160;manifest,&#160;logs)&#160;and&#160;the&#160;instance&#160;registration</tspan></text>
+<text x="18" y="269"><tspan fill="#e2edf5">&#160;&#160;-&#160;DELETE&#160;3&#160;server&#160;backups&#160;in&#160;/var/backups/flexvpn/edge</tspan></text>
+<text x="18" y="288"></text>
+<text x="18" y="307"><tspan fill="#e2edf5" font-weight="700">---&#160;Will&#160;remain&#160;---</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;-&#160;the&#160;`flexvpn`&#160;command&#160;(still&#160;used&#160;by:&#160;main)</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;-&#160;anything&#160;published&#160;on&#160;GitHub&#160;or&#160;sent&#160;to&#160;Telegram&#160;is&#160;not&#160;affected&#160;by&#160;a&#160;server&#160;uninstall</tspan></text>
+<text x="18" y="364"><tspan fill="#e2edf5">&#160;&#160;-&#160;Docker,&#160;Git,&#160;Caddy/Nginx,&#160;other&#160;Compose&#160;projects,&#160;VPN&#160;panels,&#160;firewall&#160;and&#160;SSH:&#160;untouched</tspan></text>
+<text x="18" y="383"></text>
+<text x="18" y="402"><tspan fill="#f87171">[FAIL]</tspan><tspan fill="#e2edf5">&#160;A&#160;purge&#160;permanently&#160;deletes&#160;customers,&#160;orders,&#160;payments,&#160;wallet&#160;history,&#160;receipts&#160;and</tspan></text>
+<text x="18" y="421"><tspan fill="#f87171">[FAIL]</tspan><tspan fill="#e2edf5">&#160;audit&#160;records&#160;of&#160;this&#160;instance.&#160;It&#160;cannot&#160;be&#160;undone&#160;without&#160;a&#160;backup&#160;kept&#160;elsewhere.</tspan></text>
+<text x="18" y="440"><tspan fill="#e2edf5">&#160;&#160;Dry&#160;run:&#160;nothing&#160;was&#160;changed.</tspan></text>
+</g>
+</svg>

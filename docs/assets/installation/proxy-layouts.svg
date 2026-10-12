@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" role="img" aria-label="Supported reverse-proxy layouts">
+  <title>Supported reverse-proxy layouts</title>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#367FA7"/></marker>
+    <style>
+      text { font-family: "Segoe UI", Helvetica, Arial, sans-serif; fill: #12384f; }
+      .title { font-size: 20px; font-weight: 700; fill: #164B69; }
+      .h { font-size: 15px; font-weight: 700; fill: #164B69; }
+      .b { font-size: 13px; font-weight: 700; }
+      .s { font-size: 12px; fill: #3f5b6d; }
+      .panel { fill: #ffffff; stroke: #9bbcd1; stroke-width: 1.5; }
+      .box { fill: #eaf3fa; stroke: #367FA7; stroke-width: 1.2; }
+      .other { fill: #fff7e8; stroke: #c98a17; stroke-width: 1.2; }
+      .line { stroke: #367FA7; stroke-width: 2; fill: none; marker-end: url(#a); }
+    </style>
+  </defs>
+  <rect width="1000" height="560" fill="#F5F9FC"/>
+  <text x="30" y="38" class="title">HTTPS layouts the installer supports</text>
+  <text x="30" y="60" class="s">Diagram. In every layout the API, PostgreSQL and Redis stay private; only the two web apps and /webhooks/sms/* are public.</text>
+
+  <rect x="30" y="80" width="460" height="215" rx="12" class="panel"/>
+  <text x="48" y="106" class="h">A. Fresh server (80/443 free)</text>
+  <rect x="48" y="122" width="150" height="50" rx="8" class="box"/><text x="60" y="152" class="b">Caddy :80/:443</text>
+  <rect x="300" y="117" width="170" height="60" rx="8" class="box"/><text x="312" y="140" class="b">FlexVPN 127.0.0.1</text><text x="312" y="160" class="s">13001 / 13002 / 18000</text>
+  <path d="M198 147 L298 147" class="line"/>
+  <text x="48" y="200" class="s">The installer offers to install Caddy from the Ubuntu archive.</text>
+  <text x="48" y="220" class="s">Caddy obtains certificates automatically (needs DNS + port 80).</text>
+  <text x="48" y="240" class="s">Files: /etc/caddy/flexvpn.d/&lt;instance&gt;.caddy and one marked</text>
+  <text x="48" y="260" class="s">`import` line in /etc/caddy/Caddyfile (validated before reload).</text>
+
+  <rect x="510" y="80" width="460" height="215" rx="12" class="panel"/>
+  <text x="528" y="106" class="h">B. Existing Caddy or Nginx</text>
+  <rect x="528" y="122" width="170" height="50" rx="8" class="other"/><text x="540" y="145" class="b">your Caddy / Nginx</text><text x="540" y="162" class="s">existing sites untouched</text>
+  <rect x="780" y="117" width="170" height="60" rx="8" class="box"/><text x="792" y="140" class="b">FlexVPN 127.0.0.1</text><text x="792" y="160" class="s">13001 / 13002 / 18000</text>
+  <path d="M698 147 L778 147" class="line"/>
+  <text x="528" y="200" class="s">Caddy: one scoped site file + one import line.</text>
+  <text x="528" y="220" class="s">Nginx: /etc/nginx/conf.d/flexvpn-&lt;instance&gt;.conf using certificate</text>
+  <text x="528" y="240" class="s">files you already have (for example from certbot).</text>
+  <text x="528" y="260" class="s">`nginx -t` / `caddy validate` must pass, otherwise it is rolled back.</text>
+
+  <rect x="30" y="315" width="460" height="215" rx="12" class="panel"/>
+  <text x="48" y="341" class="h">C. 443 already used (e.g. Xray / REALITY)</text>
+  <rect x="48" y="357" width="150" height="50" rx="8" class="other"/><text x="60" y="380" class="b">Xray on :443</text><text x="60" y="397" class="s">not touched</text>
+  <rect x="48" y="417" width="150" height="40" rx="8" class="box"/><text x="60" y="442" class="b">Caddy :8443</text>
+  <rect x="300" y="412" width="170" height="50" rx="8" class="box"/><text x="312" y="442" class="b">FlexVPN 127.0.0.1</text>
+  <path d="M198 437 L298 437" class="line"/>
+  <text x="48" y="482" class="s">Origins become https://admin.example.com:8443. Certificates need</text>
+  <text x="48" y="502" class="s">port 80 free or served by your own Caddy (HTTP-01 challenge).</text>
+
+  <rect x="510" y="315" width="460" height="215" rx="12" class="panel"/>
+  <text x="528" y="341" class="h">D. Manual (Traefik, HAProxy, tunnels, panels)</text>
+  <text x="528" y="370" class="s">The installer writes ready-made snippets and prints the routes:</text>
+  <text x="528" y="394" class="b">admin.example.com  /webhooks/sms/*  → 127.0.0.1:18000</text>
+  <text x="528" y="416" class="b">admin.example.com  /                → 127.0.0.1:13001</text>
+  <text x="528" y="438" class="b">pay.example.com    /                → 127.0.0.1:13002</text>
+  <text x="528" y="466" class="s">Snippets: /opt/flexvpn/&lt;instance&gt;/proxy/Caddyfile.snippet and</text>
+  <text x="528" y="486" class="s">nginx.conf.snippet. Re-check with `sudo flexvpn doctor`.</text>
+  <text x="528" y="506" class="s">Forward X-Forwarded-Proto: https (the SMS webhook requires HTTPS).</text>
+</svg>
