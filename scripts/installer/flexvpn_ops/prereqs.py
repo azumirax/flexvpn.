@@ -246,7 +246,7 @@ def execute(runner: Runner, ui: UI, prereq_plan: PrereqPlan) -> tuple[list[str],
                 else:
                     ui.warn(
                         "systemd is not running here; start the Docker daemon yourself "
-                        "(for example `sudo dockerd &`), then rerun the installer with --resume."
+                        "(for example `sudo dockerd &`), then rerun the installer."
                     )
         except (CommandError, OSError) as error:
             raise PrereqError(f"{action.description} failed: {error}") from None
