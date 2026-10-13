@@ -274,7 +274,11 @@ same-origin only) → backend `POST /admin/auth/telegram` verifies the bot-token
 freshness (shared `verify_telegram_init_data`), maps the verified Telegram ID to an **existing**
 active admin (never creates one; every failure is one generic 401) → existing `create_admin_session`
 → the backend's `__Host-flexvpn_admin_session` cookie (Secure, HttpOnly, SameSite=Strict, no Domain)
-is relayed byte for byte by the BFF. The credential is never in a body, URL, storage or log;
+is relayed byte for byte by the BFF. Telegram Web frames the app from `web.telegram.org`, where
+browsers refuse Strict cookies, so for a framed launch (client sends `embedded: true`) the BFF
+only switches that cookie to `SameSite=None; Partitioned` (CHIPS, scoped to the embedding site);
+native clients run top-level and keep Strict. The verifier parses the initData `user` as
+Telegram's WebAppUser (no `is_bot` field). The credential is never in a body, URL, storage or log;
 initData is not reused afterwards. The BFF forwards the cookie server-side to `/admin/me`,
 `/admin/audit` and `/admin/session/logout`; mutations need exact Origin plus `X-FlexVPN-CSRF`.
 Payment sessions/tokens cannot authenticate admin endpoints (distinct cookie, prefix and tables).

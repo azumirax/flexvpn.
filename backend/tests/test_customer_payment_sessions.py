@@ -38,9 +38,9 @@ def signed_init_data(
     values = {
         "auth_date": str(int((auth_date or datetime.now(UTC)).timestamp())),
         "user": json.dumps(
+            # Real WebAppUser shape: Telegram never sends `is_bot` in the user field.
             {
                 "id": telegram_id,
-                "is_bot": False,
                 "first_name": "کاربر",
                 "username": f"user_{telegram_id}",
             },
@@ -160,6 +160,53 @@ def test_invalid_or_expired_init_data_is_rejected(bootstrap_config):
     )
     with pytest.raises(PaymentAuthenticationRequired):
         verify_telegram_init_data(old, bootstrap_config.bot_token, max_age_seconds=300)
+
+
+def client_init_data(bot_token, user: dict[str, object]) -> str:
+    """Byte-shaped like Telegram client initData, including fields this verifier ignores."""
+    values = {
+        "auth_date": str(int(datetime.now(UTC).timestamp())),
+        "chat_instance": "-1234567890123456789",
+        "chat_type": "sender",
+        "query_id": "AAHdF6IQAAAAAN0XohDhrOrc",
+        "signature": "c3ludGhldGljLXNpZ25hdHVyZQ",
+        "user": json.dumps(user, ensure_ascii=False, separators=(",", ":")).replace("/", "\\/"),
+    }
+    check = "\n".join(f"{key}={values[key]}" for key in sorted(values))
+    secret = hmac.new(b"WebAppData", bot_token.get_secret_value().encode(), hashlib.sha256).digest()
+    values["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(values)
+
+
+def test_real_client_web_app_user_without_is_bot_is_verified(bootstrap_config):
+    # Regression: the Bot API User model requires `is_bot`, which WebAppUser never carries, so
+    # every genuine Mini App proof was rejected after its signature had already verified.
+    user = {
+        "id": 100000001,
+        "first_name": "مدیر",
+        "last_name": "اصلی",
+        "username": "owner",
+        "language_code": "fa",
+        "is_premium": True,
+        "allows_write_to_pm": True,
+        "photo_url": "https://t.me/i/userpic/320/synthetic.svg",
+    }
+    principal = verify_telegram_init_data(
+        client_init_data(bootstrap_config.bot_token, user),
+        bootstrap_config.bot_token,
+        max_age_seconds=300,
+    )
+    assert principal.user.id == 100000001 and not principal.user.is_bot
+
+
+def test_bot_flagged_web_app_user_is_rejected(bootstrap_config):
+    bot = {"id": 100000001, "is_bot": True, "first_name": "bot"}
+    with pytest.raises(PaymentAuthenticationRequired):
+        verify_telegram_init_data(
+            client_init_data(bootstrap_config.bot_token, bot),
+            bootstrap_config.bot_token,
+            max_age_seconds=300,
+        )
 
 
 def test_init_data_without_optional_query_id_is_valid(bootstrap_config):

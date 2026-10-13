@@ -40,14 +40,26 @@ STAFF_ID = 100000002
 CUSTOMER_ID = 100000003
 
 
-def signed(token: SecretStr, telegram_id: int, *, age: int = 0, tamper: bool = False) -> str:
+def signed(
+    token: SecretStr, telegram_id: int, *, age: int = 0, tamper: bool = False, bot: bool = False
+) -> str:
+    # Shaped like real client initData: WebAppUser has no `is_bot`, Telegram escapes "/" in
+    # JSON, and the Ed25519 `signature` field is covered by the bot-token hash.
+    user: dict[str, object] = {
+        "id": telegram_id,
+        "first_name": "x",
+        "username": "spoof",
+        "language_code": "fa",
+        "allows_write_to_pm": True,
+        "photo_url": "https://t.me/i/userpic/320/synthetic.svg",
+    }
+    if bot:
+        user["is_bot"] = True
     values = {
         "auth_date": str(int((datetime.now(UTC) - timedelta(seconds=age)).timestamp())),
         "query_id": f"q-{uuid4()}",
-        "user": json.dumps(
-            {"id": telegram_id, "is_bot": False, "first_name": "x", "username": "spoof"},
-            separators=(",", ":"),
-        ),
+        "signature": "c3ludGhldGljLXNpZ25hdHVyZQ",
+        "user": json.dumps(user, separators=(",", ":")).replace("/", "\\/"),
     }
     check = "\n".join(f"{key}={values[key]}" for key in sorted(values))
     secret = hmac.new(b"WebAppData", token.get_secret_value().encode(), hashlib.sha256).digest()
@@ -140,11 +152,7 @@ def test_invalid_proof_or_non_admin_gets_one_generic_denial(
         "tampered": {"init_data": signed(token, CUSTOMER_ID, tamper=True)},
         "customer": {"init_data": signed(token, CUSTOMER_ID)},
         "unlinked": {"init_data": signed(token, 999999999)},
-        "bot": {
-            "init_data": signed(token, OWNER_ID).replace(
-                "%22is_bot%22%3Afalse", "%22is_bot%22%3Atrue"
-            )
-        },
+        "bot": {"init_data": signed(token, OWNER_ID, bot=True)},
     }
     response = world.post("/admin/auth/telegram", headers=CSRF, json=bodies[case])
     assert response.status_code in {401, 422}
