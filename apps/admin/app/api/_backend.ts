@@ -43,6 +43,17 @@ export function fail(status: number, error: string): NextResponse {
   return NextResponse.json({ error }, { status, headers: privateHeaders });
 }
 
+// Telegram Web frames the Mini App from web.telegram.org, where browsers neither store nor send
+// SameSite=Strict cookies. A framed login therefore gets a SameSite=None cookie partitioned
+// (CHIPS) to the embedding site; native clients run top-level and keep SameSite=Strict.
+// Mutations stay guarded by sameOrigin() here and the backend's Origin + CSRF header check.
+const STRICT = /; SameSite=strict(?=;|$)/i;
+
+export function embeddedSessionCookie(cookie: string): string | null {
+  if (!STRICT.test(cookie) || /; Partitioned(?=;|$)/i.test(cookie)) return null;
+  return `${cookie.replace(STRICT, "; SameSite=None")}; Partitioned`;
+}
+
 export function clearSession(response: NextResponse): NextResponse {
   response.cookies.set(SESSION_COOKIE, "", {
     httpOnly: true,
@@ -52,6 +63,11 @@ export function clearSession(response: NextResponse): NextResponse {
     expires: new Date(0),
     maxAge: 0,
   });
+  // Appended after cookies.set, which rewrites every Set-Cookie of the same name.
+  response.headers.append(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Secure; HttpOnly; SameSite=None; Partitioned`,
+  );
   return response;
 }
 

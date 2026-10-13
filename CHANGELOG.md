@@ -34,6 +34,12 @@ No release has been tagged yet.
 - Installed instances trust `X-Forwarded-*` from their own Docker network gateway so SMS
   webhooks proxied over HTTPS are accepted (plain HTTP is still refused).
 - Generated Nginx sites add an IPv6 listener only when the host supports IPv6.
+- Admin and payment Mini App sign-in rejected every real Telegram client with 401: the Mini App
+  `user` field (WebAppUser) has no `is_bot`, but it was parsed with the Bot API `User` model,
+  which requires it. Test fixtures now use the real client payload shape.
+- Admin Mini App in Telegram Web: the framed app now receives its session as a partitioned
+  (CHIPS) `SameSite=None` cookie, because browsers refuse `SameSite=Strict` cookies inside
+  the `web.telegram.org` frame. Native Telegram clients keep `SameSite=Strict`.
 
 Earlier development (Phases 1–6: bot, payment Mini App, Flex OS, payments, SMS matching,
 wallet, referrals, refunds, PasarGuard provider, backups) is documented in the checkpoint files

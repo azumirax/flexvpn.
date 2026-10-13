@@ -29,6 +29,14 @@ function telegramInitData(): string {
   return typeof app?.initData === "string" ? app.initData : "";
 }
 
+function framed(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
 export type FailReason =
   | "forbidden" | "invalid" | "unavailable" | "unauthenticated" | "not_found" | "conflict";
 export type ApiResult<T> =
@@ -56,12 +64,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const start = useCallback(() => {
     setState({ status: "loading" });
-    void sharedBootstrap(fetch, telegramInitData()).then(setState);
+    void sharedBootstrap(fetch, telegramInitData(), framed()).then(setState);
   }, []);
 
   useEffect(() => {
     let live = true;
-    void sharedBootstrap(fetch, telegramInitData()).then((next) => live && setState(next));
+    void sharedBootstrap(fetch, telegramInitData(), framed()).then((next) => live && setState(next));
     return () => {
       live = false;
     };

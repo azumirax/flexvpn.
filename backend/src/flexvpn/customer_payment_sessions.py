@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl
 from uuid import UUID
 
-from aiogram.types import User as TelegramUser
+from aiogram.utils.web_app import WebAppUser
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -34,7 +34,7 @@ class PaymentAuthenticationRequired(Exception):
 
 @dataclass(frozen=True)
 class VerifiedTelegramWebAppPrincipal:
-    user: TelegramUser
+    user: WebAppUser
     init_data_digest: str
     authenticated_at: datetime
 
@@ -110,8 +110,10 @@ def verify_telegram_init_data(
     age = (checked_at - authenticated_at).total_seconds()
     if age < -FUTURE_TOLERANCE_SECONDS or age > max_age_seconds:
         raise PaymentAuthenticationRequired("Payment authentication required")
+    # Mini App `user` is a WebAppUser, not a Bot API User: Telegram omits `is_bot` there, so
+    # the Bot API model (where it is required) would reject every real client.
     try:
-        user = TelegramUser.model_validate_json(values.get("user", ""))
+        user = WebAppUser.model_validate_json(values.get("user", ""))
     except (ValidationError, ValueError):
         raise PaymentAuthenticationRequired("Payment authentication required") from None
     if user.is_bot or not 0 < user.id < 2**63:

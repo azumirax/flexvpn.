@@ -1,6 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { SESSION_COOKIE, backendUrl, clearSession, fail, privateHeaders, sameOrigin } from "../_backend";
+import {
+  SESSION_COOKIE,
+  backendUrl,
+  clearSession,
+  embeddedSessionCookie,
+  fail,
+  privateHeaders,
+  sameOrigin,
+} from "../_backend";
 
 export const runtime = "nodejs";
 
@@ -12,10 +20,11 @@ export async function POST(request: NextRequest) {
   } catch {
     return fail(400, "invalid");
   }
-  const initData = (body as { init_data?: unknown } | null)?.init_data;
+  const { init_data: initData, embedded } = (body ?? {}) as { init_data?: unknown; embedded?: unknown };
   if (typeof initData !== "string" || !initData || initData.length > 8192) {
     return fail(400, "invalid");
   }
+  if (embedded !== undefined && typeof embedded !== "boolean") return fail(400, "invalid");
   let upstream: Response;
   try {
     upstream = await fetch(backendUrl("/admin/auth/telegram"), {
@@ -34,12 +43,14 @@ export async function POST(request: NextRequest) {
   if (upstream.status === 401 || upstream.status === 403) {
     return clearSession(fail(401, "unauthenticated"));
   }
-  const cookie = upstream.headers
+  const issued = upstream.headers
     .getSetCookie()
     .find((value) => value.startsWith(`${SESSION_COOKIE}=fvas_`));
+  // The backend's Secure/HttpOnly/SameSite=Strict cookie is relayed byte for byte (only the
+  // SameSite mode changes for a framed Telegram Web launch); the credential never appears in
+  // a body, URL or script-readable storage.
+  const cookie = issued && embedded ? embeddedSessionCookie(issued) : issued;
   if (upstream.status !== 204 || !cookie) return fail(502, "unavailable");
-  // The backend's Secure/HttpOnly/SameSite=Strict cookie is relayed byte for byte; the
-  // credential never appears in a body, URL or script-readable storage.
   const response = new NextResponse(null, { status: 204, headers: privateHeaders });
   response.headers.append("Set-Cookie", cookie);
   return response;

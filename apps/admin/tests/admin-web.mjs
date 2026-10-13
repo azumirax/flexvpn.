@@ -749,6 +749,22 @@ function script(steps) {
   assert.equal((await bootstrapSession(s.fetcher, "")).status, "no-telegram");
   assert.deepEqual(s.calls, ["GET /api/me"]);
 }
+{
+  // The framed (Telegram Web) flag rides with the proof; top-level launches send false.
+  const bodies = [];
+  const capture = () => async (url, init) => {
+    if (url === "/api/auth") {
+      bodies.push(JSON.parse(init.body));
+      return reply(204);
+    }
+    return bodies.length ? reply(200, profile) : reply(401);
+  };
+  assert.equal((await bootstrapSession(capture(), "proof")).status, "ready");
+  assert.deepEqual(bodies, [{ init_data: "proof", embedded: false }]);
+  bodies.length = 0;
+  assert.equal((await sharedBootstrap(capture(), "framed-proof", true)).status, "ready");
+  assert.deepEqual(bodies, [{ init_data: "framed-proof", embedded: true }]);
+}
 assert.equal((await bootstrapSession(script([reply(401), reply(401)]).fetcher, "proof")).status, "denied");
 assert.equal((await bootstrapSession(script([reply(401), reply(204), reply(401)]).fetcher, "p")).status, "denied");
 assert.equal((await bootstrapSession(script([reply(401), reply(503)]).fetcher, "p")).status, "error");
@@ -954,10 +970,42 @@ try {
   assert.equal(observed.auth[0].headers.origin, origin);
   assert.equal(observed.auth[0].headers["x-flexvpn-csrf"], "1");
 
-  // Failures are generic and clear the cookie; no backend detail leaks.
+  assert.doesNotMatch(setCookie, /Partitioned|SameSite=None/i);
+  assert.deepEqual(JSON.parse(observed.auth[0].body), { init_data: "good-proof" });
+
+  // Telegram Web frames the app: Strict cookies are refused there, so a framed login gets the
+  // same credential as a CHIPS cookie partitioned to the embedding site. The flag never reaches
+  // the backend and grants nothing.
+  const framed = await fetch(`${origin}/api/auth`, {
+    method: "POST", headers: same, body: JSON.stringify({ init_data: "good-proof", embedded: true }),
+  });
+  assert.equal(framed.status, 204);
+  const framedCookies = framed.headers.getSetCookie();
+  assert.equal(framedCookies.length, 1);
+  assert.match(framedCookies[0], new RegExp(`^${cookieName}=${credential}`));
+  for (const attribute of [/; HttpOnly/i, /; Secure/i, /; SameSite=None/i, /; Path=\//i, /; Partitioned$/i]) {
+    assert.match(framedCookies[0], attribute);
+  }
+  assert.doesNotMatch(framedCookies[0], /SameSite=strict|Domain/i);
+  assert.deepEqual(JSON.parse(observed.auth.at(-1).body), { init_data: "good-proof" });
+  const authCalls = observed.auth.length;
+  for (const embedded of ["true", 1, null]) {
+    const response = await fetch(`${origin}/api/auth`, {
+      method: "POST", headers: same, body: JSON.stringify({ init_data: "good-proof", embedded }),
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(observed.auth.length, authCalls);
+
+  // Failures are generic and clear the cookie in both modes; no backend detail leaks.
   const bad = await login("forged");
   assert.equal(bad.status, 401);
   assert.match(bad.headers.get("set-cookie") ?? "", /Max-Age=0/i);
+  const cleared = bad.headers.getSetCookie();
+  assert.equal(cleared.length, 2);
+  assert.ok(cleared.every((value) => value.startsWith(`${cookieName}=;`) && /Max-Age=0/i.test(value)));
+  assert.ok(cleared.some((value) => /SameSite=strict/i.test(value) && !/Partitioned/i.test(value)));
+  assert.ok(cleared.some((value) => /SameSite=None/i.test(value) && /; Partitioned$/i.test(value)));
   assert.equal((await bad.text()).includes("private backend error"), false);
 
   // Cross-site, missing origin, malformed and oversized bodies never reach the backend.
