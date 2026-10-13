@@ -36,7 +36,12 @@ async function readProfile(response: Response): Promise<AdminProfile | null> {
   return null;
 }
 
-export async function bootstrapSession(fetcher: Fetcher, initData: string): Promise<SessionState> {
+// `embedded` (framed by Telegram Web) only selects the cookie partitioning; it grants nothing.
+export async function bootstrapSession(
+  fetcher: Fetcher,
+  initData: string,
+  embedded = false,
+): Promise<SessionState> {
   try {
     let me = await fetcher("/api/me", { cache: "no-store" });
     if (me.status === 401) {
@@ -44,7 +49,7 @@ export async function bootstrapSession(fetcher: Fetcher, initData: string): Prom
       const auth = await fetcher("/api/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ init_data: initData }),
+        body: JSON.stringify({ init_data: initData, embedded }),
         cache: "no-store",
       });
       if (auth.status === 401 || auth.status === 403) return { status: "denied" };
@@ -66,10 +71,14 @@ export async function bootstrapSession(fetcher: Fetcher, initData: string): Prom
 // session and may use a fresh proof. initData is never persisted.
 const inflight = new Map<string, Promise<SessionState>>();
 
-export function sharedBootstrap(fetcher: Fetcher, initData: string): Promise<SessionState> {
+export function sharedBootstrap(
+  fetcher: Fetcher,
+  initData: string,
+  embedded = false,
+): Promise<SessionState> {
   const pending = inflight.get(initData);
   if (pending) return pending;
-  const run = bootstrapSession(fetcher, initData).finally(() => inflight.delete(initData));
+  const run = bootstrapSession(fetcher, initData, embedded).finally(() => inflight.delete(initData));
   inflight.set(initData, run);
   return run;
 }
