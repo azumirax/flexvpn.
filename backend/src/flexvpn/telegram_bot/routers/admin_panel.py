@@ -25,18 +25,27 @@ from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
+from flexvpn.telegram_bot.presentation import admin_heading
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
     button,
-    edit_or_send,
     incoming_attachment,
     keyboard,
     safe,
     send_file,
 )
+from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="admin-panel")
+
+
+async def edit_or_send(
+    event: Message | CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None
+) -> object:
+    """Admin screens share the quick panel's heading style (Admin-mappable icon)."""
+    return await _show(event, admin_heading(text), reply_markup)
+
 
 DENIED = "دسترسی ندارید."
 STALE = "این تیکت هم‌زمان توسط ادمین دیگری تغییر کرده است؛ صفحه بروزرسانی شد."
@@ -167,7 +176,11 @@ def admin_ticket_markup(view: AdminTicketView) -> InlineKeyboardMarkup:
             rows.append(
                 [
                     button("پاسخ", callback_data=cb("adm-tr", ticket.id, version), style="primary"),
-                    button("بستن", callback_data=cb("adm-tx", ticket.id, version, "close")),
+                    button(
+                        "بستن",
+                        callback_data=cb("adm-tx", ticket.id, version, "close"),
+                        style="success",
+                    ),
                 ]
             )
             rows.append(
@@ -186,7 +199,13 @@ def admin_ticket_markup(view: AdminTicketView) -> InlineKeyboardMarkup:
             )
         else:
             rows.append(
-                [button("بازگشایی", callback_data=cb("adm-tx", ticket.id, version, "reopen"))]
+                [
+                    button(
+                        "بازگشایی",
+                        callback_data=cb("adm-tx", ticket.id, version, "reopen"),
+                        style="primary",
+                    )
+                ]
             )
     attachments = [item for item in view.messages if item.has_attachment]
     rows.extend(
@@ -364,7 +383,7 @@ async def reply(
         await show_admin_ticket(message, customer, bot_domain, ticket_id)
         return
     except AttachmentTooLarge:
-        await message.answer("فایل باید تصویر یا PDF تا ۱۰ مگابایت باشد.")
+        await message.answer("فایل باید تصویر یا PDF تا 10 مگابایت باشد.")
         return
     except (PermissionDenied, PermissionError):
         await state.clear()

@@ -10,6 +10,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.support import CATEGORIES, MAX_ATTACHMENT_BYTES, TicketView
+from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
@@ -22,7 +23,6 @@ from flexvpn.telegram_bot.ui import (
     edit_or_send,
     incoming_attachment,
     keyboard,
-    safe,
     send_file,
 )
 
@@ -31,8 +31,8 @@ router = Router(name="support")
 STATUS = {"open": "باز", "closed": "بسته"}
 AWAITING = {"admin": "در انتظار پاسخ پشتیبانی", "customer": "پاسخ داده شد"}
 ERRORS = {
-    "attachment": "فقط تصویر (JPG، PNG، WEBP) یا فایل PDF تا ۱۰ مگابایت پذیرفته می‌شود.",
-    "limit": "حداکثر ۳ تیکت باز می‌توانید داشته باشید. ابتدا یکی از تیکت‌ها را ببندید.",
+    "attachment": "فقط تصویر (JPG، PNG، WEBP) یا فایل PDF تا 10 مگابایت پذیرفته می‌شود.",
+    "limit": "حداکثر 3 تیکت باز می‌توانید داشته باشید. ابتدا یکی از تیکت‌ها را ببندید.",
     "empty": "پیام خالی است؛ متن یا فایل بفرستید.",
     "closed": "این تیکت بسته شده است.",
 }
@@ -49,18 +49,26 @@ def _source(message: Message) -> str:
 
 def ticket_text(view: TicketView) -> str:
     ticket = view.ticket
-    lines = [
-        f"<b>تیکت #{ticket.number}</b> — {CATEGORIES.get(ticket.category, '')}",
-        f"وضعیت: <b>{STATUS[ticket.status]}</b>"
-        + (f" — {AWAITING[ticket.awaiting]}" if ticket.status == "open" else ""),
-        "",
-    ]
-    for item in view.messages:
+    status = STATUS[ticket.status] + (
+        f" — {AWAITING[ticket.awaiting]}" if ticket.status == "open" else ""
+    )
+    content = p.screen(
+        p.Title(
+            "support", f"تیکت {p.ltr(f'#{ticket.number}')} — {CATEGORIES.get(ticket.category, '')}"
+        ),
+        p.fields(p.Field("وضعیت", status, "success" if ticket.status == "open" else "info")),
+    )
+    # Newest messages are what the customer came for; older ones are kept within the limit.
+    budget = 3000
+    for item in reversed(view.messages):
+        body = item.body[:600] if item.body else ""
+        budget -= len(body) + 80
+        if budget < 0:
+            break
         who = "پشتیبانی" if item.author == "admin" else "شما"
-        body = safe(item.body[:600]) if item.body else ""
-        attachment = " 📎" if item.has_attachment else ""
-        lines.append(f"<b>{who}</b> · {jalali(item.created_at)}{attachment}\n{body}".rstrip())
-    return "\n".join(lines)[:3900]
+        header = (p.Bold(who), " · ", jalali(item.created_at), " 📎" if item.has_attachment else "")
+        content.blocks.insert(2, p.quote(header, *body.splitlines()))
+    return content.html()
 
 
 def ticket_markup(view: TicketView) -> InlineKeyboardMarkup:
@@ -69,18 +77,32 @@ def ticket_markup(view: TicketView) -> InlineKeyboardMarkup:
     if ticket.status == "open":
         rows.append(
             [
-                button("ارسال پیام", callback_data=cb("tk-reply", ticket.id), style="primary"),
-                button("بستن تیکت", callback_data=cb("tk-close", ticket.id)),
+                button(
+                    "ارسال پیام",
+                    callback_data=cb("tk-reply", ticket.id),
+                    style="primary",
+                    icon="edit",
+                ),
+                button("بستن تیکت", callback_data=cb("tk-close", ticket.id), icon="success"),
             ]
         )
     elif view.can_reopen:
-        rows.append([button("بازگشایی تیکت", callback_data=cb("tk-open", ticket.id))])
+        rows.append(
+            [
+                button(
+                    "بازگشایی تیکت",
+                    callback_data=cb("tk-open", ticket.id),
+                    style="primary",
+                    icon="renew",
+                )
+            ]
+        )
     attachments = [item for item in view.messages if item.has_attachment]
     rows.extend(
-        [button(f"پیوست {index}", callback_data=cb("tk-file", item.id))]
+        [button(f"پیوست {index}", callback_data=cb("tk-file", item.id), icon="download")]
         for index, item in enumerate(attachments[-3:], start=1)
     )
-    rows.append([button("بروزرسانی", callback_data=cb("tk", ticket.id))])
+    rows.append([button("بروزرسانی", callback_data=cb("tk", ticket.id), icon="renew")])
     return keyboard(add_navigation(rows, Navigation(2, "tk:list")))
 
 
@@ -90,24 +112,29 @@ async def support_home(
 ) -> None:
     config = await asyncio.to_thread(bot_domain.support, customer)
     rows = [
-        [button("تیکت جدید", callback_data="tk:new", style="primary")],
-        [button("تیکت‌های من", callback_data="tk:list")],
+        [button("تیکت جدید", callback_data="tk:new", style="primary", icon="edit")],
+        [button("تیکت‌های من", callback_data="tk:list", icon="history")],
     ]
     if config.contact_url:
-        rows.append([button(config.label, url=str(config.contact_url))])
-    text = "<b>پشتیبانی</b>\nسؤال یا مشکل خود را با ثبت تیکت مطرح کنید."
-    if config.message:
-        text += f"\n\n{safe(config.message)}"
+        rows.append([button(config.label, url=str(config.contact_url), icon="support")])
+    text = p.screen(
+        p.Title("support", "پشتیبانی"),
+        p.line("سؤال یا مشکل خود را با ثبت تیکت مطرح کنید."),
+        p.quote(*config.message.splitlines()) if config.message else None,
+    ).html()
     await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
 
 
 @router.callback_query(F.data == "tk:new")
 async def new_ticket(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
-    rows = [[button(title, callback_data=f"tk-cat:{key}")] for key, title in CATEGORIES.items()]
+    rows = [
+        [button(title, callback_data=f"tk-cat:{key}", style="primary")]
+        for key, title in CATEGORIES.items()
+    ]
     await edit_or_send(
         callback,
-        "<b>تیکت جدید</b>\nموضوع تیکت را انتخاب کنید.",
+        p.screen(p.Title("edit", "تیکت جدید"), p.line("موضوع تیکت را انتخاب کنید.")).html(),
         keyboard(add_navigation(rows, Navigation(2, "menu:support"))),
     )
 
@@ -123,8 +150,11 @@ async def ticket_category(callback: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(ticket_category=category, payment_attempt=None)
     await edit_or_send(
         callback,
-        f"<b>{CATEGORIES[category]}</b>\n"
-        "پیام خود را بنویسید. می‌توانید یک تصویر یا فایل PDF هم همراه توضیح بفرستید.",
+        p.screen(
+            p.Title("support", CATEGORIES[category]),
+            p.line("پیام خود را بنویسید."),
+            p.note("می‌توانید یک تصویر یا فایل PDF هم همراه توضیح بفرستید."),
+        ).html(),
         keyboard(add_navigation([], Navigation(3, "tk:new"))),
     )
 
@@ -184,7 +214,9 @@ async def ticket_message(
         await message.answer(ERRORS["attachment"])
         return
     await state.clear()
-    await message.answer("✅ تیکت شما ثبت شد. پاسخ پشتیبانی همین‌جا اطلاع داده می‌شود.")
+    await message.answer(
+        f"{p.icon('success')} تیکت شما ثبت شد. پاسخ پشتیبانی همین‌جا اطلاع داده می‌شود."
+    )
     await _show_ticket(message, view)
 
 
@@ -198,13 +230,17 @@ async def ticket_list(
             button(
                 f"#{item.number} — {CATEGORIES.get(item.category, '')} — {STATUS[item.status]}",
                 callback_data=cb("tk", item.id),
+                style="primary" if item.status == "open" else None,
             )
         ]
         for item in tickets
     ]
-    text = "<b>تیکت‌های من</b>" if tickets else "هنوز تیکتی ثبت نکرده‌اید."
+    text = p.screen(
+        p.Title("history", "تیکت‌های من"),
+        p.line("یک تیکت را انتخاب کنید.") if tickets else p.line("هنوز تیکتی ثبت نکرده‌اید."),
+    ).html()
     if not tickets:
-        rows.append([button("تیکت جدید", callback_data="tk:new", style="primary")])
+        rows.append([button("تیکت جدید", callback_data="tk:new", style="primary", icon="edit")])
     await edit_or_send(
         callback, text, keyboard(add_navigation(rows, Navigation(2, "menu:support")))
     )
@@ -246,7 +282,10 @@ async def ticket_reply_start(
     await state.update_data(ticket_id=pack_uuid(ticket_id))
     await edit_or_send(
         callback,
-        f"پیام خود برای تیکت #{view.ticket.number} را بفرستید (متن، تصویر یا PDF).",
+        p.screen(
+            p.Title("edit", f"پاسخ به تیکت {p.ltr(f'#{view.ticket.number}')}"),
+            p.line("پیام خود را بفرستید (متن، تصویر یا PDF)."),
+        ).html(),
         keyboard(add_navigation([], Navigation(3, cb("tk", ticket_id)))),
     )
 
@@ -297,10 +336,23 @@ async def ticket_close_confirm(callback: CallbackQuery) -> None:
     except ValueError:
         await callback.answer("درخواست نامعتبر است.", show_alert=True)
         return
-    rows = [[button("بله، تیکت بسته شود", callback_data=cb("tk-close-ok", ticket_id))]]
+    rows = [
+        [
+            button(
+                "بله، تیکت بسته شود",
+                callback_data=cb("tk-close-ok", ticket_id),
+                style="success",
+                icon="success",
+            )
+        ]
+    ]
     await edit_or_send(
         callback,
-        "آیا این تیکت بسته شود؟ تا ۷ روز بعد می‌توانید آن را دوباره باز کنید.",
+        p.screen(
+            p.Title("support", "بستن تیکت"),
+            p.line("آیا این تیکت بسته شود؟"),
+            p.note("تا 7 روز بعد می‌توانید آن را دوباره باز کنید."),
+        ).html(),
         keyboard(add_navigation(rows, Navigation(3, cb("tk", ticket_id)))),
     )
 

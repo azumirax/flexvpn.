@@ -1,6 +1,7 @@
 """Compact service list, detail, label, renewal and auto-renew customer UI."""
 
 import asyncio
+from functools import partial
 from uuid import UUID
 
 from aiogram import Bot, F, Router
@@ -15,26 +16,35 @@ from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
 from flexvpn.service_lifecycle import TIMELINE_LABELS, ServiceBusy, qr_png
+from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text
-from flexvpn.telegram_bot.guides import PLATFORM_NAMES, builtin_guide_text, guide_platforms
+from flexvpn.telegram_bot.guides import (
+    PLATFORM_NAMES,
+    builtin_guide,
+    builtin_guide_text,
+    configured_guide,
+    guide_platforms,
+)
+from flexvpn.telegram_bot.media_cache import Photo
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.commerce import _show_order, split_intent
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
 from flexvpn.telegram_bot.ui import (
     add_navigation,
+    answer,
     button,
     dashboard_message,
     edit_or_send,
     keyboard,
     money_toman,
-    safe,
 )
 
 router = Router(name="services")
 BUSY = "این سرویس یک سفارش یا عملیات در جریان دارد؛ پس از تکمیل یا لغو آن دوباره تلاش کنید."
+__all__ = ["builtin_guide_text"]
 
 
 class RenameService(StatesGroup):
@@ -49,6 +59,15 @@ STATE_LABELS = {
     "disabled": "غیرفعال",
     "error": "نیازمند بررسی",
     "exhausted": "حجم تمام شده",
+}
+STATE_ICONS = {
+    "provisioning": "settings",
+    "on_hold": "time",
+    "active": "success",
+    "expired": "warning",
+    "disabled": "error",
+    "error": "warning",
+    "exhausted": "traffic",
 }
 
 AUTO_STATES = {
@@ -90,44 +109,60 @@ def _usage_bar(remaining: int | None, total: int | None) -> str:
     if remaining is None or not total:
         return ""
     filled = max(0, min(10, round(10 * remaining / total)))
-    return f"{'▰' * filled}{'▱' * (10 - filled)} {round(100 * remaining / total)}٪\n"
+    return f"{'▰' * filled}{'▱' * (10 - filled)} {round(100 * remaining / total)}%"
+
+
+def service_view(service: ServiceView) -> p.Screen:
+    state = display_state(service)
+    traffic = _bytes(service.remaining_bytes)
+    if service.purchased_bytes:
+        traffic += f" از {_bytes(service.purchased_bytes)}"
+    validity = _expiry(service.expiry_at)
+    if service.remaining_seconds is not None and service.state == "active":
+        validity += f" ({-(-service.remaining_seconds // 86400)} روز مانده)"
+    bar = _usage_bar(service.remaining_bytes, service.purchased_bytes)
+    hint = STATE_HINTS.get(state)
+    return p.screen(
+        p.Title("service", service.label),
+        p.fields(
+            p.Field("وضعیت", STATE_LABELS.get(state, "نامشخص"), STATE_ICONS.get(state, "info")),
+            p.Field("پلن", service.plan_name or "—", "plan"),
+            p.Field("حجم باقی‌مانده", traffic, "traffic"),
+            p.Field("اعتبار", validity, "time"),
+        ),
+        p.line(bar) if bar else None,
+        p.note(hint) if hint else None,
+    )
 
 
 def _service_text(service: ServiceView) -> str:
-    text = (
-        f"<b>🛡️ {safe(service.label)}</b>\n"
-        f"وضعیت: <b>{STATE_LABELS.get(display_state(service), 'نامشخص')}</b>\n"
-        f"پلن: <b>{safe(service.plan_name or '—')}</b>\n"
-        f"📦 حجم باقی‌مانده: <b>{_bytes(service.remaining_bytes)}</b>"
-        + (f" از {_bytes(service.purchased_bytes)}" if service.purchased_bytes else "")
-        + "\n"
-        + _usage_bar(service.remaining_bytes, service.purchased_bytes)
-        + f"⏳ اعتبار: <b>{_expiry(service.expiry_at)}</b>"
-    )
-    if service.remaining_seconds is not None and service.state == "active":
-        days = -(-service.remaining_seconds // 86400)
-        text += f" ({days} روز مانده)"
-    hint = STATE_HINTS.get(display_state(service))
-    return text + (f"\n<i>{hint}</i>" if hint else "")
+    return service_view(service).html()
 
 
-def _card(service: ServiceView) -> bytes | None:
+CARD_VERSION = 2
+
+
+def _card(service: ServiceView) -> Photo | None:
+    """The service's compact graphic, cached by every value it shows (and its design version)."""
     from flexvpn.telegram_bot.dashboard import ServiceCardStats, render_service_card
 
     if service.state not in ("active", "on_hold", "expired", "disabled"):
         return None
     try:
-        return render_service_card(
-            ServiceCardStats(
-                service.remaining_bytes,
-                service.purchased_bytes,
-                service.remaining_seconds,
-                service.term_seconds,
-                service.state,
-            )
+        stats = ServiceCardStats(
+            service.remaining_bytes,
+            service.purchased_bytes,
+            service.remaining_seconds,
+            service.term_seconds,
+            service.state,
         )
     except ValueError:
         return None
+    return Photo(
+        ("service-card", CARD_VERSION, stats),
+        partial(render_service_card, stats),
+        filename="flexvpn-service.png",
+    )
 
 
 async def _show_service(
@@ -144,29 +179,40 @@ async def _show_service(
         return
     rows = []
     if service.kind == "paid":
-        rows.append([button("تمدید", callback_data=cb("renew", service.id), style="primary")])
+        rows.append(
+            [button("تمدید", callback_data=cb("renew", service.id), style="primary", icon="renew")]
+        )
     rows.append(
         [
-            button("لینک اتصال و QR", callback_data=cb("svc-link", service.id)),
-            button("تاریخچه", callback_data=cb("svc-tl", service.id)),
+            button(
+                "لینک اتصال و QR",
+                callback_data=cb("svc-link", service.id),
+                style="primary",
+                icon="link",
+            ),
+            button("تاریخچه", callback_data=cb("svc-tl", service.id), icon="history"),
         ]
     )
     second = [
-        button("تغییر نام", callback_data=cb("label", service.id)),
-        button("تغییر لینک", callback_data=cb("svc-rot", service.id)),
+        button("تغییر نام", callback_data=cb("label", service.id), icon="edit"),
+        button("تغییر لینک", callback_data=cb("svc-rot", service.id), icon="security"),
     ]
     if service.kind == "paid":
-        second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id)))
+        second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id), icon="auto"))
     rows.append(second)
     if service.kind == "paid":
-        rows.append([button("دریافت کد تمدید هدیه", callback_data=cb("gcode", service.id))])
-    rows.append([button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger")])
-    image = await asyncio.to_thread(_card, service)
+        rows.append(
+            [button("دریافت کد تمدید هدیه", callback_data=cb("gcode", service.id), icon="gift")]
+        )
+    rows.append(
+        [button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger", icon="trash")]
+    )
+    image = _card(service)
     markup = keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
     if image is None:
         await edit_or_send(callback, _service_text(service), markup)
     else:
-        # One concise graphic card per service; text fallback when rendering is unavailable.
+        # The approved per-service graphic: a photo screen of its own (not the Home image).
         await dashboard_message(
             callback, caption=_service_text(service), image=image, reply_markup=markup
         )
@@ -179,31 +225,42 @@ async def _show_services(
     page: int,
 ) -> None:
     listing = await asyncio.to_thread(bot_domain.services_page, customer, page)
-    rows = [
-        [
-            button(
-                f"{item.label} — {STATE_LABELS.get(display_state(item), 'نامشخص')}",
-                callback_data=cb("svc", item.id),
-            )
-        ]
-        for item in listing.items
-    ]
-    text = "<b>سرویس‌های من</b>\nیک سرویس را انتخاب کنید."
-    if not listing.items:
-        text = "هنوز سرویسی ندارید."
-        rows.append([button("خرید سرویس", callback_data="menu:buy", style="primary")])
-    elif listing.pages > 1:
-        pager = []
-        if listing.page > 0:
-            pager.append(button("قبلی ‹", callback_data=f"svcs:{listing.page - 1}"))
-        # Tapping the indicator re-renders the same page.
-        pager.append(
-            button(f"{listing.page + 1} / {listing.pages}", callback_data=f"svcs:{listing.page}")
+    rows = []
+    for item in listing.items:
+        state = display_state(item)
+        rows.append(
+            [
+                button(
+                    f"{item.label} — {STATE_LABELS.get(state, 'نامشخص')}",
+                    callback_data=cb("svc", item.id),
+                    style="primary" if state in ("active", "on_hold") else None,
+                    icon=STATE_ICONS.get(state, "service"),
+                )
+            ]
         )
-        if listing.page < listing.pages - 1:
-            pager.append(button("› بعدی", callback_data=f"svcs:{listing.page + 1}"))
-        rows.append(pager)
-    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+    content = p.screen(p.Title("service", "سرویس‌های من"))
+    if not listing.items:
+        content.add(p.line("هنوز سرویسی ندارید."), p.note("با «خرید سرویس» اولین سرویس را بسازید."))
+        rows.append([button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")])
+    else:
+        content.add(p.line("برای جزئیات، تمدید و لینک اتصال یک سرویس را انتخاب کنید."))
+        if listing.pages > 1:
+            pager = []
+            if listing.page > 0:
+                pager.append(button("قبلی ‹", callback_data=f"svcs:{listing.page - 1}"))
+            # Tapping the indicator re-renders the same page.
+            pager.append(
+                button(
+                    f"صفحه {listing.page + 1} از {listing.pages}",
+                    callback_data=f"svcs:{listing.page}",
+                )
+            )
+            if listing.page < listing.pages - 1:
+                pager.append(button("› بعدی", callback_data=f"svcs:{listing.page + 1}"))
+            rows.append(pager)
+    await edit_or_send(
+        callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
+    )
 
 
 @router.callback_query(F.data == "menu:services")
@@ -246,10 +303,12 @@ async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
         return
     await state.set_state(RenameService.waiting_label)
     await state.update_data(label_subscription=pack_uuid(subscription_id))
+    text = p.screen(
+        p.Title("edit", "تغییر نام سرویس"),
+        p.line("یک نام کوتاه فارسی یا ایموجی‌دار برای سرویس بفرستید."),
+    ).html()
     await edit_or_send(
-        callback,
-        "یک نام کوتاه فارسی یا ایموجی‌دار برای سرویس بفرستید.",
-        keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
+        callback, text, keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id))))
     )
 
 
@@ -270,16 +329,27 @@ async def label_proposal(
             message.text or "",
         )
     except (ValueError, LookupError, PermissionError):
-        await message.answer("این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید.")
+        await message.answer(
+            f"{p.icon('warning')} این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید."
+        )
         return
-    wording = (
-        f"این نام قبلاً استفاده شده است. پیشنهاد: <b>{safe(proposal.proposed)}</b>"
-        if proposal.adjusted
-        else f"نام جدید: <b>{safe(proposal.proposed)}</b>"
-    )
-    rows = [[button("تأیید نام", callback_data=cb("label-ok", proposal.id), style="success")]]
+    text = p.screen(
+        p.Title("edit", "نام جدید سرویس"),
+        p.line("این نام قبلاً استفاده شده است؛ پیشنهاد ما:") if proposal.adjusted else None,
+        p.fields(p.Field("نام", proposal.proposed, "service")),
+    ).html()
+    rows = [
+        [
+            button(
+                "تأیید نام",
+                callback_data=cb("label-ok", proposal.id),
+                style="success",
+                icon="success",
+            )
+        ]
+    ]
     await message.answer(
-        wording,
+        text,
         reply_markup=keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
     )
 
@@ -321,14 +391,15 @@ async def renewal_durations(
             button(
                 f"{duration} روز",
                 callback_data=cb("renew-days", subscription_id, duration),
+                style="primary",
+                icon="time",
             )
         ]
         for duration in durations
     ]
+    text = p.screen(p.Title("renew", "مدت تمدید"), p.line("مدت موردنظر را انتخاب کنید.")).html()
     await edit_or_send(
-        callback,
-        "<b>مدت تمدید</b>\nمدت موردنظر را انتخاب کنید.",
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
 
 
@@ -388,13 +459,21 @@ async def renewal_plans(
             button(
                 f"{plan.name} — {money_toman(plan.price_rial)} تومان",
                 callback_data=cb("renew-plan", subscription_id, plan.id),
+                style="primary",
+                icon="plan",
             )
         ]
         for plan in plans
     ]
+    text = p.screen(
+        p.Title("plan", "انتخاب پلن تمدید"),
+        p.line("پلن موردنظر را انتخاب کنید.")
+        if plans
+        else p.line("در حال حاضر پلنی برای این مدت در دسترس نیست."),
+    ).html()
     await edit_or_send(
         callback,
-        "<b>انتخاب پلن تمدید</b>",
+        text,
         keyboard(add_navigation(rows, Navigation(4, cb("renew", subscription_id)))),
     )
 
@@ -413,22 +492,32 @@ async def renewal_confirmation(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این تمدید دیگر معتبر نیست.", show_alert=True)
         return
-    text = (
-        f"<b>پیش‌نمایش تمدید {safe(preview.service.label)}</b>\n"
-        f"حجم خریداری‌شده: <b>{_bytes(preview.plan.traffic_bytes)}</b>\n"
+    content = p.screen(
+        p.Title("renew", f"پیش‌نمایش تمدید «{preview.service.label}»"),
+        p.Section("traffic", "حجم"),
     )
     if preview.resulting_bytes is not None:
-        text += (
-            f"حجم باقی‌مانده: <b>{_bytes(preview.remaining_bytes)}</b>\n"
-            f"حجم پس از تمدید: <b>{_bytes(preview.resulting_bytes)}</b>\n"
+        content.add(
+            p.fields(
+                p.Field("حجم خریداری‌شده", _bytes(preview.plan.traffic_bytes)),
+                p.Field("حجم باقی‌مانده", _bytes(preview.remaining_bytes)),
+                p.Field("حجم پس از تمدید", _bytes(preview.resulting_bytes)),
+            )
         )
     else:
-        text += "حجم باقی‌مانده سرویس حفظ می‌شود و حجم جدید به آن اضافه می‌شود.\n"
-    text += (
-        f"{_renewal_validity(preview.service.state, preview.plan.duration_days)}\n"
-        f"مبلغ: <b>{money_toman(preview.plan.price_rial)} تومان</b>\n"
-        f"کیف نقدی: {money_toman(preview.cash_available_rial)} تومان\n"
-        f"اعتبار هدیه‌ای: {money_toman(preview.promotional_available_rial)} تومان"
+        content.add(
+            p.fields(p.Field("حجم خریداری‌شده", _bytes(preview.plan.traffic_bytes))),
+            p.line("حجم باقی‌مانده سرویس حفظ می‌شود و حجم جدید به آن اضافه می‌شود."),
+        )
+    content.add(
+        p.Section("time", "زمان"),
+        p.line(p.Html(_renewal_validity(preview.service.state, preview.plan.duration_days))),
+        p.Section("payment", "پرداخت"),
+        p.fields(
+            p.Field("مبلغ", f"{money_toman(preview.plan.price_rial)} تومان"),
+            p.Field("کیف نقدی", f"{money_toman(preview.cash_available_rial)} تومان"),
+            p.Field("اعتبار هدیه‌ای", f"{money_toman(preview.promotional_available_rial)} تومان"),
+        ),
     )
     rows = [
         [
@@ -436,12 +525,13 @@ async def renewal_confirmation(
                 "تأیید و ساخت سفارش",
                 callback_data=cb("renew-buy", subscription_id, product_id, new_nonce()),
                 style="success",
+                icon="success",
             )
         ]
     ]
     await edit_or_send(
         callback,
-        text,
+        content.html(),
         keyboard(
             add_navigation(
                 rows,
@@ -482,40 +572,48 @@ async def renewal_create(
     await _show_order(callback, order.id, order.service_amount_rial, order.renewal_warning)
 
 
-def _auto_text(view: AutoRenewView) -> str:
+def _auto_view(view: AutoRenewView) -> p.Screen:
     service = view.service
-    status = "روشن" if service.auto_renew_enabled else "خاموش"
-    operation = AUTO_STATES.get(service.auto_renew_state or "", "بدون وضعیت فعال")
     triggers = []
     if view.time_enabled:
         triggers.append(f"زمان کمتر از {view.remaining_time_threshold_seconds // 3600} ساعت")
     if view.traffic_enabled:
         triggers.append(f"حجم کمتر از {_bytes(view.remaining_traffic_threshold_bytes)}")
-    trigger_text = " یا ".join(triggers) if triggers else "در حال حاضر غیرفعال"
-    return (
-        f"<b>تمدید خودکار — {safe(service.label)}</b>\n"
-        f"وضعیت انتخاب شما: <b>{status}</b>\n"
-        f"وضعیت عملیاتی: <b>{operation}</b>\n"
-        f"شرط اجرا: {trigger_text}\n\n"
-        "تمدید خودکار فقط از موجودی کیف پول انجام می‌شود و پرداخت بانکی خودکار ندارد."
-        + _recovery_text(view)
+    content = p.screen(
+        p.Title("auto", f"تمدید خودکار — {service.label}"),
+        p.fields(
+            p.Field(
+                "انتخاب شما",
+                "روشن" if service.auto_renew_enabled else "خاموش",
+                "success" if service.auto_renew_enabled else "settings",
+            ),
+            p.Field(
+                "وضعیت عملیاتی",
+                AUTO_STATES.get(service.auto_renew_state or "", "بدون وضعیت فعال"),
+                "info",
+            ),
+            p.Field("شرط اجرا", " یا ".join(triggers) or "در حال حاضر غیرفعال", "time"),
+        ),
+        p.note("تمدید خودکار فقط از موجودی کیف پول انجام می‌شود و پرداخت بانکی خودکار ندارد."),
     )
+    if service.auto_renew_enabled and service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION":
+        quote = view.renewal_quote
+        if quote is None:
+            content.add(p.line("پلن این سرویس فعلاً در دسترس نیست؛ تمدید انجام نمی‌شود."))
+        else:
+            content.add(
+                p.Section("warning", "تأیید تمدید"),
+                p.line("موجودی شما اکنون کافی است. برای تمدید تأیید کنید:"),
+                p.fields(
+                    p.Field("پلن", quote.name, "plan"),
+                    p.Field("مبلغ از کیف پول", f"{money_toman(quote.price_rial)} تومان", "wallet"),
+                ),
+            )
+    return content
 
 
-def _recovery_text(view: AutoRenewView) -> str:
-    if not (
-        view.service.auto_renew_enabled
-        and view.service.auto_renew_state == "WAITING_TOPUP_CONFIRMATION"
-    ):
-        return ""
-    quote = view.renewal_quote
-    if quote is None:
-        return "\n\nپلن این سرویس فعلاً در دسترس نیست؛ تمدید انجام نمی‌شود."
-    return (
-        "\n\nموجودی شما اکنون کافی است. برای تمدید تأیید کنید:\n"
-        f"پلن: <b>{safe(quote.name)}</b>\n"
-        f"مبلغ: <b>{money_toman(quote.price_rial)} تومان</b> از موجودی کیف پول"
-    )
+def _auto_text(view: AutoRenewView) -> str:
+    return _auto_view(view).html()
 
 
 def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMarkup:
@@ -533,6 +631,7 @@ def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMa
                     # The shown price rides the tap so a changed price is re-shown, not charged.
                     callback_data=cb("auto-rc", subscription_id, 1, view.renewal_quote.price_rial),
                     style="success",
+                    icon="success",
                 ),
                 button("فعلاً نه", callback_data=cb("auto-rc", subscription_id, 0)),
             ]
@@ -543,6 +642,7 @@ def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMa
                 "روشن کردن" if desired else "خاموش کردن",
                 callback_data=cb("auto-set", subscription_id, int(desired)),
                 style="success" if desired else "danger",
+                icon="auto",
             )
         ]
     )
@@ -608,7 +708,10 @@ async def auto_recovery(
                 raise ValueError
             current = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
             if current.renewal_quote is None or current.renewal_quote.price_rial != int(parts[3]):
-                await callback.answer("پلن یا مبلغ تغییر کرده است؛ صفحه به‌روز شد.", show_alert=True)
+                # The alert owns this callback's answer; the refreshed screen then edits quietly.
+                await answer(
+                    callback, "پلن یا مبلغ تغییر کرده است؛ صفحه به‌روز شد.", show_alert=True
+                )
                 await edit_or_send(
                     callback, _auto_text(current), _auto_markup(current, subscription_id)
                 )
@@ -664,23 +767,39 @@ async def service_link(
     subscription_id, link = result
     value = link.get_secret_value()
     rows = [
-        [button("کپی لینک", callback_data="svc-copy", copy_value=value, style="primary")],
-        [button("نمایش QR", callback_data=cb("svc-qr", subscription_id))],
+        [
+            button(
+                "کپی لینک",
+                callback_data="svc-copy",
+                copy_value=value,
+                style="primary",
+                icon="copy",
+            )
+        ],
+        [button("نمایش QR", callback_data=cb("svc-qr", subscription_id), icon="qr")],
     ]
     guides = await asyncio.to_thread(bot_domain.guides, customer)
     platform_buttons = [
-        button(PLATFORM_NAMES[platform], callback_data=cb("svc-gd", subscription_id, platform))
+        button(
+            PLATFORM_NAMES[platform],
+            callback_data=cb("svc-gd", subscription_id, platform),
+            icon="device",
+        )
         for platform in guide_platforms(guides)
     ]
     rows.extend(platform_buttons[index : index + 2] for index in range(0, len(platform_buttons), 2))
+    # The link stays a plain copyable code entity: no directional marks inside it.
+    text = p.screen(
+        p.Title("link", "لینک اتصال"),
+        p.line(p.Code(value)),
+        p.note(
+            "این لینک شخصی است؛ آن را در اختیار دیگران قرار ندهید. "
+            "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند."
+        ),
+        p.line("برای راهنمای اتصال، دستگاه خود را انتخاب کنید.") if platform_buttons else None,
+    ).html()
     await edit_or_send(
-        callback,
-        "<b>🔗 لینک اتصال</b>\n"
-        f"<code>{safe(value)}</code>\n\n"
-        "این لینک شخصی است؛ آن را در اختیار دیگران قرار ندهید. "
-        "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند."
-        + ("\n\nبرای راهنمای اتصال، دستگاه خود را انتخاب کنید." if platform_buttons else ""),
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
 
 
@@ -721,36 +840,36 @@ async def service_guide(
                 callback_data="svc-copy",
                 copy_value=link.get_secret_value(),
                 style="primary",
+                icon="copy",
             )
         ],
     ]
+    navigation = Navigation(4, cb("svc-link", subscription_id))
     guide = next((item for item in config.platforms if item.platform == parts[2]), None)
     if guide is None:
         await edit_or_send(
             callback,
-            builtin_guide_text(parts[2]),
-            keyboard(add_navigation(rows, Navigation(4, cb("svc-link", subscription_id)))),
+            builtin_guide(parts[2]).html(),
+            keyboard(add_navigation(rows, navigation)),
         )
         return
     rows.append(
-        [button(f"دانلود {guide.recommended.name}", url=str(guide.recommended.download_url))]
+        [
+            button(
+                f"دانلود {guide.recommended.name}",
+                url=str(guide.recommended.download_url),
+                icon="download",
+            )
+        ]
     )
     rows.extend(
-        [button(f"دانلود {app.name}", url=str(app.download_url))] for app in guide.alternatives
+        [button(f"دانلود {app.name}", url=str(app.download_url), icon="download")]
+        for app in guide.alternatives
     )
-    text = (
-        f"<b>{PLATFORM_NAMES[guide.platform]} — {safe(guide.recommended.name)}</b>\n"
-        "۱. برنامه را نصب کنید.\n۲. لینک اتصال را کپی کنید.\n"
-        "۳. طبق راهنمای زیر لینک را در برنامه وارد کنید.\n\n"
-        f"{safe(guide.recommended.instructions)}"
-    )
-    for app in guide.alternatives:
-        if app.instructions:
-            text += f"\n\n<b>{safe(app.name)}</b>\n{safe(app.instructions)}"
     await edit_or_send(
         callback,
-        text[:3900],
-        keyboard(add_navigation(rows, Navigation(4, cb("svc-link", subscription_id)))),
+        configured_guide(guide, steps=True).html(),
+        keyboard(add_navigation(rows, navigation)),
     )
 
 
@@ -773,18 +892,24 @@ async def service_qr(
         return
     _, link = result
     image = await asyncio.to_thread(qr_png, link)
-    await callback.answer()
-    # Generated in memory from the current provider link; nothing is stored on disk.
+    await answer(callback)
+    # Generated in memory from the current provider link; nothing is stored on disk. A separate
+    # message by design: the link screen stays where it was.
     await callback.message.answer_photo(
         BufferedInputFile(image, filename="flexvpn-qr.png"),
-        caption="QR اتصال سرویس — این تصویر را با دیگران به اشتراک نگذارید.",
-        reply_markup=keyboard([[button("حذف این تصویر", callback_data="svc-qr-x")]]),
+        caption=p.screen(
+            p.Title("qr", "QR اتصال سرویس"),
+            p.note("این تصویر را با دیگران به اشتراک نگذارید."),
+        ).html(),
+        reply_markup=keyboard(
+            [[button("حذف این تصویر", callback_data="svc-qr-x", style="danger", icon="trash")]]
+        ),
     )
 
 
 @router.callback_query(F.data == "svc-qr-x")
 async def service_qr_delete(callback: CallbackQuery) -> None:
-    await callback.answer()
+    await answer(callback)
     if isinstance(callback.message, Message):
         try:
             await callback.message.delete()
@@ -802,10 +927,22 @@ async def service_timeline(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("تاریخچه این سرویس در دسترس نیست.", show_alert=True)
         return
-    lines = [f"• {TIMELINE_LABELS.get(kind, kind)} — {expiry_text(at)}" for kind, at in items]
+    content = p.screen(p.Title("history", "تاریخچه سرویس"))
+    if items:
+        content.add(
+            p.quote(
+                *(
+                    ("• ", TIMELINE_LABELS.get(kind, kind), " — ", expiry_text(at))
+                    for kind, at in items
+                ),
+                expandable=len(items) > 8,
+            )
+        )
+    else:
+        content.add(p.line("هنوز رویدادی ثبت نشده است."))
     await edit_or_send(
         callback,
-        "<b>تاریخچه سرویس</b>\n" + ("\n".join(lines) or "هنوز رویدادی ثبت نشده است."),
+        content.html(),
         keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
     )
 
@@ -829,22 +966,28 @@ async def service_delete_confirm(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
         return
-    text = (
-        f"<b>حذف دائمی «{safe(service.label)}»</b>\n\n"
-        "⚠️ این کار برگشت‌پذیر نیست:\n"
-        "• سرویس و لینک اتصال برای همیشه حذف می‌شود.\n"
-        "• حجم و زمان باقی‌مانده از بین می‌رود.\n"
-        "• حق درخواست بازپرداخت عادی این سرویس از بین می‌رود.\n"
-    )
+    consequences = [
+        "• سرویس و لینک اتصال برای همیشه حذف می‌شود.",
+        "• حجم و زمان باقی‌مانده از بین می‌رود.",
+        "• حق درخواست بازپرداخت عادی این سرویس از بین می‌رود.",
+    ]
     if preview.gifted:
-        text += "• این سرویس هدیه است؛ با حذف آن، حق بازپرداخت خریدار هدیه نیز از بین می‌رود.\n"
-    text += "\nسوابق پرداخت و تراکنش‌ها حفظ می‌شود."
+        consequences.append(
+            "• این سرویس هدیه است؛ با حذف آن، حق بازپرداخت خریدار هدیه نیز از بین می‌رود."
+        )
+    text = p.screen(
+        p.Title("trash", f"حذف دائمی «{service.label}»"),
+        p.line(p.Emoji("warning"), " ", p.Bold("این کار برگشت‌پذیر نیست:")),
+        p.quote(*consequences),
+        p.note("سوابق پرداخت و تراکنش‌ها حفظ می‌شود."),
+    ).html()
     rows = [
         [
             button(
                 "بله، برای همیشه حذف شود",
                 callback_data=cb("svc-del-ok", subscription_id),
                 style="danger",
+                icon="trash",
             )
         ],
         [button("انصراف", callback_data=cb("svc", subscription_id))],
@@ -872,12 +1015,26 @@ async def service_delete(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سرویس دیگر قابل حذف نیست.", show_alert=True)
         return
+    text = p.screen(
+        p.Title("success", "سرویس حذف شد"),
+        p.line("حذف از سرور به‌صورت خودکار انجام و نتیجه اطلاع داده می‌شود."),
+    ).html()
     await edit_or_send(
         callback,
-        "✅ سرویس حذف شد. حذف از سرور به‌صورت خودکار انجام و نتیجه اطلاع داده می‌شود.",
+        text,
         keyboard(
             add_navigation(
-                [[button("سرویس‌های من", callback_data="menu:services")]], Navigation(1, "nav:home")
+                [
+                    [
+                        button(
+                            "سرویس‌های من",
+                            callback_data="menu:services",
+                            style="primary",
+                            icon="service",
+                        )
+                    ]
+                ],
+                Navigation(1, "nav:home"),
             )
         ),
     )
@@ -916,14 +1073,17 @@ async def rotation_confirm(
                 "تأیید تغییر لینک",
                 callback_data=cb("svc-rot-ok", subscription_id, new_nonce()),
                 style="danger",
+                icon="security",
             )
         ],
         [button("انصراف", callback_data=cb("svc", subscription_id))],
     ]
+    text = p.screen(
+        p.Title("security", f"تغییر لینک «{service.label}»"),
+        p.line(p.Emoji("warning"), " ", ROTATION_WARNING),
+    ).html()
     await edit_or_send(
-        callback,
-        f"<b>تغییر لینک «{safe(service.label)}»</b>\n\n⚠️ {ROTATION_WARNING}",
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
 
 
@@ -932,13 +1092,26 @@ async def _rotation_status(
 ) -> None:
     rows = []
     if status == "succeeded":
-        rows.append([button("نمایش لینک جدید", callback_data=cb("svc-link", subscription_id))])
+        rows.append(
+            [
+                button(
+                    "نمایش لینک جدید",
+                    callback_data=cb("svc-link", subscription_id),
+                    style="primary",
+                    icon="link",
+                )
+            ]
+        )
     elif status in ("pending", "running", "uncertain"):
-        rows.append([button("بررسی وضعیت", callback_data=cb("svc-rot-st", subscription_id))])
+        rows.append(
+            [button("بررسی وضعیت", callback_data=cb("svc-rot-st", subscription_id), icon="renew")]
+        )
+    text = p.screen(
+        p.Title("link", "تغییر لینک"),
+        p.line(ROTATION_STATUS.get(status or "", "درخواستی برای تغییر لینک ثبت نشده است.")),
+    ).html()
     await edit_or_send(
-        callback,
-        ROTATION_STATUS.get(status or "", "درخواستی برای تغییر لینک ثبت نشده است."),
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
 
 
@@ -1004,14 +1177,27 @@ async def gift_code_issue(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
         return
-    rows = [[button("لغو این کد", callback_data=cb("gcode-x", subscription_id), style="danger")]]
+    rows = [
+        [
+            button(
+                "لغو این کد",
+                callback_data=cb("gcode-x", subscription_id),
+                style="danger",
+                icon="trash",
+            )
+        ]
+    ]
+    text = p.screen(
+        p.Title("gift", "کد تمدید هدیه"),
+        p.line(p.Code(issued.raw)),
+        p.line("این کد را برای کسی که هزینهٔ تمدید را می‌پردازد بفرستید."),
+        p.note(
+            "کد دسترسی به سرویس یا کانفیگ نمی‌دهد، فقط یک‌بار قابل استفاده است "
+            "و 48 ساعت اعتبار دارد. صدور کد جدید، کد قبلی را باطل می‌کند."
+        ),
+    ).html()
     await edit_or_send(
-        callback,
-        f"<b>کد تمدید هدیه</b>\n<code>{safe(issued.raw)}</code>\n"
-        "این کد را برای کسی که هزینهٔ تمدید را می‌پردازد بفرستید. "
-        "کد دسترسی به سرویس یا کانفیگ نمی‌دهد، فقط یک‌بار قابل استفاده است "
-        "و ۴۸ ساعت اعتبار دارد. صدور کد جدید، کد قبلی را باطل می‌کند.",
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
 
 
@@ -1027,5 +1213,5 @@ async def gift_code_revoke(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
         return
-    await callback.answer("کد لغو شد." if revoked else "کد فعالی وجود ندارد.", show_alert=True)
+    await answer(callback, "کد لغو شد." if revoked else "کد فعالی وجود ندارد.", show_alert=True)
     await _show_service(callback, bot_domain, customer, pack_uuid(subscription_id))

@@ -5,7 +5,8 @@ import logging
 from aiogram import Router
 from aiogram.types import CallbackQuery, ErrorEvent, Message
 
-from flexvpn.telegram_bot.ui import button, keyboard
+from flexvpn.telegram_bot import presentation as p
+from flexvpn.telegram_bot.ui import answer, button, keyboard
 
 router = Router(name="fallback")
 logger = logging.getLogger(__name__)
@@ -19,8 +20,10 @@ async def stale_callback(callback: CallbackQuery) -> None:
 @router.message()
 async def unexpected_message(message: Message) -> None:
     await message.answer(
-        "برای ادامه از دکمه‌های ربات استفاده کنید.",
-        reply_markup=keyboard([[button("منوی اصلی", callback_data="nav:home")]]),
+        f"{p.icon('info')} برای ادامه از دکمه‌های ربات استفاده کنید.",
+        reply_markup=keyboard(
+            [[button("منوی اصلی", callback_data="nav:home", style="primary", icon="home")]]
+        ),
     )
 
 
@@ -34,7 +37,8 @@ async def unexpected_error(event: ErrorEvent) -> bool:
     callback = event.update.callback_query
     if callback is not None:
         try:
-            await callback.answer("خطای موقتی رخ داد؛ کمی بعد دوباره تلاش کنید.", show_alert=True)
+            # No-op if the handler already answered this callback (exactly once).
+            await answer(callback, "خطای موقتی رخ داد؛ کمی بعد دوباره تلاش کنید.", show_alert=True)
         except Exception:  # noqa: BLE001 - the original failure is already logged
             logger.warning("Could not answer failed callback %s", callback.id)
     return True

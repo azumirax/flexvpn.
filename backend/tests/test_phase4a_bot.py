@@ -173,7 +173,7 @@ def test_dynamic_main_menu_labels_conditional_test_and_admin_entry():
     )
     privileged_labels = [button.text for row in privileged for button in row]
     assert any(label.endswith("تست رایگان") for label in privileged_labels)
-    assert "مدیریت ایموجی‌ها" in privileged_labels
+    assert any(label.endswith("مدیریت ایموجی‌ها") for label in privileged_labels)
 
 
 def test_membership_checkpoint_rechecks_current_state(monkeypatch):
@@ -183,7 +183,7 @@ def test_membership_checkpoint_rechecks_current_state(monkeypatch):
     async def verify(*_args, **_kwargs):
         return next(outcomes)
 
-    async def gate(event, *_args):
+    async def gate(event, *_args, **_kwargs):
         gates.append(event)
 
     monkeypatch.setattr(common, "verify_telegram_membership", verify)

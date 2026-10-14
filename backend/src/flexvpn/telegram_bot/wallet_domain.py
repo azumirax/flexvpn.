@@ -255,6 +255,6 @@ class WalletMixin:
 
 
 def joined_text(value: datetime) -> str:
-    from flexvpn.telegram_bot.formatting import jalali
+    from flexvpn.telegram_bot.formatting import jalali_date
 
-    return jalali(value).split(" - ")[0]
+    return jalali_date(value)

@@ -10,6 +10,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from flexvpn.customer_wallet import TransferLimit, WalletFeatureUnavailable
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
@@ -18,11 +19,11 @@ from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership
 from flexvpn.telegram_bot.ui import (
     add_navigation,
+    answer,
     button,
     edit_or_send,
     keyboard,
     money_toman,
-    safe,
 )
 
 router = Router(name="wallet")
@@ -68,32 +69,57 @@ async def wallet_screen(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     state: FSMContext,
+    presentation: p.Presentation | None = None,
 ) -> None:
     await state.clear()
     view = await asyncio.to_thread(bot_domain.wallet_overview, customer)
-    text = (
-        "<b>💰 کیف پول</b>\n"
-        f"موجودی نقدی: <b>{money_toman(view.cash_rial)} تومان</b>\n"
-        f"اعتبار هدیه: <b>{money_toman(view.promotional_rial)} تومان</b>\n"
-    )
-    if view.held_rial:
-        text += f"رزروشده برای سفارش در جریان: {money_toman(view.held_rial)} تومان\n"
-    text += (
-        "\n<i>اعتبار هدیه فقط برای خرید یا تمدید سرویس قابل استفاده است "
-        "و قابل انتقال یا برداشت نیست.</i>"
+    content = p.screen(
+        p.Title("wallet", "کیف پول"),
+        p.fields(
+            p.Field("موجودی نقدی", f"{money_toman(view.cash_rial)} تومان", "wallet"),
+            p.Field("اعتبار هدیه", f"{money_toman(view.promotional_rial)} تومان", "gift"),
+            p.Field("رزرو سفارش در جریان", f"{money_toman(view.held_rial)} تومان", "time")
+            if view.held_rial
+            else None,
+        ),
+        p.note(
+            "اعتبار هدیه فقط برای خرید یا تمدید سرویس قابل استفاده است "
+            "و قابل انتقال یا برداشت نیست."
+        ),
     )
     rows: list[list[InlineKeyboardButton]] = []
     if view.topup_enabled:
-        rows.append([button("شارژ کیف پول", callback_data="wallet:topup", style="primary")])
+        rows.append(
+            [button("شارژ کیف پول", callback_data="wallet:topup", style="primary", icon="payment")]
+        )
     elif view.support.contact_url:
-        text += "\n\nشارژ مستقیم فعلاً فعال نیست؛ برای شارژ با پشتیبانی هماهنگ کنید."
-        rows.append([button("درخواست شارژ از پشتیبانی", url=str(view.support.contact_url))])
-    second = [button("تراکنش‌ها", callback_data="wallet:hist:0")]
+        content.add(p.line("شارژ مستقیم فعلاً فعال نیست؛ برای شارژ با پشتیبانی هماهنگ کنید."))
+        rows.append(
+            [
+                button(
+                    "درخواست شارژ از پشتیبانی",
+                    url=str(view.support.contact_url),
+                    style="primary",
+                    icon="support",
+                )
+            ]
+        )
+    second = [button("تراکنش‌ها", callback_data="wallet:hist:0", icon="history")]
     if view.transfer_enabled:
-        second.insert(0, button("انتقال موجودی", callback_data="wallet:transfer"))
+        second.insert(
+            0,
+            button(
+                "انتقال موجودی", callback_data="wallet:transfer", style="primary", icon="transfer"
+            ),
+        )
     rows.append(second)
-    rows.append([button("درخواست‌های شارژ", callback_data="wallet:topups")])
-    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(1, "nav:home"))))
+    rows.append([button("درخواست‌های شارژ", callback_data="wallet:topups", icon="receipt")])
+    await edit_or_send(
+        callback,
+        content.html(),
+        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        rich=await p.rich_form(presentation, content),
+    )
 
 
 @router.callback_query(F.data.startswith("wallet:hist:"))
@@ -106,21 +132,25 @@ async def wallet_history(
         return
     page = int(value)
     items, more = await asyncio.to_thread(bot_domain.wallet_history, customer, page)
-    lines = []
+    content = p.screen(p.Title("history", "تراکنش‌های کیف پول"))
     for item in items:
         sign = "➕" if item.signed_rial > 0 else "➖"
         source = "هدیه" if item.source == "promotional" else "نقدی"
-        lines.append(
-            f"{sign} <b>{money_toman(abs(item.signed_rial))}</b> تومان · {safe(item.label)}"
-            f" · {source}\n<i>{jalali(item.at)}</i>"
+        content.add(
+            p.quote(
+                (sign, " ", p.Bold(f"{money_toman(abs(item.signed_rial))} تومان"), " · ", source),
+                (item.label,),
+                (p.Italic(jalali(item.at)),),
+            )
         )
-    text = "<b>تراکنش‌های کیف پول</b>\n" + ("\n".join(lines) or "هنوز تراکنشی ثبت نشده است.")
+    if not items:
+        content.add(p.line("هنوز تراکنشی ثبت نشده است."))
     pager = []
     if page > 0:
         pager.append(button("قبلی ‹", callback_data=f"wallet:hist:{page - 1}"))
     if more:
         pager.append(button("› بعدی", callback_data=f"wallet:hist:{page + 1}"))
-    await edit_or_send(callback, text, _wallet_nav([pager]))
+    await edit_or_send(callback, content.html(), _wallet_nav([pager]))
 
 
 # ---------------------------------------------------------------- top-up
@@ -142,19 +172,22 @@ async def topup_start(
         return
     await state.set_state(WalletInput.topup_amount)
     presets = [
-        button(f"{money_toman(amount)} تومان", callback_data=f"tu-amt:{amount}")
+        button(f"{money_toman(amount)} تومان", callback_data=f"tu-amt:{amount}", style="primary")
         for amount in view.topup_presets_rial
     ]
     rows = [presets[index : index + 2] for index in range(0, len(presets), 2)]
-    text = (
-        "<b>شارژ کیف پول</b>\n"
-        f"مبلغ دلخواه را به تومان بفرستید یا یکی از مبالغ را انتخاب کنید.\n"
-        f"حداقل {money_toman(view.topup_min_rial)} و حداکثر "
-        f"{money_toman(view.topup_max_rial)} تومان."
+    content = p.screen(
+        p.Title("payment", "شارژ کیف پول"),
+        p.line("مبلغ دلخواه را به تومان بفرستید یا یکی از مبالغ زیر را انتخاب کنید."),
+        p.fields(
+            p.Field("حداقل", f"{money_toman(view.topup_min_rial)} تومان"),
+            p.Field("حداکثر", f"{money_toman(view.topup_max_rial)} تومان"),
+        ),
+        p.note(p.Emoji("gift"), " برای مبالغ مشمول، پاداش اعتبار هدیه هم در نظر گرفته می‌شود.")
+        if view.bonus_enabled
+        else None,
     )
-    if view.bonus_enabled:
-        text += "\n🎁 برای مبالغ مشمول، پاداش اعتبار هدیه هم در نظر گرفته می‌شود."
-    await edit_or_send(callback, text, _wallet_nav(rows))
+    await edit_or_send(callback, content.html(), _wallet_nav(rows))
 
 
 async def _topup_confirm(
@@ -171,22 +204,25 @@ async def _topup_confirm(
         else:
             await event.answer("این مبلغ در محدوده مجاز نیست؛ مبلغ دیگری بفرستید.")
         return
-    text = f"<b>تأیید شارژ</b>\nمبلغ شارژ: <b>{money_toman(amount_rial)} تومان</b>\n"
-    if bonus:
-        text += (
-            f"🎁 پاداش: <b>{money_toman(bonus)} تومان</b> اعتبار هدیه "
-            "(پس از تأیید پرداخت، فقط برای خرید سرویس)\n"
-        )
-    text += (
-        "\nپس از تأیید، صفحه پرداخت کارت‌به‌کارت باز می‌شود. "
-        "موجودی فقط پس از تأیید پرداخت اضافه می‌شود؛ ارسال رسید به‌تنهایی شارژ نیست."
-    )
+    text = p.screen(
+        p.Title("receipt", "تأیید شارژ"),
+        p.fields(
+            p.Field("مبلغ شارژ", f"{money_toman(amount_rial)} تومان", "payment"),
+            p.Field("پاداش اعتبار هدیه", f"{money_toman(bonus)} تومان", "gift") if bonus else None,
+        ),
+        p.line(
+            "پس از تأیید، صفحهٔ پرداخت کارت‌به‌کارت باز می‌شود. موجودی فقط پس از تأیید پرداخت "
+            "اضافه می‌شود؛ ارسال رسید به‌تنهایی شارژ نیست."
+        ),
+        p.note("پاداش هدیه پس از تأیید پرداخت و فقط برای خرید سرویس است.") if bonus else None,
+    ).html()
     rows = [
         [
             button(
                 "تأیید و پرداخت",
                 callback_data=f"tu-ok:{amount_rial}:{new_nonce()}",
                 style="success",
+                icon="success",
             )
         ]
     ]
@@ -214,7 +250,9 @@ async def topup_amount(
 ) -> None:
     toman = parse_toman(message.text)
     if toman is None or toman <= 0:
-        await message.answer("مبلغ را فقط به عدد و به تومان بفرستید؛ مثلاً 500000")
+        await message.answer(
+            f"{p.icon('warning')} مبلغ را فقط به عدد و به تومان بفرستید؛ مثلاً 500000"
+        )
         return
     await _topup_confirm(message, customer, bot_domain, toman * 10)
 
@@ -233,15 +271,15 @@ async def _topup_payment(
         await callback.answer("پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
         return
     view = await asyncio.to_thread(bot_domain.topup, customer, topup_id)
-    text = (
-        "<b>پرداخت شارژ کیف پول</b>\n"
-        f"مبلغ شارژ: <b>{money_toman(view.amount_rial)} تومان</b>\n"
-        "مبلغ دقیق قابل واریز و شماره کارت در صفحه پرداخت نمایش داده می‌شود. "
-        "پس از واریز، رسید را همان‌جا ارسال کنید."
-    )
+    text = p.screen(
+        p.Title("payment", "پرداخت شارژ کیف پول"),
+        p.fields(p.Field("مبلغ شارژ", f"{money_toman(view.amount_rial)} تومان", "wallet")),
+        p.line("مبلغ دقیق قابل واریز، شماره کارت و مهلت پرداخت در صفحهٔ پرداخت نمایش داده می‌شود."),
+        p.note("پس از واریز، رسید را همان‌جا ارسال کنید."),
+    ).html()
     rows = [
-        [button("باز کردن صفحه پرداخت", web_app_url=url, style="primary")],
-        [button("بررسی وضعیت", callback_data=cb("tu-st", topup_id))],
+        [button("باز کردن صفحه پرداخت", web_app_url=url, style="primary", icon="payment")],
+        [button("بررسی وضعیت", callback_data=cb("tu-st", topup_id), icon="renew")],
     ]
     await edit_or_send(callback, text, _wallet_nav(rows))
 
@@ -300,7 +338,7 @@ TOPUP_DETAIL = {
     "awaiting": "منتظر واریز و ارسال رسید در صفحه پرداخت هستیم.",
     "in_review": (
         "🧾 رسید شما در حال بررسی است. پس از تأیید، موجودی اضافه می‌شود.\n"
-        "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا ۲۴ ساعت طول بکشد."
+        "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا 24 ساعت طول بکشد."
     ),
     "expired": "مهلت پرداخت تمام شده است؛ برای پرداخت دوباره روی «پرداخت» بزنید.",
     "paid": "✅ شارژ تأیید و به کیف پول اضافه شد.",
@@ -324,21 +362,39 @@ async def topup_status(
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این درخواست در دسترس نیست.", show_alert=True)
         return
-    text = f"<b>شارژ {money_toman(view.amount_rial)} تومان</b>\n"
-    if view.bonus_rial:
-        text += f"🎁 پاداش: {money_toman(view.bonus_rial)} تومان اعتبار هدیه\n"
+    content = p.screen(
+        p.Title("receipt", f"شارژ {money_toman(view.amount_rial)} تومان"),
+        p.fields(p.Field("پاداش اعتبار هدیه", f"{money_toman(view.bonus_rial)} تومان", "gift"))
+        if view.bonus_rial
+        else None,
+    )
     if detail.state == "rejected":
-        text += "⚠️ رسید تأیید نشد." + (f"\nدلیل: {safe(detail.reason)}" if detail.reason else "")
+        content.add(
+            p.line(p.Emoji("warning"), " ", p.Bold("رسید تأیید نشد.")),
+            p.quote(f"دلیل: {detail.reason}") if detail.reason else None,
+        )
     else:
-        text += TOPUP_DETAIL.get(detail.state, "در حال بررسی")
+        content.add(p.line(TOPUP_DETAIL.get(detail.state, "در حال بررسی")))
     rows = []
     if view.status == "pending" and detail.state in {"unpaid", "awaiting", "expired", "rejected"}:
-        rows.append([button("پرداخت", callback_data=cb("tu-pay", topup_id), style="primary")])
-        rows.append([button("لغو درخواست", callback_data=cb("tu-x", topup_id), style="danger")])
+        rows.append(
+            [
+                button(
+                    "پرداخت", callback_data=cb("tu-pay", topup_id), style="primary", icon="payment"
+                )
+            ]
+        )
+        rows.append(
+            [
+                button(
+                    "لغو درخواست", callback_data=cb("tu-x", topup_id), style="danger", icon="trash"
+                )
+            ]
+        )
     if detail.state in {"rejected", "in_review", "lapsed"}:
-        rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment")])
-    rows.append([button("بررسی دوباره", callback_data=cb("tu-st", topup_id))])
-    await edit_or_send(callback, text, _wallet_nav(rows, 2, "wallet:topups"))
+        rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")])
+    rows.append([button("بررسی دوباره", callback_data=cb("tu-st", topup_id), icon="renew")])
+    await edit_or_send(callback, content.html(), _wallet_nav(rows, 2, "wallet:topups"))
 
 
 @router.callback_query(F.data.startswith("tu-x:"))
@@ -356,7 +412,7 @@ async def topup_cancel(
             show_alert=True,
         )
         return
-    await callback.answer("درخواست شارژ لغو شد.")
+    await answer(callback, "درخواست شارژ لغو شد.")
     await topups_list(callback, customer, bot_domain)
 
 
@@ -370,11 +426,18 @@ async def topups_list(
             button(
                 f"{money_toman(item.amount_rial)} تومان — {TOPUP_STATES.get(item.status, '')}",
                 callback_data=cb("tu-st", item.id),
+                # Requests still awaiting payment are the ones that need an action.
+                style="primary" if item.status == "pending" else None,
             )
         ]
         for item in items
     ]
-    text = "<b>درخواست‌های شارژ</b>" + ("" if items else "\nهنوز درخواستی ثبت نکرده‌اید.")
+    text = p.screen(
+        p.Title("receipt", "درخواست‌های شارژ"),
+        p.line("برای دیدن وضعیت، یک درخواست را انتخاب کنید.")
+        if items
+        else p.line("هنوز درخواستی ثبت نکرده‌اید."),
+    ).html()
     await edit_or_send(callback, text, _wallet_nav(rows))
 
 
@@ -407,19 +470,25 @@ async def transfer_start(
                 "کپی شناسه من",
                 callback_data="account:copy",
                 copy_value=str(view.telegram_id),
+                icon="copy",
             )
         ]
     ]
-    await edit_or_send(
-        callback,
-        "<b>انتقال موجودی نقدی</b>\n"
-        f"موجودی نقدی قابل انتقال: <b>{money_toman(view.cash_rial)} تومان</b>\n"
-        f"هر انتقال: {money_toman(allowance['min_rial'])} تا "
-        f"{money_toman(allowance['max_rial'])} تومان\n\n"
-        "شناسه عددی تلگرام گیرنده را بفرستید. گیرنده باید قبلاً عضو ربات شده باشد.\n"
-        f"شناسه شما: <code>{view.telegram_id}</code>",
-        _wallet_nav(rows),
-    )
+    text = p.screen(
+        p.Title("transfer", "انتقال موجودی نقدی"),
+        p.fields(
+            p.Field("قابل انتقال", f"{money_toman(view.cash_rial)} تومان", "wallet"),
+            p.Field(
+                "هر انتقال",
+                f"{money_toman(allowance['min_rial'])} تا "
+                f"{money_toman(allowance['max_rial'])} تومان",
+            ),
+            p.Field("شناسه شما", p.Code(str(view.telegram_id)), "id"),
+        ),
+        p.line("شناسه عددی تلگرام گیرنده را بفرستید."),
+        p.note("گیرنده باید قبلاً عضو ربات شده باشد."),
+    ).html()
+    await edit_or_send(callback, text, _wallet_nav(rows))
 
 
 @router.message(WalletInput.transfer_recipient)
@@ -435,16 +504,22 @@ async def transfer_recipient(
             raise LookupError("Invalid ID")
         recipient = await asyncio.to_thread(bot_domain.transfer_recipient, customer, value)
     except (LookupError, ValueError, WalletFeatureUnavailable):
-        await message.answer("گیرنده با این شناسه پیدا نشد یا امکان دریافت ندارد.")
+        await message.answer(
+            f"{p.icon('warning')} گیرنده با این شناسه پیدا نشد یا امکان دریافت ندارد."
+        )
         return
     await state.update_data(transfer_to=recipient.telegram_id)
     await state.set_state(WalletInput.transfer_amount)
     who = f"@{recipient.username}" if recipient.username else "بدون نام کاربری"
-    await message.answer(
-        f"گیرنده: <b>{safe(who)}</b> — <code>{recipient.telegram_id}</code>\n"
-        "اگر گیرنده درست است، مبلغ انتقال را به تومان بفرستید.",
-        reply_markup=_wallet_nav([], 3, "wallet:transfer"),
-    )
+    text = p.screen(
+        p.Title("account", "گیرنده"),
+        p.fields(
+            p.Field("نام کاربری", who),
+            p.Field("شناسه", p.Code(str(recipient.telegram_id)), "id"),
+        ),
+        p.line("اگر گیرنده درست است، مبلغ انتقال را به تومان بفرستید."),
+    ).html()
+    await message.answer(text, reply_markup=_wallet_nav([], 3, "wallet:transfer"))
 
 
 @router.message(WalletInput.transfer_amount)
@@ -478,21 +553,22 @@ async def transfer_amount(
     who = f"@{target.username}" if target.username else "بدون نام کاربری"
     rows = [
         [
-            button(
-                "تأیید انتقال",
-                callback_data=f"tr-ok:{nonce}",
-                style="success",
-            )
+            # Irreversible money movement: a clear primary action, not a "positive" green.
+            button("تأیید انتقال", callback_data=f"tr-ok:{nonce}", style="primary", icon="transfer")
         ],
         [button("انصراف", callback_data="menu:wallet")],
     ]
-    await message.answer(
-        "<b>تأیید انتقال</b>\n"
-        f"مبلغ: <b>{money_toman(amount)} تومان</b> از موجودی نقدی\n"
-        f"گیرنده: <b>{safe(who)}</b> — <code>{target.telegram_id}</code>\n\n"
-        "لطفاً شناسه گیرنده را با دقت بررسی کنید. اعتبار هدیه قابل انتقال نیست.",
-        reply_markup=keyboard(rows),
-    )
+    text = p.screen(
+        p.Title("transfer", "تأیید انتقال"),
+        p.fields(
+            p.Field("مبلغ", f"{money_toman(amount)} تومان", "wallet"),
+            p.Field("گیرنده", who, "account"),
+            p.Field("شناسه گیرنده", p.Code(str(target.telegram_id)), "id"),
+        ),
+        p.line(p.Emoji("warning"), " لطفاً شناسه گیرنده را با دقت بررسی کنید؛ انتقال برگشت ندارد."),
+        p.note("انتقال فقط از موجودی نقدی است؛ اعتبار هدیه قابل انتقال نیست."),
+    ).html()
+    await message.answer(text, reply_markup=keyboard(rows))
 
 
 @router.callback_query(F.data.startswith("tr-ok:"), WalletInput.transfer_amount)
@@ -534,9 +610,20 @@ async def transfer_confirm(
         )
         return
     await state.clear()
+    text = p.screen(
+        p.Title("success", "انتقال انجام شد"),
+        p.fields(
+            p.Field("مبلغ", f"{money_toman(view.amount_rial)} تومان", "wallet"),
+            p.Field("گیرنده", p.Code(str(view.recipient_telegram_id)), "id"),
+        ),
+    ).html()
     await edit_or_send(
         callback,
-        f"✅ مبلغ <b>{money_toman(view.amount_rial)} تومان</b> به "
-        f"<code>{view.recipient_telegram_id}</code> منتقل شد.",
-        _wallet_nav([], 1, "nav:home"),
+        text,
+        keyboard(
+            add_navigation(
+                [[button("کیف پول", callback_data="menu:wallet", style="primary", icon="wallet")]],
+                Navigation(1, "nav:home"),
+            )
+        ),
     )

@@ -1,10 +1,24 @@
-"""Small aiogram UI helpers with safe capability fallbacks."""
+"""Native Telegram screen transitions, buttons and callback acknowledgement.
+
+Screen rules (U04):
+- A text screen never inherits a photo. Telegram cannot turn a photo message into a text
+  message, so leaving any photo screen (Home dashboard, service card, banner) sends the new
+  text screen and then retires the photo (deleted, or its keyboard removed when Telegram no
+  longer allows deletion). Text to photo is an in-place `editMessageMedia`.
+- Screen updates of one chat run in order; a second tap on a screen that a first tap already
+  replaced is acknowledged and dropped, so double taps never leave two live screens.
+- Every callback is answered exactly once. An alert answered first (membership, errors)
+  wins; the screen update's own acknowledgement then becomes a no-op.
+"""
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from html import escape
+import logging
+import weakref
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Hashable
+from typing import Any
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
@@ -17,26 +31,115 @@ from aiogram.types import (
 
 from flexvpn.telegram_bot.media_cache import Photo, photos
 from flexvpn.telegram_bot.navigation import Navigation, labels
+from flexvpn.telegram_bot.presentation import (
+    CUSTOM_EMOJI,
+    Screen,
+    appearance,
+    toman,
+    without_custom_emoji,
+)
+from flexvpn.telegram_bot.presentation import safe as safe  # re-export
+
+logger = logging.getLogger(__name__)
+money_toman = toman
+Event = Message | CallbackQuery
+Markup = InlineKeyboardMarkup | None
+STYLES = (None, "primary", "success", "danger")
+
+
+class _Recent:
+    """Small bounded insertion-ordered map for per-process transient UI state."""
+
+    def __init__(self, capacity: int) -> None:
+        self._capacity = capacity
+        self._items: OrderedDict[Hashable, Any] = OrderedDict()
+
+    def __contains__(self, key: Hashable) -> bool:
+        return key in self._items
+
+    def get(self, key: Hashable) -> Any:
+        return self._items.get(key)
+
+    def put(self, key: Hashable, value: Any = True) -> None:
+        self._items[key] = value
+        self._items.move_to_end(key)
+        while len(self._items) > self._capacity:
+            self._items.popitem(last=False)
+
+    def clear(self) -> None:
+        self._items.clear()
+
+
+_answered = _Recent(8192)
+_superseded = _Recent(8192)
+_screens = _Recent(20_000)
+_chat_locks: "weakref.WeakValueDictionary[Hashable, asyncio.Lock]" = weakref.WeakValueDictionary()
+_background: set[asyncio.Task[None]] = set()
+
+
+def reset_state() -> None:
+    """Forget transient UI state (tests start clean)."""
+    for item in (_answered, _superseded, _screens):
+        item.clear()
+
+
+def _key(event: object) -> str | None:
+    value = getattr(event, "id", None)
+    return value if isinstance(value, str) else None
+
+
+def _chat_id(message: object) -> int | None:
+    value = getattr(getattr(message, "chat", None), "id", None)
+    return value if isinstance(value, int) else None
+
+
+def _chat_key(message: Message) -> Hashable:
+    chat = _chat_id(message)
+    return chat if chat is not None else ("message", id(message))
+
+
+def _message_key(message: Message) -> Hashable:
+    return _chat_key(message), getattr(message, "message_id", None)
+
+
+def _lock(message: Message) -> asyncio.Lock:
+    key = _chat_key(message)
+    lock = _chat_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _chat_locks[key] = lock
+    return lock
 
 
 def _message_unchanged(error: TelegramBadRequest) -> bool:
     return "message is not modified" in str(error).casefold()
 
 
-async def _retire(message: Message) -> None:
-    """Remove the superseded screen so a replacement never leaves a second live keyboard."""
+async def answer(
+    event: CallbackQuery, text: str | None = None, *, show_alert: bool = False
+) -> None:
+    """Answer a callback exactly once; later calls for the same callback do nothing."""
+    key = _key(event)
+    if key is not None:
+        if key in _answered:
+            return
+        _answered.put(key)
     try:
-        await message.delete()
+        if text is None and not show_alert:
+            await event.answer()
+        else:
+            await event.answer(text, show_alert=show_alert)
     except TelegramBadRequest:
         pass
+
+
+def answered(event: CallbackQuery) -> bool:
+    key = _key(event)
+    return key is not None and key in _answered
 
 
 async def answer_quietly(event: CallbackQuery) -> None:
-    # A handler may already have shown an alert for this callback.
-    try:
-        await event.answer()
-    except TelegramBadRequest:
-        pass
+    await answer(event)
 
 
 def button(
@@ -48,7 +151,13 @@ def button(
     custom_emoji_id: str | None = None,
     style: str | None = None,
     copy_value: str | None = None,
+    icon: str | None = None,
 ) -> InlineKeyboardButton:
+    """One inline button with an official style (primary, success, danger or neutral).
+
+    `icon` is a semantic emoji key: the Admin-mapped Premium button icon when available,
+    otherwise its Unicode fallback in the label, never both.
+    """
     payload: dict[str, object] = {"text": text}
     if copy_value is not None and "copy_text" in InlineKeyboardButton.model_fields:
         payload["copy_text"] = {"text": copy_value}
@@ -62,6 +171,14 @@ def button(
         payload["url"] = url
     else:
         raise ValueError("Button action required")
+    if style not in STYLES:
+        raise ValueError("Unsupported Telegram button style")
+    if icon is not None and not custom_emoji_id:
+        value = appearance.emoji(icon)
+        if value.button_custom_emoji_id:
+            custom_emoji_id = value.button_custom_emoji_id
+        else:
+            payload["text"] = f"{value.fallback} {text}"
     fields = InlineKeyboardButton.model_fields
     if custom_emoji_id and "icon_custom_emoji_id" in fields:
         payload["icon_custom_emoji_id"] = custom_emoji_id
@@ -79,93 +196,309 @@ def add_navigation(
 ) -> list[list[InlineKeyboardButton]]:
     items = labels(navigation)
     if items:
-        rows.append([button(label, callback_data=callback) for label, callback in items])
+        # Back and Home stay neutral: colour is reserved for meaningful actions.
+        rows.append(
+            [
+                button(
+                    label,
+                    callback_data=callback,
+                    icon="home" if label == "خانه" else "back",
+                )
+                for label, callback in items
+            ]
+        )
     return rows
+
+
+# ---------------------------------------------------------------- Premium emoji fallback
+
+
+def _has_custom_emoji(text: str | None, markup: Markup) -> bool:
+    if text and CUSTOM_EMOJI.search(text):
+        return True
+    return bool(
+        isinstance(markup, InlineKeyboardMarkup)
+        and any(item.icon_custom_emoji_id for row in markup.inline_keyboard for item in row)
+    )
+
+
+def _plain_markup(markup: Markup) -> Markup:
+    if not isinstance(markup, InlineKeyboardMarkup):
+        return markup
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [item.model_copy(update={"icon_custom_emoji_id": None}) for item in row]
+            for row in markup.inline_keyboard
+        ]
+    )
+
+
+# Rejections that concern the message itself, never the emoji in it.
+_TRANSITION_ERRORS = (
+    "message is not modified",
+    "message to edit not found",
+    "message can't be edited",
+    "message_id_invalid",
+    "there is no text in the message",
+    "there is no caption in the message",
+    "wrong file identifier",
+    "wrong remote file",
+    "query is too old",
+)
+
+
+async def _premium_safe[T](
+    call: Callable[[str | None, Markup], Awaitable[T]], text: str | None, markup: Markup
+) -> T:
+    """Send with Premium emoji; if Telegram rejects them, fall back to Unicode and remember."""
+    try:
+        return await call(text, markup)
+    except TelegramBadRequest as error:
+        reason = str(error).casefold()
+        if any(item in reason for item in _TRANSITION_ERRORS) or not _has_custom_emoji(
+            text, markup
+        ):
+            raise
+        appearance.premium_rejected()
+        logger.warning("Telegram rejected custom emoji; using Unicode fallbacks for a while")
+        return await call(without_custom_emoji(text) if text else text, _plain_markup(markup))
+
+
+# ---------------------------------------------------------------- transitions
 
 
 async def _acknowledged[T](event: CallbackQuery, action: Callable[[], Awaitable[T]]) -> T:
     """Answer the callback once, concurrently with the screen update (one less round trip)."""
-    answer = asyncio.create_task(answer_quietly(event))
+    acknowledgement = asyncio.create_task(answer(event))
     try:
         result = await action()
     except BaseException:
-        await asyncio.gather(answer, return_exceptions=True)
+        await asyncio.gather(acknowledgement, return_exceptions=True)
         raise
-    await answer
+    await acknowledgement
     return result
 
 
+async def _retire(message: Message) -> None:
+    """Remove a superseded screen; if Telegram no longer allows deletion, disarm its keyboard."""
+    try:
+        await message.delete()
+        return
+    except TelegramBadRequest:
+        pass
+    try:
+        await message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
+
+
+def _retire_soon(message: Message) -> None:
+    """Retire a replaced screen without delaying the new one.
+
+    The replacement is already visible and the old message is marked superseded first, so a
+    late tap on it is dropped while the deletion finishes in the background.
+    """
+    _superseded.put(_message_key(message))
+
+    async def run() -> None:
+        try:
+            await _retire(message)
+        except Exception:  # noqa: BLE001 - cosmetic cleanup; never fails the shown screen
+            logger.debug("Could not retire a replaced screen", exc_info=True)
+
+    task = asyncio.create_task(run())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+async def settle() -> None:
+    """Wait for background screen clean-up (tests and orderly shutdown)."""
+    while pending := [task for task in _background if not task.done()]:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+def _remember(chat: Hashable, shown: object) -> None:
+    message_id = getattr(shown, "message_id", None)
+    if isinstance(message_id, int):
+        _screens.put(chat, message_id)
+
+
+def _retire_previous(event: Message, sent: object) -> None:
+    """A fresh screen sent for a typed message disarms the chat's previous screen keyboard."""
+    chat = _chat_id(event)
+    if chat is None:
+        return
+    previous = _screens.get(chat)
+    _remember(chat, sent)
+    bot = getattr(event, "bot", None)
+    if bot is None or not isinstance(previous, int):
+        return
+    if previous == getattr(sent, "message_id", None):
+        return
+
+    async def disarm() -> None:
+        try:
+            await bot.edit_message_reply_markup(chat_id=chat, message_id=previous)
+        except Exception:  # noqa: BLE001 - cosmetic; the old screen may already be gone
+            pass
+
+    task = asyncio.create_task(disarm())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+async def _send_text(target: Message, text: str, markup: Markup) -> Message:
+    async def call(value: str | None, keys: Markup) -> Message:
+        return await target.answer(value or "", reply_markup=keys)
+
+    return await _premium_safe(call, text, markup)
+
+
+async def _send_rich(target: Message, rich: Screen, markup: Markup) -> Message | None:
+    """Send a Rich Message; None when Telegram rejected it (the caller then shows classic)."""
+    from flexvpn.telegram_bot.preferences import modes
+
+    try:
+        return await target.answer_rich(rich.rich(), reply_markup=markup)
+    except TelegramNotFound:
+        modes.reject(_chat_id(target), everywhere=True)
+    except TelegramBadRequest as error:
+        logger.info("Rich message rejected: %s", error)
+        modes.reject(_chat_id(target))
+    return None
+
+
+async def send_rich(target: Message, rich: Screen, markup: Markup) -> Message | None:
+    """A fresh Rich screen for a typed command; None if Telegram rejected Rich."""
+    sent = await _send_rich(target, rich, markup)
+    if sent is not None:
+        _retire_previous(target, sent)
+    return sent
+
+
+async def _rich_update(message: Message, rich: Screen, markup: Markup) -> Message | bool | None:
+    from flexvpn.telegram_bot.preferences import modes
+
+    if not message.photo:
+        try:
+            return await message.edit_text(rich_message=rich.rich(), reply_markup=markup)
+        except TelegramNotFound:
+            modes.reject(_chat_id(message), everywhere=True)
+            return None
+        except TelegramBadRequest as error:
+            if _message_unchanged(error):
+                return message
+    sent = await _send_rich(message, rich, markup)
+    if sent is not None:
+        _retire_soon(message)
+    return sent
+
+
+async def _classic(message: Message, text: str, markup: Markup) -> Message | bool:
+    if message.photo:
+        # A caption edit would leave the old photo on a text screen (U04).
+        sent = await _send_text(message, text, markup)
+        _retire_soon(message)
+        return sent
+
+    async def edit(value: str | None, keys: Markup) -> Message | bool:
+        return await message.edit_text(value or "", reply_markup=keys)
+
+    try:
+        return await _premium_safe(edit, text, markup)
+    except TelegramBadRequest as error:
+        if _message_unchanged(error):
+            return message
+    sent = await _send_text(message, text, markup)
+    _retire_soon(message)
+    return sent
+
+
 async def edit_or_send(
-    event: Message | CallbackQuery,
+    event: Event,
     text: str,
-    reply_markup: InlineKeyboardMarkup,
+    reply_markup: Markup,
+    *,
+    rich: Screen | None = None,
 ) -> Message | bool | None:
+    """Show a text screen: classic HTML `text`, or `rich` for customers who opted in.
+
+    A Rich screen Telegram rejects is shown as the same content in classic HTML instead.
+    """
     if isinstance(event, CallbackQuery):
         message = event.message
         if not isinstance(message, Message):
-            await answer_quietly(event)
+            await answer(event)
             return None
 
         async def update() -> Message | bool | None:
-            try:
-                if message.photo:
-                    return await message.edit_caption(
-                        caption=text, reply_markup=reply_markup, show_caption_above_media=True
-                    )
-                return await message.edit_text(text, reply_markup=reply_markup)
-            except TelegramBadRequest as error:
-                if _message_unchanged(error):
-                    return message
-                sent = await message.answer(text, reply_markup=reply_markup)
-                await _retire(message)
-                return sent
+            async with _lock(message):
+                if _message_key(message) in _superseded:
+                    return None  # an earlier tap on this screen already replaced it
+                result = None if rich is None else await _rich_update(message, rich, reply_markup)
+                if result is None:
+                    result = await _classic(message, text, reply_markup)
+                _remember(_chat_key(message), result if isinstance(result, Message) else message)
+                return result
 
         return await _acknowledged(event, update)
-    return await event.answer(text, reply_markup=reply_markup)
+    sent = None if rich is None else await _send_rich(event, rich, reply_markup)
+    if sent is None:
+        sent = await _send_text(event, text, reply_markup)
+    _retire_previous(event, sent)
+    return sent
 
 
 async def _photo_message(
-    event: Message | CallbackQuery,
+    event: Event,
     photo: BufferedInputFile | str,
     caption: str,
-    reply_markup: InlineKeyboardMarkup,
+    reply_markup: Markup,
 ) -> Message | bool | None:
-    if isinstance(event, CallbackQuery):
-        message = event.message
-        if not isinstance(message, Message):
-            await answer_quietly(event)
-            return None
+    async def send_to(target: Message, value: str | None, keys: Markup) -> Message:
+        return await target.answer_photo(
+            photo, caption=value, reply_markup=keys, show_caption_above_media=True
+        )
 
-        async def update() -> Message | bool | None:
+    if not isinstance(event, CallbackQuery):
+        sent = await _premium_safe(lambda v, k: send_to(event, v, k), caption, reply_markup)
+        _retire_previous(event, sent)
+        return sent
+    message = event.message
+    if not isinstance(message, Message):
+        await answer(event)
+        return None
+
+    async def edit(value: str | None, keys: Markup) -> Message | bool:
+        # Replaces a photo, or (Bot API 10.3) a text screen, with this photo in place.
+        media = InputMediaPhoto(media=photo, caption=value, show_caption_above_media=True)
+        return await message.edit_media(media, reply_markup=keys)
+
+    async def update() -> Message | bool | None:
+        async with _lock(message):
+            if _message_key(message) in _superseded:
+                return None
             try:
-                return await message.edit_media(
-                    InputMediaPhoto(media=photo, caption=caption, show_caption_above_media=True),
-                    reply_markup=reply_markup,
-                )
+                result: Message | bool = await _premium_safe(edit, caption, reply_markup)
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
                     return message
-                sent = await message.answer_photo(
-                    photo,
-                    caption=caption,
-                    reply_markup=reply_markup,
-                    show_caption_above_media=True,
+                result = await _premium_safe(
+                    lambda v, k: send_to(message, v, k), caption, reply_markup
                 )
-                await _retire(message)
-                return sent
+                _retire_soon(message)
+            _remember(_chat_key(message), result if isinstance(result, Message) else message)
+            return result
 
-        return await _acknowledged(event, update)
-    return await event.answer_photo(
-        photo, caption=caption, reply_markup=reply_markup, show_caption_above_media=True
-    )
+    return await _acknowledged(event, update)
 
 
 async def dashboard_message(
-    event: Message | CallbackQuery,
+    event: Event,
     *,
     caption: str,
     image: bytes | Photo,
-    reply_markup: InlineKeyboardMarkup,
+    reply_markup: Markup,
 ) -> Message | bool | None:
     """Send or replace a photo screen; a cached Telegram file ID avoids a repeated upload."""
     if not isinstance(image, Photo):
@@ -185,15 +518,6 @@ async def dashboard_message(
     if isinstance(sent, Message) and sent.photo:
         photos.file_ids.put(image.key, sent.photo[-1].file_id)
     return sent
-
-
-def money_toman(rial: int) -> str:
-    whole, remainder = divmod(rial, 10)
-    return f"{whole:,}" + (f"٫{remainder}" if remainder else "")
-
-
-def safe(value: object) -> str:
-    return escape(str(value), quote=True)
 
 
 class AttachmentTooLarge(ValueError):
@@ -238,7 +562,7 @@ async def send_file(
     *,
     protect: bool = False,
 ) -> None:
-    await answer_quietly(event)
+    await answer(event)
     if not isinstance(event.message, Message):
         return
     payload = BufferedInputFile(content, filename=filename)

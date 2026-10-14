@@ -10,16 +10,16 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.channel_membership import verify_telegram_membership
 from flexvpn.identity import VerifiedCustomerPrincipal
-from flexvpn.telegram_bot.dashboard import render_png
+from flexvpn.telegram_bot import presentation as p
+from flexvpn.telegram_bot.dashboard import DASHBOARD_VERSION, render_png
 from flexvpn.telegram_bot.domain import BotDomain, DashboardView
 from flexvpn.telegram_bot.media_cache import Photo
 from flexvpn.telegram_bot.ui import (
+    answer,
     button,
     dashboard_message,
     edit_or_send,
     keyboard,
-    money_toman,
-    safe,
 )
 
 Event = Message | CallbackQuery
@@ -33,16 +33,19 @@ MAIN_MENU_EMOJI_KEYS = (
     "referral",
     "guide",
     "support",
+    "admin",
 )
+MEMBERSHIP_ALERT = "برای استفاده از این بخش ابتدا در کانال‌های الزامی عضو شوید."
+MEMBERSHIP_PENDING = "عضویت شما هنوز تأیید نشده است؛ پس از عضویت در همهٔ کانال‌ها دوباره بزنید."
 
 
 def main_menu_rows(
     view: DashboardView, emoji: Mapping[str, EffectiveEmoji]
 ) -> list[list[InlineKeyboardButton]]:
     def item(
-        key: str, label: str, callback_data: str, *, style: str | None = None
+        key: str, label: str, callback_data: str, *, style: str | None = "primary"
     ) -> InlineKeyboardButton:
-        value = emoji[key]
+        value = emoji.get(key) or p.appearance.emoji(key)
         # Telegram renders the custom icon itself; repeating the fallback would show two icons.
         text = label if value.button_custom_emoji_id else f"{value.fallback} {label}"
         return button(
@@ -52,7 +55,7 @@ def main_menu_rows(
             style=style,
         )
 
-    rows = [[item("buy", "خرید سرویس", "menu:buy", style="primary")]]
+    rows = [[item("buy", "خرید سرویس", "menu:buy")]]
     rows.append(
         [
             item("service", "سرویس‌های من / تمدید", "menu:services"),
@@ -63,7 +66,7 @@ def main_menu_rows(
     if view.topup_enabled:
         optional.append(item("payment", "شارژ کیف پول", "wallet:topup"))
     if view.test_available:
-        optional.append(item("test", "تست رایگان", "menu:test"))
+        optional.append(item("test", "تست رایگان", "menu:test", style="success"))
     optional.extend(
         [
             item("account", "حساب کاربری", "menu:account"),
@@ -73,26 +76,42 @@ def main_menu_rows(
         ]
     )
     rows.extend(optional[index : index + 2] for index in range(0, len(optional), 2))
+    # Management entries stay neutral so customer actions keep visual priority.
     if view.admin_panel:
-        rows.append([button("پنل مدیریت", callback_data="admin:menu")])
+        rows.append([item("admin", "پنل مدیریت", "admin:menu", style=None)])
     elif view.emoji_admin:
-        rows.append([button("مدیریت ایموجی‌ها", callback_data="emoji:menu")])
+        rows.append([item("admin", "مدیریت ایموجی‌ها", "emoji:menu", style=None)])
     if view.admin_app_url:
-        rows.append([button("وب‌اپ مدیریت", web_app_url=view.admin_app_url)])
+        rows.append([button("وب‌اپ مدیریت", web_app_url=view.admin_app_url, icon="admin")])
     return rows
 
 
 async def show_membership_gate(
-    event: Event, domain: BotDomain, actor: VerifiedCustomerPrincipal
+    event: Event,
+    domain: BotDomain,
+    actor: VerifiedCustomerPrincipal,
+    *,
+    alert: str | None = MEMBERSHIP_ALERT,
 ) -> None:
+    """Join/recheck screen. A button press first gets Telegram's native popup (U05);
+    `/start` and typed messages have no callback, so they see only this screen."""
+    if isinstance(event, CallbackQuery) and alert:
+        await answer(event, alert, show_alert=True)
     config = await asyncio.to_thread(domain.channel_configuration, actor)
     rows = [
-        [button(channel.title, url=str(channel.join_url))]
+        [button(channel.title, url=str(channel.join_url), style="primary", icon="channel")]
         for channel in sorted(config.channels, key=lambda item: (item.display_order, item.chat_id))
         if channel.enabled and not channel.archived
     ]
-    rows.append([button("عضو شدم", callback_data="membership:recheck", style="success")])
-    await edit_or_send(event, config.message, keyboard(rows))
+    rows.append(
+        [button("عضو شدم", callback_data="membership:recheck", style="success", icon="success")]
+    )
+    text = p.screen(
+        p.Title("channel", "عضویت در کانال"),
+        p.line(config.message),
+        p.note("پس از عضویت در همهٔ کانال‌ها، «عضو شدم» را بزنید."),
+    ).html()
+    await edit_or_send(event, text, keyboard(rows))
 
 
 async def ensure_current_membership(
@@ -102,35 +121,54 @@ async def ensure_current_membership(
     actor: VerifiedCustomerPrincipal,
     *,
     fresh: bool = True,
+    alert: str | None = MEMBERSHIP_ALERT,
 ) -> bool:
     """Gate a customer action on required-channel membership.
 
     `fresh=False` is for plain navigation only: it reuses a still-valid verified check
     within the Admin-configured cache window. Entry, recheck and every purchase, renewal,
-    funding or mutation keep the default fresh Telegram check.
+    funding or mutation keep the default fresh Telegram check. The callback is not answered
+    before this decision, so a denial still owns the native popup.
     """
     verified = await verify_telegram_membership(domain.engine, actor, bot, fresh=fresh)
     if not verified:
-        await show_membership_gate(event, domain, actor)
+        await show_membership_gate(event, domain, actor, alert=alert)
     return verified
 
 
 async def show_maintenance(event: Event, message: str) -> None:
     rows = [
-        [button("ارتباط با پشتیبانی", callback_data="menu:support")],
-        [button("بررسی دوباره", callback_data="maintenance:recheck")],
+        [button("ارتباط با پشتیبانی", callback_data="menu:support", icon="support")],
+        [button("بررسی دوباره", callback_data="maintenance:recheck", style="primary")],
     ]
-    await edit_or_send(event, f"⚙️ <b>در حال به‌روزرسانی</b>\n{safe(message)}", keyboard(rows))
+    text = p.screen(p.Title("settings", "در حال به‌روزرسانی"), p.line(message)).html()
+    await edit_or_send(event, text, keyboard(rows))
 
 
 async def screen(
     event: Event, text: str, reply_markup: InlineKeyboardMarkup, image: Photo | None
 ) -> None:
-    """A screen with an optional Admin-managed banner; without one it is a normal edit."""
+    """A screen with an optional Admin-managed banner; without one it is a normal text screen."""
     if image is None:
         await edit_or_send(event, text, reply_markup)
     else:
         await dashboard_message(event, caption=text, image=image, reply_markup=reply_markup)
+
+
+def home_caption(view: DashboardView, texts: Mapping[str, str], *, first: bool) -> str:
+    """Caption above the dashboard image; values follow the image's right-to-left order."""
+    stats = view.stats
+    lead = [p.line(p.Html(texts["welcome"]))] if first and texts.get("welcome") else []
+    return p.screen(
+        *lead,
+        p.Title("star", p.Html(texts["dashboard_title"])),
+        p.fields(
+            p.Field("کیف پول", f"{p.toman(stats.wallet_rial)} تومان", "wallet"),
+            p.Field("سرویس فعال", stats.active_services, "service"),
+            p.Field("زیرمجموعه‌ها", stats.referrals, "referral"),
+        ),
+        p.note("یکی از گزینه‌های زیر را انتخاب کنید."),
+    ).html()
 
 
 async def show_dashboard(
@@ -140,17 +178,17 @@ async def show_dashboard(
     *,
     first: bool = False,
 ) -> None:
-    view, emoji, texts = await asyncio.to_thread(
-        domain.home_screen, actor, MAIN_MENU_EMOJI_KEYS, ("welcome", "dashboard_title")
+    # Emoji come from the shared snapshot: Home reads only its values and texts.
+    view, _, texts = await asyncio.to_thread(
+        domain.home_screen, actor, (), ("welcome", "dashboard_title")
     )
-    rows = main_menu_rows(view, emoji)
-    lead = f"{texts['welcome']}\n\n" if first and texts["welcome"] else ""
-    caption = (
-        f"{lead}<b>{texts['dashboard_title']}</b>\n"
-        f"کیف پول: <b>{money_toman(view.stats.wallet_rial)} تومان</b>\n"
-        f"سرویس فعال: <b>{view.stats.active_services}</b>\n"
-        f"زیرمجموعه‌ها: <b>{view.stats.referrals}</b>"
+    rows = main_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
+    # The key is every rendered value plus the design version: a cached image or Telegram
+    # file ID is never stale.
+    image = Photo(("dashboard", DASHBOARD_VERSION, view.stats), partial(render_png, view.stats))
+    await dashboard_message(
+        event,
+        caption=home_caption(view, texts, first=first),
+        image=image,
+        reply_markup=keyboard(rows),
     )
-    # The key is every rendered value, so a cached image or file ID is never stale.
-    image = Photo(("dashboard", view.stats), partial(render_png, view.stats))
-    await dashboard_message(event, caption=caption, image=image, reply_markup=keyboard(rows))

@@ -44,9 +44,19 @@ from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.ui import add_navigation, button, edit_or_send, keyboard, safe
+from flexvpn.telegram_bot.presentation import admin_heading
+from flexvpn.telegram_bot.ui import add_navigation, button, keyboard, safe
+from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="admin-quick")
+
+
+async def edit_or_send(
+    event: Message | CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None
+) -> object:
+    """Every quick-operation screen opens with the same Admin-mappable heading icon."""
+    return await _show(event, admin_heading(text), reply_markup)
+
 
 DENIED = "دسترسی ندارید."
 MISSING = "این مورد پیدا نشد یا در محدودهٔ دسترسی شما نیست."
@@ -361,7 +371,9 @@ def quick_menu_markup(
             continue
         if target == "qp:0" and pending_reviews:
             label = f"{label} ({_count(min(pending_reviews, 99), pending_reviews > 99)})"
-        buttons.append(button(callback_data=target, **_icon(emoji, key, fallback, label)))
+        buttons.append(
+            button(callback_data=target, style="primary", **_icon(emoji, key, fallback, label))
+        )
     rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
     if more:
         if web_url:
@@ -552,15 +564,15 @@ async def show_customer(
     actions = card.actions
     pairs: list[InlineKeyboardButton] = []
     if "services" in actions:
-        pairs.append(button("🛡️ سرویس‌ها", callback_data=cb("qcs", uid)))
+        pairs.append(button("🛡️ سرویس‌ها", callback_data=cb("qcs", uid), style="primary"))
     if "orders" in actions:
-        pairs.append(button("🧾 سفارش‌ها", callback_data=cb("qco", uid)))
+        pairs.append(button("🧾 سفارش‌ها", callback_data=cb("qco", uid), style="primary"))
     if "wallet" in actions:
-        pairs.append(button("💰 کیف پول", callback_data=cb("qcw", uid)))
+        pairs.append(button("💰 کیف پول", callback_data=cb("qcw", uid), style="primary"))
     if "payments" in actions:
-        pairs.append(button("💳 پرداخت‌ها", callback_data=cb("qcp", uid)))
+        pairs.append(button("💳 پرداخت‌ها", callback_data=cb("qcp", uid), style="primary"))
     if "trials" in actions:
-        pairs.append(button("🧪 تست رایگان", callback_data=cb("qct", uid)))
+        pairs.append(button("🧪 تست رایگان", callback_data=cb("qct", uid), style="primary"))
     rows = [pairs[index : index + 2] for index in range(0, len(pairs), 2)]
     if "free" in actions:
         rows.append([button("🎁 ساخت سرویس رایگان", callback_data=cb("qfc", uid), style="primary")])
@@ -810,9 +822,17 @@ async def order_detail(
         lines.append(f"تحویل: {delivery}")
     rows = []
     if card.review_id:
-        rows.append([button("💳 بررسی پرداخت", callback_data=cb("qpr", card.review_id))])
+        rows.append(
+            [button("💳 بررسی پرداخت", callback_data=cb("qpr", card.review_id), style="primary")]
+        )
     if card.subscription_id:
-        rows.append([button("🛡️ سرویس مرتبط", callback_data=cb("qsv", card.subscription_id))])
+        rows.append(
+            [
+                button(
+                    "🛡️ سرویس مرتبط", callback_data=cb("qsv", card.subscription_id), style="primary"
+                )
+            ]
+        )
     await edit_or_send(callback, "\n".join(lines), _nav(rows, cb("qco", card.purchaser.user_id), 3))
 
 
@@ -957,13 +977,21 @@ async def show_trials(
         lines.append(f"• {safe(line.name)}{enabled}: {status}")
         if card.can_reset and line.claimed_at:
             rows.append(
-                [button(f"♻️ ریست {line.name}", callback_data=cb("qtr", user_id, line.offer_id))]
+                [
+                    button(
+                        f"♻️ ریست {line.name}",
+                        callback_data=cb("qtr", user_id, line.offer_id),
+                        style="primary",
+                    )
+                ]
             )
     if not card.offers:
         lines.append("تست رایگانی تعریف نشده است.")
     lines.append(f"تعداد ریست‌های قبلی: {card.resets}")
     if card.can_reset and any(line.claimed_at for line in card.offers):
-        rows.append([button("♻️ ریست همهٔ تست‌ها", callback_data=cb("qtr", user_id, "all"))])
+        rows.append(
+            [button("♻️ ریست همهٔ تست‌ها", callback_data=cb("qtr", user_id, "all"), style="primary")]
+        )
     back = await _customer_back(bot_domain, customer, user_id, "qa:find:trials")
     await edit_or_send(event, "\n".join(lines), _nav(rows, back))
 
@@ -1222,6 +1250,7 @@ async def review_queue(
                 f"{toman(item.amount_rial)} ت — {item.customer.telegram_id} — "
                 f"{jalali(item.created_at)}",
                 callback_data=cb("qpr", item.id),
+                style="primary",
             )
         ]
         for item in items
@@ -1309,7 +1338,9 @@ async def show_review(
     card = await _load(event, bot_domain.review_card, customer, review_id)
     rows = []
     if card.receipts:
-        rows.append([button("🧾 مشاهدهٔ رسید (خصوصی)", callback_data=cb("adm-rc", card.id))])
+        rows.append(
+            [button("🧾 مشاهدهٔ رسید (خصوصی)", callback_data=cb("adm-rc", card.id), style="primary")]
+        )
     styles = {"ACCEPT": "success", "CASH_CREDIT": "primary", "REJECT": "danger"}
     for action in card.allowed:
         rows.append(
@@ -1570,7 +1601,7 @@ async def _free_recipient_choice(
     await state.update_data(qd=draft)
     rows = [
         [button("👤 برای حساب خودم", callback_data=f"qfw:{draft['id']}:s", style="primary")],
-        [button("👥 برای مشتری دیگر", callback_data="qa:find:free")],
+        [button("👥 برای مشتری دیگر", callback_data="qa:find:free", style="primary")],
     ]
     await edit_or_send(
         event,
@@ -1681,7 +1712,7 @@ async def _free_next(
         await state.set_state(AdminQuick.choose)
         await state.update_data(qd=draft)
         rows = [
-            [button(item.name, callback_data=cb("qfk", draft["id"], item.id))]
+            [button(item.name, callback_data=cb("qfk", draft["id"], item.id), style="primary")]
             for item in categories
         ]
         text = "<b>ساخت رایگان سرویس</b>\nدسته‌بندی پلن را انتخاب کنید."
@@ -1733,6 +1764,7 @@ async def free_category(
             button(
                 f"{item.name} — {bytes_text(item.traffic_bytes)} · {item.duration_days} روز",
                 callback_data=cb("qfg", draft["id"], item.id),
+                style="primary",
             )
         ]
         for item in plans
@@ -1912,12 +1944,12 @@ async def _apply_text(
         draft["amount"] = rial
     elif field in ("reason", "note", "override"):
         if len(value) > 1000:
-            await _notify(event, "متن حداکثر ۱۰۰۰ نویسه است.")
+            await _notify(event, "متن حداکثر 1000 نویسه است.")
             return
         draft[field] = value
     elif field == "bank":
         if len(value) > 200:
-            await _notify(event, "شمارهٔ پیگیری حداکثر ۲۰۰ نویسه است.")
+            await _notify(event, "شمارهٔ پیگیری حداکثر 200 نویسه است.")
             return
         draft["bank"] = _digits(value) if _digits(value).isdigit() else value
     else:

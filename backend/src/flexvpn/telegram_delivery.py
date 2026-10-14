@@ -95,12 +95,17 @@ class AiogramSender:
                 return sent.message_id
             copied = await bot.copy_message(chat_id, item.from_chat_id, item.message_id)
             return copied.message_id
+        from aiogram.exceptions import TelegramBadRequest
+
+        from flexvpn.telegram_bot.presentation import appearance, premium_plain
+
         markup = None
         if item.buttons:
             markup = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
-                        InlineKeyboardButton(text=label, callback_data=value)
+                        # Notification actions open the related screen: the primary style.
+                        InlineKeyboardButton(text=label, callback_data=value, style="primary")
                         if kind == "callback"
                         else InlineKeyboardButton(text=label, url=value)
                         for label, value, kind in row
@@ -108,7 +113,20 @@ class AiogramSender:
                     for row in item.buttons
                 ]
             )
-        # Plain text: template values are never interpreted as Telegram markup.
+        # Template values are never interpreted as Telegram markup: the text is sent plain, or
+        # fully escaped with only mapped Premium emoji added.
+        premium = premium_plain(item.text)
+        if premium is not None:
+            try:
+                message = await bot.send_message(
+                    chat_id, premium, parse_mode="HTML", reply_markup=markup
+                )
+                return message.message_id
+            except TelegramBadRequest as error:
+                reason = str(error).casefold()
+                if "chat not found" in reason or "user not found" in reason:
+                    raise
+                appearance.premium_rejected()
         message = await bot.send_message(chat_id, item.text, parse_mode=None, reply_markup=markup)
         return message.message_id
 

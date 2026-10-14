@@ -8,7 +8,7 @@ from uuid import UUID
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,9 +26,18 @@ from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.models import BotAppearanceSetting, SemanticEmoji
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.ui import add_navigation, button, edit_or_send, keyboard, safe
+from flexvpn.telegram_bot.presentation import admin_heading, appearance
+from flexvpn.telegram_bot.ui import add_navigation, button, keyboard, safe
+from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="emoji-admin")
+
+
+async def edit_or_send(
+    event: Message | CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None
+) -> object:
+    """Admin screens share the quick panel's heading style (Admin-mappable icon)."""
+    return await _show(event, admin_heading(text), reply_markup)
 
 
 class EmojiInput(StatesGroup):
@@ -112,7 +121,7 @@ async def _show_detail(
     rows: list[list[InlineKeyboardButton]] = [
         [button("ثبت ایموجی پرمیوم", callback_data=f"emoji:set:{key}", style="primary")],
         [
-            button("حذف نگاشت", callback_data=f"emoji:remove:{key}"),
+            button("حذف نگاشت", callback_data=f"emoji:remove:{key}", style="danger"),
             button("بازنشانی پیش‌فرض", callback_data=f"emoji:reset:{key}"),
         ],
         [
@@ -174,6 +183,7 @@ async def emoji_master(
 
     try:
         await asyncio.to_thread(change)
+        appearance.invalidate()
     except PermissionDenied:
         await callback.answer("دسترسی ندارید.", show_alert=True)
         return
@@ -254,6 +264,7 @@ async def emoji_set_message(
                 update_mapping(session, admin_id, key, custom_emoji_id=custom_id)
 
         await asyncio.to_thread(save)
+        appearance.invalidate()
     except PermissionDenied:
         await state.clear()
         await message.answer("دسترسی ندارید.")
@@ -315,6 +326,7 @@ async def _mapping_action(
                     )
 
         await asyncio.to_thread(change)
+        appearance.invalidate()
     except PermissionDenied:
         await callback.answer("دسترسی ندارید.", show_alert=True)
         return
