@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from aiogram import BaseMiddleware
 from aiogram.fsm.context import FSMContext
@@ -10,7 +10,13 @@ from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, User
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn.identity import VerifiedCustomerPrincipal, link_telegram_user, require_customer
+from flexvpn.bot_content import customer_bot_availability
+from flexvpn.identity import (
+    VerifiedCustomerPrincipal,
+    current_customer,
+    link_telegram_user,
+    require_customer,
+)
 
 
 class TrustedIdentityMiddleware(BaseMiddleware):
@@ -33,15 +39,23 @@ class TrustedIdentityMiddleware(BaseMiddleware):
         ):
             return None
 
-        def link() -> VerifiedCustomerPrincipal:
+        def link() -> tuple[VerifiedCustomerPrincipal, tuple[bool, str]]:
+            # Ordinary updates from known users are one lock-free read; only new users,
+            # username changes and periodic re-observation take the identity locks.
+            with Session(self.engine) as session:
+                principal = current_customer(
+                    session, telegram_id=telegram_user.id, username=telegram_user.username
+                )
+                if principal is not None:
+                    return principal, customer_bot_availability(session, principal.user_id)
             with Session(self.engine) as session, session.begin():
                 identity = link_telegram_user(session, telegram_user)
                 principal = VerifiedCustomerPrincipal(identity.user_id)
                 require_customer(session, principal)
-                return principal
+                return principal, customer_bot_availability(session, principal.user_id)
 
         try:
-            data["customer"] = await asyncio.to_thread(link)
+            data["customer"], data["bot_availability"] = await asyncio.to_thread(link)
         except PermissionError:
             return None
         return await handler(event, data)
@@ -111,7 +125,11 @@ class MaintenanceMiddleware(BaseMiddleware):
         domain = data.get("bot_domain")
         if customer is None or domain is None:
             return await handler(event, data)
-        available, message = await asyncio.to_thread(domain.bot_available, customer)
+        # Read by the identity middleware in the same session; recomputed only if absent.
+        availability = data.get("bot_availability")
+        if availability is None:
+            availability = await asyncio.to_thread(domain.bot_available, customer)
+        available, message = cast(tuple[bool, str], availability)
         if available:
             return await handler(event, data)
         callback_data = getattr(event, "data", None)

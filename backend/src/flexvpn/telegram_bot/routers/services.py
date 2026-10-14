@@ -138,7 +138,7 @@ async def _show_service(
 ) -> None:
     try:
         subscription_id = unpack_uuid(subscription_id_text)
-        service = await asyncio.to_thread(domain.service, actor, subscription_id)
+        service, page = await asyncio.to_thread(domain.service_detail, actor, subscription_id)
     except (ValueError, LookupError, PermissionError):
         await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
         return
@@ -161,10 +161,6 @@ async def _show_service(
     if service.kind == "paid":
         rows.append([button("دریافت کد تمدید هدیه", callback_data=cb("gcode", service.id))])
     rows.append([button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger")])
-    try:
-        page = await asyncio.to_thread(domain.service_page_index, actor, service.id)
-    except (ValueError, LookupError, PermissionError):
-        page = 0
     image = await asyncio.to_thread(_card, service)
     markup = keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
     if image is None:
@@ -312,7 +308,7 @@ async def renewal_durations(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
@@ -660,7 +656,7 @@ async def service_link(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     result = await _link(callback, customer, bot_domain)
     if result is None:
@@ -700,7 +696,7 @@ async def service_guide(
     Telegram inline buttons only open http(s)/tg links, so client import schemes are never
     offered as buttons; the customer copies the link and follows the app's import steps.
     """
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     parts = (callback.data or "").split(":")
     try:
@@ -770,7 +766,7 @@ async def service_qr(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     result = await _link(callback, customer, bot_domain)
     if result is None or not isinstance(callback.message, Message):
@@ -821,7 +817,7 @@ async def service_delete_confirm(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
@@ -906,7 +902,7 @@ async def rotation_confirm(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])

@@ -91,6 +91,24 @@ def _available_label(
     raise ValueError("نام مشابه زیادی ثبت شده؛ نام دیگری انتخاب کنید.")
 
 
+def active_label(
+    session: Session, user_id: UUID, subscription_id: UUID
+) -> ServicePresentation | None:
+    """Lock-free read of an existing label for display.
+
+    The composite foreign key ties a label to its subscription's owner, so the user filter is
+    an ownership check. Callers still apply the deleted/refunded visibility rules; allocation
+    of a missing label goes through ensure_label under the pipeline lock.
+    """
+    return session.scalar(
+        select(ServicePresentation).where(
+            ServicePresentation.subscription_id == subscription_id,
+            ServicePresentation.user_id == user_id,
+            ServicePresentation.released_at.is_(None),
+        )
+    )
+
+
 def ensure_label(
     session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
 ) -> ServicePresentation:

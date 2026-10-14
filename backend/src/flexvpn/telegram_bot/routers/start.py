@@ -109,7 +109,7 @@ async def home(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     await show_dashboard(callback, bot_domain, customer)
 
@@ -122,6 +122,6 @@ async def maintenance_recheck(
     bot_domain: BotDomain,
 ) -> None:
     # Reached only when the maintenance middleware lets the customer through again.
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     await show_dashboard(callback, bot_domain, customer)

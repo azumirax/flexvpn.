@@ -180,7 +180,7 @@ def test_membership_checkpoint_rechecks_current_state(monkeypatch):
     outcomes = iter((True, False))
     gates: list[object] = []
 
-    async def verify(*_args):
+    async def verify(*_args, **_kwargs):
         return next(outcomes)
 
     async def gate(event, *_args):
@@ -634,8 +634,7 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
         services_page=MagicMock(
             return_value=SimpleNamespace(items=[first, second], page=0, pages=1)
         ),
-        service_page_index=MagicMock(return_value=0),
-        service=MagicMock(return_value=first),
+        service_detail=MagicMock(return_value=(first, 0)),
         propose_service_label=MagicMock(
             return_value=LabelProposal(uuid4(), "خانه", "خانه-2", True)
         ),
@@ -665,7 +664,7 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
         state.clear.assert_awaited_once()
 
     asyncio.run(exercise())
-    assert domain.service.call_count == 2
+    assert domain.service_detail.call_count == 2
 
 
 def test_emoji_management_event_rechecks_authorization(monkeypatch, phase_data):

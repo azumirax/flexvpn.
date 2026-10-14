@@ -134,7 +134,7 @@ async def topup_start(
     bot_domain: BotDomain,
     state: FSMContext,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     view = await asyncio.to_thread(bot_domain.wallet_overview, customer)
     if not view.topup_enabled or view.topup_min_rial is None or view.topup_max_rial is None:
@@ -389,7 +389,7 @@ async def transfer_start(
     bot_domain: BotDomain,
     state: FSMContext,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     try:
         allowance = await asyncio.to_thread(bot_domain.transfer_allowance, customer)

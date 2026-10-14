@@ -296,21 +296,26 @@ async def _receipt(
     if idempotency_key is None or not 1 <= len(idempotency_key) <= 200:
         raise HTTPException(400, "Idempotency-Key required")
     content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    with Session(request.app.state.database_engine) as session:
-        attempt = session.get(PaymentAttempt, principal.attempt_id)
-        if attempt is None or attempt.order_id != principal.order_id:
-            raise _auth_error()
-        policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
-        if policy is None:
-            raise HTTPException(409, "Payment policy unavailable")
-        maximum = policy.receipt_max_bytes
-        if submission_type == "normal":
-            try:
-                checkout_experience.require_acknowledged(
-                    session, principal.actor.user_id, principal.attempt_id
-                )
-            except checkout_experience.AcknowledgementRequired:
-                raise HTTPException(409, "Acknowledgement required") from None
+
+    def receipt_limit() -> int:
+        # Runs in a worker thread: the API event loop never waits on the database.
+        with Session(request.app.state.database_engine) as session:
+            attempt = session.get(PaymentAttempt, principal.attempt_id)
+            if attempt is None or attempt.order_id != principal.order_id:
+                raise _auth_error()
+            policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+            if policy is None:
+                raise HTTPException(409, "Payment policy unavailable")
+            if submission_type == "normal":
+                try:
+                    checkout_experience.require_acknowledged(
+                        session, principal.actor.user_id, principal.attempt_id
+                    )
+                except checkout_experience.AcknowledgementRequired:
+                    raise HTTPException(409, "Acknowledgement required") from None
+            return policy.receipt_max_bytes
+
+    maximum = await asyncio.to_thread(receipt_limit)
     content = await _receipt_bytes(request, maximum)
     try:
         return await asyncio.to_thread(

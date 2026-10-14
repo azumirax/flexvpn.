@@ -224,7 +224,9 @@ def test_banner_assets_bank_icons_and_permissions(engine, setup, client, bootstr
     slot = {"asset_id": banner, "expected_revision": revision}
     assert client.post("/admin/content/banners/store", json=slot, headers=key()).status_code == 200
     domain = BotDomain(engine, bootstrap_config, setup.files)
-    assert domain.banner("store")[:4] == b"\x89PNG" and domain.banner("guides") is None
+    stored = domain.banner("store")
+    assert stored is not None and stored.load()[:4] == b"\x89PNG"
+    assert domain.banner("guides") is None
     assert client.post(f"/admin/assets/{banner}/archive", headers=key()).json()["detail"] == (
         "asset_in_use"
     )

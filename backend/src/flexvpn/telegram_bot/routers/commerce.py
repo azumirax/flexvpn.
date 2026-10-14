@@ -78,7 +78,7 @@ async def buy_menu(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     rows = [
         [button("خرید برای خودم", callback_data="buy:self", style="primary")],
@@ -522,7 +522,7 @@ async def gift_categories(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     categories = await asyncio.to_thread(bot_domain.categories, customer)
     await edit_or_send(
@@ -671,7 +671,7 @@ async def giftcode_plans(
     bot_domain: BotDomain,
     state: FSMContext,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     code_id = await _code_id(callback, state)
     try:

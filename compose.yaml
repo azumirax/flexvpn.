@@ -1,6 +1,12 @@
 name: flexvpn
 
+# Bounded container logs: the default json-file driver never rotates.
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
 x-backend: &backend
+  logging: *logging
   build:
     context: .
     dockerfile: backend/Dockerfile
@@ -13,6 +19,7 @@ x-backend: &backend
 
 services:
   db:
+    logging: *logging
     image: postgres:17.11-alpine
     environment:
       POSTGRES_DB: flexvpn
@@ -26,6 +33,7 @@ services:
       timeout: 3s
       retries: 20
   redis:
+    logging: *logging
     image: redis:8.0.2-alpine
     ports: ["127.0.0.1:6379:6379"]
     command: ["redis-server", "--appendonly", "yes"]
@@ -66,12 +74,15 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+    # The worker refreshes this file after every task (the payment task runs every 30s), so a
+    # stale file means beat, broker or pool stopped. Spawning `celery inspect ping` instead
+    # cost ~1.5s CPU per check.
     healthcheck:
-      test: ["CMD-SHELL", "celery -A flexvpn.worker:app inspect ping --destination celery@$$HOSTNAME --timeout=3"]
-      interval: 15s
-      timeout: 6s
-      retries: 6
-      start_period: 20s
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/flexvpn-worker-heartbeat -mmin -3 2>/dev/null)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
   setup:
     <<: *backend
     profiles: ["setup"]
@@ -92,6 +103,7 @@ services:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
   admin:
+    logging: *logging
     build:
       context: .
       dockerfile: apps/Dockerfile
@@ -100,10 +112,13 @@ services:
     ports: ["127.0.0.1:3001:3001"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health', {signal: AbortSignal.timeout(2000)}).then(async r => {if (!r.ok || (await r.json()).component !== 'admin') process.exit(1)}).catch(() => process.exit(1))"]
-      interval: 10s
-      timeout: 3s
-      retries: 6
+      # Each check starts a Node process (~0.1s CPU); 30s keeps detection within ~2 minutes.
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
   payment:
+    logging: *logging
     build:
       context: .
       dockerfile: apps/Dockerfile
@@ -113,9 +128,11 @@ services:
     ports: ["127.0.0.1:3002:3002"]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health', {signal: AbortSignal.timeout(2000)}).then(async r => {if (!r.ok || (await r.json()).component !== 'payment') process.exit(1)}).catch(() => process.exit(1))"]
-      interval: 10s
-      timeout: 3s
-      retries: 6
+      # Each check starts a Node process (~0.1s CPU); 30s keeps detection within ~2 minutes.
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
 volumes:
   postgres:

@@ -278,6 +278,19 @@ def current_maintenance(
     )
 
 
+def customer_bot_availability(session: Session, user_id: UUID) -> tuple[bool, str]:
+    """(may use the customer bot now, maintenance message); active admins always may."""
+    from flexvpn.models import Admin
+
+    _, config = current_maintenance(session)
+    if config.customer_bot_enabled:
+        return True, config.message
+    admin = session.scalar(
+        select(Admin.id).where(Admin.user_id == user_id, Admin.is_active.is_(True))
+    )
+    return admin is not None, config.message
+
+
 def maintenance_active(session: Session) -> bool:
     return not current_maintenance(session)[1].customer_bot_enabled
 

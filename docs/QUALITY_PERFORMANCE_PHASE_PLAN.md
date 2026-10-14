@@ -1,6 +1,6 @@
 # FlexVPN — Priority Quality & Launch Roadmap (4 Phases)
 
-**Status: OWNER-APPROVED REQUIREMENTS RECORDED; NO FEATURE FIXES IMPLEMENTED.**
+**Status: P1 IMPLEMENTED ON BRANCH `feat/p1-performance-concurrency` (PR pending owner review; locally verified, not deployed). P2–P4 NOT STARTED.**
 Last owner re-prioritization: **2026-10-14**. Repository: `azumirax/flexvpn.` (the trailing dot is part of its name).
 Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agents MUST check actual current main, merged changes and open PRs before doing any new work.
 **This is the single persistent source of truth for the current quality/launch improvement initiative.** It is NOT authorization to implement, deploy, merge or modify production.
@@ -22,7 +22,7 @@ Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agen
 
 | Phase | Priority / execution order | Scope / user-visible outcome | Issues | State |
 |---|---|---|---|---|
-| **P1 — Speed, CPU and concurrency** | **FIRST** | Investigate actual CPU use, remove proven event-loop/DB/contention bottlenecks, cache or replace expensive rendering safely, speed up native Telegram callbacks; prepare backend for high concurrency | U12, U13, U14; Claude V1–V15, R1–R12, S1–S12 | NOT_STARTED |
+| **P1 — Speed, CPU and concurrency** | **FIRST** | Investigate actual CPU use, remove proven event-loop/DB/contention bottlenecks, cache or replace expensive rendering safely, speed up native Telegram callbacks; prepare backend for high concurrency | U12, U13, U14; Claude V1–V15, R1–R12, S1–S12 | IMPLEMENTED — locally verified, PR review pending (§5 P1-D) |
 | **P2 — Premium Telegram design and functional navigation** | **SECOND — crucial before introducing buyers** | Home-only dashboard image, beautiful legible English digits, professional Persian RTL/blocks, high-coverage Premium emoji and appropriately colored buttons, HTML default / Rich opt-in, channel-membership popup | U04, U05, U07, U08, U09, U10, U11 | NOT_STARTED |
 | **P3 — Pre-sales verification and 200-active-user readiness** | **THIRD — release gate** | Full cross-feature visual, financial and concurrency regression, reproducible isolated 200-active-user load, real-device verification and owner-approved launch readiness | U15; cross-phase acceptance of P1/P2 | NOT_STARTED |
 | **P4 — Deferred installer, Caddy and Admin Web polish** | **LAST** | English-only clean installer, Back to every pre-apply question, permanent Caddy permissions fix, missing Admin Web Back/navigation behavior | U01, U02, U03, U06 | NOT_STARTED |
@@ -66,9 +66,9 @@ Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agen
 | **U09** | P0 | Too few bot buttons are colored; style **most appropriate major actions**, using supported palette and restrained semantics. Do not color every Back or invent arbitrary button colors. | P2 | NOT_STARTED |
 | **U10** | P0 | Home graphic is visually inconsistent: numbers rendered like tiny dots; improve all three cards, typography, alignment, English digits 0–9, legibility, exact amounts and visual contrast. | P2 | NOT_STARTED |
 | **U11** | P1 | Optional Rich Messages with `is_rtl` where supported; HTML classic default, opt-in and `/classic` recovery for unsupported/old clients, minimize CPU costs. | P2 | NOT_STARTED |
-| **U12** | P0 | Several seconds of delay on **native bot inline buttons/menu opening**, unrelated to web Admin/Mini App; callbacks acknowledged late, extra DB/network queries, expensive renders and serialization. | P1 | NOT_STARTED |
-| **U13** | P0 performance | Investigate user-suspected excessive CPU, determine **real sustained** per-container CPU vs snapshot; especially payment-web 13.89% at one moment. Eliminate verified idle/active inefficiencies without upgrading hardware blindly. | P1 | NOT_STARTED |
-| **U14** | P0 reliability | Avoid holding **financial global advisory lock 830009** for everyday read/navigation and synchronous DB calls blocking asyncio; preserve all finance/identity guarantees under concurrent usage. | P1 | NOT_STARTED |
+| **U12** | P0 | Several seconds of delay on **native bot inline buttons/menu opening**, unrelated to web Admin/Mini App; callbacks acknowledged late, extra DB/network queries, expensive renders and serialization. | P1 | IMPLEMENTED (locally verified, §5 P1-D) |
+| **U13** | P0 performance | Investigate user-suspected excessive CPU, determine **real sustained** per-container CPU vs snapshot; especially payment-web 13.89% at one moment. Eliminate verified idle/active inefficiencies without upgrading hardware blindly. | P1 | IMPLEMENTED in part; production confirmation pending (§5 P1-D) |
+| **U14** | P0 reliability | Avoid holding **financial global advisory lock 830009** for everyday read/navigation and synchronous DB calls blocking asyncio; preserve all finance/identity guarantees under concurrent usage. | P1 | IMPLEMENTED (locally verified, §5 P1-D) |
 | **U15** | P0 launch gate | Before owner introduces sales users broadly, demonstrate UX, security, money safety and **200 active concurrently interacting users** on an isolated benchmark; no invented result. | P3 | NOT_STARTED |
 
 **Priority semantics:** "P0" is an owner priority/urgency, NOT evidence of a current sustained outage. P4 items are deliberately later even when historically severe, because owner currently prioritizes a working customer bot and introduction to buyers. For real operational outage, request explicit escalation permission.
@@ -161,6 +161,96 @@ Owner's earlier SMS testing found Android -> server typically `~3–4s` and serv
 - Do not change dashboard visual design, Premium content, Admin Web or installer during P1 except a tightly scoped defect that directly blocks P1 testing and is separately justified.
 
 **P1 EXIT:** source and runtime issues classified, important unnecessary CPU/locking problems addressed with evidence, baseline and before/after results available, financial/identity regressions green, and 30-second worker interval unchanged.
+
+### P1-D Implementation evidence ledger (2026-10-14)
+
+Branch `feat/p1-performance-concurrency` from main `0f918d1`. No migration, no production
+access, nothing deployed or merged. Local environment: 4 vCPU container, PostgreSQL 16, Redis 7,
+Python 3.12; numbers below are **local measurements, not production or 200-user evidence**.
+
+**Before/after (same machine, same synthetic data).** Benchmark `backend/tests/bench_p1_navigation.py`
+(opt-in, `FLEXVPN_BENCH=1`) drives the real identity → maintenance → membership → Home handler
+chain for N distinct users pressing Home together, 5 rounds, fake Telegram with a fixed per-call
+delay (RTT), two required channels configured.
+
+| Measurement | main `0f918d1` | P1 branch |
+|---|---:|---:|
+| Home dashboard PNG render, CPU | 896 ms | 64 ms (byte-identical output) |
+| Service card PNG render, CPU | 671 ms | 36 ms (byte-identical output) |
+| Home press, 1 user, RTT 0: p50 / CPU per press | 751–891 ms / 748–817 ms | 22–26 ms / 18–19 ms |
+| Home press, 20 users at once, RTT 0: p50 / p95 | 9.0–9.5 s / 15.7–16.2 s | 465–487 ms / 561–613 ms |
+| Home press, 1 user, RTT 150 ms: p50 | 1466 ms | 177 ms |
+| Home press, 20 users, RTT 150 ms: p50 / p95 | 9.6 s / 16.4 s | 601 ms / 677 ms |
+| Event-loop lag during 20-user burst: p99 / max | 80 / 136 ms | 50 / 95 ms |
+| Telegram calls per Home press | 2 getChatMember + answer + edit (serial) | answer ∥ edit; cached file ID, no upload after first |
+| Identity middleware per update | 8 queries, lock 830009, 1 UPDATE | 2 reads, no lock, no write |
+| Services page (2 services) / service detail | 39 q, lock 830009 ×2, FOR UPDATE ×2 / 18 q, lock | 23 q, no lock / 12 q, no lock |
+| Home emoji read | 19 queries + INSERT attempt | 2 queries |
+| Worker+beat steady state (180 s, idle) | 0.42 % of a core | 0.28 % of a core |
+| Worker healthcheck | `celery inspect ping`: 1.37–2.26 s CPU every 15 s | heartbeat file check: negligible, every 30 s |
+| Admin/Payment Node healthcheck | 0.09–0.14 s CPU every 10 s | same check every 30 s |
+| PasarGuard client construction | ~66 ms CPU per request (CA bundle) | ~1.5 ms (shared verified TLS context) |
+| Idle outbox poll (3 s) | 2.8 ms CPU, 2 queries (0.09 % core) | unchanged (not a bottleneck) |
+
+**Owner issues.** U12 — root causes reproduced locally (CPU render, global lock, serial Telegram
+calls, thread-pool queueing) and removed; real-device latency still to confirm. U13 — worker
+healthcheck was the largest sustained measured CPU consumer and is replaced; the one-off 13.89%
+payment-web sample is consistent with a Node healthcheck process being sampled (0.09–0.14 s CPU)
+but production was not observed, so this stays a plausible explanation, not a proof. U14 —
+ordinary navigation no longer takes 830009 or blocks the event loop; financial mutations keep it.
+
+| ID | Result | Evidence / reason |
+|---|---|---|
+| V1+V9 / R1 | **Fixed** | Static layers drawn once per process, annulus-bounded arcs; 11 golden SHA-256 output hashes unchanged. Bounded PNG LRU (256 items / 4 MB) and Telegram file-ID LRU (2048) keyed by every rendered value; single-flight render lock; rejected file ID → re-upload. Banners: file ID keyed by immutable asset, disk read only on miss, bytes never cached. |
+| V2 / R4 | **Fixed** | `identity.current_customer` lock-free read; locked path kept for new users, username changes, inactive users and re-observation every 15 min (gift resolution allows 24 h). 8-thread first-contact test creates exactly one user. |
+| V3 / R5 | **Fixed** | `service_labels.active_label` (composite FK makes the user filter an ownership check); allocation still under 830009. |
+| V4 / R2 | **Fixed at the cause** | Work before the answer is now ~20 ms instead of ~0.8 s; answer runs concurrently with the edit, exactly once. No blanket early-ACK, so every `show_alert` path is unchanged. |
+| V5 / R6 | **Fixed** | 15 navigation handlers reuse the latest still-valid *verified* check within the Admin `cache_seconds` (0–120 s); /start, recheck and the 16 purchase/renewal/funding/claim/delete/rotate/transfer sites stay fresh. Telegram calls awaited on the loop, no thread held, no row written per navigation; errors fail closed. |
+| V6 / R3 | **Fixed** | `paid_checkout` (verify, funding, attempts, replacement purchase), `payment_handoff`, `access_link`, auto-renew recovery and the API receipt read run DB work in worker threads; provider I/O has no transaction open. Test: loop keeps ticking (<0.5 s gaps) while checkout waits on 830009; main fails it. Worker-only `asyncio.run` paths have private loops and are unchanged. |
+| V7 / R10 | **Partly fixed** | Shared verified `SSLContext` (CERT_REQUIRED, hostname check). Per-request clients kept on purpose (worker loops per item); connection reuse deferred — no panel RTT evidence. |
+| V8 / R9 | **Fixed (hot paths)** | Emoji/text batch, one session for Home and service detail, label and referral-invite reads lock-free. Remaining: per-offer test-offer queries on Home (bounded by enabled offers) — deferred, measured cost small. |
+| V10/V11 / R8 | **Fixed** | One pooled engine per worker process (reset after fork); `pg_try_advisory_lock(830010, n)` skips a run while the same task still runs, so long subscription/backup runs cannot fill both slots. **Payment beat stays 30 s** (asserted by test). |
+| V12 / R7 | **Fixed** | Measured costs above; heartbeat touched on `worker_ready` and every `task_postrun`; stale after 3 min. Verified with a real worker+beat. |
+| V13 | **Not a bottleneck** | 0.09 % of a core; unchanged. |
+| V14 / R11 | **Fixed** | Bot engine: `connect_timeout` 10 s, `pool_timeout` 10 s, pool (8+16) above the 16-thread executor. Reads no longer wait on locks; no statement timeout added to financial mutations (deliberate). |
+| V15 / R12 | **Partly fixed** | json-file log rotation 10 MB × 3 for every service; opt-in benchmark with loop-lag probe. `pg_stat_statements`/DB restart need separate owner approval. |
+| S1 | Unverified | No production access; owner reports no other software. |
+| S2 | Not indicated | Owner sample: 1.8 GiB available, no swap. Worker RSS 631 MB locally (= production 634 MB): three processes each import the whole app — P3 candidate. |
+| S3 | Not observed | Only owner's five `vmstat` samples. |
+| S4 | Unverified | Modelled 150 ms RTT; P1 removes two `getChatMember` and one serial round trip per Home. |
+| S5 | Verified in code, fixed | Home re-uploaded the PNG every time; file ID now reused. Photo→text retention remains P2 (U04). |
+| S6 | Verified possible, guarded | Concurrency 2 with no overlap guard; production occurrence unverified. |
+| S7, S8, S11 | Unverified | Need read-only production queries/logs; backup overlap now guarded. |
+| S9 | Verified in code, fixed | Every update wrote `username_verified_at`; now ≤1 write per user per 15 min. |
+| S10 | Verified in code, fixed | Banner read from disk and uploaded per screen; now cached by file ID. Real sizes unverified. |
+| S12 | Measured | Broker/gossip negligible; the healthcheck process was the cost. |
+
+**Additional defects found and fixed.** (1) Emoji reads tried to INSERT the appearance-settings
+row on every Home when absent, serializing concurrent presses on the primary key. (2) Checkout DB
+work and 830009 waits ran on the bot event loop, freezing all users. (3) Membership verification
+held a thread for each Telegram call and wrote a check row per navigation. (4) The default
+executor (cpu+4 threads) queued unrelated users behind slow requests. (5) The referral screen
+locked the user row on every view. (6) Container logs were unbounded. Pre-existing test-only
+issue left as is: running `test_phase4b_bot.py` before `test_phase4a_audit.py` re-attaches an
+aiogram router (also on main; CI order passes).
+
+**Tests executed (local, PostgreSQL 16 + Redis).** `ruff check`, `ruff format --check`,
+`mypy src`: clean. New `tests/test_p1_performance.py`: 13 passed; the lock-free navigation and
+off-loop checkout tests were also run against main's implementations and fail there (timeout /
+blocked loop). Focused high-risk regression (29 modules: P1, paid checkout/cycle/fulfillment/
+renewal recovery/re-enable/selection, orders and wallet, payments, SMS settlement incl. the worker
+task, refunds, gifts, auto-renew, promotions/membership, identity, PasarGuard, live provisioning,
+payment sessions, bot suites 4A/4B/6, notifications, content, admin quick ops, admin finance):
+**778 passed, 0 failed**. Real Celery worker+beat run: heartbeat healthcheck passes. The full
+84-module suite, migration round-trip and web/installer jobs are left to CI.
+
+**Not done in P1 (with reason).** Visual redesign, Home-only image (U04), membership popup (U05):
+P2. 200-user acceptance: P3. PasarGuard connection reuse: no RTT evidence. Admin
+`refresh_provider_groups` keeps its request session across provider calls (admin-only, rare).
+Production CPU/latency confirmation: needs owner-approved deployment and read-only observation.
+
+**Deployment notes (owner approval required).** No migration. Healthcheck and logging changes
+take effect when containers are recreated (`docker compose up -d`). Rollback: previous commit.
 
 ## 6. PHASE P2 — High-priority premium text and native Telegram UX
 
@@ -264,7 +354,7 @@ Owner's earlier SMS testing found Android -> server typically `~3–4s` and serv
 
 | Phase | Issues | Status | Test/production evidence | Implementation branch/PR | Remaining gate |
 |---|---|---|---|---|---|
-| P1 CPU/speed | U12, U13, U14 | **NOT_STARTED** | Older Claude code review and owner's one-time CPU snapshot only | None | Baseline, improvements, tests |
+| P1 CPU/speed | U12, U13, U14 | **IMPLEMENTED — locally verified** | §5 P1-D ledger, `test_p1_performance.py`, `bench_p1_navigation.py` | `feat/p1-performance-concurrency` (PR) | Owner review/merge; approved deployment and real-device/production observation |
 | P2 Premium UX | U04, U05, U07–U11 | **NOT_STARTED** | Owner's real Home/account screenshots; code-level retention observation | None | Visual and functional tests |
 | P3 200-user launch | U15 | **NOT_STARTED** | No isolated 200-user benchmark | None | Controlled load/release tests |
 | P4 Installer/Admin | U01–U03, U06 | **NOT_STARTED (DEFERRED LAST)** | Earlier manual chmod workaround and code-inspected wizard | None | Installer tests, Caddy, Admin Back |

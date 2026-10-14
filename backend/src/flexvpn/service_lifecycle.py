@@ -10,6 +10,7 @@ identity first, deletes only an owned account and treats a confirmed absence as 
 so a lost delete response is resolved by read-back instead of a blind repeat.
 """
 
+import asyncio
 import io
 import logging
 from dataclasses import dataclass
@@ -98,16 +99,27 @@ async def access_link(
     sub_id: UUID,
     factory: AdapterFactory = runtime_adapter,
 ) -> SecretStr:
-    """Authorized, read-only provider fetch; authorization is rechecked after the read."""
-    with Session(engine) as session:
-        target = link_target(session, actor, sub_id)
-        binding = session.get(ProviderBinding, sub_id)
-        assert binding is not None
-        session.expunge(binding)
+    """Authorized, read-only provider fetch; authorization is rechecked after the read.
+
+    Database reads run in worker threads so the calling event loop never blocks on them.
+    """
+
+    def target_and_binding() -> tuple[LinkTarget, ProviderBinding]:
+        with Session(engine) as session:
+            target = link_target(session, actor, sub_id)
+            binding = session.get(ProviderBinding, sub_id)
+            assert binding is not None
+            session.expunge(binding)
+            return target, binding
+
+    def recheck() -> None:
+        with Session(engine) as session:
+            link_target(session, actor, sub_id)
+
+    target, binding = await asyncio.to_thread(target_and_binding)
     snapshot = await factory(target.endpoint, target.secret_ref).read_account(target.account_id)
     _owned(snapshot, binding, target.account_id)
-    with Session(engine) as session:
-        link_target(session, actor, sub_id)
+    await asyncio.to_thread(recheck)
     return snapshot.subscription.url
 
 

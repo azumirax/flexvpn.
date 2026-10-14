@@ -4,6 +4,8 @@ import asyncio
 import hashlib
 import ipaddress
 import re
+import ssl
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal, TypeVar
@@ -157,6 +159,23 @@ def _base(value: str) -> str:
     return value.rstrip("/")
 
 
+_tls_lock = threading.Lock()
+_tls: ssl.SSLContext | None = None
+
+
+def _verified_tls() -> ssl.SSLContext:
+    """httpx's default verified TLS context, built once per process instead of per request.
+
+    Loading the CA bundle cost ~65ms CPU per client. A context only holds trust settings;
+    connections and clients stay per request, so loop and fork ownership are unchanged.
+    """
+    global _tls
+    with _tls_lock:
+        if _tls is None:
+            _tls = httpx.create_ssl_context()
+        return _tls
+
+
 class PasarGuardAdapter:
     """Admin-configured origin; secrets resolved only at the outbound boundary.
 
@@ -213,6 +232,7 @@ class PasarGuardAdapter:
             try:
                 async with httpx.AsyncClient(
                     transport=self._transport,
+                    verify=_verified_tls(),
                     timeout=httpx.Timeout(10, connect=3, read=10, write=3, pool=3),
                     follow_redirects=False,
                 ) as client:
@@ -380,6 +400,7 @@ class PasarGuardAdapter:
                 asyncio.timeout(20),
                 httpx.AsyncClient(
                     transport=self._transport,
+                    verify=_verified_tls(),
                     timeout=httpx.Timeout(10, connect=3),
                     follow_redirects=False,
                 ) as client,
