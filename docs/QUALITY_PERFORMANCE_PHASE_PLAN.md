@@ -335,7 +335,15 @@ One user, RTT 0: Home 19–22 ms, Account 17–19 ms on both. P1's own benchmark
 Photo→text now costs one extra Telegram call (deleteMessage), run after the new screen is
 already visible and outside the chat's ordering lock, so completion latency matches main.
 
-**Tests executed.** See the PR and IMPLEMENTATION_STATUS.md for the exact commands and counts.
+**Tests executed (local, PostgreSQL 16 + Redis 7).** `ruff check`, `ruff format --check`,
+`mypy src` (143 files): clean; Markdown link check: 0 problems. New
+`test_p2_telegram_ux.py` (34) and `test_p2_presentation_migration.py` (1): passed. Full backend
+suite (`pytest tests`, 1583 tests, 23 min): **1582 passed, 1 failed** — the P1 test
+`test_checkout_waits_for_payment_lock_without_blocking_event_loop` sampled the lock wait after
+a fixed number of sleeps that a loaded machine stretched past the release timer; it passed 3/3
+alone and under 6 busy CPU processes after sampling at a fixed time instead (checkout code
+untouched). CI on PR #34 (`120e095`): backend (full suite), web, containers, installer checks
+3.10/3.12 and disposable install all green.
 
 **Unrelated discoveries recorded for later.** (1) Notifications are plain Admin text; Premium
 emoji there depend on the bot's snapshot being refreshed by traffic. (2) The Admin quick menu
