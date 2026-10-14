@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
 from test_payments import PDF, expired, setup  # noqa: F401
+from ui_helpers import plain
 
 from flexvpn.access import PermissionCode
 from flexvpn.bot_appearance import DEFAULT_EMOJIS, EffectiveEmoji
@@ -38,7 +39,7 @@ def _buttons(markup):
 
 
 def _texts(markup):
-    return [button.text for button in _buttons(markup)]
+    return [plain(button.text) for button in _buttons(markup)]
 
 
 def service(kind="paid"):
@@ -71,7 +72,7 @@ def test_admin_panel_entry_replaces_emoji_shortcut():
         for key in MAIN_MENU_EMOJI_KEYS
     }
     rows = main_menu_rows(DashboardView(DashboardStats(0, 0, 0), False, True, True), emoji)
-    labels = [button.text for row in rows for button in row]
+    labels = [plain(button.text) for row in rows for button in row]
     assert "پنل مدیریت" in labels and "مدیریت ایموجی‌ها" not in labels
 
 
@@ -132,7 +133,7 @@ def test_link_screen_copy_button_and_no_activation_claim(monkeypatch):
     asyncio.run(services.service_link(callback, object(), ACTOR, domain))
     text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
     assert "https://x.test/s/t" in text and "شروع نمی‌کند" in text
-    copy = next(b for b in _buttons(markup) if b.text == "کپی لینک")
+    copy = next(b for b in _buttons(markup) if plain(b.text) == "کپی لینک")
     assert copy.copy_text is not None and copy.copy_text.text == "https://x.test/s/t"
     assert {"بازگشت", "خانه"} <= set(_texts(markup))
     domain.access_link = AsyncMock(side_effect=LookupError)
@@ -204,7 +205,7 @@ def test_customer_ticket_creation_handler_and_limit(monkeypatch):
     domain.create_ticket.side_effect = PermissionError
     message.answer = AsyncMock()
     asyncio.run(support.ticket_message(message, object(), ACTOR, domain, state))
-    assert "حداکثر ۳ تیکت" in message.answer.await_args.args[0]
+    assert "حداکثر 3 تیکت" in message.answer.await_args.args[0]
 
 
 def test_admin_stale_ticket_action_alerts_and_refreshes(monkeypatch):
@@ -399,7 +400,7 @@ def test_auto_renew_confirmation_shows_plan_and_price_only_when_waiting():
         text = services._auto_text(view)
         assert ("پلن طلایی" in text and "123,456 تومان" in text) is expected
     waiting = services._auto_markup(_auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", quote), sub_id)
-    accept = next(b for b in _buttons(waiting) if b.text == "تأیید و تمدید")
+    accept = next(b for b in _buttons(waiting) if plain(b.text) == "تأیید و تمدید")
     assert accept.callback_data.endswith(":1:1234560") and len(accept.callback_data) <= 64
     # No current plan: no confirm button, a plain notice, and no internal state names.
     gone = _auto_view(sub_id, "WAITING_TOPUP_CONFIRMATION", None)
@@ -468,16 +469,16 @@ def test_service_list_pager_buttons_by_page_position(monkeypatch):
         return _texts(rendered.await_args.args[2]), _buttons(rendered.await_args.args[2])
 
     texts, _ = show(0, _listing(3, 0, 1))
-    assert not any("/" in t or "بعدی" in t or "قبلی" in t for t in texts)
+    assert not any("صفحه" in t or "بعدی" in t or "قبلی" in t for t in texts)
     assert texts[-1] == "بازگشت" and "خانه" not in texts  # Depth 1: Back only.
     texts, _ = show(0, _listing(8, 0, 3))
-    assert "1 / 3" in texts and "› بعدی" in texts and "قبلی ‹" not in texts
+    assert "صفحه 1 از 3" in texts and "› بعدی" in texts and "قبلی ‹" not in texts
     texts, buttons = show(1, _listing(8, 1, 3))
-    assert {"قبلی ‹", "2 / 3", "› بعدی"} <= set(texts)
+    assert {"قبلی ‹", "صفحه 2 از 3", "› بعدی"} <= set(texts)
     assert next(b for b in buttons if b.text == "› بعدی").callback_data == "svcs:2"
     assert next(b for b in buttons if b.text == "قبلی ‹").callback_data == "svcs:0"
     texts, _ = show(2, _listing(2, 2, 3))
-    assert "3 / 3" in texts and "› بعدی" not in texts and "قبلی ‹" in texts
+    assert "صفحه 3 از 3" in texts and "› بعدی" not in texts and "قبلی ‹" in texts
     domain.services_page.assert_called_with(ACTOR, 2)
     for bad in ("svcs:x", "svcs:-1", "svcs:", "svcs:1234567"):
         callback = SimpleNamespace(data=bad, answer=AsyncMock())
@@ -501,7 +502,13 @@ def test_replaced_screen_is_retired_when_edit_is_impossible():
     event = MagicMock(spec=ui.CallbackQuery)
     event.message = old
     event.answer = AsyncMock()
-    assert asyncio.run(ui.edit_or_send(event, "متن", None)) == "new"
+
+    async def flow():
+        shown = await ui.edit_or_send(event, "متن", None)
+        await ui.settle()  # the replaced screen is retired in the background
+        return shown
+
+    assert asyncio.run(flow()) == "new"
     old.answer.assert_awaited_once()
     old.delete.assert_awaited_once()
 

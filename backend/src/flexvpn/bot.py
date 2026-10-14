@@ -20,6 +20,7 @@ from flexvpn.telegram_bot.middleware import (
     NavigationStateMiddleware,
     TrustedIdentityMiddleware,
 )
+from flexvpn.telegram_bot.presentation import PresentationMiddleware
 from flexvpn.telegram_bot.routers import build_router
 from flexvpn.telegram_delivery import AiogramSender, run_forever
 
@@ -50,6 +51,10 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
     identity = TrustedIdentityMiddleware(engine)
     router.message.outer_middleware(identity)
     router.callback_query.outer_middleware(identity)
+    # Emoji snapshot refresh (at most every 30 s) and the lazy per-customer presentation mode.
+    presentation = PresentationMiddleware(engine)
+    router.message.outer_middleware(presentation)
+    router.callback_query.outer_middleware(presentation)
     maintenance = MaintenanceMiddleware()
     router.message.outer_middleware(maintenance)
     router.callback_query.outer_middleware(maintenance)

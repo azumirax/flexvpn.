@@ -44,9 +44,19 @@ from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.ui import add_navigation, button, edit_or_send, keyboard, safe
+from flexvpn.telegram_bot.presentation import admin_heading, appearance
+from flexvpn.telegram_bot.ui import add_navigation, answer, button, keyboard, safe
+from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="admin-quick")
+
+
+async def edit_or_send(
+    event: Message | CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None
+) -> object:
+    """Every quick-operation screen opens with the same Admin-mappable heading icon."""
+    return await _show(event, admin_heading(text), reply_markup)
+
 
 DENIED = "دسترسی ندارید."
 MISSING = "این مورد پیدا نشد یا در محدودهٔ دسترسی شما نیست."
@@ -220,7 +230,7 @@ async def _notify(event: Message | CallbackQuery, text: str) -> None:
     if _is_message(event):
         await event.answer(text)
     else:
-        await event.answer(text, show_alert=True)
+        await answer(cast(CallbackQuery, event), text, show_alert=True)
 
 
 def _error_text(error: Exception) -> str:
@@ -281,7 +291,8 @@ def _icon(
     emoji: dict[str, EffectiveEmoji], key: str | None, fallback: str, label: str
 ) -> dict[str, Any]:
     value = emoji.get(key) if key else None
-    if value and value.button_custom_emoji_id:
+    # Honour the Premium backoff after Telegram rejected a custom emoji.
+    if value and value.button_custom_emoji_id and not appearance.blocked():
         return {"text": label, "custom_emoji_id": value.button_custom_emoji_id}
     return {"text": f"{value.fallback if value else fallback} {label}"}
 
@@ -361,7 +372,9 @@ def quick_menu_markup(
             continue
         if target == "qp:0" and pending_reviews:
             label = f"{label} ({_count(min(pending_reviews, 99), pending_reviews > 99)})"
-        buttons.append(button(callback_data=target, **_icon(emoji, key, fallback, label)))
+        buttons.append(
+            button(callback_data=target, style="primary", **_icon(emoji, key, fallback, label))
+        )
     rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
     if more:
         if web_url:
@@ -377,7 +390,7 @@ async def _access(
 ) -> QuickAccess:
     access = await asyncio.to_thread(bot_domain.quick_access, customer)
     if access is None:
-        await callback.answer(DENIED, show_alert=True)
+        await answer(callback, DENIED, show_alert=True)
         raise _Stop
     return access
 
@@ -428,7 +441,7 @@ async def lookup_start(
 ) -> None:
     purpose = (callback.data or "").split(":", 2)[2]
     if purpose not in LOOKUP_TITLE:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     try:
         await _access(callback, customer, bot_domain)
@@ -552,15 +565,15 @@ async def show_customer(
     actions = card.actions
     pairs: list[InlineKeyboardButton] = []
     if "services" in actions:
-        pairs.append(button("🛡️ سرویس‌ها", callback_data=cb("qcs", uid)))
+        pairs.append(button("🛡️ سرویس‌ها", callback_data=cb("qcs", uid), style="primary"))
     if "orders" in actions:
-        pairs.append(button("🧾 سفارش‌ها", callback_data=cb("qco", uid)))
+        pairs.append(button("🧾 سفارش‌ها", callback_data=cb("qco", uid), style="primary"))
     if "wallet" in actions:
-        pairs.append(button("💰 کیف پول", callback_data=cb("qcw", uid)))
+        pairs.append(button("💰 کیف پول", callback_data=cb("qcw", uid), style="primary"))
     if "payments" in actions:
-        pairs.append(button("💳 پرداخت‌ها", callback_data=cb("qcp", uid)))
+        pairs.append(button("💳 پرداخت‌ها", callback_data=cb("qcp", uid), style="primary"))
     if "trials" in actions:
-        pairs.append(button("🧪 تست رایگان", callback_data=cb("qct", uid)))
+        pairs.append(button("🧪 تست رایگان", callback_data=cb("qct", uid), style="primary"))
     rows = [pairs[index : index + 2] for index in range(0, len(pairs), 2)]
     if "free" in actions:
         rows.append([button("🎁 ساخت سرویس رایگان", callback_data=cb("qfc", uid), style="primary")])
@@ -586,7 +599,7 @@ async def customer_card(
     try:
         await show_customer(callback, customer, bot_domain, _uuid(callback, "qc"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
     except _Stop:
         return
 
@@ -625,7 +638,7 @@ async def customer_services(
     try:
         await show_services(callback, customer, bot_domain, _uuid(callback, "qcs"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
     except _Stop:
         return
 
@@ -695,7 +708,7 @@ async def service_detail(
     try:
         await show_service(callback, customer, bot_domain, _uuid(callback, "qsv"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
     except _Stop:
         return
 
@@ -714,13 +727,13 @@ async def service_toggle_confirm(
         subscription_id = unpack_uuid(packed)
         identity, item = await _load(callback, bot_domain.admin_service, customer, subscription_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     enable = action == "e"
     if not (item.can_enable if enable else item.can_disable):
-        await callback.answer("در وضعیت فعلی این تغییر ممکن نیست.", show_alert=True)
+        await answer(callback, "در وضعیت فعلی این تغییر ممکن نیست.", show_alert=True)
         return
     verb = "فعال‌سازی" if enable else "غیرفعال‌سازی"
     note = (
@@ -763,7 +776,7 @@ async def customer_orders(
         user_id = _uuid(callback, "qco")
         identity, items = await _load(callback, bot_domain.customer_orders, customer, user_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
@@ -781,7 +794,7 @@ async def order_detail(
     try:
         card = await _load(callback, bot_domain.order_card, customer, _uuid(callback, "qod"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
@@ -810,9 +823,17 @@ async def order_detail(
         lines.append(f"تحویل: {delivery}")
     rows = []
     if card.review_id:
-        rows.append([button("💳 بررسی پرداخت", callback_data=cb("qpr", card.review_id))])
+        rows.append(
+            [button("💳 بررسی پرداخت", callback_data=cb("qpr", card.review_id), style="primary")]
+        )
     if card.subscription_id:
-        rows.append([button("🛡️ سرویس مرتبط", callback_data=cb("qsv", card.subscription_id))])
+        rows.append(
+            [
+                button(
+                    "🛡️ سرویس مرتبط", callback_data=cb("qsv", card.subscription_id), style="primary"
+                )
+            ]
+        )
     await edit_or_send(callback, "\n".join(lines), _nav(rows, cb("qco", card.purchaser.user_id), 3))
 
 
@@ -865,7 +886,7 @@ async def wallet(
     try:
         await show_wallet(callback, customer, bot_domain, _uuid(callback, "qcw"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
     except _Stop:
         return
 
@@ -881,12 +902,12 @@ async def cash_grant_start(
         user_id = _uuid(callback, "qwg")
         card = await _load(callback, bot_domain.wallet_card, customer, user_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     if not card.can_grant:
-        await callback.answer(DENIED, show_alert=True)
+        await answer(callback, DENIED, show_alert=True)
         return
     await _ask_text(
         callback,
@@ -917,13 +938,13 @@ async def block_start(
         user_id = unpack_uuid(packed)
         card = await _load(callback, bot_domain.customer_card, customer, user_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     blocked = action == "b"
     if "block" not in card.actions or card.identity.blocked == blocked:
-        await callback.answer("این تغییر در حال حاضر ممکن نیست.", show_alert=True)
+        await answer(callback, "این تغییر در حال حاضر ممکن نیست.", show_alert=True)
         return
     await _ask_reason(
         callback,
@@ -957,13 +978,21 @@ async def show_trials(
         lines.append(f"• {safe(line.name)}{enabled}: {status}")
         if card.can_reset and line.claimed_at:
             rows.append(
-                [button(f"♻️ ریست {line.name}", callback_data=cb("qtr", user_id, line.offer_id))]
+                [
+                    button(
+                        f"♻️ ریست {line.name}",
+                        callback_data=cb("qtr", user_id, line.offer_id),
+                        style="primary",
+                    )
+                ]
             )
     if not card.offers:
         lines.append("تست رایگانی تعریف نشده است.")
     lines.append(f"تعداد ریست‌های قبلی: {card.resets}")
     if card.can_reset and any(line.claimed_at for line in card.offers):
-        rows.append([button("♻️ ریست همهٔ تست‌ها", callback_data=cb("qtr", user_id, "all"))])
+        rows.append(
+            [button("♻️ ریست همهٔ تست‌ها", callback_data=cb("qtr", user_id, "all"), style="primary")]
+        )
     back = await _customer_back(bot_domain, customer, user_id, "qa:find:trials")
     await edit_or_send(event, "\n".join(lines), _nav(rows, back))
 
@@ -975,7 +1004,7 @@ async def trials(
     try:
         await show_trials(callback, customer, bot_domain, _uuid(callback, "qct"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
     except _Stop:
         return
 
@@ -993,13 +1022,13 @@ async def trial_reset_start(
         offer_id = None if target == "all" else unpack_uuid(target)
         card = await _load(callback, bot_domain.trial_card, customer, user_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     names = {line.offer_id: line.name for line in card.offers}
     if not card.can_reset or (offer_id is not None and offer_id not in names):
-        await callback.answer(DENIED if not card.can_reset else MISSING, show_alert=True)
+        await answer(callback, DENIED if not card.can_reset else MISSING, show_alert=True)
         return
     label = "همهٔ تست‌ها" if offer_id is None else names[offer_id]
     await _ask_reason(
@@ -1093,7 +1122,7 @@ async def problem_orders(
 ) -> None:
     kind = (callback.data or "").split(":", 2)[2]
     if kind not in ("manual_review", "delayed"):
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     try:
         items = await _load(
@@ -1209,7 +1238,7 @@ async def review_queue(
 ) -> None:
     page_text = (callback.data or "").split(":", 1)[1]
     if not page_text.isdigit():
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     page = int(page_text)
     try:
@@ -1222,6 +1251,7 @@ async def review_queue(
                 f"{toman(item.amount_rial)} ت — {item.customer.telegram_id} — "
                 f"{jalali(item.created_at)}",
                 callback_data=cb("qpr", item.id),
+                style="primary",
             )
         ]
         for item in items
@@ -1247,7 +1277,7 @@ async def customer_reviews(
         user_id = _uuid(callback, "qcp")
         items, _, _ = await _load(callback, bot_domain.review_queue, customer, 0, user_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
@@ -1309,7 +1339,9 @@ async def show_review(
     card = await _load(event, bot_domain.review_card, customer, review_id)
     rows = []
     if card.receipts:
-        rows.append([button("🧾 مشاهدهٔ رسید (خصوصی)", callback_data=cb("adm-rc", card.id))])
+        rows.append(
+            [button("🧾 مشاهدهٔ رسید (خصوصی)", callback_data=cb("adm-rc", card.id), style="primary")]
+        )
     styles = {"ACCEPT": "success", "CASH_CREDIT": "primary", "REJECT": "danger"}
     for action in card.allowed:
         rows.append(
@@ -1334,7 +1366,7 @@ async def review_detail(
     try:
         await show_review(callback, customer, bot_domain, _uuid(callback, "qpr"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
     except _Stop:
         return
 
@@ -1355,12 +1387,13 @@ async def decision_start(
         review_id = unpack_uuid(packed)
         card = await _load(callback, bot_domain.review_card, customer, review_id)
     except (ValueError, KeyError):
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     if action not in card.allowed:
-        await callback.answer(
+        await answer(
+            callback,
             DENIED if card.decision is None else "برای این پرداخت قبلاً تصمیم گرفته شده است.",
             show_alert=True,
         )
@@ -1513,7 +1546,7 @@ async def decision_sms(
         if sms.is_test:
             raise ValueError("Test evidence")
     except (ValueError, IndexError):
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     except _Stop:
         return
@@ -1533,7 +1566,7 @@ async def decision_skip_bank(
         draft = await _draft(state, draft_id, "pay")
         card = await _load(callback, bot_domain.review_card, customer, UUID(draft["review"]))
     except ValueError:
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     except _Stop:
         return
@@ -1556,7 +1589,7 @@ async def create_start(
     except _Stop:
         return
     if not access.has(PermissionCode.SUBSCRIPTIONS_MANUAL_FREE):
-        await callback.answer(DENIED, show_alert=True)
+        await answer(callback, DENIED, show_alert=True)
         return
     await _free_recipient_choice(callback, state, {"kind": "free"}, HOME)
 
@@ -1570,7 +1603,7 @@ async def _free_recipient_choice(
     await state.update_data(qd=draft)
     rows = [
         [button("👤 برای حساب خودم", callback_data=f"qfw:{draft['id']}:s", style="primary")],
-        [button("👥 برای مشتری دیگر", callback_data="qa:find:free")],
+        [button("👥 برای مشتری دیگر", callback_data="qa:find:free", style="primary")],
     ]
     await edit_or_send(
         event,
@@ -1592,12 +1625,12 @@ async def free_from_plan(
         product_id = _uuid(callback, "qfp")
         access = await _access(callback, customer, bot_domain)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     if not access.has(PermissionCode.SUBSCRIPTIONS_MANUAL_FREE):
-        await callback.answer(DENIED, show_alert=True)
+        await answer(callback, DENIED, show_alert=True)
         return
     await _free_recipient_choice(
         callback, state, {"product": str(product_id)}, cb("plan", product_id)
@@ -1615,7 +1648,7 @@ async def free_self(
         draft_id, _ = _parts(callback, "qfw", 2)
         draft = await _draft(state, draft_id, "free")
     except ValueError:
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     # The admin's own verified Telegram customer identity; never a typed ID.
     draft["user"] = str(customer.user_id)
@@ -1635,7 +1668,7 @@ async def free_recipient_confirmed(
         if "user" not in draft:
             raise ValueError("No recipient")
     except ValueError:
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     await _free_next(callback, customer, bot_domain, state, draft)
 
@@ -1652,12 +1685,12 @@ async def free_for_customer(
         user_id = _uuid(callback, "qfc")
         card = await _load(callback, bot_domain.customer_card, customer, user_id)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
     if "free" not in card.actions:
-        await callback.answer(DENIED, show_alert=True)
+        await answer(callback, DENIED, show_alert=True)
         return
     await state.clear()
     draft = {"kind": "free", "user": str(user_id), "back": cb("qc", user_id)}
@@ -1681,7 +1714,7 @@ async def _free_next(
         await state.set_state(AdminQuick.choose)
         await state.update_data(qd=draft)
         rows = [
-            [button(item.name, callback_data=cb("qfk", draft["id"], item.id))]
+            [button(item.name, callback_data=cb("qfk", draft["id"], item.id), style="primary")]
             for item in categories
         ]
         text = "<b>ساخت رایگان سرویس</b>\nدسته‌بندی پلن را انتخاب کنید."
@@ -1726,13 +1759,14 @@ async def free_category(
         draft = await _draft(state, draft_id, "free")
         plans = await asyncio.to_thread(bot_domain.plans, customer, unpack_uuid(packed))
     except (ValueError, LookupError, PermissionError):
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     rows = [
         [
             button(
                 f"{item.name} — {bytes_text(item.traffic_bytes)} · {item.duration_days} روز",
                 callback_data=cb("qfg", draft["id"], item.id),
+                style="primary",
             )
         ]
         for item in plans
@@ -1756,7 +1790,7 @@ async def free_plan(
         draft = await _draft(state, draft_id, "free")
         draft["product"] = str(unpack_uuid(packed))
     except ValueError:
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     await _free_next(callback, customer, bot_domain, state, draft)
 
@@ -1768,7 +1802,7 @@ async def free_status(
     try:
         status = await _load(callback, bot_domain.manual_status, customer, _uuid(callback, "qfm"))
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     except _Stop:
         return
@@ -1865,7 +1899,7 @@ async def reason_preset(
             raise ValueError("Stale draft")
         reason = REASONS[str(draft.get("preset"))][int(index)]
     except (ValueError, KeyError, IndexError):
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     await _apply_text(callback, customer, bot_domain, state, dict(draft), reason)
 
@@ -1912,12 +1946,12 @@ async def _apply_text(
         draft["amount"] = rial
     elif field in ("reason", "note", "override"):
         if len(value) > 1000:
-            await _notify(event, "متن حداکثر ۱۰۰۰ نویسه است.")
+            await _notify(event, "متن حداکثر 1000 نویسه است.")
             return
         draft[field] = value
     elif field == "bank":
         if len(value) > 200:
-            await _notify(event, "شمارهٔ پیگیری حداکثر ۲۰۰ نویسه است.")
+            await _notify(event, "شمارهٔ پیگیری حداکثر 200 نویسه است.")
             return
         draft["bank"] = _digits(value) if _digits(value).isdigit() else value
     else:
@@ -2060,11 +2094,11 @@ async def execute(
         (nonce,) = _parts(callback, "qx", 1)
         valid_nonce(nonce)
     except ValueError:
-        await callback.answer(INVALID, show_alert=True)
+        await answer(callback, INVALID, show_alert=True)
         return
     intent = (await state.get_data()).get("qi")
     if not isinstance(intent, dict) or intent.get("nonce") != nonce:
-        await callback.answer(EXPIRED, show_alert=True)
+        await answer(callback, EXPIRED, show_alert=True)
         return
     params: dict[str, Any] = intent["params"]
     key = f"telegram-quick:{intent['id']}"
@@ -2073,7 +2107,7 @@ async def execute(
     except (*DENIED_ERRORS, LookupError, ValueError) as error:
         if isinstance(error, DENIED_ERRORS):
             await state.clear()
-        await callback.answer(_error_text(error), show_alert=True)
+        await answer(callback, _error_text(error), show_alert=True)
         return
     # Keep the finished intent so a late double tap re-shows the result instead of an error.
     await state.set_state(None)
@@ -2161,22 +2195,22 @@ async def _done(
             await edit_or_send(callback, _manual_status_text(status), _manual_status_markup(status))
             return
         if kind == "pay":
-            await callback.answer("✅ تصمیم ثبت شد.")
+            await answer(callback, "✅ تصمیم ثبت شد.")
             await show_review(callback, customer, bot_domain, UUID(params["review"]))
             return
         if kind == "cash":
-            await callback.answer("✅ کیف پول نقدی شارژ شد.")
+            await answer(callback, "✅ کیف پول نقدی شارژ شد.")
             await show_wallet(callback, customer, bot_domain, UUID(params["user"]))
             return
         if kind == "toggle":
-            await callback.answer("✅ درخواست ثبت شد و به‌زودی اعمال می‌شود.")
+            await answer(callback, "✅ درخواست ثبت شد و به‌زودی اعمال می‌شود.")
             await show_service(callback, customer, bot_domain, UUID(params["sub"]))
             return
         if kind == "trial":
-            await callback.answer("✅ تست ریست شد.")
+            await answer(callback, "✅ تست ریست شد.")
             await show_trials(callback, customer, bot_domain, UUID(params["user"]))
             return
-        await callback.answer("✅ انجام شد.")
+        await answer(callback, "✅ انجام شد.")
         await show_customer(callback, customer, bot_domain, UUID(params["user"]))
     except _Stop:
         return

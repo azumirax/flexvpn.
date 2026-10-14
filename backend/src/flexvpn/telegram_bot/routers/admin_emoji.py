@@ -8,7 +8,7 @@ from uuid import UUID
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -26,9 +26,18 @@ from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.models import BotAppearanceSetting, SemanticEmoji
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.ui import add_navigation, button, edit_or_send, keyboard, safe
+from flexvpn.telegram_bot.presentation import admin_heading, appearance
+from flexvpn.telegram_bot.ui import add_navigation, answer, button, keyboard, safe
+from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="emoji-admin")
+
+
+async def edit_or_send(
+    event: Message | CallbackQuery, text: str, reply_markup: InlineKeyboardMarkup | None
+) -> object:
+    """Admin screens share the quick panel's heading style (Admin-mappable icon)."""
+    return await _show(event, admin_heading(text), reply_markup)
 
 
 class EmojiInput(StatesGroup):
@@ -51,7 +60,7 @@ async def _admin_id(
     admin_id = await asyncio.to_thread(domain.admin_id, actor)
     if admin_id is None:
         if isinstance(callback_or_message, CallbackQuery):
-            await callback_or_message.answer("دسترسی ندارید.", show_alert=True)
+            await answer(callback_or_message, "دسترسی ندارید.", show_alert=True)
         return None
     return admin_id
 
@@ -95,7 +104,7 @@ async def _show_detail(
     try:
         detail = await asyncio.to_thread(_detail_data, domain, actor, key)
     except (LookupError, PermissionError):
-        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        await answer(callback, "گزینه نامعتبر است.", show_alert=True)
         return
     row = detail.row
     mapping = row.custom_emoji_id or "ثبت نشده"
@@ -112,7 +121,7 @@ async def _show_detail(
     rows: list[list[InlineKeyboardButton]] = [
         [button("ثبت ایموجی پرمیوم", callback_data=f"emoji:set:{key}", style="primary")],
         [
-            button("حذف نگاشت", callback_data=f"emoji:remove:{key}"),
+            button("حذف نگاشت", callback_data=f"emoji:remove:{key}", style="danger"),
             button("بازنشانی پیش‌فرض", callback_data=f"emoji:reset:{key}"),
         ],
         [
@@ -174,8 +183,9 @@ async def emoji_master(
 
     try:
         await asyncio.to_thread(change)
+        appearance.invalidate()
     except PermissionDenied:
-        await callback.answer("دسترسی ندارید.", show_alert=True)
+        await answer(callback, "دسترسی ندارید.", show_alert=True)
         return
     await emoji_menu(callback, customer, bot_domain)
 
@@ -202,7 +212,7 @@ async def emoji_detail(
     try:
         key = _key(callback.data or "", "key")
     except ValueError:
-        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        await answer(callback, "گزینه نامعتبر است.", show_alert=True)
         return
     await _show_detail(callback, bot_domain, customer, key)
 
@@ -219,7 +229,7 @@ async def emoji_set_start(
     try:
         key = _key(callback.data or "", "set")
     except ValueError:
-        await callback.answer("گزینه نامعتبر است.", show_alert=True)
+        await answer(callback, "گزینه نامعتبر است.", show_alert=True)
         return
     await state.set_state(EmojiInput.waiting_custom_emoji)
     await state.update_data(emoji_key=key)
@@ -254,6 +264,7 @@ async def emoji_set_message(
                 update_mapping(session, admin_id, key, custom_emoji_id=custom_id)
 
         await asyncio.to_thread(save)
+        appearance.invalidate()
     except PermissionDenied:
         await state.clear()
         await message.answer("دسترسی ندارید.")
@@ -315,11 +326,12 @@ async def _mapping_action(
                     )
 
         await asyncio.to_thread(change)
+        appearance.invalidate()
     except PermissionDenied:
-        await callback.answer("دسترسی ندارید.", show_alert=True)
+        await answer(callback, "دسترسی ندارید.", show_alert=True)
         return
     except (ValueError, TypeError, LookupError, PermissionError):
-        await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
+        await answer(callback, "این تغییر قابل انجام نیست.", show_alert=True)
         return
     await _show_detail(callback, domain, customer, key)
 

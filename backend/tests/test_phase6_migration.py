@@ -26,7 +26,7 @@ def _definition(engine, name: str) -> str:
 
 def test_phase6_schema_guards_and_exact_roundtrip(engine):
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0024_phase6_customer_wallet"})
+    assert migration_heads() == frozenset({"0025_p2_presentation"})
     command.downgrade(config(), "0023_phase5_b3_management")
     tables = set(inspect(engine).get_table_names())
     assert not {"wallet_topups", "wallet_transfers", "payment_acknowledgements"} & tables
@@ -140,5 +140,5 @@ def test_downgrade_refuses_to_discard_phase6_history(engine):
     with engine.connect() as connection:
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0024_phase6_customer_wallet"
+            == "0025_p2_presentation"
         )

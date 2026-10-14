@@ -1,4 +1,9 @@
-"""Shared Persian customer-facing value formatting for bot screens and notifications."""
+"""Shared Persian customer-facing value formatting for bot screens and notifications.
+
+Numbers use Latin digits everywhere (text and images) for one consistent, legible style.
+Left-to-right values such as dates are wrapped in Unicode isolates so the bidi algorithm
+cannot reorder their parts inside a Persian line; copyable values are never wrapped.
+"""
 
 from datetime import datetime
 from typing import cast
@@ -7,6 +12,11 @@ from zoneinfo import ZoneInfo
 import jdatetime
 
 TEHRAN = ZoneInfo("Asia/Tehran")
+LRI, PDI = "⁦", "⁩"
+
+
+def ltr(value: object) -> str:
+    return f"{LRI}{value}{PDI}"
 
 
 def bytes_text(value: int | None) -> str:
@@ -15,9 +25,18 @@ def bytes_text(value: int | None) -> str:
     return f"{value / 1_000_000_000:.2f}".rstrip("0").rstrip(".") + " گیگابایت"
 
 
-def jalali(value: datetime) -> str:
+def _jalali(value: datetime, pattern: str) -> str:
     local = value.astimezone(TEHRAN)
-    return cast(str, jdatetime.datetime.fromgregorian(datetime=local).strftime("%Y/%m/%d - %H:%M"))
+    return cast(str, jdatetime.datetime.fromgregorian(datetime=local).strftime(pattern))
+
+
+def jalali(value: datetime) -> str:
+    """Tehran date and time, e.g. 1405/07/22 · 14:30, safe inside Persian text."""
+    return ltr(_jalali(value, "%Y/%m/%d · %H:%M"))
+
+
+def jalali_date(value: datetime) -> str:
+    return ltr(_jalali(value, "%Y/%m/%d"))
 
 
 def expiry_text(value: object | None) -> str:
@@ -27,8 +46,9 @@ def expiry_text(value: object | None) -> str:
 
 
 def toman(rial: int) -> str:
+    """Exact toman amount: a rial remainder stays as one decimal place, never rounded."""
     whole, remainder = divmod(rial, 10)
-    return f"{whole:,}" + (f"٫{remainder}" if remainder else "")
+    return f"{whole:,}" + (f".{remainder}" if remainder else "")
 
 
 def hours_text(seconds: int) -> str:

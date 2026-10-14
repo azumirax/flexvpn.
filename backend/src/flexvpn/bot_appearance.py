@@ -38,6 +38,24 @@ DEFAULT_EMOJIS: dict[str, tuple[str, str]] = {
     "bank": ("🏦", "بانک"),
     "channel": ("📢", "کانال"),
     "test": ("🧪", "تست"),
+    # P2 (migration 0025): more surfaces get their own Admin-mappable icon.
+    "id": ("🆔", "شناسه"),
+    "calendar": ("📅", "تاریخ"),
+    "stats": ("📊", "آمار"),
+    "link": ("🔗", "لینک اتصال"),
+    "qr": ("🔳", "کد QR"),
+    "info": ("💡", "راهنمایی"),
+    "settings": ("⚙️", "تنظیمات"),
+    "star": ("✨", "ویژه"),
+    "notify": ("🔔", "اعلان"),
+    "plan": ("💎", "پلن"),
+    "trash": ("🗑️", "حذف"),
+    "edit": ("✏️", "ویرایش"),
+    "history": ("🕘", "تاریخچه"),
+    "admin": ("🛠️", "مدیریت"),
+    "device": ("📱", "دستگاه"),
+    "auto": ("♻️", "تمدید خودکار"),
+    "transfer": ("🔁", "انتقال"),
 }
 
 
@@ -89,6 +107,8 @@ def _premium_enabled(session: Session) -> bool:
 def effective_many(session: Session, keys: Iterable[str]) -> dict[str, EffectiveEmoji]:
     """Effective emoji for several keys in two queries; unknown keys raise LookupError."""
     wanted = list(dict.fromkeys(keys))
+    if not wanted:
+        return {}
     rows = {
         row.semantic_key: row
         for row in session.scalars(

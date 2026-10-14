@@ -1,5 +1,23 @@
 # Implementation status
 
+## Quality roadmap P2 — premium Telegram UX (U04, U05, U07–U11) — 2026-10-14
+
+Branch `feat/p2-premium-telegram-ux` from main `fee6f57` (P1 merged as PR #33). Evidence ledger
+in `docs/QUALITY_PERFORMANCE_PHASE_PLAN.md` §6 P2-G; design in `docs/TELEGRAM_PRESENTATION.md`.
+Migration `0025_p2_presentation` (additive). Nothing deployed. Local verification only: real
+Telegram clients and the owner's visual acceptance are still required before P2 is VERIFIED.
+
+| Module | Status | Evidence |
+| --- | --- | --- |
+| Home photo only on Home: photo→text send + background retire, text→photo in-place media edit, ordered per chat, double-tap safe (U04) | Implemented, tested locally | `test_p2_telegram_ux.py` transitions; `bench_p2_navigation.py` vs main |
+| Exactly-once callback answers; membership popup before the gate; recheck popup; `/start` gate (U05) | Implemented, tested locally | `test_p2_telegram_ux.py` |
+| Shared screen layout, RLM/isolate bidi, escaping, Latin digits, exact toman (U07) | Implemented, tested locally; HTML reviewed | `test_p2_telegram_ux.py` |
+| Premium emoji snapshot, 17 new keys, button icons, Unicode retry/backoff, notifications (U08) | Implemented, tested locally; not tried with a real Premium owner account | `test_p2_telegram_ux.py`, `test_p2_presentation_migration.py` |
+| Official button styles across customer and admin screens (U09) | Implemented, tested locally | style tests; audit 44 → 101 styled |
+| Dashboard and service card redesign, Latin digits, versioned caches (U10) | Implemented; images inspected | `docs/assets/telegram/`, golden hashes, digit test |
+| Classic default, `/rich`, `/classic`, account toggle, Rich screens with classic recovery (U11) | Implemented, tested with mocked Telegram; real clients not verified | `test_p2_telegram_ux.py`, DB preference test |
+| Real-device visual acceptance, Rich on old clients, 200 active users | Pending (owner devices; P3) | — |
+
 ## Quality roadmap P1 — speed, CPU and concurrency (U12, U13, U14) — 2026-10-14
 
 Branch `feat/p1-performance-concurrency`; full evidence ledger (V1–V15, R1–R12, S1–S12,

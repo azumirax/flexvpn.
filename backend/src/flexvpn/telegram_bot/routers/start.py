@@ -3,13 +3,20 @@
 import asyncio
 
 from aiogram import Bot, F, Router
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.domain import BotDomain
-from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_dashboard
+from flexvpn.telegram_bot.preferences import modes
+from flexvpn.telegram_bot.routers.common import (
+    MEMBERSHIP_PENDING,
+    ensure_current_membership,
+    show_dashboard,
+)
+from flexvpn.telegram_bot.ui import button, edit_or_send, keyboard, send_rich
 
 router = Router(name="start")
 
@@ -32,7 +39,7 @@ async def _payment_support(
     from flexvpn.telegram_bot.callbacks import pack_uuid
     from flexvpn.telegram_bot.navigation import Navigation
     from flexvpn.telegram_bot.routers.support import SupportInput
-    from flexvpn.telegram_bot.ui import add_navigation, keyboard, safe
+    from flexvpn.telegram_bot.ui import add_navigation
 
     try:
         attempt_id, title = await asyncio.to_thread(bot_domain.payment_support, customer, token)
@@ -44,13 +51,13 @@ async def _payment_support(
             ticket_category="payment",
             payment_attempt=pack_uuid(attempt_id) if attempt_id else None,
         )
-    context = f"\nموضوع: <b>{safe(title)}</b>" if attempt_id else ""
-    await message.answer(
-        "<b>🎧 پشتیبانی پرداخت</b>"
-        f"{context}\n"
-        "مشکل پرداخت را بنویسید. می‌توانید تصویر رسید یا فایل PDF را هم همراه توضیح بفرستید.",
-        reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
-    )
+    text = p.screen(
+        p.Title("support", "پشتیبانی پرداخت"),
+        p.fields(p.Field("موضوع", title, "receipt")) if attempt_id else None,
+        p.line("مشکل پرداخت را بنویسید."),
+        p.note("می‌توانید تصویر رسید یا فایل PDF را هم همراه توضیح بفرستید."),
+    ).html()
+    await edit_or_send(message, text, keyboard(add_navigation([], Navigation(1, "nav:home"))))
 
 
 def _referral_token(message: Message) -> str | None:
@@ -96,7 +103,9 @@ async def membership_recheck(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(
+        callback, bot, bot_domain, customer, alert=MEMBERSHIP_PENDING
+    ):
         return
     first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
     await show_dashboard(callback, bot_domain, customer, first=first)
@@ -125,3 +134,64 @@ async def maintenance_recheck(
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     await show_dashboard(callback, bot_domain, customer)
+
+
+# Presentation mode (U11): classic HTML is everyone's default; Rich Messages are opt-in.
+# Both commands are plain messages, so /classic works even if a Rich screen never displays.
+
+RICH_DEMO = p.screen(
+    p.Title("star", "نمایش پیشرفته فعال شد"),
+    p.line(
+        "صفحه‌های حساب، کیف پول، سرویس‌ها، زیرمجموعه‌ها و آموزش‌ها از این پس با قالب "
+        "پیشرفتهٔ تلگرام نمایش داده می‌شوند. خرید و پرداخت همیشه با قالب عادی می‌ماند."
+    ),
+    p.fields(
+        p.Field("حالت فعلی", "پیشرفته (Rich)", "settings"),
+        p.Field("بازگشت به حالت عادی", "/classic", "back"),
+    ),
+    p.note(
+        "اگر این پیام را درست نمی‌بینید، نسخهٔ تلگرام شما از این قابلیت پشتیبانی نمی‌کند؛ "
+        "/classic را بفرستید."
+    ),
+)
+
+
+def _home_markup() -> InlineKeyboardMarkup:
+    return keyboard([[button("منوی اصلی", callback_data="nav:home", style="primary", icon="home")]])
+
+
+@router.message(Command("rich"))
+async def rich_on(
+    message: Message, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    telegram_id = message.from_user.id if message.from_user else message.chat.id
+    await modes.set(bot_domain.engine, customer.user_id, telegram_id, True)
+    if await send_rich(message, RICH_DEMO, _home_markup()) is not None:
+        return
+    # Telegram rejected Rich for this chat: stay classic rather than promise a broken mode.
+    await modes.set(bot_domain.engine, customer.user_id, telegram_id, False)
+    await edit_or_send(
+        message,
+        p.screen(
+            p.Title("warning", "نمایش پیشرفته در دسترس نیست"),
+            p.line("تلگرام این قالب را برای گفت‌وگوی شما نپذیرفت؛ حالت عادی فعال ماند."),
+        ).html(),
+        _home_markup(),
+    )
+
+
+@router.message(Command("classic"))
+async def rich_off(
+    message: Message, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    telegram_id = message.from_user.id if message.from_user else message.chat.id
+    await modes.set(bot_domain.engine, customer.user_id, telegram_id, False)
+    await edit_or_send(
+        message,
+        p.screen(
+            p.Title("success", "نمایش عادی فعال شد"),
+            p.line("همهٔ صفحه‌ها با قالب عادی تلگرام نمایش داده می‌شوند."),
+            p.note("برای امتحان نمایش پیشرفته /rich را بفرستید."),
+        ).html(),
+        _home_markup(),
+    )

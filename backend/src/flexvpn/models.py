@@ -51,6 +51,19 @@ class TelegramCustomerState(Base):
     )
 
 
+class TelegramPresentationPreference(Base):
+    """Customer-chosen native bot presentation; absent row means classic HTML (the default)."""
+
+    __tablename__ = "telegram_presentation_preferences"
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    rich_messages: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+        onupdate=func.clock_timestamp(),
+    )
+
+
 class Admin(Base):
     __tablename__ = "admins"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

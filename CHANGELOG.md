@@ -8,6 +8,12 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Added
+- Telegram bot P2 presentation: Home dashboard image only on Home (photo screens are replaced,
+  never caption-edited), redesigned dashboard and service card with clear Latin digits,
+  structured Persian RTL screens, Admin-mappable Premium emoji across the bot (17 new semantic
+  keys), official button colours, native popup for required-channel membership, and optional
+  Rich Messages (`/rich`, `/classic`; classic HTML stays the default). Migration
+  `0025_p2_presentation`. See `docs/TELEGRAM_PRESENTATION.md`.
 - Guided server installer (`scripts/install.sh`) with a read-only preflight
   (`scripts/preflight.sh`): checks the operating system, resources, ports, existing Docker
   projects, web servers and VPN panels; installs Docker, Compose or Caddy only after approval;

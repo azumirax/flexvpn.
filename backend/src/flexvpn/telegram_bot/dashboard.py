@@ -1,8 +1,8 @@
 """Dependency-free deterministic London Blue graphics: main dashboard and service card.
 
 Everything is drawn from real backend values with anti-aliased vector primitives (no fonts,
-no image libraries). Persian digits are vector strokes; labels stay in the Telegram caption,
-which Telegram shapes correctly for Persian RTL text.
+no image libraries). Numbers use a small built-in stroke face with clear Latin digits 0-9;
+Persian labels stay in the Telegram caption, which Telegram shapes correctly for RTL text.
 """
 
 import math
@@ -11,7 +11,7 @@ import threading
 import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from html import escape
 from pathlib import Path
 
@@ -51,7 +51,8 @@ class ServiceCardStats:
                 raise ValueError("Service card values must be non-negative integers")
 
 
-WIDTH, HEIGHT = 960, 320
+WIDTH, HEIGHT = 960, 360
+SERVICE_WIDTH, SERVICE_HEIGHT = 720, 330
 BACKGROUND = (245, 249, 252)
 PRIMARY = (22, 75, 105)
 ACCENT = (54, 127, 167)
@@ -82,6 +83,25 @@ class Canvas:
         for channel in range(3):
             old = self.pixels[index + channel]
             self.pixels[index + channel] = int(old + (color[channel] - old) * alpha + 0.5)
+
+    def mask(self, x: int, y: int, width: int, alpha: bytes, color: Color) -> None:
+        """Blend a coverage mask (row-major, `width` columns) with its top-left at (x, y)."""
+        solid = bytes(color)
+        for index, value in enumerate(alpha):
+            if not value:
+                continue
+            row, column = divmod(index, width)
+            px, py = x + column, y + row
+            if not (0 <= px < self.width and 0 <= py < self.height):
+                continue
+            offset = (py * self.width + px) * 3
+            if value == 255:
+                self.pixels[offset : offset + 3] = solid
+                continue
+            share = value / 255
+            for channel in range(3):
+                old = self.pixels[offset + channel]
+                self.pixels[offset + channel] = int(old + (color[channel] - old) * share + 0.5)
 
     def gradient(self, top: Color, bottom: Color) -> None:
         for row in range(self.height):
@@ -218,63 +238,191 @@ def _chunk(kind: bytes, data: bytes) -> bytes:
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 
-def _ellipse(cx: float, cy: float, rx: float, ry: float, steps: int = 28) -> list[Point]:
+def _arc(
+    cx: float, cy: float, rx: float, ry: float, start: float, end: float, steps: int = 0
+) -> list[Point]:
+    """Elliptic arc in degrees (0 = right, 90 = down) from `start` to `end`, either direction."""
+    steps = steps or max(6, int(abs(end - start) / 7.5))
     return [
-        (cx + rx * math.sin(2 * math.pi * i / steps), cy - ry * math.cos(2 * math.pi * i / steps))
+        (
+            cx + rx * math.cos(math.radians(start + (end - start) * i / steps)),
+            cy + ry * math.sin(math.radians(start + (end - start) * i / steps)),
+        )
         for i in range(steps + 1)
     ]
 
 
-# Persian (Extended Arabic-Indic) digits as strokes in a 0..1 box, advance 0.62 of height.
-GLYPHS: dict[str, list[list[Point]]] = {
-    "0": [_ellipse(0.31, 0.58, 0.05, 0.06, 12)],
-    "1": [[(0.24, 0.1), (0.3, 0.2), (0.31, 0.92)]],
-    "2": [[(0.22, 0.92), (0.24, 0.4), (0.2, 0.1)], [(0.24, 0.38), (0.4, 0.36), (0.5, 0.12)]],
-    "3": [
-        [(0.18, 0.92), (0.2, 0.4), (0.16, 0.1)],
-        [(0.2, 0.38), (0.31, 0.34), (0.35, 0.14), (0.4, 0.34), (0.52, 0.32), (0.56, 0.1)],
-    ],
-    "4": [
-        [(0.42, 0.92), (0.42, 0.08)],
-        [(0.42, 0.12), (0.2, 0.18), (0.24, 0.3), (0.42, 0.32)],
-        [(0.42, 0.36), (0.16, 0.44), (0.22, 0.58), (0.42, 0.6)],
-    ],
-    "5": [
-        [(0.31, 0.24), (0.12, 0.62), (0.18, 0.86), (0.31, 0.92)]
-        + [(0.44, 0.86), (0.5, 0.62), (0.31, 0.24)]
-    ],
-    "6": [
-        [(0.5, 0.1), (0.24, 0.12), (0.16, 0.26), (0.28, 0.38)]
-        + [(0.46, 0.4), (0.36, 0.64), (0.18, 0.92)]
-    ],
-    "7": [[(0.1, 0.1), (0.31, 0.92), (0.52, 0.1)]],
-    "8": [[(0.1, 0.92), (0.31, 0.1), (0.52, 0.92)]],
-    "9": [_ellipse(0.28, 0.3, 0.15, 0.17, 20), [(0.43, 0.3), (0.42, 0.92)]],
-    ",": [[(0.16, 0.84), (0.11, 0.98)]],
-    ".": [_ellipse(0.13, 0.9, 0.03, 0.03, 8)],
+def _quad(a: Point, control: Point, b: Point, steps: int = 14) -> list[Point]:
+    return [
+        (
+            (1 - t) ** 2 * a[0] + 2 * (1 - t) * t * control[0] + t * t * b[0],
+            (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * control[1] + t * t * b[1],
+        )
+        for t in (i / steps for i in range(steps + 1))
+    ]
+
+
+Glyph = tuple[float, list[list[Point]]]
+# A rounded geometric stroke face: Latin digits 0-9 (tabular, zero is a full oval so it can
+# never read as a dot) and the few capitals used for units and the wordmark. Coordinates are
+# in em units: y 0 = cap height, 1 = baseline; the first value is the advance width.
+GLYPHS: dict[str, Glyph] = {
+    "0": (0.64, [_arc(0.32, 0.5, 0.25, 0.5, 0, 360, 56)]),
+    "1": (0.64, [[(0.15, 0.2), (0.36, 0.0), (0.36, 1.0)]]),
+    "2": (
+        0.64,
+        [
+            _arc(0.31, 0.27, 0.24, 0.27, 200, 385)
+            + _quad((0.527, 0.384), (0.4, 0.62), (0.08, 1.0))
+            + [(0.57, 1.0)]
+        ],
+    ),
+    "3": (
+        0.64,
+        [
+            _arc(0.3, 0.25, 0.22, 0.25, 205, 450),
+            _arc(0.3, 0.735, 0.25, 0.265, 270, 510),
+            [(0.21, 0.49), (0.3, 0.49)],
+        ],
+    ),
+    "4": (0.64, [[(0.45, 1.0), (0.45, 0.0), (0.06, 0.66), (0.59, 0.66)]]),
+    "5": (
+        0.64,
+        [[(0.54, 0.0), (0.15, 0.0), (0.13, 0.45)] + _arc(0.31, 0.67, 0.25, 0.31, 225, 510)],
+    ),
+    "6": (
+        0.64,
+        [_arc(0.32, 0.68, 0.25, 0.31, 0, 360, 48), _quad((0.07, 0.66), (0.08, 0.06), (0.48, 0.02))],
+    ),
+    "7": (0.64, [[(0.07, 0.0), (0.57, 0.0), (0.23, 1.0)]]),
+    "8": (
+        0.64,
+        [_arc(0.32, 0.255, 0.21, 0.245, 0, 360, 44), _arc(0.32, 0.735, 0.25, 0.265, 0, 360, 48)],
+    ),
+    "9": (
+        0.64,
+        [_arc(0.32, 0.32, 0.25, 0.31, 0, 360, 48), _quad((0.57, 0.34), (0.56, 0.95), (0.16, 0.98))],
+    ),
+    ",": (0.26, [[(0.13, 0.88), (0.07, 1.12)]]),
+    ".": (0.26, [[(0.12, 0.95)]]),
+    "-": (0.5, [[(0.1, 0.56), (0.4, 0.56)]]),
+    " ": (0.3, []),
+    "A": (0.66, [[(0.05, 1.0), (0.33, 0.0), (0.61, 1.0)], [(0.15, 0.66), (0.51, 0.66)]]),
+    "B": (
+        0.64,
+        [
+            [(0.08, 0.48), (0.08, 0.0), (0.3, 0.0)] + _arc(0.3, 0.24, 0.21, 0.24, 270, 450),
+            [(0.08, 0.48), (0.32, 0.48)] + _arc(0.32, 0.74, 0.24, 0.26, 270, 450),
+            [(0.32, 1.0), (0.08, 1.0), (0.08, 0.48)],
+        ],
+    ),
+    "C": (0.66, [_arc(0.35, 0.5, 0.28, 0.5, 40, 320)]),
+    "D": (
+        0.68,
+        [
+            [(0.26, 0.0), (0.08, 0.0), (0.08, 1.0), (0.26, 1.0)]
+            + _arc(0.26, 0.5, 0.33, 0.5, 90, -90)
+        ],
+    ),
+    "E": (
+        0.6,
+        [[(0.52, 0.0), (0.08, 0.0), (0.08, 1.0), (0.52, 1.0)], [(0.08, 0.48), (0.45, 0.48)]],
+    ),
+    "F": (0.58, [[(0.52, 0.0), (0.08, 0.0), (0.08, 1.0)], [(0.08, 0.48), (0.44, 0.48)]]),
+    "G": (
+        0.7,
+        [_arc(0.35, 0.5, 0.28, 0.5, 35, 320), [(0.62, 0.8), (0.62, 0.56), (0.4, 0.56)]],
+    ),
+    "I": (0.28, [[(0.1, 0.0), (0.1, 1.0)]]),
+    "L": (0.56, [[(0.08, 0.0), (0.08, 1.0), (0.5, 1.0)]]),
+    "M": (0.78, [[(0.08, 1.0), (0.08, 0.0), (0.39, 0.62), (0.7, 0.0), (0.7, 1.0)]]),
+    "N": (0.66, [[(0.08, 1.0), (0.08, 0.0), (0.57, 1.0), (0.57, 0.0)]]),
+    "O": (0.72, [_arc(0.36, 0.5, 0.29, 0.5, 0, 360, 56)]),
+    "P": (
+        0.62,
+        [
+            [(0.08, 1.0), (0.08, 0.0), (0.3, 0.0)]
+            + _arc(0.3, 0.26, 0.24, 0.26, 270, 450)
+            + [(0.08, 0.52)]
+        ],
+    ),
+    "S": (
+        0.62,
+        [_arc(0.31, 0.26, 0.23, 0.26, -20, -270) + _arc(0.31, 0.75, 0.25, 0.25, -90, 160)],
+    ),
+    "T": (0.62, [[(0.04, 0.0), (0.58, 0.0)], [(0.31, 0.0), (0.31, 1.0)]]),
+    "V": (0.66, [[(0.05, 0.0), (0.33, 1.0), (0.61, 0.0)]]),
+    "X": (0.64, [[(0.07, 0.0), (0.57, 1.0)], [(0.57, 0.0), (0.07, 1.0)]]),
+    "Y": (0.64, [[(0.05, 0.0), (0.32, 0.52), (0.59, 0.0)], [(0.32, 0.52), (0.32, 1.0)]]),
 }
-ADVANCE = {",": 0.3, ".": 0.3}
-GAP = 0.06
 
 
-def _text_width(text: str, size: float) -> float:
-    advance = sum(ADVANCE.get(char, 0.62) * size for char in text)
-    return advance + max(0, len(text) - 1) * GAP * size
+@lru_cache(maxsize=512)
+def _glyph_mask(char: str, size: int, weight: float) -> tuple[int, int, int, bytes]:
+    """Anti-aliased coverage of one glyph, rasterized once per size: (left, top, width, alpha).
+
+    Each segment only visits its own padded bounding box and coverage is merged with max, so
+    cost grows with the ink, not with ink x segments as a whole-glyph distance field would.
+    """
+    _, paths = GLYPHS[char]
+    half, pad = weight / 2, int(weight / 2) + 2
+    points = [(x * size, y * size) for path in paths for x, y in path] or [(0.0, 0.0)]
+    left = int(min(x for x, _ in points)) - pad
+    top = int(min(y for _, y in points)) - pad
+    width = int(max(x for x, _ in points)) + pad - left + 1
+    height = int(max(y for _, y in points)) + pad - top + 1
+    alpha = bytearray(width * height)
+    for path in paths:
+        scaled = [(x * size - left, y * size - top) for x, y in path]
+        for a, b in (
+            zip(scaled, scaled[1:], strict=False) if len(scaled) > 1 else [(scaled[0],) * 2]
+        ):
+            x0 = max(0, int(min(a[0], b[0]) - half) - 1)
+            x1 = min(width, int(max(a[0], b[0]) + half) + 2)
+            y0 = max(0, int(min(a[1], b[1]) - half) - 1)
+            y1 = min(height, int(max(a[1], b[1]) + half) + 2)
+            for row in range(y0, y1):
+                base = row * width
+                for column in range(x0, x1):
+                    coverage = half - _segment_distance(column + 0.5, row + 0.5, a, b) + 0.5
+                    if coverage > 0:
+                        value = 255 if coverage >= 1 else int(coverage * 255 + 0.5)
+                        if value > alpha[base + column]:
+                            alpha[base + column] = value
+    return left, top, width, bytes(alpha)
 
 
-def draw_number(
-    canvas: Canvas, text: str, center_x: float, top: float, size: float, color: Color
+def _text_width(text: str, size: float, tracking: float = 0.0) -> float:
+    advance = sum(GLYPHS[char][0] for char in text if char in GLYPHS) * size
+    return advance + max(0, len(text) - 1) * tracking * size
+
+
+def draw_text(
+    canvas: Canvas,
+    text: str,
+    center_x: float,
+    top: float,
+    size: float,
+    color: Color,
+    *,
+    weight_ratio: float = 0.125,
+    tracking: float = 0.0,
 ) -> None:
-    x = center_x - _text_width(text, size) / 2
-    weight = max(2.5, size * 0.11)
+    """Centered single-line text; glyph masks are cached per (character, pixel size)."""
+    pixels = max(6, round(size))
+    weight = round(max(2.2, pixels * weight_ratio), 1)
+    x = center_x - _text_width(text, pixels, tracking) / 2
     for char in text:
-        for path in GLYPHS.get(char, []):
-            canvas.stroke([(x + px * size, top + py * size) for px, py in path], weight, color)
-        x += ADVANCE.get(char, 0.62) * size + GAP * size
+        if char not in GLYPHS:
+            continue
+        left, top_offset, width, alpha = _glyph_mask(char, pixels, weight)
+        canvas.mask(round(x) + left, round(top) + top_offset, width, alpha, color)
+        x += (GLYPHS[char][0] + tracking) * pixels
 
 
-def fit_number(text: str, maximum: float, width: float) -> float:
-    return min(maximum, width / max(1.0, _text_width(text, 1.0)))
+def fit_size(text: str, maximum: float, width: float, tracking: float = 0.0) -> float:
+    """Largest size up to `maximum` that fits `width`; the value itself is never shortened."""
+    return min(maximum, width / max(0.01, _text_width(text, 1.0, tracking)))
 
 
 Icon = Callable[[Canvas, float, float], None]
@@ -310,25 +458,25 @@ def icon_people(canvas: Canvas, cx: float, cy: float) -> None:
 
 def icon_box(canvas: Canvas, cx: float, cy: float) -> None:
     outline = [
-        (cx - 14, cy - 7),
-        (cx, cy - 14),
-        (cx + 14, cy - 7),
+        (cx - 12, cy - 6),
+        (cx, cy - 12),
+        (cx + 12, cy - 6),
         (cx, cy),
-        (cx - 14, cy - 7),
-        (cx - 14, cy + 9),
-        (cx, cy + 16),
-        (cx + 14, cy + 9),
-        (cx + 14, cy - 7),
+        (cx - 12, cy - 6),
+        (cx - 12, cy + 8),
+        (cx, cy + 14),
+        (cx + 12, cy + 8),
+        (cx + 12, cy - 6),
     ]
-    canvas.stroke(outline, 3, WHITE)
-    canvas.stroke([(cx, cy), (cx, cy + 16)], 3, WHITE)
+    canvas.stroke(outline, 2.6, WHITE)
+    canvas.stroke([(cx, cy), (cx, cy + 14)], 2.6, WHITE)
 
 
 def icon_hourglass(canvas: Canvas, cx: float, cy: float) -> None:
-    canvas.stroke([(cx - 11, cy - 15), (cx + 11, cy - 15)], 3.5, WHITE)
-    canvas.stroke([(cx - 11, cy + 15), (cx + 11, cy + 15)], 3.5, WHITE)
-    canvas.stroke([(cx - 8, cy - 15), (cx + 8, cy + 15)], 3, WHITE)
-    canvas.stroke([(cx + 8, cy - 15), (cx - 8, cy + 15)], 3, WHITE)
+    canvas.stroke([(cx - 9, cy - 13), (cx + 9, cy - 13)], 3, WHITE)
+    canvas.stroke([(cx - 9, cy + 13), (cx + 9, cy + 13)], 3, WHITE)
+    canvas.stroke([(cx - 7, cy - 13), (cx + 7, cy + 13)], 2.6, WHITE)
+    canvas.stroke([(cx + 7, cy - 13), (cx - 7, cy + 13)], 2.6, WHITE)
 
 
 def _grouped(value: int) -> str:
@@ -336,25 +484,36 @@ def _grouped(value: int) -> str:
 
 
 def _toman(rial: int) -> str:
+    # Exact: a rial remainder is shown as one decimal place of toman, never rounded away.
     whole, remainder = divmod(rial, 10)
     return f"{whole:,}" + (f".{remainder}" if remainder else "")
 
 
-def _backdrop(canvas: Canvas, band: int) -> None:
-    canvas.gradient((236, 245, 251), (247, 251, 253))
+def _backdrop(canvas: Canvas, band: int, wordmark: float) -> None:
+    canvas.gradient((232, 241, 248), (247, 250, 253))
     canvas.rect(0, 0, canvas.width, band, PRIMARY)
     # Restrained glass highlights on the London Blue band.
-    canvas.circle(canvas.width - 90, -10, 70, ACCENT, 0.35)
-    canvas.circle(120, band - 6, 46, ACCENT, 0.22)
-    canvas.rounded(canvas.width // 2 - 60, 22, 120, 10, 5, WHITE, 0.55)
+    canvas.circle(canvas.width - 70, -30, band + 4, ACCENT, 0.4)
+    canvas.circle(canvas.width - 170, band - 18, 14, ACCENT, 0.3)
+    canvas.circle(70, 6, band * 0.55, ACCENT, 0.22)
+    canvas.rect(0, band - 3, canvas.width, 3, ACCENT)
+    top = (band - wordmark) / 2
+    draw_text(
+        canvas, "FLEXVPN", canvas.width / 2, top, wordmark, WHITE, weight_ratio=0.15, tracking=0.2
+    )
 
 
-DASHBOARD_CARDS: tuple[tuple[int, Icon], ...] = (
-    (40, icon_people),
-    (350, icon_shield),
-    (660, icon_wallet),
+# Card left edges and icons in the image's left-to-right order: the RTL reading order is
+# wallet (right), active services (center), invited users (left).
+DASHBOARD_VERSION = 2
+DASHBOARD_CARDS: tuple[tuple[int, Icon, str], ...] = (
+    (30, icon_people, "INVITED"),
+    (340, icon_shield, "ACTIVE"),
+    (650, icon_wallet, "TOMAN"),
 )
+CARD_TOP, CARD_WIDTH, CARD_HEIGHT = 94, 280, 236
 SERVICE_RINGS: tuple[tuple[int, Icon], ...] = ((520, icon_box), (200, icon_hourglass))
+RING_Y, RING_RADIUS = 186, 80
 _layer_lock = threading.Lock()
 
 
@@ -362,26 +521,28 @@ _layer_lock = threading.Lock()
 def _dashboard_layer() -> bytes:
     """Value-independent pixels, drawn once per process; numbers never overlap them."""
     canvas = Canvas(WIDTH, HEIGHT, BACKGROUND)
-    _backdrop(canvas, 72)
-    for left, icon in DASHBOARD_CARDS:
-        canvas.shadow(left, 92, 260, 196, 26)
-        canvas.rounded(left, 92, 260, 196, 26, WHITE)
-        canvas.circle(left + 130, 132, 30, ACCENT)
-        icon(canvas, left + 130, 132)
-        canvas.rounded(left + 100, 268, 60, 6, 3, SOFT)
+    _backdrop(canvas, 66, 22)
+    for left, icon, label in DASHBOARD_CARDS:
+        cx = left + CARD_WIDTH / 2
+        canvas.shadow(left, CARD_TOP, CARD_WIDTH, CARD_HEIGHT, 28)
+        canvas.rounded(left, CARD_TOP, CARD_WIDTH, CARD_HEIGHT, 28, WHITE)
+        canvas.circle(cx, CARD_TOP + 50, 28, ACCENT)
+        icon(canvas, cx, CARD_TOP + 50)
+        canvas.rounded(int(cx - 58), CARD_TOP + 192, 116, 26, 13, SOFT)
+        draw_text(canvas, label, cx, CARD_TOP + 199, 12, ACCENT, weight_ratio=0.17, tracking=0.16)
     return bytes(canvas.pixels)
 
 
 @cache
 def _service_layer() -> bytes:
-    canvas = Canvas(720, 300, BACKGROUND)
-    _backdrop(canvas, 62)
-    canvas.shadow(30, 72, 660, 208, 26)
-    canvas.rounded(30, 72, 660, 208, 26, WHITE)
+    canvas = Canvas(SERVICE_WIDTH, SERVICE_HEIGHT, BACKGROUND)
+    _backdrop(canvas, 56, 18)
+    canvas.shadow(30, 76, SERVICE_WIDTH - 60, 228, 28)
+    canvas.rounded(30, 76, SERVICE_WIDTH - 60, 228, 28, WHITE)
     for cx, icon in SERVICE_RINGS:
-        canvas.arc(cx, 176, 74, 14, 0, 2 * math.pi, SOFT)
-        canvas.circle(cx, 148, 22, ACCENT)
-        icon(canvas, cx, 148)
+        canvas.arc(cx, RING_Y, RING_RADIUS, 12, 0, 2 * math.pi, SOFT)
+        canvas.circle(cx, RING_Y - 48, 18, ACCENT)
+        icon(canvas, cx, RING_Y - 48)
     return bytes(canvas.pixels)
 
 
@@ -394,31 +555,33 @@ def render_png(stats: DashboardStats) -> bytes:
     """Three RTL indicators: wallet RIGHT, active services CENTER, referrals LEFT."""
     canvas = Canvas.from_pixels(WIDTH, HEIGHT, _layer(_dashboard_layer))
     values = (_grouped(stats.referrals), _grouped(stats.active_services), _toman(stats.wallet_rial))
-    for (left, _), value in zip(DASHBOARD_CARDS, values, strict=True):
-        size = fit_number(value, 62, 220)
-        draw_number(canvas, value, left + 130, 188 + (62 - size) / 2, size, PRIMARY)
+    for (left, _, _), value in zip(DASHBOARD_CARDS, values, strict=True):
+        size = fit_size(value, 66, CARD_WIDTH - 44)
+        # Vertically centered in the band between the icon and the unit pill.
+        draw_text(canvas, value, left + CARD_WIDTH / 2, CARD_TOP + 134 - size / 2, size, PRIMARY)
     return canvas.png()
 
 
 def render_service_card(stats: ServiceCardStats) -> bytes:
     """One concise card: remaining traffic ring (right) and remaining time ring (left)."""
-    canvas = Canvas.from_pixels(720, 300, _layer(_service_layer))
-    rings: tuple[tuple[int, int | None, int | None, str], ...] = (
-        (520, stats.remaining_bytes, stats.total_bytes, _gb_text(stats.remaining_bytes)),
-        (200, stats.remaining_seconds, stats.total_seconds, _days_text(stats.remaining_seconds)),
+    canvas = Canvas.from_pixels(SERVICE_WIDTH, SERVICE_HEIGHT, _layer(_service_layer))
+    days = _days_text(stats.remaining_seconds)
+    rings = (
+        (stats.remaining_bytes, stats.total_bytes, _gb_text(stats.remaining_bytes), "GB"),
+        (stats.remaining_seconds, stats.total_seconds, days, "DAY" if days == "1" else "DAYS"),
     )
     inactive = stats.state not in ("active", "on_hold")
-    for cx, remaining, total, label in rings:
-        cy = 176
+    for (cx, _), (remaining, total, label, unit) in zip(SERVICE_RINGS, rings, strict=True):
         if remaining is not None and total:
             share = max(0.0, min(1.0, remaining / total))
             color = WARNING if share < 0.15 or inactive else ACCENT
-            canvas.arc(cx, cy, 74, 14, 0, 2 * math.pi * share, color)
+            canvas.arc(cx, RING_Y, RING_RADIUS, 12, 0, 2 * math.pi * share, color)
         if label:
-            size = fit_number(label, 40, 104)
-            draw_number(canvas, label, cx, cy + 6 + (40 - size) / 2, size, PRIMARY)
+            size = fit_size(label, 38, 108)
+            draw_text(canvas, label, cx, RING_Y + 8 - size / 2, size, PRIMARY)
+            draw_text(canvas, unit, cx, RING_Y + 37, 11, MUTED, weight_ratio=0.17, tracking=0.16)
         else:
-            canvas.rounded(cx - 22, cy + 20, 44, 8, 4, MUTED)
+            canvas.rounded(cx - 22, RING_Y, 44, 8, 4, MUTED)
     return canvas.png()
 
 
@@ -428,7 +591,8 @@ def _gb_text(value: int | None) -> str:
     gigabytes = value / 1_000_000_000
     if gigabytes >= 10:
         return _grouped(int(gigabytes))
-    return f"{int(gigabytes * 10) / 10:.1f}".rstrip("0").rstrip(".").replace(".", ",") or "0"
+    # Truncated, never rounded up: the card must not promise traffic that is not there.
+    return f"{int(gigabytes * 10) / 10:.1f}".removesuffix(".0")
 
 
 def _days_text(seconds: int | None) -> str:
