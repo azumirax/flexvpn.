@@ -1,6 +1,17 @@
 # AGENTS.md — FlexVPN Contributor Instructions
 Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIREMENTS_TRACEABILITY.md` before coding. The specification is the authoritative list of approved features, payment boundaries and design decisions; the 89-item register prevents omissions.
 
+## Active post-Phase-6 quality roadmap
+
+For ANY task affecting server installer/Caddy, native Telegram menus, Premium emojis/button styles,
+Persian RTL, optional Rich Messages, Admin Back navigation, bot latency/CPU, or 200-user readiness:
+**read docs/QUALITY_PERFORMANCE_PHASE_PLAN.md in full before editing code**. Follow its
+owner-confirmed issue IDs (U01–U15), sequential Q0–Q5 phase gates, and test/safety criteria.
+At every implementation checkpoint, update that roadmap's status/evidence ledger and
+docs/IMPLEMENTATION_STATUS.md. Do not mark work VERIFIED without executed tests and proof;
+never interpret the roadmap alone as authorization to deploy or change financial safeguards.
+FLEXVPN_SPEC.md remains authoritative on product policy and financial/security contracts.
+
 ## Mission and workflow
 - Build the **actual executable** system, not speculative mockups or slideware. Finish all agreed capabilities before public launch, but make small reviewable changes on topic branches with clear commits/PRs.
 - Respect existing implementation; inspect before editing. Do not rewrite modules that already work or invent a new architecture for each task.
