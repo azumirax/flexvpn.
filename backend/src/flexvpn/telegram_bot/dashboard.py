@@ -7,9 +7,11 @@ which Telegram shapes correctly for Persian RTL text.
 
 import math
 import struct
+import threading
 import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import cache
 from html import escape
 from pathlib import Path
 
@@ -63,6 +65,12 @@ class Canvas:
     def __init__(self, width: int, height: int, color: Color) -> None:
         self.width, self.height = width, height
         self.pixels = bytearray(bytes(color) * width * height)
+
+    @classmethod
+    def from_pixels(cls, width: int, height: int, pixels: bytes) -> "Canvas":
+        canvas = cls.__new__(cls)
+        canvas.width, canvas.height, canvas.pixels = width, height, bytearray(pixels)
+        return canvas
 
     def blend(self, x: int, y: int, color: Color, alpha: float) -> None:
         if alpha <= 0 or not (0 <= x < self.width and 0 <= y < self.height):
@@ -163,9 +171,18 @@ class Canvas:
         if sweep <= 0:
             return
         outer, inner = radius + width / 2, radius - width / 2
+        reach, hole = (outer + 0.5) ** 2, max(0.0, inner - 0.5)
         for row in range(int(cy - outer) - 1, int(cy + outer) + 2):
-            for column in range(int(cx - outer) - 1, int(cx + outer) + 2):
-                dx, dy = column + 0.5 - cx, row + 0.5 - cy
+            dy = row + 0.5 - cy
+            # Only the annulus can have coverage; skipped pixels would contribute nothing.
+            span = math.sqrt(max(0.0, reach - dy * dy))
+            gap = math.sqrt(max(0.0, hole * hole - dy * dy)) if abs(dy) < hole else 0.0
+            first, last = int(cx - span) - 1, int(cx + span) + 2
+            inner_first, inner_last = int(cx - gap) + 1, int(cx + gap) - 1
+            for column in range(first, last):
+                if inner_first < column < inner_last:
+                    continue
+                dx = column + 0.5 - cx
                 distance = math.hypot(dx, dy)
                 coverage = min(outer - distance + 0.5, distance - inner + 0.5)
                 if coverage <= 0:
@@ -332,52 +349,71 @@ def _backdrop(canvas: Canvas, band: int) -> None:
     canvas.rounded(canvas.width // 2 - 60, 22, 120, 10, 5, WHITE, 0.55)
 
 
-def render_png(stats: DashboardStats) -> bytes:
-    """Three RTL indicators: wallet RIGHT, active services CENTER, referrals LEFT."""
+DASHBOARD_CARDS: tuple[tuple[int, Icon], ...] = (
+    (40, icon_people),
+    (350, icon_shield),
+    (660, icon_wallet),
+)
+SERVICE_RINGS: tuple[tuple[int, Icon], ...] = ((520, icon_box), (200, icon_hourglass))
+_layer_lock = threading.Lock()
+
+
+@cache
+def _dashboard_layer() -> bytes:
+    """Value-independent pixels, drawn once per process; numbers never overlap them."""
     canvas = Canvas(WIDTH, HEIGHT, BACKGROUND)
     _backdrop(canvas, 72)
-    cards: tuple[tuple[int, str, Icon], ...] = (
-        (40, _grouped(stats.referrals), icon_people),
-        (350, _grouped(stats.active_services), icon_shield),
-        (660, _toman(stats.wallet_rial), icon_wallet),
-    )
-    for left, value, icon in cards:
+    for left, icon in DASHBOARD_CARDS:
         canvas.shadow(left, 92, 260, 196, 26)
         canvas.rounded(left, 92, 260, 196, 26, WHITE)
         canvas.circle(left + 130, 132, 30, ACCENT)
         icon(canvas, left + 130, 132)
+        canvas.rounded(left + 100, 268, 60, 6, 3, SOFT)
+    return bytes(canvas.pixels)
+
+
+@cache
+def _service_layer() -> bytes:
+    canvas = Canvas(720, 300, BACKGROUND)
+    _backdrop(canvas, 62)
+    canvas.shadow(30, 72, 660, 208, 26)
+    canvas.rounded(30, 72, 660, 208, 26, WHITE)
+    for cx, icon in SERVICE_RINGS:
+        canvas.arc(cx, 176, 74, 14, 0, 2 * math.pi, SOFT)
+        canvas.circle(cx, 148, 22, ACCENT)
+        icon(canvas, cx, 148)
+    return bytes(canvas.pixels)
+
+
+def _layer(build: Callable[[], bytes]) -> bytes:
+    with _layer_lock:
+        return build()
+
+
+def render_png(stats: DashboardStats) -> bytes:
+    """Three RTL indicators: wallet RIGHT, active services CENTER, referrals LEFT."""
+    canvas = Canvas.from_pixels(WIDTH, HEIGHT, _layer(_dashboard_layer))
+    values = (_grouped(stats.referrals), _grouped(stats.active_services), _toman(stats.wallet_rial))
+    for (left, _), value in zip(DASHBOARD_CARDS, values, strict=True):
         size = fit_number(value, 62, 220)
         draw_number(canvas, value, left + 130, 188 + (62 - size) / 2, size, PRIMARY)
-        canvas.rounded(left + 100, 268, 60, 6, 3, SOFT)
     return canvas.png()
 
 
 def render_service_card(stats: ServiceCardStats) -> bytes:
     """One concise card: remaining traffic ring (right) and remaining time ring (left)."""
-    canvas = Canvas(720, 300, BACKGROUND)
-    _backdrop(canvas, 62)
-    canvas.shadow(30, 72, 660, 208, 26)
-    canvas.rounded(30, 72, 660, 208, 26, WHITE)
-    rings: tuple[tuple[int, int | None, int | None, Icon, str], ...] = (
-        (520, stats.remaining_bytes, stats.total_bytes, icon_box, _gb_text(stats.remaining_bytes)),
-        (
-            200,
-            stats.remaining_seconds,
-            stats.total_seconds,
-            icon_hourglass,
-            _days_text(stats.remaining_seconds),
-        ),
+    canvas = Canvas.from_pixels(720, 300, _layer(_service_layer))
+    rings: tuple[tuple[int, int | None, int | None, str], ...] = (
+        (520, stats.remaining_bytes, stats.total_bytes, _gb_text(stats.remaining_bytes)),
+        (200, stats.remaining_seconds, stats.total_seconds, _days_text(stats.remaining_seconds)),
     )
     inactive = stats.state not in ("active", "on_hold")
-    for cx, remaining, total, icon, label in rings:
+    for cx, remaining, total, label in rings:
         cy = 176
-        canvas.arc(cx, cy, 74, 14, 0, 2 * math.pi, SOFT)
         if remaining is not None and total:
             share = max(0.0, min(1.0, remaining / total))
             color = WARNING if share < 0.15 or inactive else ACCENT
             canvas.arc(cx, cy, 74, 14, 0, 2 * math.pi * share, color)
-        canvas.circle(cx, cy - 28, 22, ACCENT)
-        icon(canvas, cx, cy - 28)
         if label:
             size = fit_number(label, 40, 104)
             draw_number(canvas, label, cx, cy + 6 + (40 - size) / 2, size, PRIMARY)

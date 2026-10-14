@@ -23,7 +23,7 @@ from flexvpn import (
 )
 from flexvpn.access import PermissionCode, effective_access, has_permission
 from flexvpn.bootstrap import BootstrapConfig
-from flexvpn.bot_appearance import EffectiveEmoji, effective
+from flexvpn.bot_appearance import EffectiveEmoji, effective_many
 from flexvpn.catalog import (
     list_enabled_categories,
     list_selectable_products,
@@ -64,12 +64,19 @@ from flexvpn.models import (
     TestOfferVersion,
 )
 from flexvpn.reseller_pricing import quote
-from flexvpn.service_labels import LabelProposal, confirm_label, ensure_label, propose_label
+from flexvpn.service_labels import (
+    LabelProposal,
+    active_label,
+    confirm_label,
+    ensure_label,
+    propose_label,
+)
 from flexvpn.sms_config import now
 from flexvpn.storage import FileService
 from flexvpn.subscription_alerts import trusted_usage
 from flexvpn.telegram_bot.admin_quick import QUICK_PERMISSIONS, AdminQuickMixin
 from flexvpn.telegram_bot.dashboard import DashboardStats
+from flexvpn.telegram_bot.media_cache import Photo, photos
 from flexvpn.telegram_bot.operations import OperationsMixin
 from flexvpn.telegram_bot.wallet_domain import WalletMixin
 
@@ -219,7 +226,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
 
     def emojis(self, keys: tuple[str, ...]) -> dict[str, EffectiveEmoji]:
         with Session(self.engine) as session:
-            return {key: effective(session, key) for key in keys}
+            return effective_many(session, keys)
 
     def channel_configuration(self, actor: VerifiedCustomerPrincipal) -> ChannelConfiguration:
         with Session(self.engine) as session:
@@ -231,56 +238,72 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
 
     def dashboard(self, actor: VerifiedCustomerPrincipal) -> DashboardView:
         with Session(self.engine) as session:
-            user_id = require_customer(session, actor)
-            balances = wallet.read_wallets(session, actor)
-            total = sum(item.available_balance_rial for item in balances)
-            at = now(session)
-            blocked = (
-                select(SubscriptionRestriction.subscription_id)
-                .where(
-                    SubscriptionRestriction.subscription_id == Subscription.id,
-                    SubscriptionRestriction.reason.in_(
-                        ["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE"]
-                    ),
-                )
-                .exists()
+            return self._dashboard(session, actor)
+
+    def home_screen(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        emoji_keys: tuple[str, ...],
+        text_keys: tuple[str, ...],
+    ) -> tuple[DashboardView, dict[str, EffectiveEmoji], dict[str, str]]:
+        """Everything Home shows, read in one session and one worker-thread hop."""
+        with Session(self.engine) as session:
+            return (
+                self._dashboard(session, actor),
+                effective_many(session, emoji_keys),
+                self._texts(session, text_keys),
             )
-            active = (
-                session.scalar(
-                    select(func.count())
-                    .select_from(Subscription)
-                    .where(
-                        Subscription.user_id == user_id,
-                        Subscription.state == "active",
-                        Subscription.expiry_at > at,
-                        ~blocked,
-                    )
-                )
-                or 0
-            )
-            referral_count = (
-                session.scalar(
-                    select(func.count())
-                    .select_from(ReferralRelationship)
-                    .where(ReferralRelationship.referrer_id == user_id)
-                )
-                or 0
-            )
-            admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
-            access = effective_access(session, admin_id) if admin_id else None
-            return DashboardView(
-                DashboardStats(total, int(active), int(referral_count)),
-                bool(self._available_test_offers(session, user_id)),
-                bool(
-                    admin_id
-                    and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE)
+
+    def _dashboard(self, session: Session, actor: VerifiedCustomerPrincipal) -> DashboardView:
+        user_id = require_customer(session, actor)
+        balances = wallet.read_wallets(session, actor)
+        total = sum(item.available_balance_rial for item in balances)
+        at = now(session)
+        blocked = (
+            select(SubscriptionRestriction.subscription_id)
+            .where(
+                SubscriptionRestriction.subscription_id == Subscription.id,
+                SubscriptionRestriction.reason.in_(
+                    ["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE"]
                 ),
-                # Visibility only: OWN-scoped grants count; every action re-authorizes.
-                bool(access and (access.is_owner or access.permissions & QUICK_PERMISSIONS)),
-                # Button visibility is UX only; the Mini App re-authorizes server-side.
-                f"{self.config.admin_url}/" if access and access.permissions else None,
-                customer_wallet.wallet_configuration(session)[1].topup_enabled,
             )
+            .exists()
+        )
+        active = (
+            session.scalar(
+                select(func.count())
+                .select_from(Subscription)
+                .where(
+                    Subscription.user_id == user_id,
+                    Subscription.state == "active",
+                    Subscription.expiry_at > at,
+                    ~blocked,
+                )
+            )
+            or 0
+        )
+        referral_count = (
+            session.scalar(
+                select(func.count())
+                .select_from(ReferralRelationship)
+                .where(ReferralRelationship.referrer_id == user_id)
+            )
+            or 0
+        )
+        admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
+        access = effective_access(session, admin_id) if admin_id else None
+        return DashboardView(
+            DashboardStats(total, int(active), int(referral_count)),
+            bool(self._available_test_offers(session, user_id)),
+            bool(
+                admin_id and has_permission(session, admin_id, PermissionCode.BOT_APPEARANCE_MANAGE)
+            ),
+            # Visibility only: OWN-scoped grants count; every action re-authorizes.
+            bool(access and (access.is_owner or access.permissions & QUICK_PERMISSIONS)),
+            # Button visibility is UX only; the Mini App re-authorizes server-side.
+            f"{self.config.admin_url}/" if access and access.permissions else None,
+            customer_wallet.wallet_configuration(session)[1].topup_enabled,
+        )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:
         # Account age is defined by User.created_at in claim(); load it without duplicating policy.
@@ -637,8 +660,11 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         use_wallet: bool = True,
         bot_username: str | None = None,
     ) -> PaymentHandoff:
-        with Session(self.engine) as session:
-            status = orders.read_order(session, actor, order_id).status
+        def read() -> orders.OrderView:
+            with Session(self.engine) as session:
+                return orders.read_order(session, actor, order_id)
+
+        status = (await asyncio.to_thread(read)).status
         if status == "pending":
             # The customer's funding choice is frozen once; a repeated tap replays it.
             view = await paid_checkout.fund_order(
@@ -650,8 +676,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 use_wallet=use_wallet,
             )
         else:
-            with Session(self.engine) as session:
-                view = orders.read_order(session, actor, order_id)
+            view = await asyncio.to_thread(read)
         funding = view.funding
         wallet_rial = (
             funding.cash_contribution_rial + funding.promotional_contribution_rial if funding else 0
@@ -707,7 +732,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         with Session(self.engine) as session, session.begin():
             user_id = require_customer(session, actor)
             ids = self._service_ids(session, user_id)
-            return [self._service(session, actor, subscription_id) for subscription_id in ids]
+            return [self._service(session, actor, sid, user_id=user_id) for sid in ids]
 
     def services_page(
         self, actor: VerifiedCustomerPrincipal, page: int, size: int = SERVICE_PAGE_SIZE
@@ -720,7 +745,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             page = min(max(page, 0), pages - 1)
             chunk = ids[page * size : (page + 1) * size]
             return ServicePage(
-                [self._service(session, actor, subscription_id) for subscription_id in chunk],
+                [self._service(session, actor, sid, user_id=user_id) for sid in chunk],
                 page,
                 pages,
             )
@@ -732,17 +757,36 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             ids = self._service_ids(session, require_customer(session, actor))
             return ids.index(subscription_id) // size if subscription_id in ids else 0
 
+    def service_detail(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, size: int = SERVICE_PAGE_SIZE
+    ) -> tuple[ServiceView, int]:
+        """One service and the list page that contains it, in one session."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            service = self._service(session, actor, subscription_id, user_id=user_id)
+            ids = self._service_ids(session, user_id)
+            return service, ids.index(subscription_id) // size if subscription_id in ids else 0
+
     def _service(
-        self, session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+        self,
+        session: Session,
+        actor: VerifiedCustomerPrincipal,
+        subscription_id: UUID,
+        *,
+        user_id: UUID | None = None,
     ) -> ServiceView:
-        user_id = require_customer(session, actor)
+        if user_id is None:
+            user_id = require_customer(session, actor)
         sub = session.get(Subscription, subscription_id, populate_existing=True)
         if sub is None or sub.user_id != user_id:
             raise LookupError("Service not found")
         restriction = session.get(SubscriptionRestriction, sub.id)
         if restriction and restriction.reason in {"VOLUNTARY_DELETE", "REFUNDED"}:
             raise LookupError("Service not found")
-        presentation = ensure_label(session, actor, sub.id)
+        # Reading an existing label takes no lock; only first allocation serializes.
+        presentation = active_label(session, user_id, sub.id) or ensure_label(
+            session, actor, sub.id
+        )
         term = (
             session.get(SubscriptionTerm, sub.confirmed_term_id) if sub.confirmed_term_id else None
         )
@@ -943,32 +987,37 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
 
     def bot_available(self, actor: VerifiedCustomerPrincipal) -> tuple[bool, str]:
         """(may use the customer bot now, maintenance message); active admins always may."""
-        from flexvpn.bot_content import current_maintenance
+        from flexvpn.bot_content import customer_bot_availability
 
         with Session(self.engine) as session:
-            user_id = require_customer(session, actor)
-            _, config = current_maintenance(session)
-            if config.customer_bot_enabled:
-                return True, config.message
-            admin = session.scalar(
-                select(Admin.id).where(Admin.user_id == user_id, Admin.is_active.is_(True))
-            )
-            return admin is not None, config.message
+            return customer_bot_availability(session, require_customer(session, actor))
 
     def texts(self, keys: tuple[str, ...]) -> dict[str, str]:
+        with Session(self.engine) as session:
+            return self._texts(session, keys)
+
+    @staticmethod
+    def _texts(session: Session, keys: tuple[str, ...]) -> dict[str, str]:
         """Admin-edited (or default) texts as safe Telegram HTML with registry emoji."""
-        from flexvpn.bot_appearance import DEFAULT_EMOJIS, render_message
+        from flexvpn.bot_appearance import DEFAULT_EMOJIS, message_markup
         from flexvpn.bot_content import PLACEHOLDER, TEXTS, current_content, render
 
-        with Session(self.engine) as session:
-            _, content = current_content(session)
-            raw = {key: content.texts.get(key, TEXTS[key].default) for key in keys}
-            used = {name for text in raw.values() for name in PLACEHOLDER.findall(text)}
-            emoji = {name: render_message(session, name) for name in used if name in DEFAULT_EMOJIS}
-            return {key: render(text, emoji) for key, text in raw.items()}
+        _, content = current_content(session)
+        raw = {key: content.texts.get(key, TEXTS[key].default) for key in keys}
+        used = {name for text in raw.values() for name in PLACEHOLDER.findall(text)}
+        known = [name for name in used if name in DEFAULT_EMOJIS]
+        emoji = {
+            name: message_markup(value)
+            for name, value in (effective_many(session, known) if known else {}).items()
+        }
+        return {key: render(text, emoji) for key, text in raw.items()}
 
-    def banner(self, slot: str) -> bytes | None:
-        """The active banner image for a screen, or None (missing/archived never breaks it)."""
+    def banner(self, slot: str) -> Photo | None:
+        """The active banner for a screen, or None (missing/archived never breaks it).
+
+        Assets are immutable, so the asset ID keys the cached Telegram file ID; the private
+        file is read only when Telegram does not already hold the image.
+        """
         from flexvpn.bot_content import banner_slots
         from flexvpn.models import MediaAsset
 
@@ -977,7 +1026,26 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             asset = session.get(MediaAsset, asset_id) if asset_id else None
             if asset is None or asset.archived_at is not None:
                 return None
-            file_id = asset.file_id
+            asset_key, file_id = asset.id, asset.file_id
+        key = ("banner", asset_key)
+        if photos.file_ids.get(key) is None:
+            content = self._banner_bytes(file_id)
+            return (
+                None
+                if content is None
+                else Photo(key, lambda: content, filename="flexvpn-banner", keep=False)
+            )
+
+        def load() -> bytes:
+            # Only reached if Telegram rejected the cached file ID.
+            loaded = self._banner_bytes(file_id)
+            if loaded is None:
+                raise LookupError("Banner unavailable")
+            return loaded
+
+        return Photo(key, load, filename="flexvpn-banner", keep=False)
+
+    def _banner_bytes(self, file_id: UUID) -> bytes | None:
         try:
             with self.files.open(file_id) as stream:
                 return stream.read()

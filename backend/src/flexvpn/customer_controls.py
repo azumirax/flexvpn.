@@ -1,6 +1,7 @@
 """Audited management and customer access policy. Network checks run without DB locks."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
@@ -620,14 +621,29 @@ def require_membership(session: Session, user_id: UUID) -> None:
         raise PermissionError("Membership verification required")
 
 
-def verify_membership(
-    engine: Engine, actor: VerifiedCustomerPrincipal, checker: Callable[[int, int], bool]
-) -> bool:
-    """Call on /start, explicit recheck and purchase/renewal checkpoints.
+@dataclass(frozen=True)
+class MembershipPlan:
+    """Read-phase result: channels still to ask Telegram about, with no transaction open."""
 
-    checker is a trusted Telegram transport adapter (member/admin/creator or restricted
-    with is_member). Exceptions fail closed. No caller-supplied membership booleans.
-    """
+    user_id: UUID
+    configuration_id: UUID
+    config: ChannelConfiguration
+    telegram_id: int
+    checked_at: datetime
+
+    @property
+    def chat_ids(self) -> list[int]:
+        return [
+            c.chat_id
+            for c in sorted(self.config.channels, key=lambda c: (c.display_order, c.chat_id))
+            if c.enabled and not c.archived
+        ]
+
+
+def plan_membership(
+    engine: Engine, actor: VerifiedCustomerPrincipal, *, reuse: bool = False
+) -> bool | MembershipPlan:
+    """True when no check is needed (or, with `reuse`, a valid verified one exists)."""
     with Session(engine) as session, session.begin():
         user = require_customer(session, actor)
         row = latest_configuration(session, "channels")
@@ -636,53 +652,87 @@ def verify_membership(
         config_id, config = row.id, ChannelConfiguration.model_validate(row.settings)
         if not config.enabled:
             return True
+        if reuse:
+            # Mirrors require_membership: the latest check must itself be verified and valid.
+            latest = session.scalar(
+                select(MembershipCheck)
+                .where(
+                    MembershipCheck.user_id == user, MembershipCheck.configuration_id == config_id
+                )
+                .order_by(MembershipCheck.checked_at.desc())
+                .limit(1)
+            )
+            if latest is not None and latest.verified and latest.valid_until > now(session):
+                return True
         telegram_id = session.scalar(
             select(TelegramIdentity.telegram_id).where(TelegramIdentity.user_id == user)
         )
         assert telegram_id is not None
-        checked_at = now(session)
-    failed = False
-    try:
-        verified = all(
-            checker(c.chat_id, telegram_id) is True
-            for c in sorted(config.channels, key=lambda c: (c.display_order, c.chat_id))
-            if c.enabled and not c.archived
-        )
-    except Exception:
-        verified, failed = False, True
+        return MembershipPlan(user, config_id, config, telegram_id, now(session))
+
+
+def record_membership(
+    engine: Engine,
+    actor: VerifiedCustomerPrincipal,
+    plan: MembershipPlan,
+    *,
+    verified: bool,
+    failed: bool,
+) -> bool:
     with Session(engine) as session, session.begin():
         require_customer(session, actor)
         current = latest_configuration(session, "channels")
-        if current is None or current.id != config_id:
+        if current is None or current.id != plan.configuration_id:
             return False
         # A zero-cache setting still gives the immediately following transaction a bounded handoff.
-        valid_until = checked_at + timedelta(seconds=max(1, config.cache_seconds))
+        valid_until = plan.checked_at + timedelta(seconds=max(1, plan.config.cache_seconds))
         session.add(
             MembershipCheck(
-                user_id=user,
-                configuration_id=config_id,
+                user_id=plan.user_id,
+                configuration_id=plan.configuration_id,
                 verified=verified,
-                checked_at=checked_at,
+                checked_at=plan.checked_at,
                 valid_until=valid_until,
             )
         )
         if failed:
             from uuid import uuid4
 
-            dedup = f"membership.error.{config_id}.{checked_at.strftime('%Y%m%d%H')}"
+            dedup = (
+                f"membership.error.{plan.configuration_id}.{plan.checked_at.strftime('%Y%m%d%H')}"
+            )
             session.execute(
                 insert(OutboxEvent)
                 .values(
                     id=uuid4(),
                     event_type="membership.operational_error",
                     aggregate_type="configuration",
-                    aggregate_id=config_id,
+                    aggregate_id=plan.configuration_id,
                     payload={"reason": "verification_unavailable"},
                     deduplication_key=dedup,
                 )
                 .on_conflict_do_nothing(index_elements=["deduplication_key"])
             )
         return verified and valid_until > now(session)
+
+
+def verify_membership(
+    engine: Engine, actor: VerifiedCustomerPrincipal, checker: Callable[[int, int], bool]
+) -> bool:
+    """Call on /start, explicit recheck and purchase/renewal checkpoints.
+
+    checker is a trusted Telegram transport adapter (member/admin/creator or restricted
+    with is_member). Exceptions fail closed. No caller-supplied membership booleans.
+    """
+    plan = plan_membership(engine, actor)
+    if not isinstance(plan, MembershipPlan):
+        return plan
+    failed = False
+    try:
+        verified = all(checker(chat_id, plan.telegram_id) is True for chat_id in plan.chat_ids)
+    except Exception:
+        verified, failed = False, True
+    return record_membership(engine, actor, plan, verified=verified, failed=failed)
 
 
 def buyer_predicate(cutoff: datetime | None = None) -> Exists:

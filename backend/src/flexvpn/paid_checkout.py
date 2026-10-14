@@ -1,5 +1,11 @@
-"""Fresh provider verification outside the caller-owned financial transaction."""
+"""Fresh provider verification outside the caller-owned financial transaction.
 
+The async entry points serve the bot and API event loops: every database transaction (which
+may wait on the payment pipeline lock) runs in a worker thread that owns its session, and
+provider I/O is awaited on the loop with no transaction open.
+"""
+
+import asyncio
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
@@ -150,19 +156,33 @@ async def verify(
     factory: AdapterFactory = runtime_adapter,
 ) -> VerifiedAvailability:
     started_at = datetime.now(UTC)
-    with Session(engine) as session, session.begin():
-        user_id = require_customer(session, actor)
-        order = session.get(ServiceOrder, order_id)
-        if order is None or order.purchaser_user_id != user_id:
-            raise LookupError("Order not found")
-        product_id = order.product_id
-    try:
+
+    def owned_product() -> UUID:
+        with Session(engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            order = session.get(ServiceOrder, order_id)
+            if order is None or order.purchaser_user_id != user_id:
+                raise LookupError("Order not found")
+            return order.product_id
+
+    def current_selection() -> Selection:
         with Session(engine) as session, session.begin():
             order = session.get(ServiceOrder, order_id)
             assert order is not None
-            selection = selected(session, order)
+            return selected(session, order)
+
+    def unchanged(selection: Selection) -> None:
+        with Session(engine) as session, session.begin():
+            order = session.get(ServiceOrder, order_id)
+            assert order is not None
+            if selected(session, order, lock=True) != selection:
+                raise SelectionChanged()
+
+    product_id = await asyncio.to_thread(owned_product)
+    try:
+        selection = await asyncio.to_thread(current_selection)
     except SelectionChanged:
-        _sale_health(engine, product_id, started_at, healthy=False)
+        await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=False)
         raise
     # The read transaction and its connection are closed before any provider I/O.
     adapter = factory(selection.endpoint, selection.secret_ref)
@@ -172,20 +192,16 @@ async def verify(
         if group.external_id != selection.group_external_id or not group.enabled:
             raise ProviderError(ProviderErrorCode.CONFLICT)
     except ProviderError:
-        _sale_health(engine, product_id, started_at, healthy=False)
+        await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=False)
         raise ProviderUnavailable() from None
     try:
-        with Session(engine) as session, session.begin():
-            order = session.get(ServiceOrder, order_id)
-            assert order is not None
-            if selected(session, order, lock=True) != selection:
-                raise SelectionChanged()
+        await asyncio.to_thread(unchanged, selection)
     except SelectionChanged:
-        _sale_health(engine, product_id, started_at, healthy=False)
+        await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=False)
         raise
     if datetime.now(UTC) > started_at + timedelta(seconds=120):
         raise VerificationExpired()
-    _sale_health(engine, product_id, started_at, healthy=True)
+    await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=True)
     return VerifiedAvailability(selection, started_at)
 
 
@@ -238,32 +254,46 @@ async def _financial_action[T](
     effect: Callable[[Session, VerifiedAvailability | None], T],
     factory: AdapterFactory,
 ) -> T:
-    with Session(engine) as session, session.begin():
-        require_customer(session, actor)
-        completed = session.scalar(
-            select(IdempotencyRecord.id).where(
-                IdempotencyRecord.scope == scope,
-                IdempotencyRecord.key == key,
-                IdempotencyRecord.status == "completed",
+    def replay() -> list[T]:
+        with Session(engine) as session, session.begin():
+            require_customer(session, actor)
+            completed = session.scalar(
+                select(IdempotencyRecord.id).where(
+                    IdempotencyRecord.scope == scope,
+                    IdempotencyRecord.key == key,
+                    IdempotencyRecord.status == "completed",
+                )
             )
-        )
-        if completed is not None:
+            if completed is None:
+                return []
             # The domain still checks the original request fingerprint and ownership.
-            return effect(session, None)
+            return [effect(session, None)]
+
+    def apply(evidence: VerifiedAvailability) -> T:
+        with Session(engine) as session, session.begin():
+            return effect(session, evidence)
+
+    def product() -> UUID:
+        with Session(engine) as session:
+            order = session.get(ServiceOrder, order_id)
+            assert order is not None
+            return order.product_id
+
+    replayed = await asyncio.to_thread(replay)
+    if replayed:
+        return replayed[0]
     for _ in range(3):
         try:
             evidence = await verify(engine, actor, order_id, factory)
-            with Session(engine) as session, session.begin():
-                return effect(session, evidence)
+            return await asyncio.to_thread(apply, evidence)
         except VerificationExpired:
             # Roll back every local effect before another network request.
             continue
         except SelectionChanged:
-            with Session(engine) as session:
-                order = session.get(ServiceOrder, order_id)
-                assert order is not None
-                product_id = order.product_id
-            _sale_health(engine, product_id, datetime.now(UTC), healthy=False)
+            product_id = await asyncio.to_thread(product)
+            await asyncio.to_thread(
+                _sale_health, engine, product_id, datetime.now(UTC), healthy=False
+            )
             raise
     raise VerificationExpired()
 
@@ -341,20 +371,27 @@ async def new_bank_purchase(
     from flexvpn import payments
 
     scope = f"payment.new.{actor.user_id}"
-    with Session(engine) as session, session.begin():
-        require_customer(session, actor)
-        if (
-            session.scalar(
-                select(IdempotencyRecord.id).where(
-                    IdempotencyRecord.scope == scope,
-                    IdempotencyRecord.key == key,
-                    IdempotencyRecord.status == "completed",
+
+    def prepare() -> "AttemptView | UUID":
+        with Session(engine) as session, session.begin():
+            require_customer(session, actor)
+            if (
+                session.scalar(
+                    select(IdempotencyRecord.id).where(
+                        IdempotencyRecord.scope == scope,
+                        IdempotencyRecord.key == key,
+                        IdempotencyRecord.status == "completed",
+                    )
                 )
-            )
-            is not None
-        ):
-            return payments.new_purchase(session, actor, token, key=key)
-        order_id = payments.prepare_new_purchase(session, actor, token, key=key)
+                is not None
+            ):
+                return payments.new_purchase(session, actor, token, key=key)
+            return payments.prepare_new_purchase(session, actor, token, key=key)
+
+    prepared = await asyncio.to_thread(prepare)
+    if not isinstance(prepared, UUID):
+        return prepared
+    order_id = prepared
     return await _financial_action(
         engine,
         actor,

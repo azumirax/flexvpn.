@@ -64,6 +64,10 @@ def publish_rate(
 
 def invitation(session: Session, actor: VerifiedCustomerPrincipal) -> str:
     user = require_customer(session, actor)
+    # Invitations are never changed once created, so an existing one needs no row lock.
+    existing = session.get(ReferralInvite, user)
+    if existing is not None:
+        return existing.token
     session.execute(select(User.id).where(User.id == user).with_for_update())
     invite = session.get(ReferralInvite, user)
     if invite is None:

@@ -1,5 +1,6 @@
 """Cycle-scoped financial renewal, provider readiness, and recovery."""
 
+import asyncio
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -602,45 +603,41 @@ async def confirm_recovery_ready(
     factory: "AdapterFactory",
 ) -> None:
     """Interactive recovery with the same out-of-transaction provider handoff."""
-    from flexvpn.paid_checkout import ProviderUnavailable, verify
+    from flexvpn.paid_checkout import ProviderUnavailable, VerificationExpired, verify
 
-    with Session(engine) as session, session.begin():
-        result = confirm_recovery(
-            session,
-            actor,
-            subscription_id,
-            cycle_id=cycle_id,
-            request_id=request_id,
-            accept=accept,
-            key=key,
-        )
-        order_id = result.order_id
-    if not accept or result.state in {"accepted", "declined"}:
+    # Each transaction may wait on the payment pipeline lock, so it runs in a worker thread
+    # that owns its session; provider verification is awaited with no transaction open.
+    def confirm(verification: "VerifiedAvailability | None" = None) -> tuple[UUID | None, str]:
+        with Session(engine) as session, session.begin():
+            attempt = confirm_recovery(
+                session,
+                actor,
+                subscription_id,
+                cycle_id=cycle_id,
+                request_id=request_id,
+                accept=accept,
+                key=key,
+                verification=verification,
+            )
+            return attempt.order_id, attempt.state
+
+    def unavailable() -> None:
+        with Session(engine) as session, session.begin():
+            _provider_unavailable(session, subscription_id)
+
+    order_id, state = await asyncio.to_thread(confirm)
+    if not accept or state in {"accepted", "declined"}:
         return
     assert order_id is not None
-    from flexvpn.paid_checkout import VerificationExpired
-
     for _ in range(3):
         try:
             evidence = await verify(engine, actor, order_id, factory)
-            with Session(engine) as session, session.begin():
-                confirm_recovery(
-                    session,
-                    actor,
-                    subscription_id,
-                    cycle_id=cycle_id,
-                    request_id=request_id,
-                    accept=True,
-                    key=key,
-                    verification=evidence,
-                )
+            await asyncio.to_thread(confirm, evidence)
             return
         except VerificationExpired:
             continue
         except ProviderUnavailable:
-            with Session(engine) as session, session.begin():
-                _provider_unavailable(session, subscription_id)
+            await asyncio.to_thread(unavailable)
             raise
-    with Session(engine) as session, session.begin():
-        _provider_unavailable(session, subscription_id)
+    await asyncio.to_thread(unavailable)
     raise VerificationExpired()

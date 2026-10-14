@@ -1,5 +1,28 @@
 # Implementation status
 
+## Quality roadmap P1 — speed, CPU and concurrency (U12, U13, U14) — 2026-10-14
+
+Branch `feat/p1-performance-concurrency`; full evidence ledger (V1–V15, R1–R12, S1–S12,
+before/after table) in `docs/QUALITY_PERFORMANCE_PHASE_PLAN.md` §5 P1-D. No migration, no
+business-rule change, nothing deployed. Status is local verification only; production latency and
+CPU still need an owner-approved deployment and observation.
+
+| Module | Status | Evidence |
+| --- | --- | --- |
+| Dashboard/service-card renderer (static layers, byte-identical output; 896→64 ms, 671→36 ms CPU) | Verified (local) | `test_p1_performance.py` golden hashes |
+| Bounded image + Telegram file-ID cache (Home, banners), single-flight render | Verified (local) | `test_p1_performance.py` |
+| Identity ingress without lock 830009 / writes for known users; locked path for new/changed users | Verified (local, concurrency) | `test_p1_performance.py`, `test_phase4a_bot.py`, `test_identity.py` |
+| Lock-free service labels, single-session Home and service detail, batched emoji/texts | Verified (local) | `test_p1_performance.py`, bot suites |
+| Navigation proceeds while 830009 is held; financial mutations keep the lock | Verified (local) | `test_navigation_proceeds_while_payment_lock_is_held` |
+| Checkout/handoff/access-link/recovery DB work off the event loop | Verified (local) | `test_checkout_waits_for_payment_lock_without_blocking_event_loop`, paid suites |
+| Membership: cached for navigation within Admin window, fresh at sensitive checkpoints, fail-closed | Verified (local) | `test_membership_cache_policy`, `test_promotions_controls.py` |
+| Callback answer concurrent with screen edit (exactly once) | Verified (local) | `test_p1_performance.py`, bot suites |
+| Bot executor (16 threads) and DB pool/timeouts | Implemented; benchmarked | `bench_p1_navigation.py` |
+| Worker: per-process engine, overlap guard, heartbeat healthcheck; payment beat 30 s unchanged | Verified (local real worker+beat; tests) | `test_p1_performance.py`, `test_sms_settlement.py` |
+| PasarGuard shared verified TLS context | Verified (local) | `test_pasarguard.py` |
+| Compose: lighter healthchecks, log rotation | Config validated (`docker compose config`) | — |
+| Production CPU/latency, real Telegram clients, 200 active users | Pending (owner deployment; P3) | — |
+
 ## Public release preparation — installer, server manager and bilingual documentation — 2026-10-12
 
 Branch `feat/public-release-installer-docs`; evidence in `docs/PUBLIC_RELEASE_CHECKPOINT.md`.

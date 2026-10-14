@@ -1,5 +1,7 @@
 """Small aiogram UI helpers with safe capability fallbacks."""
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from html import escape
 
 from aiogram.exceptions import TelegramBadRequest
@@ -13,6 +15,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
+from flexvpn.telegram_bot.media_cache import Photo, photos
 from flexvpn.telegram_bot.navigation import Navigation, labels
 
 
@@ -80,61 +83,108 @@ def add_navigation(
     return rows
 
 
+async def _acknowledged[T](event: CallbackQuery, action: Callable[[], Awaitable[T]]) -> T:
+    """Answer the callback once, concurrently with the screen update (one less round trip)."""
+    answer = asyncio.create_task(answer_quietly(event))
+    try:
+        result = await action()
+    except BaseException:
+        await asyncio.gather(answer, return_exceptions=True)
+        raise
+    await answer
+    return result
+
+
 async def edit_or_send(
     event: Message | CallbackQuery,
     text: str,
     reply_markup: InlineKeyboardMarkup,
 ) -> Message | bool | None:
     if isinstance(event, CallbackQuery):
-        await answer_quietly(event)
-        if isinstance(event.message, Message):
+        message = event.message
+        if not isinstance(message, Message):
+            await answer_quietly(event)
+            return None
+
+        async def update() -> Message | bool | None:
             try:
-                if event.message.photo:
-                    return await event.message.edit_caption(
+                if message.photo:
+                    return await message.edit_caption(
                         caption=text, reply_markup=reply_markup, show_caption_above_media=True
                     )
-                return await event.message.edit_text(text, reply_markup=reply_markup)
+                return await message.edit_text(text, reply_markup=reply_markup)
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
-                    return event.message
-                sent = await event.message.answer(text, reply_markup=reply_markup)
-                await _retire(event.message)
+                    return message
+                sent = await message.answer(text, reply_markup=reply_markup)
+                await _retire(message)
                 return sent
-        return None
+
+        return await _acknowledged(event, update)
     return await event.answer(text, reply_markup=reply_markup)
+
+
+async def _photo_message(
+    event: Message | CallbackQuery,
+    photo: BufferedInputFile | str,
+    caption: str,
+    reply_markup: InlineKeyboardMarkup,
+) -> Message | bool | None:
+    if isinstance(event, CallbackQuery):
+        message = event.message
+        if not isinstance(message, Message):
+            await answer_quietly(event)
+            return None
+
+        async def update() -> Message | bool | None:
+            try:
+                return await message.edit_media(
+                    InputMediaPhoto(media=photo, caption=caption, show_caption_above_media=True),
+                    reply_markup=reply_markup,
+                )
+            except TelegramBadRequest as error:
+                if _message_unchanged(error):
+                    return message
+                sent = await message.answer_photo(
+                    photo,
+                    caption=caption,
+                    reply_markup=reply_markup,
+                    show_caption_above_media=True,
+                )
+                await _retire(message)
+                return sent
+
+        return await _acknowledged(event, update)
+    return await event.answer_photo(
+        photo, caption=caption, reply_markup=reply_markup, show_caption_above_media=True
+    )
 
 
 async def dashboard_message(
     event: Message | CallbackQuery,
     *,
     caption: str,
-    image: bytes,
+    image: bytes | Photo,
     reply_markup: InlineKeyboardMarkup,
 ) -> Message | bool | None:
-    photo = BufferedInputFile(image, filename="flexvpn-dashboard.png")
-    if isinstance(event, CallbackQuery):
-        await answer_quietly(event)
-        if isinstance(event.message, Message):
-            try:
-                return await event.message.edit_media(
-                    InputMediaPhoto(media=photo, caption=caption, show_caption_above_media=True),
-                    reply_markup=reply_markup,
-                )
-            except TelegramBadRequest as error:
-                if _message_unchanged(error):
-                    return event.message
-                sent = await event.message.answer_photo(
-                    photo,
-                    caption=caption,
-                    reply_markup=reply_markup,
-                    show_caption_above_media=True,
-                )
-                await _retire(event.message)
-                return sent
-        return None
-    return await event.answer_photo(
-        photo, caption=caption, reply_markup=reply_markup, show_caption_above_media=True
+    """Send or replace a photo screen; a cached Telegram file ID avoids a repeated upload."""
+    if not isinstance(image, Photo):
+        upload = BufferedInputFile(image, filename="flexvpn-dashboard.png")
+        return await _photo_message(event, upload, caption, reply_markup)
+    file_id = photos.file_ids.get(image.key)
+    if file_id is not None:
+        try:
+            return await _photo_message(event, file_id, caption, reply_markup)
+        except TelegramBadRequest:
+            # Both the edit and the replacement rejected the stored ID; upload it again.
+            photos.file_ids.discard(image.key)
+    content = await asyncio.to_thread(photos.content, image)
+    sent = await _photo_message(
+        event, BufferedInputFile(content, filename=image.filename), caption, reply_markup
     )
+    if isinstance(sent, Message) and sent.photo:
+        photos.file_ids.put(image.key, sent.photo[-1].file_id)
+    return sent
 
 
 def money_toman(rial: int) -> str:

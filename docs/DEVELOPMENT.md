@@ -92,6 +92,13 @@ TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432
 uv run alembic check
 ```
 
+Opt-in navigation benchmark (synthetic data; local numbers only). `BENCH_USERS`, `BENCH_ROUNDS`
+and `BENCH_RTT` (simulated seconds per Telegram call) tune it:
+
+```sh
+FLEXVPN_BENCH=1 BENCH_USERS=20 TEST_DATABASE_URL=... uv run pytest -q -s tests/bench_p1_navigation.py
+```
+
 Integration fixtures truncate their database and refuse names that do not end in `_test`.
 **Never point tests at a database with real data.** Without `TEST_DATABASE_URL` integration
 tests are skipped, which is not a full validation. Backup tests need `pg_dump`/`pg_restore` at

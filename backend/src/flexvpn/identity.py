@@ -6,6 +6,7 @@ verify its source before calling this service. No public linking endpoint exists
 
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from uuid import UUID
 
 from aiogram.types import User as TelegramUser
@@ -13,6 +14,10 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from flexvpn.models import CustomerBlock, TelegramIdentity, User
+
+# Unchanged usernames are re-observed under the identity locks at most this often. Gift
+# username resolution accepts observations up to 24 hours old, so this only bounds staleness.
+USERNAME_REFRESH = timedelta(minutes=15)
 
 
 def link_telegram_identity(
@@ -50,6 +55,32 @@ def link_telegram_identity(
     identity.username_verified_at = session.scalar(select(func.clock_timestamp()))
     session.flush()
     return identity
+
+
+def current_customer(
+    session: Session, *, telegram_id: int, username: str | None
+) -> "VerifiedCustomerPrincipal | None":
+    """Lock-free fast path for an already linked, unchanged and recently observed user.
+
+    Returns None whenever linking must run (new user, changed username, refresh due or an
+    inactive account), so identity writes keep their locks. A blocked customer raises.
+    """
+    row = session.execute(
+        select(TelegramIdentity.user_id, CustomerBlock.blocked)
+        .join(User, User.id == TelegramIdentity.user_id)
+        .outerjoin(CustomerBlock, CustomerBlock.user_id == TelegramIdentity.user_id)
+        .where(
+            TelegramIdentity.telegram_id == telegram_id,
+            TelegramIdentity.username.is_not_distinct_from(username),
+            TelegramIdentity.username_verified_at > func.clock_timestamp() - USERNAME_REFRESH,
+            User.is_active.is_(True),
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    if row.blocked:
+        raise PermissionError("Customer access unavailable")
+    return VerifiedCustomerPrincipal(row.user_id)
 
 
 def link_telegram_user(session: Session, telegram_user: TelegramUser) -> TelegramIdentity:

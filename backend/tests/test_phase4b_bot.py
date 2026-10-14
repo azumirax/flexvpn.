@@ -108,9 +108,7 @@ def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
     monkeypatch.setattr(services, "_card", lambda item: None)  # text fallback path
     for kind, renew in (("paid", True), ("trial", False)):
         item = service(kind)
-        domain = SimpleNamespace(
-            service=MagicMock(return_value=item), service_page_index=MagicMock(return_value=0)
-        )
+        domain = SimpleNamespace(service_detail=MagicMock(return_value=(item, 0)))
         callback = SimpleNamespace(data=f"svc:{pack_uuid(item.id)}", answer=AsyncMock())
         asyncio.run(services.service_detail(callback, ACTOR, domain))
         labels = _texts(rendered.await_args.args[2])
