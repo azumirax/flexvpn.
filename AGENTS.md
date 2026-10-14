@@ -1,16 +1,31 @@
 # AGENTS.md — FlexVPN Contributor Instructions
 Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIREMENTS_TRACEABILITY.md` before coding. The specification is the authoritative list of approved features, payment boundaries and design decisions; the 89-item register prevents omissions.
 
-## Active post-Phase-6 quality roadmap
+## Active post-Phase-6 quality and launch roadmap (owner re-prioritized 2026-10-14)
 
-For ANY task affecting server installer/Caddy, native Telegram menus, Premium emojis/button styles,
-Persian RTL, optional Rich Messages, Admin Back navigation, bot latency/CPU, or 200-user readiness:
-**read docs/QUALITY_PERFORMANCE_PHASE_PLAN.md in full before editing code**. Follow its
-owner-confirmed issue IDs (U01–U15), sequential Q0–Q5 phase gates, and test/safety criteria.
-At every implementation checkpoint, update that roadmap's status/evidence ledger and
-docs/IMPLEMENTATION_STATUS.md. Do not mark work VERIFIED without executed tests and proof;
-never interpret the roadmap alone as authorization to deploy or change financial safeguards.
-FLEXVPN_SPEC.md remains authoritative on product policy and financial/security contracts.
+For ANY work concerning bot speed/CPU, global DB locks, rendering, Telegram native UI,
+Premium emojis, colored buttons, Persian RTL, optional Rich Messages, channel popup,
+200-user launch readiness, Admin Back, installer or Caddy: **read
+`docs/QUALITY_PERFORMANCE_PHASE_PLAN.md` in full at the beginning**, and re-check its
+latest GitHub revision BEFORE giving any next-step implementation guidance.
+
+**STRICT OWNER PROMPT APPROVAL:** NEVER draft or deliver a Claude/Codex/AI implementation
+prompt unless the owner has explicitly requested or approved a prompt in the current
+conversation. A request to update GitHub, choose priorities, explain a bug, or discuss
+a phase is NOT authorization to write a prompt. Do not silently begin a phase.
+
+The roadmap has **exactly four ordered phases**:
+P1 speed/CPU/backend concurrency (FIRST), P2 Premium Telegram appearance/RTL/navigation
+(SECOND), P3 isolated 200-active-user capacity and sales-readiness checks (THIRD),
+P4 English-only server installer/Back/Caddy + deferred Admin Web Back (LAST).
+Do not follow older installer-first Q0–Q5 ordering or draft a Q1 installer prompt.
+
+Follow owner issue IDs U01–U15, the V1–V15 findings, R1–R12 solutions and
+S1–S12 runtime hypotheses without omissions. On explicitly approved implementations,
+update the roadmap's evidence/status ledger and `docs/IMPLEMENTATION_STATUS.md`;
+never call a phase VERIFIED without executed tests and evidence. No unapproved
+merge, live deployment or weakening of financial/identity/security invariants.
+`FLEXVPN_SPEC.md` remains authoritative for established product policies.
 
 ## Mission and workflow
 - Build the **actual executable** system, not speculative mockups or slideware. Finish all agreed capabilities before public launch, but make small reviewable changes on topic branches with clear commits/PRs.
