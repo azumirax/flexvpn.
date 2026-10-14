@@ -28,7 +28,7 @@ Source precedence: FLEXVPN_SPEC.md governs approved product/security/financial b
 - Owner regards Premium presentation as **very high priority**: meaningful Premium/custom emoji in titles, Home image caption, section headings and most appropriate Telegram messages; clean quotations/separators as in the owner's 2026-10-14 reference screenshot. Use approved semantic Emoji Registry, owner entitlement and safe Unicode fallbacks.
 - More native Telegram colored buttons across relevant screens, but avoid overwhelming visual noise. Official choices are primary/blue, success/green, danger/red, and client-specific neutral; NO invented hex button colors. Meaningful primary calls to action get colors; secondary/back may stay neutral.
 - If a required-channel membership check fails after a callback press, use an appropriate Telegram alert/popup via answerCallbackQuery(show_alert=true) with a short Persian instruction and join/recheck path; for /start show a normal readable gate because it is NOT a callback.
-- **Installer** on server should have a clean, public-ready guided terminal UI; each question before Apply supports Back/revision, including choices, yes/no, hidden token fields (secrets always hidden), conditional groups. No pretend rewind after irreversible installation steps.
+- **Installer language (OWNER CONFIRMED 2026-10-14): English ONLY** for the entire server-side installation wizard: prompts, options, Back/Next/Review/Confirm, help text, warnings, errors, progress, summary, logs and test-facing operator messages. **Do not add a language selector, Persian translations or bilingual prompts.** Preserve English throughout reinstall/update/repair paths relevant to the installation experience; this does not change the Persian customer bot or Admin Web. The server installer should have a clean, public-ready guided terminal UI; every question before Apply supports Back/revision, including choices, yes/no, hidden token fields (secrets always hidden), conditional groups. No pretend rewind after irreversible installation steps.
 - Fix /etc/caddy/flexvpn.d site access permanently for install/repair/update; user must NOT need to run manual sudo chmod 755 /etc/caddy/flexvpn.d.
 - Correct missing Back actions in applicable Admin Web pages, nested routes, overlays and Telegram WebView, with dirty-form safeguards.
 - Aim for **200 actively interacting concurrent Telegram users**, evidenced using isolated repeatable tests; not an unmeasured capacity promise. Maintain low CPU/RAM.
@@ -79,13 +79,13 @@ bot 0.52% CPU / 242.5 MiB; API 0.20% / 270.9 MiB; worker 0.25% / 634.1 MiB; paym
 
 ## 5. Q1 — Installer UX, universal pre-apply Back, permanent Caddy repair
 
-**Q1.1 Public-ready installer:** redesign terminal presentation, not installer business logic. One question per step; concise heading, progress (step/total), concise help, clear defaults, controlled colors on TTY and NO_COLOR/plain narrow SSH fallback, numbered options, error message without repeating huge history. Group sections (instance, Telegram, domains/proxy/TLS, local ports, startup, SMS, PasarGuard, backup). Clean redacted final review/confirmation. Keep noninteractive --answers, --resume, safe abort, independent instances, port-conflict detection, logging redaction, private files, update/uninstall behavior.
+**Q1.1 Public-ready installer (English ONLY; final owner decision 2026-10-14):** redesign terminal presentation, not installer business logic. ALL operator-visible installer texts and step controls must be English. No locale chooser and no Persian/bilingual installer messages. One question per step; concise heading, progress (step/total), concise help, clear defaults, controlled colors on TTY and NO_COLOR/plain narrow SSH fallback, numbered options, error message without repeating huge history. Group sections (instance, Telegram, domains/proxy/TLS, local ports, startup, SMS, PasarGuard, backup). Clean redacted final review/confirmation. Keep noninteractive --answers, --resume, safe abort, independent instances, port-conflict detection, logging redaction, private files, update/uninstall behavior. Test English prompts and navigational controls throughout fresh wizard and revisit flows.
 
 **Q1.2 Back:** support Back and review/edit any prior pre-apply question, including secret and optional conditional input. Preserve non-secret prior answers; secret values must never be printed in defaults/summary/log. Allow replace/keep/cancel for hidden credentials without accidental reuse; revalidate dependent values when switching proxy mode, HTTPS port, domains, certs, ports, PasarGuard or backup. Never imply Back can undo OS/package/container changes after Apply. Handle invalid input, EOF/Ctrl-C, noninteractive and resumable states. Test backtracking through all branches and dependencies.
 
 **Q1.3 Caddy:** reproduce restrictive pre-existing /etc/caddy/flexvpn.d (including mode 0700) and Caddy running as non-root. Validate parent directory traverse rights, managed snippets, systemd user and imported file access. Use secure idempotent *scoped* ownership/mode reconciliation for FlexVPN-owned directory/files, with protection against symlinks/unrelated paths and secrets. Do not recursively chmod foreign paths or expose keys. Validate as effective Caddy identity as well as config syntax, verify both Admin and Payment HTTPS routing; only reload once safe, with rollback if failure. Ensure install/repair/re-run/update correct existing affected installs. Test existing Caddy sites are untouched and no manual chmod needed.
 
-**Q1 GATE:** clean install, re-run/repair and realistic existing-Caddy test succeed, both web endpoints work, every pre-apply question editable, no secrets displayed or leaked, installer CI green. No production execution without owner authorization.
+**Q1 GATE:** clean English-only wizard, re-run/repair and realistic existing-Caddy test succeed, both web endpoints work, every pre-apply question editable via English Back/review controls, no secrets displayed or leaked, installer CI green. No production execution without owner authorization.
 
 ## 6. Q2 — Media/navigation correctness, membership alert, Admin Back
 
@@ -150,7 +150,7 @@ Revisit prior suspicious S1–S12 (host processes, swap, steal, Telegram DNS/RTT
 | Phase | Current status | Tests/benchmarks | Commit/PR | Open blockers |
 |---|---|---|---|---|
 | Q0 Baseline & requirements | NOT_STARTED (roadmap only) | Previous owner CPU sample; previous isolated Claude render bench; no staging capacity result | — | Need runtime representative baseline |
-| Q1 Installer/Caddy | NOT_STARTED | — | — | Installer language decision; Caddy service-context reproduction |
+| Q1 Installer/Caddy | NOT_STARTED | English-only installer confirmed by owner on 2026-10-14; no implementation tests yet | — | Caddy service-context reproduction |
 | Q2 Navigation/membership/Admin Back | NOT_STARTED | — | — | Audit affected Admin routes |
 | Q3 Premium/RTL/Rich | NOT_STARTED | — | — | Confirm usable Premium IDs/entitlement, visual/client tests |
 | Q4 CPU/concurrency | NOT_STARTED | — | — | Measure sustained worker/Payment Web CPU and lock waits |
@@ -167,7 +167,7 @@ Revisit prior suspicious S1–S12 (host processes, swap, steal, Telegram DNS/RTT
 - Update this table and docs/IMPLEMENTATION_STATUS.md without deleting unfinished items.
 
 **Clarifications BEFORE implementation only if necessary:**
-- Installer language: English-only vs Persian-only vs selectable bilingual. Owner requested tidier screens but did not approve a language choice. Preserve current English until answered.
+- Installer language: **RESOLVED, owner selected English ONLY on 2026-10-14.** Do not ask again and do not introduce language-selection UI; preserve English throughout server installer, including Back/review/repair messages.
 - Premium custom emoji IDs/pack and owner's bot Premium eligibility must be validated; never request secrets.
 - Ask for specific missing Admin Back screenshots if code/browser audit cannot reproduce.
 - Reference images from the conversation are not in repository; ask for them again only if essential to exact visual acceptance.
