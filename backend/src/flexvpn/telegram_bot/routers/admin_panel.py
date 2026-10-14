@@ -29,6 +29,7 @@ from flexvpn.telegram_bot.presentation import admin_heading
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
+    answer,
     button,
     incoming_attachment,
     keyboard,
@@ -74,7 +75,7 @@ class AdminInput(StatesGroup):
 
 
 async def _deny(callback: CallbackQuery) -> None:
-    await callback.answer(DENIED, show_alert=True)
+    await answer(callback, DENIED, show_alert=True)
 
 
 # Tickets.
@@ -86,7 +87,7 @@ async def ticket_queue(
 ) -> None:
     parts = (callback.data or "").split(":")
     if len(parts) != 3 or parts[1] not in QUEUES or not parts[2].isdigit():
-        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
         return
     queue = cast(Literal["waiting", "mine", "unassigned", "closed"], parts[1])
     page = int(parts[2])
@@ -236,7 +237,7 @@ async def ticket_detail(
     except (PermissionDenied, PermissionError):
         await _deny(callback)
     except (ValueError, LookupError):
-        await callback.answer("این تیکت پیدا نشد.", show_alert=True)
+        await answer(callback, "این تیکت پیدا نشد.", show_alert=True)
 
 
 def _id_version(data: str | None, prefix: str, extra: int = 0) -> tuple[UUID, int, list[str]]:
@@ -262,12 +263,12 @@ async def ticket_action(
             cast(Literal["close", "reopen", "high", "normal"], action),
         )
     except StaleTicket:
-        await callback.answer(STALE, show_alert=True)
+        await answer(callback, STALE, show_alert=True)
     except (PermissionDenied, PermissionError):
         await _deny(callback)
         return
     except (ValueError, LookupError):
-        await callback.answer("این عملیات قابل انجام نیست.", show_alert=True)
+        await answer(callback, "این عملیات قابل انجام نیست.", show_alert=True)
         return
     await show_admin_ticket(callback, customer, bot_domain, ticket_id)
 
@@ -283,7 +284,7 @@ async def assign_options(
         await _deny(callback)
         return
     except ValueError:
-        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
         return
     rows = [
         [button(label, callback_data=cb("adm-tas", ticket_id, version, admin_id))]
@@ -313,12 +314,12 @@ async def assign(
             assignee,
         )
     except StaleTicket:
-        await callback.answer(STALE, show_alert=True)
+        await answer(callback, STALE, show_alert=True)
     except (PermissionDenied, PermissionError):
         await _deny(callback)
         return
     except (ValueError, LookupError):
-        await callback.answer("این ارجاع قابل انجام نیست.", show_alert=True)
+        await answer(callback, "این ارجاع قابل انجام نیست.", show_alert=True)
         return
     await show_admin_ticket(callback, customer, bot_domain, ticket_id)
 
@@ -337,10 +338,10 @@ async def reply_start(
         await _deny(callback)
         return
     except (ValueError, LookupError):
-        await callback.answer("این تیکت پیدا نشد.", show_alert=True)
+        await answer(callback, "این تیکت پیدا نشد.", show_alert=True)
         return
     if not view.can_manage or view.ticket.status != "open":
-        await callback.answer("پاسخ به این تیکت ممکن نیست.", show_alert=True)
+        await answer(callback, "پاسخ به این تیکت ممکن نیست.", show_alert=True)
         return
     await state.set_state(AdminInput.ticket_reply)
     await state.update_data(admin_ticket=pack_uuid(ticket_id), admin_version=version)
@@ -408,7 +409,7 @@ async def ticket_file(
         await _deny(callback)
         return
     except (ValueError, LookupError, OSError):
-        await callback.answer("این پیوست در دسترس نیست.", show_alert=True)
+        await answer(callback, "این پیوست در دسترس نیست.", show_alert=True)
         return
     await send_file(callback, payload.content, payload.content_type, payload.filename, "پیوست تیکت")
 
@@ -424,7 +425,7 @@ async def receipt_file(
         await _deny(callback)
         return
     except (ValueError, LookupError, OSError):
-        await callback.answer("رسید در دسترس نیست.", show_alert=True)
+        await answer(callback, "رسید در دسترس نیست.", show_alert=True)
         return
     # Private financial evidence: protected from forwarding and saving in Telegram.
     await send_file(
@@ -514,7 +515,7 @@ async def broadcast_compose(
 ) -> None:
     audience = (callback.data or "").split(":", 1)[1]
     if audience not in AUDIENCES:
-        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
         return
     permissions = await asyncio.to_thread(bot_domain.panel_permissions, customer)
     if PermissionCode.BROADCASTS_MANAGE not in permissions:
@@ -588,7 +589,7 @@ async def broadcast_confirm(
         or not isinstance(source, int)
         or not isinstance(chat, int)
     ):
-        await callback.answer("این پیش‌نمایش منقضی شده است؛ دوباره شروع کنید.", show_alert=True)
+        await answer(callback, "این پیش‌نمایش منقضی شده است؛ دوباره شروع کنید.", show_alert=True)
         return
     try:
         job_id = await asyncio.to_thread(
@@ -604,7 +605,7 @@ async def broadcast_confirm(
         await _deny(callback)
         return
     except ValueError:
-        await callback.answer("ارسال ثبت نشد.", show_alert=True)
+        await answer(callback, "ارسال ثبت نشد.", show_alert=True)
         return
     await state.clear()
     rows = [[button("بروزرسانی وضعیت", callback_data=cb("adm-bcs", job_id))]]
@@ -626,7 +627,7 @@ async def broadcast_status(
         await _deny(callback)
         return
     except (ValueError, LookupError):
-        await callback.answer("این ارسال پیدا نشد.", show_alert=True)
+        await answer(callback, "این ارسال پیدا نشد.", show_alert=True)
         return
     rows = [[button("بروزرسانی وضعیت", callback_data=cb("adm-bcs", job_id))]]
     await edit_or_send(

@@ -27,7 +27,9 @@ Updates of one chat run in order. A second tap on a screen that an earlier tap a
 replaced is acknowledged and dropped, so a double tap never leaves two live screens. Each
 callback is answered exactly once: an alert that answers first (membership, errors) wins and
 the screen update's own acknowledgement becomes a no-op. When a typed message (/start, form
-input) produces a new screen, the chat's previous screen keyboard is disarmed.
+input) produces a new screen, the chat's previous screen keyboard is disarmed. Routers never
+call `callback.answer` directly: every popup, toast and silent acknowledgement goes through
+`ui.answer`, which a test enforces.
 
 ## Layout and Persian RTL (U07)
 
@@ -58,11 +60,13 @@ Semantic keys come from the Admin-managed registry (`bot_appearance.py`); P2 add
 edit, history, admin, device, auto, transfer). A process-wide snapshot is refreshed at most
 every 30 s, so screens add no database queries. Custom emoji are used only when the Admin
 master switch is on and the key has a mapping; otherwise the Unicode fallback is shown. A
-button with a Premium icon never repeats the fallback in its label. If Telegram rejects a
-custom emoji (for example the owner's Premium lapsed), the same message is resent once with
-Unicode fallbacks and custom emoji pause for 10 minutes. Notifications (plain Admin text) get
-Premium emoji only where a mapped fallback appears; everything else stays escaped, with a
-plain-text retry.
+button with a Premium icon never repeats the fallback in its label. Only an emoji-specific
+rejection (custom emoji, sticker document, button icon, entity text or Premium errors) makes
+the same message go out once more with Unicode fallbacks, including the fallback emoji in
+front of each button label that lost its icon, and pauses custom emoji for 10 minutes. Any
+other Telegram error is handled as before: no retry and no Premium pause. Notifications
+(plain Admin text) get Premium emoji only where a mapped fallback appears; everything else
+stays escaped. They fall back to plain text after an emoji or HTML-parsing rejection only.
 
 ## Button colours (U09)
 

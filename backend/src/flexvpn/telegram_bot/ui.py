@@ -35,6 +35,7 @@ from flexvpn.telegram_bot.presentation import (
     CUSTOM_EMOJI,
     Screen,
     appearance,
+    custom_emoji_error,
     toman,
     without_custom_emoji,
 )
@@ -125,12 +126,14 @@ async def answer(
             return
         _answered.put(key)
     try:
-        if text is None and not show_alert:
-            await event.answer()
+        if show_alert:
+            await event.answer(text, show_alert=True)
+        elif text is not None:
+            await event.answer(text)
         else:
-            await event.answer(text, show_alert=show_alert)
+            await event.answer()
     except TelegramBadRequest:
-        pass
+        pass  # expired or already-answered query: nothing left to acknowledge
 
 
 def answered(event: CallbackQuery) -> bool:
@@ -222,29 +225,23 @@ def _has_custom_emoji(text: str | None, markup: Markup) -> bool:
     )
 
 
+def _plain_button(item: InlineKeyboardButton) -> InlineKeyboardButton:
+    """The same button without its custom icon, labelled with the semantic Unicode fallback."""
+    if not item.icon_custom_emoji_id:
+        return item
+    fallback = appearance.fallback_for(item.icon_custom_emoji_id)
+    text = item.text
+    if fallback and not text.startswith(fallback):
+        text = f"{fallback} {text}"
+    return item.model_copy(update={"icon_custom_emoji_id": None, "text": text})
+
+
 def _plain_markup(markup: Markup) -> Markup:
     if not isinstance(markup, InlineKeyboardMarkup):
         return markup
     return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [item.model_copy(update={"icon_custom_emoji_id": None}) for item in row]
-            for row in markup.inline_keyboard
-        ]
+        inline_keyboard=[[_plain_button(item) for item in row] for row in markup.inline_keyboard]
     )
-
-
-# Rejections that concern the message itself, never the emoji in it.
-_TRANSITION_ERRORS = (
-    "message is not modified",
-    "message to edit not found",
-    "message can't be edited",
-    "message_id_invalid",
-    "there is no text in the message",
-    "there is no caption in the message",
-    "wrong file identifier",
-    "wrong remote file",
-    "query is too old",
-)
 
 
 async def _premium_safe[T](
@@ -254,10 +251,8 @@ async def _premium_safe[T](
     try:
         return await call(text, markup)
     except TelegramBadRequest as error:
-        reason = str(error).casefold()
-        if any(item in reason for item in _TRANSITION_ERRORS) or not _has_custom_emoji(
-            text, markup
-        ):
+        # Only an emoji-specific rejection is retried; anything else is the caller's to handle.
+        if not (_has_custom_emoji(text, markup) and custom_emoji_error(error)):
             raise
         appearance.premium_rejected()
         logger.warning("Telegram rejected custom emoji; using Unicode fallbacks for a while")

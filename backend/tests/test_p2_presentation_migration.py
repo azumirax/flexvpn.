@@ -44,10 +44,20 @@ def test_presentation_preferences_and_new_emoji_roundtrip(engine):
         stored = session.get(TelegramPresentationPreference, user_id)
         assert stored is not None and stored.rich_messages and stored.updated_at is not None
     command.check(config())
-    # Downgrade removes only what 0025 added; earlier registry rows stay.
+    # An Admin customises one seeded key; another seeded key stays untouched.
+    with Session(engine) as session, session.begin():
+        row = session.scalar(select(SemanticEmoji).where(SemanticEmoji.semantic_key == "stats"))
+        assert row is not None
+        row.custom_emoji_id = "5368324170671202286"
+    # Downgrade removes only rows 0025 inserted that nobody changed; nothing else is lost.
     command.downgrade(config(), "0024_phase6_customer_wallet")
     assert "telegram_presentation_preferences" not in inspect(engine).get_table_names()
     remaining = _keys(engine)
-    assert "wallet" in remaining and not set(NEW_KEYS) & set(remaining)
+    assert remaining["link"].unicode_fallback == "⛓"  # pre-existing row kept
+    assert remaining["stats"].custom_emoji_id == "5368324170671202286"  # customisation kept
+    assert "wallet" in remaining and "calendar" not in remaining  # untouched seed removed
+    assert set(remaining) & set(NEW_KEYS) == {"link", "stats"}
     command.upgrade(config(), "head")
+    keys = _keys(engine)
+    assert set(NEW_KEYS) <= set(keys) and keys["stats"].custom_emoji_id == "5368324170671202286"
     command.check(config())

@@ -128,7 +128,7 @@ async def wallet_history(
 ) -> None:
     value = (callback.data or "").rsplit(":", 1)[1]
     if not value.isascii() or not value.isdigit() or len(value) > 4:
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     page = int(value)
     items, more = await asyncio.to_thread(bot_domain.wallet_history, customer, page)
@@ -168,7 +168,7 @@ async def topup_start(
         return
     view = await asyncio.to_thread(bot_domain.wallet_overview, customer)
     if not view.topup_enabled or view.topup_min_rial is None or view.topup_max_rial is None:
-        await callback.answer("شارژ کیف پول فعلاً در دسترس نیست.", show_alert=True)
+        await answer(callback, "شارژ کیف پول فعلاً در دسترس نیست.", show_alert=True)
         return
     await state.set_state(WalletInput.topup_amount)
     presets = [
@@ -200,7 +200,7 @@ async def _topup_confirm(
         _, bonus = await asyncio.to_thread(bot_domain.topup_quote, customer, amount_rial)
     except (WalletFeatureUnavailable, TransferLimit, ValueError):
         if isinstance(event, CallbackQuery):
-            await event.answer("این مبلغ مجاز نیست.", show_alert=True)
+            await answer(event, "این مبلغ مجاز نیست.", show_alert=True)
         else:
             await event.answer("این مبلغ در محدوده مجاز نیست؛ مبلغ دیگری بفرستید.")
         return
@@ -239,7 +239,7 @@ async def topup_preset(
 ) -> None:
     value = (callback.data or "").split(":", 1)[1]
     if not value.isascii() or not value.isdigit() or len(value) > 18:
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await _topup_confirm(callback, customer, bot_domain, int(value))
 
@@ -268,7 +268,7 @@ async def _topup_payment(
     try:
         url = await asyncio.to_thread(bot_domain.topup_payment, customer, topup_id, me.username)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
+        await answer(callback, "پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
         return
     view = await asyncio.to_thread(bot_domain.topup, customer, topup_id)
     text = p.screen(
@@ -304,13 +304,14 @@ async def topup_create(
             bot_domain.create_topup, customer, amount, key=f"telegram-topup:{nonce}"
         )
     except PermissionError:
-        await callback.answer(
+        await answer(
+            callback,
             "چند درخواست شارژ پرداخت‌نشده دارید؛ ابتدا آن‌ها را پرداخت یا لغو کنید.",
             show_alert=True,
         )
         return
     except (ValueError, LookupError):
-        await callback.answer("شارژ کیف پول فعلاً در دسترس نیست.", show_alert=True)
+        await answer(callback, "شارژ کیف پول فعلاً در دسترس نیست.", show_alert=True)
         return
     await state.clear()
     await _topup_payment(callback, bot, customer, bot_domain, topup.id)
@@ -328,7 +329,7 @@ async def topup_pay(
     try:
         topup_id = unpack_uuid((callback.data or "").split(":", 1)[1])
     except ValueError:
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await _topup_payment(callback, bot, customer, bot_domain, topup_id)
 
@@ -360,7 +361,7 @@ async def topup_status(
         view = await asyncio.to_thread(bot_domain.topup, customer, topup_id)
         detail = await asyncio.to_thread(bot_domain.topup_detail, customer, topup_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این درخواست در دسترس نیست.", show_alert=True)
+        await answer(callback, "این درخواست در دسترس نیست.", show_alert=True)
         return
     content = p.screen(
         p.Title("receipt", f"شارژ {money_toman(view.amount_rial)} تومان"),
@@ -407,7 +408,8 @@ async def topup_cancel(
             bot_domain.cancel_topup, customer, topup_id, key=f"telegram-topup-x:{topup_id}"
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer(
+        await answer(
+            callback,
             "این درخواست قابل لغو نیست؛ اگر رسید فرستاده‌اید، منتظر نتیجه بررسی بمانید.",
             show_alert=True,
         )
@@ -458,10 +460,10 @@ async def transfer_start(
         allowance = await asyncio.to_thread(bot_domain.transfer_allowance, customer)
         view = await asyncio.to_thread(bot_domain.wallet_overview, customer)
     except (WalletFeatureUnavailable, ValueError, LookupError):
-        await callback.answer("انتقال موجودی فعلاً در دسترس نیست.", show_alert=True)
+        await answer(callback, "انتقال موجودی فعلاً در دسترس نیست.", show_alert=True)
         return
     if allowance["remaining_count"] <= 0:
-        await callback.answer("سقف تعداد انتقال امروز شما پر شده است.", show_alert=True)
+        await answer(callback, "سقف تعداد انتقال امروز شما پر شده است.", show_alert=True)
         return
     await state.set_state(WalletInput.transfer_recipient)
     rows = [
@@ -590,8 +592,8 @@ async def transfer_confirm(
             or not isinstance(amount, int)
             or nonce != data.get("transfer_nonce")
         ):
-            await callback.answer(
-                "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
+            await answer(
+                callback, "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
             )
             return
         view = await asyncio.to_thread(
@@ -602,11 +604,13 @@ async def transfer_confirm(
             key=f"telegram-transfer:{pack_uuid(customer.user_id)}:{nonce}",
         )
     except TransferLimit:
-        await callback.answer("سقف انتقال امروز یا محدوده مبلغ رعایت نشده است.", show_alert=True)
+        await answer(callback, "سقف انتقال امروز یا محدوده مبلغ رعایت نشده است.", show_alert=True)
         return
     except (ValueError, LookupError, PermissionError, WalletFeatureUnavailable):
-        await callback.answer(
-            "انتقال انجام نشد؛ موجودی نقدی یا شرایط گیرنده را بررسی کنید.", show_alert=True
+        await answer(
+            callback,
+            "انتقال انجام نشد؛ موجودی نقدی یا شرایط گیرنده را بررسی کنید.",
+            show_alert=True,
         )
         return
     await state.clear()

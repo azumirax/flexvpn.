@@ -2,7 +2,9 @@
 
 Additive only. Customers without a preference row keep classic HTML (the default). New
 semantic emoji rows use the same deterministic IDs as 0017 and never overwrite an existing
-key; downgrade drops the preference table and these semantic keys.
+key. Downgrade drops the preference table and removes only the emoji rows this revision
+inserted and nobody changed since; pre-existing or Admin-customised rows stay (older code
+ignores keys it does not know).
 """
 
 import importlib
@@ -73,9 +75,22 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        sa.text("DELETE FROM semantic_emojis WHERE semantic_key = ANY(:keys)").bindparams(
-            keys=[key for key, _, _ in NEW_EMOJIS]
+    connection = op.get_bind()
+    for order, (key, fallback, description) in enumerate(NEW_EMOJIS, start=25):
+        connection.execute(
+            sa.text(
+                "DELETE FROM semantic_emojis WHERE semantic_key = :key AND id = :id "
+                "AND unicode_fallback = :fallback AND description = :description "
+                "AND display_order = :order AND custom_emoji_id IS NULL "
+                "AND enabled AND message_available AND button_available "
+                "AND updated_by_admin_id IS NULL"
+            ),
+            {
+                "key": key,
+                "id": uuid5(EMOJI_NAMESPACE, key),
+                "fallback": fallback,
+                "description": description,
+                "order": order,
+            },
         )
-    )
     op.drop_table("telegram_presentation_preferences")

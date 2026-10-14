@@ -155,7 +155,7 @@ async def account_policy(
     key = (callback.data or "").split(":", 1)[1]
     text = (await asyncio.to_thread(bot_domain.texts, (key,)))[key]
     if not text:
-        await callback.answer("این بخش هنوز منتشر نشده است.", show_alert=True)
+        await answer(callback, "این بخش هنوز منتشر نشده است.", show_alert=True)
         return
     title = "قوانین استفاده" if key == "terms" else "حریم خصوصی"
     view = p.screen(p.Title("info", title), p.line(p.Html(text)))
@@ -171,7 +171,7 @@ async def account_copy_fallback(
     bot_domain: BotDomain,
 ) -> None:
     account = await asyncio.to_thread(bot_domain.account, customer)
-    await callback.answer(str(account.telegram_id), show_alert=True)
+    await answer(callback, str(account.telegram_id), show_alert=True)
 
 
 @router.callback_query(F.data == "menu:referrals")
@@ -234,7 +234,7 @@ async def referral_screen(
 
 @router.callback_query(F.data == "referral:copy")
 async def referral_copy(callback: CallbackQuery) -> None:
-    await callback.answer("لینک را از پیام بالا کپی کنید.", show_alert=True)
+    await answer(callback, "لینک را از پیام بالا کپی کنید.", show_alert=True)
 
 
 @router.callback_query(F.data == "menu:guides")
@@ -280,7 +280,7 @@ async def guide_detail(
     platform = (callback.data or "").split(":", 1)[1]
     config = await asyncio.to_thread(bot_domain.guides, customer)
     if platform not in guide_platforms(config):
-        await callback.answer("این راهنما دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این راهنما دیگر در دسترس نیست.", show_alert=True)
         return
     guide = next((item for item in config.platforms if item.platform == platform), None)
     navigation = Navigation(2, "menu:guides")
@@ -328,7 +328,7 @@ async def test_offers_screen(
         return
     offers = await asyncio.to_thread(bot_domain.test_offer_views, customer)
     if not offers:
-        await callback.answer("تست رایگان در حال حاضر در دسترس نیست.", show_alert=True)
+        await answer(callback, "تست رایگان در حال حاضر در دسترس نیست.", show_alert=True)
         return
     rows = [
         [button(item.name, callback_data=cb("test-claim", item.id), style="success", icon="test")]
@@ -366,7 +366,7 @@ async def test_offer_claim(
             raise ValueError
         await asyncio.to_thread(bot_domain.claim_test_offer, customer, offer_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این تست دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این تست دیگر در دسترس نیست.", show_alert=True)
         return
     content = p.screen(
         p.Title("success", "درخواست تست ثبت شد"),

@@ -97,7 +97,11 @@ class AiogramSender:
             return copied.message_id
         from aiogram.exceptions import TelegramBadRequest
 
-        from flexvpn.telegram_bot.presentation import appearance, premium_plain
+        from flexvpn.telegram_bot.presentation import (
+            appearance,
+            custom_emoji_error,
+            premium_plain,
+        )
 
         markup = None
         if item.buttons:
@@ -123,10 +127,10 @@ class AiogramSender:
                 )
                 return message.message_id
             except TelegramBadRequest as error:
-                reason = str(error).casefold()
-                if "chat not found" in reason or "user not found" in reason:
-                    raise
-                appearance.premium_rejected()
+                if custom_emoji_error(error):
+                    appearance.premium_rejected()
+                elif "can't parse entities" not in str(error).casefold():
+                    raise  # unrelated to the HTML form: classified by the outbox as usual
         message = await bot.send_message(chat_id, item.text, parse_mode=None, reply_markup=markup)
         return message.message_id
 

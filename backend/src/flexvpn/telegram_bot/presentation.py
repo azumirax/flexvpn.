@@ -90,6 +90,20 @@ class Appearance:
     def premium_rejected(self) -> None:
         self._blocked_until = time.monotonic() + PREMIUM_BACKOFF
 
+    def blocked(self) -> bool:
+        return time.monotonic() < self._blocked_until
+
+    def fallback_for(self, custom_emoji_id: str) -> str | None:
+        """Unicode fallback of the semantic emoji that maps to this custom emoji ID."""
+        for value in self._emoji.values():
+            if custom_emoji_id in (
+                value.custom_emoji_id,
+                value.message_custom_emoji_id,
+                value.button_custom_emoji_id,
+            ):
+                return value.fallback
+        return None
+
     def reset(self) -> None:
         self.__init__()  # type: ignore[misc]
 
@@ -115,6 +129,24 @@ def icon(key: str) -> str:
     if value.message_custom_emoji_id:
         return f'<tg-emoji emoji-id="{value.message_custom_emoji_id}">{value.fallback}</tg-emoji>'
     return value.fallback
+
+
+# Telegram error text that points at a custom emoji (message entity or button icon). Only these
+# justify a Unicode retry and the Premium backoff; any other rejection is a real error.
+CUSTOM_EMOJI_ERRORS = (
+    "emoji",
+    "document_invalid",
+    "sticker",
+    "button_icon",
+    "icon_custom",
+    "entity_text_invalid",
+    "premium",
+)
+
+
+def custom_emoji_error(reason: object) -> bool:
+    text = str(reason).casefold()
+    return any(fragment in text for fragment in CUSTOM_EMOJI_ERRORS)
 
 
 CUSTOM_EMOJI = re.compile(r'<tg-emoji emoji-id="(\d+)">(.*?)</tg-emoji>', re.S)

@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 @router.callback_query()
 async def stale_callback(callback: CallbackQuery) -> None:
-    await callback.answer("این گزینه دیگر معتبر نیست؛ از منوی اصلی ادامه دهید.", show_alert=True)
+    await answer(callback, "این گزینه دیگر معتبر نیست؛ از منوی اصلی ادامه دهید.", show_alert=True)
 
 
 @router.message()

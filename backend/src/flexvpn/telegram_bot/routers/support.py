@@ -19,6 +19,7 @@ from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
+    answer,
     button,
     edit_or_send,
     incoming_attachment,
@@ -143,7 +144,7 @@ async def new_ticket(callback: CallbackQuery, state: FSMContext) -> None:
 async def ticket_category(callback: CallbackQuery, state: FSMContext) -> None:
     category = (callback.data or "").split(":", 1)[1]
     if category not in CATEGORIES:
-        await callback.answer("این گزینه معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه معتبر نیست.", show_alert=True)
         return
     await state.set_state(SupportInput.new_ticket)
     # Payment context comes only from a verified Mini App handoff, never from this menu.
@@ -257,7 +258,7 @@ async def ticket_detail(
     try:
         view = await asyncio.to_thread(bot_domain.ticket, customer, _ticket_id(callback.data))
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این تیکت در دسترس نیست.", show_alert=True)
+        await answer(callback, "این تیکت در دسترس نیست.", show_alert=True)
         return
     await _show_ticket(callback, view)
 
@@ -273,10 +274,10 @@ async def ticket_reply_start(
         ticket_id = _ticket_id(callback.data)
         view = await asyncio.to_thread(bot_domain.ticket, customer, ticket_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این تیکت در دسترس نیست.", show_alert=True)
+        await answer(callback, "این تیکت در دسترس نیست.", show_alert=True)
         return
     if view.ticket.status != "open":
-        await callback.answer(ERRORS["closed"], show_alert=True)
+        await answer(callback, ERRORS["closed"], show_alert=True)
         return
     await state.set_state(SupportInput.reply)
     await state.update_data(ticket_id=pack_uuid(ticket_id))
@@ -334,7 +335,7 @@ async def ticket_close_confirm(callback: CallbackQuery) -> None:
     try:
         ticket_id = _ticket_id(callback.data)
     except ValueError:
-        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
         return
     rows = [
         [
@@ -366,7 +367,7 @@ async def ticket_close(
         await asyncio.to_thread(bot_domain.close_ticket, customer, ticket_id)
         view = await asyncio.to_thread(bot_domain.ticket, customer, ticket_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این تیکت در دسترس نیست.", show_alert=True)
+        await answer(callback, "این تیکت در دسترس نیست.", show_alert=True)
         return
     await _show_ticket(callback, view)
 
@@ -380,10 +381,10 @@ async def ticket_reopen(
         await asyncio.to_thread(bot_domain.reopen_ticket, customer, ticket_id)
         view = await asyncio.to_thread(bot_domain.ticket, customer, ticket_id)
     except PermissionError:
-        await callback.answer(ERRORS["limit"], show_alert=True)
+        await answer(callback, ERRORS["limit"], show_alert=True)
         return
     except (ValueError, LookupError):
-        await callback.answer("امکان بازگشایی این تیکت وجود ندارد.", show_alert=True)
+        await answer(callback, "امکان بازگشایی این تیکت وجود ندارد.", show_alert=True)
         return
     await _show_ticket(callback, view)
 
@@ -397,6 +398,6 @@ async def ticket_file(
             bot_domain.customer_attachment, customer, _ticket_id(callback.data)
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این پیوست در دسترس نیست.", show_alert=True)
+        await answer(callback, "این پیوست در دسترس نیست.", show_alert=True)
         return
     await send_file(callback, payload.content, payload.content_type, payload.filename, "پیوست تیکت")

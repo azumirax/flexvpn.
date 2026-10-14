@@ -353,7 +353,18 @@ cannot show a Rich-capable client check; P3 must test old clients manually.
 **Deployment notes (owner approval required).** Migration `0025_p2_presentation` is additive
 (new table, 17 registry rows, nothing rewritten); apply with the normal update before starting
 the new bot. Rollback: previous image plus `alembic downgrade 0024_phase6_customer_wallet`
-(drops Rich opt-ins and the new keys only).
+(drops Rich opt-ins and only the emoji rows 0025 inserted that are still unchanged;
+pre-existing or Admin-customised rows are kept).
+
+**Review corrections (2026-10-14, before merge).** Three findings from an independent review
+were confirmed and fixed with regression tests that fail on the earlier commit:
+(1) the 0025 downgrade deleted any row with a new key, including pre-existing or customised
+ones; (2) 142 direct `callback.answer` calls bypassed the exactly-once helper, so an alert or
+toast followed by a screen render (stale ticket, confirmed admin actions, revoked gift code)
+answered twice; all now go through `ui.answer`, guarded by a source test; (3) any unknown
+`TelegramBadRequest` on a message with custom emoji disabled Premium and resent it, and the
+resend dropped button icons without a Unicode replacement; now only emoji-specific errors do
+this and stripped buttons get their semantic fallback.
 
 ## 7. PHASE P3 — 200-user capacity and buyer-facing launch gate
 

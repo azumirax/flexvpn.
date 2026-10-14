@@ -175,7 +175,7 @@ async def _show_service(
         subscription_id = unpack_uuid(subscription_id_text)
         service, page = await asyncio.to_thread(domain.service_detail, actor, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
         return
     rows = []
     if service.kind == "paid":
@@ -280,7 +280,7 @@ async def services_page(
 ) -> None:
     value = (callback.data or "").split(":", 1)[1]
     if not value.isascii() or not value.isdigit() or len(value) > 6:
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await _show_services(callback, customer, bot_domain, int(value))
 
@@ -299,7 +299,7 @@ async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
     except ValueError:
-        await callback.answer("درخواست نامعتبر است.", show_alert=True)
+        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
         return
     await state.set_state(RenameService.waiting_label)
     await state.update_data(label_subscription=pack_uuid(subscription_id))
@@ -365,7 +365,7 @@ async def label_confirm(
         proposal_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         service = await asyncio.to_thread(bot_domain.confirm_service_label, customer, proposal_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این پیشنهاد دیگر معتبر نیست؛ دوباره تلاش کنید.", show_alert=True)
+        await answer(callback, "این پیشنهاد دیگر معتبر نیست؛ دوباره تلاش کنید.", show_alert=True)
         return
     await state.clear()
     await _show_service(callback, bot_domain, customer, pack_uuid(service.id))
@@ -384,7 +384,7 @@ async def renewal_durations(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("تمدید این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "تمدید این سرویس در دسترس نیست.", show_alert=True)
         return
     rows = [
         [
@@ -452,7 +452,7 @@ async def renewal_plans(
             duration_days,
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     rows = [
         [
@@ -490,7 +490,7 @@ async def renewal_confirmation(
             bot_domain.renewal_preview, customer, subscription_id, product_id
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این تمدید دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این تمدید دیگر معتبر نیست.", show_alert=True)
         return
     content = p.screen(
         p.Title("renew", f"پیش‌نمایش تمدید «{preview.service.label}»"),
@@ -565,8 +565,8 @@ async def renewal_create(
             key=f"telegram-renew:{subscription_id}:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer(
-            "تمدید قابل ایجاد نیست؛ شرایط سرویس را دوباره بررسی کنید.", show_alert=True
+        await answer(
+            callback, "تمدید قابل ایجاد نیست؛ شرایط سرویس را دوباره بررسی کنید.", show_alert=True
         )
         return
     await _show_order(callback, order.id, order.service_amount_rial, order.renewal_warning)
@@ -659,7 +659,7 @@ async def auto_page(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("تمدید خودکار برای این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "تمدید خودکار برای این سرویس در دسترس نیست.", show_alert=True)
         return
     await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
 
@@ -683,7 +683,7 @@ async def auto_set(
         )
         view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این تغییر قابل انجام نیست.", show_alert=True)
+        await answer(callback, "این تغییر قابل انجام نیست.", show_alert=True)
         return
     await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
 
@@ -718,12 +718,12 @@ async def auto_recovery(
                 return
         await bot_domain.confirm_auto_recovery(customer, subscription_id, accept)
     except ProviderUnavailable:
-        await callback.answer(
-            "بررسی وضعیت سرویس فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True
+        await answer(
+            callback, "بررسی وضعیت سرویس فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True
         )
         return
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این درخواست دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این درخواست دیگر معتبر نیست.", show_alert=True)
         return
     view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
     await edit_or_send(callback, _auto_text(view), _auto_markup(view, subscription_id))
@@ -742,11 +742,13 @@ async def _link(
         await show_membership_gate(callback, bot_domain, customer)
         return None
     except (ValueError, LookupError):
-        await callback.answer("لینک این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "لینک این سرویس در دسترس نیست.", show_alert=True)
         return None
     except ProviderError:
-        await callback.answer(
-            "دریافت لینک از سرور فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True
+        await answer(
+            callback,
+            "دریافت لینک از سرور فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.",
+            show_alert=True,
         )
         return None
     return subscription_id, link
@@ -828,10 +830,10 @@ async def service_guide(
         await show_membership_gate(callback, bot_domain, customer)
         return
     except (ValueError, LookupError, ProviderError):
-        await callback.answer("راهنمای این سرویس فعلاً در دسترس نیست.", show_alert=True)
+        await answer(callback, "راهنمای این سرویس فعلاً در دسترس نیست.", show_alert=True)
         return
     if parts[2] not in guide_platforms(config):
-        await callback.answer("این راهنما دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این راهنما دیگر در دسترس نیست.", show_alert=True)
         return
     rows = [
         [
@@ -875,7 +877,7 @@ async def service_guide(
 
 @router.callback_query(F.data == "svc-copy")
 async def service_copy_fallback(callback: CallbackQuery) -> None:
-    await callback.answer("لینک را از متن پیام کپی کنید.", show_alert=True)
+    await answer(callback, "لینک را از متن پیام کپی کنید.", show_alert=True)
 
 
 @router.callback_query(F.data.startswith("svc-qr:"))
@@ -925,7 +927,7 @@ async def service_timeline(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         items = await asyncio.to_thread(bot_domain.timeline, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("تاریخچه این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "تاریخچه این سرویس در دسترس نیست.", show_alert=True)
         return
     content = p.screen(p.Title("history", "تاریخچه سرویس"))
     if items:
@@ -961,10 +963,10 @@ async def service_delete_confirm(
         service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
         preview = await asyncio.to_thread(bot_domain.deletion_preview, customer, subscription_id)
     except ServiceBusy:
-        await callback.answer(BUSY, show_alert=True)
+        await answer(callback, BUSY, show_alert=True)
         return
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "این سرویس در دسترس نیست.", show_alert=True)
         return
     consequences = [
         "• سرویس و لینک اتصال برای همیشه حذف می‌شود.",
@@ -1010,10 +1012,10 @@ async def service_delete(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         await asyncio.to_thread(bot_domain.delete_service, customer, subscription_id)
     except ServiceBusy:
-        await callback.answer(BUSY, show_alert=True)
+        await answer(callback, BUSY, show_alert=True)
         return
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس دیگر قابل حذف نیست.", show_alert=True)
+        await answer(callback, "این سرویس دیگر قابل حذف نیست.", show_alert=True)
         return
     text = p.screen(
         p.Title("success", "سرویس حذف شد"),
@@ -1065,7 +1067,7 @@ async def rotation_confirm(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "این سرویس در دسترس نیست.", show_alert=True)
         return
     rows = [
         [
@@ -1136,7 +1138,8 @@ async def rotation_request(
         )
         status = await asyncio.to_thread(bot_domain.link_rotation_status, customer, subscription_id)
     except RotationUnavailable as error:
-        await callback.answer(
+        await answer(
+            callback,
             BUSY
             if "progress" in str(error)
             else "سقف تغییر لینک برای امروز پر شده است؛ فردا دوباره تلاش کنید.",
@@ -1144,7 +1147,7 @@ async def rotation_request(
         )
         return
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("تغییر لینک برای این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "تغییر لینک برای این سرویس در دسترس نیست.", show_alert=True)
         return
     await _rotation_status(callback, status, subscription_id)
 
@@ -1157,7 +1160,7 @@ async def rotation_status(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         status = await asyncio.to_thread(bot_domain.link_rotation_status, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس در دسترس نیست.", show_alert=True)
+        await answer(callback, "این سرویس در دسترس نیست.", show_alert=True)
         return
     await _rotation_status(callback, status, subscription_id)
 
@@ -1175,7 +1178,7 @@ async def gift_code_issue(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         issued = await asyncio.to_thread(bot_domain.issue_renewal_code, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
+        await answer(callback, "این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
         return
     rows = [
         [
@@ -1211,7 +1214,7 @@ async def gift_code_revoke(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         revoked = await asyncio.to_thread(bot_domain.revoke_renewal_code, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سرویس دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
         return
     await answer(callback, "کد لغو شد." if revoked else "کد فعالی وجود ندارد.", show_alert=True)
     await _show_service(callback, bot_domain, customer, pack_uuid(subscription_id))

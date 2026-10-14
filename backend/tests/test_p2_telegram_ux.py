@@ -326,8 +326,40 @@ def test_rejected_custom_emoji_are_retried_once_as_unicode():
     retried_text = screen.edit_text.await_args.args[0]
     retried_markup = screen.edit_text.await_args.kwargs["reply_markup"]
     assert "tg-emoji" not in retried_text and retried_text.startswith("💰")
-    assert retried_markup.inline_keyboard[0][0].icon_custom_emoji_id is None
+    retried_button = retried_markup.inline_keyboard[0][0]
+    # The stripped icon is replaced by its semantic Unicode fallback, exactly once.
+    assert retried_button.icon_custom_emoji_id is None and retried_button.text == "💰 کیف پول"
     assert p.icon("wallet") == "💰"  # remembered: later screens use fallbacks
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Bad Request: message is too long",
+        "Bad Request: chat not found",
+        "Bad Request: BUTTON_DATA_INVALID",
+    ],
+)
+def test_unrelated_rejections_neither_retry_nor_disable_premium(reason):
+    premium(wallet="5368324170671202286")
+    screen = message(photo=False)
+    screen.edit_text = AsyncMock(side_effect=bad(reason))
+    markup = ui.keyboard([[ui.button("کیف پول", callback_data="menu:wallet", icon="wallet")]])
+
+    async def call(text, keys):
+        return await screen.edit_text(text, reply_markup=keys)
+
+    with pytest.raises(TelegramBadRequest):
+        run(ui._premium_safe(call, p.icon("wallet") + " متن", markup))
+    assert screen.edit_text.await_count == 1
+    assert not p.appearance.blocked() and "tg-emoji" in p.icon("wallet")
+
+
+def test_custom_emoji_error_classification():
+    for reason in ("DOCUMENT_INVALID", "Bad Request: CUSTOM_EMOJI_INVALID", "ENTITY_TEXT_INVALID"):
+        assert p.custom_emoji_error(bad(reason))
+    for reason in ("message is too long", "can't parse entities: unclosed tag", "query is too old"):
+        assert not p.custom_emoji_error(bad(reason))
 
 
 def test_unknown_or_unmapped_keys_never_produce_empty_labels():
@@ -361,6 +393,73 @@ def test_notification_sender_falls_back_to_plain_text(monkeypatch):
     assert first.kwargs["parse_mode"] == "HTML" and second.kwargs["parse_mode"] is None
     assert second.args[1] == "✅ آماده شد"
     assert second.kwargs["reply_markup"].inline_keyboard[0][0].style == "primary"
+    assert p.appearance.blocked()  # an emoji rejection backs off Premium
+
+
+def test_notification_sender_does_not_blame_premium_for_unrelated_errors():
+    from aiogram import Bot
+
+    from flexvpn.notifications import Message as Notice
+    from flexvpn.telegram_delivery import AiogramSender
+
+    premium(success="777")
+    bot = MagicMock(spec=Bot)
+    bot.send_message = AsyncMock(side_effect=bad("Bad Request: chat not found"))
+    with pytest.raises(TelegramBadRequest):
+        run(AiogramSender(bot).send(1, Notice("✅ آماده شد")))
+    assert bot.send_message.await_count == 1 and not p.appearance.blocked()
+    # An HTML-only failure is resent as the canonical plain text, without a Premium backoff.
+    bot.send_message = AsyncMock(
+        side_effect=[bad("can't parse entities"), SimpleNamespace(message_id=6)]
+    )
+    assert run(AiogramSender(bot).send(1, Notice("✅ آماده شد"))) == 6
+    assert not p.appearance.blocked()
+
+
+# -- every callback is answered exactly once ---------------------------------------------
+
+
+def test_stale_ticket_alert_is_the_only_answer(monkeypatch):
+    from flexvpn.support import StaleTicket
+    from flexvpn.telegram_bot.callbacks import callback as cb
+    from flexvpn.telegram_bot.routers import admin_panel
+
+    async def refreshed(event, *_args):
+        await ui.edit_or_send(event, "<b>تیکت</b>", None)  # the real renderer and its ack
+
+    monkeypatch.setattr(admin_panel, "show_admin_ticket", refreshed)
+    domain = SimpleNamespace(admin_ticket_action=MagicMock(side_effect=StaleTicket()))
+    event = callback(message(photo=False), "stale-1")
+    event.data = cb("adm-tx", uuid4(), 3, "close")
+    run(admin_panel.ticket_action(event, ACTOR, domain))
+    event.answer.assert_awaited_once_with(admin_panel.STALE, show_alert=True)
+
+
+def test_confirmed_admin_action_toast_is_the_only_answer(monkeypatch):
+    from flexvpn.telegram_bot.routers import admin_quick
+
+    async def screen(event, *_args):
+        await ui.edit_or_send(event, "<b>کیف پول</b>", None)
+
+    monkeypatch.setattr(admin_quick, "show_wallet", screen)
+    event = callback(message(photo=False), "cash-1")
+    params = {"kind": "cash", "user": str(uuid4())}
+    run(admin_quick._done(event, ACTOR, SimpleNamespace(), params, None))
+    event.answer.assert_awaited_once_with("✅ کیف پول نقدی شارژ شد.")
+
+
+def test_routers_answer_callbacks_only_through_the_exactly_once_helper():
+    from pathlib import Path
+
+    import flexvpn.telegram_bot.routers as routers
+
+    offenders = [
+        f"{path.name}:{number}"
+        for path in Path(routers.__file__).parent.glob("*.py")
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "callback.answer(" in line or "callback_or_message.answer(" in line
+    ]
+    assert offenders == []
 
 
 # -- U09: button colours keep callbacks and meaning -----------------------------------------

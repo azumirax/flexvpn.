@@ -21,6 +21,7 @@ from flexvpn.telegram_bot.routers.common import ensure_current_membership, scree
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
+    answer,
     button,
     edit_or_send,
     incoming_attachment,
@@ -126,7 +127,7 @@ async def purchase_plans(
         category_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
     except (ValueError, LookupError):
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     text = _title("plan", "انتخاب پلن", "پلن مناسب را انتخاب کنید.")
     if not plans:
@@ -144,7 +145,7 @@ async def purchase_confirmation(
         product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         plan = await asyncio.to_thread(bot_domain.plan, customer, product_id)
     except (ValueError, LookupError):
-        await callback.answer("این پلن دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این پلن دیگر در دسترس نیست.", show_alert=True)
         return
     text = p.screen(
         p.Title("plan", plan.name),
@@ -187,7 +188,7 @@ async def purchase_plans_from_product(
         category_id = await asyncio.to_thread(bot_domain.product_category, customer, product_id)
         plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await edit_or_send(
         callback,
@@ -214,7 +215,7 @@ async def create_purchase_order(
             key=f"telegram-order:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سفارش قابل ایجاد نیست؛ دوباره انتخاب کنید.", show_alert=True)
+        await answer(callback, "این سفارش قابل ایجاد نیست؛ دوباره انتخاب کنید.", show_alert=True)
         return
     await _show_order(callback, order.id, order.service_amount_rial)
 
@@ -255,7 +256,7 @@ async def funding_choice(
         order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         options = await asyncio.to_thread(bot_domain.funding_options, customer, order_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("این سفارش دیگر قابل پرداخت نیست.", show_alert=True)
+        await answer(callback, "این سفارش دیگر قابل پرداخت نیست.", show_alert=True)
         return
     promo = 0 if options.gift else options.promotional_rial
     if options.funded_mode is not None or (promo == 0 and options.cash_rial == 0):
@@ -342,7 +343,7 @@ async def payment(
         if len(parts) > 3 or choice not in FUNDING_CHOICES:
             raise ValueError("Malformed callback")
     except (ValueError, IndexError):
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await _pay(callback, bot, customer, bot_domain, order_id, choice)
 
@@ -370,7 +371,7 @@ async def _pay(
             bot_username=me.username,
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
+        await answer(callback, "پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
         return
     rows = []
     text = p.screen(
@@ -421,7 +422,7 @@ async def payment_status(
         order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         detail = await asyncio.to_thread(bot_domain.order_detail, customer, order_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("وضعیت سفارش در دسترس نیست.", show_alert=True)
+        await answer(callback, "وضعیت سفارش در دسترس نیست.", show_alert=True)
         return
     content = p.screen(
         p.Title("receipt", "وضعیت پرداخت"), p.line(p.Html(payment_state_text(detail)))
@@ -509,7 +510,7 @@ async def late_payment_start(
         order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         await asyncio.to_thread(bot_domain.create_late_claim, customer, order_id)
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("مهلت واریز خارج از زمان به پایان رسیده است.", show_alert=True)
+        await answer(callback, "مهلت واریز خارج از زمان به پایان رسیده است.", show_alert=True)
         return
     await state.set_state(LateReceipt.waiting_receipt)
     await state.update_data(late_order=pack_uuid(order_id))
@@ -653,7 +654,7 @@ async def gift_plans(
         category_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
     except (ValueError, LookupError):
-        await callback.answer("این گزینه دیگر معتبر نیست.", show_alert=True)
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await state.update_data(gift_category=pack_uuid(category_id))
     await edit_or_send(
@@ -674,7 +675,7 @@ async def gift_plan_confirmation(
         product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         plan = await asyncio.to_thread(bot_domain.plan, customer, product_id)
     except (ValueError, LookupError):
-        await callback.answer("این پلن دیگر در دسترس نیست.", show_alert=True)
+        await answer(callback, "این پلن دیگر در دسترس نیست.", show_alert=True)
         return
     data = await state.get_data()
     back = f"gift-cat:{data.get('gift_category', '')}"
@@ -711,7 +712,7 @@ async def gift_create(
     data = await state.get_data()
     lookup = data.get("gift_lookup")
     if not isinstance(lookup, str):
-        await callback.answer("فرایند هدیه منقضی شده است.", show_alert=True)
+        await answer(callback, "فرایند هدیه منقضی شده است.", show_alert=True)
         return
     try:
         (product_id,), nonce = split_intent(callback.data or "", "gift-buy")
@@ -723,7 +724,7 @@ async def gift_create(
             key=f"telegram-gift:{product_id}:{nonce}",
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer("گیرنده یا پلن دیگر معتبر نیست؛ دوباره شروع کنید.", show_alert=True)
+        await answer(callback, "گیرنده یا پلن دیگر معتبر نیست؛ دوباره شروع کنید.", show_alert=True)
         return
     await state.clear()
     await _show_order(callback, gift.order_id, gift.amount_rial)
@@ -811,7 +812,7 @@ async def giftcode_plans(
         plans = await asyncio.to_thread(bot_domain.code_renewal_plans, customer, code_id)
     except (ValueError, LookupError, PermissionError):
         await state.clear()
-        await callback.answer(MESSAGES["unavailable"], show_alert=True)
+        await answer(callback, MESSAGES["unavailable"], show_alert=True)
         return
     rows = [
         [
@@ -849,7 +850,7 @@ async def giftcode_confirmation(
             bot_domain.code_renewal_preview, customer, code_id, product_id
         )
     except (ValueError, LookupError, PermissionError):
-        await callback.answer(MESSAGES["unavailable"], show_alert=True)
+        await answer(callback, MESSAGES["unavailable"], show_alert=True)
         return
     from flexvpn.telegram_bot.routers.services import _renewal_validity
 
@@ -898,10 +899,10 @@ async def giftcode_create(
         )
     except PermissionError as error:
         await state.clear()
-        await callback.answer(str(error) or MESSAGES["invalid"], show_alert=True)
+        await answer(callback, str(error) or MESSAGES["invalid"], show_alert=True)
         return
     except (ValueError, LookupError):
-        await callback.answer(MESSAGES["unavailable"], show_alert=True)
+        await answer(callback, MESSAGES["unavailable"], show_alert=True)
         return
     await state.clear()
     await _show_order(callback, gift.order_id, gift.amount_rial)
