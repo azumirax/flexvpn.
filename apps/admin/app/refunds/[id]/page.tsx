@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { BackLink, Money, useCan } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { useUnsavedGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
 import { REFUND_CATEGORY, REFUND_EFFECTS, REFUND_REASONS, REFUND_STATES, refundTone } from "../../../lib/finance";
 import { actionLabel } from "../../../lib/audit";
@@ -41,6 +42,7 @@ function Review({ refund, onDone }: { refund: RefundDetail; onDone: () => void }
   const action = useAction();
   const [mode, setMode] = useState<"approve" | "reject" | null>(null);
   const [reason, setReason] = useState("");
+  useUnsavedGuard(mode === "reject" && Boolean(reason.trim()));
   const submit = async () => {
     if (mode === "reject" && !reason.trim()) return;
     const result = await action.run("POST", `/api/admin/refunds/${refund.id}/review`, {

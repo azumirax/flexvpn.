@@ -1,11 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { Panel } from "../../../components/layers";
 import { useAdmin } from "../../../components/session";
+import { DirtyGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../../components/ui";
 import { dateTime } from "../../../lib/format";
 import { formatBytes, formatDuration } from "../../../lib/money";
@@ -76,7 +78,7 @@ export default function TestOfferDetail() {
 
   return (
     <>
-      <p><Link href="/test-offers" className="muted">→ بازگشت به پلن‌های تست</Link></p>
+      <BackLink href="/test-offers">بازگشت به پلن‌های تست</BackLink>
       <LoadGate status={offer.status === "ready" && !offer.data ? "loading" : offer.status} onRetry={offer.reload}>
         {offer.data ? (
           <div className="stack">
@@ -100,6 +102,8 @@ export default function TestOfferDetail() {
               </section>
             ) : null}
             {form ? (
+              <Panel onClose={() => setForm(null)}>
+              <DirtyGuard value={form} />
               <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (built?.ok) setConfirming(true); }}>
                 <h2>شرایط جدید</h2>
                 <Field label="نام نمایشی"><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
@@ -125,6 +129,7 @@ export default function TestOfferDetail() {
                   <button type="button" className="button ghost small" onClick={() => setForm(null)}>انصراف</button>
                 </div>
               </form>
+              </Panel>
             ) : null}
             <section className="card list">
               <h2>تاریخچهٔ نسخه‌ها</h2>

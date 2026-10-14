@@ -366,6 +366,17 @@ def cmd_doctor(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
                 "ownership label mismatch",
                 "Investigate before any repair.",
             )
+    caddy_access = proxy.access_report(instance, runner)
+    if caddy_access:
+        status, detail = caddy_access
+        add(
+            "caddy-access",
+            "Instance",
+            status,
+            "Caddy access to the FlexVPN site file",
+            detail,
+            "" if status == "PASS" else "Run `sudo flexvpn repair` (it repairs only FlexVPN's own files).",
+        )
     for path in (instance.env_file, instance.manifest_path):
         try:
             mode = path.stat().st_mode & 0o777

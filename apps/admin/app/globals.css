@@ -202,6 +202,9 @@ html[data-keyboard="open"] .bottom-nav { transform: translateY(110%); visibility
 .page-context { display: flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; color: var(--muted); margin-bottom: 0.5rem; flex-wrap: wrap; min-height: 28px; }
 .page-context a { color: var(--muted); display: inline-flex; align-items: center; gap: 0.25rem; min-height: 32px; }
 .page-context a:hover { color: var(--primary); }
+.page-context .context-back { justify-content: center; min-width: 32px; border-radius: 10px; color: var(--accent); margin-inline-end: 0.15rem; }
+.page-context .context-back:hover { background: var(--soft-2); color: var(--primary); }
+.page-context .context-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .page-header { display: flex; align-items: flex-start; gap: 0.75rem; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; }
 .page-header h1 { margin: 0; }
 .page-header p { color: var(--muted); font-size: 0.9rem; margin: 0.15rem 0 0; }

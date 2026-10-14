@@ -781,6 +781,160 @@ if (run("guard")) {
   await tctx.close();
 }
 
+// P4 (U06). One Back rule everywhere: no loops, deep links and refresh stay inside the Admin,
+// in-page editors close before the page is left, unsaved edits ask, RBAC-safe parents.
+if (run("back")) {
+  const ctx = await context("owner", { ...devices["Pixel 7"] });
+  const errors = [];
+  const where = (tab) => tab.evaluate(() => ({ path: location.pathname, index: history.state?.flexIndex, length: history.length }));
+  const topBack = (tab) => tab.locator(".topbar a[data-back]");
+
+  // A: list → detail → topbar Back and in-page Back never push (Forward still reaches the detail).
+  let tab = await open(ctx, "/orders", errors);
+  await tab.locator(".item-link").first().tap();
+  await tab.waitForURL(/\/orders\/.+/);
+  await settle(tab);
+  const atDetail = await where(tab);
+  record("back: detail entry is index 1", atDetail.index === 1, JSON.stringify(atDetail));
+  await topBack(tab).tap();
+  await tab.waitForURL(/\/orders$/);
+  let now = await where(tab);
+  record("back: topbar Back returns without a new entry", now.index === 0 && now.length === atDetail.length, JSON.stringify(now));
+  await tab.goForward();
+  await tab.waitForURL(/\/orders\/.+/);
+  await settle(tab);
+  await tab.locator("main p > a[data-back]").first().tap();
+  await tab.waitForURL(/\/orders$/);
+  now = await where(tab);
+  record("back: in-page Back link returns without a new entry (no loop)", now.index === 0 && now.length === atDetail.length, JSON.stringify(now));
+  await tab.close();
+
+  // B: refresh on a detail keeps the history position; Back still goes to the real previous page.
+  tab = await open(ctx, "/orders", errors);
+  await tab.locator(".item-link").first().tap();
+  await tab.waitForURL(/\/orders\/.+/);
+  await tab.reload({ waitUntil: "load" });
+  await settle(tab);
+  record("back: index survives refresh", (await where(tab)).index === 1);
+  await topBack(tab).tap();
+  await tab.waitForURL(/\/orders$/);
+  await tab.goForward();
+  await tab.waitForURL(/\/orders\/.+/);
+  record("back: after refresh Back used history (Forward works)", /\/orders\/.+/.test(tab.url()));
+  await tab.close();
+
+  // C: deep link, then a related page, then Back twice: never leaves the Admin.
+  tab = await open(ctx, `/orders/${UUID(11)}`, errors);
+  const start = await where(tab);
+  await tab.locator("main a[href^='/customers/']").first().tap();
+  await tab.waitForURL(/\/customers\/.+/);
+  await settle(tab);
+  await topBack(tab).tap();
+  await tab.waitForURL(/\/orders\/.+/);
+  await settle(tab);
+  await topBack(tab).tap();
+  await tab.waitForURL(/\/orders$/);
+  now = await where(tab);
+  record("back: deep link falls back to the parent list by replacement", now.index === 0 && now.length === start.length + 1, `${JSON.stringify(start)} ${JSON.stringify(now)}`);
+  await tab.close();
+
+  // D: in-page editor (banks): Back closes it first; dirty edits ask; leaving closes only the editor.
+  tab = await open(ctx, "/banks", errors);
+  const editor = () => tab.locator("main form.card");
+  record("back: no Back control on a top-level page", !(await topBack(tab).isVisible()));
+  await tab.getByRole("button", { name: "افزودن بانک" }).tap();
+  await editor().waitFor();
+  record("back: editor shows a Back control", await topBack(tab).isVisible());
+  record("back: editor is not modal (no scroll lock)", !(await tab.evaluate(() => document.documentElement.classList.contains("scroll-locked"))));
+  await tab.goBack();
+  await tab.waitForTimeout(250);
+  record("back: browser Back closes the editor and stays on the page", !(await editor().isVisible()) && new URL(tab.url()).pathname === "/banks" && (await where(tab)).index === 0);
+  await tab.getByRole("button", { name: "افزودن بانک" }).tap();
+  await editor().locator("input").first().fill("بانک آزمایشی");
+  await topBack(tab).tap();
+  await tab.waitForSelector("[role='alertdialog']");
+  record("back: dirty editor asks before closing", (await editor().locator("input").first().inputValue()) === "بانک آزمایشی" && (await tab.isVisible("[role='alertdialog'] >> text=فرم بدون ذخیره بسته شود")));
+  await tab.screenshot({ path: `${SHOTS}/p4-editor-guard.png` });
+  await tab.getByRole("button", { name: "ماندن و ادامهٔ ویرایش" }).tap();
+  await tab.goBack();
+  await tab.waitForSelector("[role='alertdialog']");
+  await tab.getByRole("button", { name: "بستن بدون ذخیره" }).tap();
+  await tab.waitForTimeout(400);
+  now = await where(tab);
+  record("back: leaving discards only the editor", !(await editor().isVisible()) && now.path === "/banks" && now.index === 0, JSON.stringify(now));
+  // Cancel button on a dirty editor: closes it; no dead history entries remain.
+  await tab.getByRole("button", { name: "افزودن بانک" }).tap();
+  await editor().locator("input").first().fill("بانک دوم");
+  await tab.keyboard.press("Escape");
+  record("back: Escape does not discard an in-page editor", await editor().isVisible());
+  await editor().getByRole("button", { name: "انصراف" }).tap();
+  await tab.waitForTimeout(500);
+  now = await where(tab);
+  record("back: cancel consumes the editor's history entries", !(await editor().isVisible()) && now.index === 0 && !(await tab.isVisible("[role='alertdialog']")), JSON.stringify(now));
+  await tab.close();
+
+  // E: the same editor, with Telegram's BackButton.
+  const tctx = await context("owner", { ...devices["Pixel 7"] });
+  await tctx.addInitScript(telegramStub({}));
+  tab = await open(tctx, "/providers", errors);
+  record("back: Telegram BackButton hidden on a top-level page", !(await tab.evaluate(() => window.__tg.backVisible)));
+  await tab.getByRole("button", { name: "ویرایش" }).first().tap();
+  await tab.locator("main form.card").waitFor();
+  await tab.waitForTimeout(200);
+  record("back: Telegram BackButton shown for an open editor", await tab.evaluate(() => window.__tg.backVisible === true));
+  await tab.locator("main form.card input").first().fill("پروفایل تغییرکرده");
+  await tab.evaluate(() => window.__tg.back());
+  await tab.waitForSelector("[role='alertdialog']");
+  await tab.getByRole("button", { name: "بستن بدون ذخیره" }).tap();
+  await tab.waitForTimeout(400);
+  record("back: Telegram Back closes the dirty editor after confirmation", !(await tab.isVisible("main form.card")) && new URL(tab.url()).pathname === "/providers");
+  await tctx.close();
+
+  // F: forms on detail pages that had no unsaved-change guard now ask.
+  for (const [path, fill] of [[`/catalog/products/${UUID(40)}`, "main form.card input"], [`/inventory/${UUID(40)}`, "main form.card input[inputmode='numeric']"], [`/wallets/${UUID(1)}`, "main input[inputmode='numeric']"]]) {
+    tab = await open(ctx, "/", errors);
+    await tab.goto(`${origin}${path}`, { waitUntil: "load" });
+    await settle(tab);
+    await tab.locator(fill).first().fill("12");
+    await tab.goBack();
+    const asked = await tab.waitForSelector("[role='alertdialog']", { timeout: 3000 }).then(() => true).catch(() => false);
+    record(`back: ${path.split("/")[1]} detail form asks before Back`, asked && new URL(tab.url()).pathname === path);
+    await tab.close();
+  }
+  record("back: no runtime errors", errors.length === 0, errors.join(" | "));
+  await ctx.close();
+
+  // G: desktop: Back next to the breadcrumb, for details and editors.
+  const dctx = await context("owner", { viewport: { width: 1280, height: 900 } });
+  tab = await open(dctx, "/orders", []);
+  await tab.locator(".item-link").first().click();
+  await tab.waitForURL(/\/orders\/.+/);
+  await settle(tab);
+  record("back: desktop shows Back on a detail page", await tab.isVisible(".page-context a[data-back]"));
+  await tab.screenshot({ path: `${SHOTS}/p4-desktop-detail-back.png` });
+  await tab.locator(".page-context a[data-back]").click();
+  await tab.waitForURL(/\/orders$/);
+  await tab.goto(`${origin}/promotions`, { waitUntil: "load" });
+  await settle(tab);
+  await tab.getByRole("button", { name: "کد تخفیف جدید" }).click();
+  await tab.locator("main form.card").waitFor();
+  await tab.locator(".page-context a[data-back]").click();
+  await tab.waitForTimeout(300);
+  record("back: desktop Back closes an editor first", !(await tab.isVisible("main form.card")) && new URL(tab.url()).pathname === "/promotions");
+  await dctx.close();
+
+  // H: restricted roles: Back targets stay within what the role can open.
+  for (const [role, path, parent] of [["reviewer", `/payments/${UUID(31)}`, "/payments"], ["support", `/customers/${UUID(1)}`, "/customers"]]) {
+    const rctx = await context(role, { ...devices["Pixel 7"] });
+    const rtab = await open(rctx, path, []);
+    await topBack(rtab).tap();
+    await rtab.waitForURL(new RegExp(`${parent}$`));
+    await settle(rtab);
+    record(`back: ${role} Back from ${parent} detail lands on an allowed page`, !(await rtab.isVisible("text=اجازهٔ دسترسی ندارید")));
+    await rctx.close();
+  }
+}
+
 // 10. Fulfillment queues: Mission Control → exact filtered orders; Pulse wording.
 if (run("fulfillment")) {
   const ctx = await context("owner", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

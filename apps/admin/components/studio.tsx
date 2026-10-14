@@ -30,6 +30,21 @@ export function useUnsavedGuard(dirty: boolean, message = "تغییرات ذخی
   }, [dirty, guardClosing]);
 }
 
+// Guards a form whose state starts from `current` at mount: dirty while it differs from that
+// snapshot (a field changed back to its original value is not a change).
+export function useDirtyGuard(current: unknown, message?: string): boolean {
+  const [initial] = useState(() => JSON.stringify(current));
+  const dirty = JSON.stringify(current) !== initial;
+  useUnsavedGuard(dirty, message);
+  return dirty;
+}
+
+// The same guard for forms rendered inline by their page (place it inside the form's Panel).
+export function DirtyGuard({ value }: { value: unknown }) {
+  useDirtyGuard(value);
+  return null;
+}
+
 // Form + live preview. Desktop: two columns. Phone: a segmented switch between the two panes so
 // neither is squeezed; the form keeps its state while the preview is shown.
 export function EditorLayout({ form, preview, previewLabel = "پیش‌نمایش" }: { form: ReactNode; preview?: ReactNode; previewLabel?: string }) {

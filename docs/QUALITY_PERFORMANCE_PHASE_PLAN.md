@@ -1,6 +1,6 @@
 # FlexVPN — Priority Quality & Launch Roadmap (4 Phases)
 
-**Status: P1 MERGED to main (PR #33, `fee6f57`, 2026-10-14; locally verified, not deployed). P2 IMPLEMENTED on branch `feat/p2-premium-telegram-ux` (PR pending owner review; locally verified, real-device acceptance pending, not deployed). P3–P4 NOT STARTED.**
+**Status: P1 MERGED to main (PR #33, `fee6f57`, 2026-10-14; locally verified, not deployed). P2 MERGED to main (PR #34, `cd86419`; locally verified, real-device acceptance pending, not deployed). P3 DEFERRED — NOT STARTED, NOT COMPLETED (owner explicitly approved going directly to P4 on 2026-10-14). P4 IMPLEMENTED on branch `claude/flexvpn-p4-installer-admin-uyno61` (one PR, owner review pending; locally verified, not deployed — §8 P4-E).**
 Last owner re-prioritization: **2026-10-14**. Repository: `azumirax/flexvpn.` (the trailing dot is part of its name).
 Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agents MUST check actual current main, merged changes and open PRs before doing any new work.
 **This is the single persistent source of truth for the current quality/launch improvement initiative.** It is NOT authorization to implement, deploy, merge or modify production.
@@ -23,9 +23,9 @@ Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agen
 | Phase | Priority / execution order | Scope / user-visible outcome | Issues | State |
 |---|---|---|---|---|
 | **P1 — Speed, CPU and concurrency** | **FIRST** | Investigate actual CPU use, remove proven event-loop/DB/contention bottlenecks, cache or replace expensive rendering safely, speed up native Telegram callbacks; prepare backend for high concurrency | U12, U13, U14; Claude V1–V15, R1–R12, S1–S12 | MERGED (PR #33, `fee6f57`) — locally verified, not deployed (§5 P1-D) |
-| **P2 — Premium Telegram design and functional navigation** | **SECOND — crucial before introducing buyers** | Home-only dashboard image, beautiful legible English digits, professional Persian RTL/blocks, high-coverage Premium emoji and appropriately colored buttons, HTML default / Rich opt-in, channel-membership popup | U04, U05, U07, U08, U09, U10, U11 | IMPLEMENTED — locally verified; PR review and real-device owner acceptance pending (§6 P2-G) |
-| **P3 — Pre-sales verification and 200-active-user readiness** | **THIRD — release gate** | Full cross-feature visual, financial and concurrency regression, reproducible isolated 200-active-user load, real-device verification and owner-approved launch readiness | U15; cross-phase acceptance of P1/P2 | NOT_STARTED |
-| **P4 — Deferred installer, Caddy and Admin Web polish** | **LAST** | English-only clean installer, Back to every pre-apply question, permanent Caddy permissions fix, missing Admin Web Back/navigation behavior | U01, U02, U03, U06 | NOT_STARTED |
+| **P2 — Premium Telegram design and functional navigation** | **SECOND — crucial before introducing buyers** | Home-only dashboard image, beautiful legible English digits, professional Persian RTL/blocks, high-coverage Premium emoji and appropriately colored buttons, HTML default / Rich opt-in, channel-membership popup | U04, U05, U07, U08, U09, U10, U11 | MERGED (PR #34, `cd86419`) — locally verified; real-device owner acceptance pending (§6 P2-G) |
+| **P3 — Pre-sales verification and 200-active-user readiness** | **THIRD — release gate** | Full cross-feature visual, financial and concurrency regression, reproducible isolated 200-active-user load, real-device verification and owner-approved launch readiness | U15; cross-phase acceptance of P1/P2 | NOT_STARTED — deferred by owner decision (P4 approved first); not completed |
+| **P4 — Deferred installer, Caddy and Admin Web polish** | **LAST** | English-only clean installer, Back to every pre-apply question, permanent Caddy permissions fix, missing Admin Web Back/navigation behavior | U01, U02, U03, U06 | IMPLEMENTED — locally verified; PR review, CI and owner acceptance pending (§8 P4-E) |
 
 **Reason for order:** Owner intends to begin promoting the existing bot for actual purchases as soon as performance and its customer-facing Telegram UX are ready. Changes to the installer and replaceable Admin Web navigation are important but should not delay customer-facing work where current deployments are operational. Caddy remains a tracked real defect; if it breaks an existing live Admin/Payment endpoint, handle urgent remediation separately **only with explicit owner approval**, not by silently running P4 early.
 
@@ -55,12 +55,12 @@ Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agen
 
 | ID | Priority | Exact owner-observed issue or decision and acceptance | Phase | Status |
 |---|---|---|---|---|
-| **U01** | Deferred | Installation terminal questions/option selection become crowded and disorderly. Build a **clean, professional, minimal, English-only, public-ready installer** with progress, concise help and sensible spacing. | P4 | NOT_STARTED |
-| **U02** | Deferred | For **every installation question** the owner wants a **Back** action to change the previous answer. This includes choices, yes/no, conditional inputs and protected secrets before Apply. Revalidate dependent answers and never leak credentials. | P4 | NOT_STARTED |
-| **U03** | Deferred but real Caddy defect | Without manual `sudo chmod 755 /etc/caddy/flexvpn.d`, web panels previously failed. Fix managed directory traversal/access in install/repair/update, validate as service identity, preserve existing other Caddy sites. | P4 | NOT_STARTED |
+| **U01** | Deferred | Installation terminal questions/option selection become crowded and disorderly. Build a **clean, professional, minimal, English-only, public-ready installer** with progress, concise help and sensible spacing. | P4 | IMPLEMENTED (local; §8 P4-E) |
+| **U02** | Deferred | For **every installation question** the owner wants a **Back** action to change the previous answer. This includes choices, yes/no, conditional inputs and protected secrets before Apply. Revalidate dependent answers and never leak credentials. | P4 | IMPLEMENTED (local; §8 P4-E) |
+| **U03** | Deferred but real Caddy defect | Without manual `sudo chmod 755 /etc/caddy/flexvpn.d`, web panels previously failed. Fix managed directory traversal/access in install/repair/update, validate as service identity, preserve existing other Caddy sites. | P4 | IMPLEMENTED (local, real Caddy 2.6.2 as `caddy`; CI step added; §8 P4-E) |
 | **U04** | P0 | The main Home dynamic image displaying active services/referrals/wallet stays attached when any other bot button/menu is opened. This should appear **ONLY in Home**, no ghost picture on account, shop, wallet, referrals, guides, support or other ordinary pages. Service detail card exception. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
 | **U05** | P1 | User who is not a member of required channel should see a Telegram **popup alert** telling them to join, rather than only a regular message when they press a callback; preserve join/recheck and other entry paths. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
-| **U06** | Deferred | Some menus/pages/sheets of the Admin **Web panel** lack usable **Back** controls; audit actual routes and make safe Back on applicable pages, with unsaved-edit guards. | P4 | NOT_STARTED |
+| **U06** | Deferred | Some menus/pages/sheets of the Admin **Web panel** lack usable **Back** controls; audit actual routes and make safe Back on applicable pages, with unsaved-edit guards. | P4 | IMPLEMENTED (local, browser-emulated; §8 P4-E) |
 | **U07** | P0 | Native Telegram Persian text appears garbled/misaligned, with poor bidi/RTL; owner wants polished right-to-left grouping and mixed numbers/labels structured similarly to supplied profile screenshot. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
 | **U08** | P0 | Owner repeatedly specified rich Premium-account-like text presentation: suitable custom/Premium emoji **in text above Home image and most bot surfaces**, semantic icons, section headings/quote-style grouping and attractive copy. Current bot underuses them. **Very high priority.** | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
 | **U09** | P0 | Too few bot buttons are colored; style **most appropriate major actions**, using supported palette and restrained semantics. Do not color every Back or invent arbitrary button colors. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
@@ -406,6 +406,62 @@ this and stripped buttons get their semantic fallback.
 
 **P4 EXIT:** all U01/U02/U03/U06 tests and installer CI pass, safe repair/update and Admin Back QA, explicitly validated English-only flow and Caddy as non-root. Actual production upgrade/restart still owner-approved separately.
 
+### P4-E Implementation evidence ledger (2026-10-14)
+
+Branch `claude/flexvpn-p4-installer-admin-uyno61` from main `cd86419` (P2 merged as PR #34). The
+owner explicitly approved going **directly to P4**; **P3 is deferred, not started and not
+completed** (no 200-user benchmark was run). Nothing merged, deployed, restarted or run against
+production; the live PasarGuard panel and database were not contacted. No migration, no backend
+or financial change. Local environment: 4 vCPU container, Ubuntu 24.04, Python 3.10/3.12/3.13,
+Node 22, Chromium 140 (Playwright emulation, not real devices).
+
+**Task checkpoint.** Date 2026-10-14 · main `cd86419` · phase P4, issues U01/U02/U03/U06 ·
+traceability I01 (first-install wizard), Q57/Q58 (install on an existing server, HTTPS origins),
+Q47/Q48/Q53 (Admin Mini App, exact RBAC, security), Q02/Q04/F09 (Admin RTL/London Blue) ·
+initial condition verified from code and, for U03, reproduced at runtime (below).
+
+| ID | Result | Evidence |
+| --- | --- | --- |
+| U01 | **Implemented.** English-only wizard on a small step engine (`scripts/installer/flexvpn_ops/wizard.py`): five numbered installer steps, parts with "part N of M", `[n/total]` progress per question, one short wrapped help paragraph, defaults in brackets, immediate validation with the existing validators, numbered choices with hanging indents. Width follows the terminal (40–78 columns), headers and help wrap, `NO_COLOR`/non-TTY output has no escape codes. No dependency added. | `test_wizard.py` (narrow 42-column and `NO_COLOR` test; real pseudo-terminal test); regenerated `docs/assets/installation/terminal-{telegram-notice,wizard-1,wizard-2,review}.svg` from a real PTY run of the new wizard |
+| U02 | **Implemented.** Every pre-apply question (18–26 depending on HTTPS mode and optional features: plain, choice, yes/no, optional, conditional, ports, certificates, three secrets) supports `<` Back, Enter-to-keep forward, `?` help and `-` to clear optional answers. Numbered review: edit any answer, `<` to the last question, `A` apply, `Q` quit; checks (Telegram token, preflight with the chosen names/ports/paths/domains) re-run after each change and Apply waits for them. Dependencies: an answer depending on a changed one is confirmed again (defaults follow automatically when they were accepted as defaults); every stored answer is re-validated after each change (e.g. owner ID vs new token, backup token vs bot token, payment vs Admin domain, distinct ports). Secrets are never echoed or logged: revisiting shows "Enter keeps the current value"; review shows "set (hidden)". Disabled optional answers are kept for Back but dropped before Apply. **Prerequisite installation moved behind Apply** (listed in step 2 and on the review; unattended still needs `--accept-prerequisites`); software from earlier cancelled runs is named separately and never claimed undone; a failure after software ran no longer prints "Nothing was installed". Unchanged: `--answers`, `--non-interactive`, `--accept-plan`, `--resume`, EOF/Ctrl+C, signal handling, the 12 resumable phases. | `test_wizard.py` (21 tests: quit, apply order, Back across every question incl. hidden ones, conditional Back, review edits with dependent questions, instance/dir defaults, secrets keep/replace/never shown, owner revalidation, disabled answers not applied, distinct ports, rejected token re-asked, EOF and Ctrl+C, honest software failure, help/typos, narrow + `NO_COLOR`, answers-file contract, prerequisite consent, structural guard, real PTY, log redaction) |
+| U03 | **Fixed at the cause.** Root cause reproduced: under a restrictive umask (or a later tightening) `/etc/caddy/flexvpn.d` is 0700; `mkdir(exist_ok=True)` never repaired it; a root `caddy validate` passed, but Caddy runs as `caddy`, its `import` glob matched nothing and the reload **silently dropped both FlexVPN sites**. Now install (`proxy.apply`), repair (same path), `config proxy-apply`, restore and **update** (`proxy.ensure_access`) repair only FlexVPN's own root-owned directory (→0755, group/other write removed) and FlexVPN-marked site files (→0644), never recursively and never other files; refuse symlinked or foreign-owned directories; name an untraversable parent (e.g. `/etc/caddy`) instead of changing it; read the service account from systemd (`User=`, root when unset); `caddy adapt` **as that account** (runuser/setpriv) must contain both hosts before any reload, else everything rolls back; after the reload both hosts must be in Caddy's running config (local admin endpoint, skipped when unavailable); the Caddyfile keeps its own mode and owner; update reloads only when something was repaired. `flexvpn doctor` reports "Caddy access to the FlexVPN site file". | `test_caddy_access.py` (11 tests, non-root identity `nobody`, real modes; also run as an unrelated non-root uid like CI); real Caddy 2.6.2 (Ubuntu package, account `caddy`, unit semantics emulated) table below; CI disposable install now pre-creates a 0700 directory with `umask 077` and asserts access as `caddy`, `caddy adapt` as `caddy`, both hosts in the running config, the default site kept, doctor PASS, the defect re-created by `chmod 700` + `systemctl reload`, and fixed by `flexvpn repair` |
+| U06 | **Implemented on the existing layer system** (`apps/admin/components/layers.tsx`, `lib/routes.ts`). Audit found: topbar Back (mobile only) and 17 in-page Back links pushed the parent (list→detail→Back→browser Back returned to the detail: a loop); 9 in-page editors (banks ×2, catalog categories ×2, providers, SMS device and mapping, discount codes, test-offer terms) had no history entry, so Back left the page and silently dropped the open edit; 7 detail forms had no unsaved-change guard (product rename/version, inventory, admin roles, wallet adjustment, payment decision, refund rejection, test-offer terms); Back after a deep link could leave the Admin (visit-count heuristic). Now: one Back rule (`backStep`) for topbar, in-page links, browser/Android Back and Telegram BackButton — close the top layer, else the previous Admin entry, else replace with the parent list; every history entry carries its index (stamped on push/replace, so refresh keeps it and the order of `popstate` handlers does not matter); in-page editors are non-modal `Panel` layers (Back closes them first; Escape does not discard them); guards are scoped to their editor or sheet ("close without saving" closes only that editor) and closing a sheet with unsaved edits asks; layers closed without consuming their entry are skipped by Back (no dead presses); desktop Back next to the breadcrumb; Persian RTL, London Blue and existing permissions unchanged (every nested page's parent needs exactly its permissions). | `tests/admin-web.mjs` (Back rule + parent-permission table); `tests/flex-os-visual.mjs` section `back` (25 checks) and existing sections (PW_RESULT) |
+
+**U03 runtime reproduction (real Caddy 2.6.2 from the Ubuntu archive, service account `caddy`,
+`umask 077`, existing 0700 `/etc/caddy/flexvpn.d`, reload as `caddy` like the packaged unit).**
+
+| Scenario | main `cd86419` | P4 branch |
+| --- | --- | --- |
+| Install output | "validated and Caddy reloaded" | "Repaired Caddy access: … 0700 -> 0755", "validated as 'caddy'" |
+| Directory mode / `caddy` can read site file | 0700 / no | 0755 / yes |
+| Running Caddy serves admin and pay hosts | **no / no** | yes / yes |
+| Unrelated default `:80` site | kept | kept |
+| Tightened to 0700 later → update path | (no repair) | repaired, reloaded, served again; second run: no change, no reload |
+| `/etc/caddy` itself 0700 | — | refused with the directory named, rolled back, `/etc/caddy` and Caddyfile unchanged |
+
+**Tests executed (local).** Installer: `ruff check`, `ruff format --check` (installer + docs
+tools), `shellcheck` (3 scripts): clean; `pytest scripts/installer/tests`: **149 passed** on
+Python 3.13 and **149 passed** on Python 3.10 (117 before; 32 new). New Caddy/wizard tests also
+pass as an unrelated non-root uid (the CI situation). Docs: `check_links.py` 51 files, 0
+problems. Admin: `eslint apps`, `tsc --noEmit`, `next build`: clean; `tests/admin-web.mjs`:
+passed; Playwright (Chromium emulation, Android/iOS-like viewports, simulated Telegram host):
+PW_RESULT. Backend unchanged (CI runs the full suite).
+
+**Not done / limits.** P3 (200 users) not started by owner decision. Real Android/iOS devices and
+a real Telegram client were not used for U06 (emulation only). The new wizard was not run by the
+owner on the production server; the full interactive install with Docker builds is covered by
+CI's non-interactive disposable install plus the PTY harness, not by an interactive real
+install. Update-path repair on a real release update was exercised through `ensure_access`
+locally, not through a full `flexvpn update` (needs published releases). POSIX ACLs are not
+evaluated by the permission-bit check; the service-account `caddy adapt` remains authoritative.
+`docs/assets/installation/terminal-install-progress.svg` still shows the earlier progress output
+(Step 5 wording changed from "Step 5: Installing" to "Step 5 of 5: Installing").
+
+**Deployment notes (owner approval required).** No migration. Installer/manager changes take
+effect after `sudo flexvpn update` (which also repairs Caddy access) or `sudo flexvpn repair`;
+Admin changes with the new admin image. Rollback: previous commit; the Caddy permission repair is
+deliberately not reverted (0755/0644 on FlexVPN's own files, no secrets there).
+
 ## 9. Mandatory handoff, evidence, progress and safety gates
 
 - A given assistant/Claude must read this whole current GitHub file **BEFORE** proposing any future prompt and only issue the implementation prompt after **explicit owner authorization**. This roadmap update, approval of priorities or request to discuss issues is **not** such authorization.
@@ -422,9 +478,9 @@ this and stripped buttons get their semantic fallback.
 | Phase | Issues | Status | Test/production evidence | Implementation branch/PR | Remaining gate |
 |---|---|---|---|---|---|
 | P1 CPU/speed | U12, U13, U14 | **MERGED — locally verified** | §5 P1-D ledger, `test_p1_performance.py`, `bench_p1_navigation.py` | PR #33 merged 2026-10-14 as `fee6f57` | Approved deployment and real-device/production observation |
-| P2 Premium UX | U04, U05, U07–U11 | **IMPLEMENTED — locally verified** | §6 P2-G ledger, `test_p2_telegram_ux.py`, `test_p2_presentation_migration.py`, `bench_p2_navigation.py`, rendered images | `feat/p2-premium-telegram-ux` (PR) | Owner review/merge; real-device visual acceptance; approved deployment with migration `0025` |
-| P3 200-user launch | U15 | **NOT_STARTED** | No isolated 200-user benchmark | None | Controlled load/release tests |
-| P4 Installer/Admin | U01–U03, U06 | **NOT_STARTED (DEFERRED LAST)** | Earlier manual chmod workaround and code-inspected wizard | None | Installer tests, Caddy, Admin Back |
+| P2 Premium UX | U04, U05, U07–U11 | **MERGED — locally verified** | §6 P2-G ledger, `test_p2_telegram_ux.py`, `test_p2_presentation_migration.py`, `bench_p2_navigation.py`, rendered images | PR #34 merged as `cd86419` | Real-device visual acceptance; approved deployment with migration `0025` |
+| P3 200-user launch | U15 | **NOT_STARTED — DEFERRED** (owner approved P4 first; P3 is not completed) | No isolated 200-user benchmark | None | Controlled load/release tests |
+| P4 Installer/Admin | U01–U03, U06 | **IMPLEMENTED — locally verified** | §8 P4-E ledger, `test_wizard.py`, `test_caddy_access.py`, real-Caddy reproduction, `flex-os-visual.mjs` section `back`, CI disposable-install Caddy step | `claude/flexvpn-p4-installer-admin-uyno61` (one PR) | Owner review/merge; CI green; owner run of the new wizard; approved deployment (no migration) |
 
 ### Task checkpoint fields (must be updated by implementing agents)
 - Date / current main SHA / current PRs / phase and issue IDs:

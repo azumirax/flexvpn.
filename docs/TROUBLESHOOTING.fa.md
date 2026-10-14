@@ -68,6 +68,15 @@ sudo flexvpn logs --errors --tail 2000
   اعتبارسنجی می‌شود). 443 در اختیار Xray/REALITY است و 80 آزاد است یا Caddy شما آن را دارد ←
   Caddy روی 8443. Traefik، HAProxy، تونل‌ها و پروکسی‌های داکری ← حالت *manual*؛ سه مسیر را از
   `/opt/flexvpn/<instance>/proxy/` اضافه کنید. هرگز برنامهٔ دیگر را برای آزاد کردن پورت متوقف نکنید.
+- **نشانه:** سایت مدیریت یا پرداخت باز نمی‌شود با اینکه نصب‌کننده Caddy را پیکربندی‌شده گزارش
+  کرده و راهنمای قدیمی `sudo chmod 755 /etc/caddy/flexvpn.d` را پیشنهاد می‌کرد. علت: پوشهٔ
+  `/etc/caddy/flexvpn.d` برای حساب `caddy` خواندنی نبود (umask محدود یا سخت‌سازی بعدی) و Caddy بی‌صدا
+  هیچ سایت FlexVPN را بارگذاری نمی‌کرد. از فاز P4، نصب، `sudo flexvpn repair` و `sudo flexvpn update`
+  فقط همان پوشهٔ FlexVPN (0755) و فایل‌های سایت FlexVPN (0644) را اصلاح می‌کنند و پیکربندی را *با
+  حساب خود Caddy* پیش از بارگذاری مجدد بررسی می‌کنند. `sudo flexvpn doctor` آن را با عنوان
+  «Caddy access to the FlexVPN site file» گزارش می‌کند. نیازی به chmod دستی نیست؛ اگر پوشهٔ والدی مثل
+  خود `/etc/caddy` برای حساب `caddy` بسته باشد، نصب‌کننده آن را نام می‌برد و بیرون از پوشهٔ خودش چیزی
+  را تغییر نمی‌دهد.
 - **نشانه:** `Caddy rejected the combined configuration; all FlexVPN changes were rolled back`
   ← Caddyfile فعلی شما شکلی دارد که سایت اضافه نمی‌پذیرد (مثلاً فایل تک‌سایتی بدون آکولاد). از حالت
   دستی استفاده کنید یا Caddyfile را خودتان به شکل بلوک‌های سایت درآورید.

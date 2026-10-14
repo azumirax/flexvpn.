@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { BackLink, CustomerName, Money, ShortId, useCan, type CustomerRef } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { useDirtyGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
 import { DECISIONS, ORDER_KIND, REVIEW_REASONS, SMS_CATEGORY, buildDecision, type DecisionForm } from "../../../lib/finance";
 import { dateTime, label } from "../../../lib/format";
@@ -89,6 +90,7 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
   });
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useDirtyGuard(form);
   if (!allowed.length) return <Notice tone="warn">برای تصمیم‌گیری دربارهٔ این پرداخت دسترسی ندارید.</Notice>;
 
   const whole = wholeToman(form.amount);

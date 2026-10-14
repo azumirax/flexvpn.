@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useAdmin } from "../../../components/session";
 import { Badge, ConfirmDialog, HelpTip, LoadGate, Notice } from "../../../components/ui";
@@ -56,7 +57,7 @@ export default function ServiceDetail() {
 
   return (
     <>
-      <p><Link href="/services" className="muted">→ بازگشت به سرویس‌ها</Link></p>
+      <BackLink href="/services">بازگشت به سرویس‌ها</BackLink>
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data ? (
           <div className="stack">

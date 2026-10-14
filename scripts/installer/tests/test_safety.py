@@ -32,6 +32,9 @@ def caddy_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instance):
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     monkeypatch.setattr(proxy, "CADDY_DIR", etc)
     monkeypatch.setattr(proxy.system, "systemd_running", lambda: False)
+    # Hermetic: the service-account behaviour is covered by test_caddy_access.py.
+    monkeypatch.setenv("FLEXVPN_OPS_CADDY_USER", "root")
+    monkeypatch.setattr(proxy, "CADDY_ADMIN", "http://127.0.0.1:9")
     instance.state_dir.mkdir(parents=True)
     return etc
 

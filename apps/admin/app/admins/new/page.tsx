@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useLayers } from "../../../components/layers";
 import { useUnsavedGuard } from "../../../components/studio";
@@ -46,7 +47,7 @@ export default function NewAdmin() {
 
   return (
     <>
-      <p><Link href="/admins" className="muted">→ بازگشت به ادمین‌ها</Link></p>
+      <BackLink href="/admins">بازگشت به ادمین‌ها</BackLink>
       <h1>افزودن ادمین</h1>
       <div className="stack">
         <section className="card stack">

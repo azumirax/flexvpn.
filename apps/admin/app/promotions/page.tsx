@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { Tabs, useCan } from "../../components/finance";
 import { useAction, useLoad, usePersistedState } from "../../components/hooks";
+import { Panel } from "../../components/layers";
+import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
 import { buildDiscount, type DiscountForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
@@ -77,6 +79,7 @@ function DiscountEditor({ code, onDone, onCancel }: { code?: Code; onDone: () =>
   const action = useAction();
   const [form, setForm] = useState<DiscountForm>(() => toForm(code));
   const [confirm, setConfirm] = useState(false);
+  useDirtyGuard(form);
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Partial<DiscountForm>) => setForm({ ...form, ...patch });
   const open = () => {
@@ -155,12 +158,14 @@ function Discounts() {
     <>
       {manage && editing === null ? <div className="row"><button type="button" className="button small" onClick={() => setEditing("new")}>کد تخفیف جدید</button></div> : null}
       {editing ? (
-        <DiscountEditor
-          key={editing === "new" ? "new" : editing.id}
-          code={editing === "new" ? undefined : editing}
-          onDone={() => { setEditing(null); reload(); }}
-          onCancel={() => setEditing(null)}
-        />
+        <Panel onClose={() => setEditing(null)}>
+          <DiscountEditor
+            key={editing === "new" ? "new" : editing.id}
+            code={editing === "new" ? undefined : editing}
+            onDone={() => { setEditing(null); reload(); }}
+            onCancel={() => setEditing(null)}
+          />
+        </Panel>
       ) : null}
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data && data.length === 0 ? <StateCard title="کد تخفیفی تعریف نشده" /> : (

@@ -176,7 +176,10 @@ The same read-only preflight. It stops only for problems the installer must not 
 (for example an interrupted `dpkg`, a remote Docker context, too little disk).
 
 ### Step 2 — prerequisites
-The installer lists exactly what is missing and asks before installing anything. Docker Engine
+The installer lists exactly what is missing. **Nothing is installed at this point:** the list
+appears again on the review screen and is installed only after you choose *Apply* there
+(unattended runs need `--accept-prerequisites`). Software added by an earlier, cancelled run of
+the installer is named separately; going back never uninstalls it. Docker Engine
 and Compose come from **Docker's official repository**; its signing key fingerprint
 (`9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`) is verified before it is trusted.
 Nothing else is upgraded or removed. Everything installed is recorded so you always know what
@@ -188,9 +191,24 @@ FlexVPN added.
 server Docker starts automatically and the installer continues.*
 
 ### Step 3 — Telegram and the configuration wizard
-After the START notice ([§3](#3-prepare-the-telegram-bot-before-installing)), the wizard asks for
-each value with an explanation, marks it *required* or *optional*, validates it immediately
-and never echoes secrets:
+After the START notice ([§3](#3-prepare-the-telegram-bot-before-installing)), the wizard asks one
+question at a time, grouped into parts, with progress (`[7/18]`), a short explanation, the
+default in `[brackets]` and immediate validation. It works over SSH, in narrow terminals and with
+`NO_COLOR`, and never echoes secrets.
+
+| Key | Effect |
+| --- | --- |
+| Enter | accept the value in `[brackets]` (an earlier answer, or the proposed default) |
+| `<` | go back to the previous question; every question, optional and conditional ones included |
+| `?` | show the help for this question again |
+| `-` | clear an optional answer |
+| Ctrl+C | cancel; nothing has been changed |
+
+Going back keeps every valid answer, so you move forward again with Enter. Hidden values (bot
+token, PasarGuard API key, backup bot token) are never shown: when you return to one, Enter keeps
+it and typing replaces it. Answers that depend on another one are asked again when it changes —
+for example a different HTTPS mode or domain asks to confirm the port or certificate files, and a
+new bot token re-checks the owner ID and the backup bot.
 
 ![Configuration wizard: instance, hidden bot token, owner ID, HTTPS mode and domains](../assets/installation/terminal-wizard-1.svg)
 
@@ -220,8 +238,11 @@ first-install wizard on standard input and stored only in the instance's private
 volume — never in command lines, logs or Git.
 
 ### Step 4 — review
-A final check with your choices, then a redacted summary. **Nothing has been changed until you
-answer yes here.**
+The installer checks your choices (Telegram token if you allowed it, ports, paths, existing
+instances and domains — all read-only) and shows a numbered, redacted review with the software it
+would install. **Nothing has been changed until you choose Apply here.** Type a number to change
+that answer (dependent answers follow), `<` to return to the last question, `A` to apply or `Q`
+to quit. After every change the checks run again; Apply waits until they pass.
 
 ![Final checks and the redacted review before any change](../assets/installation/terminal-review.svg)
 

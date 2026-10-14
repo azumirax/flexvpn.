@@ -1,5 +1,17 @@
 # FlexVPN — Requirements Traceability Register
 
+## Quality roadmap P4 — installer, Caddy, Admin Back — 2026-10-14
+
+Owner issues U01/U02/U03/U06 (`QUALITY_PERFORMANCE_PHASE_PLAN.md` §8 P4-E). P3 deferred by the
+owner, not completed.
+
+| Requirement | P4 coverage | Remaining |
+| --- | --- | --- |
+| I01 (first-install wizard: hidden token, owner ID, optional username, origins) | Same values and validators; Back/review/edit for every question; secrets never shown or logged; answers file and resume unchanged | Owner run on a real server |
+| Q57/Q58 (install on an existing server; owner domains, HTTPS required) | Caddy site access repaired and verified as the Caddy account on install/update/repair; unrelated sites and Caddyfile mode preserved; both origins checked in Caddy's running configuration | Real DNS/TLS on the owner's server |
+| Q47/Q48/Q53 (Admin Mini App, exact RBAC, security) | Back never targets a page with different permissions than the current one; endpoints untouched; Telegram BackButton follows the same rule | Real Telegram clients |
+| Q02/Q04/F09 (Admin London Blue, Persian RTL, distinct Admin) | Back controls use existing tokens and RTL icons; unsaved-change dialogs in Persian | Real-device visual check |
+
 ## Phase 5-B3 — Advanced administration, BI, backups, content and settings — 2026-10-11
 
 Branch `feat/phase5-b3-advanced-management`; evidence in `docs/PHASE5B3_CHECKPOINT.md`.

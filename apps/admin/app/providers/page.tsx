@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { useAction, useLoad } from "../../components/hooks";
+import { Panel } from "../../components/layers";
 import { useAdmin } from "../../components/session";
+import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
 import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
@@ -68,6 +70,7 @@ function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { init
     order: String(initial?.display_order ?? 0),
   });
   const [confirming, setConfirming] = useState(false);
+  useDirtyGuard(form);
   const available = groups.filter((group) => group.provider_connection_id === form.connection && group.enabled);
   const order = nonNegativeInt(form.order, 1_000_000);
   const chosen = groups.find((group) => group.id === form.group);
@@ -170,6 +173,7 @@ export default function Providers() {
             </LoadGate>
           </section>
           {editing && connections.data ? (
+            <Panel onClose={() => setEditing(null)}>
             <ProfileForm
               key={editing === "new" ? "new" : editing.id}
               initial={editing === "new" ? undefined : editing}
@@ -178,6 +182,7 @@ export default function Providers() {
               onSaved={() => { setEditing(null); profiles.reload(); }}
               onCancel={() => setEditing(null)}
             />
+            </Panel>
           ) : null}
         </div>
       </LoadGate>

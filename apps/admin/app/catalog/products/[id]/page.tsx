@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { BackLink } from "../../../../components/finance";
 import { useAction, useLoad } from "../../../../components/hooks";
+import { useUnsavedGuard } from "../../../../components/studio";
 import { useAdmin } from "../../../../components/session";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../../components/ui";
 import { buildVersion, type VersionForm } from "../../../../lib/catalog.ts";
@@ -40,6 +41,7 @@ export default function ProductPage() {
   const [form, setForm] = useState<VersionForm>(BLANK);
   const [confirming, setConfirming] = useState(false);
   const built = buildVersion(form);
+  useUnsavedGuard((name !== null && name !== product.data?.name) || JSON.stringify(form) !== JSON.stringify(BLANK));
   const next = (versions.data?.reduce((max, version) => Math.max(max, version.version_number), 0) ?? 0) + 1;
   const usable = profiles.data?.filter((item) => item.enabled && item.provider_group_id) ?? [];
 
@@ -64,7 +66,7 @@ export default function ProductPage() {
 
   return (
     <>
-      <p><Link href="/catalog" className="muted">→ بازگشت به پلن‌ها</Link></p>
+      <BackLink href="/catalog">بازگشت به پلن‌ها</BackLink>
       <LoadGate status={product.status === "ready" && !product.data ? "loading" : product.status} onRetry={product.reload}>
         {product.data ? (
           <div className="stack">

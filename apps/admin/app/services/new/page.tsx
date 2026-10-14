@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useLayers } from "../../../components/layers";
 import { useUnsavedGuard } from "../../../components/studio";
@@ -65,7 +65,7 @@ export default function NewService() {
 
   return (
     <>
-      <p><Link href="/services" className="muted">→ بازگشت به سرویس‌ها</Link></p>
+      <BackLink href="/services">بازگشت به سرویس‌ها</BackLink>
       <h1>
         ساخت سرویس دستی{" "}
         <HelpTip

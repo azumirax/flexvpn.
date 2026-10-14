@@ -10,7 +10,7 @@ import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, format
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { ADMIN_ROUTES, backStep, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
@@ -112,6 +112,24 @@ assert.equal(canAccess(routeFor("/support-settings"), ["support_tickets.manage"]
 assert.equal(canAccess(routeFor("/broadcasts/x"), ["support.manage"]), false);
 assert.equal(parentPath("/support/x"), "/support");
 assert.equal(parentPath("/broadcasts/x"), "/broadcasts");
+
+// --- P4 U06: one Back rule. Open layers and earlier Admin entries go back through history; a
+// page opened directly is replaced by its parent (never pushed, so Back cannot loop); a
+// top-level page opened directly has nowhere to go inside the Admin.
+assert.deepEqual(backStep(1, 0, "/banks"), { kind: "history" });
+assert.deepEqual(backStep(0, 3, "/customers/x"), { kind: "history" });
+assert.deepEqual(backStep(0, 0, "/customers/x"), { kind: "replace", href: "/customers" });
+assert.deepEqual(backStep(0, 0, "/broadcasts/x", "/broadcasts?tab=history"), { kind: "replace", href: "/broadcasts?tab=history" });
+assert.deepEqual(backStep(0, 0, "/finance/journal/x"), { kind: "replace", href: "/finance" });
+assert.deepEqual(backStep(0, 0, "/orders"), { kind: "none" });
+assert.deepEqual(backStep(0, 0, "/"), { kind: "none" });
+// Every nested page has a parent, and the parent needs exactly the permissions of the nested page
+// (no Back target a restricted admin could not open).
+for (const nested of ["/admins/x", "/admins/new", "/broadcasts/x", "/catalog/products/x", "/customers/x", "/finance/journal/x", "/inventory/x", "/notifications/x", "/orders/x", "/payments/x", "/refunds/x", "/roles/x", "/roles/new", "/services/x", "/services/new", "/sms/x", "/support/x", "/test-offers/x", "/wallets/x"]) {
+  const parent = parentPath(nested);
+  assert.ok(parent, nested);
+  assert.deepEqual(routeFor(parent).permissions, routeFor(nested).permissions, nested);
+}
 assert.equal(canAccess(routeFor("/workboard"), ["support_tickets.read"]), true);
 assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").routes.map((r) => r.path), ["/customers"]);
 assert.deepEqual(
