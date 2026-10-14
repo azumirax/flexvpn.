@@ -153,11 +153,11 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q01 | برند ربات و کانال FlexVPN؛ نام کاربری ربات @FlexVP_Bot. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | In progress — Admin: Flex OS light London Blue tokens implemented and browser-emulated (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`); customer bot/Mini App polish Phase 6 |
 | Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط مینی‌اپ پرداخت برای سفارش ساخته‌شده در ربات است (اصلاح پیش از فاز ۱). | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | In progress — P2 shared Persian RTL screen layout (RLM-anchored lines, isolated dates, escaped values) implemented and tested locally; real-device check pending |
 | Q05 | جلوه‌های بصری پیشرفته، بدون شلوغی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q06 | عکس پروفایل را مالک قرار می‌دهد؛ تیم توسعه آیکون‌های هماهنگ و اختصاصی بسازد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q07 | پیام‌ها کوتاه و کم‌تعداد؛ ویرایش پیام‌های قبلی در صورت امکان و برگشت واضح. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q08 | الهام از متن و تجربه نمونه ضمیمه بدون کپی؛ رنگ‌های مجاز دکمه تلگرام و ایموجی پرمیوم قابل تنظیم. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| Q07 | پیام‌ها کوتاه و کم‌تعداد؛ ویرایش پیام‌های قبلی در صورت امکان و برگشت واضح. | `FLEXVPN_SPEC.md` | In progress — P2: one live screen per chat (in-place edits, photo screens replaced and retired, old keyboards disarmed), neutral Back/Home; tested locally |
+| Q08 | الهام از متن و تجربه نمونه ضمیمه بدون کپی؛ رنگ‌های مجاز دکمه تلگرام و ایموجی پرمیوم قابل تنظیم. | `FLEXVPN_SPEC.md` | In progress — P2: official button styles across the bot, Admin-mappable Premium emoji on messages and buttons with Unicode fallback, optional Rich Messages; tested locally, owner visual acceptance pending |
 | Q09 | پلن ترکیبی مدت+حجم و تمامی پارامترها قابل تعیین توسط مدیریت. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q10 | تعرفه قدیمی مبنا نیست؛ قیمت همه بسته‌ها از پنل وب قابل تغییر. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | Q11 | دسته/کلاس جدید مانند اقتصادی و ویژه قابل افزودن توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
@@ -228,10 +228,10 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F07 | لحن کوتاه و نیمه‌رسمی/نیمه‌صمیمی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F08 | فروشگاه مبتنی بر دسته‌بندی سپس پلن. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F09 | پنل مدیریت ظاهری مجزا، مرتبط با برند. | `FLEXVPN_SPEC.md` | In progress — Flex OS branded Admin shell, workspaces, Mission Control, Spotlight, Flex 360 (TASK 1, browser-emulated); TASK 2 communications pending |
-| F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | In progress — P2 redesigned per-service card (Latin digits, remaining traffic/time rings), cached by value; tested locally |
 | F11 | تنها وب مشتری، پرداخت است؛ تم انتخابی برای کاربر نداریم؛ هویت ثابت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | In progress — P2: dashboard image only on Home; other images only for service card, Admin banners and QR; tested locally |
+| F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | In progress — P2: 42 semantic keys (17 new, migration 0025) used on all native screens, Premium where mapped, Unicode fallback and automatic retry when Telegram rejects custom emoji; tested locally |
 | F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | In progress — receipt mandatory for bank acceptance, timely receipt mandatory for AUTO, private retained multiple receipts verified; UI deferred |
 | F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — server-timed 5 s acknowledgement until 2 successful payments, both Admin-set; not a refund rule |
@@ -246,7 +246,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F25 | تحویل انتشار عمومی یکجای همه امکانات، با توسعه داخلی مرحله‌ای و تست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 
 ## Cross-cutting delivery gates
-- [ ] Current Telegram Bot API limitations checked for colored/emoji buttons and direct client import deep links.
+- [ ] Current Telegram Bot API limitations checked for colored/emoji buttons and direct client import deep links. (P2: button styles, icons and Rich Messages checked against aiogram 3.31's Bot API 10.3 schema; core.telegram.org and real clients still to confirm; import deep links open.)
 - [ ] PasarGuard actual API documentation reviewed; On Hold and subscription lifecycle confirmed using an authorized test account before production deployment.
 - [ ] Test bank SMS credit, withdrawal, purchase, OTP, late arrival, repeated alerts, malformed sender and wrong account using **synthetic redacted fixtures**.
 - [ ] Test price uniqueness under concurrent orders and card rotation, explicit 15-minute active window and delayed credit collision handling.

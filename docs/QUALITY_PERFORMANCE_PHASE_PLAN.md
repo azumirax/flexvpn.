@@ -1,6 +1,6 @@
 # FlexVPN — Priority Quality & Launch Roadmap (4 Phases)
 
-**Status: P1 IMPLEMENTED ON BRANCH `feat/p1-performance-concurrency` (PR pending owner review; locally verified, not deployed). P2–P4 NOT STARTED.**
+**Status: P1 MERGED to main (PR #33, `fee6f57`, 2026-10-14; locally verified, not deployed). P2 IMPLEMENTED on branch `feat/p2-premium-telegram-ux` (PR pending owner review; locally verified, real-device acceptance pending, not deployed). P3–P4 NOT STARTED.**
 Last owner re-prioritization: **2026-10-14**. Repository: `azumirax/flexvpn.` (the trailing dot is part of its name).
 Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agents MUST check actual current main, merged changes and open PRs before doing any new work.
 **This is the single persistent source of truth for the current quality/launch improvement initiative.** It is NOT authorization to implement, deploy, merge or modify production.
@@ -22,8 +22,8 @@ Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agen
 
 | Phase | Priority / execution order | Scope / user-visible outcome | Issues | State |
 |---|---|---|---|---|
-| **P1 — Speed, CPU and concurrency** | **FIRST** | Investigate actual CPU use, remove proven event-loop/DB/contention bottlenecks, cache or replace expensive rendering safely, speed up native Telegram callbacks; prepare backend for high concurrency | U12, U13, U14; Claude V1–V15, R1–R12, S1–S12 | IMPLEMENTED — locally verified, PR review pending (§5 P1-D) |
-| **P2 — Premium Telegram design and functional navigation** | **SECOND — crucial before introducing buyers** | Home-only dashboard image, beautiful legible English digits, professional Persian RTL/blocks, high-coverage Premium emoji and appropriately colored buttons, HTML default / Rich opt-in, channel-membership popup | U04, U05, U07, U08, U09, U10, U11 | NOT_STARTED |
+| **P1 — Speed, CPU and concurrency** | **FIRST** | Investigate actual CPU use, remove proven event-loop/DB/contention bottlenecks, cache or replace expensive rendering safely, speed up native Telegram callbacks; prepare backend for high concurrency | U12, U13, U14; Claude V1–V15, R1–R12, S1–S12 | MERGED (PR #33, `fee6f57`) — locally verified, not deployed (§5 P1-D) |
+| **P2 — Premium Telegram design and functional navigation** | **SECOND — crucial before introducing buyers** | Home-only dashboard image, beautiful legible English digits, professional Persian RTL/blocks, high-coverage Premium emoji and appropriately colored buttons, HTML default / Rich opt-in, channel-membership popup | U04, U05, U07, U08, U09, U10, U11 | IMPLEMENTED — locally verified; PR review and real-device owner acceptance pending (§6 P2-G) |
 | **P3 — Pre-sales verification and 200-active-user readiness** | **THIRD — release gate** | Full cross-feature visual, financial and concurrency regression, reproducible isolated 200-active-user load, real-device verification and owner-approved launch readiness | U15; cross-phase acceptance of P1/P2 | NOT_STARTED |
 | **P4 — Deferred installer, Caddy and Admin Web polish** | **LAST** | English-only clean installer, Back to every pre-apply question, permanent Caddy permissions fix, missing Admin Web Back/navigation behavior | U01, U02, U03, U06 | NOT_STARTED |
 
@@ -58,17 +58,17 @@ Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agen
 | **U01** | Deferred | Installation terminal questions/option selection become crowded and disorderly. Build a **clean, professional, minimal, English-only, public-ready installer** with progress, concise help and sensible spacing. | P4 | NOT_STARTED |
 | **U02** | Deferred | For **every installation question** the owner wants a **Back** action to change the previous answer. This includes choices, yes/no, conditional inputs and protected secrets before Apply. Revalidate dependent answers and never leak credentials. | P4 | NOT_STARTED |
 | **U03** | Deferred but real Caddy defect | Without manual `sudo chmod 755 /etc/caddy/flexvpn.d`, web panels previously failed. Fix managed directory traversal/access in install/repair/update, validate as service identity, preserve existing other Caddy sites. | P4 | NOT_STARTED |
-| **U04** | P0 | The main Home dynamic image displaying active services/referrals/wallet stays attached when any other bot button/menu is opened. This should appear **ONLY in Home**, no ghost picture on account, shop, wallet, referrals, guides, support or other ordinary pages. Service detail card exception. | P2 | NOT_STARTED |
-| **U05** | P1 | User who is not a member of required channel should see a Telegram **popup alert** telling them to join, rather than only a regular message when they press a callback; preserve join/recheck and other entry paths. | P2 | NOT_STARTED |
+| **U04** | P0 | The main Home dynamic image displaying active services/referrals/wallet stays attached when any other bot button/menu is opened. This should appear **ONLY in Home**, no ghost picture on account, shop, wallet, referrals, guides, support or other ordinary pages. Service detail card exception. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
+| **U05** | P1 | User who is not a member of required channel should see a Telegram **popup alert** telling them to join, rather than only a regular message when they press a callback; preserve join/recheck and other entry paths. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
 | **U06** | Deferred | Some menus/pages/sheets of the Admin **Web panel** lack usable **Back** controls; audit actual routes and make safe Back on applicable pages, with unsaved-edit guards. | P4 | NOT_STARTED |
-| **U07** | P0 | Native Telegram Persian text appears garbled/misaligned, with poor bidi/RTL; owner wants polished right-to-left grouping and mixed numbers/labels structured similarly to supplied profile screenshot. | P2 | NOT_STARTED |
-| **U08** | P0 | Owner repeatedly specified rich Premium-account-like text presentation: suitable custom/Premium emoji **in text above Home image and most bot surfaces**, semantic icons, section headings/quote-style grouping and attractive copy. Current bot underuses them. **Very high priority.** | P2 | NOT_STARTED |
-| **U09** | P0 | Too few bot buttons are colored; style **most appropriate major actions**, using supported palette and restrained semantics. Do not color every Back or invent arbitrary button colors. | P2 | NOT_STARTED |
-| **U10** | P0 | Home graphic is visually inconsistent: numbers rendered like tiny dots; improve all three cards, typography, alignment, English digits 0–9, legibility, exact amounts and visual contrast. | P2 | NOT_STARTED |
-| **U11** | P1 | Optional Rich Messages with `is_rtl` where supported; HTML classic default, opt-in and `/classic` recovery for unsupported/old clients, minimize CPU costs. | P2 | NOT_STARTED |
-| **U12** | P0 | Several seconds of delay on **native bot inline buttons/menu opening**, unrelated to web Admin/Mini App; callbacks acknowledged late, extra DB/network queries, expensive renders and serialization. | P1 | IMPLEMENTED (locally verified, §5 P1-D) |
-| **U13** | P0 performance | Investigate user-suspected excessive CPU, determine **real sustained** per-container CPU vs snapshot; especially payment-web 13.89% at one moment. Eliminate verified idle/active inefficiencies without upgrading hardware blindly. | P1 | IMPLEMENTED in part; production confirmation pending (§5 P1-D) |
-| **U14** | P0 reliability | Avoid holding **financial global advisory lock 830009** for everyday read/navigation and synchronous DB calls blocking asyncio; preserve all finance/identity guarantees under concurrent usage. | P1 | IMPLEMENTED (locally verified, §5 P1-D) |
+| **U07** | P0 | Native Telegram Persian text appears garbled/misaligned, with poor bidi/RTL; owner wants polished right-to-left grouping and mixed numbers/labels structured similarly to supplied profile screenshot. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
+| **U08** | P0 | Owner repeatedly specified rich Premium-account-like text presentation: suitable custom/Premium emoji **in text above Home image and most bot surfaces**, semantic icons, section headings/quote-style grouping and attractive copy. Current bot underuses them. **Very high priority.** | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
+| **U09** | P0 | Too few bot buttons are colored; style **most appropriate major actions**, using supported palette and restrained semantics. Do not color every Back or invent arbitrary button colors. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
+| **U10** | P0 | Home graphic is visually inconsistent: numbers rendered like tiny dots; improve all three cards, typography, alignment, English digits 0–9, legibility, exact amounts and visual contrast. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
+| **U11** | P1 | Optional Rich Messages with `is_rtl` where supported; HTML classic default, opt-in and `/classic` recovery for unsupported/old clients, minimize CPU costs. | P2 | IMPLEMENTED (local; real-device acceptance pending, §6 P2-G) |
+| **U12** | P0 | Several seconds of delay on **native bot inline buttons/menu opening**, unrelated to web Admin/Mini App; callbacks acknowledged late, extra DB/network queries, expensive renders and serialization. | P1 | MERGED (PR #33; locally verified, not deployed, §5 P1-D) |
+| **U13** | P0 performance | Investigate user-suspected excessive CPU, determine **real sustained** per-container CPU vs snapshot; especially payment-web 13.89% at one moment. Eliminate verified idle/active inefficiencies without upgrading hardware blindly. | P1 | MERGED in part (PR #33); production confirmation pending (§5 P1-D) |
+| **U14** | P0 reliability | Avoid holding **financial global advisory lock 830009** for everyday read/navigation and synchronous DB calls blocking asyncio; preserve all finance/identity guarantees under concurrent usage. | P1 | MERGED (PR #33; locally verified, not deployed, §5 P1-D) |
 | **U15** | P0 launch gate | Before owner introduces sales users broadly, demonstrate UX, security, money safety and **200 active concurrently interacting users** on an isolated benchmark; no invented result. | P3 | NOT_STARTED |
 
 **Priority semantics:** "P0" is an owner priority/urgency, NOT evidence of a current sustained outage. P4 items are deliberately later even when historically severe, because owner currently prioritizes a working customer bot and introduction to buyers. For real operational outage, request explicit escalation permission.
@@ -299,6 +299,54 @@ take effect when containers are recreated (`docker compose up -d`). Rollback: pr
 
 **P2 EXIT:** owner-approved bot look and formatting, correctly isolated Home photo, Premium/colored-button semantics where actually supported, membership pop-up, classical fallback, accurate information, no CPU/performance regression from P1.
 
+### P2-G Implementation evidence ledger (2026-10-14)
+
+Branch `feat/p2-premium-telegram-ux` from main `fee6f57` (P1 merged, PR #33). Owner explicitly
+authorized P2 implementation. Nothing merged, deployed or run against production. Design and
+behaviour reference: [TELEGRAM_PRESENTATION.md](TELEGRAM_PRESENTATION.md). Local environment:
+4 vCPU container, PostgreSQL 16, Redis 7, Python 3.12; numbers are local, not production.
+core.telegram.org was unreachable from the sandbox; Bot API contracts (button `style` and
+`icon_custom_emoji_id`, `sendRichMessage`/`InputRichMessage`/`is_rtl`, rich blocks,
+`editMessageText(rich_message)`, `editMessageMedia` replacing a text message) were taken from
+aiogram 3.31's generated Bot API 10.3 schema. No dependency was added or upgraded.
+
+| ID | Result | Evidence |
+| --- | --- | --- |
+| U04 | **Fixed at the shared helper.** `edit_or_send` never edits a photo's caption for a text screen: it sends the text and retires the photo (delete, else keyboard removed) in the background; text→photo is `editMessageMedia`. Per-chat ordering, superseded-tap drop, deleted/uneditable messages, old typed-message screens disarmed. Service card, banners and QR kept. | `test_p2_telegram_ux.py` transition tests; `bench_p2_navigation.py` on main shows `editMessageCaption` for Account/Services from Home, P2 shows `sendMessage`+`deleteMessage` |
+| U05 | **Implemented.** Unjoined button press → one `answerCallbackQuery(show_alert)` before the gate; failed recheck has its own popup; `/start` gate only; cache and fail-closed rules unchanged; error handler cannot answer twice. | membership and exactly-once tests |
+| U07 | **Implemented.** Shared screen model (title + rule, sections, field quotes, notes), RLM-anchored lines, isolated dates, escaped values, clean copyable codes, Latin digits, exact toman (fixes `1,250٫5` mixed separators). Channel gate message is now escaped (was sent raw as HTML). | escaping/bidi/money tests; rendered HTML reviewed |
+| U08 | **Implemented.** Registry-backed emoji on every customer screen, Home caption above the image, notifications and admin headings; 17 new Admin-mappable keys; 30 s snapshot (Home emoji queries 2 → 0); rejected custom emoji → one Unicode retry and 10 min backoff. | Premium/fallback tests; migration test |
+| U09 | **Implemented.** Explicit styles 44 → 101 of ~200 router buttons (+9 state-dependent), icons 10 → 111; Back/Home/cancel neutral; destructive actions red; transfer confirmation blue (irreversible money movement is not shown as green). | static audit table in TELEGRAM_PRESENTATION.md; style tests |
+| U10 | **Redesigned.** Latin stroke face (oval zero, tabular digits, unit labels), new card layout and wordmark, value-and-version cache keys, service card now cached by file ID. Images inspected: 0, 1, 10, 100, 1,000, 100,000, 999,999,999.5 and large referral counts; card edge cases. Golden hashes deliberately re-approved. | `docs/assets/telegram/*.png`; `test_p1_performance.py` goldens; digit-legibility test |
+| U11 | **Implemented.** Classic default; `/rich`, `/classic` and account toggle; preference table (migration `0025`); Rich for account, wallet, referrals, guides; rejection → classic + 1 h per-chat backoff, unknown method → process-wide off. Not verified on real clients. | Rich tests; migration round trip; DB preference test |
+
+**Performance (same machine, same synthetic data; `bench_p2_navigation.py`, 20 users pressing
+together, 5 rounds).** Renderer: Home 35–80 ms warm CPU (P1: 64 ms), service card 33–65 ms.
+
+| Step | main p50 / CPU per press (RTT 0) | P2 p50 / CPU per press (RTT 0) | main p50 (RTT 150 ms) | P2 p50 (RTT 150 ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Home (photo) | 461 ms / 30.5 ms | 404 ms / 27.5 ms | 602 ms | 565 ms |
+| Home → Account | 373 ms / 25.1 ms | 354 ms / 22.8 ms | 504 ms | 516 ms |
+| Account → Home | 459 ms / 29.7 ms | 435 ms / 30.0 ms | 601 ms | 580 ms |
+| Home → Services | 168 ms / 11.0 ms | 165 ms / 11.9 ms | 320 ms | 325 ms |
+
+One user, RTT 0: Home 19–22 ms, Account 17–19 ms on both. P1's own benchmark on the P2 branch
+(20 users): p50 418 ms, p95 484 ms, loop lag p99 31 ms (P1 recorded 465–487 / 561–613 ms).
+Photo→text now costs one extra Telegram call (deleteMessage), run after the new screen is
+already visible and outside the chat's ordering lock, so completion latency matches main.
+
+**Tests executed.** See the PR and IMPLEMENTATION_STATUS.md for the exact commands and counts.
+
+**Unrelated discoveries recorded for later.** (1) Notifications are plain Admin text; Premium
+emoji there depend on the bot's snapshot being refreshed by traffic. (2) The Admin quick menu
+still reads emoji through its own two-query domain call (admin-only, left as is). (3) Telegram
+cannot show a Rich-capable client check; P3 must test old clients manually.
+
+**Deployment notes (owner approval required).** Migration `0025_p2_presentation` is additive
+(new table, 17 registry rows, nothing rewritten); apply with the normal update before starting
+the new bot. Rollback: previous image plus `alembic downgrade 0024_phase6_customer_wallet`
+(drops Rich opt-ins and the new keys only).
+
 ## 7. PHASE P3 — 200-user capacity and buyer-facing launch gate
 
 - Use isolated staging (disposable DB/Redis, fake Telegram transport and synthetic provider, 200 fake identities; no actual financial charge/SMS/broadcast) to run reproducible stages `1→20→50→100→200` **actively interacting** concurrent users, with controlled request arrival rates and realistic mixed request traces.
@@ -350,12 +398,12 @@ take effect when containers are recreated (`docker compose up -d`). Rollback: pr
 - If a feature would require unapproved additional server resources or dependency, explain measured justification and ask permission.
 - **Production deployments, migrations, service restarts, real-money trials, live user/customer changes and 200-user production stress are never implicit authorizations.**
 
-### Issue statuses — owner requirements captured, fixes not yet implemented
+### Issue statuses by phase
 
 | Phase | Issues | Status | Test/production evidence | Implementation branch/PR | Remaining gate |
 |---|---|---|---|---|---|
-| P1 CPU/speed | U12, U13, U14 | **IMPLEMENTED — locally verified** | §5 P1-D ledger, `test_p1_performance.py`, `bench_p1_navigation.py` | `feat/p1-performance-concurrency` (PR) | Owner review/merge; approved deployment and real-device/production observation |
-| P2 Premium UX | U04, U05, U07–U11 | **NOT_STARTED** | Owner's real Home/account screenshots; code-level retention observation | None | Visual and functional tests |
+| P1 CPU/speed | U12, U13, U14 | **MERGED — locally verified** | §5 P1-D ledger, `test_p1_performance.py`, `bench_p1_navigation.py` | PR #33 merged 2026-10-14 as `fee6f57` | Approved deployment and real-device/production observation |
+| P2 Premium UX | U04, U05, U07–U11 | **IMPLEMENTED — locally verified** | §6 P2-G ledger, `test_p2_telegram_ux.py`, `test_p2_presentation_migration.py`, `bench_p2_navigation.py`, rendered images | `feat/p2-premium-telegram-ux` (PR) | Owner review/merge; real-device visual acceptance; approved deployment with migration `0025` |
 | P3 200-user launch | U15 | **NOT_STARTED** | No isolated 200-user benchmark | None | Controlled load/release tests |
 | P4 Installer/Admin | U01–U03, U06 | **NOT_STARTED (DEFERRED LAST)** | Earlier manual chmod workaround and code-inspected wizard | None | Installer tests, Caddy, Admin Back |
 
