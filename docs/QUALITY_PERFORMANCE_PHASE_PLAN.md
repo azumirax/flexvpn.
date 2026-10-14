@@ -455,7 +455,11 @@ pass as an unrelated non-root uid (the CI situation). Docs: `check_links.py` 51 
 problems. Admin: `eslint apps`, `tsc --noEmit`, `next build`: clean; `tests/admin-web.mjs`:
 passed; Playwright (Chromium emulation, Android/iOS-like viewports, simulated Telegram host, both themes,
 all 47 routes): **1651/1651 passed** after updating one stale expectation (`owner sidebar groups`
-predated the business/settings workspaces and failed identically on `main`). Backend unchanged (CI runs the full suite).
+predated the business/settings workspaces and failed identically on `main`). Backend unchanged.
+**CI on PR #35 (`7046768`): all green** — installer checks on Python 3.10 and 3.12, disposable
+install (real systemd Caddy: "Repaired Caddy access: /etc/caddy/flexvpn.d: mode 0700 -> 0755",
+validated as `caddy`, both sites served, defect re-created by `chmod 700` + reload and fixed by
+`flexvpn repair`), backend full suite, web (lint, typecheck, build, Admin tests) and containers.
 
 **Not done / limits.** P3 (200 users) not started by owner decision. Real Android/iOS devices and
 a real Telegram client were not used for U06 (emulation only). The new wizard was not run by the
