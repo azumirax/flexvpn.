@@ -318,13 +318,16 @@ def test_checkout_waits_for_payment_lock_without_blocking_event_loop(engine, dat
             )
         )
         release.start()
-        gaps, last = [], time.perf_counter()
+        started = time.perf_counter()
+        gaps, last, waiting = [], started, None
         for _ in range(20):
             await asyncio.sleep(0.05)
             now = time.perf_counter()
             gaps.append(now - last)
             last = now
-        waiting = not task.done()
+            # Observed well before the 1.5 s release, however slow a loaded machine runs.
+            if waiting is None and now - started >= 0.5:
+                waiting = not task.done() and now - started < 1.4
         view = await asyncio.wait_for(task, 20)
         return gaps, waiting, view
 
