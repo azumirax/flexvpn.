@@ -472,7 +472,7 @@ if (run("desktop")) {
   await tab.waitForURL(/\/resellers$/);
   record("keyboard Enter opens page result", true);
   const groups = await tab.$$eval(".sidebar-group h2", (els) => els.map((el) => el.textContent));
-  record("owner sidebar groups", JSON.stringify(groups) === JSON.stringify(["مرکز عملیات", "مشتریان", "فروش و امور مالی", "پشتیبانی و ارتباطات", "پلن‌ها و سرویس‌ها", "سیستم و مدیریت"]), JSON.stringify(groups));
+  record("owner sidebar groups", JSON.stringify(groups) === JSON.stringify(["کسب‌وکار و گزارش‌ها", "مرکز عملیات", "مشتریان", "فروش و امور مالی", "پشتیبانی و ارتباطات", "پلن‌ها و سرویس‌ها", "تنظیمات", "سیستم و مدیریت"]), JSON.stringify(groups));
   const supportLinks = await tab.$$eval('.sidebar-group[aria-labelledby="ws-support"] .nav-link', (els) => els.map((el) => el.getAttribute("href")));
   record("support workspace lists only implemented pages", JSON.stringify(supportLinks) === JSON.stringify(["/support", "/broadcasts", "/notifications", "/support-settings"]), JSON.stringify(supportLinks));
   record("desktop no runtime errors", errors.length === 0, errors.join(" | "));
