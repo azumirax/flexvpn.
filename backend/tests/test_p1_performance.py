@@ -85,26 +85,26 @@ def _ingress(engine, username="phase_user"):
 
 # -- renderer -----------------------------------------------------------------------------
 
-# Hashes of the approved pre-P1 renderer output: the static-layer optimization must not
-# change a single byte (the visual redesign belongs to P2).
+# Hashes of the P2 renderer output, approved after inspecting the rendered images (Latin
+# digits, oval zero, unit labels). Any visual change must be inspected and re-approved.
 GOLDEN_DASHBOARD = {
-    (0, 0, 0): "f658a941ed374319",
-    (12_500_000, 3, 12): "75cf32bffd192fbe",
-    (9_999_999_995, 1234, 56789): "fd515c5ca726f68c",
-    (5, 1, 0): "ca03f49355e7fa23",
-    (123_456_789_012_345, 99_999, 1): "18fd1526be91a97d",
+    (0, 0, 0): "226c2b45087c0b45",
+    (12_500_000, 3, 12): "dbf1be3267de9647",
+    (9_999_999_995, 1234, 56789): "2bcd97b79fd1a057",
+    (5, 1, 0): "1cf87103ef5ef404",
+    (123_456_789_012_345, 99_999, 1): "4aea5b8938ad738d",
 }
 GOLDEN_CARD = {
-    (37_000_000_000, 50_000_000_000, 20 * 86400, 30 * 86400, "active"): "f594b3f0865c14bb",
-    (None, None, None, None, "on_hold"): "27db6dd75279a531",
-    (0, 10**10, 0, 86400, "expired"): "d0018d7d46c4d3e5",
-    (1_500_000_000, 10**11, 3600, 30 * 86400, "disabled"): "1743298913e428e4",
-    (10**12, 10**12, 10**7, 10**7, "active"): "606ab2233be717f6",
-    (5 * 10**9, 10**10, 86400 * 15 + 1, 86400 * 30, "on_hold"): "50aa2fbcf842686c",
+    (37_000_000_000, 50_000_000_000, 20 * 86400, 30 * 86400, "active"): "a887d1e5fa145fea",
+    (None, None, None, None, "on_hold"): "9ee9cc18f2fa54c8",
+    (0, 10**10, 0, 86400, "expired"): "5586f7b8237156b5",
+    (1_500_000_000, 10**11, 3600, 30 * 86400, "disabled"): "d02896e9cf04477f",
+    (10**12, 10**12, 10**7, 10**7, "active"): "3978c49437f11238",
+    (5 * 10**9, 10**10, 86400 * 15 + 1, 86400 * 30, "on_hold"): "afceff3dfd572c4e",
 }
 
 
-def test_renderer_output_is_byte_identical_and_cheap():
+def test_renderer_output_is_deterministic_and_cheap():
     for values, digest in GOLDEN_DASHBOARD.items():
         assert hashlib.sha256(render_png(DashboardStats(*values))).hexdigest()[:16] == digest
     for values, digest in GOLDEN_CARD.items():
@@ -114,7 +114,7 @@ def test_renderer_output_is_byte_identical_and_cheap():
     started = time.process_time()
     for _ in range(5):
         render_png(DashboardStats(12_500_000, 3, 12))
-    # The pre-P1 renderer needed ~0.9s CPU per image; this bound is deliberately loose.
+    # The pre-P1 renderer needed ~0.9s CPU per image; P2 measures ~35-80ms. Loose bound.
     assert (time.process_time() - started) / 5 < 0.3
 
 
@@ -318,13 +318,16 @@ def test_checkout_waits_for_payment_lock_without_blocking_event_loop(engine, dat
             )
         )
         release.start()
-        gaps, last = [], time.perf_counter()
+        started = time.perf_counter()
+        gaps, last, waiting = [], started, None
         for _ in range(20):
             await asyncio.sleep(0.05)
             now = time.perf_counter()
             gaps.append(now - last)
             last = now
-        waiting = not task.done()
+            # Observed well before the 1.5 s release, however slow a loaded machine runs.
+            if waiting is None and now - started >= 0.5:
+                waiting = not task.done() and now - started < 1.4
         view = await asyncio.wait_for(task, 20)
         return gaps, waiting, view
 

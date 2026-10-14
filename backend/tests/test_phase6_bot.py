@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
 from test_payments import setup  # noqa: F401
 from test_phase6_wallet import TOPUP, TRANSFER, configure_wallet
+from ui_helpers import plain
 
 from flexvpn.customer_controls import (
     GuideApp,
@@ -44,7 +45,7 @@ def _buttons(markup):
 
 
 def _texts(markup):
-    return [button.text for button in _buttons(markup)]
+    return [plain(button.text) for button in _buttons(markup)]
 
 
 def _state() -> FSMContext:
@@ -241,7 +242,7 @@ def test_service_guide_offers_copy_and_downloads_never_custom_schemes(monkeypatc
     assert all(b.url is None or b.url.startswith("https://") for b in buttons), (
         "only http(s) download links"
     )
-    assert {"دانلود v2rayNG", "دانلود HAPP"} <= {b.text for b in buttons}
+    assert {"دانلود v2rayNG", "دانلود HAPP"} <= {plain(b.text) for b in buttons}
     callback.data = f"svc-gd:{pack_uuid(sub_id)}:linux"
     callback.answer = AsyncMock()
     asyncio.run(services.service_guide(callback, object(), ACTOR, domain))

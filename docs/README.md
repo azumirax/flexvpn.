@@ -27,6 +27,8 @@
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Development guide | [DEVELOPMENT.md](DEVELOPMENT.md) |
 | Flex OS plan | [FLEX_OS_MASTER_PLAN.md](FLEX_OS_MASTER_PLAN.md) |
+| Quality and launch roadmap (P1–P4) | [QUALITY_PERFORMANCE_PHASE_PLAN.md](QUALITY_PERFORMANCE_PHASE_PLAN.md) |
+| Native Telegram presentation (screens, emoji, colours, Rich) | [TELEGRAM_PRESENTATION.md](TELEGRAM_PRESENTATION.md) |
 | Changelog | [CHANGELOG.md](../CHANGELOG.md) |
 
 ## Checkpoints and audits
@@ -45,6 +47,8 @@ Phase records, in order: [Phase 1 review](PHASE1_REVIEW.md) ·
 
 ## Images
 
+Rendered bot dashboard and service-card samples (synthetic values) live in
+[assets/telegram/](assets/telegram/).
 Installation diagrams and rendered terminal transcripts live in
 [assets/installation/](assets/installation/). Terminal images are rendered from real captured
 sessions with `scripts/docs/render-installation-images.sh`; the Flex OS screenshots show a real
