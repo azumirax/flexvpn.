@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Mapping
+from functools import partial
 
 from aiogram import Bot
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -11,6 +12,7 @@ from flexvpn.channel_membership import verify_telegram_membership
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot.dashboard import render_png
 from flexvpn.telegram_bot.domain import BotDomain, DashboardView
+from flexvpn.telegram_bot.media_cache import Photo
 from flexvpn.telegram_bot.ui import (
     button,
     dashboard_message,
@@ -98,8 +100,16 @@ async def ensure_current_membership(
     bot: Bot,
     domain: BotDomain,
     actor: VerifiedCustomerPrincipal,
+    *,
+    fresh: bool = True,
 ) -> bool:
-    verified = await verify_telegram_membership(domain.engine, actor, bot)
+    """Gate a customer action on required-channel membership.
+
+    `fresh=False` is for plain navigation only: it reuses a still-valid verified check
+    within the Admin-configured cache window. Entry, recheck and every purchase, renewal,
+    funding or mutation keep the default fresh Telegram check.
+    """
+    verified = await verify_telegram_membership(domain.engine, actor, bot, fresh=fresh)
     if not verified:
         await show_membership_gate(event, domain, actor)
     return verified
@@ -114,7 +124,7 @@ async def show_maintenance(event: Event, message: str) -> None:
 
 
 async def screen(
-    event: Event, text: str, reply_markup: InlineKeyboardMarkup, image: bytes | None
+    event: Event, text: str, reply_markup: InlineKeyboardMarkup, image: Photo | None
 ) -> None:
     """A screen with an optional Admin-managed banner; without one it is a normal edit."""
     if image is None:
@@ -130,13 +140,10 @@ async def show_dashboard(
     *,
     first: bool = False,
 ) -> None:
-    view = await asyncio.to_thread(domain.dashboard, actor)
-    emoji = await asyncio.to_thread(
-        domain.emojis,
-        MAIN_MENU_EMOJI_KEYS,
+    view, emoji, texts = await asyncio.to_thread(
+        domain.home_screen, actor, MAIN_MENU_EMOJI_KEYS, ("welcome", "dashboard_title")
     )
     rows = main_menu_rows(view, emoji)
-    texts = await asyncio.to_thread(domain.texts, ("welcome", "dashboard_title"))
     lead = f"{texts['welcome']}\n\n" if first and texts["welcome"] else ""
     caption = (
         f"{lead}<b>{texts['dashboard_title']}</b>\n"
@@ -144,9 +151,6 @@ async def show_dashboard(
         f"سرویس فعال: <b>{view.stats.active_services}</b>\n"
         f"زیرمجموعه‌ها: <b>{view.stats.referrals}</b>"
     )
-    await dashboard_message(
-        event,
-        caption=caption,
-        image=await asyncio.to_thread(render_png, view.stats),
-        reply_markup=keyboard(rows),
-    )
+    # The key is every rendered value, so a cached image or file ID is never stale.
+    image = Photo(("dashboard", view.stats), partial(render_png, view.stats))
+    await dashboard_message(event, caption=caption, image=image, reply_markup=keyboard(rows))

@@ -1,6 +1,7 @@
 """Central semantic emoji registry and Telegram-admin management boundary."""
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -76,30 +77,58 @@ def list_registry(session: Session) -> list[SemanticEmoji]:
     )
 
 
-def effective(session: Session, semantic_key: str) -> EffectiveEmoji:
-    row = session.scalar(select(SemanticEmoji).where(SemanticEmoji.semantic_key == semantic_key))
-    if row is None:
-        default = DEFAULT_EMOJIS.get(semantic_key)
-        if default is None:
-            raise LookupError("Unknown semantic emoji")
-        return EffectiveEmoji(semantic_key, default[0], None, None, None, True)
-    premium = _setting(session).premium_enabled
-    custom = row.custom_emoji_id if premium and row.enabled else None
-    return EffectiveEmoji(
-        row.semantic_key,
-        row.unicode_fallback,
-        row.custom_emoji_id,
-        custom if row.message_available else None,
-        custom if row.button_available else None,
-        row.enabled,
+def _premium_enabled(session: Session) -> bool:
+    # Read-only: a missing settings row means the column default (disabled), never an insert.
+    return bool(
+        session.scalar(
+            select(BotAppearanceSetting.premium_enabled).where(BotAppearanceSetting.id == 1)
+        )
     )
 
 
-def render_message(session: Session, semantic_key: str) -> str:
-    value = effective(session, semantic_key)
+def effective_many(session: Session, keys: Iterable[str]) -> dict[str, EffectiveEmoji]:
+    """Effective emoji for several keys in two queries; unknown keys raise LookupError."""
+    wanted = list(dict.fromkeys(keys))
+    rows = {
+        row.semantic_key: row
+        for row in session.scalars(
+            select(SemanticEmoji).where(SemanticEmoji.semantic_key.in_(wanted))
+        )
+    }
+    premium = _premium_enabled(session) if rows else False
+    result: dict[str, EffectiveEmoji] = {}
+    for key in wanted:
+        row = rows.get(key)
+        if row is None:
+            default = DEFAULT_EMOJIS.get(key)
+            if default is None:
+                raise LookupError("Unknown semantic emoji")
+            result[key] = EffectiveEmoji(key, default[0], None, None, None, True)
+            continue
+        custom = row.custom_emoji_id if premium and row.enabled else None
+        result[key] = EffectiveEmoji(
+            row.semantic_key,
+            row.unicode_fallback,
+            row.custom_emoji_id,
+            custom if row.message_available else None,
+            custom if row.button_available else None,
+            row.enabled,
+        )
+    return result
+
+
+def effective(session: Session, semantic_key: str) -> EffectiveEmoji:
+    return effective_many(session, (semantic_key,))[semantic_key]
+
+
+def message_markup(value: EffectiveEmoji) -> str:
     if value.message_custom_emoji_id:
         return f'<tg-emoji emoji-id="{value.message_custom_emoji_id}">{value.fallback}</tg-emoji>'
     return value.fallback
+
+
+def render_message(session: Session, semantic_key: str) -> str:
+    return message_markup(effective(session, semantic_key))
 
 
 def set_master(session: Session, admin_id: UUID, *, enabled: bool) -> BotAppearanceSetting:

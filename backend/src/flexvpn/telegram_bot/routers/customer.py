@@ -193,7 +193,7 @@ async def test_offers_screen(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     offers = await asyncio.to_thread(bot_domain.test_offer_views, customer)
     if not offers:

@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+from concurrent.futures import ThreadPoolExecutor
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -22,9 +23,24 @@ from flexvpn.telegram_bot.middleware import (
 from flexvpn.telegram_bot.routers import build_router
 from flexvpn.telegram_delivery import AiogramSender, run_forever
 
+# Handlers run updates concurrently and do their database work in worker threads. The default
+# executor has only cpu+4 threads, so a few slow requests would queue every other customer.
+# The pool exceeds the thread count so a thread never waits for a connection.
+WORKER_THREADS = 16
+
 
 async def run(config: BootstrapConfig, settings: Settings) -> None:
-    engine = create_engine(settings.database_url.get_secret_value(), pool_pre_ping=True)
+    asyncio.get_running_loop().set_default_executor(
+        ThreadPoolExecutor(max_workers=WORKER_THREADS, thread_name_prefix="flexvpn-bot")
+    )
+    engine = create_engine(
+        settings.database_url.get_secret_value(),
+        pool_pre_ping=True,
+        pool_size=WORKER_THREADS // 2,
+        max_overflow=WORKER_THREADS,
+        pool_timeout=10,
+        connect_args={"connect_timeout": 10},
+    )
     bot = Bot(
         token=config.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),

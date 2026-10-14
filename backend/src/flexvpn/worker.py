@@ -1,4 +1,11 @@
+import contextlib
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
 from celery import Celery
+from celery.signals import task_postrun, worker_process_init, worker_ready
+from sqlalchemy import Engine, create_engine, text
 
 from flexvpn.settings import Settings
 
@@ -22,29 +29,92 @@ app.conf.beat_schedule = {
     "backup-operations": {"task": "flexvpn.backup_operations", "schedule": 60.0},
 }
 
+# Liveness for the container healthcheck: refreshed whenever a task finishes (beat sends the
+# payment task every 30 seconds), so a stale file means beat, broker or pool stopped working.
+HEARTBEAT = Path("/tmp/flexvpn-worker-heartbeat")
+# Two-key advisory locks live in a key space separate from the single-key financial locks.
+TASK_LOCK_CLASS = 830010
+TASK_LOCKS = {"payment": 1, "customer": 2, "subscription": 3, "backup": 4}
+
+_engines: dict[str, Engine] = {}
+_engines_lock = threading.Lock()
+
+
+def _engine() -> Engine:
+    """One pooled engine per worker process (created after fork) instead of one per run."""
+    url = settings.database_url.get_secret_value()
+    with _engines_lock:
+        engine = _engines.get(url)
+        if engine is None:
+            engine = _engines[url] = create_engine(url, pool_pre_ping=True, pool_size=2)
+        return engine
+
+
+@worker_process_init.connect  # type: ignore[untyped-decorator]
+def _forget_inherited_engines(**_: object) -> None:
+    # A forked child must never reuse its parent's pooled connections.
+    for engine in _engines.values():
+        engine.dispose(close=False)
+    _engines.clear()
+
+
+@worker_ready.connect  # type: ignore[untyped-decorator]
+@task_postrun.connect  # type: ignore[untyped-decorator]
+def _heartbeat(**_: object) -> None:
+    with contextlib.suppress(OSError):
+        HEARTBEAT.touch()
+
+
+@contextlib.contextmanager
+def _exclusive(engine: Engine, name: str) -> Iterator[bool]:
+    """Yield False when the same task is still running elsewhere; that run is then skipped.
+
+    Durable work is claimed in PostgreSQL, so skipping an overlapping run loses nothing and
+    keeps a slow run from occupying every worker slot. The schedule itself is unchanged.
+    """
+    with engine.connect() as connection:
+        acquired = bool(
+            connection.scalar(
+                text("SELECT pg_try_advisory_lock(:a, :b)"),
+                {"a": TASK_LOCK_CLASS, "b": TASK_LOCKS[name]},
+            )
+        )
+        connection.commit()
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                try:
+                    connection.execute(
+                        text("SELECT pg_advisory_unlock(:a, :b)"),
+                        {"a": TASK_LOCK_CLASS, "b": TASK_LOCKS[name]},
+                    )
+                    connection.commit()
+                except Exception:
+                    # Closing the invalidated connection ends the session and its lock; do not
+                    # mask the task's own outcome with the unlock failure.
+                    connection.invalidate()
+
 
 @app.task(name="flexvpn.backup_operations")  # type: ignore[untyped-decorator]
 def backup_operations() -> None:
     """Queued/scheduled backups (DB-locked, one at a time) and optional Telegram delivery."""
-    from sqlalchemy import create_engine
-
     from flexvpn.backups import process, telegram_sender
 
-    engine = create_engine(settings.database_url.get_secret_value())
-    try:
-        process(engine, settings, telegram_sender(settings))
-    finally:
-        engine.dispose()
+    engine = _engine()
+    with _exclusive(engine, "backup") as acquired:
+        if acquired:
+            process(engine, settings, telegram_sender(settings))
 
 
 @app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]
 def subscription_operations() -> None:
-    from sqlalchemy import create_engine
-
     from flexvpn.subscription_alerts import maintenance
 
-    engine = create_engine(settings.database_url.get_secret_value())
-    try:
+    engine = _engine()
+    with _exclusive(engine, "subscription") as acquired:
+        if not acquired:
+            return
         maintenance(engine)
         import os
 
@@ -58,24 +128,23 @@ def subscription_operations() -> None:
             from flexvpn.service_lifecycle import revocation_maintenance
 
             revocation_maintenance(engine)
-    finally:
-        engine.dispose()
 
 
 @app.task(name="flexvpn.payment_operations")  # type: ignore[untyped-decorator]
 def payment_operations() -> None:
     from datetime import UTC, datetime, timedelta
 
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
     from flexvpn.outbox import acknowledge, claim_events
     from flexvpn.payment_matching import maintenance, process_event, reevaluate_attempt
     from flexvpn.storage import FileService, LocalPrivateStorage
 
-    engine = create_engine(settings.database_url.get_secret_value())
+    engine = _engine()
     files = FileService(engine, LocalPrivateStorage(settings.private_storage_root))
-    try:
+    with _exclusive(engine, "payment") as acquired:
+        if not acquired:
+            return
         with Session(engine) as session, session.begin():
             maintenance(session)
         claims = claim_events(
@@ -100,23 +169,22 @@ def payment_operations() -> None:
                 )
             else:
                 acknowledge(engine, claim)
-    finally:
-        engine.dispose()
 
 
 @app.task(name="flexvpn.customer_operations")  # type: ignore[untyped-decorator]
 def customer_operations() -> None:
     from datetime import UTC, datetime, timedelta
 
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
     from flexvpn.customer_controls import expand_broadcast
     from flexvpn.outbox import acknowledge, claim_events
     from flexvpn.promotions import expire_promotional_batch
 
-    engine = create_engine(settings.database_url.get_secret_value())
-    try:
+    engine = _engine()
+    with _exclusive(engine, "customer") as acquired:
+        if not acquired:
+            return
         with Session(engine) as session, session.begin():
             expire_promotional_batch(session)
         for claim in claim_events(
@@ -134,5 +202,3 @@ def customer_operations() -> None:
                 )
             else:
                 acknowledge(engine, claim)
-    finally:
-        engine.dispose()
