@@ -1,5 +1,10 @@
 # Implementation status
 
+## P5 — Post-live bot and PasarGuard reliability (2026-10-15) — PLANNED / NO CODE
+
+The owner approved a new **separate P5 planning scope** based on an actual first PasarGuard-backed trial test, with 14 owner items (`P5-U01`–`P5-U14`) and 12 additional reported findings (`P5-X01`–`P5-X12`). **Canonical complete approved decisions and three-part plan: [P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md)**. The phase is **not implemented, not tested, not deployed**; all original issues remain open pending engineering. Historical P3 200-active-user load testing remains **deferred/unverified** and is out of the new P5 scope; small concurrency/idempotency correctness tests remain required. Next step: **owner reviews saved GitHub documents**, then author Part 1 prompt only after owner confirms, then Claude must explain its proposed Part 1 and get a **second explicit coding approval**. No source-code, migration, PR, merge or production change is authorized by this record.
+
+
 ## Quality roadmap P4 — installer, Caddy permissions, Admin Back (U01, U02, U03, U06) — 2026-10-14
 
 Branch `claude/flexvpn-p4-installer-admin-uyno61` from main `cd86419`. The owner approved going
