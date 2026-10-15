@@ -510,7 +510,7 @@ reload, stopped Caddy not restarted, running-configuration check now asserts the
 `pytest` 156 passed on Python 3.13 and 3.10, `ruff check`/`format --check` clean; backend `ruff`,
 `mypy` clean, focused PostgreSQL suite (P4 audit, subscriptions, Admin core, PasarGuard adapter,
 provider contract/mutations, E.2 harness) 243 passed; Admin `eslint`, `tsc`, `next build` clean,
-`admin-web.mjs` passed, `flex-os-visual.mjs` section `audit` 12/12.
+`admin-web.mjs` passed, `flex-os-visual.mjs` complete run **1727/1727** (section `audit` 12/12).
 Addendum tests (local): `eslint apps`, `tsc`, `next build` clean; `admin-web.mjs` passed (Back to
 Home rule, create-page permissions, safe Telegram IDs, new allow-list entries, machine codes);
 Playwright `flex-os-visual.mjs` complete run **1726/1726** (now 49 routes incl. wallet pages;
