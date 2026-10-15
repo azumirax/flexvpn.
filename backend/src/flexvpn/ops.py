@@ -295,7 +295,9 @@ async def run(
                 break
             executor.wake.clear()
             try:
-                await executor.dispatch(control_ok=lambda: not listener.done() and not stopping.is_set())
+                await executor.dispatch(
+                    control_ok=lambda: not listener.done() and not stopping.is_set()
+                )
             except Exception:
                 # A database outage: back off; durable claims and leases recover the work.
                 logger.exception("ops dispatch failed")
