@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn import paid_fulfillment, pg_wakeup, provisioning, service_lifecycle
 from flexvpn.models import ProviderPoll
-from flexvpn.outbox import Claim, claim_events
+from flexvpn.outbox import Claim, claim_events, settle
 from flexvpn.providers.base import ProviderError
 from flexvpn.providers.pasarguard import PasarGuardAdapter, pooled_client
 
@@ -169,22 +169,56 @@ class Executor:
         # Alerts and auto-renew triggers need a fresh observation; evaluate while it is.
         await subscription_alerts.evaluate_fresh(self.engine, subscription_id, self.factory)
 
-    async def dispatch(self) -> int:
+    async def dispatch(self, *, control_ok: Callable[[], bool] | None = None) -> int:
+        """Do not launch newly claimed work if the executor lost its control session.
+
+        Claiming and discovering due rows happen off-loop. The LISTEN task may fail during
+        either database query; check again before scheduling AND at task entry. Previously
+        claimed but unstarted intents are promptly released to the durable queue.
+        """
+        def active() -> bool:
+            return control_ok is None or control_ok()
+
+        async def release(claim: Claim) -> None:
+            await asyncio.to_thread(
+                settle,
+                self.engine,
+                claim,
+                failure="provider_pending",
+                retry_at=datetime.now(UTC) + timedelta(seconds=3),
+            )
+
+        async def guarded_claim(claim: Claim, handler: Handler) -> None:
+            if not active():
+                await release(claim)
+                return
+            await handler(self.engine, claim, self.factory)
+
+        async def guarded_poll(subscription_id: UUID) -> None:
+            if active():
+                await self._poll(subscription_id)
+
         started = 0
+        if not active():
+            return 0
         free = self.provider_jobs - len(self._provider)
         if self.mutations and free > 0:
             for claim, handler in await asyncio.to_thread(self._claims, free):
+                if not active():
+                    await release(claim)
+                    continue
                 task = self._spawn(
-                    f"{claim.event_type}:{claim.aggregate_id}",
-                    handler(self.engine, claim, self.factory),
+                    f"{claim.event_type}:{claim.aggregate_id}", guarded_claim(claim, handler)
                 )
                 self._provider.add(task)
                 task.add_done_callback(self._provider.discard)
                 started += 1
         free = self.poll_jobs - len(self._polls)
-        if free > 0:
+        if free > 0 and active():
             for subscription_id in await asyncio.to_thread(self._due_polls, free):
-                task = self._spawn(f"poll:{subscription_id}", self._poll(subscription_id))
+                if not active():
+                    break
+                task = self._spawn(f"poll:{subscription_id}", guarded_poll(subscription_id))
                 self._polls[subscription_id] = task
                 task.add_done_callback(partial(self._forget_poll, subscription_id))
                 started += 1
@@ -261,7 +295,7 @@ async def run(
                 break
             executor.wake.clear()
             try:
-                await executor.dispatch()
+                await executor.dispatch(control_ok=lambda: not listener.done() and not stopping.is_set())
             except Exception:
                 # A database outage: back off; durable claims and leases recover the work.
                 logger.exception("ops dispatch failed")
