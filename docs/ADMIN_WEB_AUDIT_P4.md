@@ -31,6 +31,7 @@ PasarGuard, payment or database was contacted.
 | M4 | Medium | Per-service auto-renew state and admin pause (`/admin/auto-renew/…`) had no UI. | **Fixed**: card on the service page (`auto_renew.read`; pause/resume with `auto_renew.manage`); resuming never renews a service whose customer turned auto-renew off (the backend checks the customer's choice) |
 | M5 | Medium | Manual-service and add-admin lookups accepted 16–18-digit Telegram IDs and converted them with `Number()`, silently rounding values above 2^53 to another ID. | **Fixed**: such IDs are refused (unit-tested) |
 | M6 | Medium | "Restore default" bot text and image archiving ran immediately on click. | **Fixed**: confirmations |
+| M7 | Medium | (Owner review) A connection URL with a path such as `/dashboard/` or `/api` was accepted by the form and the backend, but the adapter only uses the bare panel origin, so the connection could never work. | **Fixed**: refused by the form (Persian reason), the backend create/edit model (422) and the installer's panel-URL question |
 | L1 | Low | `/admins/new`, `/roles/new`, `/services/new` opened by deep link for read-only roles showed forms whose submit could only fail. | **Fixed**: page-level manage permission (`canOpen`) |
 | L2 | Low | Phase 6 wallet pages had no browser coverage; one optional test expectation was stale. | **Fixed** |
 

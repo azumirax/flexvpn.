@@ -51,6 +51,11 @@ No release has been tagged yet.
   `chmod 755`. Install, update and repair now repair only FlexVPN's directory and site files,
   validate the configuration as the Caddy account, confirm both sites are loaded, keep the
   Caddyfile's own mode and owner, and `flexvpn doctor` reports the access.
+- Caddy: when a validated configuration failed to reload, or reloaded without the FlexVPN sites,
+  the new files stayed on disk and broke Caddy (and every other site) on its next restart. The
+  previous Caddyfile, site file and manifest are now restored and Caddy is reloaded with them.
+- PasarGuard connection URLs with a path (`/dashboard/`, `/api`) are refused by the Admin form,
+  the backend and the installer; only the panel address (optionally with a port) works.
 - Installed instances trust `X-Forwarded-*` from their own Docker network gateway so SMS
   webhooks proxied over HTTPS are accepted (plain HTTP is still refused).
 - Generated Nginx sites add an IPv6 listener only when the host supports IPv6.

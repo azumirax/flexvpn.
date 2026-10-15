@@ -478,6 +478,39 @@ auto-renew state and admin pause; **M5** Telegram IDs above 2^53 refused instead
 need the manage permission on deep links; **L2** wallet pages gained browser coverage. Not
 exposed by decision: raw SMS (privacy), legacy trial/mapping/Group writes, duplicate reads;
 candidates for later: gift read view, refund receipts.
+
+**P4 review follow-up (owner request, 2026-10-15): two confirmed defects fixed.**
+(1) A PasarGuard connection URL with a path (`https://panel…/dashboard/`, `…/api`) was accepted
+by the Admin form and `ConnectionInput`, but the adapter accepts only the bare panel origin, so
+the saved connection could never be used. The Admin form (Persian reason naming `/dashboard/` and
+`/api`), the backend create/edit model (HTTP 422) and the installer's panel-URL question
+(`config.https_origin`, the value the server binds the key to) now refuse any path except `/`.
+(2) Caddy: after a validated configuration failed to **reload**, or reloaded without both sites
+in the running configuration, the new site file, the import line and the manifest entries were
+left in place; Caddy kept the old configuration in memory, so the next Caddy restart or reboot
+loaded the broken files. `apply_caddy` now restores the previous Caddyfile (byte-identical, own
+mode/owner) and the previous site file (or removes a new one), restores the manifest, and reloads
+Caddy with the restored files (only when it is running; a failed restore reload is reported with
+the commands to run). Other site files and the operator's sites are never touched. The update
+path's access repair (`ensure_access`) deliberately still never rolls back into the restrictive
+directory mode. Evidence: real Caddy 2.6.2 as `caddy`, a validated configuration that cannot load
+(HTTPS port held by another process):
+
+| Scenario | PR head `81e92cb` | Fix |
+| --- | --- | --- |
+| First install, reload fails | Caddyfile and `ci.caddy` left changed | Caddyfile byte-identical, no site file, `:80` site served |
+| Caddy restarted afterwards | **fails to start ("address already in use"); unrelated `:80` site down** | starts, `:80` site served (200) |
+| Update (host renamed, busy port), reload fails | new site file left on disk | previous site file restored byte-identical; both previous hosts served |
+
+Regression tests: `test_caddy_access.py` (first-install and update reload failures, failed restore
+reload, stopped Caddy not restarted, running-configuration check now asserts the rollback; 4 fail on `81e92cb`),
+`test_config.py` (panel URL with a path), `test_p4_admin_audit.py` (model + create/edit API → 422;
+6 fail on `81e92cb`), `admin-web.mjs` (`connectionProblem`), `flex-os-visual.mjs` section `audit`
+(refused with the Persian reason; the fixture endpoint is now a bare origin). Executed: installer
+`pytest` 156 passed on Python 3.13 and 3.10, `ruff check`/`format --check` clean; backend `ruff`,
+`mypy` clean, focused PostgreSQL suite (P4 audit, subscriptions, Admin core, PasarGuard adapter,
+provider contract/mutations, E.2 harness) 243 passed; Admin `eslint`, `tsc`, `next build` clean,
+`admin-web.mjs` passed, `flex-os-visual.mjs` section `audit` 12/12.
 Addendum tests (local): `eslint apps`, `tsc`, `next build` clean; `admin-web.mjs` passed (Back to
 Home rule, create-page permissions, safe Telegram IDs, new allow-list entries, machine codes);
 Playwright `flex-os-visual.mjs` complete run **1726/1726** (now 49 routes incl. wallet pages;

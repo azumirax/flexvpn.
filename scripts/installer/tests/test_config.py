@@ -77,11 +77,20 @@ def test_domains_normalized_and_reserved_names_flagged() -> None:
         "https://p.example.com/#x",
         "https://p.example.com/$(id)",
         "https://p.example.com:99999",
+        "https://panel.example.com/dashboard/",
+        "https://panel.example.com:8443/api",
     ],
 )
 def test_provider_origin_rejected(value: str) -> None:
     with pytest.raises(ValueError):
         config.https_origin(value)
+
+
+def test_provider_origin_is_the_bare_panel_address() -> None:
+    assert config.https_origin(" https://panel.example.com:8443 ") == "https://panel.example.com:8443"
+    assert config.https_origin("https://panel.example.com/") == "https://panel.example.com/"
+    with pytest.raises(ValueError, match="without a path such as /dashboard/"):
+        config.https_origin("https://panel.example.com/dashboard/")
 
 
 @pytest.mark.parametrize("value", ["short", "has space here", "quote'inside", "dollar$value", "new\nline12345"])

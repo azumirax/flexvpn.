@@ -490,13 +490,51 @@ def apply_caddy(instance: Instance, runner: Runner, ui: UI) -> None:
     except ProxyError as error:
         rollback()
         raise ProxyError(f"{error} All FlexVPN changes were rolled back.") from None
+    previous_owned = {key: instance.owned.get(key) for key in ("caddy_import_added", "proxy_file")}
     if added_import:
         instance.owned["caddy_import_added"] = True
     instance.owned["proxy_file"] = str(snippet)
     instance.save()
-    _reload(runner, "caddy", ["caddy", "reload", "--config", str(caddyfile), "--adapter", "caddyfile"])
-    _check_loaded(instance, ui)
+    reload_command = ["caddy", "reload", "--config", str(caddyfile), "--adapter", "caddyfile"]
+    try:
+        try:
+            _reload_or_start(runner, "caddy", reload_command)
+        except CommandError as error:
+            raise ProxyError(f"Caddy could not be reloaded ({_first_error(error.output) or 'not running'}).") from None
+        _check_loaded(instance, ui)
+    except ProxyError as error:
+        # A validated file can still fail to load (or load without the sites). Restore exactly the
+        # previous Caddyfile and site file, so other sites keep being served as before.
+        rollback()
+        for key, value in previous_owned.items():
+            if value is None:
+                instance.owned.pop(key, None)
+            else:
+                instance.owned[key] = value
+        instance.save()
+        restored = _reload_restored(runner, reload_command)
+        raise ProxyError(f"{error} The previous Caddy configuration was restored; {restored}") from None
     ui.ok(f"Caddy site file {snippet} validated as '{identity.user}' and Caddy reloaded.")
+
+
+def _reload_restored(runner: Runner, fallback: list[str]) -> str:
+    """Reload Caddy with the restored files; the outcome as text for the error message."""
+    try:
+        if system.systemd_running() and system.which("systemctl"):
+            if runner.run(["systemctl", "is-active", "--quiet", "caddy"], check=False).returncode != 0:
+                return (
+                    "Caddy is not running and will load the restored files when it starts. Start Caddy, "
+                    "then run `sudo flexvpn config proxy-apply`."
+                )
+            runner.run(["systemctl", "reload", "caddy"], timeout=60)
+        else:
+            runner.run(fallback, timeout=60)
+    except CommandError as error:
+        return (
+            f"reloading it also failed ({_first_error(error.output) or 'not running'}): run "
+            "`sudo systemctl reload caddy`, check `journalctl -u caddy`, then `sudo flexvpn config proxy-apply`."
+        )
+    return "Caddy reloaded it. Check `journalctl -u caddy`, then run `sudo flexvpn config proxy-apply`."
 
 
 def apply_nginx(instance: Instance, runner: Runner, ui: UI) -> None:

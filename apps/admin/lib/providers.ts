@@ -10,7 +10,8 @@ export interface ConnectionForm {
   enabled: boolean;
 }
 
-// Mirrors the backend ConnectionInput: HTTPS, a host, no credentials, query or fragment.
+// Mirrors the backend ConnectionInput: the panel origin only (HTTPS, host, optional port), no path,
+// credentials, query or fragment; the adapter adds the API paths itself.
 export function connectionProblem(form: ConnectionForm): string | null {
   if (!form.name.trim()) return "نام اتصال لازم است.";
   if (form.name.trim().length > 200) return "نام اتصال حداکثر ۲۰۰ نویسه است.";
@@ -25,6 +26,9 @@ export function connectionProblem(form: ConnectionForm): string | null {
   }
   if (url.protocol !== "https:" || !url.hostname) return "نشانی پنل باید با https:// شروع شود.";
   if (url.search || url.hash || value.includes("?") || value.includes("#")) return "نشانی پنل نباید پارامتر یا # داشته باشد.";
+  // Checked on the typed text: URL() normalizes away segments such as "/." before pathname.
+  if (!["", "/"].includes(value.replace(/^https:\/\/[^/\\]*/i, "")))
+    return "فقط نشانی اصلی پنل را وارد کنید، بدون مسیرهایی مانند /dashboard/ یا /api؛ مثلاً https://panel.example.com:8443";
   return null;
 }
 

@@ -147,7 +147,7 @@ const routes = (role, url) => {
   if (path === "inventory") return page([{ product_id: UUID(40), plan_name: "پلن طلایی ۳۰ روزه", category_name: "ویژه", product_state: "available", limited: true, count_renewals: false, available: 12, reserved: 1, consumed: 30 }]);
   if (/^inventory\/[^/]+\/history$/.test(path)) return [{ id: UUID(401), kind: "added", added: 20, available: 20, reserved: 0, consumed: 0, created_at: iso(9000) }];
   if (path.startsWith("inventory/")) return { enabled: true, count_renewals: false, available: 12, reserved: 1, consumed: 30, sold_out: false };
-  if (path === "providers/connections") return [{ id: UUID(81), name: "PasarGuard اصلی", endpoint: "https://panel.example.test:8443/api", enabled: true }];
+  if (path === "providers/connections") return [{ id: UUID(81), name: "PasarGuard اصلی", endpoint: "https://panel.example.test:8443", enabled: true }];
   if (/^providers\/connections\/[^/]+\/groups$/.test(path)) return [{ id: UUID(82), provider_connection_id: UUID(81), external_id: "12", name: "Germany — Frankfurt", enabled: true, verified_at: iso(60) }];
   if (path === "test-offers") return [{ id: UUID(85), enabled: true, display_order: 1 }];
   if (/^test-offers\/[^/]+\/versions$/.test(path)) return [{ id: UUID(86), version_number: 1, display_name: "تست یک‌ساعته", description: "برای آشنایی با کیفیت سرویس", traffic_bytes: 500e6, duration_seconds: 3600, profile_id: UUID(80), created_at: iso(5000) }];
@@ -974,6 +974,8 @@ if (run("audit")) {
   const endpoint = form.locator("input[inputmode='url']");
   await endpoint.fill("http://panel.example.test");
   record("audit: non-HTTPS panel URL is refused before saving", await form.getByRole("button", { name: "ذخیره" }).isDisabled());
+  await endpoint.fill("https://panel.example.test:9443/dashboard/");
+  record("audit: panel URL with a path is refused with a Persian reason", (await form.getByRole("button", { name: "ذخیره" }).isDisabled()) && (await form.innerText()).includes("/dashboard/ یا /api"));
   await endpoint.fill("https://panel.example.test:9443");
   await form.getByRole("button", { name: "ذخیره" }).tap();
   await tab.locator(".dialog").getByRole("button", { name: "ذخیره" }).tap();

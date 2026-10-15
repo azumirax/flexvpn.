@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from flexvpn_ops import proxy, update
+from flexvpn_ops import manifest, proxy, update
 from flexvpn_ops.system import Runner
 
 NOBODY = proxy.Identity("nobody", 65534, {65534})
@@ -49,14 +49,18 @@ def caddy(base: Path, monkeypatch: pytest.MonkeyPatch, instance):
     caddyfile.write_text('# operator site\nshop.example.org {\n\trespond "hi"\n}\n')
     caddyfile.chmod(0o640)
     calls = base / "calls"
-    # validate: fails with the `fail` marker. adapt: prints the hosts of the readable site files,
-    # except those listed in `hidden` (what a service account that cannot read them would see).
+    # validate: fails with the `fail` marker. reload: fails with `reload-fail` (`reload-fail-once`
+    # only the first time) and records the loaded site files. adapt: prints the hosts of the readable
+    # site files, except those listed in `hidden` (what a service account that cannot read them sees).
     tool(
         base / "bin",
         "caddy",
         f"""echo "$@" >> {calls}
 case "$1" in
   validate) [ -e {base}/fail ] && {{ echo "Error: bad site"; exit 1; }}; exit 0;;
+  reload) [ -e {base}/reload-fail-once ] && {{ rm {base}/reload-fail-once; echo "Error: loading new config: boom"; exit 1; }}
+    [ -e {base}/reload-fail ] && {{ echo "Error: loading new config: boom"; exit 1; }}
+    cat {etc}/Caddyfile {etc}/flexvpn.d/*.caddy > {base}/loaded 2>/dev/null; exit 0;;
   adapt) for f in {etc}/flexvpn.d/*.caddy; do grep -o '^[a-z0-9.-]*[.][a-z]*' "$f"; done | grep -vxF -f {base}/hidden | sed 's/.*/"&"/';;
 esac
 exit 0""",
@@ -186,8 +190,90 @@ def test_running_configuration_must_contain_both_sites(caddy: Path, instance, ui
     )
     with pytest.raises(proxy.ProxyError, match="not serving admin.example.test, pay.example.test"):
         proxy.apply(instance, Runner(ui), ui)
+    # Rolled back and reloaded: the operator's Caddyfile is served exactly as before.
+    assert not (caddy / "flexvpn.d" / "demo.caddy").exists()
+    assert "flexvpn.d" not in (caddy / "Caddyfile").read_text()
+    assert "proxy_file" not in instance.owned and "caddy_import_added" not in instance.owned
     admin_api.body = json.dumps({"routes": [{"host": ["admin.example.test"]}, {"host": ["pay.example.test"]}]})
     proxy.apply(instance, Runner(ui), ui)
+
+
+def _site_files(caddy: Path) -> dict[str, str]:
+    return {item.name: item.read_text() for item in sorted((caddy / "flexvpn.d").glob("*"))}
+
+
+def test_failed_reload_on_first_install_restores_the_previous_configuration(
+    caddy: Path, instance, ui, base: Path
+) -> None:
+    original = (caddy / "Caddyfile").read_bytes()
+    (caddy / "flexvpn.d").mkdir()
+    other = caddy / "flexvpn.d" / "second.caddy"
+    other.write_text("# FlexVPN instance second (x). Managed by the FlexVPN installer.\nsecond.example.test {\n}\n")
+    (base / "reload-fail-once").touch()
+    with pytest.raises(
+        proxy.ProxyError,
+        match="could not be reloaded .*boom.*previous Caddy configuration was restored; Caddy reloaded it",
+    ):
+        proxy.apply(instance, Runner(ui), ui)
+    assert (caddy / "Caddyfile").read_bytes() == original
+    assert mode(caddy / "Caddyfile") == 0o640
+    assert _site_files(caddy) == {"second.caddy": other.read_text()}  # other sites untouched
+    assert "proxy_file" not in instance.owned and "caddy_import_added" not in instance.owned
+    assert manifest.load(instance.manifest_path).owned == instance.owned  # persisted
+    # The restored configuration was the one loaded: the operator's site, no FlexVPN hosts.
+    loaded = (base / "loaded").read_text()
+    assert "shop.example.org" in loaded and "admin.example.test" not in loaded
+    assert (base / "calls").read_text().count("reload") == 2
+
+
+def test_failed_reload_on_update_restores_the_previous_site_file(caddy: Path, instance, ui, base: Path) -> None:
+    runner = Runner(ui)
+    proxy.apply(instance, runner, ui)
+    caddyfile = (caddy / "Caddyfile").read_bytes()
+    before = _site_files(caddy)
+    owned = dict(instance.owned)
+    instance.settings["admin_host"] = "admin2.example.test"
+    (base / "reload-fail-once").touch()
+    with pytest.raises(proxy.ProxyError, match="previous Caddy configuration was restored"):
+        proxy.apply(instance, runner, ui)
+    assert (caddy / "Caddyfile").read_bytes() == caddyfile  # import line kept: it was already there
+    assert _site_files(caddy) == before and "admin.example.test" in before["demo.caddy"]
+    assert instance.owned == owned
+    assert "admin.example.test" in (base / "loaded").read_text()  # the previous sites run again
+
+
+def test_restore_reload_failure_is_reported(caddy: Path, instance, ui, base: Path) -> None:
+    original = (caddy / "Caddyfile").read_bytes()
+    (base / "reload-fail").touch()
+    with pytest.raises(proxy.ProxyError, match="restored; reloading it also failed .*boom.*systemctl reload caddy"):
+        proxy.apply(instance, Runner(ui), ui)
+    assert (caddy / "Caddyfile").read_bytes() == original
+    assert not (caddy / "flexvpn.d" / "demo.caddy").exists()
+
+
+def test_caddy_that_cannot_start_is_not_restarted_by_the_rollback(
+    caddy: Path, instance, ui, base: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # systemd host with Caddy stopped: `enable --now` fails, the files are restored, nothing reloads.
+    systemctl = base / "systemctl-calls"
+    tool(
+        base / "bin",
+        "systemctl",
+        f"""echo "$@" >> {systemctl}
+case "$1" in is-active) exit 3;; enable) echo "Job for caddy.service failed."; exit 1;; esac
+exit 0""",
+    )
+    monkeypatch.setattr(proxy.system, "systemd_running", lambda: True)
+    original = (caddy / "Caddyfile").read_bytes()
+    with pytest.raises(proxy.ProxyError, match="Caddy is not running and will load the restored files"):
+        proxy.apply(instance, Runner(ui), ui)
+    assert (caddy / "Caddyfile").read_bytes() == original
+    assert not (caddy / "flexvpn.d" / "demo.caddy").exists()
+    assert systemctl.read_text().splitlines()[-3:] == [
+        "is-active --quiet caddy",
+        "enable --now caddy",
+        "is-active --quiet caddy",
+    ]
 
 
 def test_update_and_repair_restore_access_without_manual_chmod(caddy: Path, instance, ui, base: Path) -> None:

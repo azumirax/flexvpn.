@@ -20,6 +20,7 @@ import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
+import { connectionProblem } from "../lib/providers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 import { bonusPreview, buildCheckout, buildWallet, walletForm } from "../lib/wallet.ts";
 import {
@@ -386,6 +387,11 @@ assert.equal(formatBytes(null), "—");
   assert.equal(buildVersion({ trafficGb: "1", durationDays: "30", priceToman: "1.5", costPerGbToman: "0", availability: "disabled", profileId: "" }).ok, false);
 }
 {
+  // PasarGuard connection: the panel origin only; a dashboard or API path is refused like the backend does.
+  const connection = (endpoint) => connectionProblem({ name: "PasarGuard", endpoint, enabled: true });
+  for (const ok of ["https://panel.example.test", "https://panel.example.test/", "https://panel.example.test:8443", " https://panel.example.test:8443/ "]) assert.equal(connection(ok), null, ok);
+  for (const bad of ["https://panel.example.test/dashboard/", "https://panel.example.test:8443/api", "https://panel.example.test/api/", "https://panel.example.test//", "https://panel.example.test/./", "https://panel.example.test\\api"]) assert.match(connection(bad) ?? "", /\/dashboard\/ یا \/api/, bad);
+  assert.match(connection("http://panel.example.test") ?? "", /https/);
   const terms = buildTerms({ name: "تست ساعتی", description: "", trafficGb: "0.5", amount: "2", unit: "hour", profileId: "p" });
   assert.equal(terms.ok && terms.payload.duration_seconds, 7200);
   assert.equal(buildTerms({ name: " ", description: "", trafficGb: "1", amount: "1", unit: "day", profileId: "p" }).ok, false);
