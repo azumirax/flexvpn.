@@ -3,6 +3,7 @@
 # ruff: noqa: F811
 import asyncio
 import time
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from sqlalchemy import func, select
@@ -124,6 +125,86 @@ def test_flood_wait_in_one_lane_pauses_both():
 
     gate.until = datetime.now(UTC) + timedelta(seconds=30)
     assert 29 < gate.remaining() <= 30
+
+
+def test_flood_wait_stops_the_other_lane_during_an_active_bulk_batch(
+    engine, data, active, phase2_owner
+):
+    """A RetryAfter must stop an already-running broadcast, not just the next batch."""
+    drain(engine)
+    backlog(engine, phase2_owner, data.actor.user_id)
+    warning(engine, active)
+    gate = delivery.FloodGate()
+
+    class FloodSender(FakeSender):
+        def __init__(self):
+            super().__init__()
+            self.first_bulk = asyncio.Event()
+            self.bulk_count = 0
+            self.bulk_after_flood = 0
+
+        async def send(self, chat_id, item):
+            if item.text == "اطلاعیه":
+                self.bulk_count += 1
+                if gate.remaining() > 0:
+                    self.bulk_after_flood += 1
+                self.first_bulk.set()
+                return await super().send(chat_id, item)
+            await self.first_bulk.wait()
+            raise delivery.DeliveryError("telegram.flood", retryable=True, retry_after=4)
+
+    sender = FloodSender()
+
+    async def check():
+        bulk = asyncio.create_task(
+            delivery.process_batch(
+                engine,
+                sender,
+                event_types=delivery.BULK_EVENTS,
+                limit=10,
+                pace=0.15,
+                gate=gate,
+            )
+        )
+        urgent = asyncio.create_task(
+            delivery.process_batch(
+                engine, sender, event_types=delivery.URGENT_EVENTS, limit=10, gate=gate
+            )
+        )
+        await asyncio.wait_for(asyncio.gather(bulk, urgent), timeout=6)
+
+    asyncio.run(check())
+    assert gate.remaining() > 0
+    assert sender.bulk_count >= 1 and sender.bulk_count < 10
+    assert sender.bulk_after_flood == 0
+
+
+def test_flood_during_send_preparation_returns_the_unsent_reservation(
+    engine, data, active, monkeypatch
+):
+    drain(engine)
+    urgent = warning(engine, active)
+    gate = delivery.FloodGate()
+    original_start = delivery._start
+
+    def start_then_pause(eng, claim, delivery_id):
+        started = original_start(eng, claim, delivery_id)
+        if started is not None:
+            gate.extend(datetime.now(UTC) + timedelta(seconds=5))
+        return started
+
+    monkeypatch.setattr(delivery, "_start", start_then_pause)
+    sender = FakeSender()
+    asyncio.run(
+        delivery.process_batch(
+            engine, sender, event_types=delivery.URGENT_EVENTS, limit=10, gate=gate
+        )
+    )
+    with Session(engine) as s:
+        row = s.scalar(select(NotificationDelivery).where(NotificationDelivery.event_id == urgent))
+        assert row is not None
+        assert row.status == "pending" and row.attempt_count == 0
+    assert not sender.sent
 
 
 def test_fresh_observation_is_evaluated_for_alerts_immediately(engine, data, active):
