@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { Money, Tabs, useCan, type Paged } from "../../components/finance";
 import { useAction, useLoad, usePersistedState } from "../../components/hooks";
+import { Panel } from "../../components/layers";
+import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, Pager, StateCard } from "../../components/ui";
 import {
   DESTINATION_KIND, DEVICE_HEALTH, PARSER_KEYS, PARSER_MODE, SMS_CATEGORY, SMS_OUTCOMES, healthTone, pageQuery,
@@ -104,6 +106,7 @@ function DeviceForm({ device, onDone, onCancel }: { device?: Device; onDone: () 
   const [name, setName] = useState(device?.label ?? "");
   const [enabled, setEnabled] = useState(device ? device.health !== "DISABLED" : true);
   const [key, setKey] = useState("");
+  useDirtyGuard({ externalId, name, enabled, key });
   const keyOk = device ? key === "" || key.length >= 32 : key.length >= 32;
   const valid = Boolean(externalId.trim() && name.trim()) && keyOk;
   const submit = async () => {
@@ -150,6 +153,7 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
   const [sim, setSim] = useState("1");
   const [account, setAccount] = useState("");
   const [enabled, setEnabled] = useState(true);
+  useDirtyGuard({ destination, device, sim, account, enabled });
   const digits = normalizeDigits(account);
   const simNumber = positiveInt(sim, 16);
   const valid = Boolean(destination && device) && simNumber !== null && /^[0-9]{6,34}$/.test(digits);
@@ -220,8 +224,16 @@ function Devices() {
           ) : null}
         </div>
       ) : null}
-      {editing ? <DeviceForm key={editing === "new" ? "new" : editing.id} device={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} /> : null}
-      {mapping && devices.data && banks.data ? <MappingForm devices={devices.data} banks={banks.data} onDone={done} onCancel={() => setMapping(false)} /> : null}
+      {editing ? (
+        <Panel onClose={() => setEditing(null)}>
+          <DeviceForm key={editing === "new" ? "new" : editing.id} device={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} />
+        </Panel>
+      ) : null}
+      {mapping && devices.data && banks.data ? (
+        <Panel onClose={() => setMapping(false)}>
+          <MappingForm devices={devices.data} banks={banks.data} onDone={done} onCancel={() => setMapping(false)} />
+        </Panel>
+      ) : null}
       <LoadGate status={devices.status === "ready" && !devices.data ? "loading" : devices.status} onRetry={devices.reload}>
         {devices.data && devices.data.length === 0 ? (
           <StateCard title="گوشی پیامکی ثبت نشده" text="بدون گوشی متصل، همهٔ پرداخت‌ها به بررسی دستی می‌روند." />

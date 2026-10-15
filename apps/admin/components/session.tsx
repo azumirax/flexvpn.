@@ -100,6 +100,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           const detail = (await response.json().catch(() => null)) as { code?: unknown } | null;
           return { ok: false, reason: "conflict", code: typeof detail?.code === "string" ? detail.code : undefined };
         }
+        if (response.status === 503) {
+          const detail = (await response.json().catch(() => null)) as { code?: unknown } | null;
+          return { ok: false, reason: "unavailable", code: typeof detail?.code === "string" ? detail.code : undefined };
+        }
         if (!response.ok) return { ok: false, reason: "unavailable" };
         if (response.status === 204) return { ok: true, data: undefined as T };
         return { ok: true, data: (await response.json()) as T };

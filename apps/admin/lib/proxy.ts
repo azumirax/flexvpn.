@@ -37,6 +37,8 @@ const READ = [
   // Phase 6 wallet top-up/bonus/transfer and checkout acknowledgment settings, wallet activity.
   "customer-controls/configuration/wallet", "customer-controls/configuration/checkout",
   "wallet-topups", "wallet-transfers",
+  // P4 audit: provider operations (Mission Control's uncertain signal) and per-service auto-renew.
+  "providers/operations", "auto-renew/{id}",
 ].map(re);
 
 const WRITE = [
@@ -68,6 +70,10 @@ const WRITE = [
   "customer-controls/channels", "customer-controls/guides",
   // Phase 6.
   "customer-controls/wallet", "customer-controls/checkout", "wallet-transfers/{id}/reverse",
+  // P4 audit: PasarGuard connection setup (the key stays in the server's private settings; only
+  // the fixed secret reference travels), explicit version selection, auto-renew pause.
+  "providers/connections", "providers/connections/{id}/details", "catalog/products/{id}/selection",
+  "auto-renew/{id}/pause",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
@@ -102,7 +108,12 @@ export const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{8,100}$/;
 
 // Backend 409 reasons are short machine codes; anything else is hidden from the browser.
 export function safeCode(detail: unknown): string {
-  return typeof detail === "string" && /^[a-z_]{1,40}$/.test(detail) ? detail : "conflict";
+  return machineCode(detail) ?? "conflict";
+}
+
+// A short machine code (e.g. a provider failure such as `auth_configuration`), or null.
+export function machineCode(detail: unknown): string | null {
+  return typeof detail === "string" && /^[a-z_]{1,40}$/.test(detail) ? detail : null;
 }
 
 // Private receipt relay (see app/api/receipts): fixed types and a hard size bound.

@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { BackLink } from "../../../../components/finance";
 import { useAction, useLoad } from "../../../../components/hooks";
+import { useUnsavedGuard } from "../../../../components/studio";
 import { useAdmin } from "../../../../components/session";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../../components/ui";
 import { buildVersion, type VersionForm } from "../../../../lib/catalog.ts";
@@ -39,7 +40,10 @@ export default function ProductPage() {
   const [name, setName] = useState<string | null>(null);
   const [form, setForm] = useState<VersionForm>(BLANK);
   const [confirming, setConfirming] = useState(false);
+  const select = useAction();
+  const [selecting, setSelecting] = useState<Version | null>(null);
   const built = buildVersion(form);
+  useUnsavedGuard((name !== null && name !== product.data?.name) || JSON.stringify(form) !== JSON.stringify(BLANK));
   const next = (versions.data?.reduce((max, version) => Math.max(max, version.version_number), 0) ?? 0) + 1;
   const usable = profiles.data?.filter((item) => item.enabled && item.provider_group_id) ?? [];
 
@@ -48,6 +52,16 @@ export default function ProductPage() {
     const result = await rename.run("POST", `/api/admin/catalog/products/${id}/details`, { name: name.trim() });
     if (result.ok) {
       setName(null);
+      product.reload();
+    }
+  };
+  // Re-select an earlier, still available version (its frozen price/terms apply to new orders only).
+  const choose = async () => {
+    if (!selecting) return;
+    const result = await select.run("POST", `/api/admin/catalog/products/${id}/selection`, { version_id: selecting.id });
+    if (result.ok) {
+      setSelecting(null);
+      versions.reload();
       product.reload();
     }
   };
@@ -64,7 +78,7 @@ export default function ProductPage() {
 
   return (
     <>
-      <p><Link href="/catalog" className="muted">→ بازگشت به پلن‌ها</Link></p>
+      <BackLink href="/catalog">بازگشت به پلن‌ها</BackLink>
       <LoadGate status={product.status === "ready" && !product.data ? "loading" : product.status} onRetry={product.reload}>
         {product.data ? (
           <div className="stack">
@@ -102,6 +116,9 @@ export default function ProductPage() {
                       <span>{formatBytes(version.traffic_bytes)} · {version.duration_days.toLocaleString("fa-IR")} روز</span>
                       <span>فروش: {formatTomanExact(version.selling_price_rials)}</span>
                       <span className="muted">هزینه/گیگ: {formatTomanExact(version.cost_per_gb_rials)}</span>
+                      {canPublish && !version.is_current && version.availability === "available" && product.data?.state !== "archived" ? (
+                        <button type="button" className="button ghost small" onClick={() => setSelecting(version)}>انتخاب به‌عنوان نسخهٔ فعلی</button>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -160,6 +177,17 @@ export default function ProductPage() {
           error={publish.error}
           onConfirm={() => void submit()}
           onCancel={() => { setConfirming(false); publish.clear(); }}
+        />
+      ) : null}
+      {selecting ? (
+        <ConfirmDialog
+          title={`انتخاب نسخهٔ ${selecting.version_number.toLocaleString("fa-IR")}`}
+          summary={`از این پس سفارش‌های جدید با شرایط همین نسخه ثبت می‌شوند: ${formatBytes(selecting.traffic_bytes)}، ${selecting.duration_days.toLocaleString("fa-IR")} روز، ${formatTomanExact(selecting.selling_price_rials)}. سفارش‌ها و سرویس‌های قبلی تغییری نمی‌کنند.`}
+          confirmLabel="انتخاب نسخه"
+          busy={select.busy}
+          error={select.error}
+          onConfirm={() => void choose()}
+          onCancel={() => { setSelecting(null); select.clear(); }}
         />
       ) : null}
     </>

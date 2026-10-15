@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
+
 import { AssetUploader } from "../../components/assets";
 import { useAction, useLoad } from "../../components/hooks";
 import { useToast } from "../../components/toast";
-import { Field, LoadGate, Notice, PageHeader, StateCard } from "../../components/ui";
+import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StateCard } from "../../components/ui";
 import type { Asset } from "../../lib/b3";
 import { routeFor } from "../../lib/routes";
 
@@ -23,9 +25,13 @@ export default function BankIcons() {
       links.reload();
     }
   };
+  const [archiving, setArchiving] = useState<Asset | null>(null);
   const archive = async (id: string) => {
     const result = await action.run("POST", `/api/admin/assets/${id}/archive`);
-    if (result.ok) assets.reload();
+    if (result.ok) {
+      setArchiving(null);
+      assets.reload();
+    }
   };
   const used = new Set(Object.values(links.data ?? {}).filter(Boolean));
   return (
@@ -59,12 +65,23 @@ export default function BankIcons() {
                 {/* eslint-disable-next-line @next/next/no-img-element -- private, authorized no-store relay */}
                 <img className="asset-thumb" src={`/api/assets/${asset.id}`} alt={asset.label} loading="lazy" />
                 <figcaption className="muted">{asset.label} · {asset.width}×{asset.height}</figcaption>
-                {!used.has(asset.id) ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => void archive(asset.id)}>بایگانی</button> : <span className="muted">در حال استفاده</span>}
+                {!used.has(asset.id) ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => setArchiving(asset)}>بایگانی</button> : <span className="muted">در حال استفاده</span>}
               </figure>
             ))}
           </div>
         </LoadGate>
         <AssetUploader purpose="bank_icon" onUploaded={assets.reload} />
+        {archiving ? (
+          <ConfirmDialog
+            title="بایگانی تصویر"
+            summary={`تصویر «${archiving.label}» از فهرست آیکون‌ها کنار گذاشته می‌شود.`}
+            confirmLabel="بایگانی"
+            busy={action.busy}
+            error={action.error}
+            onConfirm={() => void archive(archiving.id)}
+            onCancel={() => { setArchiving(null); action.clear(); }}
+          />
+        ) : null}
         <p className="muted">صفحهٔ پرداخت فعلاً آیکون را نمایش نمی‌دهد؛ هر تلاش پرداخت جدید شناسهٔ آیکون را ثبت می‌کند تا طراحی جدید صفحهٔ پرداخت (فاز ۶) از آن استفاده کند.</p>
       </section>
     </>

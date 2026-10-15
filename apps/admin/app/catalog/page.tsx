@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useAction, useLoad } from "../../components/hooks";
+import { Panel } from "../../components/layers";
 import { useAdmin } from "../../components/session";
+import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
 import { AVAILABILITY, label } from "../../lib/format";
 import { sortOrder } from "../../lib/catalog";
@@ -21,6 +23,7 @@ function CategoryForm({ initial, onSaved, onCancel }: { initial?: Category; onSa
   const [name, setName] = useState(initial?.name ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [order, setOrder] = useState(String(initial?.display_order ?? 0));
+  useDirtyGuard({ name, description, order });
   const submit = async () => {
     const display_order = sortOrder(order);
     if (!name.trim() || display_order === null) return;
@@ -117,7 +120,11 @@ function CategoryBlock({ category, canManage, onChanged }: { category: Category;
           </div>
         ) : null}
       </div>
-      {editing ? <CategoryForm initial={category} onSaved={() => { setEditing(false); onChanged(); }} onCancel={() => setEditing(false)} /> : null}
+      {editing ? (
+        <Panel onClose={() => setEditing(false)}>
+          <CategoryForm initial={category} onSaved={() => { setEditing(false); onChanged(); }} onCancel={() => setEditing(false)} />
+        </Panel>
+      ) : null}
       {open ? (
         <LoadGate status={products.status === "ready" && !products.data ? "loading" : products.status} onRetry={products.reload}>
           <ul className="list-plain">
@@ -161,7 +168,11 @@ export default function Catalog() {
         </h1>
         {canManage ? <button type="button" className="button small" onClick={() => setCreating(true)}>دستهٔ جدید</button> : null}
       </div>
-      {creating ? <CategoryForm onSaved={() => { setCreating(false); categories.reload(); }} onCancel={() => setCreating(false)} /> : null}
+      {creating ? (
+        <Panel onClose={() => setCreating(false)}>
+          <CategoryForm onSaved={() => { setCreating(false); categories.reload(); }} onCancel={() => setCreating(false)} />
+        </Panel>
+      ) : null}
       <LoadGate status={categories.status === "ready" && !categories.data ? "loading" : categories.status} onRetry={categories.reload}>
         {categories.data && categories.data.length === 0 ? (
           <StateCard title="هنوز دسته‌ای ساخته نشده" text={canManage ? "با «دستهٔ جدید» شروع کنید." : "دسته‌ای ثبت نشده است."} />

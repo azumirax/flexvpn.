@@ -64,6 +64,15 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
   443 used by Xray/REALITY and 80 free or served by your Caddy → Caddy on 8443. Traefik, HAProxy,
   tunnels, Docker-based proxies → *manual*; add the three routes from
   `/opt/flexvpn/<instance>/proxy/`. Never stop the other program to free a port.
+- **Symptom:** the Admin or payment site does not open although the installer reported Caddy
+  as configured, and an older guide suggested `sudo chmod 755 /etc/caddy/flexvpn.d`. Cause:
+  `/etc/caddy/flexvpn.d` was not readable by the `caddy` account (restrictive umask or a later
+  hardening step), so Caddy silently loaded no FlexVPN sites. Since P4 the installer, `sudo
+  flexvpn repair` and `sudo flexvpn update` repair only that FlexVPN directory (0755) and the
+  FlexVPN site files (0644), and adapt the configuration *as the Caddy account* before reloading.
+  `sudo flexvpn doctor` reports it as "Caddy access to the FlexVPN site file". No manual chmod is
+  needed; if a parent such as `/etc/caddy` itself is closed to the `caddy` account, the installer
+  names it and changes nothing outside its own directory.
 - **Symptom:** `Caddy rejected the combined configuration; all FlexVPN changes were rolled back`
   → your existing Caddyfile has a form that cannot take an extra site (for example a single-site
   file without braces). Use manual mode or convert the Caddyfile to site blocks yourself.

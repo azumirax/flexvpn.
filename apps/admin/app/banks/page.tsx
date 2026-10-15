@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useCan } from "../../components/finance";
+import { Panel } from "../../components/layers";
+import { useDirtyGuard } from "../../components/studio";
 import { useAction, useLoad } from "../../components/hooks";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
 import { DESTINATION_KIND, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
@@ -35,6 +37,7 @@ function BankForm({ bank, onDone, onCancel }: { bank?: BankRow; onDone: () => vo
   const [key, setKey] = useState(bank?.key ?? "");
   const [name, setName] = useState(bank?.name ?? "");
   const [active, setActive] = useState(bank?.is_active ?? true);
+  useDirtyGuard({ key, name, active });
   const keyOk = /^[a-z0-9_-]{1,64}$/.test(key);
   const submit = async () => {
     if (!keyOk || !name.trim()) return;
@@ -70,6 +73,7 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
   const [number, setNumber] = useState("");
   const [priority, setPriority] = useState("0");
   const [confirm, setConfirm] = useState(false);
+  useDirtyGuard({ kind, recipient, number, priority });
   const clean = normalizeDigits(number).toUpperCase();
   const numberOk = /^(?:IR)?[0-9]{6,34}$/.test(clean);
   const order = nonNegativeInt(priority, 10_000);
@@ -192,8 +196,16 @@ export default function Banks() {
         </h1>
         {editing === null ? <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن بانک</button> : null}
       </div>
-      {editing ? <BankForm key={editing === "new" ? "new" : editing.id} bank={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} /> : null}
-      {adding ? <DestinationForm key={adding.id} bank={adding} onDone={done} onCancel={() => setAdding(null)} /> : null}
+      {editing ? (
+        <Panel onClose={() => setEditing(null)}>
+          <BankForm key={editing === "new" ? "new" : editing.id} bank={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} />
+        </Panel>
+      ) : null}
+      {adding ? (
+        <Panel onClose={() => setAdding(null)}>
+          <DestinationForm key={adding.id} bank={adding} onDone={done} onCancel={() => setAdding(null)} />
+        </Panel>
+      ) : null}
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data && data.length === 0 ? (
           <StateCard title="بانکی ثبت نشده" text="برای دریافت پرداخت کارت‌به‌کارت، ابتدا بانک و مقصد واریز را اضافه کنید." />

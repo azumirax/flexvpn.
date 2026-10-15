@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from flexvpn_ops import OFFICIAL_REPOSITORY, backup, docker, health, install, manifest, system
+from flexvpn_ops import OFFICIAL_REPOSITORY, backup, docker, health, install, manifest, proxy, system
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.manifest import Instance
 from flexvpn_ops.system import CommandError, Runner
@@ -354,6 +354,10 @@ def apply(
         install.install_manager(instance.app_dir, runner, ui)
     except (install.InstallError, OSError) as error:
         ui.warn(f"Manager command not refreshed: {error}")
+    try:
+        proxy.ensure_access(instance, runner, ui)
+    except (proxy.ProxyError, CommandError, OSError) as error:
+        ui.warn(f"Reverse proxy: {error} Run `sudo flexvpn repair`.")
     ui.ok(f"Updated to {target.label} ({target.commit[:12]}).")
     if not bot_ok:
         ui.warn(f"Bot: {bot_detail}")

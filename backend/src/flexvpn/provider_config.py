@@ -42,10 +42,14 @@ class ConnectionInput(BaseModel):
             or endpoint.password is not None
             or endpoint.query
             or endpoint.fragment
+            or endpoint.path not in ("", "/")
             or any(c.isspace() for c in value)
             or "@" in value
         ):
-            raise ValueError("Provider endpoint requires HTTPS without credentials/query/fragment")
+            # Panel origin only, as the adapter requires: it adds the API paths itself.
+            raise ValueError(
+                "Provider endpoint requires an HTTPS origin without path/credentials/query/fragment"
+            )
         return value
 
 

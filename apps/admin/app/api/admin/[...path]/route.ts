@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { IDEMPOTENCY_KEY, isAllowedAdminCall, safeCode, safeQuery } from "../../../../lib/proxy";
+import { IDEMPOTENCY_KEY, isAllowedAdminCall, machineCode, safeCode, safeQuery } from "../../../../lib/proxy";
 import {
   SESSION_COOKIE,
   backendUrl,
@@ -73,6 +73,13 @@ async function proxy(request: NextRequest, context: Context): Promise<NextRespon
     );
   }
   if (upstream.status === 400 || upstream.status === 422) return fail(400, "invalid");
+  if (upstream.status === 503) {
+    // Provider failures carry a machine code (auth_configuration, timeout…) that tells the
+    // admin what to fix; free text is never relayed.
+    const detail = (await upstream.json().catch(() => null)) as { detail?: unknown } | null;
+    const code = machineCode(detail?.detail);
+    return NextResponse.json(code ? { error: "unavailable", code } : { error: "unavailable" }, { status: 503, headers: privateHeaders });
+  }
   if (!upstream.ok) return fail(502, "unavailable");
   if (upstream.status === 204) return new NextResponse(null, { status: 204, headers: privateHeaders });
   return new NextResponse(await upstream.text(), {

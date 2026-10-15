@@ -1,11 +1,12 @@
 "use client";
 
-// Transient layers (sheets, dialogs, Spotlight) and Back behaviour. Each open layer owns one
-// history entry, so browser Back, the Android back gesture and Telegram's BackButton close the
-// top layer first instead of leaving the Admin. Nested pages go back to their parent list.
+// Transient layers (sheets, dialogs, Spotlight, in-page editors) and Back behaviour. Each open
+// layer owns one history entry, so browser Back, the Android back gesture, Telegram's BackButton
+// and the in-app Back controls close the top layer first instead of leaving the page. Nested
+// pages go back to where the admin came from, or to their parent list when opened directly.
 // A dirty form registers a non-modal *guard* layer the same way: Back reaches the guard's entry
 // first, the entry is restored and an in-app confirmation decides; "leave" performs exactly one
-// real navigation, so Back can never loop.
+// real navigation (or closes only the editor that owns the form), so Back can never loop.
 
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -20,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { parentPath } from "../lib/routes";
+import { backStep, backTarget, parentPath } from "../lib/routes";
 import { supports, telegram } from "./platform";
 import { Icon } from "./icons";
 
@@ -30,50 +31,123 @@ interface Layer {
   // Set once the layer's history entry was consumed by Back, so closing does not go back twice.
   popped: boolean;
   path?: string;
+  // Unique per opening: the token stored in the layer's history entry.
+  entry?: string;
+  // History index of the entry below this layer.
+  base?: number;
   // False while a mutation is in flight: Back/Escape then keep the layer open.
   canClose?: () => boolean;
   // Unsaved-change guard: never modal (no scroll lock, no Escape); Back asks before leaving.
   guard?: string;
+  // In-page editor: not modal either; Back closes it.
+  inline?: boolean;
+  // The editor or sheet a guard belongs to: leaving discards only that layer.
+  owner?: string | null;
 }
 
 interface LayerApi {
   open: (layer: Layer) => void;
   // Close from the UI; `after` runs once the layer's history entry is gone (e.g. to navigate).
+  // A layer holding unsaved edits asks first.
   dismiss: (id: string, after?: () => void) => void;
   forget: (id: string) => void;
   // In-app navigation that respects unsaved-change guards (asks first when one is active).
   // `force` (after a successful save) releases guards without asking.
   navigate: (href: string, options?: { replace?: boolean; force?: boolean }) => void;
+  // The single Back action: top layer first, then the previous Admin page, else `fallback`
+  // (or the parent list) without adding a history entry.
+  back: (fallback?: string) => void;
   depth: number;
+  // Open in-page editors (shown as a Back affordance even on top-level pages).
+  panels: number;
 }
 
 const Context = createContext<LayerApi | null>(null);
+// The layer (sheet or in-page editor) that the components below belong to.
+const OwnerContext = createContext<string | null>(null);
 const KEY = "flexLayer";
+const INDEX = "flexIndex";
+
+// Position of the current history entry in this tab's Admin session; 0 is the entry the Admin
+// was opened or deep-linked at. Stamped into every entry (it survives refresh), so Back knows
+// whether a previous Admin page exists instead of guessing and leaving the Admin by mistake.
+// Derived from the current entry itself, so it is right whatever runs first on popstate.
+let installed = false;
+let sequence = 0;
+
+export function historyIndex(): number {
+  const value = (window.history.state as Record<string, unknown> | null)?.[INDEX];
+  return typeof value === "number" ? value : 0;
+}
+
+function stamped(state: unknown, index: number): Record<string, unknown> {
+  return { ...(state && typeof state === "object" ? (state as Record<string, unknown>) : {}), [INDEX]: index };
+}
+
+function installHistoryIndex() {
+  if (installed) return;
+  installed = true;
+  const push = window.history.pushState;
+  const replace = window.history.replaceState;
+  // A new entry is one step deeper than the entry it is pushed from; a replacement keeps its place.
+  window.history.pushState = function pushState(data: unknown, unused: string, url?: string | URL | null) {
+    return push.call(this, stamped(data, historyIndex() + 1), unused, url);
+  };
+  window.history.replaceState = function replaceState(data: unknown, unused: string, url?: string | URL | null) {
+    return replace.call(this, stamped(data, historyIndex()), unused, url);
+  };
+  window.history.replaceState(window.history.state, "");
+}
 
 function topLayerState(): string | null {
   const state = window.history.state as Record<string, unknown> | null;
   return typeof state?.[KEY] === "string" ? (state[KEY] as string) : null;
 }
 
+function pushEntry(entry: string) {
+  window.history.pushState({ ...(window.history.state ?? {}), [KEY]: entry }, "");
+}
+
 export function LayerProvider({ children }: { children: ReactNode }) {
   const stack = useRef<Layer[]>([]);
   const pending = useRef<(() => void) | null>(null);
+  // Entries of layers closed without consuming them (e.g. an editor under a dirty-form guard):
+  // reaching one with Back skips it, so no Back press is ever "dead".
+  const stale = useRef(new Set<string>());
   const [depth, setDepth] = useState(0);
-  const [leave, setLeave] = useState<{ message: string; proceed: () => void } | null>(null);
+  const [panels, setPanels] = useState(0);
+  // `scoped`: leaving closes only an editor or sheet, not the page.
+  const [leave, setLeave] = useState<{ message: string; proceed: () => void; scoped?: boolean } | null>(null);
   const router = useRouter();
   const pathname = usePathname();
-  const visits = useRef(0);
   const leaving = useRef(leave);
   useEffect(() => {
     leaving.current = leave;
   }, [leave]);
 
+  useEffect(() => installHistoryIndex(), []);
+
   const sync = useCallback(() => {
     setDepth(stack.current.length);
-    document.documentElement.classList.toggle("scroll-locked", stack.current.some((layer) => !layer.guard));
+    setPanels(stack.current.filter((layer) => layer.inline).length);
+    document.documentElement.classList.toggle("scroll-locked", stack.current.some((layer) => !layer.guard && !layer.inline));
   }, []);
 
   const guardMessage = useCallback(() => [...stack.current].reverse().find((layer) => layer.guard)?.guard ?? null, []);
+
+  // Index of the page entry under every open layer.
+  const pageIndex = useCallback(() => stack.current[0]?.base ?? historyIndex(), []);
+
+  // A removed layer's entry: consumed now when it is the current entry, otherwise skipped later.
+  const release = useCallback((layer: Layer, after?: () => void) => {
+    if (!layer.popped && layer.entry && topLayerState() === layer.entry && window.location.pathname === layer.path) {
+      pending.current = after ?? null;
+      window.history.back();
+      return;
+    }
+    if (!layer.popped && layer.entry) stale.current.add(layer.entry);
+    after?.();
+  }, []);
 
   // Drop every layer and its history entries in one step, then run `after` (navigation).
   const leaveAll = useCallback(
@@ -90,32 +164,54 @@ export function LayerProvider({ children }: { children: ReactNode }) {
     [sync],
   );
 
-  useEffect(() => {
-    visits.current += 1;
-  }, [pathname]);
+  // Close `owner` and everything above it (its guard included), consuming their entries.
+  const closeFrom = useCallback(
+    (owner: string) => {
+      const index = stack.current.findIndex((layer) => layer.id === owner);
+      if (index === -1) return;
+      const closing = stack.current.splice(index);
+      sync();
+      for (const layer of closing) if (!layer.guard) layer.close();
+      const entries = closing.filter((layer) => !layer.popped).length;
+      if (entries) window.history.go(-entries);
+    },
+    [sync],
+  );
 
   useEffect(() => {
     const pop = () => {
-      const top = stack.current[stack.current.length - 1];
-      if (top && topLayerState() !== top.id && top.canClose && !top.canClose()) {
-        window.history.pushState({ ...(window.history.state ?? {}), [KEY]: top.id }, "");
+      const state = topLayerState();
+      if (state && stale.current.has(state) && !stack.current.some((layer) => layer.entry === state)) {
+        stale.current.delete(state);
+        window.history.back();
         return;
       }
-      if (top?.guard && topLayerState() !== top.id && !pending.current) {
-        // Back reached a dirty form: restore its entry and ask. Leaving goes one page back
-        // (or to the parent list when this page was opened directly).
-        window.history.pushState({ ...(window.history.state ?? {}), [KEY]: top.id }, "");
+      const top = stack.current[stack.current.length - 1];
+      if (top && state !== top.entry && top.canClose && !top.canClose()) {
+        pushEntry(top.entry!);
+        return;
+      }
+      if (top?.guard && state !== top.entry && !pending.current) {
+        // Back reached a dirty form: restore its entry and ask. Leaving closes the editor that
+        // owns the form, or goes one page back (to the parent list when opened directly).
+        pushEntry(top.entry!);
+        const owner = top.owner && stack.current.some((layer) => layer.id === top.owner) ? top.owner : null;
         setLeave({
-          message: top.guard,
+          message: owner ? EDITOR_MESSAGE : top.guard,
+          scoped: Boolean(owner),
           proceed: () => {
+            if (owner) {
+              closeFrom(owner);
+              return;
+            }
             const parent = parentPath(window.location.pathname);
-            if (visits.current > 1) leaveAll(() => undefined, 1);
+            if (pageIndex() > 0) leaveAll(() => undefined, 1);
             else leaveAll(() => (parent ? router.replace(parent) : undefined));
           },
         });
         return;
       }
-      if (top && topLayerState() !== top.id) {
+      if (top && state !== top.entry) {
         top.popped = true;
         stack.current.pop();
         sync();
@@ -133,18 +229,19 @@ export function LayerProvider({ children }: { children: ReactNode }) {
         return;
       }
       const top = stack.current[stack.current.length - 1];
-      if (!top || top.guard) return;
+      if (!top || top.guard || top.inline) return;
       event.preventDefault();
       if (top.canClose && !top.canClose()) return;
       window.history.back();
     };
-    // In-app links while a form is dirty: ask first, then navigate once.
+    // In-app links while a form is dirty: ask first, then navigate once. Back links go through
+    // the history (see `back`), where the guard asks.
     const click = (event: MouseEvent) => {
       const message = guardMessage();
       if (!message || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
       const href = anchor?.getAttribute("href") ?? "";
-      if (!anchor || anchor.getAttribute("target") === "_blank" || !href.startsWith("/") || href === window.location.pathname) return;
+      if (!anchor || anchor.hasAttribute("data-back") || anchor.getAttribute("target") === "_blank" || !href.startsWith("/") || href === window.location.pathname) return;
       event.preventDefault();
       event.stopPropagation();
       setLeave({ message, proceed: () => leaveAll(() => router.push(href)) });
@@ -157,15 +254,18 @@ export function LayerProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("keydown", escape);
       document.removeEventListener("click", click, true);
     };
-  }, [sync, guardMessage, leaveAll, router]);
+  }, [sync, guardMessage, leaveAll, closeFrom, pageIndex, router]);
 
   const api = useMemo<LayerApi>(
     () => ({
       open(layer) {
         if (stack.current.some((item) => item.id === layer.id)) return;
+        sequence += 1;
         layer.path = window.location.pathname;
+        layer.entry = `${layer.id}#${sequence}`;
+        layer.base = historyIndex();
         stack.current.push(layer);
-        window.history.pushState({ ...(window.history.state ?? {}), [KEY]: layer.id }, "");
+        pushEntry(layer.entry);
         sync();
       },
       dismiss(id, after) {
@@ -174,22 +274,23 @@ export function LayerProvider({ children }: { children: ReactNode }) {
           after?.();
           return;
         }
+        const guard = stack.current.find((item) => item.guard && item.owner === id);
+        if (guard) {
+          setLeave({ message: EDITOR_MESSAGE, scoped: true, proceed: () => closeFrom(id) });
+          return;
+        }
         const [layer] = stack.current.splice(index, 1);
         sync();
         layer.close();
-        if (!layer.popped && topLayerState() === id) {
-          pending.current = after ?? null;
-          window.history.back();
-        } else after?.();
+        release(layer, after);
       },
       forget(id) {
-        // Unmounted by its parent (cancel) or by a page change. Its history entry is consumed only
-        // while it is still current on the same page; after a navigation, going back would undo it.
+        // Unmounted by its parent (cancel, save) or by a page change.
         const index = stack.current.findIndex((item) => item.id === id);
         if (index === -1) return;
         const [layer] = stack.current.splice(index, 1);
         sync();
-        if (!layer.popped && topLayerState() === id && window.location.pathname === layer.path) window.history.back();
+        release(layer);
       },
       navigate(href, options) {
         const go = () => (options?.replace ? router.replace(href) : router.push(href));
@@ -200,13 +301,13 @@ export function LayerProvider({ children }: { children: ReactNode }) {
           return;
         }
         // Close modal layers (e.g. Spotlight) above the guard first, so "stay" returns to the form.
-        const modals = stack.current.filter((layer) => !layer.guard);
+        const modals = stack.current.filter((layer) => !layer.guard && !layer.inline);
         const ask = () => setLeave({ message, proceed: () => leaveAll(go) });
         if (!modals.length) {
           ask();
           return;
         }
-        stack.current = stack.current.filter((layer) => layer.guard);
+        stack.current = stack.current.filter((layer) => layer.guard || layer.inline);
         sync();
         for (const layer of modals) layer.close();
         const entries = modals.filter((layer) => !layer.popped).length;
@@ -215,31 +316,31 @@ export function LayerProvider({ children }: { children: ReactNode }) {
           window.history.go(-entries);
         } else ask();
       },
+      back(fallback) {
+        const step = backStep(stack.current.length, historyIndex(), window.location.pathname, fallback);
+        if (step.kind === "history") window.history.back();
+        else if (step.kind === "replace") router.replace(step.href);
+      },
       depth,
+      panels,
     }),
-    [depth, sync, guardMessage, leaveAll, router],
+    [depth, panels, sync, guardMessage, leaveAll, closeFrom, release, router],
   );
 
-  // Telegram BackButton mirrors the same rule: visible for an open layer or a nested page.
-  const parent = parentPath(pathname);
+  // Telegram BackButton mirrors the same rule: visible for an open layer or any page but Home.
+  const parent = backTarget(pathname);
   useEffect(() => {
     const app = telegram();
     if (!supports(app, "backButton") || !app?.BackButton) return;
     const button = app.BackButton;
     const visible = depth > 0 || parent !== null;
-    const onBack = () => {
-      if (stack.current.length) window.history.back();
-      else if (parent) {
-        if (visits.current > 1) window.history.back();
-        else router.replace(parent);
-      }
-    };
+    const onBack = () => api.back();
     if (visible) {
       button.show();
       button.onClick(onBack);
     } else button.hide();
     return () => button.offClick(onBack);
-  }, [depth, parent, router]);
+  }, [depth, parent, api]);
 
   return (
     <Context.Provider value={api}>
@@ -247,6 +348,7 @@ export function LayerProvider({ children }: { children: ReactNode }) {
       {leave ? (
         <LeaveDialog
           message={leave.message}
+          scoped={leave.scoped}
           onStay={() => setLeave(null)}
           onLeave={() => {
             const proceed = leave.proceed;
@@ -259,7 +361,9 @@ export function LayerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function LeaveDialog({ message, onStay, onLeave }: { message: string; onStay: () => void; onLeave: () => void }) {
+const EDITOR_MESSAGE = "تغییرات این فرم ذخیره نشده‌اند. فرم بدون ذخیره بسته شود؟";
+
+function LeaveDialog({ message, scoped, onStay, onLeave }: { message: string; scoped?: boolean; onStay: () => void; onLeave: () => void }) {
   const box = useFocusTrap(true);
   const titleId = useId();
   return (
@@ -272,7 +376,7 @@ function LeaveDialog({ message, onStay, onLeave }: { message: string; onStay: ()
             ماندن و ادامهٔ ویرایش
           </button>
           <button type="button" className="button danger" onClick={onLeave}>
-            خروج بدون ذخیره
+            {scoped ? "بستن بدون ذخیره" : "خروج بدون ذخیره"}
           </button>
         </div>
       </div>
@@ -287,9 +391,16 @@ export function useLayers(): LayerApi {
 }
 
 // Registers an open transient layer; returns `dismiss` for UI-initiated closing.
-export function useLayer(open: boolean, onClose: () => void, busy = false): (after?: () => void) => void {
+export function useLayer(
+  open: boolean,
+  onClose: () => void,
+  busy = false,
+  options?: { id?: string; inline?: boolean },
+): (after?: () => void) => void {
   const layers = useLayers();
-  const id = useId();
+  const ownId = useId();
+  const id = options?.id ?? ownId;
+  const inline = Boolean(options?.inline);
   const close = useRef(onClose);
   const blocked = useRef(busy);
   useEffect(() => {
@@ -298,24 +409,55 @@ export function useLayer(open: boolean, onClose: () => void, busy = false): (aft
   }, [onClose, busy]);
   useEffect(() => {
     if (!open) return;
-    layers.open({ id, close: () => close.current(), popped: false, canClose: () => !blocked.current });
+    layers.open({ id, close: () => close.current(), popped: false, canClose: () => !blocked.current, inline });
     return () => layers.forget(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- register once per open
   }, [open, id]);
   return useCallback((after?: () => void) => layers.dismiss(id, after), [layers, id]);
 }
 
-// While `dirty`, this page owns a guard entry: Back/Forward, Android Back, Telegram BackButton
-// and in-app links ask before discarding edits. Clearing `dirty` releases the entry.
+// While `dirty`, this page (or the enclosing editor/sheet) owns a guard entry: Back/Forward,
+// Android Back, Telegram BackButton, in-app links and closing the editor ask before discarding.
+// Clearing `dirty` releases the entry.
 export function useLeaveGuard(dirty: boolean, message: string) {
   const layers = useLayers();
+  const owner = useContext(OwnerContext);
   const id = useId();
   useEffect(() => {
     if (!dirty) return;
-    layers.open({ id, close: () => undefined, popped: false, guard: message });
+    layers.open({ id, close: () => undefined, popped: false, guard: message, owner });
     return () => layers.forget(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- register once per dirty period
-  }, [dirty, id, message]);
+  }, [dirty, id, message, owner]);
+}
+
+// An in-page editor (a form card opened from a list): it owns one history entry, so Back closes
+// the editor and returns to the list it was opened from instead of leaving the page. Unsaved
+// edits inside it ask first and "leave" closes only this editor. Mount it only while open.
+export function Panel({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const id = useId();
+  useLayer(true, onClose, false, { id, inline: true });
+  return <OwnerContext.Provider value={id}>{children}</OwnerContext.Provider>;
+}
+
+// Back control for nested pages: same behaviour as browser and Telegram Back, never a new entry.
+export function BackButton({ fallback, label, className }: { fallback?: string; label: string; className?: string }) {
+  const layers = useLayers();
+  return (
+    <a
+      href={fallback ?? "#"}
+      data-back=""
+      className={className}
+      aria-label={label}
+      onClick={(event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        layers.back(fallback);
+      }}
+    >
+      <Icon name="back" />
+    </a>
+  );
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -373,7 +515,8 @@ export function Sheet({
   footer?: ReactNode;
   labelledBy?: string;
 }) {
-  const dismiss = useLayer(open, onClose, busy);
+  const id = useId();
+  const dismiss = useLayer(open, onClose, busy, { id });
   const box = useFocusTrap(open);
   const titleId = useId();
   if (!open) return null;
@@ -398,8 +541,10 @@ export function Sheet({
           </button>
         </div>
         <div className="sheet-body">
-          {children}
-          {footer}
+          <OwnerContext.Provider value={id}>
+            {children}
+            {footer}
+          </OwnerContext.Provider>
         </div>
       </div>
     </div>

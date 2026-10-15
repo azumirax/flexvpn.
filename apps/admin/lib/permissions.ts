@@ -84,6 +84,14 @@ const MESSAGES: Record<string, string> = {
   asset_unavailable: "این تصویر برای این کار قابل استفاده نیست.",
   confirmation_mismatch: "نام فایل واردشده با پشتیبان انتخاب‌شده یکسان نیست.",
   insufficient_space: "فضای دیسک برای پشتیبان‌گیری کافی نیست.",
+  // Provider (PasarGuard) failures relayed with their machine code.
+  auth_configuration: "پنل پاسارگارد ورود را نپذیرفت یا تنظیمات سرور با این اتصال یکی نیست. نشانی اتصال باید دقیقاً همان نشانی ثبت‌شده با «sudo flexvpn config set-pasarguard» باشد و کلید API روی سرور معتبر باشد.",
+  timeout: "پنل سرویس‌دهنده در زمان مجاز پاسخ نداد. اتصال سرور به پنل را بررسی و دوباره تلاش کنید.",
+  network: "سرور به پنل سرویس‌دهنده دسترسی ندارد (شبکه، DNS یا گواهی HTTPS). دوباره تلاش کنید.",
+  provider_unavailable: "پنل سرویس‌دهنده در دسترس نیست یا خطای داخلی داد.",
+  malformed_response: "پاسخ پنل سرویس‌دهنده قابل اعتماد نبود؛ نسخهٔ پنل را بررسی کنید.",
+  retryable_read: "خواندن از پنل موقتاً ممکن نشد؛ کمی بعد دوباره تلاش کنید.",
+  unsupported: "این کار در نسخهٔ فعلی پنل پشتیبانی نمی‌شود.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {

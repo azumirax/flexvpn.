@@ -6,7 +6,7 @@ import { useAction, useLoad } from "../../components/hooks";
 import { useAdmin } from "../../components/session";
 import { useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
-import { Field, LoadGate, Notice, PageHeader, StatusChip } from "../../components/ui";
+import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "../../components/ui";
 import { AssetUploader } from "../../components/assets";
 import { contentProblem, type Asset, type ContentState, type TextSlot } from "../../lib/b3";
 import { dateTime } from "../../lib/format";
@@ -15,6 +15,7 @@ import { routeFor } from "../../lib/routes";
 function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; revision: string | null; emojiKeys: string[]; onSaved: () => void }) {
   const [text, setText] = useState(slot.effective);
   const [preview, setPreview] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const action = useAction();
   const toast = useToast();
   // eslint-disable-next-line react-hooks/set-state-in-effect -- adopt the saved text
@@ -25,6 +26,7 @@ function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; re
   const save = async (value: string | null) => {
     const result = await action.run("POST", `/api/admin/content/texts/${slot.key}`, { text: value, expected_revision: revision });
     if (result.ok) {
+      setRestoring(false);
       toast(value === null ? "متن پیش‌فرض بازگردانده شد." : "متن ذخیره شد و از پیام بعدی در ربات استفاده می‌شود.", "good");
       onSaved();
     } else if (!result.ok && result.code === "stale") onSaved();
@@ -49,8 +51,20 @@ function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; re
       <div className="row">
         <button type="button" className="button" disabled={!dirty || Boolean(problem) || action.busy} onClick={() => void save(text)}>ذخیره</button>
         <button type="button" className="button ghost" disabled={Boolean(problem) || action.busy} onClick={() => void check()}>پیش‌نمایش سرور</button>
-        {slot.override !== null ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => void save(null)}>بازگردانی پیش‌فرض</button> : null}
+        {slot.override !== null ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => setRestoring(true)}>بازگردانی پیش‌فرض</button> : null}
       </div>
+      {restoring ? (
+        <ConfirmDialog
+          title="بازگردانی متن پیش‌فرض"
+          summary={`متن ویرایش‌شدهٔ «${slot.label}» کنار گذاشته می‌شود و ربات از پیام بعدی متن پیش‌فرض را نشان می‌دهد.`}
+          confirmLabel="بازگردانی"
+          danger
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void save(null)}
+          onCancel={() => { setRestoring(false); action.clear(); }}
+        />
+      ) : null}
     </section>
   );
 }
@@ -66,9 +80,13 @@ function Banners({ state, onChanged }: { state: ContentState; onChanged: () => v
       onChanged();
     } else if (!result.ok && result.code === "stale") onChanged();
   };
+  const [archiving, setArchiving] = useState<Asset | null>(null);
   const archive = async (id: string) => {
     const result = await action.run("POST", `/api/admin/assets/${id}/archive`);
-    if (result.ok) assets.reload();
+    if (result.ok) {
+      setArchiving(null);
+      assets.reload();
+    }
   };
   const used = new Set(Object.values(state.banners).filter(Boolean));
   return (
@@ -91,12 +109,23 @@ function Banners({ state, onChanged }: { state: ContentState; onChanged: () => v
               {/* eslint-disable-next-line @next/next/no-img-element -- private, authorized no-store relay */}
               <img className="asset-thumb" src={`/api/assets/${asset.id}`} alt={asset.label} loading="lazy" />
               <figcaption className="muted">{asset.label} · {asset.width}×{asset.height} · {dateTime(asset.created_at)}</figcaption>
-              {!used.has(asset.id) ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => void archive(asset.id)}>بایگانی</button> : <span className="muted">در حال استفاده</span>}
+              {!used.has(asset.id) ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => setArchiving(asset)}>بایگانی</button> : <span className="muted">در حال استفاده</span>}
             </figure>
           ))}
         </div>
       </LoadGate>
       <AssetUploader purpose="banner" onUploaded={assets.reload} />
+      {archiving ? (
+        <ConfirmDialog
+          title="بایگانی تصویر"
+          summary={`تصویر «${archiving.label}» از فهرست انتخاب بنر کنار گذاشته می‌شود.`}
+          confirmLabel="بایگانی"
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void archive(archiving.id)}
+          onCancel={() => { setArchiving(null); action.clear(); }}
+        />
+      ) : null}
     </section>
   );
 }

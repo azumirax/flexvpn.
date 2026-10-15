@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import getpass
 import os
+import shutil
 import sys
+import textwrap
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -17,6 +19,11 @@ class Abort(Exception):
 
 class NeedsInput(Abort):
     """A prompt was reached in non-interactive mode."""
+
+
+# Wizard keys. Bot tokens, domains, numbers and paths can never equal them.
+BACK_KEY = "<"
+HELP_KEY = "?"
 
 
 REDACTED = "[REDACTED]"
@@ -74,8 +81,48 @@ class UI:
             self._log = None
 
     # -- output ----------------------------------------------------------------------------
+    @property
+    def width(self) -> int:
+        """Usable line width: the terminal's (SSH and narrow windows included), at most 78."""
+        columns = shutil.get_terminal_size((80, 24)).columns
+        return max(40, min(columns - 2, 78))
+
     def _paint(self, code: str, text: str) -> str:
         return f"\033[{code}m{text}\033[0m" if self.color else text
+
+    def bold(self, text: str) -> str:
+        return self._paint("1", text)
+
+    def dim(self, text: str) -> str:
+        return self._paint("2", text)
+
+    def paragraph(self, text: str, indent: int = 2, hanging: int = 0) -> None:
+        """Wrapped to the terminal width; `hanging` indents continuation lines further."""
+        if not text:
+            self.write("")
+            return
+        lines = textwrap.wrap(
+            text,
+            self.width - indent,
+            subsequent_indent=" " * hanging,
+            break_on_hyphens=False,
+            break_long_words=False,
+        )
+        for line in lines or [""]:
+            self.write(" " * indent + line)
+
+    def pairs(self, rows: Iterable[tuple[str, str]], indent: int = 2) -> None:
+        """Label/value rows: aligned columns when they fit, `label: value` lines otherwise."""
+        rows = list(rows)
+        if not rows:
+            return
+        width = max(len(label) for label, _ in rows)
+        if indent + width + 2 + max(len(value) for _, value in rows) <= self.width:
+            for label, value in rows:
+                self.write(" " * indent + f"{label.ljust(width)}  {value}".rstrip())
+            return
+        for label, value in rows:
+            self.paragraph(f"{label}: {value}", indent=indent, hanging=2)
 
     def write(self, text: str = "") -> None:
         text = self.redact(text)
@@ -84,10 +131,11 @@ class UI:
         self.log(text)
 
     def header(self, title: str) -> None:
-        line = "=" * max(len(title), 40)
+        line = "=" * min(max(len(title), 40), self.width)
         self.write("")
         self.write(self._paint("1;36", line))
-        self.write(self._paint("1;36", title))
+        for part in textwrap.wrap(title, self.width) or [""]:
+            self.write(self._paint("1;36", part))
         self.write(self._paint("1;36", line))
 
     def section(self, title: str) -> None:
@@ -129,6 +177,19 @@ class UI:
             raise NeedsInput(f"Input required in non-interactive mode: {prompt.strip()}")
         try:
             return input(prompt)
+        except EOFError:
+            raise Abort("Input closed.") from None
+
+    def read_line(self, prompt: str) -> str:
+        """One raw answer, stripped. Validation and logging are the caller's."""
+        return self._read(prompt).strip()
+
+    def read_secret(self, prompt: str) -> str:
+        """Hidden input; never echoed, written to the transcript or logged."""
+        if not self.interactive:
+            raise NeedsInput(f"Input required in non-interactive mode: {prompt.strip()}")
+        try:
+            return getpass.getpass(prompt).strip()
         except EOFError:
             raise Abort("Input closed.") from None
 
