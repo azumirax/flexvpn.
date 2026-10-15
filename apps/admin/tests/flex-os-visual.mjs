@@ -30,7 +30,7 @@ const ALL = [
   "resellers.manage", "payment_review.read", "payment_review.accept", "payment_review.reject", "payment_review.cash_credit",
   "sms.read", "sms.manage", "parsers.manage", "payments.manage", "wallet_admin.read", "wallet_admin.adjust", "refunds.read",
   "refunds.review", "refunds.payout", "refunds.policy.manage", "discounts.read", "discounts.manage", "promotional.read",
-  "promotional.grant", "referral.read", "referral.manage", ...B2B_PERMISSIONS,
+  "promotional.grant", "referral.read", "referral.manage", "auto_renew.read", "auto_renew.manage", ...B2B_PERMISSIONS,
 ];
 const PROFILES = {
   owner: { username: "flex_owner_with_a_long_name", is_owner: true, permissions: ALL, scopes: {}, session_expires_at: iso(-600) },
@@ -132,7 +132,9 @@ const routes = (role, url) => {
   if (path === "payments/banks") return [{ id: UUID(320), key: "mellat", name: "ملت", icon_asset_id: null, is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false }, destinations: [{ id: UUID(321), kind: "card", is_active: true, payment_eligible: true, priority: 1, created_at: iso(6000), recipient_name: "نام گیرندهٔ نمونه", number_masked: "•••• 0000" }] }];
   if (path === "catalog/categories") return [{ id: UUID(39), name: "ویژه", description: "پلن‌های پرسرعت با پشتیبانی اولویت‌دار", display_order: 1, state: "available" }, { id: UUID(38), name: "اقتصادی", description: null, display_order: 2, state: "disabled" }];
   if (/^catalog\/categories\/[^/]+\/products$/.test(path)) return [{ id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" }];
-  if (/^catalog\/products\/[^/]+\/versions$/.test(path)) return [{ id: UUID(41), version_number: 3, duration_days: 30, traffic_bytes: 100e9, selling_price_rials: 2_500_000, cost_per_gb_rials: 15_000, availability: "available", is_current: true, created_at: iso(5000) }];
+  if (path === "providers/operations") return q.get("status") === "uncertain" ? [{ id: UUID(87), subscription_id: UUID(21), business_key: UUID(88), term_id: UUID(89), operation_type: "renew", status: "uncertain", created_at: iso(40), started_at: iso(40), completed_at: null, evidence_ref: null, error_code: "provider.timeout" }] : [];
+  if (path.startsWith("auto-renew/")) return { subscription_id: UUID(21), user_id: UUID(1), desired_enabled: true, admin_paused: false, operational_state: "ACTIVE", reason: null, last_evaluated_at: iso(30), attempts: [], history: [] };
+  if (/^catalog\/products\/[^/]+\/versions$/.test(path)) return [{ id: UUID(43), version_number: 2, duration_days: 30, traffic_bytes: 80e9, selling_price_rials: 2_000_000, cost_per_gb_rials: 15_000, availability: "available", is_current: false, created_at: iso(9000) }, { id: UUID(41), version_number: 3, duration_days: 30, traffic_bytes: 100e9, selling_price_rials: 2_500_000, cost_per_gb_rials: 15_000, availability: "available", is_current: true, created_at: iso(5000) }];
   if (path.startsWith("catalog/products/")) return { id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" };
   if (path === "provisioning-profiles") return [{ id: UUID(80), label: "Default — DE", enabled: true, provider_connection_id: UUID(81), provider_group_id: UUID(82), display_order: 1 }];
   if (path === "discount-codes") return [{ id: UUID(90), code: "NOWRUZ1405", enabled: true, revision: 2, updated_at: iso(800), redemptions: 7, settings: { code: "NOWRUZ1405", kind: "percentage", value: 1500, product_ids: [], order_kind: "both", new_user_only: false, starts_at: null, ends_at: null, max_total_uses: 100, max_uses_per_user: 1, enabled: true } }];
@@ -155,6 +157,8 @@ const routes = (role, url) => {
 };
 
 const observedForbidden = [];
+const posted = [];
+let failRefresh = false;
 const observedQueries = [];
 const backend = http.createServer((request, response) => {
   const url = new URL(request.url, "http://backend");
@@ -170,7 +174,17 @@ const backend = http.createServer((request, response) => {
     return;
   }
   if (request.method !== "GET") {
-    response.writeHead(204).end();
+    // Mutations are recorded (P4 audit checks exact payloads) and acknowledged.
+    let body = "";
+    request.on("data", (chunk) => { body += chunk; });
+    request.on("end", () => {
+      posted.push({ path: url.pathname, body: body ? JSON.parse(body) : null });
+      if (url.pathname.endsWith("/groups/refresh") && failRefresh) {
+        response.writeHead(503, { "content-type": "application/json" }).end('{"detail":"auth_configuration"}');
+        return;
+      }
+      response.writeHead(204).end();
+    });
     return;
   }
   if (url.pathname.endsWith("/attachment")) {
@@ -841,7 +855,7 @@ if (run("back")) {
   // D: in-page editor (banks): Back closes it first; dirty edits ask; leaving closes only the editor.
   tab = await open(ctx, "/banks", errors);
   const editor = () => tab.locator("main form.card");
-  record("back: no Back control on a top-level page", !(await topBack(tab).isVisible()));
+  record("back: top-level section shows Back (to Home when opened directly)", await topBack(tab).isVisible());
   await tab.getByRole("button", { name: "افزودن بانک" }).tap();
   await editor().waitFor();
   record("back: editor shows a Back control", await topBack(tab).isVisible());
@@ -877,7 +891,7 @@ if (run("back")) {
   const tctx = await context("owner", { ...devices["Pixel 7"] });
   await tctx.addInitScript(telegramStub({}));
   tab = await open(tctx, "/providers", errors);
-  record("back: Telegram BackButton hidden on a top-level page", !(await tab.evaluate(() => window.__tg.backVisible)));
+  record("back: Telegram BackButton shown on a top-level section", await tab.evaluate(() => window.__tg.backVisible === true));
   await tab.getByRole("button", { name: "ویرایش" }).first().tap();
   await tab.locator("main form.card").waitFor();
   await tab.waitForTimeout(200);
@@ -933,6 +947,70 @@ if (run("back")) {
     record(`back: ${role} Back from ${parent} detail lands on an allowed page`, !(await rtab.isVisible("text=اجازهٔ دسترسی ندارید")));
     await rctx.close();
   }
+}
+
+// P4 audit: provider connection setup, provider failure codes, version selection, auto-renew,
+// Back from a directly opened top-level section, no Back on Home.
+if (run("audit")) {
+  const ctx = await context("owner", { ...devices["Pixel 7"] });
+  const errors = [];
+  let tab = await open(ctx, "/banks", errors);
+  await tab.locator("header.topbar a[data-back]").tap();
+  await tab.waitForURL((url) => new URL(url).pathname === "/");
+  record("audit: Back from a directly opened section goes Home (replacement)", (await tab.evaluate(() => history.state?.flexIndex)) === 0);
+  record("audit: no Back on Home", !(await tab.locator("header.topbar a[data-back]").isVisible()));
+  await tab.close();
+
+  posted.length = 0;
+  tab = await open(ctx, "/providers", errors);
+  await tab.getByRole("button", { name: "ویرایش اتصال" }).tap();
+  const form = tab.locator("main form.card");
+  await form.waitFor();
+  record("audit: connection editor never asks for the API key", (await form.locator("input[type='password']").count()) === 0 && (await form.innerText()).includes("secret://pasarguard/e2-test"));
+  const endpoint = form.locator("input[inputmode='url']");
+  await endpoint.fill("http://panel.example.test");
+  record("audit: non-HTTPS panel URL is refused before saving", await form.getByRole("button", { name: "ذخیره" }).isDisabled());
+  await endpoint.fill("https://panel.example.test:9443");
+  await form.getByRole("button", { name: "ذخیره" }).tap();
+  await tab.locator(".dialog").getByRole("button", { name: "ذخیره" }).tap();
+  await tab.waitForTimeout(500);
+  const saved = posted.find((item) => item.path.endsWith(`/providers/connections/${UUID(81)}/details`));
+  record("audit: connection edit posts the fixed secret reference, no key", saved?.body?.secret_ref === "secret://pasarguard/e2-test" && saved?.body?.endpoint === "https://panel.example.test:9443" && !JSON.stringify(saved?.body ?? {}).toLowerCase().includes("api_key"), JSON.stringify(saved?.body));
+  failRefresh = true;
+  await tab.getByRole("button", { name: "بررسی اتصال و به‌روزرسانی گروه‌ها" }).tap();
+  await tab.waitForSelector("main >> text=set-pasarguard");
+  record("audit: provider auth failure explains the server setting", true);
+  failRefresh = false;
+  record("audit: uncertain provider operations are listed with their service", await tab.locator("#operations a[href^='/services/']").isVisible());
+  await tab.close();
+
+  posted.length = 0;
+  tab = await open(ctx, `/catalog/products/${UUID(40)}`, errors);
+  await tab.getByRole("button", { name: "انتخاب به‌عنوان نسخهٔ فعلی" }).tap();
+  await tab.locator(".dialog").getByRole("button", { name: "انتخاب نسخه" }).tap();
+  await tab.waitForTimeout(400);
+  const chosen = posted.find((item) => item.path.endsWith(`/catalog/products/${UUID(40)}/selection`));
+  record("audit: an earlier available version can be selected again", chosen?.body?.version_id === UUID(43), JSON.stringify(chosen));
+  await tab.close();
+
+  posted.length = 0;
+  tab = await open(ctx, `/services/${UUID(21)}`, errors);
+  await tab.getByRole("button", { name: "توقف تمدید خودکار" }).tap();
+  await tab.locator(".dialog").getByRole("button", { name: "توقف" }).tap();
+  await tab.waitForTimeout(400);
+  const paused = posted.find((item) => item.path.endsWith(`/auto-renew/${UUID(21)}/pause`));
+  record("audit: auto-renew can be paused per service", paused?.body?.paused === true, JSON.stringify(paused));
+  await tab.close();
+  // The simulated provider failure (503) is the only expected console entry.
+  const unexpected = errors.filter((error) => !/status of 503/.test(error));
+  record("audit: no runtime errors", unexpected.length === 0, unexpected.join(" | "));
+  await ctx.close();
+
+  // A restricted reviewer sees no provider or catalog management controls.
+  const rctx = await context("reviewer", { ...devices["Pixel 7"] });
+  const rtab = await open(rctx, "/providers", []);
+  record("audit: reviewer cannot open provider setup", await rtab.isVisible("text=اجازهٔ دسترسی ندارید"));
+  await rctx.close();
 }
 
 // 10. Fulfillment queues: Mission Control → exact filtered orders; Pulse wording.

@@ -213,6 +213,21 @@ export function canAccess(route: AdminRoute, granted: readonly string[]): boolea
   return route.permissions.length === 0 || route.permissions.some((code) => granted.includes(code));
 }
 
+// Nested pages that only create something need the manage permission, not just the section's read
+// permission: a deep link must not show a form whose submit can only be refused.
+const ACTION_PAGES: Readonly<Record<string, readonly string[]>> = {
+  "/admins/new": ["admins.manage"],
+  "/roles/new": ["roles.manage"],
+  "/services/new": ["subscriptions.manage"],
+};
+
+export function canOpen(pathname: string, granted: readonly string[]): boolean {
+  const route = routeFor(pathname);
+  if (route && !canAccess(route, granted)) return false;
+  const extra = ACTION_PAGES[pathname];
+  return !extra || extra.some((code) => granted.includes(code));
+}
+
 export function visibleRoutes(granted: readonly string[]): AdminRoute[] {
   return ADMIN_ROUTES.filter((route) => canAccess(route, granted)).sort((a, b) => a.order - b.order);
 }

@@ -24,6 +24,74 @@ interface Detail extends ServiceRow {
   can_disable: boolean;
   can_enable: boolean;
 }
+interface AutoRenew {
+  subscription_id: string;
+  desired_enabled: boolean;
+  admin_paused?: boolean;
+  operational_state: string;
+  reason?: string | null;
+  last_evaluated_at?: string | null;
+}
+
+const AUTO_RENEW_STATES: Record<string, string> = {
+  ACTIVE: "فعال", ADMIN_PAUSED: "متوقف‌شده توسط ادمین", DISABLED_BY_USER: "خاموش توسط کاربر",
+  WAITING_BALANCE: "در انتظار موجودی", WAITING_TOPUP_CONFIRMATION: "در انتظار تأیید شارژ", AWAITING_FULFILLMENT: "در انتظار تحویل",
+  CYCLE_COMPLETED: "این دوره انجام شد", PLAN_UNAVAILABLE: "پلن در دسترس نیست", SERVICE_UNAVAILABLE: "سرویس قابل تمدید نیست", SOLD_OUT: "موجودی تمام شده",
+};
+
+// Per-service auto-renew (read with auto_renew.read; pause/resume with auto_renew.manage). Pausing
+// only stops automatic renewals; resuming never renews a service whose customer turned it off.
+function AutoRenewCard({ subscriptionId, canManage }: { subscriptionId: string; canManage: boolean }) {
+  const { status, data, reload } = useLoad<AutoRenew>(`/api/admin/auto-renew/${subscriptionId}`);
+  const action = useAction();
+  const [confirm, setConfirm] = useState(false);
+  if (status === "forbidden" || status === "missing") return null;
+  const paused = Boolean(data?.admin_paused);
+  const submit = async () => {
+    const result = await action.run("POST", `/api/admin/auto-renew/${subscriptionId}/pause`, { paused: !paused });
+    if (result.ok) {
+      setConfirm(false);
+      reload();
+    }
+  };
+  return (
+    <section className="card stack" aria-labelledby="auto-renew">
+      <h2 id="auto-renew">تمدید خودکار</h2>
+      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
+        {data ? (
+          <>
+            <dl className="facts">
+              <dt>انتخاب کاربر</dt><dd>{data.desired_enabled ? "روشن" : "خاموش"}</dd>
+              <dt>وضعیت</dt><dd>{AUTO_RENEW_STATES[data.operational_state] ?? data.operational_state}</dd>
+              <dt>توقف ادمین</dt><dd>{paused ? "بله" : "خیر"}</dd>
+              <dt>آخرین بررسی</dt><dd>{dateTime(data.last_evaluated_at ?? null)}</dd>
+            </dl>
+            {canManage && data.desired_enabled ? (
+              <div className="row">
+                <button type="button" className={`button small${paused ? "" : " ghost"}`} onClick={() => setConfirm(true)}>
+                  {paused ? "ادامهٔ تمدید خودکار" : "توقف تمدید خودکار"}
+                </button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </LoadGate>
+      {confirm ? (
+        <ConfirmDialog
+          title={paused ? "ادامهٔ تمدید خودکار" : "توقف تمدید خودکار"}
+          summary={paused ? "تمدید خودکار این سرویس طبق انتخاب کاربر دوباره بررسی می‌شود." : "تا ادامهٔ دوباره، این سرویس به‌طور خودکار تمدید نمی‌شود. انتخاب کاربر و سرویس فعلی تغییری نمی‌کند."}
+          confirmLabel={paused ? "ادامه" : "توقف"}
+          danger={!paused}
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirm(false); action.clear(); }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 interface HistoryItem {
   id: string;
   state: string;
@@ -112,6 +180,9 @@ export default function ServiceDetail() {
               </ul>
               {history.data && history.data.length === 0 ? <p className="muted">رویدادی ثبت نشده است.</p> : null}
             </section>
+            {profile.permissions.includes("auto_renew.read") ? (
+              <AutoRenewCard subscriptionId={id} canManage={profile.permissions.includes("auto_renew.manage")} />
+            ) : null}
           </div>
         ) : null}
       </LoadGate>

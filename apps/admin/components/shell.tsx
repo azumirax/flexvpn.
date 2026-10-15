@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { actionItems } from "../lib/operations";
-import { backTarget, canAccess, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute } from "../lib/routes";
+import { backTarget, canOpen, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute } from "../lib/routes";
 import { BackButton, Sheet, useLayers } from "./layers";
 import { OverviewProvider, useOverview } from "./overview";
 import { useAdmin } from "./session";
@@ -39,7 +39,7 @@ function Frame({ children }: { children: ReactNode }) {
   const waiting = useWaiting();
   const granted = profile.permissions;
   const current = routeFor(pathname);
-  const allowed = !current || canAccess(current, granted);
+  const allowed = canOpen(pathname, granted);
   const groups = useMemo(() => workspaces(granted), [granted]);
   const tabs = mobileTabs(granted);
   const space = workspaceFor(pathname);

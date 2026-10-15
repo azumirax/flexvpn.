@@ -4,13 +4,13 @@ import http from "node:http";
 
 import { AUDIT_ACTIONS, actionLabel, actorLabel, auditQuery } from "../lib/audit.ts";
 import { buildVersion } from "../lib/catalog.ts";
-import { customerQuery, EMPTY_CUSTOMER_FILTERS } from "../lib/customers.ts";
+import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
 import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, backStep, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { ADMIN_ROUTES, backStep, canAccess, canOpen, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
@@ -113,6 +113,11 @@ assert.equal(canAccess(routeFor("/broadcasts/x"), ["support.manage"]), false);
 assert.equal(parentPath("/support/x"), "/support");
 assert.equal(parentPath("/broadcasts/x"), "/broadcasts");
 
+// --- P4 audit: Telegram IDs beyond 2^53 would round to another ID; they are refused instead.
+assert.equal(telegramIdValue("100000001"), 100000001);
+assert.equal(telegramIdValue("9007199254740991"), 9007199254740991);
+for (const bad of ["9007199254740993", "123456789012345678", "0123", "", "12a"]) assert.equal(telegramIdValue(bad), null, bad);
+
 // --- P4 U06: one Back rule. Open layers and earlier Admin entries go back through history; a
 // page opened directly is replaced by its parent (never pushed, so Back cannot loop); a
 // top-level page opened directly has nowhere to go inside the Admin.
@@ -123,6 +128,14 @@ assert.deepEqual(backStep(0, 0, "/broadcasts/x", "/broadcasts?tab=history"), { k
 assert.deepEqual(backStep(0, 0, "/finance/journal/x"), { kind: "replace", href: "/finance" });
 assert.deepEqual(backStep(0, 0, "/orders"), { kind: "replace", href: "/" });
 assert.deepEqual(backStep(0, 0, "/"), { kind: "none" });
+// Create pages need the manage permission even on a deep link; detail pages keep the section's.
+assert.equal(canOpen("/admins/new", ["admins.read"]), false);
+assert.equal(canOpen("/admins/new", ["admins.read", "admins.manage"]), true);
+assert.equal(canOpen("/roles/new", ["roles.read"]), false);
+assert.equal(canOpen("/services/new", ["subscriptions.read"]), false);
+assert.equal(canOpen("/services/x", ["subscriptions.read"]), true);
+assert.equal(canOpen("/orders", []), false);
+assert.equal(canOpen("/profile", []), true);
 // Every nested page has a parent, and the parent needs exactly the permissions of the nested page
 // (no Back target a restricted admin could not open).
 for (const nested of ["/admins/x", "/admins/new", "/broadcasts/x", "/catalog/products/x", "/customers/x", "/finance/journal/x", "/inventory/x", "/notifications/x", "/orders/x", "/payments/x", "/refunds/x", "/roles/x", "/roles/new", "/services/x", "/services/new", "/sms/x", "/support/x", "/test-offers/x", "/wallets/x"]) {
