@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { backStep, parentPath } from "../lib/routes";
+import { backStep, backTarget, parentPath } from "../lib/routes";
 import { supports, telegram } from "./platform";
 import { Icon } from "./icons";
 
@@ -327,8 +327,8 @@ export function LayerProvider({ children }: { children: ReactNode }) {
     [depth, panels, sync, guardMessage, leaveAll, closeFrom, release, router],
   );
 
-  // Telegram BackButton mirrors the same rule: visible for an open layer or a nested page.
-  const parent = parentPath(pathname);
+  // Telegram BackButton mirrors the same rule: visible for an open layer or any page but Home.
+  const parent = backTarget(pathname);
   useEffect(() => {
     const app = telegram();
     if (!supports(app, "backButton") || !app?.BackButton) return;

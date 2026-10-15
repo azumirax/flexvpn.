@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { actionItems } from "../lib/operations";
-import { canAccess, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute } from "../lib/routes";
+import { backTarget, canAccess, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute } from "../lib/routes";
 import { BackButton, Sheet, useLayers } from "./layers";
 import { OverviewProvider, useOverview } from "./overview";
 import { useAdmin } from "./session";
@@ -48,9 +48,11 @@ function Frame({ children }: { children: ReactNode }) {
   const name = profile.username ? `@${profile.username}` : "مدیر";
   const moreActive = !tabs.some((route) => isActive(route, pathname));
   const { panels } = useLayers();
-  // Back is shown on nested pages and while an in-page editor is open (Back closes it first).
-  const backLabel = panels > 0 ? "بازگشت" : `بازگشت به ${parentRoute?.title ?? "فهرست"}`;
-  const showBack = Boolean(parent) || panels > 0;
+  // Back on every page except Home (and while an in-page editor is open, which Back closes first).
+  // Without earlier Admin history it goes to the parent list, or Home for a top-level section.
+  const fallback = backTarget(pathname);
+  const backLabel = panels > 0 ? "بازگشت" : `بازگشت به ${parent ? (parentRoute?.title ?? "فهرست") : "خانه"}`;
+  const showBack = fallback !== null || panels > 0;
 
   // Desktop: Ctrl/Cmd+K, or "/" outside text fields, opens Spotlight.
   useEffect(() => {
@@ -85,7 +87,7 @@ function Frame({ children }: { children: ReactNode }) {
       <a href="#main" className="visually-hidden">پرش به محتوا</a>
       <header className="topbar">
         {showBack ? (
-          <BackButton fallback={parent ?? undefined} label={backLabel} className="icon-button mobile-only" />
+          <BackButton fallback={fallback ?? undefined} label={backLabel} className="icon-button mobile-only" />
         ) : (
           <span className="brand mobile-only" aria-hidden="true">
             <span className="brand-mark"><Icon name="spark" size={18} /></span>
@@ -128,7 +130,7 @@ function Frame({ children }: { children: ReactNode }) {
       <main id="main" className="content" tabIndex={-1}>
         {current && current.path !== "/" ? (
           <nav className="page-context" aria-label="مسیر صفحه">
-            {showBack ? <BackButton fallback={parent ?? undefined} label={backLabel} className="context-back" /> : null}
+            {showBack ? <BackButton fallback={fallback ?? undefined} label={backLabel} className="context-back" /> : null}
             {space && space.title !== current.title ? (
               <>
                 <span>{space.title}</span>

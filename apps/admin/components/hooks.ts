@@ -73,7 +73,7 @@ export function useAction(): ActionState {
                 ? errorMessage(result.code)
                 : result.reason === "invalid"
                   ? errorMessage("invalid")
-                  : errorMessage(undefined),
+                  : errorMessage(result.code),
         );
       }
       inflight.current = false;

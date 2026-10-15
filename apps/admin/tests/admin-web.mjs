@@ -9,7 +9,7 @@ import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
-import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts";
+import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
 import { ADMIN_ROUTES, backStep, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
@@ -121,7 +121,7 @@ assert.deepEqual(backStep(0, 3, "/customers/x"), { kind: "history" });
 assert.deepEqual(backStep(0, 0, "/customers/x"), { kind: "replace", href: "/customers" });
 assert.deepEqual(backStep(0, 0, "/broadcasts/x", "/broadcasts?tab=history"), { kind: "replace", href: "/broadcasts?tab=history" });
 assert.deepEqual(backStep(0, 0, "/finance/journal/x"), { kind: "replace", href: "/finance" });
-assert.deepEqual(backStep(0, 0, "/orders"), { kind: "none" });
+assert.deepEqual(backStep(0, 0, "/orders"), { kind: "replace", href: "/" });
 assert.deepEqual(backStep(0, 0, "/"), { kind: "none" });
 // Every nested page has a parent, and the parent needs exactly the permissions of the nested page
 // (no Back target a restricted admin could not open).
@@ -416,13 +416,21 @@ for (const [method, path] of [
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 for (const [method, path] of [
   ["DELETE", `customers/${uuid}`], ["GET", "session/current"], ["POST", "auth/telegram"],
-  ["GET", `payments/sms/${uuid}/raw`], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
+  ["GET", `payments/sms/${uuid}/raw`], ["GET", `customers/${uuid}/../audit`], ["POST", `providers/connections/${uuid}/groups`],
+  ["POST", `providers/groups/${uuid}/details`], ["POST", "providers/mappings"], ["POST", `catalog/products/${uuid}/current`],
   ["GET", "customers/not-a-uuid"], ["GET", "customer-controls/broadcasts"], ["GET", "audit"],
   ["GET", `payments/reviews/${uuid}/receipts/${uuid}`], ["POST", "customer-controls/notifications"],
   ["POST", `wallets/${uuid}`], ["GET", "refunds/not-a-uuid"], ["POST", `payments/reviews/${uuid}`],
   ["PUT", "payments/policy"], ["POST", "customer-controls/notification-templates"],
   ["POST", `providers/mappings/${uuid}/enabled`], ["GET", "customers/"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+// P4 audit: PasarGuard connection setup, version selection, provider operations and auto-renew.
+for (const [method, path] of [
+  ["POST", "providers/connections"], ["POST", `providers/connections/${uuid}/details`], ["GET", "providers/operations"],
+  ["POST", `catalog/products/${uuid}/selection`], ["GET", `auto-renew/${uuid}`], ["POST", `auto-renew/${uuid}/pause`],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+assert.equal(machineCode("auth_configuration"), "auth_configuration");
+assert.equal(machineCode("Provider endpoint requires HTTPS"), null);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");
 for (const bad of ["admin_id=1", "page=1&page=2", "username=a%20b", "page=%3Cx%3E"]) assert.equal(safeQuery(new URLSearchParams(bad)), null, bad);
 // Flex OS adapters: read-only, GET only; Spotlight `q` accepts Persian text but nothing else.

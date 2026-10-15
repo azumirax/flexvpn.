@@ -256,12 +256,18 @@ export function parentPath(pathname: string): string | null {
 
 // The one Back rule shared by the topbar, in-page Back links, browser/Android Back and Telegram's
 // BackButton: close the top layer, else return to the previous Admin entry, else (a page opened
-// directly) replace it with its parent list. Never pushes, so Back cannot loop.
+// directly) replace it with its parent list, or Home for a top-level section. Never pushes, so
+// Back cannot loop. Home itself is the root: no Back there.
 export type BackStep = { kind: "history" } | { kind: "replace"; href: string } | { kind: "none" };
+
+export function backTarget(pathname: string): string | null {
+  if (pathname === "/") return null;
+  return parentPath(pathname) ?? "/";
+}
 
 export function backStep(openLayers: number, historyIndex: number, pathname: string, fallback?: string): BackStep {
   if (openLayers > 0 || historyIndex > 0) return { kind: "history" };
-  const target = fallback ?? parentPath(pathname);
+  const target = fallback ?? backTarget(pathname);
   return target && target !== pathname ? { kind: "replace", href: target } : { kind: "none" };
 }
 

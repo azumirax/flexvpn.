@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -38,6 +38,7 @@ from flexvpn.provisioning import ManualServiceInput
 
 router = APIRouter(prefix="/admin", tags=["subscriptions/providers"])
 Limit = Annotated[int, Query(ge=1, le=200)]
+OperationStatus = Literal["pending", "running", "succeeded", "failed", "uncertain", "refunded"]
 Offset = Annotated[int, Query(ge=0)]
 
 
@@ -488,6 +489,7 @@ def operations(
     session: Database,
     actor: CurrentAdmin,
     subscription_id: UUID | None = None,
+    status: OperationStatus | None = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> list[ProviderOperation]:
@@ -495,6 +497,9 @@ def operations(
     query = select(ProviderOperation).order_by(ProviderOperation.created_at, ProviderOperation.id)
     if subscription_id is not None:
         query = query.where(ProviderOperation.subscription_id == subscription_id)
+    if status is not None:
+        # Lets Mission Control's "uncertain operations" signal open exactly those operations.
+        query = query.where(ProviderOperation.status == status)
     return list(session.scalars(query.limit(limit).offset(offset)))
 
 
