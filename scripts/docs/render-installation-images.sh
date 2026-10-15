@@ -8,10 +8,12 @@ out="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/docs/assets/installatio
 r() { python3 "$(dirname "${BASH_SOURCE[0]}")/render_terminal.py" "$src/$1" "$out/$2" "${@:3}"; }
 r preflight-busy.txt terminal-preflight-busy-server.svg --title "scripts/preflight.sh on a busy test server (read-only)" --start "^--- Ports ---" --end "Nothing on this server was changed"
 r prereq-2204.txt terminal-prerequisites.svg --title "Step 2: prerequisites on a clean Ubuntu 22.04 test server" --start "Step 2: Prerequisites" --end "Start Docker, then rerun"
-r install-docs.txt terminal-telegram-notice.svg --title "Step 3: Telegram preparation notice" --start "Before you continue" --end "Have you created the bot"
-r install-docs.txt terminal-wizard-1.svg --title "Configuration wizard (1/2)" --start "^FlexVPN configuration" --end "These origins are fixed"
-r install-docs.txt terminal-wizard-2.svg --title "Configuration wizard (2/2)" --start "^--- Local ports ---" --end "Telegram checks skipped"
-r install-docs.txt terminal-review.svg --title "Step 4: final check and redacted review" --start "Step 4: Final server check" --end "Apply this configuration now"
+# The wizard pictures come from tests/e2e/wizard_harness.py driven by drive.py (synthetic server
+# facts, nothing applied); see the P4 evidence ledger for the exact answer script.
+r wizard-docs.txt terminal-telegram-notice.svg --title "Step 3: Telegram preparation notice" --start "Before you continue" --end "Have you created the bot"
+r wizard-docs.txt terminal-wizard-1.svg --title "Configuration wizard (1/2): Back with <, hidden token, HTTPS and domains" --start "^--- Instance ---" --end "These origins are fixed" --max-lines 80
+r wizard-docs.txt terminal-wizard-2.svg --title "Configuration wizard (2/2)" --start "^--- Local ports ---" --end "\[Y/n\]: n" --max-lines 80
+r wizard-docs.txt terminal-review.svg --title "Step 4: numbered review; nothing changes before Apply" --start "^Review: nothing has been changed yet" --end "Q to quit: 3" --max-lines 70
 r install-docs.txt terminal-install-progress.svg --title "Step 5: installation phases and health" --start "Step 5: Installing" --end "Bot: |Guides:" --max-lines 70
 r cap-status.txt terminal-manager-status.svg --title "sudo flexvpn status" --max-lines 70
 r menu.txt terminal-manager-menu.svg --title "sudo flexvpn (interactive menu)" --start "^=+$" --end "Select an option: 1"

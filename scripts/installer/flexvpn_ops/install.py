@@ -23,6 +23,7 @@ from flexvpn_ops import (
     proxy,
     system,
     telegram,
+    wizard,
 )
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.manifest import Instance
@@ -32,6 +33,7 @@ from flexvpn_ops.ui import UI, Abort
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PREFIX = Path("/opt/flexvpn")
 BACKUP_PREFIX = Path(os.environ.get("FLEXVPN_OPS_BACKUP_PREFIX", "/var/backups/flexvpn"))
+STEPS = 5
 PHASES = (
     "directories",
     "source",
@@ -73,7 +75,9 @@ class Answers:
     pasarguard_api_key: str = ""
     backup_bot_token: str = ""
     backup_chat_id: str = ""
-    telegram_checks: bool = False
+    telegram_checks: bool = True
+    use_pasarguard: bool = False
+    use_backup_bot: bool = False
     install_caddy: bool = False
 
     @property
@@ -83,6 +87,15 @@ class Answers:
     @property
     def payment_origin(self) -> str:
         return config.origin(self.payment_host, self.https_port)
+
+    def drop_disabled(self) -> None:
+        """Answers kept for Back/edit but switched off before Apply are not applied."""
+        if not self.use_pasarguard:
+            self.pasarguard_origin = self.pasarguard_api_key = ""
+        if not self.use_backup_bot:
+            self.backup_bot_token = self.backup_chat_id = ""
+        if self.proxy_mode != "nginx":
+            self.certs = {}
 
 
 # -- source repository ----------------------------------------------------------------------
@@ -169,6 +182,12 @@ def instance_using_bot(bot_id: int) -> str | None:
     return None
 
 
+def check_instance_free(name: str) -> str:
+    if name in manifest.registered():
+        raise InstallError(f"An instance named '{name}' is already installed.")
+    return name
+
+
 def check_bot_unused(token: str) -> str:
     owner = instance_using_bot(config.bot_id_of(token))
     if owner:
@@ -181,50 +200,57 @@ def check_bot_unused(token: str) -> str:
 
 def telegram_notice(ui: UI) -> None:
     ui.header("Before you continue: prepare your Telegram bot")
-    ui.write("  1. In Telegram, open @BotFather, send /newbot (or /mybots for an existing bot)")
-    ui.write("     and copy the bot token. Keep it private: anyone with it controls the bot.")
-    ui.write("  2. Open YOUR new bot in Telegram with the account that will own FlexVPN and")
-    ui.write("     press START (or send /start).")
-    ui.write("     Telegram bots cannot start a private chat with someone who never started")
-    ui.write("     them, so without this step the bot cannot message you.")
-    ui.write("  3. Find your numeric Telegram user ID (digits only, e.g. 123456789). A @username")
-    ui.write("     is not an ID and never proves ownership.")
+    for number, text in enumerate(
+        (
+            "In Telegram, open @BotFather, send /newbot (or /mybots for an existing bot) and copy the "
+            "bot token. Keep it private: anyone with it controls the bot.",
+            "Open YOUR new bot in Telegram with the account that will own FlexVPN and press START (or "
+            "send /start). Telegram bots cannot start a private chat with someone who never started "
+            "them, so without this step the bot cannot message you.",
+            "Find your numeric Telegram user ID (digits only, e.g. 123456789). A @username is not an "
+            "ID and never proves ownership.",
+        ),
+        start=1,
+    ):
+        ui.paragraph(f"{number}. {text}", hanging=3)
     ui.write("")
-    ui.write("  Pressing START does not configure anything by itself: the bot answers only after")
-    ui.write("  this installation finishes and its services are running.")
-    ui.write("  Do not run this token in another bot program at the same time: Telegram delivers")
-    ui.write("  updates to only one consumer, and two would conflict.")
+    ui.paragraph(
+        "Pressing START does not configure anything by itself: the bot answers only after this "
+        "installation finishes and its services are running. Do not run this token in another bot "
+        "program at the same time: Telegram delivers updates to only one consumer."
+    )
 
 
-def _ask_ports(ui: UI, answers: Answers, listeners: list[Any]) -> None:
+PORT_LABELS = {"api": "API (private)", "admin": "Admin web app", "payment": "Payment Mini App"}
+PROXY_OPTIONS = (
+    ("caddy", "Caddy on this server: automatic HTTPS (installs Caddy if missing, or adds a site file to your Caddy)"),
+    ("nginx", "Existing Nginx: adds FlexVPN server blocks; you provide existing certificate files"),
+    ("manual", "Manual: route snippets for your own proxy or tunnel; you configure it yourself"),
+)
+CERT_KEYS = (
+    ("admin_cert", "admin", "certificate", "fullchain.pem"),
+    ("admin_key", "admin", "private key", "privkey.pem"),
+    ("payment_cert", "payment", "certificate", "fullchain.pem"),
+    ("payment_key", "payment", "private key", "privkey.pem"),
+)
+
+
+def wizard_steps(ui: UI, answers: Answers, report: preflight.Report, wiz: wizard.Wizard) -> list[wizard.Step]:
+    """Every pre-apply question. Values are read from and written to `answers` only."""
     from flexvpn_ops import ports as port_tools
 
-    taken: set[int] = set()
-    for service, label in (("api", "API (private)"), ("admin", "Admin web app"), ("payment", "Payment Mini App")):
-        default = preflight.free_port_suggestion(listeners, answers.ports[service], taken)
-
-        def validate(value: str, service: str = service) -> str:
-            number = config.port(value)
-            if number in taken:
-                raise ValueError("Each service needs its own port.")
-            clash = port_tools.conflicts(listeners, number)
-            if clash:
-                raise ValueError(f"127.0.0.1:{number} is in use by {clash[0].process_label}.")
-            return str(number)
-
-        number = int(ui.ask(f"  Loopback port for the {label}", default=str(default), validate=validate))
-        answers.ports[service] = number
-        taken.add(number)
-
-
-def wizard(ui: UI, runner: Runner, answers: Answers, report: preflight.Report) -> None:
-    ui.header("FlexVPN configuration")
-    ui.write("  Required values are marked [required]; press Enter to accept a [default].")
-
-    ui.section("Instance")
-    ui.write("  [required] Instance name: identifies this installation (Compose project, data")
-    ui.write("  volumes, directories). Use another name for a second independent installation.")
+    Step = wizard.Step
     existing = set(manifest.registered())
+    listeners = port_tools.tcp_listeners()
+    owners = report.facts.get("web_port_owners", {})
+    detected = [check.detail for check in report.checks if check.id == "proxy"]
+
+    def attr(name: str) -> dict[str, Any]:
+        return {"load": lambda: getattr(answers, name), "store": lambda value: setattr(answers, name, value)}
+
+    def show_detected() -> None:
+        for detail in detected:
+            ui.info(f"Detected: {detail}")
 
     def validate_name(value: str) -> str:
         name = config.instance_name(value)
@@ -232,66 +258,26 @@ def wizard(ui: UI, runner: Runner, answers: Answers, report: preflight.Report) -
             raise ValueError(f"An instance named '{name}' is already installed.")
         return name
 
-    answers.instance = ui.ask("  Instance name", default=answers.instance, validate=validate_name)
-    ui.write("  [required] Install directory: code, private settings and state of this instance.")
-    answers.base_dir = Path(
-        ui.ask(
-            "  Install directory",
-            default=str(DEFAULT_PREFIX / answers.instance),
-            validate=lambda value: str(config.base_dir(value)),
-        )
-    )
+    def validate_token(value: str) -> str:
+        return check_bot_unused(config.bot_token(value))
 
-    ui.section("Telegram bot")
-    ui.write("  [required] Bot token from @BotFather. Shape: 123456789:AA... It is hidden while you")
-    ui.write("  type and stored only in the instance's private configuration volume.")
-    answers.bot_token = ui.ask_secret("  Bot token", validate=lambda value: check_bot_unused(config.bot_token(value)))
-    bot_id = config.bot_id_of(answers.bot_token)
-    ui.write("  [required] Main owner's numeric Telegram user ID (the account that pressed START).")
-
-    def validate_owner(value: str) -> str:
+    def validate_owner(value: str) -> int:
         number = config.telegram_id(value)
-        if number == bot_id:
+        if answers.bot_token and number == config.bot_id_of(answers.bot_token):
             raise ValueError("That is the bot's own ID; enter your personal account's ID.")
-        return str(number)
+        return number
 
-    answers.owner_telegram_id = int(ui.ask("  Owner Telegram ID", validate=validate_owner))
-    ui.write("  [optional] Owner @username, descriptive only (never used to prove ownership).")
-    answers.owner_username = ui.ask("  Owner username", default="", allow_empty=True, validate=config.telegram_username)
+    def foreign_https_owner() -> bool:
+        proxy_name = {"caddy": "caddy", "nginx": "nginx"}.get(answers.proxy_mode)
+        return bool(proxy_name and set(owners.get(443, [])) - {proxy_name})
 
-    ui.section("Domains and HTTPS")
-    recommendation = report.facts.get("proxy_recommendation", "manual")
-    ui.write("  Telegram opens the Admin and the payment Mini App only over valid HTTPS.")
-    ui.write("  You need two DNS names (A/AAAA records) pointing to this server, for example")
-    ui.write("  admin.your-domain.com and pay.your-domain.com.")
-    options = [
-        (
-            "caddy",
-            "Caddy on this server: automatic HTTPS (installs Caddy if missing, or adds a site file to your Caddy)",
-        ),
-        ("nginx", "Existing Nginx: add FlexVPN server blocks (you provide existing certificate files)"),
-        ("manual", "Manual: generate route snippets for your existing proxy/tunnel; configure it yourself"),
-    ]
-    default_mode = {"caddy": "caddy", "caddy-alt-port": "caddy", "nginx": "nginx"}.get(recommendation, "manual")
-    for check in report.checks:
-        if check.id == "proxy":
-            ui.write(f"  Detected: {check.detail}")
-    answers.proxy_mode = ui.choose("  How should HTTPS reach FlexVPN?", options, default_mode)
-    owners = report.facts.get("web_port_owners", {})
-    # Never propose the HTTPS port of another program: FlexVPN does not displace it.
-    proxy_name = {"caddy": "caddy", "nginx": "nginx"}.get(answers.proxy_mode)
-    foreign_443 = set(owners.get(443, [])) - {proxy_name} if proxy_name else set()
-    default_https = 8443 if foreign_443 else 443
-    if answers.proxy_mode == "caddy" and foreign_443:
-        ui.warn(
-            "Port 443 is used by another program; Caddy will use a different HTTPS port. FlexVPN never displaces it."
-        )
-    answers.https_port = int(
-        ui.ask("  Public HTTPS port", default=str(default_https), validate=lambda v: str(config.https_port(v)))
-    )
-    if answers.proxy_mode == "caddy" and answers.https_port != 443 and set(owners.get(80, [])) - {"caddy"}:
-        ui.warn("Port 80 is busy: Caddy needs port 80 (or 443) to obtain certificates. Consider manual mode.")
-    answers.admin_host = ui.ask("  [required] Admin domain (e.g. admin.example.com)", validate=config.domain)
+    def https_note() -> None:
+        if answers.proxy_mode == "caddy" and foreign_https_owner():
+            ui.warn("Port 443 is used by another program; FlexVPN never displaces it, so Caddy needs another port.")
+
+    def https_after(value: int) -> None:
+        if answers.proxy_mode == "caddy" and value != 443 and set(owners.get(80, [])) - {"caddy"}:
+            ui.warn("Port 80 is busy: Caddy needs port 80 (or 443) to obtain certificates. Consider manual mode.")
 
     def validate_payment(value: str) -> str:
         host = config.domain(value)
@@ -299,69 +285,274 @@ def wizard(ui: UI, runner: Runner, answers: Answers, report: preflight.Report) -
             raise ValueError("Use a different name than the Admin domain.")
         return host
 
-    answers.payment_host = ui.ask(
-        "  [required] Payment Mini App domain (e.g. pay.example.com)", validate=validate_payment
-    )
-    for host in (answers.admin_host, answers.payment_host):
+    def domains_after(host: str) -> None:
         if config.is_reserved_domain(host):
             ui.warn(f"{host} is a reserved example name and can never receive a public certificate.")
-    ui.info(f"Admin origin:   {answers.admin_origin}")
-    ui.info(f"Payment origin: {answers.payment_origin}")
-    ui.info("These origins are fixed after installation (the bootstrap refuses later changes).")
-    if answers.proxy_mode == "nginx":
-        ui.write("  [required for Nginx] Existing certificate files, e.g. /etc/letsencrypt/live/<name>/fullchain.pem")
-        for host, prefix in ((answers.admin_host, "admin"), (answers.payment_host, "payment")):
-            for kind, example in (("cert", "fullchain.pem"), ("key", "privkey.pem")):
-                answers.certs[f"{prefix}_{kind}"] = ui.ask(
-                    f"  {host} {('certificate' if kind == 'cert' else 'private key')} ({example})",
-                    validate=_existing_file,
-                )
+        if answers.admin_host and answers.payment_host and answers.admin_host != answers.payment_host:
+            ui.pairs([("Admin origin", answers.admin_origin), ("Payment origin", answers.payment_origin)])
+            ui.paragraph("These origins are fixed after installation (the bootstrap refuses later changes).")
 
-    ui.section("Local ports")
-    ui.write("  FlexVPN publishes three services on 127.0.0.1 only, for the reverse proxy.")
-    ui.write("  Its database and Redis are never published on the host.")
-    from flexvpn_ops import ports as port_tools
+    def cert_step(key: str, site: str, kind: str, example: str) -> wizard.Step:
+        host = (lambda: answers.admin_host) if site == "admin" else (lambda: answers.payment_host)
+        return Step(
+            key=f"cert_{key}",
+            section="Domains and HTTPS",
+            label=f"{site.capitalize()} {kind}",
+            help=f"Existing {kind} file for the {site} domain, for example /etc/letsencrypt/live/<name>/{example}.",
+            load=lambda: answers.certs.get(key, ""),
+            store=lambda value: answers.certs.__setitem__(key, value),
+            parse=_existing_file,
+            when=lambda: answers.proxy_mode == "nginx",
+            depends=(f"{site}_host",),
+            before=lambda: ui.info(f"Domain: {host()}"),
+        )
 
-    _ask_ports(ui, answers, port_tools.tcp_listeners())
+    def port_step(service: str) -> wizard.Step:
+        def others() -> set[int]:
+            return {answers.ports[name] for name in PORT_LABELS if name != service and f"port_{name}" in wiz.answered}
 
-    ui.section("Safe start")
-    ui.write("  Maintenance mode shows customers a maintenance message while you set up plans,")
-    ui.write("  banks and cards in the Admin. Admins are not affected. You open the bot later with")
-    ui.write("  `sudo flexvpn bot open` (or the Admin's bot settings).")
-    answers.maintenance_on_start = ui.confirm("  Start the customer bot in maintenance mode?", default=True)
-    ui.write("  Telegram delivers a bot's updates to one program only. If another program still uses")
-    ui.write("  this token, answer No, stop that program first, then run `sudo flexvpn start bot`.")
-    answers.start_bot = ui.confirm("  Start the Telegram bot at the end of the installation?", default=True)
+        def validate(value: str) -> int:
+            number = config.port(value)
+            if number in others():
+                raise ValueError("Each service needs its own port.")
+            clash = port_tools.conflicts(listeners, number)
+            if clash:
+                raise ValueError(f"127.0.0.1:{number} is in use by {clash[0].process_label}.")
+            return number
 
-    ui.section("Optional: Android SMS gateway")
-    ui.write("  Automatic card-to-card matching uses an Android phone running SMS Gateway for")
-    ui.write("  Android (v1.77.0 was verified) that posts bank SMS to")
-    ui.write(f"  {answers.admin_origin}/webhooks/sms/<device-id> over HTTPS. Devices, signing keys")
-    ui.write("  and bank senders are configured later in the Admin; nothing is needed now.")
-    ui.write("  Without it every receipt is reviewed manually by an admin (slower, still safe).")
-    answers.sms_gateway_planned = ui.confirm("  Do you plan to use the SMS gateway?", default=False)
+        def default() -> str:
+            return str(preflight.free_port_suggestion(listeners, config.DEFAULT_PORTS[service], others()))
 
-    ui.section("Optional: PasarGuard panel")
-    ui.write("  FlexVPN reads the PasarGuard credentials from this server's private settings. Provider")
-    ui.write("  changes (create/renew/delete users) stay DISABLED until you enable them after testing.")
-    ui.write("  In the Admin, the provider connection must use the same panel URL and the secret")
-    ui.write("  reference secret://pasarguard/e2-test.")
-    if ui.confirm("  Configure PasarGuard credentials now?", default=False):
-        answers.pasarguard_origin = ui.ask("  Panel URL (https://...)", validate=config.https_origin)
-        answers.pasarguard_api_key = ui.ask_secret("  Panel API key", validate=config.api_key)
+        return Step(
+            key=f"port_{service}",
+            section="Local ports",
+            label=f"{PORT_LABELS[service]} port",
+            help=(
+                "FlexVPN publishes three services on 127.0.0.1 only, for the reverse proxy; the "
+                "database and Redis are never published."
+                if service == "api"
+                else ""
+            ),
+            load=lambda: answers.ports[service],
+            store=lambda value: answers.ports.__setitem__(service, value),
+            parse=validate,
+            default=default,
+        )
 
-    ui.section("Optional: backup delivery bot")
-    ui.write("  Scheduled backup archives can also be sent to a dedicated Telegram bot/chat.")
-    if ui.confirm("  Configure a dedicated backup bot now?", default=False):
+    def pasarguard_enabled() -> bool:
+        return answers.use_pasarguard
 
-        def validate_backup_token(value: str) -> str:
-            token = config.bot_token(value)
-            if token == answers.bot_token:
-                raise ValueError("Use a separate bot for backups, not the customer bot.")
-            return token
+    def backup_enabled() -> bool:
+        return answers.use_backup_bot
 
-        answers.backup_bot_token = ui.ask_secret("  Backup bot token", validate=validate_backup_token)
-        answers.backup_chat_id = str(ui.ask("  Backup chat ID", validate=lambda v: str(config.chat_id(v))))
+    def validate_backup_token(value: str) -> str:
+        token = config.bot_token(value)
+        if token == answers.bot_token:
+            raise ValueError("Use a separate bot for backups, not the customer bot.")
+        return token
+
+    yes_no = {"yes": True, "no": False}
+    return [
+        Step(
+            key="instance",
+            section="Instance",
+            label="Instance name",
+            help="Identifies this installation (Compose project, data volumes, directories). "
+            "Use another name for a second, independent installation.",
+            parse=validate_name,
+            default=lambda: "main" if "main" not in existing else None,
+            **attr("instance"),
+        ),
+        Step(
+            key="base_dir",
+            section="Instance",
+            label="Install directory",
+            help="Holds the code, private settings and state of this instance.",
+            parse=lambda value: config.base_dir(value),
+            default=lambda: str(DEFAULT_PREFIX / answers.instance),
+            depends=("instance",),
+            **attr("base_dir"),
+        ),
+        Step(
+            key="bot_token",
+            section="Telegram bot",
+            label="Bot token",
+            kind="secret",
+            help="From @BotFather, shaped like 123456789:AA... It is hidden while you type and stored "
+            "only in the instance's private configuration volume.",
+            parse=validate_token,
+            **attr("bot_token"),
+        ),
+        Step(
+            key="owner_telegram_id",
+            section="Telegram bot",
+            label="Owner Telegram ID",
+            help="Numeric user ID of the main owner: the account that pressed START in the bot.",
+            parse=validate_owner,
+            **attr("owner_telegram_id"),
+        ),
+        Step(
+            key="owner_username",
+            section="Telegram bot",
+            label="Owner username",
+            help="Optional @username of the owner. Descriptive only; it never proves ownership.",
+            parse=config.telegram_username,
+            optional=True,
+            **attr("owner_username"),
+        ),
+        Step(
+            key="proxy_mode",
+            section="Domains and HTTPS",
+            label="HTTPS integration",
+            kind="choice",
+            help="Telegram opens the Admin and the payment Mini App only over valid HTTPS. You need two "
+            "DNS names (A/AAAA records) pointing to this server, such as admin.your-domain.com and "
+            "pay.your-domain.com.",
+            options=lambda: PROXY_OPTIONS,
+            default=lambda: {"caddy": "caddy", "caddy-alt-port": "caddy", "nginx": "nginx"}.get(
+                report.facts.get("proxy_recommendation", "manual"), "manual"
+            ),
+            before=show_detected,
+            **attr("proxy_mode"),
+        ),
+        Step(
+            key="https_port",
+            section="Domains and HTTPS",
+            label="Public HTTPS port",
+            help="The port browsers and Telegram use for both web apps. Keep 443 unless another program serves it.",
+            parse=config.https_port,
+            default=lambda: "8443" if foreign_https_owner() else "443",
+            depends=("proxy_mode",),
+            before=https_note,
+            after=https_after,
+            **attr("https_port"),
+        ),
+        Step(
+            key="admin_host",
+            section="Domains and HTTPS",
+            label="Admin domain",
+            help="For example admin.example.com. Admins open the management app here.",
+            parse=config.domain,
+            after=domains_after,
+            **attr("admin_host"),
+        ),
+        Step(
+            key="payment_host",
+            section="Domains and HTTPS",
+            label="Payment Mini App domain",
+            help="For example pay.example.com; must differ from the Admin domain.",
+            parse=validate_payment,
+            after=domains_after,
+            **attr("payment_host"),
+        ),
+        *(cert_step(*item) for item in CERT_KEYS),
+        *(port_step(service) for service in PORT_LABELS),
+        Step(
+            key="maintenance_on_start",
+            section="Safe start",
+            label="Maintenance mode at start",
+            kind="confirm",
+            help="Customers see a maintenance message while you set up plans, banks and cards in the "
+            "Admin; admins are not affected. Open the bot later with `sudo flexvpn bot open`.",
+            parse=lambda value: yes_no[value],
+            default=lambda: "yes",
+            **attr("maintenance_on_start"),
+        ),
+        Step(
+            key="start_bot",
+            section="Safe start",
+            label="Start the bot after installing",
+            kind="confirm",
+            help="Telegram delivers a bot's updates to one program only. If another program still uses "
+            "this token, answer No, stop it first, then run `sudo flexvpn start bot`.",
+            parse=lambda value: yes_no[value],
+            default=lambda: "yes",
+            **attr("start_bot"),
+        ),
+        Step(
+            key="sms_gateway_planned",
+            section="Optional features",
+            label="Android SMS gateway planned",
+            kind="confirm",
+            help="Automatic card-to-card matching uses an Android phone running SMS Gateway for Android "
+            "(v1.77.0 verified) that posts bank SMS to <Admin origin>/webhooks/sms/<device-id>. Devices, "
+            "keys and bank senders are set up later in the Admin. Without it an admin reviews every "
+            "receipt (slower, still safe).",
+            parse=lambda value: yes_no[value],
+            default=lambda: "no",
+            **attr("sms_gateway_planned"),
+        ),
+        Step(
+            key="use_pasarguard",
+            section="Optional features",
+            label="PasarGuard credentials now",
+            kind="confirm",
+            help="Stored in this server's private settings. Provider changes (create/renew/delete users) "
+            "stay DISABLED until you enable them after testing. In the Admin the connection must use the "
+            "same panel URL and the secret reference secret://pasarguard/e2-test.",
+            parse=lambda value: yes_no[value],
+            default=lambda: "no",
+            **attr("use_pasarguard"),
+        ),
+        Step(
+            key="pasarguard_origin",
+            section="Optional features",
+            label="PasarGuard panel URL",
+            help="The panel's HTTPS address, for example https://panel.example.com:8443.",
+            parse=config.https_origin,
+            when=pasarguard_enabled,
+            **attr("pasarguard_origin"),
+        ),
+        Step(
+            key="pasarguard_api_key",
+            section="Optional features",
+            label="PasarGuard API key",
+            kind="secret",
+            parse=config.api_key,
+            when=pasarguard_enabled,
+            **attr("pasarguard_api_key"),
+        ),
+        Step(
+            key="use_backup_bot",
+            section="Optional features",
+            label="Backup delivery bot now",
+            kind="confirm",
+            help="Scheduled backup archives can also be sent to a dedicated Telegram bot and chat.",
+            parse=lambda value: yes_no[value],
+            default=lambda: "no",
+            **attr("use_backup_bot"),
+        ),
+        Step(
+            key="backup_bot_token",
+            section="Optional features",
+            label="Backup bot token",
+            kind="secret",
+            help="A separate bot from @BotFather, not the customer bot.",
+            parse=validate_backup_token,
+            when=backup_enabled,
+            **attr("backup_bot_token"),
+        ),
+        Step(
+            key="backup_chat_id",
+            section="Optional features",
+            label="Backup chat ID",
+            help="Numeric chat ID, for example 123456789 or -1001234567890.",
+            parse=lambda value: str(config.chat_id(value)),
+            when=backup_enabled,
+            **attr("backup_chat_id"),
+        ),
+        Step(
+            key="telegram_checks",
+            section="Checks",
+            label="Check the token with Telegram",
+            kind="confirm",
+            help="Contacts api.telegram.org to confirm the token (getMe) and to see whether a webhook is "
+            "set (getWebhookInfo). It never reads updates.",
+            parse=lambda value: yes_no[value],
+            default=lambda: "yes",
+            **attr("telegram_checks"),
+        ),
+    ]
 
 
 def _existing_file(value: str) -> str:
@@ -371,15 +562,10 @@ def _existing_file(value: str) -> str:
     return str(path)
 
 
-def telegram_checks(ui: UI, answers: Answers, *, allowed: bool | None) -> bool:
+def telegram_checks(ui: UI, answers: Answers) -> bool:
     """Optional authenticated checks. Returns False only for a definite token rejection."""
     ui.section("Telegram checks")
-    if allowed is None:
-        ui.write("  With your permission the installer contacts api.telegram.org to confirm the token")
-        ui.write("  (getMe) and to see whether a webhook is set (getWebhookInfo). It never reads updates.")
-        allowed = ui.confirm("  Contact Telegram now?", default=True)
-    answers.telegram_checks = allowed
-    if not allowed:
+    if not answers.telegram_checks:
         ui.warn("Telegram checks skipped. The token will be verified when the bot starts.")
         return True
     me = telegram.get_me(answers.bot_token)
@@ -406,38 +592,91 @@ def telegram_checks(ui: UI, answers: Answers, *, allowed: bool | None) -> bool:
     return True
 
 
-def summary(ui: UI, answers: Answers, prereq_actions: list[str]) -> None:
-    ui.header("Review: nothing has been changed yet")
-    rows = [
-        ("Instance", answers.instance),
-        ("Compose project", f"flexvpn-{answers.instance}"),
-        ("Install directory", str(answers.base_dir)),
-        ("Backups directory", str(BACKUP_PREFIX / answers.instance)),
-        ("Bot token", "set (hidden)" + (f", @{answers.bot_username}" if answers.bot_username else "")),
-        ("Owner Telegram ID", str(answers.owner_telegram_id)),
-        ("Owner username", answers.owner_username or "-"),
-        ("Admin origin", answers.admin_origin),
-        ("Payment origin", answers.payment_origin),
-        ("HTTPS integration", answers.proxy_mode + (" (installs Caddy)" if answers.install_caddy else "")),
-        ("Loopback ports", ", ".join(f"{k} 127.0.0.1:{v}" for k, v in answers.ports.items())),
-        ("Database password", "generated (hidden)"),
-        ("Maintenance mode at start", "yes" if answers.maintenance_on_start else "no"),
-        ("Start the bot now", "yes" if answers.start_bot else "no (start later with `sudo flexvpn start bot`)"),
-        (
-            "SMS gateway",
-            "planned (configure in Admin)" if answers.sms_gateway_planned else "not planned (manual review)",
-        ),
-        ("PasarGuard credentials", "set (hidden)" if answers.pasarguard_api_key else "not set"),
-        ("Provider mutations", "disabled (enable later after testing)"),
-        ("Backup bot", "set (hidden)" if answers.backup_bot_token else "not set"),
-        ("Wallet top-up, bonuses, transfers", "disabled until configured in the Admin"),
-    ]
-    ui.table(rows)
-    if prereq_actions:
+@dataclass
+class FinalCheck:
+    """Read-only results shown on the review screen. `ok` is False while Apply must wait."""
+
+    ok: bool = True
+    lines: list[tuple[str, str, str]] = field(default_factory=list)
+    software: prereqs.PrereqPlan = field(default_factory=prereqs.PrereqPlan)
+    problems: list[str] = field(default_factory=list)
+
+
+def final_check(runner: Runner, answers: Answers, base_software: prereqs.PrereqPlan) -> FinalCheck:
+    """The preflight again with the chosen names, paths, ports and domains; nothing changes."""
+    plan = preflight.Plan(
+        instance=answers.instance,
+        base_dir=answers.base_dir,
+        ports=dict(answers.ports),
+        domains=(answers.admin_host, answers.payment_host),
+        proxy_mode=answers.proxy_mode,
+        https_port=answers.https_port,
+    )
+    report = preflight.run(runner, plan, network_checks=False)
+    result = FinalCheck()
+    # Docker itself is installed on Apply when it is missing; its absence is not a conflict.
+    planned = {"docker", "compose"} if not base_software.empty else set()
+    for check in report.checks:
+        if (
+            check.group in ("Ports", "Paths", "Instances", "DNS")
+            and check.status in ("FAIL", "WARN", "PASS")
+            and not check.id.startswith("port:")
+        ):
+            result.lines.append((check.status, check.title, check.detail))
+    for check in report.failures:
+        if check.group in ("Ports", "Paths", "Instances", "Docker") and check.id not in planned:
+            result.ok = False
+            if check.group == "Docker":
+                result.lines.append((check.status, check.title, check.detail))
+    need_caddy = answers.proxy_mode == "caddy" and not system.which("caddy")
+    answers.install_caddy = need_caddy
+    result.software = prereqs.plan(runner, need_caddy=need_caddy) if need_caddy else base_software
+    if result.software.blockers:
+        result.ok = False
+        result.problems += result.software.blockers
+    return result
+
+
+def show_plan(ui: UI, answers: Answers, check: FinalCheck, earlier: dict[str, list[str]]) -> None:
+    """Derived values, software, earlier changes and check results under the review."""
+    ui.write("")
+    ui.write("  " + ui.bold("Derived from your answers"))
+    ui.pairs(
+        [
+            ("Admin origin", answers.admin_origin if answers.admin_host else "-"),
+            ("Payment origin", answers.payment_origin if answers.payment_host else "-"),
+            ("Compose project", f"flexvpn-{answers.instance}"),
+            ("Backups directory", str(BACKUP_PREFIX / answers.instance)),
+            ("Bot", f"@{answers.bot_username}" if answers.bot_username else "token not checked"),
+            ("Database password", "generated (hidden)"),
+            ("Provider mutations", "disabled (enable later after testing)"),
+            ("Wallet top-up, bonuses, transfers", "disabled until configured in the Admin"),
+        ],
+        indent=4,
+    )
+    ui.write("")
+    if check.software.actions:
+        ui.write("  " + ui.bold("Software installed when you apply"))
+        for action in check.software.actions:
+            ui.paragraph(f"- {action.description}", indent=4, hanging=2)
+    else:
+        ui.write("  " + ui.bold("Software") + ": nothing to install")
+    if earlier["packages"] or earlier["files"]:
         ui.write("")
-        ui.write("  Software to install:")
-        for action in prereq_actions:
-            ui.write(f"   - {action}")
+        ui.write("  " + ui.bold("Already on this server from an earlier installer run"))
+        ui.paragraph(
+            "These are not part of this review and stay installed; going back does not remove them: "
+            + ", ".join([*earlier["packages"], *earlier["files"]]),
+            indent=4,
+        )
+    ui.write("")
+    ui.write("  " + ui.bold("Server check with your choices"))
+    for status, title, detail in check.lines:
+        ui.status_line(status, title, detail)
+    for problem in check.problems:
+        ui.status_line("FAIL", problem)
+    if not check.ok:
+        ui.paragraph("Apply is not possible yet: change the answer named above (its number), or quit.", indent=4)
 
 
 # -- execution ------------------------------------------------------------------------------
@@ -922,9 +1161,11 @@ def answers_from_file(data: dict[str, Any]) -> Answers:
         if data.get("pasarguard_origin") or data.get("pasarguard_api_key"):
             answers.pasarguard_origin = config.https_origin(str(data.get("pasarguard_origin", "")))
             answers.pasarguard_api_key = config.api_key(str(data.get("pasarguard_api_key", "")))
+            answers.use_pasarguard = True
         if data.get("backup_bot_token") or data.get("backup_chat_id"):
             answers.backup_bot_token = config.bot_token(str(data.get("backup_bot_token", "")))
             answers.backup_chat_id = str(config.chat_id(str(data.get("backup_chat_id", ""))))
+            answers.use_backup_bot = True
             if answers.backup_bot_token == answers.bot_token:
                 raise ValueError("backup_bot_token must belong to a separate bot")
         answers.telegram_checks = bool(data.get("telegram_checks", False))
@@ -947,9 +1188,11 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
         ui.fail("The installer needs root privileges. Run: sudo bash scripts/install.sh")
         return 2
     ui.header("FlexVPN installer")
-    ui.write("  This guided installer checks the server, shows every change it proposes and asks")
-    ui.write("  before changing anything. It never stops, removes or reconfigures other services.")
-    ui.write("  Press Ctrl+C at any prompt to abort safely.")
+    ui.paragraph(
+        "This guided installer checks the server, asks a few questions, shows everything it will "
+        "do on a review screen and changes nothing before you choose Apply there. It never stops, "
+        "removes or reconfigures other services. Press Ctrl+C at any prompt to cancel safely."
+    )
 
     answers_data = load_answers_file(Path(args.answers)) if args.answers else None
     if answers_data is not None:
@@ -958,6 +1201,7 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
             ui.redact.add(str(answers_data.get(key, "")))
 
     instance: Instance | None = None
+    software_changed: list[str] = []
     try:
         resume_name = args.resume
         if resume_name:
@@ -987,11 +1231,11 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
                 ports=dict(preset.ports),
                 domains=(preset.admin_host, preset.payment_host),
             )
-        ui.header("Step 1: Read-only server check")
+        ui.header(f"Step 1 of {STEPS}: Read-only server check")
         report = preflight.run(runner, plan, network_checks=not args.offline)
         preflight.print_report(ui, report)
-        # Missing software is offered in step 2; name, path and port choices are rechecked in
-        # step 4 once the operator has chosen them.
+        # Missing software is installed on Apply; name, path and port choices are rechecked on
+        # the review once the operator has chosen them.
         fixable = {"docker", "compose", "tool:git", "tool:curl", "ca"}
         chosen_later = ("bind:", "project", "volumes", "instance-name", "target")
         blocking = [
@@ -1003,33 +1247,33 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
                 ui.write(f"   - {check.title}: {check.detail}. {check.remedy}")
             return 1
 
-        ui.header("Step 2: Prerequisites")
-        prereq_plan = prereqs.plan(runner)
-        installed_packages: list[str] = []
-        created_files: list[str] = []
-        if prereq_plan.blockers:
-            for blocker in prereq_plan.blockers:
+        ui.header(f"Step 2 of {STEPS}: Prerequisites")
+        base_software = prereqs.plan(runner)
+        if base_software.blockers:
+            for blocker in base_software.blockers:
                 ui.fail(blocker)
             return 1
-        if prereq_plan.empty:
+        if base_software.empty:
             ui.ok("All required software is present (Git, curl, CA certificates, Docker Engine, Compose).")
         else:
-            ui.write("  The installer proposes these changes:")
-            prereqs.describe(ui, prereq_plan)
-            if not (args.accept_prerequisites or (ui.interactive and ui.confirm("  Install them now?", default=False))):
-                ui.warn("Nothing was installed. Install the prerequisites yourself or rerun and accept.")
+            ui.write("  Missing software, installed only after you approve the review:")
+            prereqs.describe(ui, base_software)
+            if not ui.interactive and not args.accept_prerequisites:
+                ui.warn(
+                    "Nothing was installed. Install the prerequisites yourself or rerun with --accept-prerequisites."
+                )
                 return 1
-            installed_packages, created_files = prereqs.execute(runner, ui, prereq_plan)
-            state = docker.inspect_docker(runner)
-            if not state.daemon or not state.compose_ok:
-                ui.fail(f"Docker is still not ready: {state.error or 'Compose version ' + state.compose_version}.")
-                ui.write("  Start Docker, then rerun this installer.")
-                return 1
-            ui.ok("Prerequisites installed: " + (", ".join(installed_packages) or "none new"))
+        earlier = prereqs.recorded()
+        if earlier["packages"]:
+            ui.info("Installed by an earlier run of this installer (kept): " + ", ".join(earlier["packages"]))
 
-        ui.header("Step 3: Telegram bot")
+        ui.header(f"Step 3 of {STEPS}: Configuration")
         telegram_notice(ui)
+        answers = Answers() if answers_data is None else answers_from_file(answers_data)
+        wiz = wizard.Wizard(ui, [])
+        wiz.steps = wizard_steps(ui, answers, report, wiz)
         if answers_data is None:
+            ui.write("")
             if not ui.confirm(
                 "  Have you created the bot AND pressed START in it with the owner account?", default=False
             ):
@@ -1037,48 +1281,57 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
                     "Create the bot and press START first, then run the installer again. Nothing was changed by this step."
                 )
                 return 1
-            answers = Answers()
-            wizard(ui, runner, answers, report)
-            if not telegram_checks(ui, answers, allowed=None):
-                return 1
+            wiz.run()
         else:
-            answers = answers_from_file(answers_data)
-            if not telegram_checks(ui, answers, allowed=answers.telegram_checks):
+            wiz.mark_answered()
+            # The instance-name check of the wizard also applies to answers files.
+            check_instance_free(answers.instance)
+
+        checked: tuple[str, bool] | None = None
+        ui.header(f"Step 4 of {STEPS}: Checks and review")
+        while True:
+            if checked != (answers.bot_token, answers.telegram_checks):
+                answers.bot_username = ""
+                if not telegram_checks(ui, answers):
+                    if not ui.interactive or args.accept_plan:
+                        return 1
+                    ui.warn("Enter the bot token again (< returns to the review).")
+                    wiz.forget("bot_token")
+                    wiz.fill(wiz.step("bot_token"))
+                    continue
+                checked = (answers.bot_token, answers.telegram_checks)
+            check = final_check(runner, answers, base_software)
+            if args.accept_plan or not ui.interactive:
+                ui.header("Review: nothing has been changed yet")
+                wiz.render(numbered=False)
+                show_plan(ui, answers, check, earlier)
+                if not check.ok:
+                    ui.fail("Resolve the failures above, then rerun.")
+                    return 1
+                if not args.accept_plan:
+                    ui.warn("Aborted. Nothing was changed. Rerun with --accept-plan to apply this plan.")
+                    return 1
+                break
+            decision = wiz.review(extra=lambda check=check: show_plan(ui, answers, check, earlier), can_apply=check.ok)
+            if decision == "apply":
+                break
+            if decision == "quit":
+                ui.warn("Cancelled at the review. Nothing was changed by this run.")
                 return 1
 
-        ui.header("Step 4: Final server check with your choices")
-        plan = preflight.Plan(
-            instance=answers.instance,
-            base_dir=answers.base_dir,
-            ports=dict(answers.ports),
-            domains=(answers.admin_host, answers.payment_host),
-            proxy_mode=answers.proxy_mode,
-            https_port=answers.https_port,
-        )
-        report = preflight.run(runner, plan, network_checks=False)
-        specific = [c for c in report.failures if c.group in ("Ports", "Paths", "Instances", "Docker")]
-        for check in report.checks:
-            if (
-                check.group in ("Ports", "Paths", "Instances", "DNS")
-                and check.status in ("FAIL", "WARN", "PASS")
-                and not check.id.startswith("port:")
-            ):
-                ui.status_line(check.status, check.title, check.detail)
-        if specific:
-            ui.fail("Resolve the failures above, then rerun.")
-            return 1
-
-        need_caddy = answers.proxy_mode == "caddy" and not system.which("caddy")
-        caddy_plan = prereqs.plan(runner, need_caddy=need_caddy) if need_caddy else prereqs.PrereqPlan()
-        if caddy_plan.blockers:
-            for blocker in caddy_plan.blockers:
-                ui.fail(blocker)
-            return 1
-        answers.install_caddy = need_caddy
-        summary(ui, answers, [a.description for a in caddy_plan.actions])
-        if not (args.accept_plan or (ui.interactive and ui.confirm("  Apply this configuration now?", default=False))):
-            ui.warn("Aborted. Nothing was changed.")
-            return 1
+        answers.drop_disabled()
+        ui.header(f"Step 5 of {STEPS}: Installing")
+        installed_packages: list[str] = []
+        created_files: list[str] = []
+        if check.software.actions:
+            software_changed = [action.description for action in check.software.actions]
+            installed_packages, created_files = prereqs.execute(runner, ui, check.software)
+            state = docker.inspect_docker(runner)
+            if not state.daemon or not state.compose_ok:
+                ui.fail(f"Docker is still not ready: {state.error or 'Compose version ' + state.compose_version}.")
+                ui.write("  Start Docker, then rerun this installer.")
+                return _record_failure(ui, None, "failed", software_changed)
+            ui.ok("Software installed: " + (", ".join(installed_packages) or "none new"))
 
         instance_id = str(uuid.uuid4())
         instance = manifest.new_instance(
@@ -1103,12 +1356,6 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
         instance.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         ui.open_log(instance.log_path)
         instance.save()
-        if caddy_plan.actions:
-            packages, files = prereqs.execute(runner, ui, caddy_plan)
-            instance.owned["packages"] = sorted({*instance.owned["packages"], *packages})
-            instance.owned["files"] = sorted({*instance.owned.get("files", []), *files})
-            instance.save()
-        ui.header("Step 5: Installing")
         execute(instance, answers, runner, ui, source_commit=commit)
         finish_message(ui, instance)
         offer_test_message(ui, instance, answers.bot_token)
@@ -1116,23 +1363,29 @@ def run(args: Any, ui: UI, runner: Runner) -> int:
     except KeyboardInterrupt:
         ui.write("")
         ui.warn("Interrupted.")
-        return _record_failure(ui, instance, "interrupted")
+        return _record_failure(ui, instance, "interrupted", software_changed)
     except Abort as error:
         ui.warn(str(error) or "Aborted.")
-        return _record_failure(ui, instance, "aborted")
+        return _record_failure(ui, instance, "aborted", software_changed)
     except (InstallError, prereqs.PrereqError, manifest.ManifestError, CommandError, OSError) as error:
         ui.fail(str(error))
         if isinstance(error, CommandError) and error.output:
             for line in error.output.strip().splitlines()[-8:]:
                 ui.write(f"   | {line}")
-        return _record_failure(ui, instance, "failed")
+        return _record_failure(ui, instance, "failed", software_changed)
     finally:
         ui.close_log()
 
 
-def _record_failure(ui: UI, instance: Instance | None, status: str) -> int:
+def _record_failure(ui: UI, instance: Instance | None, status: str, software: list[str] | None = None) -> int:
     if instance is None or not instance.manifest_path.parent.exists():
-        ui.info("Nothing was installed.")
+        if software:
+            # Honest: approved software steps may have run; they are recorded and not undone.
+            ui.info("No FlexVPN instance was created. Software steps that ran stay installed and are recorded:")
+            for item in software:
+                ui.info(f" - {item}")
+        else:
+            ui.info("Nothing was installed.")
         return 1
     instance.data["status"] = "failed"
     instance.add_history("install", status, phase=instance.data.get("current_phase"))

@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { BackLink, CustomerName, Money, useCan, type CustomerRef } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { useUnsavedGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
 import { GRANT_SOURCE, WALLET_ACTIONS, buildWalletAdjustment, type WalletForm } from "../../../lib/finance";
 import { dateTime, label } from "../../../lib/format";
@@ -33,6 +34,7 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
   const [form, setForm] = useState<WalletForm>({ action: allowed[0] ?? "cash_grant", amount: "", reason: "", source: "manual", expiresAt: "" });
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  useUnsavedGuard(Boolean(form.amount.trim() || form.reason.trim() || form.expiresAt));
   if (!allowed.length) return null;
   const grant = form.action.endsWith("grant");
   const amount = tomanToRials(form.amount);

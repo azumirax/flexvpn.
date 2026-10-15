@@ -4,13 +4,13 @@ import http from "node:http";
 
 import { AUDIT_ACTIONS, actionLabel, actorLabel, auditQuery } from "../lib/audit.ts";
 import { buildVersion } from "../lib/catalog.ts";
-import { customerQuery, EMPTY_CUSTOMER_FILTERS } from "../lib/customers.ts";
+import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
 import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
-import { isAllowedAdminCall, isUuid, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, canAccess, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
+import { ADMIN_ROUTES, backStep, canAccess, canOpen, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
@@ -20,6 +20,7 @@ import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
+import { connectionProblem } from "../lib/providers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 import { bonusPreview, buildCheckout, buildWallet, walletForm } from "../lib/wallet.ts";
 import {
@@ -112,6 +113,37 @@ assert.equal(canAccess(routeFor("/support-settings"), ["support_tickets.manage"]
 assert.equal(canAccess(routeFor("/broadcasts/x"), ["support.manage"]), false);
 assert.equal(parentPath("/support/x"), "/support");
 assert.equal(parentPath("/broadcasts/x"), "/broadcasts");
+
+// --- P4 audit: Telegram IDs beyond 2^53 would round to another ID; they are refused instead.
+assert.equal(telegramIdValue("100000001"), 100000001);
+assert.equal(telegramIdValue("9007199254740991"), 9007199254740991);
+for (const bad of ["9007199254740993", "123456789012345678", "0123", "", "12a"]) assert.equal(telegramIdValue(bad), null, bad);
+
+// --- P4 U06: one Back rule. Open layers and earlier Admin entries go back through history; a
+// page opened directly is replaced by its parent (never pushed, so Back cannot loop); a
+// top-level page opened directly has nowhere to go inside the Admin.
+assert.deepEqual(backStep(1, 0, "/banks"), { kind: "history" });
+assert.deepEqual(backStep(0, 3, "/customers/x"), { kind: "history" });
+assert.deepEqual(backStep(0, 0, "/customers/x"), { kind: "replace", href: "/customers" });
+assert.deepEqual(backStep(0, 0, "/broadcasts/x", "/broadcasts?tab=history"), { kind: "replace", href: "/broadcasts?tab=history" });
+assert.deepEqual(backStep(0, 0, "/finance/journal/x"), { kind: "replace", href: "/finance" });
+assert.deepEqual(backStep(0, 0, "/orders"), { kind: "replace", href: "/" });
+assert.deepEqual(backStep(0, 0, "/"), { kind: "none" });
+// Create pages need the manage permission even on a deep link; detail pages keep the section's.
+assert.equal(canOpen("/admins/new", ["admins.read"]), false);
+assert.equal(canOpen("/admins/new", ["admins.read", "admins.manage"]), true);
+assert.equal(canOpen("/roles/new", ["roles.read"]), false);
+assert.equal(canOpen("/services/new", ["subscriptions.read"]), false);
+assert.equal(canOpen("/services/x", ["subscriptions.read"]), true);
+assert.equal(canOpen("/orders", []), false);
+assert.equal(canOpen("/profile", []), true);
+// Every nested page has a parent, and the parent needs exactly the permissions of the nested page
+// (no Back target a restricted admin could not open).
+for (const nested of ["/admins/x", "/admins/new", "/broadcasts/x", "/catalog/products/x", "/customers/x", "/finance/journal/x", "/inventory/x", "/notifications/x", "/orders/x", "/payments/x", "/refunds/x", "/roles/x", "/roles/new", "/services/x", "/services/new", "/sms/x", "/support/x", "/test-offers/x", "/wallets/x"]) {
+  const parent = parentPath(nested);
+  assert.ok(parent, nested);
+  assert.deepEqual(routeFor(parent).permissions, routeFor(nested).permissions, nested);
+}
 assert.equal(canAccess(routeFor("/workboard"), ["support_tickets.read"]), true);
 assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").routes.map((r) => r.path), ["/customers"]);
 assert.deepEqual(
@@ -355,6 +387,11 @@ assert.equal(formatBytes(null), "—");
   assert.equal(buildVersion({ trafficGb: "1", durationDays: "30", priceToman: "1.5", costPerGbToman: "0", availability: "disabled", profileId: "" }).ok, false);
 }
 {
+  // PasarGuard connection: the panel origin only; a dashboard or API path is refused like the backend does.
+  const connection = (endpoint) => connectionProblem({ name: "PasarGuard", endpoint, enabled: true });
+  for (const ok of ["https://panel.example.test", "https://panel.example.test/", "https://panel.example.test:8443", " https://panel.example.test:8443/ "]) assert.equal(connection(ok), null, ok);
+  for (const bad of ["https://panel.example.test/dashboard/", "https://panel.example.test:8443/api", "https://panel.example.test/api/", "https://panel.example.test//", "https://panel.example.test/./", "https://panel.example.test\\api"]) assert.match(connection(bad) ?? "", /\/dashboard\/ یا \/api/, bad);
+  assert.match(connection("http://panel.example.test") ?? "", /https/);
   const terms = buildTerms({ name: "تست ساعتی", description: "", trafficGb: "0.5", amount: "2", unit: "hour", profileId: "p" });
   assert.equal(terms.ok && terms.payload.duration_seconds, 7200);
   assert.equal(buildTerms({ name: " ", description: "", trafficGb: "1", amount: "1", unit: "day", profileId: "p" }).ok, false);
@@ -398,13 +435,21 @@ for (const [method, path] of [
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 for (const [method, path] of [
   ["DELETE", `customers/${uuid}`], ["GET", "session/current"], ["POST", "auth/telegram"],
-  ["GET", `payments/sms/${uuid}/raw`], ["POST", "providers/connections"], ["GET", `customers/${uuid}/../audit`],
+  ["GET", `payments/sms/${uuid}/raw`], ["GET", `customers/${uuid}/../audit`], ["POST", `providers/connections/${uuid}/groups`],
+  ["POST", `providers/groups/${uuid}/details`], ["POST", "providers/mappings"], ["POST", `catalog/products/${uuid}/current`],
   ["GET", "customers/not-a-uuid"], ["GET", "customer-controls/broadcasts"], ["GET", "audit"],
   ["GET", `payments/reviews/${uuid}/receipts/${uuid}`], ["POST", "customer-controls/notifications"],
   ["POST", `wallets/${uuid}`], ["GET", "refunds/not-a-uuid"], ["POST", `payments/reviews/${uuid}`],
   ["PUT", "payments/policy"], ["POST", "customer-controls/notification-templates"],
   ["POST", `providers/mappings/${uuid}/enabled`], ["GET", "customers/"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+// P4 audit: PasarGuard connection setup, version selection, provider operations and auto-renew.
+for (const [method, path] of [
+  ["POST", "providers/connections"], ["POST", `providers/connections/${uuid}/details`], ["GET", "providers/operations"],
+  ["POST", `catalog/products/${uuid}/selection`], ["GET", `auto-renew/${uuid}`], ["POST", `auto-renew/${uuid}/pause`],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+assert.equal(machineCode("auth_configuration"), "auth_configuration");
+assert.equal(machineCode("Provider endpoint requires HTTPS"), null);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");
 for (const bad of ["admin_id=1", "page=1&page=2", "username=a%20b", "page=%3Cx%3E"]) assert.equal(safeQuery(new URLSearchParams(bad)), null, bad);
 // Flex OS adapters: read-only, GET only; Spotlight `q` accepts Persian text but nothing else.

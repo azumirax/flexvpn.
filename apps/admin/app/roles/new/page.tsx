@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "next/link";
 
+import { BackLink } from "../../../components/finance";
 import { RoleEditor } from "../../../components/role-editor";
 
 export default function NewRole() {
   return (
     <>
-      <p><Link href="/roles" className="muted">→ بازگشت به نقش‌ها</Link></p>
+      <BackLink href="/roles">بازگشت به نقش‌ها</BackLink>
       <h1>نقش جدید</h1>
       <RoleEditor role={null} />
     </>

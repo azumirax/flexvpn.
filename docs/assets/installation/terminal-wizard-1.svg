@@ -1,49 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1279" height="811" viewBox="0 0 1279 811" role="img" aria-label="Configuration wizard (1/2)">
-<title>Configuration wizard (1/2)</title>
-<rect width="1279" height="811" rx="10" fill="#0f1d27"/>
-<rect width="1279" height="30" rx="10" fill="#1b2f3d"/>
-<rect y="20" width="1279" height="10" fill="#1b2f3d"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="909" height="1362" viewBox="0 0 909 1362" role="img" aria-label="Configuration wizard (1/2): Back with &lt;, hidden token, HTTPS and domains">
+<title>Configuration wizard (1/2): Back with &lt;, hidden token, HTTPS and domains</title>
+<rect width="909" height="1362" rx="10" fill="#0f1d27"/>
+<rect width="909" height="30" rx="10" fill="#1b2f3d"/>
+<rect y="20" width="909" height="10" fill="#1b2f3d"/>
 <circle cx="18" cy="15" r="5" fill="#f87171"/><circle cx="36" cy="15" r="5" fill="#facc15"/><circle cx="54" cy="15" r="5" fill="#4ade80"/>
-<text x="639.5" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">Configuration wizard (1/2)</text>
+<text x="454.5" y="20" fill="#9fb7c8" font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="12" text-anchor="middle">Configuration wizard (1/2): Back with &lt;, hidden token, HTTPS and domains</text>
 <g font-family="DejaVu Sans Mono, Menlo, Consolas, monospace" font-size="14" xml:space="preserve">
-<text x="18" y="60"><tspan fill="#67e8f9" font-weight="700">FlexVPN&#160;configuration</tspan></text>
-<text x="18" y="79"><tspan fill="#67e8f9" font-weight="700">========================================</tspan></text>
-<text x="18" y="98"><tspan fill="#e2edf5">&#160;&#160;Required&#160;values&#160;are&#160;marked&#160;[required];&#160;press&#160;Enter&#160;to&#160;accept&#160;a&#160;[default].</tspan></text>
-<text x="18" y="117"></text>
-<text x="18" y="136"><tspan fill="#e2edf5" font-weight="700">---&#160;Instance&#160;---</tspan></text>
-<text x="18" y="155"><tspan fill="#e2edf5">&#160;&#160;[required]&#160;Instance&#160;name:&#160;identifies&#160;this&#160;installation&#160;(Compose&#160;project,&#160;data</tspan></text>
-<text x="18" y="174"><tspan fill="#e2edf5">&#160;&#160;volumes,&#160;directories).&#160;Use&#160;another&#160;name&#160;for&#160;a&#160;second&#160;independent&#160;installation.</tspan></text>
-<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;Instance&#160;name&#160;[main]:&#160;docs</tspan></text>
-<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;[required]&#160;Install&#160;directory:&#160;code,&#160;private&#160;settings&#160;and&#160;state&#160;of&#160;this&#160;instance.</tspan></text>
-<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;Install&#160;directory&#160;[/opt/flexvpn/docs]:&#160;</tspan></text>
+<text x="18" y="60"><tspan fill="#e2edf5" font-weight="700">---&#160;Instance&#160;---</tspan><tspan fill="#e2edf5">&#160;&#160;part&#160;1&#160;of&#160;7</tspan></text>
+<text x="18" y="79"></text>
+<text x="18" y="98"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[1/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Instance&#160;name</tspan></text>
+<text x="18" y="117"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;Identifies&#160;this&#160;installation&#160;(Compose&#160;project,&#160;data&#160;volumes,&#160;directories).</tspan></text>
+<text x="18" y="136"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;Use&#160;another&#160;name&#160;for&#160;a&#160;second,&#160;independent&#160;installation.</tspan></text>
+<text x="18" y="155"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;[main]:&#160;</tspan></text>
+<text x="18" y="174"></text>
+<text x="18" y="193"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[2/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Install&#160;directory</tspan></text>
+<text x="18" y="212"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;Holds&#160;the&#160;code,&#160;private&#160;settings&#160;and&#160;state&#160;of&#160;this&#160;instance.</tspan></text>
+<text x="18" y="231"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;[/opt/flexvpn/main]:&#160;</tspan></text>
 <text x="18" y="250"></text>
-<text x="18" y="269"><tspan fill="#e2edf5" font-weight="700">---&#160;Telegram&#160;bot&#160;---</tspan></text>
-<text x="18" y="288"><tspan fill="#e2edf5">&#160;&#160;[required]&#160;Bot&#160;token&#160;from&#160;@BotFather.&#160;Shape:&#160;123456789:AA...&#160;It&#160;is&#160;hidden&#160;while&#160;you</tspan></text>
-<text x="18" y="307"><tspan fill="#e2edf5">&#160;&#160;type&#160;and&#160;stored&#160;only&#160;in&#160;the&#160;instance&#x27;s&#160;private&#160;configuration&#160;volume.</tspan></text>
-<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;Bot&#160;token&#160;(input&#160;hidden):&#160;</tspan></text>
-<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;[required]&#160;Main&#160;owner&#x27;s&#160;numeric&#160;Telegram&#160;user&#160;ID&#160;(the&#160;account&#160;that&#160;pressed&#160;START).</tspan></text>
-<text x="18" y="364"><tspan fill="#e2edf5">&#160;&#160;Owner&#160;Telegram&#160;ID:&#160;100000001</tspan></text>
-<text x="18" y="383"><tspan fill="#e2edf5">&#160;&#160;[optional]&#160;Owner&#160;@username,&#160;descriptive&#160;only&#160;(never&#160;used&#160;to&#160;prove&#160;ownership).</tspan></text>
-<text x="18" y="402"><tspan fill="#e2edf5">&#160;&#160;Owner&#160;username:&#160;flex_owner</tspan></text>
-<text x="18" y="421"></text>
-<text x="18" y="440"><tspan fill="#e2edf5" font-weight="700">---&#160;Domains&#160;and&#160;HTTPS&#160;---</tspan></text>
-<text x="18" y="459"><tspan fill="#e2edf5">&#160;&#160;Telegram&#160;opens&#160;the&#160;Admin&#160;and&#160;the&#160;payment&#160;Mini&#160;App&#160;only&#160;over&#160;valid&#160;HTTPS.</tspan></text>
-<text x="18" y="478"><tspan fill="#e2edf5">&#160;&#160;You&#160;need&#160;two&#160;DNS&#160;names&#160;(A/AAAA&#160;records)&#160;pointing&#160;to&#160;this&#160;server,&#160;for&#160;example</tspan></text>
-<text x="18" y="497"><tspan fill="#e2edf5">&#160;&#160;admin.your-domain.com&#160;and&#160;pay.your-domain.com.</tspan></text>
-<text x="18" y="516"><tspan fill="#e2edf5">&#160;&#160;Detected:&#160;443&#160;is&#160;used&#160;by&#160;xray;&#160;your&#160;Caddy&#160;serves&#160;port&#160;80,&#160;so&#160;Caddy&#160;can&#160;serve&#160;FlexVPN&#160;on&#160;another&#160;HTTPS&#160;port&#160;(for&#160;example&#160;8443)&#160;without&#160;touching&#160;it.</tspan></text>
-<text x="18" y="535"><tspan fill="#e2edf5">&#160;&#160;How&#160;should&#160;HTTPS&#160;reach&#160;FlexVPN?</tspan></text>
-<text x="18" y="554"><tspan fill="#e2edf5">&#160;&#160;1.&#160;Caddy&#160;on&#160;this&#160;server:&#160;automatic&#160;HTTPS&#160;(installs&#160;Caddy&#160;if&#160;missing,&#160;or&#160;adds&#160;a&#160;site&#160;file&#160;to&#160;your&#160;Caddy)&#160;(default)</tspan></text>
-<text x="18" y="573"><tspan fill="#e2edf5">&#160;&#160;2.&#160;Existing&#160;Nginx:&#160;add&#160;FlexVPN&#160;server&#160;blocks&#160;(you&#160;provide&#160;existing&#160;certificate&#160;files)</tspan></text>
-<text x="18" y="592"><tspan fill="#e2edf5">&#160;&#160;3.&#160;Manual:&#160;generate&#160;route&#160;snippets&#160;for&#160;your&#160;existing&#160;proxy/tunnel;&#160;configure&#160;it&#160;yourself</tspan></text>
-<text x="18" y="611"><tspan fill="#e2edf5">Choose&#160;1-3&#160;[1]:&#160;1</tspan></text>
-<text x="18" y="630"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;Port&#160;443&#160;is&#160;used&#160;by&#160;another&#160;program;&#160;Caddy&#160;will&#160;use&#160;a&#160;different&#160;HTTPS&#160;port.&#160;FlexVPN&#160;never&#160;displaces&#160;it.</tspan></text>
-<text x="18" y="649"><tspan fill="#e2edf5">&#160;&#160;Public&#160;HTTPS&#160;port&#160;[8443]:&#160;</tspan></text>
-<text x="18" y="668"><tspan fill="#e2edf5">&#160;&#160;[required]&#160;Admin&#160;domain&#160;(e.g.&#160;admin.example.com):&#160;admin.flexvpn-demo.example</tspan></text>
-<text x="18" y="687"><tspan fill="#e2edf5">&#160;&#160;[required]&#160;Payment&#160;Mini&#160;App&#160;domain&#160;(e.g.&#160;pay.example.com):&#160;pay.flexvpn-demo.example</tspan></text>
-<text x="18" y="706"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;admin.flexvpn-demo.example&#160;is&#160;a&#160;reserved&#160;example&#160;name&#160;and&#160;can&#160;never&#160;receive&#160;a&#160;public&#160;certificate.</tspan></text>
-<text x="18" y="725"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;pay.flexvpn-demo.example&#160;is&#160;a&#160;reserved&#160;example&#160;name&#160;and&#160;can&#160;never&#160;receive&#160;a&#160;public&#160;certificate.</tspan></text>
-<text x="18" y="744"><tspan fill="#e2edf5">&#160;&#160;Admin&#160;origin:&#160;&#160;&#160;https://admin.flexvpn-demo.example:8443</tspan></text>
-<text x="18" y="763"><tspan fill="#e2edf5">&#160;&#160;Payment&#160;origin:&#160;https://pay.flexvpn-demo.example:8443</tspan></text>
-<text x="18" y="782"><tspan fill="#e2edf5">&#160;&#160;These&#160;origins&#160;are&#160;fixed&#160;after&#160;installation&#160;(the&#160;bootstrap&#160;refuses&#160;later&#160;changes).</tspan></text>
+<text x="18" y="269"><tspan fill="#e2edf5" font-weight="700">---&#160;Telegram&#160;bot&#160;---</tspan><tspan fill="#e2edf5">&#160;&#160;part&#160;2&#160;of&#160;7</tspan></text>
+<text x="18" y="288"></text>
+<text x="18" y="307"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[3/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Bot&#160;token</tspan></text>
+<text x="18" y="326"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;From&#160;@BotFather,&#160;shaped&#160;like&#160;123456789:AA...&#160;It&#160;is&#160;hidden&#160;while&#160;you&#160;type</tspan></text>
+<text x="18" y="345"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;and&#160;stored&#160;only&#160;in&#160;the&#160;instance&#x27;s&#160;private&#160;configuration&#160;volume.</tspan></text>
+<text x="18" y="364"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;(hidden):&#160;</tspan></text>
+<text x="18" y="383"></text>
+<text x="18" y="402"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[4/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Owner&#160;Telegram&#160;ID</tspan></text>
+<text x="18" y="421"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;Numeric&#160;user&#160;ID&#160;of&#160;the&#160;main&#160;owner:&#160;the&#160;account&#160;that&#160;pressed&#160;START&#160;in&#160;the</tspan></text>
+<text x="18" y="440"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;bot.</tspan></text>
+<text x="18" y="459"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;100000001</tspan></text>
+<text x="18" y="478"></text>
+<text x="18" y="497"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[5/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Owner&#160;username</tspan></text>
+<text x="18" y="516"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;Optional&#160;@username&#160;of&#160;the&#160;owner.&#160;Descriptive&#160;only;&#160;it&#160;never&#160;proves</tspan></text>
+<text x="18" y="535"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;ownership.</tspan></text>
+<text x="18" y="554"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;[optional]:&#160;</tspan></text>
+<text x="18" y="573"></text>
+<text x="18" y="592"><tspan fill="#e2edf5" font-weight="700">---&#160;Domains&#160;and&#160;HTTPS&#160;---</tspan><tspan fill="#e2edf5">&#160;&#160;part&#160;3&#160;of&#160;7</tspan></text>
+<text x="18" y="611"></text>
+<text x="18" y="630"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[6/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">HTTPS&#160;integration</tspan></text>
+<text x="18" y="649"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;Telegram&#160;opens&#160;the&#160;Admin&#160;and&#160;the&#160;payment&#160;Mini&#160;App&#160;only&#160;over&#160;valid&#160;HTTPS.</tspan></text>
+<text x="18" y="668"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;You&#160;need&#160;two&#160;DNS&#160;names&#160;(A/AAAA&#160;records)&#160;pointing&#160;to&#160;this&#160;server,&#160;such&#160;as</tspan></text>
+<text x="18" y="687"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;admin.your-domain.com&#160;and&#160;pay.your-domain.com.</tspan></text>
+<text x="18" y="706"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;1)&#160;Caddy&#160;on&#160;this&#160;server:&#160;automatic&#160;HTTPS&#160;(installs&#160;Caddy&#160;if&#160;missing,&#160;or</tspan></text>
+<text x="18" y="725"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;&#160;&#160;adds&#160;a&#160;site&#160;file&#160;to&#160;your&#160;Caddy)</tspan></text>
+<text x="18" y="744"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;2)&#160;Existing&#160;Nginx:&#160;adds&#160;FlexVPN&#160;server&#160;blocks;&#160;you&#160;provide&#160;existing</tspan></text>
+<text x="18" y="763"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;&#160;&#160;certificate&#160;files</tspan></text>
+<text x="18" y="782"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;3)&#160;Manual:&#160;route&#160;snippets&#160;for&#160;your&#160;own&#160;proxy&#160;or&#160;tunnel;&#160;you&#160;configure&#160;it</tspan></text>
+<text x="18" y="801"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;&#160;&#160;&#160;yourself</tspan></text>
+<text x="18" y="820"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;Choose&#160;1-3&#160;[1]:&#160;</tspan></text>
+<text x="18" y="839"></text>
+<text x="18" y="858"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[7/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Public&#160;HTTPS&#160;port</tspan></text>
+<text x="18" y="877"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;The&#160;port&#160;browsers&#160;and&#160;Telegram&#160;use&#160;for&#160;both&#160;web&#160;apps.&#160;Keep&#160;443&#160;unless</tspan></text>
+<text x="18" y="896"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;another&#160;program&#160;serves&#160;it.</tspan></text>
+<text x="18" y="915"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;[443]:&#160;8443</tspan></text>
+<text x="18" y="934"></text>
+<text x="18" y="953"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[8/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Admin&#160;domain</tspan></text>
+<text x="18" y="972"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;For&#160;example&#160;admin.example.com.&#160;Admins&#160;open&#160;the&#160;management&#160;app&#160;here.</tspan></text>
+<text x="18" y="991"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;admin.flexvpn-demo.example</tspan></text>
+<text x="18" y="1010"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;admin.flexvpn-demo.example&#160;is&#160;a&#160;reserved&#160;example&#160;name&#160;and&#160;can&#160;never&#160;receive&#160;a&#160;public&#160;certificate.</tspan></text>
+<text x="18" y="1029"></text>
+<text x="18" y="1048"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[9/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Payment&#160;Mini&#160;App&#160;domain</tspan></text>
+<text x="18" y="1067"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;For&#160;example&#160;pay.example.com;&#160;must&#160;differ&#160;from&#160;the&#160;Admin&#160;domain.</tspan></text>
+<text x="18" y="1086"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;&lt;</tspan></text>
+<text x="18" y="1105"></text>
+<text x="18" y="1124"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[8/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Admin&#160;domain</tspan></text>
+<text x="18" y="1143"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;For&#160;example&#160;admin.example.com.&#160;Admins&#160;open&#160;the&#160;management&#160;app&#160;here.</tspan></text>
+<text x="18" y="1162"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;[admin.flexvpn-demo.example]:&#160;</tspan></text>
+<text x="18" y="1181"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;admin.flexvpn-demo.example&#160;is&#160;a&#160;reserved&#160;example&#160;name&#160;and&#160;can&#160;never&#160;receive&#160;a&#160;public&#160;certificate.</tspan></text>
+<text x="18" y="1200"></text>
+<text x="18" y="1219"><tspan fill="#e2edf5">&#160;&#160;</tspan><tspan fill="#67e8f9">[9/18]</tspan><tspan fill="#e2edf5">&#160;</tspan><tspan fill="#e2edf5" font-weight="700">Payment&#160;Mini&#160;App&#160;domain</tspan></text>
+<text x="18" y="1238"><tspan fill="#e2edf5">&#160;&#160;&#160;&#160;For&#160;example&#160;pay.example.com;&#160;must&#160;differ&#160;from&#160;the&#160;Admin&#160;domain.</tspan></text>
+<text x="18" y="1257"><tspan fill="#e2edf5">&#160;&#160;&gt;&#160;pay.flexvpn-demo.example</tspan></text>
+<text x="18" y="1276"><tspan fill="#facc15">[WARN]</tspan><tspan fill="#e2edf5">&#160;pay.flexvpn-demo.example&#160;is&#160;a&#160;reserved&#160;example&#160;name&#160;and&#160;can&#160;never&#160;receive&#160;a&#160;public&#160;certificate.</tspan></text>
+<text x="18" y="1295"><tspan fill="#e2edf5">&#160;&#160;Admin&#160;origin&#160;&#160;&#160;&#160;https://admin.flexvpn-demo.example:8443</tspan></text>
+<text x="18" y="1314"><tspan fill="#e2edf5">&#160;&#160;Payment&#160;origin&#160;&#160;https://pay.flexvpn-demo.example:8443</tspan></text>
+<text x="18" y="1333"><tspan fill="#e2edf5">&#160;&#160;These&#160;origins&#160;are&#160;fixed&#160;after&#160;installation&#160;(the&#160;bootstrap&#160;refuses&#160;later</tspan></text>
 </g>
 </svg>

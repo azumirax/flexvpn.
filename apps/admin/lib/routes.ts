@@ -213,6 +213,21 @@ export function canAccess(route: AdminRoute, granted: readonly string[]): boolea
   return route.permissions.length === 0 || route.permissions.some((code) => granted.includes(code));
 }
 
+// Nested pages that only create something need the manage permission, not just the section's read
+// permission: a deep link must not show a form whose submit can only be refused.
+const ACTION_PAGES: Readonly<Record<string, readonly string[]>> = {
+  "/admins/new": ["admins.manage"],
+  "/roles/new": ["roles.manage"],
+  "/services/new": ["subscriptions.manage"],
+};
+
+export function canOpen(pathname: string, granted: readonly string[]): boolean {
+  const route = routeFor(pathname);
+  if (route && !canAccess(route, granted)) return false;
+  const extra = ACTION_PAGES[pathname];
+  return !extra || extra.some((code) => granted.includes(code));
+}
+
 export function visibleRoutes(granted: readonly string[]): AdminRoute[] {
   return ADMIN_ROUTES.filter((route) => canAccess(route, granted)).sort((a, b) => a.order - b.order);
 }
@@ -252,6 +267,23 @@ export function parentPath(pathname: string): string | null {
   const route = routeFor(pathname);
   if (!route || route.path === pathname) return null;
   return route.path;
+}
+
+// The one Back rule shared by the topbar, in-page Back links, browser/Android Back and Telegram's
+// BackButton: close the top layer, else return to the previous Admin entry, else (a page opened
+// directly) replace it with its parent list, or Home for a top-level section. Never pushes, so
+// Back cannot loop. Home itself is the root: no Back there.
+export type BackStep = { kind: "history" } | { kind: "replace"; href: string } | { kind: "none" };
+
+export function backTarget(pathname: string): string | null {
+  if (pathname === "/") return null;
+  return parentPath(pathname) ?? "/";
+}
+
+export function backStep(openLayers: number, historyIndex: number, pathname: string, fallback?: string): BackStep {
+  if (openLayers > 0 || historyIndex > 0) return { kind: "history" };
+  const target = fallback ?? backTarget(pathname);
+  return target && target !== pathname ? { kind: "replace", href: target } : { kind: "none" };
 }
 
 export function holds(granted: readonly string[], code: string): boolean {

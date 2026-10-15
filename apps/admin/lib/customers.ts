@@ -43,3 +43,11 @@ export function customerQuery(filters: CustomerFilters): string | null {
   if (filters.assignment) query.set("assignment", filters.assignment);
   return query.toString();
 }
+
+// A numeric Telegram ID as a JSON-safe number, or null. Telegram IDs fit in 52 bits; anything
+// above Number.MAX_SAFE_INTEGER would be silently rounded to a different ID by JSON/Number.
+export function telegramIdValue(digits: string): number | null {
+  if (!/^[1-9]\d{0,15}$/.test(digits)) return null;
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : null;
+}

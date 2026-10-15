@@ -145,7 +145,11 @@ def origin(host: str, https_port: int) -> str:
 
 
 def https_origin(value: str) -> str:
-    """A provider origin: https, host, optional port and path; no credentials/query/fragment."""
+    """A provider origin: https, host, optional port; no path/credentials/query/fragment.
+
+    The backend accepts a connection only for exactly this origin, and its adapter adds the API
+    paths itself, so a panel page such as /dashboard/ is refused here already.
+    """
     value = value.strip()
     parsed = urlsplit(value)
     try:
@@ -159,13 +163,15 @@ def https_origin(value: str) -> str:
         or parsed.password is not None
         or parsed.query
         or parsed.fragment
+        or parsed.path not in ("", "/")
         or "@" in value
         or any(c.isspace() for c in value)
         or (port is not None and not 1 <= port <= 65535)
         or not ENV_VALUE.fullmatch(value)
     ):
         raise ValueError(
-            "Use an https:// URL without credentials, query or fragment, for example https://panel.example.com:8443"
+            "Use the panel's https:// address only, without a path such as /dashboard/ or /api, credentials, "
+            "query or fragment, for example https://panel.example.com:8443"
         )
     return value
 

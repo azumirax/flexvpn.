@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { useUnsavedGuard } from "../../../components/studio";
 import { useAdmin } from "../../../components/session";
 import { Badge, ConfirmDialog, HelpTip, LoadGate, Notice } from "../../../components/ui";
 import { telegramLabel } from "../../../lib/format";
@@ -33,6 +34,8 @@ export default function AdminDetail() {
   const [draft, setDraft] = useState<string[] | null>(null);
   const [confirming, setConfirming] = useState(false);
   const canManage = profile.permissions.includes("admins.manage");
+  const current = data?.roles.map((role) => role.id).sort().join() ?? "";
+  useUnsavedGuard(draft !== null && [...draft].sort().join() !== current);
 
   const flip = async () => {
     if (!data) return;
@@ -62,7 +65,7 @@ export default function AdminDetail() {
 
   return (
     <>
-      <p><Link href="/admins" className="muted">→ بازگشت به ادمین‌ها</Link></p>
+      <BackLink href="/admins">بازگشت به ادمین‌ها</BackLink>
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data ? (
           <div className="stack">

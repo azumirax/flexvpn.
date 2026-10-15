@@ -8,6 +8,15 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Added
+- P4 installer wizard: one question at a time with parts and progress, short help, defaults,
+  `<` Back to every pre-apply question (optional, conditional and hidden ones included), `?`
+  help, numbered review with edit and re-validation of dependent answers; secrets are kept or
+  replaced without being shown. Missing prerequisites are installed only after Apply on the
+  review (unattended: `--accept-prerequisites`, as before). Narrow terminals, SSH and `NO_COLOR`.
+- P4 Admin Back: one history-aware Back for the topbar, in-page links, browser/Android Back and
+  Telegram's BackButton (no loops, deep links fall back to the parent list, refresh keeps the
+  position); in-page editors own a history entry so Back closes them first; unsaved-change
+  guards on every editor and detail form; desktop Back next to the breadcrumb.
 - Telegram bot P2 presentation: Home dashboard image only on Home (photo screens are replaced,
   never caption-edited), redesigned dashboard and service card with clear Latin digits,
   structured Persian RTL screens, Admin-mappable Premium emoji across the bot (17 new semantic
@@ -37,6 +46,16 @@ No release has been tagged yet.
 - `Installer` CI workflow: lint, tests and a real installation on a disposable runner.
 
 ### Fixed
+- Caddy: `/etc/caddy/flexvpn.d` created under a restrictive umask (or tightened later) was not
+  readable by the `caddy` account, so Caddy silently served no FlexVPN sites until a manual
+  `chmod 755`. Install, update and repair now repair only FlexVPN's directory and site files,
+  validate the configuration as the Caddy account, confirm both sites are loaded, keep the
+  Caddyfile's own mode and owner, and `flexvpn doctor` reports the access.
+- Caddy: when a validated configuration failed to reload, or reloaded without the FlexVPN sites,
+  the new files stayed on disk and broke Caddy (and every other site) on its next restart. The
+  previous Caddyfile, site file and manifest are now restored and Caddy is reloaded with them.
+- PasarGuard connection URLs with a path (`/dashboard/`, `/api`) are refused by the Admin form,
+  the backend and the installer; only the panel address (optionally with a port) works.
 - Installed instances trust `X-Forwarded-*` from their own Docker network gateway so SMS
   webhooks proxied over HTTPS are accepted (plain HTTP is still refused).
 - Generated Nginx sites add an IPv6 listener only when the host supports IPv6.

@@ -32,7 +32,7 @@ export const SIGNALS: Record<string, SignalMeta> = {
   fulfillment_manual_review: { title: "تحویل نیازمند بررسی", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل خودکار آن‌ها متوقف شده است.", href: "/orders?fulfillment=manual_review", urgentAfterMinutes: 15 },
   fulfillment_delayed: { title: "تحویل با تأخیر", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل آن‌ها با خطا تکرار می‌شود.", href: "/orders?fulfillment=delayed", urgentAfterMinutes: 15 },
   services_error: { title: "سرویس‌های دارای خطا", hint: "سرویس‌هایی که ساخت یا همگام‌سازی آن‌ها به خطا خورده است.", href: "/services?state=error", urgentAfterMinutes: 60 },
-  provider_operations_uncertain: { title: "عملیات نامطمئن سرویس‌دهنده", hint: "نتیجهٔ عملیات روی پنل معلوم نیست و تا روشن‌شدن تکرار نمی‌شود.", href: "/services", urgentAfterMinutes: 30 },
+  provider_operations_uncertain: { title: "عملیات نامطمئن سرویس‌دهنده", hint: "نتیجهٔ عملیات روی پنل معلوم نیست و تا روشن‌شدن تکرار نمی‌شود.", href: "/providers#operations", urgentAfterMinutes: 30 },
   sms_unprocessed: { title: "پیامک‌های در صف پردازش", hint: "پیامک‌های دریافتی که هنوز تفسیر نشده‌اند.", href: "/sms", urgentAfterMinutes: 10 },
 };
 

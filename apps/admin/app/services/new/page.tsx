@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useLayers } from "../../../components/layers";
 import { useUnsavedGuard } from "../../../components/studio";
 import { useAdmin } from "../../../components/session";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../../components/ui";
-import type { Customer } from "../../../lib/customers";
+import { telegramIdValue, type Customer } from "../../../lib/customers";
 import { isStale, telegramLabel } from "../../../lib/format";
 import { formatBytes, normalizeDigits } from "../../../lib/money";
 
@@ -45,8 +45,9 @@ export default function NewService() {
   const resolve = async () => {
     setCustomer(null);
     setMissing(false);
-    if (!/^\d{1,18}$/.test(digits)) return;
-    const result = await lookup.run<Customer>("POST", "/api/admin/customers/resolve", { telegram_id: Number(digits) });
+    const telegramId = telegramIdValue(digits);
+    if (telegramId === null) return;
+    const result = await lookup.run<Customer>("POST", "/api/admin/customers/resolve", { telegram_id: telegramId });
     if (result.ok) setCustomer(result.data);
     else if (result.reason === "not_found") setMissing(true);
   };
@@ -65,7 +66,7 @@ export default function NewService() {
 
   return (
     <>
-      <p><Link href="/services" className="muted">→ بازگشت به سرویس‌ها</Link></p>
+      <BackLink href="/services">بازگشت به سرویس‌ها</BackLink>
       <h1>
         ساخت سرویس دستی{" "}
         <HelpTip
@@ -81,7 +82,7 @@ export default function NewService() {
             <Field label="شناسهٔ عددی تلگرام کاربر" hint="کاربر باید قبلاً ربات FlexVPN را استارت کرده باشد.">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); setMissing(false); }} />
             </Field>
-            <button type="submit" className="button small" disabled={lookup.busy || !/^\d{1,18}$/.test(digits)}>بررسی کاربر</button>
+            <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی کاربر</button>
           </form>
           {missing ? (
             <Notice tone="warn">

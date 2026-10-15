@@ -55,6 +55,8 @@ jobs:
             -newer "$RUNNER_TEMP/marker" -print 2>/dev/null | head -20)
           echo "$changed"
           test -z "$changed"
+      - name: Restrictive FlexVPN Caddy directory left by an earlier run (U03)
+        run: sudo mkdir -p -m 700 /etc/caddy/flexvpn.d
       - name: Non-interactive installation (Caddy, real image builds)
         run: |
           umask 077
@@ -98,6 +100,31 @@ jobs:
           sudo test "$(sudo stat -c %a /opt/flexvpn/ci/instance.env)" = 600
           sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           sudo test -f /etc/caddy/flexvpn.d/ci.caddy
+      - name: Caddy reads the sites as its own account; repair restores access (U03)
+        run: |
+          served() { curl -fsS http://localhost:2019/config/ | grep -q "\"$1\""; }
+          test "$(stat -c %a /etc/caddy/flexvpn.d)" = 755
+          test "$(stat -c %a /etc/caddy/flexvpn.d/ci.caddy)" = 644
+          test "$(systemctl show -p User --value caddy)" = caddy
+          sudo -u caddy test -r /etc/caddy/flexvpn.d/ci.caddy
+          sudo -u caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile | grep -q '"admin.flexvpn-ci.example"'
+          served admin.flexvpn-ci.example && served pay.flexvpn-ci.example
+          # The packaged default site is still there, unchanged.
+          served /usr/share/caddy
+          sudo flexvpn doctor --offline | grep -E "PASS +Caddy access to the FlexVPN site file"
+          # Reproduce the reported failure: a reload as the caddy account silently drops both sites.
+          sudo chmod 700 /etc/caddy/flexvpn.d
+          sudo systemctl reload caddy
+          ! served admin.flexvpn-ci.example
+          ! sudo flexvpn doctor --offline | grep -E "PASS +Caddy access"
+          set +e
+          sudo flexvpn repair
+          code=$?
+          set -e
+          test "$code" = 0 -o "$code" = 3
+          test "$(stat -c %a /etc/caddy/flexvpn.d)" = 755
+          served admin.flexvpn-ci.example && served pay.flexvpn-ci.example
+          served /usr/share/caddy
       - name: Backup, verify and guarded restore
         run: |
           sudo flexvpn backup create

@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { useUnsavedGuard } from "../../../components/studio";
 import { useAdmin } from "../../../components/session";
 import { Badge, ConfirmDialog, Field, LoadGate } from "../../../components/ui";
 import { dateTime } from "../../../lib/format";
@@ -43,6 +44,9 @@ export default function InventoryDetail() {
   const canManage = profile.permissions.includes("inventory.manage");
   const form = draft ?? (view.data ? { enabled: view.data.enabled, renewals: view.data.count_renewals, add: "0" } : null);
   const add = form ? nonNegativeInt(form.add, 1_000_000) : null;
+  useUnsavedGuard(
+    Boolean(draft && view.data && (draft.enabled !== view.data.enabled || draft.renewals !== view.data.count_renewals || draft.add.trim() !== "0")),
+  );
 
   const submit = async () => {
     if (!form || add === null) return;
@@ -61,7 +65,7 @@ export default function InventoryDetail() {
 
   return (
     <>
-      <p><Link href="/inventory" className="muted">→ بازگشت به موجودی</Link></p>
+      <BackLink href="/inventory">بازگشت به موجودی</BackLink>
       <LoadGate status={view.status === "ready" && !view.data ? "loading" : view.status} onRetry={view.reload}>
         {view.data && form ? (
           <div className="stack">

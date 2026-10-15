@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useLayers } from "../../../components/layers";
 import { useUnsavedGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, Notice } from "../../../components/ui";
+import { telegramIdValue } from "../../../lib/customers";
 import { normalizeDigits } from "../../../lib/money";
 import { telegramLabel } from "../../../lib/format";
 
@@ -28,8 +30,9 @@ export default function NewAdmin() {
   const resolve = async () => {
     setIdentity(null);
     setMissing(false);
-    if (!/^\d{1,18}$/.test(digits)) return;
-    const result = await lookup.run<Identity>("POST", "/api/admin/admins/resolve", { telegram_id: Number(digits) });
+    const telegramId = telegramIdValue(digits);
+    if (telegramId === null) return;
+    const result = await lookup.run<Identity>("POST", "/api/admin/admins/resolve", { telegram_id: telegramId });
     if (result.ok) setIdentity(result.data);
     else if (result.reason === "not_found") setMissing(true);
   };
@@ -46,7 +49,7 @@ export default function NewAdmin() {
 
   return (
     <>
-      <p><Link href="/admins" className="muted">→ بازگشت به ادمین‌ها</Link></p>
+      <BackLink href="/admins">بازگشت به ادمین‌ها</BackLink>
       <h1>افزودن ادمین</h1>
       <div className="stack">
         <section className="card stack">
@@ -55,7 +58,7 @@ export default function NewAdmin() {
             <Field label="شناسهٔ عددی تلگرام">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setIdentity(null); setMissing(false); }} />
             </Field>
-            <button type="submit" className="button small" disabled={lookup.busy || !/^\d{1,18}$/.test(digits)}>بررسی</button>
+            <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی</button>
           </form>
           {missing ? <Notice tone="warn">این شناسه در FlexVPN ثبت نشده است. از فرد بخواهید ابتدا ربات FlexVPN را در تلگرام استارت کند، سپس دوباره تلاش کنید.</Notice> : null}
           {lookup.error ? <Notice>{lookup.error}</Notice> : null}

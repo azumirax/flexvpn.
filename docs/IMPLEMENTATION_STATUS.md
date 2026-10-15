@@ -1,5 +1,22 @@
 # Implementation status
 
+## Quality roadmap P4 — installer, Caddy permissions, Admin Back (U01, U02, U03, U06) — 2026-10-14
+
+Branch `claude/flexvpn-p4-installer-admin-uyno61` from main `cd86419`. The owner approved going
+directly to P4; **P3 (200 active users) is deferred and not completed.** Evidence ledger in
+`docs/QUALITY_PERFORMANCE_PHASE_PLAN.md` §8 P4-E. No migration, no backend, payment, wallet,
+ledger, PasarGuard or Telegram-bot change. Nothing deployed; local verification only.
+
+| Module | Status | Evidence |
+| --- | --- | --- |
+| English-only wizard layout: parts, progress, short help, defaults, numbered choices, narrow/SSH/`NO_COLOR` (U01) | Implemented, tested locally | `test_wizard.py`, real PTY test, regenerated terminal images |
+| Back to every pre-apply question, numbered review with edit, dependent re-asks, secrets keep/replace, prerequisites installed only after Apply (U02) | Implemented, tested locally | `test_wizard.py` (21 tests) |
+| Caddy access repaired on install/update/repair; service-account adapt check; running-config check; Caddyfile mode kept; doctor check (U03) | Implemented; reproduced and verified with real Caddy 2.6.2 as `caddy`; CI step added | `test_caddy_access.py` (11), §8 P4-E table, `installer.yml` |
+| One Admin Back rule, history index, in-page editor layers, scoped unsaved guards, desktop Back (U06) | Implemented; browser-emulated | `admin-web.mjs`, `flex-os-visual.mjs` section `back` |
+| Admin Web audit addendum: PasarGuard connection setup (server-side secret reference), provider error codes, uncertain-operations list, version re-selection, auto-renew pause, Back on every page but Home, create-page permissions, safe Telegram IDs, confirmations | Implemented; browser-emulated; backend filter tested | `docs/ADMIN_WEB_AUDIT_P4.md`, `test_p4_admin_audit.py`, `admin-web.mjs`, `flex-os-visual.mjs` section `audit` |
+| Review follow-up: Caddy rollback after a failed reload or running-config check (previous Caddyfile, site file and manifest restored and reloaded); PasarGuard connection URL with a path refused by the Admin, backend and installer | Implemented; rollback verified with real Caddy 2.6.2 | `test_caddy_access.py`, `test_config.py`, `test_p4_admin_audit.py`, `admin-web.mjs`, §8 P4-E follow-up |
+| Owner run of the new wizard; real devices/Telegram for Admin Back; full `flexvpn update` with a release; live PasarGuard connection test | Pending (owner) | — |
+
 ## Quality roadmap P2 — premium Telegram UX (U04, U05, U07–U11) — 2026-10-14
 
 Branch `feat/p2-premium-telegram-ux` from main `fee6f57` (P1 merged as PR #33). Evidence ledger
