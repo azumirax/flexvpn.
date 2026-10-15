@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,6 +9,8 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import DBAPIError
 from test_live_provisioning import prepared  # noqa: F401
 from test_test_offers import foundation  # noqa: F401
+
+from flexvpn import provisioning
 
 
 def test_main_to_e2_seconds_preserves_immutable_terms(engine):
@@ -67,6 +70,9 @@ def test_main_to_e2_seconds_preserves_immutable_terms(engine):
 
 
 def test_e2_ownership_history_blocks_downgrade(engine, prepared):  # noqa: F811
+    panel, op, *_ = prepared
+    # The create identity is bound by the executor (P5), so deliver it first.
+    asyncio.run(provisioning.execute_operation(engine, op, panel.factory))
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     with pytest.raises(DBAPIError, match="E.2 history"):
         command.downgrade(config, "0014_testoffers_provider")

@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from conftest import REPO
 
+from conftest import REPO
 from flexvpn_ops import config, docker, health, install, update
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.update import Target, UpdatePlan
@@ -153,7 +153,9 @@ def test_effective_configuration_runs_one_executor_with_the_instance_secrets(tmp
     base += ["--env-file", str(env), "-f", str(REPO / "compose.yaml")]
 
     def effective(*extra: str) -> dict:
-        result = subprocess.run([*base, *extra, "config", "--format", "json"], capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            [*base, *extra, "config", "--format", "json"], capture_output=True, text=True, check=True
+        )
         return json.loads(result.stdout)
 
     override = tmp_path / "compose.instance.yaml"
