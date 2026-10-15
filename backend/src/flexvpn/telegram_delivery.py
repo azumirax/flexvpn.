@@ -1,10 +1,15 @@
 """Durable Telegram delivery consumer for notification and broadcast outbox intents.
 
-Claim/ack uses the existing outbox. Each recipient has one ledger row; a row moves to
-`sending` in a committed transaction before the network call and to `sent` only after
-Telegram returns a message ID. A crash between those points leaves an expired `sending`
-row that becomes `uncertain` and is never resent, so redelivery cannot duplicate a
-message. No database transaction or lock is held across a Telegram request.
+Claim/ack uses the existing outbox. Transactional notices (service ready, rotation result,
+payment review, provider problems) and bulk broadcasts run in separate lanes, so thousands
+of queued broadcast intents never hold an urgent notice behind them; bulk sends are paced
+below Telegram's per-bot ceiling. A Telegram flood wait pauses both lanes.
+
+Each recipient has one ledger row; a row moves to `sending` in a committed transaction
+before the network call and to `sent` only after Telegram returns a message ID. A crash
+between those points leaves an expired `sending` row that becomes `uncertain` and is never
+resent, so redelivery cannot duplicate a message. No database transaction or lock is held
+across a Telegram request.
 """
 
 import asyncio
@@ -29,6 +34,10 @@ MAX_ATTEMPTS = 5
 SEND_LEASE = timedelta(seconds=90)
 EVENT_LEASE = timedelta(minutes=5)
 TERMINAL = ("sent", "failed", "skipped", "uncertain")
+BULK_EVENTS = ("broadcast.deliver", "broadcast.expand")
+URGENT_EVENTS = tuple(event for event in DELIVERABLE_EVENTS if event not in BULK_EVENTS)
+# Telegram allows about 30 messages/second per bot; bulk keeps headroom for urgent notices.
+BULK_PER_SECOND = 20
 
 
 class DeliveryError(Exception):
@@ -271,7 +280,9 @@ def _settle_event(engine: Engine, claim: Claim, pause_until: datetime | None) ->
         logger.warning("Telegram delivery claim %s expired before acknowledgement", claim.event_id)
 
 
-async def deliver(engine: Engine, sender: Sender, claim: Claim, result: BatchResult) -> None:
+async def deliver(
+    engine: Engine, sender: Sender, claim: Claim, result: BatchResult, *, pace: float = 0.0
+) -> None:
     await asyncio.to_thread(plan, engine, claim)
 
     def pending() -> list[UUID]:
@@ -292,6 +303,8 @@ async def deliver(engine: Engine, sender: Sender, claim: Claim, result: BatchRes
     for delivery_id in await asyncio.to_thread(pending):
         if result.pause_until is not None:
             break
+        if pace:
+            await asyncio.sleep(pace)
         started = await asyncio.to_thread(_start, engine, claim, delivery_id)
         if started is None:
             result.skipped += 1
@@ -359,14 +372,21 @@ def _expand(engine: Engine, claim: Claim) -> None:
         acknowledge(engine, claim)
 
 
-async def process_batch(engine: Engine, sender: Sender, *, limit: int = 50) -> BatchResult:
+async def process_batch(
+    engine: Engine,
+    sender: Sender,
+    *,
+    limit: int = 50,
+    event_types: tuple[str, ...] = (*DELIVERABLE_EVENTS, "broadcast.expand"),
+    pace: float = 0.0,
+) -> BatchResult:
     result = BatchResult()
     claims = await asyncio.to_thread(
         claim_events,
         engine,
         limit=limit,
         lease=EVENT_LEASE,
-        event_types=(*DELIVERABLE_EVENTS, "broadcast.expand"),
+        event_types=event_types,
     )
     for index, claim in enumerate(claims):
         if result.pause_until is not None:
@@ -378,23 +398,85 @@ async def process_batch(engine: Engine, sender: Sender, *, limit: int = 50) -> B
             await asyncio.to_thread(_expand, engine, claim)
             continue
         try:
-            await deliver(engine, sender, claim, result)
+            await deliver(engine, sender, claim, result, pace=pace)
         except Exception:
             logger.exception("Telegram delivery event %s failed", claim.event_id)
             await asyncio.to_thread(_retry_event, engine, claim)
     return result
 
 
-async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 3.0) -> None:
+class FloodGate:
+    """Shared Telegram flood wait: a RetryAfter seen by either lane pauses both."""
+
+    def __init__(self) -> None:
+        self.until: datetime | None = None
+
+    def remaining(self) -> float:
+        if self.until is None:
+            return 0.0
+        return max(0.0, (self.until - datetime.now(self.until.tzinfo)).total_seconds())
+
+
+async def _lane(
+    engine: Engine,
+    sender: Sender,
+    gate: FloodGate,
+    wake: asyncio.Event,
+    *,
+    event_types: tuple[str, ...],
+    idle_seconds: float,
+    limit: int,
+    pace: float = 0.0,
+) -> None:
+    from flexvpn.pg_wakeup import wait
+
     while True:
+        if (pause := gate.remaining()) > 0:
+            await asyncio.sleep(pause)
+            continue
+        wake.clear()
         try:
-            result = await process_batch(engine, sender)
+            result = await process_batch(
+                engine,
+                sender,
+                limit=limit,
+                event_types=event_types,
+                pace=pace,
+            )
         except Exception:
             logger.exception("Telegram delivery batch failed")
             await asyncio.sleep(30)
             continue
         if result.pause_until is not None:
-            remaining = result.pause_until - datetime.now(result.pause_until.tzinfo)
-            await asyncio.sleep(max(1.0, remaining.total_seconds()))
+            gate.until = max(gate.until or result.pause_until, result.pause_until)
         elif not (result.sent or result.failed or result.skipped):
-            await asyncio.sleep(idle_seconds)
+            await wait(wake, idle_seconds)
+
+
+async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 5.0) -> None:
+    from flexvpn.pg_wakeup import listen_forever
+
+    gate = FloodGate()
+    urgent, bulk = asyncio.Event(), asyncio.Event()
+    await asyncio.gather(
+        listen_forever(engine, "flexvpn_delivery", urgent, bulk),
+        _lane(
+            engine,
+            sender,
+            gate,
+            urgent,
+            event_types=URGENT_EVENTS,
+            idle_seconds=idle_seconds,
+            limit=50,
+        ),
+        _lane(
+            engine,
+            sender,
+            gate,
+            bulk,
+            event_types=BULK_EVENTS,
+            idle_seconds=idle_seconds,
+            limit=20,
+            pace=1 / BULK_PER_SECOND,
+        ),
+    )

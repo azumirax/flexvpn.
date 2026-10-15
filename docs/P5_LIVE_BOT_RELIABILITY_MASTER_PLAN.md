@@ -4,6 +4,7 @@
 **Repository:** `azumirax/flexvpn.` (the final period is part of the repository name).
 **Planning baseline:** `main` at `f2c5615b92fe5cba1f571e29dea9a2dd655e4dc4` (PR #35 was merged). Recheck the actual HEAD before future work.
 **Status:** scope / decisions APPROVED; architecture and implementation NOT APPROVED until the owner reviews each proposed part. No engineering changes, production actions, migration, merge, or deployment authorized by this record.
+**Update 2026-10-15:** the owner explicitly authorized implementing **Part 1** on an isolated branch (no merge/deploy). Part 1 implementation record and evidence: §13. Parts 2 and 3 keep their own approval gates.
 **Language:** user-facing bot and Admin Persian, semi-formal, short and RTL; installer/terminal English only.
 
 > This document captures the owner's detailed post-live test decisions, 14 originally observed problems, Claude Phase-A findings X1–X12, independent technical caveats, acceptance requirements, and the approved three-part implementation organization. It **supersedes older planning language only where an explicit 2026-10-15 decision conflicts**. Existing P1/P2/P4 histories and unfinished P3 remain accurately recorded. In particular, historical P3 200-user load testing is DEFERRED, not done and not silently relabeled verified.
@@ -269,3 +270,50 @@ After explicitly approved implementation, record:
 - Explicitly excluded: new Telegram Stars, customer nonpayment Mini App, a separate reseller installation-distribution requirement, additional public numbering system, wholesale rewrite without evidence, secret disclosure, deletion of existing provider accounts, changing real pricing without agreed policy, unapproved real-money testing, unapproved production rollout, and mass-user load testing.
 
 **Next step:** Owner reviews this GitHub documentation. Only after the owner explicitly confirms it may a separate **Part 1 prompt** be authored and sent. Even that prompt must require Claude to explain Part 1 and WAIT FOR A SECOND EXPLICIT IMPLEMENTATION APPROVAL before coding.
+
+## 13. Part 1 implementation record (2026-10-15) — IMPLEMENTED, PENDING OWNER REVIEW
+
+Branch `claude/flexvpn-p5-part-1-c4yojh` from `main` `f2c5615` (this documentation commit series included). Not merged, not deployed, no live PasarGuard/Telegram/financial action. All evidence below is local: real PostgreSQL 16 + Redis, deterministic v5.4.1 panel mocks, fake Telegram senders.
+
+### 13.1 Architecture as built
+- **`ops` service** (`python -m flexvpn.ops`, new Compose service): one asyncio loop, the **only** provider executor. It holds PostgreSQL advisory lock `(830010, 3)` on a dedicated control connection — the key the pre-P5 Celery provider task used, so an old worker image left running skips its provider sweep instead of racing. A second copy stays on standby; failover tested. It LISTENs on `flexvpn_ops`; migration 0026 adds an `AFTER INSERT` outbox trigger that `pg_notify`s at commit (payload-free, deduplicated per transaction). A 5 s sweep recovers lost notifications; the outbox (leases, fencing tokens, `SKIP LOCKED`) stays the only queue.
+- **Bounded slots:** 4 provider-work jobs (paid orders first, then trials/admin services/rotations/renewals, then voluntary deletions) and 4 status polls, separately, so polls never delay a trial and vice versa. Per-subscription advisory mutexes and the operation state machine are unchanged. `lock_timeout=15s` keeps a stuck lock wait from freezing the loop.
+- **Celery worker** keeps payments, customers, backups and usage/time alerts (now advisory key 5) and no longer calls any provider-write path. No migration switches executors; the deployed services decide.
+- **Provider-write switch:** `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1` is required for every provider-writing class (including trial preparation, as before). Read-only status polls and manual refresh run either way.
+- **Control loss:** if the control connection dies, no new work starts; in-flight jobs finish under their own mutexes, then the process exits 1 and Docker restarts it. A database restored to a schema older than 0026 never gets the executor (`to_regprocedure('flexvpn_outbox_wakeup()')` guard).
+- **HTTP:** one cookie-less keep-alive `httpx` pool per panel origin (verified TLS, no redirects, idle expiry 4 s < uvicorn's 5 s). Read retries and the "no mutation retry" rule are unchanged; a write on a dead socket is still `uncertain_mutation` reconciled by read-back.
+- **Fault isolation (P5-X06):** each claim is handled independently; unexpected exceptions are logged and retried with backoff (busy mutex 3 s; otherwise 15 s doubling to 10 min). Operation state, not the retry, decides whether a write may be sent.
+
+### 13.2 8-character usernames (D01/D02)
+New provisions no longer bind at preparation. Inside the executor, while the operation is still `pending`: health + fresh Group read, then up to 5 `secrets`-generated candidates from `a-z0-9`; a candidate used locally (`uq_binding_username`) or found at the panel by exact username is skipped. The binding (username + immutable `flexvpn:<operation>` marker) and `pending→running` commit **in one transaction before the only create request**. Every retry/recovery reuses that stored name; a lost reply is reconciled by find-by-name, never by re-allocation. Exhaustion or an unreachable panel leaves the operation pending with nothing sent. Existing `fx_…` bindings (immutable table) and all their checks are unchanged. Client display remark is untouched (Part 2/3).
+
+### 13.3 Polling and refresh (D03/D04/D05, P5-X02/X09)
+- After a verified read: On Hold 60 s (120 s after 3 days), active 150–210 s (deterministic per service), expired/disabled 30 min, other 10 min; failures back off 60 s → 30 min; a held account mutex defers 15 s; an unresolved operation defers 30 s. The fixed "20 sequential polls per minute" cap is gone. Index `ix_provider_polls_due` (0026).
+- **Freshness is unchanged** (usage trusted for 120 s). Every active paid poll immediately runs alert + auto-renew evaluation while fresh. Between polls the service screen shows the last verified value labelled `آخرین بروزرسانی` (display only, never evidence).
+- **Manual refresh backend** `service_refresh.request_refresh/refresh_status` (+ `BotDomain` wrappers): owner + live-service checks (`link_target`), 15 s per-service coalescing, 6 requests/min per customer, backdated poll so the executor reads next, commit-time NOTIFY. States: `pending`, `succeeded` (only for an observation taken after the request), `failed` (with code; `refresh_timeout` after 2 min), `busy` (a provider operation owns the account). The Telegram button is Part 2.
+
+### 13.4 Notifications, trials and locks (P5-X03/X05/X08)
+- Bot delivery runs an **urgent lane** (every transactional notice) and a **bulk lane** (`broadcast.*`, paced 20 msg/s); a Telegram flood wait pauses both; both wake on `flexvpn_delivery` NOTIFY (5 s fallback). Ledger, retry and uncertain-send rules unchanged.
+- Trial claim: the domain serializes taps under the existing pipeline lock and returns the customer's current grant for a repeated/concurrent tap (`TestClaim.repeated`); the handler shows «درخواست تست قبلاً ثبت شده» instead of a contradictory "unavailable". Still one grant, one account.
+- Alerts sweep evaluates only paid services that are active or have an auto-renew preference (others had no effect but took the global 830009 lock) and skips the auto-renew transaction when no preference exists.
+
+### 13.5 Measured latency and resources (local; panel/Telegram simulated)
+| Measurement | Before (`main`) | After (this branch) |
+| --- | --- | --- |
+| Trial: claim → verified account, panel RTT 0 | p50 99.5 s, p95 115.7 s, min 81.0 s (n=6) | p50 0.17 s, p95 0.20 s (n=20) |
+| Trial: claim → `test_ready` handed to Telegram, panel RTT 0 | p50 99.6 s, p95 115.9 s (n=6) | p50 0.21 s, p95 0.24 s (n=20) |
+| Same with 80 ms simulated panel RTT per request | (beat-bound, as above) | verified p50 0.65 s / p95 0.74 s; sent p50 0.69 s / p95 0.80 s (n=10) |
+| One provisioning's 6 reads over real local TLS | 6 TCP+TLS connections; p50 42 ms, CPU 45 ms | 1 connection for 20 provisionings; p50 13 ms, CPU 14 ms |
+| Urgent notice behind 120 queued broadcast intents | not sent in the first batch (single queue) | sent in < 1.5 s while the backlog drains |
+| `ops` process | — | ~92 MB RSS active; ~0.4 % of one core idle (5 s sweep) |
+| Worker/ops module import RSS (aiogram only as a type hint now) | 204 MB per worker process | 74 MB worker, 79 MB ops |
+
+"Before" ran the pre-P5 `subscription_operations` body on its real 60 s cadence with the same mock panel and the pre-P5 delivery loop, claims at random beat phases. Loopback has no network RTT: each avoided connection additionally saves ≥2 real round trips (TCP + TLS 1.3) per request on the owner's link. Not measured: real PasarGuard/Telegram RTT, production RSS/CPU, any user-count capacity (excluded by the owner).
+
+### 13.6 Deployment, update and rollback
+- Installer/manager 1.1.0: `ops` in the generated override (image, labels, env, `restart`), service lists, start/stop/restart, health (`containers` expects `ops` when the checked-out release defines it), repair, config restarts (`provider-mutations` restarts `ops`), update (`ops` starts with the worker even though it was not previously running). The override never introduces `ops` for an older checkout.
+- **First update executed by a pre-P5 manager:** `worker` depends on `ops`, and the base `compose.yaml` interpolates the DB password, provider switch and credentials from the instance env file, so `ops` starts correctly; run `sudo flexvpn repair` once afterwards so it gets labels/image like the other services. Verified with `docker compose config` only (no Docker daemon here); the installer CI job builds and starts real images.
+- **Rollback:** pause writes with `flexvpn config provider-mutations disable` (polls continue) or `flexvpn stop ops` (all provider work waits in the durable queue). 0026 is additive and the pre-P5 code runs on it; `alembic downgrade 0025_p2_presentation` only drops the trigger, index and poll columns. Never run the old worker and `ops` against different schemas.
+
+### 13.7 Item status after Part 1
+FIXED (local evidence, pending owner/live confirmation): P5-U02, P5-U03 (backend latency), P5-X02, P5-X03, P5-X05, P5-X06, P5-X08, P5-X09, D01, D02, D03, D08; D04/D05 backend (button and stale/outage presentation: Part 2). PARTIAL: P5-U04 (status backend only), P5-U06 (aiogram no longer loaded by worker/ops; the service screen itself is Part 2). PENDING (Parts 2/3): P5-U01, U05, U07–U14, X01, X04, X07, X10–X12. Live checks still required: real trial/rotation timing on the owner's panel, first-connection detection on a real client, notification timing on real Telegram.

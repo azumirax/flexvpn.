@@ -410,3 +410,39 @@ def test_rotation_notice_reaches_owner_without_the_link(engine, phase_data):
     assert chat == 700000001 and "قبلی دیگر کار نمی‌کند" in item.text
     assert "https://" not in item.text
     assert [b[1].split(":")[0] for row in item.buttons for b in row] == ["svc-link"]
+
+
+@pytest.mark.parametrize("mode", ["ok", "timeout_after"])
+def test_executor_rotates_promptly_and_reconciles_a_lost_reply(
+    engine, phase_data, monkeypatch, mode
+):
+    """P5: rotation is dispatched by the ops executor on commit, not on the next 60s beat; a
+    lost revoke_sub reply is retried as read-back only."""
+    import time
+    from datetime import timedelta
+
+    from flexvpn import ops
+
+    sub_id = phase_data.first_service
+    panel, factory = panel_for(engine, sub_id, mode=mode)
+    monkeypatch.setattr(provisioning, "_retry_delay", lambda claim, error: timedelta(0))
+
+    async def main():
+        stopping = asyncio.Event()
+        task = asyncio.create_task(
+            ops.run(engine, factory, mutations=True, stopping=stopping, sweep_seconds=0.2)
+        )
+        await asyncio.sleep(0.3)
+        started = time.perf_counter()
+        operation_id = await asyncio.to_thread(request, engine, phase_data.actor, sub_id)
+        while status(engine, operation_id) != "succeeded":
+            assert time.perf_counter() - started < 5
+            await asyncio.sleep(0.01)
+        stopping.set()
+        await task
+        return operation_id
+
+    operation_id = asyncio.run(main())
+    assert panel.revokes == 1 and outbox(engine, "subscription.link_rotated") == 1
+    with Session(engine) as s:
+        assert s.get(LinkRotation, operation_id).dispatched_at is not None

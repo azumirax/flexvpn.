@@ -143,3 +143,17 @@ def acknowledge(
         else:
             assert retry_at is not None
             event.status, event.available_at = "failed", retry_at
+
+
+def settle(
+    engine: Engine, claim: Claim, *, failure: str | None = None, retry_at: datetime | None = None
+) -> bool:
+    """`acknowledge` for long-running consumers: a lease that expired meanwhile is not an
+    error (the event is simply claimed again and the consumer deduplicates); returns False."""
+    try:
+        acknowledge(engine, claim, failure=failure, retry_at=retry_at)
+    except ValueError as error:
+        if str(error) != "Claim is stale or expired":
+            raise
+        return False
+    return True

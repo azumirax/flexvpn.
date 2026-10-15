@@ -218,11 +218,14 @@ def test_safety_blocks_before_create(engine, prepared, failure):
     if failure == "offline":
         panel.offline = True
     if failure == "unknown_user":
-        with Session(engine) as s:
-            binding = s.scalar(select(ProviderBinding))
-        panel.users[binding.username] = {
+        # A binding frozen before P5 (or after a lost reply) is never re-allocated: a foreign
+        # account under that exact name blocks the create.
+        legacy = "fx_" + "0" * 29
+        with Session(engine) as s, s.begin():
+            p.bind_operation(s, s.get(ProviderOperation, op), username=legacy)
+        panel.users[legacy] = {
             "id": 19,
-            "username": binding.username,
+            "username": legacy,
             "group_ids": [9],
             "note": "unrelated",
             "status": "on_hold",
@@ -343,9 +346,10 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
         term = s.scalar(select(SubscriptionTerm).where(SubscriptionTerm.subscription_id == sid))
         mapping = s.get(ProductProviderMapping, term.mapping_id)
         assert mapping.profile_id == profile
-        binding = s.get(ProviderBinding, sid)
+        # The panel identity binds only in the executor, from the subscription's frozen target.
+        assert s.get(ProviderBinding, sid) is None
         assert (
-            binding.provider_connection_id
+            s.get(Subscription, sid).provider_connection_id
             == s.get(ProvisioningProfile, profile).provider_connection_id
         )
         mapping.enabled = False

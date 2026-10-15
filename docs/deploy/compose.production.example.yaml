@@ -43,10 +43,18 @@ services:
   worker:
     environment:
       <<: *production-backend-env
-      # Provider mutations (PasarGuard create/renew/delete) stay off until the owner enables them.
-      FLEXVPN_PROVIDER_MUTATIONS_ENABLED: ${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}
       FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN: ${FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN:-}
       FLEXVPN_BACKUP_TELEGRAM_CHAT_ID: ${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID:-}
+    restart: unless-stopped
+  # The single PasarGuard executor (P5). It starts with the worker; exactly one per deployment.
+  ops:
+    environment:
+      <<: *production-backend-env
+      # Provider mutations (PasarGuard create/renew/delete) stay off until the owner enables them;
+      # read-only status polls run either way.
+      FLEXVPN_PROVIDER_MUTATIONS_ENABLED: ${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}
+      PASARGUARD_E2_TEST_PANEL_ORIGIN: ${PASARGUARD_E2_TEST_PANEL_ORIGIN:-}
+      PASARGUARD_E2_TEST_API_KEY: ${PASARGUARD_E2_TEST_API_KEY:-}
     restart: unless-stopped
   bot:
     environment: *production-backend-env

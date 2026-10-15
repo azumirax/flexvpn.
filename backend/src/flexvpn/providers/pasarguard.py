@@ -1,13 +1,15 @@
 """Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
 
 import asyncio
+import contextlib
 import hashlib
 import ipaddress
 import re
 import ssl
 import threading
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Annotated, Literal, TypeVar
 from urllib.parse import urlsplit
 
@@ -167,7 +169,7 @@ def _verified_tls() -> ssl.SSLContext:
     """httpx's default verified TLS context, built once per process instead of per request.
 
     Loading the CA bundle cost ~65ms CPU per client. A context only holds trust settings;
-    connections and clients stay per request, so loop and fork ownership are unchanged.
+    clients are per request unless the caller owns a loop-bound `pooled_client`.
     """
     global _tls
     with _tls_lock:
@@ -176,11 +178,39 @@ def _verified_tls() -> ssl.SSLContext:
         return _tls
 
 
+READ_TIMEOUT = httpx.Timeout(10, connect=3, read=10, write=3, pool=3)
+WRITE_TIMEOUT = httpx.Timeout(10, connect=3)
+
+
+def pooled_client(
+    *, max_connections: int = 8, transport: httpx.AsyncBaseTransport | None = None
+) -> httpx.AsyncClient:
+    """Keep-alive pool for one long-lived event loop (the ops service), one per panel origin.
+
+    Cookies are never stored. Idle connections expire before uvicorn's 5s keep-alive so a
+    write is not sent on a socket the panel already closed; such a failure would still be
+    classified as an uncertain mutation and reconciled by read-back, never retried.
+    """
+    return httpx.AsyncClient(
+        transport=transport,
+        verify=_verified_tls(),
+        follow_redirects=False,
+        cookies=httpx.Cookies(CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))),
+        limits=httpx.Limits(
+            max_connections=max_connections,
+            max_keepalive_connections=max_connections,
+            keepalive_expiry=4.0,
+        ),
+        timeout=READ_TIMEOUT,
+    )
+
+
 class PasarGuardAdapter:
     """Admin-configured origin; secrets resolved only at the outbound boundary.
 
     No caller-controlled URLs, redirects, cookies, raw JSON or mutation retries.
-    An optional transport supports deterministic tests without panel access.
+    An optional transport supports deterministic tests without panel access; an optional
+    shared client (see `pooled_client`) reuses connections instead of one per request.
     """
 
     def __init__(
@@ -192,6 +222,7 @@ class PasarGuardAdapter:
         transport: httpx.AsyncBaseTransport | None = None,
         attempts: int = 3,
         max_response_bytes: int = 1_048_576,
+        client: httpx.AsyncClient | None = None,
     ) -> None:
         try:
             self._origin = _base(endpoint)
@@ -205,6 +236,20 @@ class PasarGuardAdapter:
             raise ProviderError(Code.AUTH_CONFIGURATION) from None
         self._secret_ref, self._resolve = secret_ref, resolve_secret
         self._transport, self._attempts, self._max_bytes = transport, attempts, max_response_bytes
+        self._shared = client
+
+    @contextlib.asynccontextmanager
+    async def _client(self, timeout: httpx.Timeout) -> AsyncIterator[httpx.AsyncClient]:
+        if self._shared is not None:
+            yield self._shared
+            return
+        async with httpx.AsyncClient(
+            transport=self._transport,
+            verify=_verified_tls(),
+            timeout=timeout,
+            follow_redirects=False,
+        ) as client:
+            yield client
 
     def _credential(self) -> str:
         try:
@@ -230,16 +275,12 @@ class PasarGuardAdapter:
         failure = Code.NETWORK
         for attempt in range(self._attempts):
             try:
-                async with httpx.AsyncClient(
-                    transport=self._transport,
-                    verify=_verified_tls(),
-                    timeout=httpx.Timeout(10, connect=3, read=10, write=3, pool=3),
-                    follow_redirects=False,
-                ) as client:
+                async with self._client(READ_TIMEOUT) as client:
                     async with client.stream(
                         "GET",
                         self._origin + path,
                         params=params,
+                        timeout=READ_TIMEOUT,
                         headers={
                             "X-Api-Key": raw,
                             "Accept": "application/json",
@@ -396,19 +437,12 @@ class PasarGuardAdapter:
     ) -> _User | None:
         raw = self._credential()
         try:
-            async with (
-                asyncio.timeout(20),
-                httpx.AsyncClient(
-                    transport=self._transport,
-                    verify=_verified_tls(),
-                    timeout=httpx.Timeout(10, connect=3),
-                    follow_redirects=False,
-                ) as client,
-            ):
+            async with asyncio.timeout(20), self._client(WRITE_TIMEOUT) as client:
                 async with client.stream(
                     method,
                     self._origin + path,
                     json=payload,
+                    timeout=WRITE_TIMEOUT,
                     headers={
                         "X-Api-Key": raw,
                         "Accept": "application/json",

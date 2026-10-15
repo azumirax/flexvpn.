@@ -11,7 +11,8 @@ x-backend: &backend
     context: .
     dockerfile: backend/Dockerfile
   environment: &backend-env
-    FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@db:5432/flexvpn
+    # Installed instances interpolate the generated password from their private env file.
+    FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:${FLEXVPN_DB_PASSWORD:-flexvpn_local_only}@db:5432/flexvpn
     FLEXVPN_REDIS_URL: redis://redis:6379/0
     FLEXVPN_CONFIG_FILE: /run/flexvpn/bootstrap.json
     FLEXVPN_PRIVATE_STORAGE_ROOT: /var/lib/flexvpn/private
@@ -74,6 +75,9 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
+      # The provider executor always runs alongside the worker, also when an older manager
+      # (which does not know `ops`) starts only the previously running services.
+      ops: {condition: service_started}
     # The worker refreshes this file after every task (the payment task runs every 30s), so a
     # stale file means beat, broker or pool stopped. Spawning `celery inspect ping` instead
     # cost ~1.5s CPU per check.
@@ -83,6 +87,28 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+  ops:
+    <<: *backend
+    # The single PasarGuard executor (writes, status polls, manual refresh). Exactly one per
+    # deployment: a PostgreSQL advisory lock keeps any second copy on standby.
+    command: ["python", "-m", "flexvpn.ops"]
+    environment:
+      <<: *backend-env
+      FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"
+      PASARGUARD_E2_TEST_PANEL_ORIGIN: "${PASARGUARD_E2_TEST_PANEL_ORIGIN:-}"
+      PASARGUARD_E2_TEST_API_KEY: "${PASARGUARD_E2_TEST_API_KEY:-}"
+    restart: unless-stopped
+    # Lets in-flight provider requests finish; an interrupted write is reconciled by read-back.
+    stop_grace_period: 30s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    # Refreshed after every dispatch round (at least every 5s) while this copy holds the lock.
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/flexvpn-ops-heartbeat -mmin -1 2>/dev/null)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
   setup:
     <<: *backend
     profiles: ["setup"]

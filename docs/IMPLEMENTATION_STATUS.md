@@ -1,6 +1,10 @@
 # Implementation status
 
-## P5 — Post-live bot and PasarGuard reliability (2026-10-15) — PLANNED / NO CODE
+## P5 — Post-live bot and PasarGuard reliability (2026-10-15) — PART 1 IMPLEMENTED, PENDING OWNER REVIEW
+
+**Part 1 (owner-authorized 2026-10-15)** on branch `claude/flexvpn-p5-part-1-c4yojh`, not merged or deployed. New `ops` service = single PasarGuard executor (PostgreSQL LISTEN/NOTIFY + durable outbox, advisory executor lock, bounded slots, pooled HTTPS), 8-character usernames bound before the only create, state-aware polling with backoff and due index, manual-refresh backend, urgent/bulk Telegram lanes, idempotent trial taps, fault-isolated provider jobs, lighter alert sweep, migration `0026_p5_ops_engine`, installer/manager 1.1.0 integration. Local evidence: trial claim → verified account p50 0.17 s (was p50 99.5 s, range 81–116 s, on the 60 s beat), full suites in the P5 record. Live PasarGuard/Telegram timing and real-client first connection remain unverified. Details, item status and rollback: [P5 master plan §13](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md#13-part-1-implementation-record-2026-10-15--implemented-pending-owner-review). Parts 2 and 3: not started, separate approval.
+
+### Original planning record
 
 The owner approved a new **separate P5 planning scope** based on an actual first PasarGuard-backed trial test, with 14 owner items (`P5-U01`–`P5-U14`) and 12 additional reported findings (`P5-X01`–`P5-X12`). **Canonical complete approved decisions and three-part plan: [P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md)**. The phase is **not implemented, not tested, not deployed**; all original issues remain open pending engineering. Historical P3 200-active-user load testing remains **deferred/unverified** and is out of the new P5 scope; small concurrency/idempotency correctness tests remain required. Next step: **owner reviews saved GitHub documents**, then author Part 1 prompt only after owner confirms, then Claude must explain its proposed Part 1 and get a **second explicit coding approval**. No source-code, migration, PR, merge or production change is authorized by this record.
 
@@ -357,7 +361,7 @@ production release: no real bot polling, deployment, PR, merge, or Phase 4-B/5 w
 | --- | --- | --- |
 | Native customer bot | Verified locally | Modular aiogram polling runtime, trusted private-chat identity linking, first/later start, current channel gate, Persian dashboard/menu, shared Back/Home policy, bounded callbacks and stale-action revalidation |
 | Customer commerce | Verified locally | Existing catalog/order/payment, compact service/renewal/auto-renew, new-gift purchase, wallet/referral/account/guides/support and TestOffer services reused; no duplicate financial/provider pipeline |
-| Service labels | Verified locally | Presentation-only NFKC/case-insensitive labels, unique per customer across non-deleted services, conflict proposal/confirmation and tombstone release; deterministic provider `fx_<hash>` identity unchanged |
+| Service labels | Verified locally | Presentation-only NFKC/case-insensitive labels, unique per customer across non-deleted services, conflict proposal/confirmation and tombstone release; provider username frozen per service (`fx_<hash>` before P5, 8 random characters for new accounts since P5) |
 | Payment-only Mini App | Verified locally | Telegram initData HMAC/freshness/replay checks, existing verified identity, purchaser ownership, short-lived order/attempt session, digest-only persistence, payment-only API and Secure HttpOnly BFF cookie; public token alone is not authorization |
 | Emoji registry/admin | Verified locally | 25 semantic fallbacks, retained premium mappings/master switch, trusted entity extraction, live `bot_appearance.manage` checks and append-only appearance events |
 | Migration | Verified on PostgreSQL 17.11 | `0017_telegram_core_commerce` directly follows `0016_paid_fulfillment`; focused 0016→0017, downgrade/re-upgrade, seed, permission, trigger and Alembic model-drift checks passed |

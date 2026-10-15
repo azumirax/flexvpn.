@@ -1,16 +1,19 @@
 """Controlled provider delivery through durable operations and the existing outbox."""
 
 import asyncio
-import hashlib
+import logging
 import os
+import secrets
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from flexvpn import inventory, subscriptions
@@ -40,7 +43,7 @@ from flexvpn.models import (
     TestGrant,
     TestGrantOperation,
 )
-from flexvpn.outbox import acknowledge, claim_events, enqueue
+from flexvpn.outbox import Claim, claim_events, enqueue, settle
 from flexvpn.providers.base import (
     ProviderAccountSnapshot,
     ProviderError,
@@ -54,10 +57,29 @@ from flexvpn.providers.base import (
 from flexvpn.providers.pasarguard import PasarGuardAdapter
 from flexvpn.sms_config import pipeline_lock
 
+logger = logging.getLogger(__name__)
+
 AdapterFactory = Callable[[str, str], PasarGuardAdapter]
 
+USERNAME_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+USERNAME_ATTEMPTS = 5
+PROVIDER_EVENTS = ("provider.execute", "test_grant.fulfillment_requested")
+PROVIDER_LEASE = timedelta(minutes=5)
+POLL_LEASE = timedelta(seconds=60)
 
-def runtime_adapter(endpoint: str, secret_ref: str) -> PasarGuardAdapter:
+
+class OperationBusy(ValueError):
+    """The subscription's provider mutex is held elsewhere; retry shortly, nothing failed."""
+
+
+def new_username() -> str:
+    """Panel username for NEW accounts only; existing `fx_` bindings are never renamed."""
+    return "".join(secrets.choice(USERNAME_ALPHABET) for _ in range(8))
+
+
+def runtime_adapter(
+    endpoint: str, secret_ref: str, client: httpx.AsyncClient | None = None
+) -> PasarGuardAdapter:
     def resolve(reference: str) -> SecretStr:
         # Explicit binding; DB configuration cannot select arbitrary environment secrets.
         if reference != "secret://pasarguard/e2-test":
@@ -66,7 +88,7 @@ def runtime_adapter(endpoint: str, secret_ref: str) -> PasarGuardAdapter:
             raise ProviderError(Code.AUTH_CONFIGURATION)
         return SecretStr(os.environ["PASARGUARD_E2_TEST_API_KEY"])
 
-    return PasarGuardAdapter(endpoint, secret_ref, resolve)
+    return PasarGuardAdapter(endpoint, secret_ref, resolve, client=client)
 
 
 async def refresh_groups(
@@ -164,12 +186,7 @@ def _profile(session: Session, profile_id: UUID, *, lock: bool = False) -> Provi
     return profile
 
 
-def bind_operation(session: Session, operation: ProviderOperation) -> ProviderBinding:
-    subscription = session.get(Subscription, operation.subscription_id)
-    assert subscription is not None
-    existing = session.get(ProviderBinding, subscription.id)
-    if existing:
-        return existing
+def _bindable(session: Session, subscription: Subscription) -> tuple[ProviderConnection, str]:
     group = session.get(ProviderGroup, subscription.provider_group_id)
     connection = session.get(ProviderConnection, subscription.provider_connection_id)
     if (
@@ -181,18 +198,73 @@ def bind_operation(session: Session, operation: ProviderOperation) -> ProviderBi
         or group.verified_origin != connection.endpoint
     ):
         raise ValueError("Fetched provider Group required")
+    return connection, group.external_id
+
+
+def bind_operation(
+    session: Session, operation: ProviderOperation, *, username: str | None = None
+) -> ProviderBinding:
+    """Freeze the create identity. The executor passes a name the panel just reported free and
+    commits it before the first (and only) create request."""
+    subscription = session.get(Subscription, operation.subscription_id)
+    assert subscription is not None
+    existing = session.get(ProviderBinding, subscription.id)
+    if existing:
+        return existing
+    connection, group_external_id = _bindable(session, subscription)
     binding = ProviderBinding(
         subscription_id=subscription.id,
         operation_id=operation.id,
         provider_connection_id=connection.id,
         endpoint=connection.endpoint,
-        group_external_id=group.external_id,
-        username="fx_" + hashlib.sha256(operation.id.bytes).hexdigest()[:29],
+        group_external_id=group_external_id,
+        username=username or new_username(),
         ownership_marker=f"flexvpn:{operation.id}",
     )
     session.add(binding)
     session.flush()
     return binding
+
+
+async def _allocate_binding(
+    engine: Engine,
+    operation_id: UUID,
+    adapter: PasarGuardAdapter,
+    connection_id: UUID,
+    group_external_id: str,
+) -> ProviderBinding:
+    """Pick a free 8-character name while nothing was sent, then bind and start atomically.
+
+    A name in use locally or at the panel is simply skipped: no create was ever sent with it.
+    Exhaustion or an unreachable panel leaves the operation pending (fail-closed).
+    """
+    await adapter.health()
+    group = await adapter.read_group(group_external_id)
+    if not group.enabled or group.external_id != group_external_id:
+        raise ProviderError(Code.INVALID_REQUEST)
+    for _ in range(USERNAME_ATTEMPTS):
+        candidate = new_username()
+        with Session(engine) as session:
+            taken = session.scalar(
+                select(ProviderBinding.subscription_id).where(
+                    ProviderBinding.provider_connection_id == connection_id,
+                    ProviderBinding.username == candidate,
+                )
+            )
+        if taken is not None or await adapter.find_account(candidate) is not None:
+            continue
+        try:
+            with Session(engine, expire_on_commit=False) as session, session.begin():
+                sub, op = subscriptions._locked_operation(session, operation_id)
+                if op.status != "pending" or session.get(ProviderBinding, sub.id) is not None:
+                    raise OperationBusy("Provider operation changed during allocation")
+                binding = bind_operation(session, op, username=candidate)
+                subscriptions.start_operation(session, op.id)
+                session.refresh(binding)
+            return binding
+        except IntegrityError:
+            continue
+    raise ProviderError(Code.CONFLICT)
 
 
 def queue_operation(session: Session, operation: ProviderOperation) -> None:
@@ -234,7 +306,6 @@ def prepare_test_grant(session: Session, grant_id: UUID) -> UUID:
         select(ProviderOperation).where(ProviderOperation.subscription_id == sub.id)
     )
     assert op is not None
-    bind_operation(session, op)
     session.add(TestGrantOperation(grant_id=grant.id, operation_id=op.id))
     session.flush()
     queue_operation(session, op)
@@ -320,7 +391,6 @@ def create_manual_service(
             select(ProviderOperation).where(ProviderOperation.subscription_id == sub.id)
         )
         assert op is not None
-        bind_operation(session, op)
         inventory.reserve_manual(
             session,
             ManualService(
@@ -403,7 +473,7 @@ async def execute_operation(
     key = int.from_bytes(subscription_id.bytes[:8], "big", signed=True)
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
         if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
-            raise ValueError("Provider operation already in progress")
+            raise OperationBusy("Provider operation already in progress")
         try:
             await _execute_operation(engine, operation_id, factory)
         finally:
@@ -425,20 +495,28 @@ async def _execute_operation(
         if op.status in ("succeeded", "failed", "refunded"):
             return
         binding = session.get(ProviderBinding, sub.id)
-        if binding is None:
-            raise ValueError("Controlled provider binding required")
-        connection = session.get(ProviderConnection, binding.provider_connection_id)
-        if connection is None or not connection.enabled or connection.endpoint != binding.endpoint:
-            raise ValueError("Provider configuration changed")
+        allocate = binding is None
+        if allocate:
+            # New provisions bind only here, after the panel confirms the name is free.
+            if op.operation_type != "provision" or op.status != "pending":
+                raise ValueError("Controlled provider binding required")
+            connection, group_external_id = _bindable(session, sub)
+        else:
+            assert binding is not None
+            bound = session.get(ProviderConnection, binding.provider_connection_id)
+            if bound is None or not bound.enabled or bound.endpoint != binding.endpoint:
+                raise ValueError("Provider configuration changed")
+            connection = bound
         if op.operation_type in ("provision", "enable") and not recipient_available(
             session, sub.user_id
         ):
             raise ValueError("Customer unavailable")
         term = session.get(SubscriptionTerm, op.term_id) if op.term_id else None
         previous = op.status
-        if previous == "pending":
+        if previous == "pending" and not allocate:
             subscriptions.start_operation(session, op.id)
         endpoint, secret_ref = connection.endpoint, connection.secret_ref
+        connection_id = connection.id
         pending_renewal = op.operation_type == "enable" and paid_mutations.pending_reenable(
             session, sub
         )
@@ -448,11 +526,21 @@ async def _execute_operation(
             and paid_mutations.affected_later_reenable(session, sub)
         )
     adapter = factory(endpoint, secret_ref)
+    if allocate:
+        # Errors here leave the operation pending; nothing was sent to the panel yet.
+        binding = await _allocate_binding(
+            engine, operation_id, adapter, connection_id, group_external_id
+        )
+    assert binding is not None
     mutation_possible = previous != "pending"
     try:
-        await adapter.health()
-        await _fresh_group(adapter, binding)
-        snapshot = await adapter.find_account(binding.username)
+        if allocate:
+            # Allocation just read health, the Group and the (absent) account by this name.
+            snapshot = None
+        else:
+            await adapter.health()
+            await _fresh_group(adapter, binding)
+            snapshot = await adapter.find_account(binding.username)
         if op.operation_type == "provision":
             mutation_possible = mutation_possible or snapshot is not None
             assert term is not None
@@ -669,13 +757,13 @@ async def _execute_operation(
             link_rotation.notify(session, current_op, succeeded=True)
         else:
             inventory.finish_manual(session, current_sub.id, success=True)
-        if session.get(ProviderPoll, current_sub.id) is None:
-            session.add(
-                ProviderPoll(
-                    subscription_id=current_sub.id,
-                    next_poll_at=datetime.now(UTC) + timedelta(seconds=60),
-                )
-            )
+        soon = datetime.now(UTC) + timedelta(seconds=60)
+        poll = session.get(ProviderPoll, current_sub.id, with_for_update=True)
+        if poll is None:
+            session.add(ProviderPoll(subscription_id=current_sub.id, next_poll_at=soon))
+        elif poll.next_poll_at > soon:
+            # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
+            poll.next_poll_at = soon
 
 
 def _paid_selection_safe(engine: Engine, operation_id: UUID) -> bool:
@@ -701,39 +789,77 @@ def _paid_selection_safe(engine: Engine, operation_id: UUID) -> bool:
         return True
 
 
+def poll_interval(
+    state: str, subscription_id: UUID, bound_at: datetime, now: datetime
+) -> timedelta:
+    """State-aware cadence: prompt first-connection detection, 2.5-3.5 min for active use.
+
+    The active spread is deterministic per subscription so polls do not bunch together.
+    """
+    if state == "on_hold":
+        return timedelta(seconds=60 if now - bound_at < timedelta(days=3) else 120)
+    if state == "active":
+        return timedelta(seconds=150 + subscription_id.int % 61)
+    if state in ("expired", "disabled"):
+        return timedelta(minutes=30)
+    return timedelta(minutes=10)
+
+
+def failure_backoff(failures: int) -> timedelta:
+    return timedelta(seconds=min(60 * 2 ** min(max(failures, 1) - 1, 5), 1800))
+
+
+def _defer_poll(engine: Engine, subscription_id: UUID, delay: timedelta) -> None:
+    with Session(engine) as session, session.begin():
+        poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
+        if poll is not None:
+            poll.next_poll_at = max(poll.next_poll_at, datetime.now(UTC) + delay)
+
+
 async def poll_subscription(
     engine: Engine, subscription_id: UUID, factory: AdapterFactory = runtime_adapter
-) -> None:
+) -> bool:
+    """True when a new verified observation was recorded."""
     key = int.from_bytes(subscription_id.bytes[:8], "big", signed=True)
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
         if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
-            return
+            # A provider operation owns the account right now; its own read-back records state.
+            _defer_poll(engine, subscription_id, timedelta(seconds=15))
+            return False
         try:
-            await _poll_subscription(engine, subscription_id, factory)
+            return await _poll_subscription(engine, subscription_id, factory)
         finally:
             mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
 
 
 async def _poll_subscription(
     engine: Engine, subscription_id: UUID, factory: AdapterFactory = runtime_adapter
-) -> None:
+) -> bool:
     from flexvpn import paid_mutations
 
     with Session(engine, expire_on_commit=False) as session, session.begin():
         poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
         now = datetime.now(UTC)
         if poll is None or poll.next_poll_at > now:
-            return
-        poll.next_poll_at = now + timedelta(seconds=60)
+            return False
+        poll.next_poll_at = now + POLL_LEASE  # lease; the outcome sets the real schedule
         sub = session.get(Subscription, subscription_id)
         binding = session.get(ProviderBinding, subscription_id)
         assert sub is not None and binding is not None
         connection = session.get(ProviderConnection, binding.provider_connection_id)
-        if connection is None or not connection.enabled or connection.endpoint != binding.endpoint:
-            raise ValueError("Provider configuration changed")
-        endpoint, secret_ref = connection.endpoint, connection.secret_ref
+        changed = (
+            connection is None or not connection.enabled or connection.endpoint != binding.endpoint
+        )
+        if changed:
+            poll.next_poll_at = now + timedelta(minutes=10)
+            poll.last_error_code, poll.last_error_at = "provider_configuration_changed", now
+        else:
+            assert connection is not None
+            endpoint, secret_ref = connection.endpoint, connection.secret_ref
+    if changed:
+        raise ValueError("Provider configuration changed")
     if sub.provider_account_id is None:
-        return
+        return False
     try:
         snapshot = await factory(endpoint, secret_ref).read_account(sub.provider_account_id)
         _owned(snapshot, binding, sub.provider_account_id)
@@ -743,14 +869,18 @@ async def _poll_subscription(
             poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
             assert poll is not None
             if poll.last_observed_at and snapshot.observed_at <= poll.last_observed_at:
-                return
+                return False
             if session.scalar(
                 select(ProviderOperation.id).where(
                     ProviderOperation.subscription_id == subscription_id,
                     ProviderOperation.status.in_(("pending", "running", "uncertain")),
                 )
             ):
-                return
+                # The operation's own verified read-back owns this account's state for now.
+                at = datetime.now(UTC)
+                poll.next_poll_at = at + timedelta(seconds=30)
+                poll.last_error_code, poll.last_error_at = "operation_in_progress", at
+                return False
             observation = _observation(session, current, snapshot)
             poll.last_observed_at = snapshot.observed_at
             term = session.get(SubscriptionTerm, current.confirmed_term_id)
@@ -794,6 +924,7 @@ async def _poll_subscription(
                                 deduplication_key=f"activated:{current.id}:{term.id}",
                             )
             if snapshot.usage.remaining_bytes is not None:
+                # The freshness window is unchanged: a 2-5 minute cadence never widens trust.
                 subscriptions.append_verified_usage(
                     session,
                     VerifiedUsageObservation(
@@ -811,37 +942,65 @@ async def _poll_subscription(
                 subscriptions.mark_sync_problem(
                     session, current.id, error_code="provider_divergence"
                 )
+            at = datetime.now(UTC)
+            poll.failure_count, poll.last_error_code = 0, None
+            poll.next_poll_at = (
+                at  # a manual request arrived after this read started: serve it again
+                if poll.refresh_requested_at and poll.refresh_requested_at > snapshot.observed_at
+                else at + poll_interval(current.state, current.id, binding.created_at, at)
+            )
         # Retain the first observed traffic evidence even when expiry blocks activation.
         if activation_error is not None:
             raise activation_error
+        return True
     except ProviderError as error:
         with Session(engine) as session, session.begin():
             subscriptions.mark_sync_problem(session, subscription_id, error_code=error.code.value)
+            poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
+            if poll is not None:
+                at = datetime.now(UTC)
+                poll.failure_count += 1
+                poll.last_error_code, poll.last_error_at = error.code.value, at
+                poll.next_poll_at = at + failure_backoff(poll.failure_count)
         raise
 
 
-def maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> None:
-    claims = claim_events(
-        engine,
-        limit=20,
-        lease=timedelta(minutes=2),
-        event_types=("provider.execute", "test_grant.fulfillment_requested"),
-    )
-    for claim in claims:
-        try:
-            if claim.event_type == "test_grant.fulfillment_requested":
+def _retry_delay(claim: Claim, error: Exception) -> timedelta:
+    if isinstance(error, OperationBusy):
+        return timedelta(seconds=3)
+    return timedelta(seconds=min(15 * 2 ** min(claim.attempt_count - 1, 6), 600))
+
+
+async def handle_claim(engine: Engine, claim: Claim, factory: AdapterFactory) -> None:
+    """One provider event. Any fault is isolated to this claim and retried with backoff;
+    the durable operation state, not this retry, decides whether a write may be sent."""
+    try:
+        if claim.event_type == "test_grant.fulfillment_requested":
+
+            def prepare() -> None:
                 with Session(engine) as session, session.begin():
                     prepare_test_grant(session, claim.aggregate_id)
-            else:
-                asyncio.run(execute_operation(engine, claim.aggregate_id, factory))
-            acknowledge(engine, claim)
-        except (ProviderError, ValueError):
-            acknowledge(
-                engine,
-                claim,
-                failure="provider_pending",
-                retry_at=datetime.now(UTC) + timedelta(seconds=60),
-            )
+
+            await asyncio.to_thread(prepare)
+        else:
+            await execute_operation(engine, claim.aggregate_id, factory)
+    except Exception as error:
+        if not isinstance(error, ProviderError | ValueError | LookupError):
+            logger.exception("Provider event %s failed unexpectedly", claim.event_id)
+        settle(
+            engine,
+            claim,
+            failure="provider_pending",
+            retry_at=datetime.now(UTC) + _retry_delay(claim, error),
+        )
+    else:
+        settle(engine, claim)
+
+
+def maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> None:
+    """One synchronous sweep for tests and the live harness; production runs `flexvpn.ops`."""
+    for claim in claim_events(engine, limit=20, lease=PROVIDER_LEASE, event_types=PROVIDER_EVENTS):
+        asyncio.run(handle_claim(engine, claim, factory))
     with Session(engine) as session:
         due = list(
             session.scalars(
@@ -854,5 +1013,5 @@ def maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> No
     for subscription_id in due:
         try:
             asyncio.run(poll_subscription(engine, subscription_id, factory))
-        except (ProviderError, ValueError):
+        except Exception:  # noqa: BLE001 - recorded on the poll row; one account never blocks others
             continue

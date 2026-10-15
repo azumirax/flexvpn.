@@ -246,6 +246,7 @@ def test_effective_compose_configuration_publishes_only_loopback(tmp_path: Path,
     api_env = data["services"]["api"]["environment"]
     assert api_env["FLEXVPN_ADMIN_SESSION_ORIGINS"] == '["https://admin.example.test"]'
     assert api_env["FLEXVPN_DATABASE_URL"].endswith("@db:5432/flexvpn")
+    # Without a checked-out release defining `ops` the worker keeps the switch (older releases).
     assert data["services"]["worker"]["environment"]["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] == "0"
     assert data["services"]["api"]["image"] == f"flexvpn-demo-backend:{'a' * 12}"
     assert data["volumes"]["postgres"]["labels"]["io.flexvpn.instance-id"] == instance.instance_id
