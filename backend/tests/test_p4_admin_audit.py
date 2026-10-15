@@ -31,5 +31,6 @@ def test_provider_operations_can_be_filtered_by_status(
     only = phase2_browser.get("/admin/providers/operations", params={"status": "uncertain"})
     assert only.status_code == 200
     assert [row["id"] for row in only.json()] == [uncertain]
-    assert phase2_browser.get("/admin/providers/operations", params={"status": "refunded"}).json() == []
-    assert phase2_browser.get("/admin/providers/operations", params={"status": "bogus"}).status_code == 422
+    path = "/admin/providers/operations"
+    assert phase2_browser.get(path, params={"status": "refunded"}).json() == []
+    assert phase2_browser.get(path, params={"status": "bogus"}).status_code == 422

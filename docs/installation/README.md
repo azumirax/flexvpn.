@@ -326,9 +326,11 @@ the installer already routes only this path to the API. Contract and setup:
 sudo flexvpn config set-pasarguard --origin https://panel.your-domain.com:8443
 ```
 
-In the Admin's provider settings, create the connection with **exactly the same URL** and the
-secret reference `secret://pasarguard/e2-test` (the name the current code binds to these
-server-side credentials). Verify on a test node first, then enable provider changes:
+In the Admin, open **سرویس‌دهنده** (Provider) → *افزودن اتصال* and enter **exactly the same URL**.
+The form never asks for the key: it uses the server-side reference `secret://pasarguard/e2-test`
+automatically. Then press *بررسی اتصال و به‌روزرسانی گروه‌ها* (check the connection and fetch
+Groups) — a wrong URL or key is explained there — and create a provisioning profile on a Group.
+Verify on a test node first, then enable provider changes:
 
 ```sh
 sudo flexvpn provider --check-connection

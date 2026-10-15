@@ -13,7 +13,8 @@ ledger, PasarGuard or Telegram-bot change. Nothing deployed; local verification 
 | Back to every pre-apply question, numbered review with edit, dependent re-asks, secrets keep/replace, prerequisites installed only after Apply (U02) | Implemented, tested locally | `test_wizard.py` (21 tests) |
 | Caddy access repaired on install/update/repair; service-account adapt check; running-config check; Caddyfile mode kept; doctor check (U03) | Implemented; reproduced and verified with real Caddy 2.6.2 as `caddy`; CI step added | `test_caddy_access.py` (11), §8 P4-E table, `installer.yml` |
 | One Admin Back rule, history index, in-page editor layers, scoped unsaved guards, desktop Back (U06) | Implemented; browser-emulated | `admin-web.mjs`, `flex-os-visual.mjs` section `back` |
-| Owner run of the new wizard; real devices/Telegram for Admin Back; full `flexvpn update` with a release | Pending (owner) | — |
+| Admin Web audit addendum: PasarGuard connection setup (server-side secret reference), provider error codes, uncertain-operations list, version re-selection, auto-renew pause, Back on every page but Home, create-page permissions, safe Telegram IDs, confirmations | Implemented; browser-emulated; backend filter tested | `docs/ADMIN_WEB_AUDIT_P4.md`, `test_p4_admin_audit.py`, `admin-web.mjs`, `flex-os-visual.mjs` section `audit` |
+| Owner run of the new wizard; real devices/Telegram for Admin Back; full `flexvpn update` with a release; live PasarGuard connection test | Pending (owner) | — |
 
 ## Quality roadmap P2 — premium Telegram UX (U04, U05, U07–U11) — 2026-10-14
 

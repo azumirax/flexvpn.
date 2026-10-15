@@ -461,6 +461,33 @@ install (real systemd Caddy: "Repaired Caddy access: /etc/caddy/flexvpn.d: mode 
 validated as `caddy`, both sites served, defect re-created by `chmod 700` + reload and fixed by
 `flexvpn repair`), backend full suite, web (lint, typecheck, build, Admin tests) and containers.
 
+**P4 addendum — complete Admin Web audit (owner request, 2026-10-15).** Report and route
+checklist: [ADMIN_WEB_AUDIT_P4.md](ADMIN_WEB_AUDIT_P4.md). Coverage: all 59 Admin pages; all 209
+backend `/admin` operations introspected and tested against the BFF allow-list (164 proxied, 10
+dedicated relays, 35 deliberately not exposed with reasons); all 137 UI call sites (0 rejected);
+all internal links (0 dead); permission gating, confirmations, number handling and XSS/redirect
+sinks reviewed. Fixed: **H1** PasarGuard connection create/edit was impossible from the Admin
+(setup dead end) — editor with the fixed server-side secret reference (the key never reaches the
+browser), HTTPS validation, one-active-connection rule and a setup path; **H2** Back is now shown
+on every page except Home (top-level sections fall back to Home; U06); **M1** provider failure
+codes relayed safely with Persian guidance; **M2** "uncertain provider operations" signal now
+opens a filtered list (new read-only `status` filter on `GET /admin/providers/operations`,
+backend-tested); **M3** earlier product versions can be selected again; **M4** per-service
+auto-renew state and admin pause; **M5** Telegram IDs above 2^53 refused instead of rounded;
+**M6** confirmations for restoring default bot text and archiving images; **L1** create pages
+need the manage permission on deep links; **L2** wallet pages gained browser coverage. Not
+exposed by decision: raw SMS (privacy), legacy trial/mapping/Group writes, duplicate reads;
+candidates for later: gift read view, refund receipts.
+Addendum tests (local): `eslint apps`, `tsc`, `next build` clean; `admin-web.mjs` passed (Back to
+Home rule, create-page permissions, safe Telegram IDs, new allow-list entries, machine codes);
+Playwright `flex-os-visual.mjs` complete run **1726/1726** (now 49 routes incl. wallet pages;
+new `audit` section: connection edit posts only the fixed secret reference, non-HTTPS refused,
+`auth_configuration` explained, uncertain operations listed, version re-selection, auto-renew
+pause, reviewer denied, Back Home from a direct top-level link, none on Home), `b3-visual.mjs`
+80 checks and `b2b-visual.mjs` 274/274 passed; backend `ruff`, `ruff format --check`, `mypy src`
+(143 files) clean and `test_p4_admin_audit.py`, `test_subscriptions.py`, `test_admin_core.py`,
+`test_catalog*.py` **224 passed** (PostgreSQL 16); installer suite 149 passed.
+
 **Not done / limits.** P3 (200 users) not started by owner decision. Real Android/iOS devices and
 a real Telegram client were not used for U06 (emulation only). The new wizard was not run by the
 owner on the production server; the full interactive install with Docker builds is covered by
