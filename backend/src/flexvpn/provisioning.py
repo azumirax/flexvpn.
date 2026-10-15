@@ -809,11 +809,25 @@ def failure_backoff(failures: int) -> timedelta:
     return timedelta(seconds=min(60 * 2 ** min(max(failures, 1) - 1, 5), 1800))
 
 
-def _defer_poll(engine: Engine, subscription_id: UUID, delay: timedelta) -> None:
+def _defer_poll(
+    engine: Engine, subscription_id: UUID, delay: timedelta, *, busy: bool = False
+) -> None:
     with Session(engine) as session, session.begin():
         poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
         if poll is not None:
-            poll.next_poll_at = max(poll.next_poll_at, datetime.now(UTC) + delay)
+            at = datetime.now(UTC)
+            poll.next_poll_at = max(poll.next_poll_at, at + delay)
+            if (
+                busy
+                and poll.refresh_requested_at is not None
+                and (
+                    poll.last_observed_at is None
+                    or poll.last_observed_at < poll.refresh_requested_at
+                )
+            ):
+                # The account mutex is held by a provider mutation. Do not leave an
+                # explicit customer refresh pending until its two-minute timeout.
+                poll.last_error_code, poll.last_error_at = "operation_in_progress", at
 
 
 async def poll_subscription(
@@ -824,7 +838,7 @@ async def poll_subscription(
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
         if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
             # A provider operation owns the account right now; its own read-back records state.
-            _defer_poll(engine, subscription_id, timedelta(seconds=15))
+            _defer_poll(engine, subscription_id, timedelta(seconds=15), busy=True)
             return False
         try:
             return await _poll_subscription(engine, subscription_id, factory)
