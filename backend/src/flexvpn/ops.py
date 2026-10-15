@@ -176,6 +176,7 @@ class Executor:
         either database query; check again before scheduling AND at task entry. Previously
         claimed but unstarted intents are promptly released to the durable queue.
         """
+
         def active() -> bool:
             return control_ok is None or control_ok()
 
