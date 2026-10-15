@@ -1,0 +1,271 @@
+# P5 — Live Bot Reliability, Latency, PasarGuard Operations & Per-Installation Branding
+
+**Owner-approved requirements and planning record — 2026-10-15. DOCUMENTATION ONLY.**
+**Repository:** `azumirax/flexvpn.` (the final period is part of the repository name).
+**Planning baseline:** `main` at `f2c5615b92fe5cba1f571e29dea9a2dd655e4dc4` (PR #35 was merged). Recheck the actual HEAD before future work.
+**Status:** scope / decisions APPROVED; architecture and implementation NOT APPROVED until the owner reviews each proposed part. No engineering changes, production actions, migration, merge, or deployment authorized by this record.
+**Language:** user-facing bot and Admin Persian, semi-formal, short and RTL; installer/terminal English only.
+
+> This document captures the owner's detailed post-live test decisions, 14 originally observed problems, Claude Phase-A findings X1–X12, independent technical caveats, acceptance requirements, and the approved three-part implementation organization. It **supersedes older planning language only where an explicit 2026-10-15 decision conflicts**. Existing P1/P2/P4 histories and unfinished P3 remain accurately recorded. In particular, historical P3 200-user load testing is DEFERRED, not done and not silently relabeled verified.
+
+## 0. Non-negotiable approval and scope process
+
+1. **This commit is documentation only. Do not begin coding, install dependencies, migrate data, open/merge a PR, deploy, restart containers, change production configuration, alter real users, or touch real financial operations based on this document.**
+2. A separate owner confirmation is required before sending **Prompt 1**. A separately approved implementation prompt is required **before modifying code in Part 1**, and likewise for Parts 2 and 3. Each part's coding agent must FIRST explain proposed architecture, precise changes, risks, rollout/rollback, affected files, and testing in Persian, and WAIT for explicit owner approval for that part. Reading source and non-mutating diagnosis are allowed before that approval. Never treat consent for a design as permission to merge/deploy.
+3. Implementation consists of **one independent new P5 improvement phase with exactly three substantial sequential parts/prompts** (`10). Do not split into numerous microtasks/prompts. Individual PRs/review checkpoints may follow the repository workflow; no automatic merge, rebase, force-push, or deployment.
+4. The owner **explicitly removed 50/100/200/500/1000 concurrent-user capacity/load campaigns** from P5 scope for now. Do not require an isolated 200-user acceptance benchmark, do not silently run synthetic mass-user tests, and do not claim support for a measured user count. Retain small, targeted concurrency/race/idempotency tests and latency benchmarks necessary for correctness, and design for healthy future growth on 4 vCPUs.
+5. **Owner's host context:** 4 CPU cores, approximately 4 GB **free RAM** according to the owner; total installed RAM, container RSS, and swap are **not independently measured here**. No additional production resource-diagnostic request is needed now. Small additional RAM use for substantial speed gain is acceptable, wasteful RAM is not. Existing bot contacts Telegram **directly, without a configured proxy**.
+6. No implementation-complete or production-verified claim may come from the initial Claude read-only audit alone. Evidence must distinguish: owner-observed real behavior; source-code-confirmed mechanism; hypotheses requiring timing measurements; mocked/emulated tests; actual iOS/Android/Telegram/PasarGuard verification.
+7. Read `AGENTS.md`, `FLEXVPN_SPEC.md`, `docs/QUALITY_PERFORMANCE_PHASE_PLAN.md` (including historical P3/P4), `docs/REQUIREMENTS_TRACEABILITY.md`, `docs/IMPLEMENTATION_STATUS.md`, `docs/PASARGUARD_CONTRACT.md`, payment/provider/first-connection documents and current GitHub ref before future work. Preserve existing approved financial, security, permission and service rules. This P5 addendum is a **new independent phase**, not an attempt to rename or falsely complete historical P4.
+
+## 1. What the owner actually observed
+
+After the owner installed FlexVPN, connected to the PasarGuard panel, successfully fetched Groups, configured a provisioning profile, created a real trial/TestOffer, and tested via the Telegram bot, the owner reported:
+
+- A trial configured as 1 gig appeared as 953.67 MB in a client/panel.
+- Default provider/config username was excessively long.
+- Real trial provisioning took about 2–3 minutes.
+- Changing a subscription link was likewise slow.
+- “بررسی وضعیت” during link rotation appeared to do nothing.
+- QR generation/delivery felt slow and lacked a visible progress indication.
+- Opening a service detail from “سرویس‌های من” took about 10 seconds.
+- Confirming a Persian service rename produced no clear success message; another tap said the proposal was no longer valid.
+- The per-service traffic/expiry **image card is unwanted**. Only the approved three-part graphic on **Home** should remain (wallet, number of active services, referrals).
+- Any remaining image work should be fast and efficient, but a renderer replacement requires measured justification.
+- Admin trial customer lookup left the owner feeling trapped after invalid/abandoned input.
+- The trial-management view was cluttered.
+- The service name was absent beneath the QR.
+- Too many redundant and obsolete Telegram messages remained in the chat.
+- Hardcoded FlexVPN branding must be configurable for distinct brands/installations throughout all customer/admin-visible surfaces.
+
+Owner-reported durations are **anecdotal real-world observations**, NOT reproducible p95/p99 benchmarks. No changes have been verified yet.
+
+## 2. Approved decisions — authority register
+
+| ID | Binding owner decision | Explicit exclusions / qualifications |
+| --- | --- | --- |
+| D01 | PasarGuard **username** for every **newly provisioned** account: **exactly 8 random characters**, lowercase ASCII `a-z` and digits `0-9` only. Cryptographically secure random generation. | No `fx_` prefix for NEW accounts, no sequential/public ID system, no added complex numbering scheme; existing provider accounts, usernames, UUIDs and ownership records unchanged. |
+| D02 | Before a NEW account create attempt, check candidate uniqueness against **FlexVPN DB** and **PasarGuard**; on known collision generate a new candidate. Persist final chosen username **before first create request**. | After a candidate is persisted/first mutation may have been sent, never blindly regenerate on timeout, lost response, uncertainty or retry. Reconcile/recover with that exact stored name and immutable ownership evidence. |
+| D03 | Auto-refresh account state/usage on a sensible **2–5 minute cadence for active services**, while keeping prompt first-connection detection and high-integrity freshness rules. | Stale data must not quietly become trusted evidence for financial/automatic decisions; 2–5 min schedule is not a promise that 120-second-fresh snapshots are always available. |
+| D04 | Add a customer-visible **“بروزرسانی وضعیت”** button on service details. On click, perform/queue an actual fresh authorized read from PasarGuard and display the new verified result, last-update timestamp or clear failure. | No fake refresh of cached data; reject/coalesce rapid duplicate presses and rate-limit per user/account/provider; preserve tenant scope. The manual action may be asynchronous if network delay requires it. |
+| D05 | For user display, show last **verified** usage/time with `آخرین بروزرسانی: ...` and an explicit stale/outage indicator rather than merely hiding all values. | Old/stale observations MUST NOT authorize payments, renewal, activation, disable, or automatic entitlement changes; never fabricate an expiration/usage value. |
+| D06 | **Temporary typed inputs** may be deleted once safely processed: example numeric lookup ID, service label input, transient search/confirmation code. Keep critical payment receipts, transaction acknowledgements, support evidence and other essential records. | Do not delete unprocessed inputs, financial proof, tickets, or permanent notifications. Telegram delete capability/time-window may limit cleanup; disable stale keyboard if deletion unavailable. |
+| D07 | All **commercial brand names shown to customers and administrators** must be configurable **per installation**, including bot content, dashboard, notifications, Admin Web and payment-only Mini App; initial installer prompt and post-install edit. | Internal repo/package/CLI/table/env/headers/immutable IDs can remain `FlexVPN`. Do not treat separate installation per seller as an approved architectural mandate. Optional Telegram BotFather/profile changes require separate confirmation. |
+| D08 | Owner agrees to a faster separated provider execution mechanism, **provided only one active authoritative executor** handles each operation, not two concurrent paths; RAM should remain reasonable even if modestly higher. | The `ops`/PostgreSQL NOTIFY design is a technical proposal, NOT a pre-approval to add a container or deploy. Preserve durable queue, leases, ownership/reconciliation. |
+| D09 | Owner says approximately **4 GB RAM free**, 4 vCPU. No need for requested read-only on-production diagnostics now. | Do not claim this is total memory or a benchmark. Do not run production load tests. |
+| D10 | Create **one distinct P5 phase** consisting of **three non-tiny, sequential prompt/work parts**. Explain and get permission before each part. | Historical P3 load test remains pending/deferred; P4 is already used. Never conflate IDs. |
+| D11 | Direct Telegram connectivity (no proxy). Investigate application/network RTT when relevant without assuming a proxy. | No speculative proxy installation/change. |
+| D12 | Quota units must agree with **PasarGuard's verified actual contract and UI**: purchasing “30 gig” must supply a full, correctly displayed 30 units, not 953.67 MB per intended gig. | PasarGuard's API accepts integer bytes, does not intrinsically convert gigabytes. Confirm actual client/panel display semantics first; use **GiB = 1,073,741,824 bytes** per new “gig” if the intended visible panel unit uses base 1024; 30 GiB = **32,212,254,720 bytes**. Historical plans/orders/services/entitlements, ledger, revenue and cost snapshots are unchanged. |
+| D13 | No arbitrary extra sequential, human-facing ID scheme. For QR captions: chosen customer service label if set, otherwise the commercial name of the corresponding service/TestOffer; actual provider/client-side **remark** must be investigated independently from the 8-character provider username. | Do not confuse account username, immutable provider integer ID, UUID, subscription token, Telegram label and client application remark. Do not rename existing accounts or forcibly relabel historic services. |
+| D14 | Entire bot and Admin interactions must be responsive, recoverable and well-tested; examine **every meaningful button/flow**, not only reported failures. | No fictional guarantee of zero bugs; back it with inventories, deterministic regressions and real-device owner checks. |
+| D15 | No new unrelated features; keep paid Mini App **payment-only**, card-to-card workflow, no Telegram Stars, no unauthorized changes in service activation or payment policy. | Maintain all original product invariants. |
+
+**Distinguish two naming requirements:** (A) durable PasarGuard internal username is the 8-character random name; (B) visible service name in QR/Telegram/client subscription remark is a **separate display concern**. A shortened username alone does not guarantee a short remark in every client; inspect `docs/PASARGUARD_CONTRACT.md`, PasarGuard subscription template/host settings and real app behavior. Do not invent an undocumented mutation endpoint.
+
+## 3. All 14 source issues — do not omit
+
+Each row denotes a full root-cause, implementation, negative-case and regression-test task; evidence from Claude's initial read-only audit is a STARTING hypothesis, not final proof. **P5-U## IDs correspond to the owner's original issue numbers.**
+
+| ID | Required result | Key investigation / tests | Primary part |
+| --- | --- | --- | --- |
+| **P5-U01** | 1 gig / 30 gigs display and quota exactly consistent with confirmed PasarGuard/client semantics. | `formatting.py`, catalog/commerce/`apps/admin/lib/money.ts`, provider `data_limit`, MB vs MiB, order snapshot, cost basis, historical byte preservation, on-hold/renewals/stock/refunds. No silent bulk upgrade. | 3 |
+| **P5-U02** | Dramatically faster creation and actual delivery of trial accounts; immediate honest acceptance feedback. | Trace Telegram→DB→TestGrant→outbox→worker→PasarGuard→readback→notification; two 60s steps, task order, missing/duplicate wakeup, job leases, provider RTT, per-stage timing. Target seconds with healthy provider, never promise remote mutation in milliseconds. | 1 |
+| **P5-U03** | Dramatically faster, SAFE link rotation. | Same queue, preflight/group/account reads, HTTPS connection use, baseline and `revoke_sub`, max daily rotations, immutable new credentials, no blind retry, verification and lost response. | 1 |
+| **P5-U04** | “بررسی وضعیت” always provides a visible answer even if operation is still pending. | Same-text `message is not modified`, stale keyboard, callback ACK, re-render, timestamp/toast, finished/new-link state, no false claims. | 2 (with backend status in 1) |
+| **P5-U05** | QR request acknowledges quickly, shows progress as needed, generates/sends efficiently and cleans temporary state. | Remote subscription read, QR encode, Telegram upload/file_id, copy/link status, no secret leak; user-specific permissions, cache invalidation after rotation/revoke, QR name caption. | 2 |
+| **P5-U06** | Service-detail response fast (owner observed ~10 s), text-first no extra media. | Profile DB/financial lock/RPC/media baseline with measurements, remove renderer from path, avoid lock on read, one screen transition where possible. | 2 (investigation 1) |
+| **P5-U07** | Persian rename confirms success immediately and handles repeated or stale approval safely. | Prior proposal keyboard, commit-success/UI-failure split, atomic replace, compare-and-set/intent fencing, 2 taps, unrelated newer label, Unicode normalization, no old proposal overwrites. | 2 |
+| **P5-U08** | **Remove** traffic/time image/card from **individual service details**. Preserve main dashboard image with **only** wallet/active-services/referrals. | Remove service-card call paths and dead tests/assets safely; keep detailed textual data and functional actions. | 2 |
+| **P5-U09** | Remaining Home graphic is efficient but not needlessly rewritten. | Benchmark cold/warm render, zlib/GIL, memory/cache/file_id reuse and Telegram RTT; select alternative renderer/process pool only if measured justified. Correct Persian/English branding rendering. | 2 / 3 |
+| **P5-U10** | Admin customer trial lookup never traps user; Back/Home/Cancel, invalid input, hidden forward, FSM cleanup work from any state. | `admin_quick.py`, input errors and stale keyboard, `/cancel`, client behavior; avoid removing permission checks. | 2 |
+| **P5-U11** | Admin trial screen concise and found via numeric Telegram ID (or verified forward where retained); no unnecessary lists of inactive offers. | `show_trials`, reset availability, audit/rbac, history available in full Admin Web; never remove needed management actions. | 2 |
+| **P5-U12** | Show customer-chosen name in QR caption, else actual corresponding service/TestOffer name. | Safe escaped Persian/Unicode/HTML caption, renamed label, fallback, per-user authorization, test/PasarGuard/client remark separation. | 2 |
+| **P5-U13** | Minimal Telegram clutter: one active navigational screen when feasible, obsolete messages/inline keyboards retired, temporary inputs deleted after success only. | Preserve receipts/evidence/transaction/support messages; Telegram deletion failures, 48h limits, typed input, old callbacks, click-during-loading and resend races. | 2 |
+| **P5-U14** | All visible commercial `FlexVPN` labels configurable for each install (customer/admin/bot/web/payment/notifications/Home image). | Central settings/version/audit/cache invalidation, wizard Back/answers, permission-guarded Admin editor, templates, layout metadata, fallback for custom text, safe upgrades, no false mandatory BotFather change. | 3 |
+
+All 14 must have explicit final status: FIXED / PARTIAL / PENDING, with exact tests and owner-observed confirmation where relevant.
+
+## 4. Twelve additional Claude Phase-A findings — preserve and verify
+
+These are identified by Claude during a read-only code audit. Their severity/certainty is **not automatically independent live verification**; implement tests to reproduce before declaring fixed.
+
+| ID | Finding, mandatory investigation, expected outcome | Primary part |
+| --- | --- | --- |
+| **P5-X01** | Gift-renewal code flow may break: `GiftRenewal` omitted from `FLOW_CALLBACKS`, while `NavigationStateMiddleware` clears the selecting state. Reproduce with a failed-on-old-code regression, fix all `giftcode:plans` / `giftcode-plan` / `giftcode-buy` flow transitions without expanding privileges. | 2 |
+| **P5-X02** | `provisioning.maintenance` processes up to 20 provider events/polls per run; owner-facing usage stale and first connection may lag. Design adaptive bounded per-state polling, fresh-status requirements, durable fairness, proper index/capacity. | 1 |
+| **P5-X03** | Outbox/broadcast notifications sent serially, potentially delaying urgent service/finance notices. Separate transactional priority from bulk with durable fair scheduling, Telegram flood ceilings, no duplicate sends asserted without evidence. | 1 |
+| **P5-X04** | `MemoryStorage` FSM reset on bot restart. Evaluate/implement Redis FSM and consistent per-chat routing/storage TTL/restart behavior; do not expose secrets and preserve state ownership/concurrency. | 2 |
+| **P5-X05** | Double-tap trial claim uses new source UUID per press, causing misleading “test unavailable” after first success. Persistent idempotency tied to actual one-time entitlement and UI intent; return previous success for duplicate, never create a second account. | 1 (backend), 2 (UI) |
+| **P5-X06** | Narrow `except ProviderError, ValueError` in provider maintenance can interrupt batch on unexpected faults. Isolate claims, log safe structured failure, honor lease/backoff/recovery and do not turn uncertain mutation into definitive failure. | 1 |
+| **P5-X07** | Superseded screens, expired callbacks, `message is not modified` can be silently ignored. Guarantee user-visible appropriate answer/toast/action for all meaningful handlers without double callback ACK. | 2 |
+| **P5-X08** | `subscription_alerts.maintenance` up to 100 subscription sessions and global `830009` lock contention. Measure and reduce lock pressure with strict preservation of monetary and alert invariants. | 1 |
+| **P5-X09** | `provider_polls.next_poll_at` lacks a dedicated due-time index in current ORM model. Check actual migrations/explain plan and add safe due-index if beneficial. | 1 |
+| **P5-X10** | Payment Mini App refresh after returning from banking app may wait 20s polling. Evaluate `visibilitychange`/resume with cancellation, throttling, verified server status; never mark money paid speculatively. | 2 or 3 |
+| **P5-X11** | No universal `/cancel`; input-state handlers swallow other commands. All flows must support robust Back/Home/Cancel; stale input screens cannot resurrect actions. | 2 |
+| **P5-X12** | Old rename proposals keep live buttons. Only latest eligible proposal may change state; an old already-confirmed proposal may return historical success but MUST NOT overwrite newer rename. | 2 |
+
+**No “every button is 100% bug-free” assertions.** Produce a machine-checkable button/callback/route/state inventory, happy/negative/double-click/expired/error coverage and honest exceptions.
+
+## 5. Provider execution and refresh architecture contract (Part 1)
+
+### 5.1 Diagnosed baseline — evidence from source as of 2026-10-15
+- `worker.py` schedules `subscription_operations` every 60 seconds; it runs alert maintenance before paid/provider maintenance. Overlapping same-category runs use an advisory lock and may skip a round.
+- `test_offers.claim` enqueues `test_grant.fulfillment_requested`. `provisioning.maintenance` subsequently turns that into `provider.execute`; the second event often waits for the next beat, explaining owner-observed 2–3 minutes in healthy-panel conditions.
+- `link_rotation.request_rotation` queues `provider.execute` with provider-side validations/reconciliation. PasarGuard Adapter currently creates separate `httpx.AsyncClient` contexts for operations; real RTT/handshake cost must be profiled.
+- `provisioning.maintenance` currently claims 20 events and polls at most 20 accounts; `_poll_subscription` sets next attempt +60s.
+- `subscription_alerts.trusted_usage` demands snapshot `fresh_until`, and provider poll writes a 120-second freshness window. **An active-service auto-poll every 2–5min without a redesigned freshness contract creates gaps.**
+- `telegram_delivery.process_batch` serializes deliveries/recipients; `run_forever` idle sleeps 3 s. Urgent notifications can wait behind bulk.
+- Existing correctness primitives include PostgreSQL outbox/leases/`SKIP LOCKED`, operation business keys, provider-binding name+ownership marker, verified Group/account reads, per-subscription unresolved-operation uniqueness, provider-side uncertainty reconciliation.
+
+### 5.2 Owner-facing behavior — approved
+- For ACTIVE services: **2–5 min background refresh** tuned to load/provider limits, deterministic jitter/fairness and measurable staleness.
+- For ON HOLD: prompt enough refresh (e.g. ~60 seconds pending verification) to detect first connection and capture verified provider expiry, without falsely treating first observation as exact session time. No fallback time fabrication.
+- For EXPIRED/DISABLED: less frequent only where consistent with lifecycle and pending work.
+- On **manual “بروزرسانی وضعیت”**: after user authentication and ownership checks, acquire or enqueue an actual new `PasarGuard.read_account`; coalesce repeated requests (a ~15-second UI debounce is a **suggestion, not fixed security guarantee**). Show immediate “در حال بروزرسانی”, verified data/time on completion, explicit “بروزرسانی ناموفق” if provider fails; pending/running/uncertain operation must not yield a misleading old-link/old-state result.
+- Show stale-but-verified history labeled by last successful observed time; **never** treat old data as fresh for auto-renew, monetary operations, activation or provider mutation decisions.
+- The owner does NOT authorize user-count stress tests in this phase.
+
+### 5.3 Executor recommendation, selection criteria and safe cutover
+Evaluate a dedicated async `ops` runner woken by PostgreSQL `LISTEN/NOTIFY`, with durable DB Outbox as source of truth, immediate commit-safe notifications, persistent per-loop HTTP connection pooling, and short backup sweep (~5–10 s) for lost notifications. Compare against a small safe Celery wakeup refactor and explain why one is preferable **before coding**.
+
+Regardless of implementation, **exactly one authoritative active provider-operation executor for each work class** at a time. Be precise about one-way cutover, flag ownership, start/stop order, maintenance behavior, active leases, recovery, port/container resources, healthchecks and fallback; do NOT simply turn on a second worker that races the first. Preserve cross-process locking/claim fencing because failover and races still happen. DB triggers firing on new outbox rows are optional; consider transactional notify in an outbox-specific path and ensure it covers events inserted directly (e.g. `on_conflict_do_nothing` notices), without prematurely waking before commit. A NOTIFY is advisory, lossy and not a queue.
+
+- Prove no duplicate provider account on POST timeout/202? unknown/409, lease expiry, lost HTTP reply, worker crash after side effect, restart, control-plane flag change, provider outage, duplicate NOTIFY.
+- Never blind-retry stateful provider mutations (`revoke_sub`, create, delete, renew) where outcome is uncertain. Re-read and reconcile using durable binding and ownership marker.
+- Preserve health, Group authorization, correct Group-by-origin matching, provider-verified account ownership, TLS verification, secret refs, exact API v5.4.1 contract. Do not replace a required fresh group check with an unsafe cached result; safe HTTP connection reuse is welcome. No unverified batch API.
+- Limit provider parallelism per panel/API/user, add request timeouts, fair queue, exception isolation, backpressure, resource bounds and sane rate limits.
+- Segment urgent transactional notification throughput from bulk broadcasts, respecting per-chat and aggregate Telegram rate ceilings and fairness, and preserving receipt/financial semantics. No false assertion of exactly-once Telegram delivery if Telegram response is lost.
+- Keep `payment-operations` 30-second cadence and existing card-to-card settlement rules unless an independently approved change explicitly requires otherwise.
+- Provide truthful lifecycle and latency instrumentation (queued, claimed, provider request, verified, notified) with secret-safe logs. Do not report simulated data as live measurements.
+- Rollback must distinguish disabling fast wakeup/executor from rolling back database schema/images. Migrations must be forward-safe and not assume downgrade safe over financial transactions.
+
+### 5.4 8-character account username algorithm — APPROVED, not implementation yet
+1. Only for a NEW, not-yet-bound `provision` operation, create a random 8-char string from `abcdefghijklmnopqrstuvwxyz0123456789` using a cryptographically secure generator (`36^8 = 2,821,109,907,456` possible values).
+2. While **not yet bound / no provider mutation has been sent**, check local DB for any current/reserved username that may collide within the relevant provider connection (and conservatively against global if existing constraints require it). Enforce a real PostgreSQL unique constraint/index appropriate to effective provider namespace; do not rely on check-then-insert alone. Also query PasarGuard `find_account` by exact username. If already used, generate a new candidate; bounded retries / explicit error on exhaustion or panel unavailable (fail-closed rather than assuming free).
+3. Persist final `ProviderBinding.username` and immutable `ownership_marker` **in a committed durable transaction before any create API call**, together with unchanged subscription/operation IDs. Check current code for transaction boundaries to ensure durability under crash.
+4. From that point forward, reuse **exactly the same stored username** for every retry/reconciliation/readback. HTTP timeouts, lost response, 409, ambiguous server result must not cause random reallocation. If a remote conflicting account is found, compare the immutable ownership marker and other expected fields; do not claim or modify someone else's account. Route unresolved conflict to manual review when safe resolution cannot be proven.
+5. Do not alter usernames and bindings for existing trial, manually provisioned or paid accounts. Do not change `ProviderOperation.business_key`, account IDs, UUIDs, subscription tokens, provider ownership verification or global idempotency logic. Examine existing `fx_<29 hex>` username currently in `provisioning.bind_operation` and preserve legacy checks.
+6. A user's service **display name**, QR caption, PasarGuard username and emitted client-side node/subscription remark are distinct. Test subscription template behavior; prefer short customer-readable remark where officially supported. Do not build an unnecessary public sequential numbering system, and do not assume 8-character account username alone fixes the app display.
+
+## 6. Telegram interface / every-button contract (Part 2)
+
+### 6.1 Comprehensive audited surface
+Customer: `/start`/Home, TestOffer claim, catalog/category/plan/product, checkout/order/receipt, wallet/top-up/transfer, gift purchase/code-claim/renewal, services page/detail/refresh, time/usage, QR/link/copy/import guides, rotation, rename, deletion, renewals/auto-renew, referrals, account, membership gates, support, preferences, alerts and back/home/cancel. Admin native bot: quick menu, customer lookup, trials/reset, manual free service, inventory, customer controls, review/finance, notifications/broadcast, support, preferences, all confirmations. Web Admin: all implemented routes/forms/filter/save/back/permission/confirm; reuse existing `docs/ADMIN_WEB_AUDIT_P4.md` instead of assuming coverage stays true post-changes. Payment-only Mini App: checkout form, upload, return-from-bank, resume, status, slow/failing network.
+
+Generate complete route/handler/callback/FSM/action inventory, with explicit state transitions and what user observes. Simulate click once, double click, obsolete keyboard, aged callback, bad/missing message, failed edit, error/no-op, retry, fast Back, two users, concurrency, worker restart, provider/network failure, successful DB commit + failed Telegram send. No handler may silently trap a user or accidentally replay a financial/provider mutation.
+
+### 6.2 UX details
+- **Always-visible action feedback** for significant buttons: immediate callback acknowledgement that does not preempt essential `show_alert` security/membership behavior, progress if long, success/failure when settled. A no-op identical screen gets e.g. “وضعیت هنوز تغییر نکرده است”; a superseded keyboard gets a useful “این صفحه قدیمی است”. Avoid Telegram double answer.
+- **Rotation-status button** must query actual operation, show last check, and reflect success/failure. When fast path takes longer, leave the current page responsive and notify when done. Do not promise an automatic edit of a screen that no longer exists or is no longer current.
+- **Rename**: keep latest proposed name and expected prior state; confirm idempotently, respond “نام سرویس تغییر کرد” on success, retry returns historical result without reapplying; old proposal cannot overwrite newer choice. Persian ی/ک/diacritics/bidi/ZWNJ/emoji secure handling; no control/invisible abuse.
+- **InputFlow/FSM**: Back, Home, Cancel, `/cancel` (possibly typed “لغو”/“انصراف”) in all waiting-text states, persisted Redis storage with sensible TTL, correct state eviction on transition, restart and stale keyboard. Avoid clearing state for legitimate GiftRenewal path. An invalid numeric Telegram ID, hidden forwarded identity, unknown customer and bad input never trap the Admin.
+- **QR**: acknowledge early, show transient generation/sending progress, use correct service-owned link, caption “QR اتصال — <customer-set label OR actual service name>”, clean old temporary QR safely, preserve expiry of QR after link rotation; protect private URL and secret in images/media caches. Telegram `file_id` caching may be used only with authorization and invalidation safeguards.
+- **Service detail**: remove all per-service image cards, render fast text-only state (quota, time, last updated, stale label) with appropriate actions. The **main Home** dashboard alone has the existing 3-item graphic; no per-service media elsewhere.
+- **Home image**: preserve London Blue/RTL and accurate wallet / active service / referrals. Benchmark renderer (cold/warm/cache/GIL); optional improved cache/Redis file_id only if needed; ensure configurable branding and proper Persian fallback instead of fixed “FLEXVPN”.
+- **Message cleanup**: favor edit/retire current navigation screen; delete processed temporary typed input if allowed; keep payment receipts, confirmations, balance changes, order/payment/support records, alerts, critical messages. Never delete crucial data for visual cleanliness. When Telegram deletion fails, deactivate stale buttons.
+- **Admin trial**: numeric ID lookup; do not dump all users. Summarize one selected customer's eligibility, latest test, reset count and permitted reset; preserve audit/history through Admin Web. Back/Home/Cancel always available.
+- **Copy/import app links**: ensure all actions respond, including realistic client limitations; don't advertise unsupported import deep-link schemes or Telegram API capabilities.
+- **Payments**: after bank-app return, safe request refresh with server-verified payment state and throttling; do not infer successful bank settlement from client `visibilitychange`.
+
+## 7. Exact quota, financial compatibility and branding contract (Part 3)
+
+### 7.1 Volume semantics and immutable histories
+- PasarGuard official API `data_limit` is integer bytes (`docs/PASARGUARD_CONTRACT.md`). It does not accept a semantic “GB” value. Its actual client/admin UI may display in binary units; owner wants **30 bought “gig” to show as 30, not less**.
+- At implementation time inspect PasarGuard v5.4.1 official conversion/display code and real panel/client output. For a 1024-based UI, the owner-approved NEW-plan convention is **1 “gig” = 1 GiB = 1,073,741,824 bytes**; 30 such gig = **32,212,254,720 bytes**. Clearly label `GiB` in technical/Admin displays; keep understandable Persian customer “گیگ” only if corresponding unit and calculation are truthful.
+- Preserve existing historical 1,000,000,000-byte/GB snapshot entitlements, immutable product versions, prior orders, price/cost profit histories, bonus/cash split, ledger and all previously created provider accounts. Do NOT silently rewrite or top-up old quota.
+- Carefully design new plan-version creation, invoice line display, per-GB costs, renewals of old-to-new plans, analytics, refund proportional thresholds (including legacy decimal MB clauses), TestOffer terms, any SQL constraints/triggers, gift/reseller/auto-renew snapshots and inventory. Ask the owner only for truly new business policy conflicts; don't invent a surcharge or historic repricing. Mandatory migration safety and cost accounting tests.
+- For exact panel display across multiple VPN clients, validate byte-to-unit conversion and round/precision rather than trusting the visual string blindly.
+
+### 7.2 Per-install brand configuration
+- One independent brand setting **per installed instance**, default existing “FlexVPN”; no cross-instance sharing or source-code edits. Initial **English-only installer** prompts for commercial brand (with Back/review/edit and noninteractive/answers-file compatibility), and authorized post-install Admin Web setting. Optional English CLI setter only if supported safely.
+- Include effective display names for Persian and English where helpful, and an optional compatible Latin wordmark if renderer needs it, BUT **do not force ASCII if owner chose only Persian**: show Persian commercial brand in Telegram text/caption and avoid rendering stale hardcoded “FLEXVPN” on Home; replace/omit image wordmark safely when Persian fonts are unavailable.
+- Apply dynamically and consistently to Telegram customer/Admin headers, configurable text slots (e.g. “داشبورد {brand}”), success/error messages, notification templates, QR caption where appropriate, Admin Web header/title/metadata, payment-only Mini App header/title, admin help, public settings. Security/cookie/API bootstraps remain functional and cannot reveal secrets. Explicit server-side RBAC and Admin audit of changes, cache invalidation/versioning.
+- Preserve owner-customized editable text verbatim, with a report of custom text that still literally contains “FlexVPN” and a safe guided replace-with-`{brand}` option rather than unapproved silent rewrites.
+- Internal code, package names, Alembic revisions, `flexvpn` operator command, environment variables, DB schema, immutable operation markers `flexvpn:<uuid>`, HTTP headers, source repo and historic snapshots remain stable.
+- No automatic BotFather username changes. Optional `setMyName`/`setMyDescription` is a separate explicit owner-controlled action subject to Telegram API, not implicit on every brand update.
+- Verify two installations with separate sample brands using isolated simulated environments; no mandate to implement reseller multi-installer distribution.
+
+## 8. Cross-cutting financial, security and reliability invariants
+
+**Never weaken:**
+1. Bank card-to-card ONLY, verified real customer receipt, manual and SMS-assisted review with three established outcomes; no Telegram Stars, no unverified “paid” states.
+2. Exactly balanced immutable rial ledger, toman rendering only, correct unique payment amounts, no double settlement/double debit, consistent partial wallet/promotional funding and reseller pricing.
+3. Admin-created manual free subscriptions **never subtract wallet balance**. No unapproved auto enable after payment; preserve existing owner instructions to contact management for relevant paid scenarios.
+4. First-connection activation/expires only on **verified provider evidence**; preserve On Hold behavior and provider-confirmed expiry, never synthesize the actual first session timestamp or reset traffic/expiry on a display refresh.
+5. Provider group mapping, verified origin, owning connection and permissions, exact PasarGuard API key secret reference, fail-closed unsafe mutation guards.
+6. Durable at-least-once outbox, idempotent DB/business operations, uniqueness and ownership for provider bindings, reconciliation after uncertain writes, immutable past service data and deletion tombstones.
+7. Telegram user identity and role-based Admin permissions enforced on server, session/CSRF/Origin validation, private media, audit logs; don't expose secret URLs, API keys, bank data or real user IDs in docs/fixtures/logging/metrics.
+8. No unapproved live test/delete/create/rotate/financial transaction, no unattended production deployment, restart, DB migration, GitHub main merge or PR merge.
+9. No speculative unsafe credential/connection cache; bound concurrency, cache keys scoped by provider+user/instance, TTL and invalidation for rotations, group changes, role changes and deleted services.
+10. Authentication/authorization and mutation safety tested under crash, retry, stale state, duplicate callback, concurrent requests and lost upstream replies.
+
+## 9. Acceptance evidence — real speed, complete buttons, limited correctness concurrency
+
+### 9.1 Performance contract
+The whole customer bot must **feel immediate** on the 4-vCPU server; cover *every* major menu and button, not only provisioning/rotation. Use a stable comparable small-scale benchmark with explicit definitions:
+- time to callback ACK;
+- time to first visible progress/changed screen;
+- time to verified backend completion;
+- time to Telegram delivery, separating Telegram API RTT, DB lock wait, worker scheduling, provider RTT and render CPU;
+- success/error/no-op cases, cached and uncached, cold start, simple one-user and small concurrent requests.
+Prior ~2–3 minute and ~10-second owner observations are baselines needing instrumentation. Proposed p95 “under 10 s for provision/rotation with fast PasarGuard”, “under ~3 s for QR”, and subsecond internal/menu responsiveness are **engineering goals**, not guaranteed SLAs or evidence. Do not promise fractional-second completed remote provisioning. Provide actual before/after timings, sample counts and environment; report where external service dominates.
+
+### 9.2 No mass-user stress campaigns now
+**Do NOT run tests specifically for 50/100/200/500/1000 simultaneously active Telegram users**, and do not use these as a phase gate. Historical `U15/P3` stays **DEFERRED, NOT VERIFIED**. Small race-condition and duplicate-effect tests (e.g. two requests to same service, two executor replicas during cutover, concurrent payment approvals) **remain mandatory** because they verify correctness, not max throughput. Preserve efficient, bounded resource consumption and paths for future scale but no user-count performance claim.
+
+### 9.3 Mandatory regression inventory
+- Every native customer/Admin callback and FSM `StatesGroup`: once/double/stale/error/cancel/Back/Home, input validation, membership/RBAC, request accepted but UI failed, restart, and no “silent” callback.
+- GiftRenewal code flow fixed with negative/positive test; manual free no-wallet debit; trial one-time/idempotency; name collisions; QR/rename/remark; first-connection, subscription use and group/provider correctness.
+- Backend DB PostgreSQL + Redis, migrations, locks, leases, uncertain mutation recovery, loss of NOTIFY, stale provider cache/refresh invalidation, payment/SMS/ledger/refund/idempotency correctness.
+- Admin Web and payment Mini App: existing routes and P4 audit reused, focus areas reassessed after brand/volume/return-to-app changes, mobile responsive and auth/permission states.
+- Installer English-only choices, Back, resume/answers-file and existing installation upgrade.
+- Actual iOS/Android Telegram where available: owner must confirm visual/live behaviors before **VERIFIED IN PRODUCTION**; clearly distinguish mocks from real PasarGuard/Telegram.
+- Tests: lint, formatter, type checker, targeted backend, full affected suites, migration upgrade/downgrade safety, installer/web tests, CI. Report failures, skips and unavailable infrastructure honestly.
+
+## 10. Implementation organization — one P5 phase, THREE sequential approved parts
+
+### Part 1 — Provider engine, refresh and service identity (Prompt 1 only AFTER owner confirmation)
+**Primary:** P5-U02/U03, P5-X02/X03/X05/X06/X08/X09; durable real/manual refresh groundwork and **approved 8-char username allocation** D01/D02. Read bottlenecks U05/U06 for instrumentation only.
+- First explain concrete architecture tradeoffs (dedicated `ops` with LISTEN/NOTIFY vs Celery alternative), exact cutover without two simultaneous authoritative provider executors, memory/CPU estimate and failure recovery. WAIT FOR OWNER'S APPROVAL before any implementation.
+- Then authorized code work: fast durable dispatch, provider safe client connection use, bounded scheduling and separate notifications, fair auto-poll 2–5min where safe, On Hold freshness, manual real refresh endpoint/service and progress contract, 8-char account binding uniqueness and first-send durability, new indices if needed, metrics/tests. Do not roll out user-facing Telegram refresh button until Part 2 UI unless minimal safe test UI separately approved.
+- Completion gate: targeted backend/provider/financial regressions, negative recovery tests and before/after isolated timing. No live provider mutation, migration or deployment without separate approval. Detailed next-part handoff.
+
+### Part 2 — Complete Telegram/Admin button reliability, UX and message lifecycle
+**Primary:** P5-U04/U05/U06/U07/U08/U09/U10/U11/U12/U13, P5-X01/X04/X07/X10/X11/X12, and customer manual-refresh button from Part 1. Review whole bot with completeness inventory.
+- BEFORE coding explain design, FSM/Redis migration, effect on historical UI flows, safe rollback and expected performance; WAIT FOR OWNER'S APPROVAL.
+- Implement and test durable navigable input-state flows, input cleanup, progress and no-op feedback, text-only service, QR caption, rename idempotency, rotation status, reduced clutter, payment-mini-app return status, and all user/Admin buttons. Main Home ONLY 3 indicator graphic. Account remark investigation; no unapproved PasarGuard host-template mutation.
+- Completion gate: callback matrix, real iOS/Android owner acceptance checklist, no silent button; regressions across finance and provider. Actual client checks still pending until performed.
+
+### Part 3 — Quota correctness, full commercial branding and cross-part acceptance
+**Primary:** P5-U01/U14, final U09 image wordmark/branding where needed, service display/remark follow-through, cross-part migrations/tests/docs.
+- BEFORE coding explain exact verified PasarGuard unit conversion, implications for future pricing, migration and brand architecture; WAIT FOR OWNER'S APPROVAL.
+- Implement truthful new-plan byte quota convention compatible with actual panel, no historic entitlement/pricing rewriting, installer prompt and Admin-controlled brand across Telegram/Web/Payment, per-instance cache/metadata, mixed Persian/English rendering and internationalization, audits/migration checks.
+- Completion gate: verify all **P5-U01–U14** and **P5-X01–X12** individually with state/evidence; preserve P1/P2/P4 and historic P3. Same-environment timing comparisons, finite correctness concurrency, real-device checklist and owner sign-off.
+
+**Order is sequential**: finish and review Part 1 before Part 2, Part 2 before Part 3. Use a small number of coherent reviewable PRs/commits, not 14 disconnected tasks. Each part has its OWN explanation + explicit owner approval gate for coding; merge/deploy have separate permission gates. No generic “go ahead” for future parts inferred from current approval.
+
+## 11. Required checklist/report for the future coding agent
+
+Before coding any approved part, provide in **short understandable Persian**:
+1. What will change and why, with example user-visible before/after flows.
+2. Exact architecture chosen vs alternatives, likely CPU/RAM impact on 4 vCPU / ~4 GB free RAM, and potential failures.
+3. Precise data migration, billing/provider safety and rollback/cutover plan (especially 8-char new usernames, no duplicate executor).
+4. Which P5-U##/X## items are in the part; excluded/blocked owner decisions, tests and performance targets.
+5. Request **explicit approval**, then STOP. Do not implement merely because this document exists.
+
+After explicitly approved implementation, record:
+- Current base/main and feature branch, commit and optional PR (only if separately authorized).
+- Exact changed files and migrations, current GitHub statuses and any CI evidence.
+- Issue-by-issue result FIXED/PARTIAL/PENDING and what was observed live vs tested only with mocks.
+- Latency p50/p95/p99 where meaningful, timing source and sample count, resource details, errors and remaining gaps.
+- Idempotency, payment, provider, security, notifications, multi-state bot and migration regression checks.
+- Real server and mobile manual verification checklist and rollback instructions, with no hidden deployment.
+
+## 12. References, uncertainty and guardrails
+
+- Main source files to inspect: `backend/src/flexvpn/worker.py`, `provisioning.py`, `service_lifecycle.py`, `link_rotation.py`, `subscription_alerts.py`, `outbox.py`, `telegram_delivery.py`, `providers/pasarguard.py`, `test_offers.py`, `service_labels.py`, `subscriptions.py`, `telegram_bot/ui.py`, `telegram_bot/middleware.py`, `telegram_bot/routers/{customer,services,commerce,admin_quick}.py`, `telegram_bot/dashboard.py`, `bot_content.py`, `apps/admin`, `apps/payment`, `scripts/installer/flexvpn_ops`.
+- Existing GitHub plans / audit: `AGENTS.md`, `FLEXVPN_SPEC.md`, `docs/QUALITY_PERFORMANCE_PHASE_PLAN.md`, `docs/ADMIN_WEB_AUDIT_P4.md`, `docs/PASARGUARD_CONTRACT.md`, `docs/REQUIREMENTS_TRACEABILITY.md`, `docs/IMPLEMENTATION_STATUS.md`.
+- This plan is a **decision record and implementation contract, not proof that any code exists**. Earlier Claude Phase-A audit was read-only. Original issue times were observed on owner's real bot but not instrumented; ~4 GB free RAM and direct Telegram connection are owner-reported; 200-user capacity is unmeasured and intentionally out of this phase.
+- Explicitly excluded: new Telegram Stars, customer nonpayment Mini App, a separate reseller installation-distribution requirement, additional public numbering system, wholesale rewrite without evidence, secret disclosure, deletion of existing provider accounts, changing real pricing without agreed policy, unapproved real-money testing, unapproved production rollout, and mass-user load testing.
+
+**Next step:** Owner reviews this GitHub documentation. Only after the owner explicitly confirms it may a separate **Part 1 prompt** be authored and sent. Even that prompt must require Claude to explain Part 1 and WAIT FOR A SECOND EXPLICIT IMPLEMENTATION APPROVAL before coding.
