@@ -330,6 +330,72 @@ def test_lost_control_connection_stops_new_work(engine, ready):
     assert status == 1
 
 
+def test_control_loss_during_claim_discovery_requeues_without_provisioning(
+    engine, ready, monkeypatch
+):
+    """The LISTEN task can fail while a background thread is claiming provider work."""
+    panel, user, offers = ready
+    grant = claim(engine, user, offers[0])
+    executor = ops.Executor(engine, panel.factory, mutations=True, poll_jobs=0)
+    active = True
+    original = executor._claims
+
+    def lose_control(limit):
+        nonlocal active
+        result = original(limit)
+        active = False
+        return result
+
+    monkeypatch.setattr(executor, "_claims", lose_control)
+    assert asyncio.run(executor.dispatch(control_ok=lambda: active)) == 0
+    assert panel.posts == 0 and status_of(engine, grant) is None
+    with Session(engine) as s, s.begin():
+        event = s.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.event_type == "test_grant.fulfillment_requested",
+                OutboxEvent.aggregate_id == grant,
+            )
+        )
+        assert event is not None
+        assert event.status == "failed" and event.error_code == "provider_pending"
+        event.available_at = datetime.now(UTC) - timedelta(seconds=1)
+    run_ops(engine, panel.factory, lambda: status_of(engine, grant) == "succeeded")
+    assert panel.posts == 1
+
+
+def test_control_loss_between_scheduling_and_task_entry_does_not_start_a_write(
+    engine, ready, monkeypatch
+):
+    panel, user, offers = ready
+    grant = claim(engine, user, offers[0])
+    executor = ops.Executor(engine, panel.factory, mutations=True, poll_jobs=0)
+    active = True
+    original_spawn = executor._spawn
+
+    def lose_after_schedule(name, work):
+        nonlocal active
+        task = original_spawn(name, work)
+        active = False
+        return task
+
+    monkeypatch.setattr(executor, "_spawn", lose_after_schedule)
+
+    async def check():
+        assert await executor.dispatch(control_ok=lambda: active) == 1
+        await executor.drain()
+
+    asyncio.run(check())
+    assert panel.posts == 0 and status_of(engine, grant) is None
+    with Session(engine) as s:
+        event = s.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.event_type == "test_grant.fulfillment_requested",
+                OutboxEvent.aggregate_id == grant,
+            )
+        )
+        assert event is not None and event.status == "failed"
+
+
 def test_executor_stands_by_on_an_older_schema(engine, ready):
     panel, *_ = ready
     with engine.begin() as connection:
@@ -409,6 +475,27 @@ def test_poll_waits_politely_while_an_operation_owns_the_account(engine, ready):
         asyncio.run(p.poll_subscription(engine, sid, panel.factory))
         mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
     assert 13 <= _delay(engine, sid) <= 16  # deferred, never a hot loop
+
+
+def test_manual_refresh_returns_busy_when_another_executor_holds_the_mutex(engine, ready):
+    panel, user, offers = ready
+    _, sid = provision(engine, panel, user, offers[0])
+    actor = VerifiedCustomerPrincipal(user)
+    with Session(engine) as s, s.begin():
+        request = service_refresh.request_refresh(s, actor, sid)
+    assert request.state == "pending"
+    key = int.from_bytes(sid.bytes[:8], "big", signed=True)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
+        mutex.execute(text("SELECT pg_advisory_lock(:key)"), {"key": key})
+        try:
+            assert asyncio.run(p.poll_subscription(engine, sid, panel.factory)) is False
+        finally:
+            mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+    with Session(engine) as s:
+        result = service_refresh.refresh_status(s, actor, sid)
+    assert (result.state, result.error_code) == ("busy", "operation_in_progress")
+    assert 13 <= _delay(engine, sid) <= 16
+    assert panel.posts == 1  # an account refresh never causes a second account create
 
 
 def test_due_polls_are_fair_and_manual_requests_go_first(engine, ready):
