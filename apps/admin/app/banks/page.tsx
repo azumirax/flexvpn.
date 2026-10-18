@@ -8,9 +8,9 @@ import { Panel } from "../../components/layers";
 import { useDirtyGuard } from "../../components/studio";
 import { useAction, useLoad } from "../../components/hooks";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
-import { DESTINATION_KIND, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
+import { DESTINATION_KIND, destinationNumber, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
-import { nonNegativeInt, normalizeDigits } from "../../lib/money";
+import { nonNegativeInt } from "../../lib/money";
 
 interface Destination {
   id: string;
@@ -21,6 +21,8 @@ interface Destination {
   created_at: string;
   recipient_name: string | null;
   number_masked: string | null;
+  // Read-only check of destinations saved before kind-aware validation (A2).
+  format_valid?: boolean | null;
 }
 interface BankRow {
   id: string;
@@ -74,8 +76,8 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
   const [priority, setPriority] = useState("0");
   const [confirm, setConfirm] = useState(false);
   useDirtyGuard({ kind, recipient, number, priority });
-  const clean = normalizeDigits(number).toUpperCase();
-  const numberOk = /^(?:IR)?[0-9]{6,34}$/.test(clean);
+  const [clean, numberProblem] = destinationNumber(kind, number);
+  const numberOk = numberProblem === null;
   const order = nonNegativeInt(priority, 10_000);
   const valid = numberOk && Boolean(recipient.trim()) && order !== null;
   const submit = async () => {
@@ -113,7 +115,7 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
           <input dir="ltr" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} />
         </Field>
       </div>
-      {number && !numberOk ? <Notice tone="warn">شماره باید ۶ تا ۳۴ رقم باشد.</Notice> : null}
+      {number && numberProblem ? <Notice tone="warn">{numberProblem}</Notice> : null}
       <div className="row">
         <button type="submit" className="button small" disabled={!valid || action.busy}>ثبت مقصد</button>
         <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
@@ -231,6 +233,7 @@ export default function Banks() {
                   {bank.destinations.map((destination) => (
                     <li key={destination.id} className="row">
                       <strong>{label(DESTINATION_KIND, destination.kind)} <span dir="ltr">{destination.number_masked ?? "—"}</span></strong>
+                      {destination.format_valid === false ? <Badge tone="warn">قالب شماره با نوع آن نمی‌خواند — بررسی کنید</Badge> : null}
                       <span>{destination.recipient_name ?? "—"}</span>
                       <Badge tone={destination.is_active && destination.payment_eligible ? "good" : "neutral"}>
                         {!destination.is_active ? "بایگانی" : destination.payment_eligible ? "فعال برای پرداخت" : "غیرفعال برای پرداخت جدید"}
