@@ -470,7 +470,7 @@ function ContextPanel({ detail }: { detail: TicketDetail }) {
         <div><span>تیکت‌های باز مشتری</span><strong>{customer.open_tickets.toLocaleString("fa-IR")} از ۳</strong></div>
       </div>
       {customer.can_open_profile ? (
-        <Link className="button ghost small" href={`/customers/${customer.user_id}`}><Icon name="user" size={16} /> پروفایل کامل مشتری (Flex 360)</Link>
+        <Link className="button ghost small" href={`/customers/${customer.user_id}`}><Icon name="user" size={16} /> پروفایل کامل مشتری (نمای ۳۶۰)</Link>
       ) : null}
       {detail.services ? (
         <section>

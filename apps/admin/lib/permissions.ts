@@ -34,6 +34,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "backups.restore": "اعتبارسنجی پشتیبان برای بازیابی", "maintenance.manage": "حالت نگهداری ربات",
   "content.manage": "متن‌ها و بنرهای ربات",
   "wallet_settings.manage": "تنظیمات شارژ، پاداش و انتقال کیف پول",
+  "branding.manage": "برند فروشگاه (نام تجاری این نصب)",
 };
 
 export function permissionLabel(code: string): string {

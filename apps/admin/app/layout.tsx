@@ -4,10 +4,16 @@ import Script from "next/script";
 import { PlatformProvider } from "../components/platform";
 import { SessionProvider } from "../components/session";
 import { ThemeProvider } from "../components/theme";
+import { brandName } from "../lib/brand-server";
 import { THEME_BOOT_SCRIPT } from "../lib/theme";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "Flex OS · مدیریت فلکس وی‌پی‌ان", robots: { index: false, follow: false } };
+// The installation's own brand (P5-U14), read server-side per request; a backend that is not
+// reachable yet falls back to the default name rather than failing the page.
+export async function generateMetadata(): Promise<Metadata> {
+  const name = await brandName();
+  return { title: `${name} · مدیریت`, robots: { index: false, follow: false } };
+}
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#f5f9fc", interactiveWidget: "resizes-content" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -12,6 +12,7 @@ type Acknowledgement = {
 };
 
 type Checkout = {
+  brand_name?: string;
   status: string;
   purpose: string;
   title: string;
@@ -360,7 +361,7 @@ export default function Home() {
           </svg>
         </span>
         <div>
-          <strong>FlexVPN</strong>
+          <strong>{checkout?.brand_name ?? "پرداخت"}</strong>
           <small>پرداخت امن کارت‌به‌کارت</small>
         </div>
         {checkout && <span className="chip">{PURPOSE[checkout.purpose] ?? "پرداخت"}</span>}

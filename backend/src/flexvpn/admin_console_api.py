@@ -100,6 +100,8 @@ def telegram_login(data: TelegramLoginInput, request: Request, response: Respons
 
 class AdminProfile(BaseModel):
     username: str | None
+    # The installation's commercial brand for the Admin shell (P5-U14).
+    brand: str
     is_owner: bool
     permissions: list[str]
     scopes: dict[str, str]
@@ -114,8 +116,11 @@ def read_profile(principal: CurrentAdmin, session: AdminDatabase) -> AdminProfil
         .join(Admin, Admin.user_id == TelegramIdentity.user_id)
         .where(Admin.id == principal.admin_id)
     )
+    from flexvpn.branding import current_brand
+
     return AdminProfile(
         username=username,
+        brand=current_brand(session).name,
         is_owner=access.is_owner,
         permissions=sorted(code.value for code in access.permissions),
         scopes={code.value: scope.value for code, scope in sorted(access.scopes.items())},

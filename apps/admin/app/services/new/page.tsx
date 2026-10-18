@@ -79,14 +79,14 @@ export default function NewService() {
         <section className="card stack">
           <h2>۱. کاربر</h2>
           <form className="row" onSubmit={(event) => { event.preventDefault(); void resolve(); }}>
-            <Field label="شناسهٔ عددی تلگرام کاربر" hint="کاربر باید قبلاً ربات FlexVPN را استارت کرده باشد.">
+            <Field label="شناسهٔ عددی تلگرام کاربر" hint="کاربر باید قبلاً ربات فروشگاه را استارت کرده باشد.">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); setMissing(false); }} />
             </Field>
             <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی کاربر</button>
           </form>
           {missing ? (
             <Notice tone="warn">
-              کاربری با این شناسه پیدا نشد. از او بخواهید ابتدا ربات FlexVPN را در تلگرام استارت کند، سپس دوباره تلاش کنید
+              کاربری با این شناسه پیدا نشد. از او بخواهید ابتدا ربات فروشگاه را در تلگرام استارت کند، سپس دوباره تلاش کنید
               {scoped ? "؛ یا کاربر به شما ارجاع داده نشده است." : "."}
             </Notice>
           ) : null}

@@ -11,7 +11,7 @@ import threading
 import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import cache, lru_cache
+from functools import lru_cache
 from html import escape
 from pathlib import Path
 
@@ -241,7 +241,8 @@ def _quad(a: Point, control: Point, b: Point, steps: int = 14) -> list[Point]:
 
 Glyph = tuple[float, list[list[Point]]]
 # A rounded geometric stroke face: Latin digits 0-9 (tabular, zero is a full oval so it can
-# never read as a dot) and the few capitals used for units and the wordmark. Coordinates are
+# never read as a dot) and capitals A-Z for unit labels and the per-installation wordmark
+# (P5-U14; a Persian-only brand has no image wordmark, see branding.py). Coordinates are
 # in em units: y 0 = cap height, 1 = baseline; the first value is the advance width.
 GLYPHS: dict[str, Glyph] = {
     "0": (0.64, [_arc(0.32, 0.5, 0.25, 0.5, 0, 360, 56)]),
@@ -310,11 +311,21 @@ GLYPHS: dict[str, Glyph] = {
         0.7,
         [_arc(0.35, 0.5, 0.28, 0.5, 35, 320), [(0.62, 0.8), (0.62, 0.56), (0.4, 0.56)]],
     ),
+    "H": (
+        0.66,
+        [[(0.08, 0.0), (0.08, 1.0)], [(0.58, 0.0), (0.58, 1.0)], [(0.08, 0.48), (0.58, 0.48)]],
+    ),
     "I": (0.28, [[(0.1, 0.0), (0.1, 1.0)]]),
+    "J": (0.56, [[(0.46, 0.0), (0.46, 0.74)] + _arc(0.27, 0.74, 0.19, 0.26, 0, 180)]),
+    "K": (
+        0.62,
+        [[(0.08, 0.0), (0.08, 1.0)], [(0.56, 0.0), (0.08, 0.6)], [(0.24, 0.44), (0.58, 1.0)]],
+    ),
     "L": (0.56, [[(0.08, 0.0), (0.08, 1.0), (0.5, 1.0)]]),
     "M": (0.78, [[(0.08, 1.0), (0.08, 0.0), (0.39, 0.62), (0.7, 0.0), (0.7, 1.0)]]),
     "N": (0.66, [[(0.08, 1.0), (0.08, 0.0), (0.57, 1.0), (0.57, 0.0)]]),
     "O": (0.72, [_arc(0.36, 0.5, 0.29, 0.5, 0, 360, 56)]),
+    "Q": (0.72, [_arc(0.36, 0.5, 0.29, 0.5, 0, 360, 56), [(0.42, 0.72), (0.68, 1.02)]]),
     "P": (
         0.62,
         [
@@ -323,14 +334,26 @@ GLYPHS: dict[str, Glyph] = {
             + [(0.08, 0.52)]
         ],
     ),
+    "R": (
+        0.64,
+        [
+            [(0.08, 1.0), (0.08, 0.0), (0.3, 0.0)]
+            + _arc(0.3, 0.26, 0.24, 0.26, 270, 450)
+            + [(0.08, 0.52)],
+            [(0.3, 0.52), (0.58, 1.0)],
+        ],
+    ),
     "S": (
         0.62,
         [_arc(0.31, 0.26, 0.23, 0.26, -20, -270) + _arc(0.31, 0.75, 0.25, 0.25, -90, 160)],
     ),
     "T": (0.62, [[(0.04, 0.0), (0.58, 0.0)], [(0.31, 0.0), (0.31, 1.0)]]),
+    "U": (0.66, [[(0.08, 0.0), (0.08, 0.7)] + _arc(0.33, 0.7, 0.25, 0.3, 180, 0) + [(0.58, 0.0)]]),
     "V": (0.66, [[(0.05, 0.0), (0.33, 1.0), (0.61, 0.0)]]),
+    "W": (0.9, [[(0.04, 0.0), (0.24, 1.0), (0.45, 0.3), (0.66, 1.0), (0.86, 0.0)]]),
     "X": (0.64, [[(0.07, 0.0), (0.57, 1.0)], [(0.57, 0.0), (0.07, 1.0)]]),
     "Y": (0.64, [[(0.05, 0.0), (0.32, 0.52), (0.59, 0.0)], [(0.32, 0.52), (0.32, 1.0)]]),
+    "Z": (0.62, [[(0.07, 0.0), (0.55, 0.0), (0.07, 1.0), (0.55, 1.0)]]),
 }
 
 
@@ -443,7 +466,7 @@ def _toman(rial: int) -> str:
     return f"{whole:,}" + (f".{remainder}" if remainder else "")
 
 
-def _backdrop(canvas: Canvas, band: int, wordmark: float) -> None:
+def _backdrop(canvas: Canvas, band: int, size: float, wordmark: str) -> None:
     canvas.gradient((232, 241, 248), (247, 250, 253))
     canvas.rect(0, 0, canvas.width, band, PRIMARY)
     # Restrained glass highlights on the London Blue band.
@@ -451,10 +474,11 @@ def _backdrop(canvas: Canvas, band: int, wordmark: float) -> None:
     canvas.circle(canvas.width - 170, band - 18, 14, ACCENT, 0.3)
     canvas.circle(70, 6, band * 0.55, ACCENT, 0.22)
     canvas.rect(0, band - 3, canvas.width, 3, ACCENT)
-    top = (band - wordmark) / 2
-    draw_text(
-        canvas, "FLEXVPN", canvas.width / 2, top, wordmark, WHITE, weight_ratio=0.15, tracking=0.2
-    )
+    if not wordmark:
+        return  # no Latin wordmark configured: the brand is in the caption title only
+    size = fit_size(wordmark, size, canvas.width - 240, tracking=0.2)
+    top = (band - size) / 2
+    draw_text(canvas, wordmark, canvas.width / 2, top, size, WHITE, weight_ratio=0.15, tracking=0.2)
 
 
 # Card left edges and icons in the image's left-to-right order: the RTL reading order is
@@ -469,11 +493,11 @@ CARD_TOP, CARD_WIDTH, CARD_HEIGHT = 94, 280, 236
 _layer_lock = threading.Lock()
 
 
-@cache
-def _dashboard_layer() -> bytes:
-    """Value-independent pixels, drawn once per process; numbers never overlap them."""
+@lru_cache(maxsize=4)
+def _dashboard_layer(wordmark: str) -> bytes:
+    """Value-independent pixels, drawn once per wordmark; numbers never overlap them."""
     canvas = Canvas(WIDTH, HEIGHT, BACKGROUND)
-    _backdrop(canvas, 66, 22)
+    _backdrop(canvas, 66, 22, wordmark)
     for left, icon, label in DASHBOARD_CARDS:
         cx = left + CARD_WIDTH / 2
         canvas.shadow(left, CARD_TOP, CARD_WIDTH, CARD_HEIGHT, 28)
@@ -490,9 +514,11 @@ def _layer(build: Callable[[], bytes]) -> bytes:
         return build()
 
 
-def render_png(stats: DashboardStats) -> bytes:
+def render_png(stats: DashboardStats, wordmark: str = "FLEXVPN") -> bytes:
     """Three RTL indicators: wallet RIGHT, active services CENTER, referrals LEFT."""
-    canvas = Canvas.from_pixels(WIDTH, HEIGHT, _layer(_dashboard_layer))
+    if any(char not in GLYPHS for char in wordmark):
+        wordmark = ""  # never draw a partial brand; validation normally prevents this
+    canvas = Canvas.from_pixels(WIDTH, HEIGHT, _layer(lambda: _dashboard_layer(wordmark)))
     values = (_grouped(stats.referrals), _grouped(stats.active_services), _toman(stats.wallet_rial))
     for (left, _, _), value in zip(DASHBOARD_CARDS, values, strict=True):
         size = fit_size(value, 66, CARD_WIDTH - 44)
@@ -501,7 +527,7 @@ def render_png(stats: DashboardStats) -> bytes:
     return canvas.png()
 
 
-def render_preview_svg(stats: DashboardStats) -> str:
+def render_preview_svg(stats: DashboardStats, brand: str = "FlexVPN") -> str:
     values = (
         ("زیرمجموعه‌ها", f"{stats.referrals:,}"),
         ("سرویس فعال", f"{stats.active_services:,}"),
@@ -522,7 +548,7 @@ def render_preview_svg(stats: DashboardStats) -> str:
  viewBox="0 0 960 320" direction="rtl">
 <rect width="960" height="320" fill="#F5F9FC"/><rect width="960" height="16" fill="#164B69"/>
 <rect x="48" y="42" width="864" height="44" rx="22" fill="#D7E9F4"/>
-<text x="480" y="71" text-anchor="middle" class="title">داشبورد نمونهٔ FlexVPN</text>
+<text x="480" y="71" text-anchor="middle" class="title">داشبورد نمونهٔ {escape(brand)}</text>
 {"".join(cards)}
 <style>
 .title{{font:700 19px sans-serif;fill:#164B69}}

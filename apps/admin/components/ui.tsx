@@ -45,7 +45,7 @@ export const STATES = {
   noTelegram: {
     icon: "telegram",
     title: "ورود از طریق تلگرام",
-    text: "برای ورود به پنل مدیریت، آن را از داخل ربات FlexVPN باز کنید.",
+    text: "برای ورود به پنل مدیریت، آن را از داخل ربات تلگرام فروشگاه باز کنید.",
   },
   denied: {
     icon: "lock",
@@ -55,7 +55,7 @@ export const STATES = {
   expired: {
     icon: "lock",
     title: "نشست شما پایان یافته است",
-    text: "برای ادامه، پنل مدیریت را دوباره از داخل ربات FlexVPN باز کنید.",
+    text: "برای ادامه، پنل مدیریت را دوباره از داخل ربات تلگرام فروشگاه باز کنید.",
   },
   forbidden: {
     icon: "lock",

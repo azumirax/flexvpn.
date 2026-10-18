@@ -14,6 +14,7 @@ from flexvpn.admin_auth import router as admin_session_router
 from flexvpn.admin_console_api import router as admin_console_router
 from flexvpn.admin_management_api import router as admin_management_router
 from flexvpn.backups_api import router as backups_router
+from flexvpn.branding_api import router as branding_router
 from flexvpn.catalog_api import router as catalog_router
 from flexvpn.communications_api import router as communications_router
 from flexvpn.content_api import router as content_router
@@ -104,6 +105,7 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
     app.include_router(reports_router)
     app.include_router(backups_router)
     app.include_router(content_router)
+    app.include_router(branding_router)
     check = probe or dependency_probe(engine, settings.redis_url.get_secret_value())
     app.state.readiness = check
 

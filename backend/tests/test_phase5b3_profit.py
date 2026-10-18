@@ -22,7 +22,6 @@ from test_refunds import policy as refund_policy
 from flexvpn import business_reports, catalog, orders, promotions, referrals, refunds
 from flexvpn.access import PermissionCode as P
 from flexvpn.business_reports import GB_BYTES, order_cogs, profit_totals
-from flexvpn.traffic_units import GIB
 from flexvpn.models import (
     OrderSettlement,
     PaymentAllocation,
@@ -31,6 +30,7 @@ from flexvpn.models import (
     SubscriptionTerm,
 )
 from flexvpn.payment_settlement import settle_wallet_order
+from flexvpn.traffic_units import GIB
 
 pytestmark = pytest.mark.integration
 PRICE = 500_001

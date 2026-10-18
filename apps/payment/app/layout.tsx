@@ -1,8 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { brandName } from "./brand";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "پرداخت فلکس وی‌پی‌ان" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: `پرداخت ${await brandName()}` };
+}
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#164B69" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
