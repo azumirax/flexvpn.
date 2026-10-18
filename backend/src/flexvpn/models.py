@@ -2456,12 +2456,21 @@ class ProviderObservation(Base):
 
 class ProviderPoll(Base):
     __tablename__ = "provider_polls"
+    __table_args__ = (
+        CheckConstraint("failure_count >= 0", name="ck_provider_poll_failures"),
+        Index("ix_provider_polls_due", "next_poll_at"),
+    )
     subscription_id: Mapped[UUID] = mapped_column(
         ForeignKey("provider_bindings.subscription_id"), primary_key=True
     )
     next_poll_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     observed_activation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Customer-requested read; served ahead of ordinary schedule (see service_refresh).
+    refresh_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failure_count: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PaidFulfillment(Base):

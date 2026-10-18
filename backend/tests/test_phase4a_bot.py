@@ -1,4 +1,5 @@
 import asyncio
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -275,7 +276,8 @@ def test_service_label_conflict_confirmation_release_and_provider_identity(phase
         binding = session.get(ProviderBinding, phase_data.first_service)
         assert binding is not None
         assert binding.username == phase_data.first_provider_username
-        assert binding.username.startswith("fx_")
+        # The panel username (8 random characters for new accounts) is not the label.
+        assert re.fullmatch(r"[a-z0-9]{8}", binding.username)
         refunds.voluntarily_delete(session, phase_data.actor, phase_data.first_service)
     with Session(engine) as session:
         released = session.get(ServicePresentation, phase_data.first_service)
@@ -597,13 +599,10 @@ def test_stale_test_offer_and_membership_actions_do_not_mutate(monkeypatch, phas
     asyncio.run(customer.test_offer_claim(callback, object(), phase_data.actor, gated_domain))
     gated_domain.claim_test_offer.assert_not_called()
 
-    stale_domain = SimpleNamespace(
-        test_offer_views=MagicMock(return_value=[]),
-        claim_test_offer=MagicMock(),
-    )
+    # The domain re-checks availability inside the claim transaction and refuses stale offers.
+    stale_domain = SimpleNamespace(claim_test_offer=MagicMock(side_effect=ValueError))
     monkeypatch.setattr(customer, "ensure_current_membership", AsyncMock(return_value=True))
     asyncio.run(customer.test_offer_claim(callback, object(), phase_data.actor, stale_domain))
-    stale_domain.claim_test_offer.assert_not_called()
     callback.answer.assert_awaited_with("این تست دیگر در دسترس نیست.", show_alert=True)
 
 

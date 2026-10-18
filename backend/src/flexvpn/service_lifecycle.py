@@ -14,7 +14,7 @@ import asyncio
 import io
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from pydantic import SecretStr
@@ -39,7 +39,7 @@ from flexvpn.models import (
     SubscriptionRestriction,
     SubscriptionTerm,
 )
-from flexvpn.outbox import enqueue
+from flexvpn.outbox import Claim, claim_events, enqueue, settle
 from flexvpn.providers.base import ProviderError
 from flexvpn.providers.base import ProviderErrorCode as Code
 from flexvpn.provisioning import AdapterFactory, _owned, runtime_adapter
@@ -396,29 +396,32 @@ async def revoke_provider(
             mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
 
 
+REVOCATION_LEASE = timedelta(minutes=2)
+
+
+async def handle_revocation_claim(engine: Engine, claim: Claim, factory: AdapterFactory) -> None:
+    try:
+        status = await revoke_provider(engine, claim.aggregate_id, factory)
+    except Exception:
+        logger.exception("Service revocation %s failed", claim.aggregate_id)
+        status = "pending"
+    if status == "pending":
+        settle(
+            engine,
+            claim,
+            failure="revocation_pending",
+            retry_at=datetime.now(UTC) + timedelta(seconds=120),
+        )
+    else:
+        settle(engine, claim)
+
+
 def revocation_maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> None:
-    import asyncio
-    from datetime import UTC, timedelta
-
-    from flexvpn.outbox import acknowledge, claim_events
-
+    """One synchronous sweep for tests and the live harness; production runs `flexvpn.ops`."""
     for claim in claim_events(
         engine,
         limit=10,
-        lease=timedelta(minutes=2),
+        lease=REVOCATION_LEASE,
         event_types=("subscription.voluntary_delete",),
     ):
-        try:
-            status = asyncio.run(revoke_provider(engine, claim.aggregate_id, factory))
-        except Exception:
-            logger.exception("Service revocation %s failed", claim.aggregate_id)
-            status = "pending"
-        if status == "pending":
-            acknowledge(
-                engine,
-                claim,
-                failure="revocation_pending",
-                retry_at=datetime.now(UTC) + timedelta(seconds=120),
-            )
-        else:
-            acknowledge(engine, claim)
+        asyncio.run(handle_revocation_claim(engine, claim, factory))

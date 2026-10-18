@@ -1,0 +1,177 @@
+"""P5: the `ops` provider executor in generated configuration, health, update and repair."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import REPO
+from flexvpn_ops import config, docker, health, install, update
+from flexvpn_ops.docker import Compose
+from flexvpn_ops.update import Target, UpdatePlan
+
+OLD_COMPOSE = "services:\n  db:\n    image: x\n  worker:\n    image: x\n  api:\n    image: x\n"
+
+
+def release(instance, *, with_ops: bool) -> None:
+    instance.app_dir.mkdir(parents=True, exist_ok=True)
+    source = (REPO / "compose.yaml").read_text() if with_ops else OLD_COMPOSE
+    (instance.app_dir / "compose.yaml").write_text(source)
+
+
+def block(text: str, service: str) -> str:
+    start = text.index(f"\n  {service}:\n")
+    following = [text.find(f"\n  {name}:\n", start + 1) for name in ("bot", "admin", "payment")]
+    return text[start : min(i for i in following if i > 0)]
+
+
+def test_override_gives_ops_the_mutation_switch_and_keeps_it_off_the_worker(instance) -> None:
+    release(instance, with_ops=True)
+    values = {"FLEXVPN_DB_PASSWORD": "b" * 48, "PASARGUARD_E2_TEST_PANEL_ORIGIN": "https://p.example.test"}
+    values["PASARGUARD_E2_TEST_API_KEY"] = "key-for-tests-only"
+    text = config.render_override(instance, values)
+    ops = block(text, "ops")
+    assert 'FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"' in ops
+    assert "PASARGUARD_E2_TEST_API_KEY" in ops and "restart: unless-stopped" in ops
+    assert "flexvpn-demo-backend" in ops and "io.flexvpn.instance-id" in ops
+    worker = text[text.index("\n  worker:\n") : text.index("\n  ops:\n")]
+    assert "FLEXVPN_PROVIDER_MUTATIONS_ENABLED" not in worker
+    assert "PASARGUARD_E2_TEST_API_KEY" in worker  # auto-renew availability reads only
+
+
+def test_override_for_an_older_release_never_introduces_ops(instance) -> None:
+    # An override-only service would run the image's default command (the API).
+    release(instance, with_ops=False)
+    text = config.render_override(instance, {"FLEXVPN_DB_PASSWORD": "b" * 48})
+    assert "\n  ops:\n" not in text
+    worker = text[text.index("\n  worker:\n") : text.index("\n  bot:\n")]
+    assert "FLEXVPN_PROVIDER_MUTATIONS_ENABLED" in worker
+
+
+def test_writers_health_and_companions_follow_the_checked_out_release(instance) -> None:
+    compose = Compose(instance, SimpleNamespace())
+    release(instance, with_ops=False)
+    assert "ops" not in compose.writers()
+    assert compose.with_companions(["api", "worker"]) == ["api", "worker"]
+    release(instance, with_ops=True)
+    assert compose.writers() == docker.WRITERS
+    assert compose.with_companions(["api", "worker", "admin"]) == ["api", "worker", "ops", "admin"]
+    assert compose.with_companions(["ops", "worker"]) == ["ops", "worker"]
+    assert compose.with_companions(["api"]) == ["api"]
+
+
+class FakeCompose(Compose):
+    def __init__(self, instance, running):
+        super().__init__(instance, SimpleNamespace())
+        self.calls: list[tuple[str, ...]] = []
+        self._running = running
+
+    def run(self, *args, **kwargs):
+        self.calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def running(self, services=None):
+        return list(self._running)
+
+    def start(self, services, *, check=True):
+        self.calls.append(("start", *services))
+
+    def alembic_revision(self):
+        return "head"
+
+
+def test_first_update_to_the_ops_release_starts_ops_with_the_worker(instance, ui, monkeypatch) -> None:
+    """The pre-update state never had `ops`; only previously running services were restarted."""
+    release(instance, with_ops=False)
+    compose = FakeCompose(instance, ["worker", "api", "admin", "payment", "bot"])
+
+    def switch(inst, runner, commit, describe):
+        release(inst, with_ops=commit == "b" * 40)
+
+    healthy = health.Health()
+    healthy.add("containers", True, "ok")
+    monkeypatch.setattr(update, "_switch_code", switch)
+    monkeypatch.setattr(update, "_maintenance_state", lambda c: "maintenance")
+    monkeypatch.setattr(update, "activity", lambda c: {})
+    monkeypatch.setattr(update.system, "disk_free", lambda path: (10 * 1024**4, 0))
+    monkeypatch.setattr(update.health, "collect", lambda *a, **k: healthy)
+    monkeypatch.setattr(update.health, "wait_ready", lambda *a, **k: healthy)
+    monkeypatch.setattr(update.health, "wait_bot", lambda *a, **k: (True, "ok"))
+    monkeypatch.setattr(install, "build_images", lambda *a, **k: None)
+    monkeypatch.setattr(install, "install_manager", lambda *a, **k: None)
+    monkeypatch.setattr(update.proxy, "ensure_access", lambda *a, **k: None)
+    monkeypatch.setattr(update.backup, "create", lambda *a, **k: SimpleNamespace(id="pre"))
+    monkeypatch.setattr(instance, "save", lambda: None)
+    plan = UpdatePlan("a" * 40, Target("b" * 40, "v9.9.9", "release"), "")
+    assert update.apply(instance, compose, SimpleNamespace(), ui, plan, confirmed=True) == 0
+    stop = next(call for call in compose.calls if call[0] == "stop")
+    assert "ops" in stop  # the target release defines it; stopping all writers is complete
+    started = next(call for call in compose.calls if call[0] == "start")
+    assert started[1:] == ("worker", "ops", "api", "admin", "payment", "bot")
+
+
+def test_build_failure_restarts_only_the_previous_services(instance, ui, monkeypatch) -> None:
+    release(instance, with_ops=False)
+    compose = FakeCompose(instance, ["worker", "api"])
+
+    def switch(inst, runner, commit, describe):
+        release(inst, with_ops=commit == "b" * 40)
+
+    def broken(*args, **kwargs):
+        raise OSError("build failed")
+
+    healthy = health.Health()
+    monkeypatch.setattr(update, "_switch_code", switch)
+    monkeypatch.setattr(update, "_maintenance_state", lambda c: "maintenance")
+    monkeypatch.setattr(update, "activity", lambda c: {})
+    monkeypatch.setattr(update.system, "disk_free", lambda path: (10 * 1024**4, 0))
+    monkeypatch.setattr(update.health, "collect", lambda *a, **k: healthy)
+    monkeypatch.setattr(install, "build_images", broken)
+    monkeypatch.setattr(instance, "save", lambda: None)
+    plan = UpdatePlan("a" * 40, Target("b" * 40, "v9.9.9", "release"), "")
+    assert update.apply(instance, compose, SimpleNamespace(), ui, plan, confirmed=True) == 1
+    assert not any(call[0] in ("stop", "start") for call in compose.calls)
+    assert not config.compose_defines(instance.app_dir, "ops")  # previous release checked out again
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="docker CLI not installed")
+def test_effective_configuration_runs_one_executor_with_the_instance_secrets(tmp_path: Path, instance) -> None:
+    instance.app_dir.parent.mkdir(parents=True, exist_ok=True)
+    instance.app_dir.symlink_to(REPO)
+    values = {
+        "FLEXVPN_DB_PASSWORD": "c" * 48,
+        "FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "1",
+        "PASARGUARD_E2_TEST_PANEL_ORIGIN": "https://panel.example.test",
+        "PASARGUARD_E2_TEST_API_KEY": "key-for-tests-only",
+    }
+    env = tmp_path / "instance.env"
+    config.write_env(env, values, instance)
+    base = ["docker", "compose", "--project-name", "flexvpn-demo", "--project-directory", str(REPO)]
+    base += ["--env-file", str(env), "-f", str(REPO / "compose.yaml")]
+
+    def effective(*extra: str) -> dict:
+        result = subprocess.run(
+            [*base, *extra, "config", "--format", "json"], capture_output=True, text=True, check=True
+        )
+        return json.loads(result.stdout)
+
+    override = tmp_path / "compose.instance.yaml"
+    override.write_text(config.render_override(instance, values))
+    data = effective("-f", str(override))
+    ops = data["services"]["ops"]
+    assert ops["command"] == ["python", "-m", "flexvpn.ops"]
+    assert ops["environment"]["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] == "1"
+    assert ops["environment"]["FLEXVPN_DATABASE_URL"] == f"postgresql+psycopg://flexvpn:{'c' * 48}@db:5432/flexvpn"
+    assert ops["image"] == f"flexvpn-demo-backend:{'a' * 12}" and ops["restart"] == "unless-stopped"
+    assert "FLEXVPN_PROVIDER_MUTATIONS_ENABLED" not in data["services"]["worker"]["environment"]
+    assert "ops" in data["services"]["worker"]["depends_on"]
+    assert not ops.get("ports")
+    # A manager that predates `ops` writes no ops block: the base file alone must still give
+    # it the instance's database password, provider switch and credentials.
+    legacy = effective()["services"]["ops"]["environment"]
+    assert legacy["FLEXVPN_DATABASE_URL"] == f"postgresql+psycopg://flexvpn:{'c' * 48}@db:5432/flexvpn"
+    assert legacy["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] == "1"
+    assert legacy["PASARGUARD_E2_TEST_API_KEY"] == "key-for-tests-only"

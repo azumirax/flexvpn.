@@ -62,7 +62,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
         command.upgrade(config, "head")
         command.check(config)
         assert snapshot() == before
-        assert migration_heads() == frozenset({"0025_p2_presentation"})
+        assert migration_heads() == frozenset({"0026_p5_ops_engine"})
         for table in new_tables:
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):

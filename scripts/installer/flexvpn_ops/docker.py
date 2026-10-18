@@ -8,14 +8,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from flexvpn_ops.config import compose_defines
 from flexvpn_ops.manifest import Instance
 from flexvpn_ops.system import CommandError, Runner, version_tuple, which
 
 MIN_COMPOSE = (2, 24, 4)  # `!override` / `!reset` merge tags used by the generated override
 MIN_ENGINE = (20, 10, 0)
 RECOMMENDED_ENGINE = (24, 0, 0)
-WRITERS = ("bot", "worker", "api", "admin", "payment")
-ALL_SERVICES = ("db", "redis", "api", "worker", "admin", "payment", "bot")
+WRITERS = ("bot", "worker", "ops", "api", "admin", "payment")
+ALL_SERVICES = ("db", "redis", "api", "worker", "ops", "admin", "payment", "bot")
+# Services that the checked-out compose.yaml of an older release does not define yet.
+OPTIONAL_SERVICES = ("ops",)
 
 
 @dataclass
@@ -177,9 +180,28 @@ class Compose:
                 }
         return states
 
-    def running(self, services: tuple[str, ...] = WRITERS) -> list[str]:
+    def defines(self, service: str) -> bool:
+        return service not in OPTIONAL_SERVICES or compose_defines(self.instance.app_dir, service)
+
+    def writers(self) -> tuple[str, ...]:
+        """Application services of the checked-out release (older releases have no `ops`)."""
+        return tuple(name for name in WRITERS if self.defines(name))
+
+    def running(self, services: tuple[str, ...] | None = None) -> list[str]:
         states = self.service_states()
-        return [name for name in services if states.get(name, {}).get("state") in ("running", "restarting")]
+        return [
+            name
+            for name in (services if services is not None else self.writers())
+            if states.get(name, {}).get("state") in ("running", "restarting")
+        ]
+
+    def with_companions(self, services: list[str]) -> list[str]:
+        """The provider executor always accompanies the worker, including right after the
+        update that introduces it (it was not among the previously running services)."""
+        result = list(services)
+        if "worker" in result and "ops" not in result and self.defines("ops"):
+            result.insert(result.index("worker") + 1, "ops")
+        return result
 
     def start(self, services: list[str] | tuple[str, ...], *, check: bool = True) -> None:
         """Start services, waiting for health; the bot has no health check and starts last."""

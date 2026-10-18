@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import timedelta
+from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from sqlalchemy import String, case, cast, func, select
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn.models import (
     AlertDelivery,
+    AutoRenewPreference,
     OutboxEvent,
     Subscription,
     SubscriptionEvaluation,
@@ -23,6 +25,9 @@ from flexvpn.paid_mutations import resulting_bytes
 from flexvpn.renewal_settings import current
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.subscriptions import latest_usage
+
+if TYPE_CHECKING:
+    from flexvpn.provisioning import AdapterFactory
 
 
 def trusted_usage(
@@ -167,10 +172,49 @@ def expiry_notices(session: Session, *, limit: int = 200) -> int:
     return len(rows)
 
 
+def _evaluate_one(session: Session, subscription_id: UUID) -> bool:
+    """Alerts plus the evaluation marker; True when an auto-renew preference exists.
+
+    Without a preference auto-renew has nothing to evaluate, so its own global-lock
+    transaction is skipped (P5-X08)."""
+    pipeline_lock(session)
+    marker = session.get(SubscriptionEvaluation, subscription_id)
+    if marker is None:
+        marker = SubscriptionEvaluation(subscription_id=subscription_id)
+        session.add(marker)
+    evaluate_alerts(session, subscription_id)
+    marker.evaluated_at = now(session)
+    return session.get(AutoRenewPreference, subscription_id) is not None
+
+
+async def evaluate_fresh(engine: Engine, subscription_id: UUID, factory: "AdapterFactory") -> None:
+    """Right after a verified poll: usage alerts and auto-renew traffic triggers accept only
+    observations inside the unchanged 120-second freshness window, so evaluate now."""
+    from flexvpn.auto_renew import process
+
+    def evaluate() -> bool:
+        with Session(engine) as session, session.begin():
+            sub = session.get(Subscription, subscription_id)
+            if sub is None or sub.kind != "paid" or sub.state != "active":
+                return False
+            return _evaluate_one(session, subscription_id)
+
+    if await asyncio.to_thread(evaluate):
+        await process(engine, subscription_id, factory)
+
+
 def maintenance(engine: Engine, *, limit: int = 100) -> int:
-    """Oldest evaluated first prevents a fixed first-page starvation on later runs."""
+    """Oldest evaluated first prevents a fixed first-page starvation on later runs.
+
+    Only active services can raise alerts; other states matter only for an auto-renew
+    preference, so services with neither are skipped instead of taking the global lock."""
     if type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("Batch size must be between 1 and 500")
+    preference = (
+        select(AutoRenewPreference.subscription_id)
+        .where(AutoRenewPreference.subscription_id == Subscription.id)
+        .exists()
+    )
     with Session(engine) as session:
         ids = list(
             session.scalars(
@@ -179,7 +223,7 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
                     SubscriptionEvaluation,
                     SubscriptionEvaluation.subscription_id == Subscription.id,
                 )
-                .where(Subscription.kind == "paid")
+                .where(Subscription.kind == "paid", (Subscription.state == "active") | preference)
                 .order_by(SubscriptionEvaluation.evaluated_at.asc().nullsfirst(), Subscription.id)
                 .limit(limit)
             )
@@ -191,12 +235,7 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
 
     for subscription_id in ids:
         with Session(engine) as session, session.begin():
-            pipeline_lock(session)
-            marker = session.get(SubscriptionEvaluation, subscription_id)
-            if marker is None:
-                marker = SubscriptionEvaluation(subscription_id=subscription_id)
-                session.add(marker)
-            evaluate_alerts(session, subscription_id)
-            marker.evaluated_at = now(session)
-        asyncio.run(process(engine, subscription_id, runtime_adapter))
+            renewable = _evaluate_one(session, subscription_id)
+        if renewable:
+            asyncio.run(process(engine, subscription_id, runtime_adapter))
     return len(ids)

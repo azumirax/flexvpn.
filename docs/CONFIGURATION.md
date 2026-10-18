@@ -41,7 +41,7 @@ Only these keys are accepted (anything else is rejected when the file is read):
 | Key | Default | Meaning | Change with |
 | --- | --- | --- | --- |
 | `FLEXVPN_DB_PASSWORD` | generated (48 hex) | PostgreSQL password. Applied by PostgreSQL only when the volume is first created; never "reset" it by editing this file. | do not change (see Troubleshooting → wrong database password) |
-| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | `0` | `1` lets the worker create, renew, disable and delete PasarGuard users | `flexvpn config provider-mutations enable\|disable` |
+| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | `0` | `1` lets the `ops` service create, renew, disable and delete PasarGuard users (read-only status polls run either way) | `flexvpn config provider-mutations enable\|disable` |
 | `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` | `600` | payment Mini App session length, 60–900 | `flexvpn config set-session-lifetime N` |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN` / `_CHAT_ID` | empty | dedicated backup bot and chat | `flexvpn config set-backup-bot` / `clear-backup-bot` |
 | `PASARGUARD_E2_TEST_PANEL_ORIGIN` / `_API_KEY` | empty | PasarGuard panel URL and API key used by the provider adapter | `flexvpn config set-pasarguard` / `clear-pasarguard` |
@@ -70,8 +70,8 @@ from the backup consistently.
 | Loopback ports (API, Admin, payment) | `flexvpn config set-ports --api N --admin N --payment N` | api, admin, payment; proxy routes re-applied |
 | Proxy routes | `flexvpn config proxy-apply` | proxy reload (after validation) |
 | Session lifetime | `flexvpn config set-session-lifetime N` | api |
-| PasarGuard credentials | `flexvpn config set-pasarguard` / `clear-pasarguard` | api, worker, bot |
-| Provider mutations | `flexvpn config provider-mutations enable\|disable` | worker |
+| PasarGuard credentials | `flexvpn config set-pasarguard` / `clear-pasarguard` | api, worker, ops, bot |
+| Provider mutations | `flexvpn config provider-mutations enable\|disable` | ops |
 | Backup bot | `flexvpn config set-backup-bot` / `clear-backup-bot` | api, worker |
 | Customer access (maintenance) | `flexvpn bot open` / `bot close` (or the Admin's bot settings) | none |
 | Bot token (same bot) | `flexvpn bot rotate-token` | api, bot |
@@ -101,7 +101,7 @@ Read by the backend containers (set by the generated override; useful for develo
 | `FLEXVPN_ADMIN_SESSION_LIFETIME_SECONDS` | Admin session length (default 28800) |
 | `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` | payment session length (60–900) |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN`, `FLEXVPN_BACKUP_TELEGRAM_CHAT_ID` | backup delivery |
-| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | provider changes on/off (worker) |
+| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | provider changes on/off (ops) |
 | `PASARGUARD_E2_TEST_PANEL_ORIGIN`, `PASARGUARD_E2_TEST_API_KEY` | provider credentials |
 | `FORWARDED_ALLOW_IPS` | Uvicorn: addresses trusted for `X-Forwarded-*` |
 | `FLEXVPN_API_INTERNAL_URL` | web apps → API (Compose sets `http://api:8000`) |

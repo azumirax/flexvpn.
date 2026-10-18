@@ -72,7 +72,7 @@ nothing may change the database between the backup and the upgrade.
 2. Stop everything that can write:
 
    ```sh
-   fx stop bot worker api admin payment
+   fx stop bot worker ops api admin payment
    ```
 
    While the API is stopped, SMS webhooks are not received. After the upgrade, check the SMS
@@ -108,7 +108,7 @@ fx --profile setup run --rm setup
 Start everything:
 
 ```sh
-fx up -d --wait api worker admin payment
+fx up -d --wait api worker ops admin payment
 fx --profile bot up -d bot
 ```
 
@@ -143,7 +143,7 @@ curl -fsS http://127.0.0.1:3001/health                # admin web
 curl -fsS http://127.0.0.1:3002/health                # payment Mini App
 curl -fsSI https://admin.<your-domain>/ | head -1
 curl -fsSI https://pay.<your-domain>/ | head -1
-fx logs --tail=50 bot worker                          # no tracebacks; bot polling started
+fx logs --tail=50 bot worker ops                        # no tracebacks; bot polling started
 ```
 
 ## 6. First configuration in the Admin (Flex OS)
@@ -161,13 +161,17 @@ Open the Admin from the bot as the owner, then:
 ## 7. Live verification (owner)
 
 Run the checklist in `docs/PHASE6_CHECKPOINT.md` §8 with small amounts and test accounts.
-Enable `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1` (then `fx up -d worker`) only after a PasarGuard
+Enable `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1` (then `fx up -d ops`) only after a PasarGuard
 test node has been verified.
 
 ## 8. Rollback
 
 Choose the path by what exists in the database. **A rollback never removes money that already
 moved; any restore discards everything recorded after its backup.**
+
+Provider problems after P5 rarely need a rollback: `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0` then
+`fx up -d ops` stops PasarGuard writes (status reads continue), and `fx stop ops` pauses all
+provider work in the durable queue. Migration 0026 is additive; pre-P5 code runs on it.
 
 **A. Code problem, schema unchanged.** Only roll back to a version whose newest migration is the
 database's current one (`fx run --rm migrate alembic current`). Older code must never run
@@ -178,7 +182,7 @@ reference, wallet/checkout setting or `wallet_settings.manage` grant). The guard
 works and keeps every earlier row:
 
 ```sh
-fx stop bot worker api admin payment
+fx stop bot worker ops api admin payment
 fx run --rm migrate alembic downgrade 0023_phase5_b3_management
 git checkout <previous-tag> && fx up -d --build --wait
 ```
@@ -190,7 +194,7 @@ resort, and it **deletes every order, payment, top-up, transfer, receipt record 
 made after that backup**:
 
 ```sh
-fx stop bot worker api admin payment
+fx stop bot worker ops api admin payment
 fx exec db dropdb -U flexvpn flexvpn && fx exec db createdb -U flexvpn flexvpn
 fx exec -T db pg_restore -U flexvpn -d flexvpn < /opt/flexvpn/pre-upgrade-<stamp>.dump
 git checkout <previous-tag> && fx up -d --build --wait api worker admin payment

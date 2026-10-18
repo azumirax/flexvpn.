@@ -361,15 +361,13 @@ async def test_offer_claim(
         return
     try:
         offer_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        available = await asyncio.to_thread(bot_domain.test_offer_views, customer)
-        if offer_id not in {item.id for item in available}:
-            raise ValueError
-        await asyncio.to_thread(bot_domain.claim_test_offer, customer, offer_id)
+        # The domain checks availability and returns the existing grant for a repeated tap.
+        result = await asyncio.to_thread(bot_domain.claim_test_offer, customer, offer_id)
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این تست دیگر در دسترس نیست.", show_alert=True)
         return
     content = p.screen(
-        p.Title("success", "درخواست تست ثبت شد"),
+        p.Title("success", "درخواست تست قبلاً ثبت شده" if result.repeated else "درخواست تست ثبت شد"),
         p.line("سرویس تست در حال آماده‌سازی است و پس از آماده شدن همین‌جا اطلاع داده می‌شود."),
         p.note("زمان سرویس تست از اولین اتصال شروع می‌شود."),
     )

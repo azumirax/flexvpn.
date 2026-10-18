@@ -18,7 +18,7 @@ def config() -> Config:
 
 def test_phase4b_schema_permissions_triggers_and_roundtrip(engine):
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0025_p2_presentation"})
+    assert migration_heads() == frozenset({"0026_p5_ops_engine"})
     command.downgrade(config(), "0017_telegram_core_commerce")
     tables = set(inspect(engine).get_table_names())
     assert "support_tickets" not in tables and "notification_deliveries" not in tables
@@ -64,5 +64,5 @@ def test_downgrade_refuses_to_discard_phase4b_history(engine):
     with engine.connect() as connection:
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0025_p2_presentation"
+            == "0026_p5_ops_engine"
         )

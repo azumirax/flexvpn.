@@ -1,6 +1,7 @@
 """Paid-order delivery; provider trouble never changes accepted financial history."""
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -23,7 +24,7 @@ from flexvpn.models import (
     Subscription,
     SubscriptionTerm,
 )
-from flexvpn.outbox import acknowledge, claim_events
+from flexvpn.outbox import Claim, claim_events, settle
 from flexvpn.paid_provider_contract import plan_renewal
 from flexvpn.payment_matching import notify
 from flexvpn.providers.base import (
@@ -33,13 +34,15 @@ from flexvpn.providers.base import (
 )
 from flexvpn.provisioning import (
     AdapterFactory,
+    OperationBusy,
     _execute_operation,
     _observation,
     _owned,
-    bind_operation,
     runtime_adapter,
 )
 from flexvpn.sms_config import pipeline_lock
+
+logger = logging.getLogger(__name__)
 
 DELAYED_MESSAGE = (
     "پرداختت با موفقیت ثبت شده، اما آماده‌سازی سرویس کمی بیشتر طول کشیده. "
@@ -235,7 +238,7 @@ async def execute_paid_order(
     key = int.from_bytes(mutex_id.bytes[:8], "big", signed=True)
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
         if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
-            raise ValueError("Paid fulfillment is already in progress")
+            raise OperationBusy("Paid fulfillment is already in progress")
         try:
             await _execute_paid_order(engine, order_id, factory)
         finally:
@@ -285,7 +288,6 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
                 select(ProviderOperation).where(ProviderOperation.business_key == order_id)
             )
             assert operation is not None
-            bind_operation(session, operation)
             row.operation_id = operation_id = operation.id
         elif operation is None:
             assert order.target_subscription_id is not None
@@ -344,34 +346,46 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
                 )
 
 
+PAID_LEASE = timedelta(minutes=5)
+
+
+async def handle_claim(engine: Engine, claim: Claim, factory: AdapterFactory) -> None:
+    """One accepted paid order; an unexpected fault is isolated to this claim (P5-X06)."""
+    try:
+        await execute_paid_order(engine, claim.aggregate_id, factory)
+    except Exception as error:
+        if not isinstance(error, ProviderError | ValueError):
+            logger.exception("Paid fulfillment %s failed unexpectedly", claim.aggregate_id)
+        with Session(engine) as session, session.begin():
+            operation = session.scalar(
+                select(ProviderOperation).where(
+                    ProviderOperation.business_key == claim.aggregate_id
+                )
+            )
+            finished = record_problem(
+                session,
+                claim.aggregate_id,
+                definitive=operation is not None and operation.status == "failed",
+            )
+        if not finished:
+            delay = 3 if isinstance(error, OperationBusy) else 60
+            settle(
+                engine,
+                claim,
+                failure="provider_pending",
+                retry_at=datetime.now(UTC) + timedelta(seconds=delay),
+            )
+            return
+    settle(engine, claim)
+
+
 def maintenance(engine: Engine, factory: AdapterFactory = runtime_adapter) -> None:
+    """One synchronous sweep for tests and the live harness; production runs `flexvpn.ops`."""
     for claim in claim_events(
         engine,
         limit=20,
-        lease=timedelta(minutes=5),
+        lease=PAID_LEASE,
         event_types=("order.fulfillment_requested",),
         ordinary_paid_orders=True,
     ):
-        try:
-            asyncio.run(execute_paid_order(engine, claim.aggregate_id, factory))
-        except (ProviderError, ValueError):
-            with Session(engine) as session, session.begin():
-                operation = session.scalar(
-                    select(ProviderOperation).where(
-                        ProviderOperation.business_key == claim.aggregate_id
-                    )
-                )
-                finished = record_problem(
-                    session,
-                    claim.aggregate_id,
-                    definitive=operation is not None and operation.status == "failed",
-                )
-            if not finished:
-                acknowledge(
-                    engine,
-                    claim,
-                    failure="provider_pending",
-                    retry_at=datetime.now(UTC) + timedelta(seconds=60),
-                )
-                continue
-        acknowledge(engine, claim)
+        asyncio.run(handle_claim(engine, claim, factory))

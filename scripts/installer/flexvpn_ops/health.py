@@ -153,7 +153,7 @@ def collect(instance: Instance, compose: Compose, *, public: bool = True) -> Hea
     health = Health()
     services = compose.service_states()
     health.services = services
-    expected = ("db", "redis", "api", "worker", "admin", "payment")
+    expected = [name for name in ("db", "redis", "api", "worker", "ops", "admin", "payment") if compose.defines(name)]
     bad = []
     for name in expected:
         state = services.get(name, {})

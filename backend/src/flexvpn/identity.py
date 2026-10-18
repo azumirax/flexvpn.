@@ -7,13 +7,16 @@ verify its source before calling this service. No public linking endpoint exists
 import re
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from aiogram.types import User as TelegramUser
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from flexvpn.models import CustomerBlock, TelegramIdentity, User
+
+if TYPE_CHECKING:  # the SDK's model set costs ~150 MB RSS; worker and ops never need it
+    from aiogram.types import User as TelegramUser
 
 # Unchanged usernames are re-observed under the identity locks at most this often. Gift
 # username resolution accepts observations up to 24 hours old, so this only bounds staleness.
@@ -83,7 +86,7 @@ def current_customer(
     return VerifiedCustomerPrincipal(row.user_id)
 
 
-def link_telegram_user(session: Session, telegram_user: TelegramUser) -> TelegramIdentity:
+def link_telegram_user(session: Session, telegram_user: "TelegramUser") -> TelegramIdentity:
     """Adapter for a user from an authenticated bot update, never a request payload."""
     if telegram_user.is_bot:
         raise ValueError("Bot accounts cannot be customer identities")

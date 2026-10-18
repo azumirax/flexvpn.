@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -18,6 +18,7 @@ from flexvpn import (
     paid_checkout,
     referrals,
     renewal_codes,
+    service_refresh,
     test_offers,
     wallet,
 )
@@ -71,9 +72,10 @@ from flexvpn.service_labels import (
     ensure_label,
     propose_label,
 )
-from flexvpn.sms_config import now
+from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.storage import FileService
 from flexvpn.subscription_alerts import trusted_usage
+from flexvpn.subscriptions import latest_usage
 from flexvpn.telegram_bot.admin_quick import QUICK_PERMISSIONS, AdminQuickMixin
 from flexvpn.telegram_bot.dashboard import DashboardStats
 from flexvpn.telegram_bot.media_cache import Photo, photos
@@ -108,6 +110,12 @@ class PlanView:
 
 
 @dataclass(frozen=True)
+class TestClaim:
+    grant_id: UUID
+    repeated: bool
+
+
+@dataclass(frozen=True)
 class TestOfferView:
     id: UUID
     name: str
@@ -131,6 +139,9 @@ class ServiceView:
     auto_renew_reason: str | None
     remaining_seconds: int | None = None
     term_seconds: int | None = None
+    # Display only: the last verified usage when no fresh (120s) observation exists.
+    last_remaining_bytes: int | None = None
+    last_observed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -382,10 +393,31 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         with Session(self.engine) as session:
             return self._available_test_offers(session, require_customer(session, actor))
 
-    def claim_test_offer(self, actor: VerifiedCustomerPrincipal, offer_id: UUID) -> UUID:
+    def claim_test_offer(self, actor: VerifiedCustomerPrincipal, offer_id: UUID) -> TestClaim:
+        """A repeated or concurrent tap returns the customer's existing grant (P5-X05): one
+        entitlement, one provider account, and never a contradictory "unavailable"."""
         with Session(self.engine) as session, session.begin():
+            pipeline_lock(session)  # serializes concurrent taps before the existence check
+            user_id = require_customer(session, actor)
+            existing = test_offers.current_grant(session, user_id, offer_id)
+            if existing is not None:
+                return TestClaim(existing.id, repeated=True)
+            if offer_id not in {item.id for item in self._available_test_offers(session, user_id)}:
+                raise ValueError("Offer unavailable")
             grant = test_offers.claim(session, actor, offer_id, source_id=uuid4())
-            return grant.id
+            return TestClaim(grant.id, repeated=False)
+
+    def request_service_refresh(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+    ) -> service_refresh.RefreshStatus:
+        with Session(self.engine) as session, session.begin():
+            return service_refresh.request_refresh(session, actor, subscription_id)
+
+    def service_refresh_status(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+    ) -> service_refresh.RefreshStatus:
+        with Session(self.engine) as session:
+            return service_refresh.refresh_status(session, actor, subscription_id)
 
     def categories(
         self, actor: VerifiedCustomerPrincipal, *, subscription_id: UUID | None = None
@@ -798,6 +830,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 .where(ProductVersion.id == term.product_version_id)
             )
         usage = trusted_usage(session, sub, term) if term and sub.state == "active" else None
+        # Polls run every 2.5-3.5 min; between them show the last verified value with its time.
+        last = latest_usage(session, sub.id) if usage is None and sub.state == "active" else None
         pref = session.get(AutoRenewPreference, sub.id)
         remaining_seconds = (
             max(0, int((sub.expiry_at - now(session)).total_seconds())) if sub.expiry_at else None
@@ -816,6 +850,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             pref.reason if pref else None,
             remaining_seconds,
             term.duration_seconds if term else None,
+            last.remaining_bytes if last else None,
+            last.observed_at if last else None,
         )
 
     def service(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> ServiceView:

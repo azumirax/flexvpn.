@@ -20,7 +20,7 @@ from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
-from flexvpn.telegram_bot.formatting import bytes_text, expiry_text
+from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali
 from flexvpn.telegram_bot.guides import (
     PLATFORM_NAMES,
     builtin_guide,
@@ -115,6 +115,12 @@ def _usage_bar(remaining: int | None, total: int | None) -> str:
 def service_view(service: ServiceView) -> p.Screen:
     state = display_state(service)
     traffic = _bytes(service.remaining_bytes)
+    if service.remaining_bytes is None and service.last_observed_at is not None:
+        # A verified older reading, labelled with its real time; never presented as fresh.
+        traffic = (
+            f"{_bytes(service.last_remaining_bytes)}"
+            f" (آخرین بروزرسانی: {jalali(service.last_observed_at)})"
+        )
     if service.purchased_bytes:
         traffic += f" از {_bytes(service.purchased_bytes)}"
     validity = _expiry(service.expiry_at)

@@ -943,9 +943,9 @@ def execute(
                 ui.warn("Could not switch maintenance mode; set it in the Admin before inviting customers.")
         instance.mark_phase("maintenance")
 
-    if phase(10, "services", "Start the API, worker, web apps and bot"):
+    if phase(10, "services", "Start the API, worker, provider executor, web apps and bot"):
         ensure_proxy_trust(instance, compose, runner)
-        services = ["api", "worker", "admin", "payment"]
+        services = compose.with_companions(["api", "worker", "admin", "payment"])
         if instance.settings.get("start_bot", True):
             services.append("bot")
         else:

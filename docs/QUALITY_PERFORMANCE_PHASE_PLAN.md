@@ -1,5 +1,8 @@
 # FlexVPN — Priority Quality & Launch Roadmap (4 Phases)
 
+> **NEWER owner decision — 2026-10-15:** The P1–P4 roadmap below is historical and must NOT be renumbered or rewritten. A **new independent P5** documentation-only improvement phase has been approved for planning after the owner's first real Telegram/PasarGuard test. Canonical complete scope/decisions: **[P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md)**. P5 covers 14 owner-reported items + X01–X12 findings, three sequential approval-gated implementation parts, 8-character random provider usernames, true manual status refresh + 2–5 minute background poll, visible branding, correct quota units and full bot-button audit. Owner explicitly DEFERRED mass-user 50/100/200/500/1000 simultaneous load tests; this does **not** retrospectively complete historical P3. **No coding, merge or deployment is authorized by this documentation.**
+
+
 **Status: P1 MERGED to main (PR #33, `fee6f57`, 2026-10-14; locally verified, not deployed). P2 MERGED to main (PR #34, `cd86419`; locally verified, real-device acceptance pending, not deployed). P3 DEFERRED — NOT STARTED, NOT COMPLETED (owner explicitly approved going directly to P4 on 2026-10-14). P4 IMPLEMENTED on branch `claude/flexvpn-p4-installer-admin-uyno61` (one PR, owner review pending; locally verified, not deployed — §8 P4-E).**
 Last owner re-prioritization: **2026-10-14**. Repository: `azumirax/flexvpn.` (the trailing dot is part of its name).
 Earlier analysis baseline: main `815594b11473ba7a60790efe4bedf5c38853dec7`; agents MUST check actual current main, merged changes and open PRs before doing any new work.
@@ -576,3 +579,13 @@ deliberately not reverted (0755/0644 on FlexVPN's own files, no secrets there).
 5. Current action is DOCUMENTATION ONLY, not permission to implement any phase.
 
 End of canonical four-phase roadmap.
+
+## 10. 2026-10-15 newer independent P5 planning addendum — DOCUMENTATION ONLY
+
+- **Single canonical specification:** [`P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md`](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md) (`P5-U01` through `P5-U14`; `P5-X01` through `P5-X12`). All detailed decisions, source hypotheses, negative-case tests, safety invariants, rollback/cutover rules, approved/declined choices and three-part scope are recorded there; do not substitute this abbreviated link for reading the full spec.
+- **Current state:** owner approved P5 requirements/three-part organization but **has NOT authorized implementation or Claude's first implementation prompt yet**. The next action is owner review/confirmation of the committed docs; only then deliver Prompt 1 with a required further design explanation and explicit implementation permission gate.
+- **Part 1:** provider-operation speed, safe sole authoritative executor (avoid simultaneous old+new executor), reliable retries, 8-character PasarGuard usernames (local+provider uniqueness before commit), 2–5 minute active polling with strict freshness, manual real refresh groundwork, urgent-vs-bulk notifications, bounded CPU/RAM, targeted correctness tests.
+- **Part 2:** full Telegram customer/Admin button/route/FSM regression inventory, responsive feedback and navigation, `/cancel`, Redis FSM, rename/QR/rotation status, message cleanup, text-only per-service detail, last-seen usage and owner-confirmed QR captions; real client acceptance required.
+- **Part 3:** PasarGuard-consistent byte-precise new plan quotas (legacy snapshots untouched), true per-installation commercial brand in bot/Admin/payment/installer and safe multilingual Home image/remark integration; cross-part regression evidence.
+- **Capacity scope:** no P5 bulk 200/1000-user benchmark; historical P3 U15 remains DEFERRED, NOT VERIFIED. Small duplicate-operation/race tests remain mandatory; 4 vCPU and owner-reported ~4 GB free RAM, direct Telegram connection.
+- **Owner approval sequence:** documentation review -> separate request to send Part 1 prompt -> Claude explains/owner explicitly authorizes coding -> reviewed Part 1 -> separate Part 2 explanation/approval -> Part 3 explanation/approval -> separate merge/deployment gates. Never infer approval for one act from another.

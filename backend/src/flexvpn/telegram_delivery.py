@@ -1,11 +1,18 @@
 """Durable Telegram delivery consumer for notification and broadcast outbox intents.
 
-Claim/ack uses the existing outbox. Each recipient has one ledger row; a row moves to
-`sending` in a committed transaction before the network call and to `sent` only after
-Telegram returns a message ID. A crash between those points leaves an expired `sending`
-row that becomes `uncertain` and is never resent, so redelivery cannot duplicate a
-message. No database transaction or lock is held across a Telegram request.
+Claim/ack uses the existing outbox. Transactional notices (service ready, rotation result,
+payment review, provider problems) and bulk broadcasts run in separate lanes, so thousands
+of queued broadcast intents never hold an urgent notice behind them; bulk sends are paced
+below Telegram's per-bot ceiling. A Telegram flood wait pauses both lanes.
+
+Each recipient has one ledger row; a row moves to `sending` in a committed transaction
+before the network call and to `sent` only after Telegram returns a message ID. A crash
+between those points leaves an expired `sending` row that becomes `uncertain` and is never
+resent, so redelivery cannot duplicate a message. No database transaction or lock is held
+across a Telegram request.
 """
+
+from __future__ import annotations
 
 import asyncio
 import logging
@@ -29,6 +36,10 @@ MAX_ATTEMPTS = 5
 SEND_LEASE = timedelta(seconds=90)
 EVENT_LEASE = timedelta(minutes=5)
 TERMINAL = ("sent", "failed", "skipped", "uncertain")
+BULK_EVENTS = ("broadcast.deliver", "broadcast.expand")
+URGENT_EVENTS = tuple(event for event in DELIVERABLE_EVENTS if event not in BULK_EVENTS)
+# Telegram allows about 30 messages/second per bot; bulk keeps headroom for urgent notices.
+BULK_PER_SECOND = 20
 
 
 class DeliveryError(Exception):
@@ -219,6 +230,16 @@ def _start(engine: Engine, claim: Claim, delivery_id: UUID) -> tuple[int, Conten
         return chat_id, item
 
 
+def _return_unsent(engine: Engine, delivery_id: UUID, retry_at: datetime) -> None:
+    """A flood gate closed while a DB preparation was running; no network send happened."""
+    with Session(engine) as session, session.begin():
+        row = session.get(NotificationDelivery, delivery_id, with_for_update=True)
+        if row is not None and row.status == "sending":
+            row.status, row.claim_until = "pending", None
+            row.next_attempt_at = max(row.next_attempt_at, retry_at)
+            row.attempt_count -= 1  # _start reserved an attempt that was never sent
+
+
 def _finish(
     engine: Engine, delivery_id: UUID, *, message_id: int | None, error: DeliveryError | None
 ) -> str:
@@ -271,7 +292,15 @@ def _settle_event(engine: Engine, claim: Claim, pause_until: datetime | None) ->
         logger.warning("Telegram delivery claim %s expired before acknowledgement", claim.event_id)
 
 
-async def deliver(engine: Engine, sender: Sender, claim: Claim, result: BatchResult) -> None:
+async def deliver(
+    engine: Engine,
+    sender: Sender,
+    claim: Claim,
+    result: BatchResult,
+    *,
+    pace: float = 0.0,
+    gate: FloodGate | None = None,
+) -> None:
     await asyncio.to_thread(plan, engine, claim)
 
     def pending() -> list[UUID]:
@@ -290,25 +319,49 @@ async def deliver(engine: Engine, sender: Sender, claim: Claim, result: BatchRes
             )
 
     for delivery_id in await asyncio.to_thread(pending):
+        if gate is not None and gate.remaining() > 0:
+            result.pause_until = gate.until
         if result.pause_until is not None:
+            break
+        if pace:
+            await asyncio.sleep(pace)
+        # Both lanes inspect the gate per recipient, not just once at batch entry.
+        if gate is not None and gate.remaining() > 0:
+            result.pause_until = gate.until
             break
         started = await asyncio.to_thread(_start, engine, claim, delivery_id)
         if started is None:
             result.skipped += 1
             continue
+        # _start performs database work in a thread. Another lane might have received
+        # RetryAfter during that interval; undo the unsent reservation, preserving retry.
+        if gate is not None and gate.remaining() > 0:
+            assert gate.until is not None
+            await asyncio.to_thread(_return_unsent, engine, delivery_id, gate.until)
+            result.pause_until = gate.until
+            break
         chat_id, item = started
         try:
             message_id = await sender.send(chat_id, item)
         except Exception as raw:  # noqa: BLE001 - classified and retained without content
             error = classify(raw)
+            pause = (
+                (error.retry_after or 60.0)
+                if error.retry_after is not None or error.code == "telegram.unauthorized"
+                else None
+            )
+            if pause is not None and gate is not None:
+                # Close the shared gate immediately, before any database round trip.
+                gate.extend(datetime.now().astimezone() + timedelta(seconds=pause))
             status = await asyncio.to_thread(
                 _finish, engine, delivery_id, message_id=None, error=error
             )
             logger.info("Telegram delivery %s: %s (%s)", delivery_id, status, error.code)
             result.failed += status == "failed"
-            if error.retry_after is not None or error.code == "telegram.unauthorized":
-                pause = error.retry_after or 60.0
+            if pause is not None:
                 result.pause_until = await asyncio.to_thread(_pause_until, engine, pause)
+                if gate is not None:
+                    gate.extend(result.pause_until)
             continue
         await asyncio.to_thread(_finish, engine, delivery_id, message_id=message_id, error=None)
         result.sent += 1
@@ -359,16 +412,26 @@ def _expand(engine: Engine, claim: Claim) -> None:
         acknowledge(engine, claim)
 
 
-async def process_batch(engine: Engine, sender: Sender, *, limit: int = 50) -> BatchResult:
+async def process_batch(
+    engine: Engine,
+    sender: Sender,
+    *,
+    limit: int = 50,
+    event_types: tuple[str, ...] = (*DELIVERABLE_EVENTS, "broadcast.expand"),
+    pace: float = 0.0,
+    gate: FloodGate | None = None,
+) -> BatchResult:
     result = BatchResult()
     claims = await asyncio.to_thread(
         claim_events,
         engine,
         limit=limit,
         lease=EVENT_LEASE,
-        event_types=(*DELIVERABLE_EVENTS, "broadcast.expand"),
+        event_types=event_types,
     )
     for index, claim in enumerate(claims):
+        if gate is not None and gate.remaining() > 0:
+            result.pause_until = gate.until
         if result.pause_until is not None:
             # Flood control: return unprocessed claims for a later attempt.
             for remaining in claims[index:]:
@@ -378,23 +441,90 @@ async def process_batch(engine: Engine, sender: Sender, *, limit: int = 50) -> B
             await asyncio.to_thread(_expand, engine, claim)
             continue
         try:
-            await deliver(engine, sender, claim, result)
+            await deliver(engine, sender, claim, result, pace=pace, gate=gate)
         except Exception:
             logger.exception("Telegram delivery event %s failed", claim.event_id)
             await asyncio.to_thread(_retry_event, engine, claim)
     return result
 
 
-async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 3.0) -> None:
+class FloodGate:
+    """Shared Telegram flood wait: a RetryAfter seen by either lane pauses both."""
+
+    def __init__(self) -> None:
+        self.until: datetime | None = None
+
+    def extend(self, until: datetime) -> None:
+        if self.until is None or until > self.until:
+            self.until = until
+
+    def remaining(self) -> float:
+        if self.until is None:
+            return 0.0
+        return max(0.0, (self.until - datetime.now(self.until.tzinfo)).total_seconds())
+
+
+async def _lane(
+    engine: Engine,
+    sender: Sender,
+    gate: FloodGate,
+    wake: asyncio.Event,
+    *,
+    event_types: tuple[str, ...],
+    idle_seconds: float,
+    limit: int,
+    pace: float = 0.0,
+) -> None:
+    from flexvpn.pg_wakeup import wait
+
     while True:
+        if (pause := gate.remaining()) > 0:
+            await asyncio.sleep(pause)
+            continue
+        wake.clear()
         try:
-            result = await process_batch(engine, sender)
+            result = await process_batch(
+                engine,
+                sender,
+                limit=limit,
+                event_types=event_types,
+                pace=pace,
+                gate=gate,
+            )
         except Exception:
             logger.exception("Telegram delivery batch failed")
             await asyncio.sleep(30)
             continue
         if result.pause_until is not None:
-            remaining = result.pause_until - datetime.now(result.pause_until.tzinfo)
-            await asyncio.sleep(max(1.0, remaining.total_seconds()))
+            gate.until = max(gate.until or result.pause_until, result.pause_until)
         elif not (result.sent or result.failed or result.skipped):
-            await asyncio.sleep(idle_seconds)
+            await wait(wake, idle_seconds)
+
+
+async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 5.0) -> None:
+    from flexvpn.pg_wakeup import listen_forever
+
+    gate = FloodGate()
+    urgent, bulk = asyncio.Event(), asyncio.Event()
+    await asyncio.gather(
+        listen_forever(engine, "flexvpn_delivery", urgent, bulk),
+        _lane(
+            engine,
+            sender,
+            gate,
+            urgent,
+            event_types=URGENT_EVENTS,
+            idle_seconds=idle_seconds,
+            limit=50,
+        ),
+        _lane(
+            engine,
+            sender,
+            gate,
+            bulk,
+            event_types=BULK_EVENTS,
+            idle_seconds=idle_seconds,
+            limit=20,
+            pace=1 / BULK_PER_SECOND,
+        ),
+    )
