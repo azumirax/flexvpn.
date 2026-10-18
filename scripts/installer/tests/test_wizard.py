@@ -95,6 +95,12 @@ class Driver:
         monkeypatch.setattr(install.manifest.Instance, "save", lambda self: None)
         monkeypatch.setattr(install.UI, "open_log", lambda self, path: None)
 
+        def offline(*args: object, **kwargs: object) -> None:
+            raise AssertionError("a wizard test reached the real Telegram check; stub it explicitly")
+
+        monkeypatch.setattr(telegram, "get_me", offline)
+        monkeypatch.setattr(telegram, "webhook_info", offline)
+
     def run(self, lines: list[str], *, columns: int = 100, **options: object) -> tuple[int, str]:
         queue = list(lines)
         stream = io.StringIO()
@@ -227,6 +233,7 @@ def test_secrets_are_kept_replaced_and_never_shown(driver: Driver, tmp_path: Pat
         "y",
         SECOND_TOKEN,
         "-1001234567890",
+        "",  # commercial brand
         "n",
     ]
     # Keep the PasarGuard key; give the customer bot the backup bot's token: the backup token
@@ -240,6 +247,7 @@ def test_secrets_are_kept_replaced_and_never_shown(driver: Driver, tmp_path: Pat
     answers = driver.applied[0]
     assert answers.pasarguard_api_key == "panel-secret-key-0001"
     assert (answers.bot_token, answers.backup_bot_token) == (SECOND_TOKEN, SYNTHETIC_TOKEN)
+    assert answers.brand_name == ""
     assert "set (hidden)" in out
 
 
@@ -253,12 +261,13 @@ def test_owner_id_is_revalidated_when_the_bot_token_changes(driver: Driver) -> N
 
 
 def test_disabled_optional_answers_are_kept_for_back_but_not_applied(driver: Driver) -> None:
-    flow = DEFAULT_FLOW[:16] + ["y", "https://panel.flexvpn.example", "panel-secret-key-0001", "", "n"]
+    flow = DEFAULT_FLOW[:16] + ["y", "https://panel.flexvpn.example", "panel-secret-key-0001", "", "", "n"]
     flow += ["16", "n", "16", "y", "", "", "16", "n", "a"]
     code, out = driver.run(flow)
     assert code == 0, out
     answers = driver.applied[0]
     assert (answers.use_pasarguard, answers.pasarguard_origin, answers.pasarguard_api_key) == (False, "", "")
+    assert answers.brand_name == ""
 
 
 def test_port_answers_stay_distinct_after_edits(driver: Driver) -> None:
