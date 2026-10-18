@@ -95,7 +95,9 @@ function StateControl({ path, name, state, kind, onDone }: { path: string; name:
   );
 }
 
-function CategoryBlock({ category, canManage, readiness, onChanged }: { category: Category; canManage: boolean; readiness: Record<string, Readiness>; onChanged: () => void }) {
+// onChanged reloads the category list (category edits); onReadiness only re-reads why plans are
+// (not) in the shop, so a product change keeps this block open with its result visible.
+function CategoryBlock({ category, canManage, readiness, onChanged, onReadiness }: { category: Category; canManage: boolean; readiness: Record<string, Readiness>; onChanged: () => void; onReadiness: () => void }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -109,7 +111,7 @@ function CategoryBlock({ category, canManage, readiness, onChanged }: { category
       setName("");
       setAdding(false);
       products.reload();
-      onChanged();
+      onReadiness();
     }
   };
   return (
@@ -145,7 +147,7 @@ function CategoryBlock({ category, canManage, readiness, onChanged }: { category
                       name={product.name}
                       state={product.state}
                       kind="پلن"
-                      onDone={() => { products.reload(); onChanged(); }}
+                      onDone={() => { products.reload(); onReadiness(); }}
                     />
                   ) : null}
                 </div>
@@ -203,7 +205,7 @@ export default function Catalog() {
         ) : (
           <div className="stack">
             {categories.data?.map((category) => (
-              <CategoryBlock key={category.id} category={category} canManage={canManage} readiness={byProduct} onChanged={reload} />
+              <CategoryBlock key={category.id} category={category} canManage={canManage} readiness={byProduct} onChanged={reload} onReadiness={readiness.reload} />
             ))}
           </div>
         )}
