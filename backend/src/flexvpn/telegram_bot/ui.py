@@ -494,11 +494,8 @@ async def edit_or_send(
 
         if notice is None:
             return await _acknowledged(event, update)
-        try:
-            result = await update()
-        except BaseException:
-            await answer(event)
-            raise
+        # Unanswered on failure: the error handler then shows its alert (P5-X07).
+        result = await update()
         if result is None:
             await answer(event, OLD_SCREEN)
         else:

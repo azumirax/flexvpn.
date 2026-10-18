@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { watchResume } from "./resume";
+
 type Acknowledgement = {
   required: boolean;
   seconds: number;
@@ -36,8 +38,12 @@ type WebApp = {
   expand?: () => void;
   close?: () => void;
   openTelegramLink?: (url: string) => void;
+  onEvent?: (type: string, listener: () => void) => void;
+  offEvent?: (type: string, listener: () => void) => void;
   HapticFeedback?: { notificationOccurred?: (kind: "success" | "error" | "warning") => void };
 };
+
+const PENDING = ["awaiting_evidence", "evidence_submitted"];
 
 declare global {
   interface Window {
@@ -87,6 +93,14 @@ function toman(value: string): string {
 function groupDestination(value: string, kind: string): string {
   return kind === "card" && /^\d{16}$/.test(value) ? value.replace(/(\d{4})(?=\d)/g, "$1 ") : value;
 }
+
+const timeOfDay = new Intl.DateTimeFormat("fa-IR", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+  timeZone: "Asia/Tehran",
+});
 
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
@@ -205,18 +219,31 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, []);
 
-  // Pending states refresh quietly so a review result appears without user action.
+  // Pending states refresh quietly so a review result appears without user action, and at
+  // once (throttled) when the customer returns, e.g. from a banking app (P5-X10). Only the
+  // server's verified state is shown; returning to the page proves nothing.
+  const checkoutStatus = checkout?.status;
   useEffect(() => {
-    if (!checkout || !["awaiting_evidence", "evidence_submitted"].includes(checkout.status)) return;
-    const timer = window.setInterval(
-      () =>
-        void refresh().catch((caught) => {
-          if (caught instanceof SessionExpired) setError(caught.message);
-        }),
-      20000,
-    );
-    return () => window.clearInterval(timer);
-  }, [checkout, refresh]);
+    if (!checkoutStatus || !PENDING.includes(checkoutStatus)) return;
+    const quiet = () =>
+      refresh().catch((caught) => {
+        if (caught instanceof SessionExpired) setError(caught.message);
+      });
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void quiet();
+    }, 20000);
+    const stop = watchResume({
+      refresh: quiet,
+      isVisible: () => !document.hidden,
+      windowTarget: window,
+      documentTarget: document,
+      telegram: window.Telegram?.WebApp,
+    });
+    return () => {
+      window.clearInterval(timer);
+      stop();
+    };
+  }, [checkoutStatus, refresh]);
 
   const remaining = useMemo(() => {
     if (!checkout) return 0;
@@ -363,6 +390,9 @@ export default function Home() {
             </div>
             <p className="title">{checkout.title}</p>
             {status.note && <p>{status.note}</p>}
+            {PENDING.includes(checkout.status) && (
+              <p className="checked">آخرین بررسی: {timeOfDay.format(new Date(checkout.server_now))}</p>
+            )}
             {checkout.status === "rejected" && checkout.rejection_reason && (
               <p className="reason">دلیل: {checkout.rejection_reason}</p>
             )}

@@ -3,8 +3,10 @@
 
 import asyncio
 import hashlib
+import struct
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from types import SimpleNamespace
@@ -83,20 +85,34 @@ def _ingress(engine, username="phase_user"):
 
 # -- renderer -----------------------------------------------------------------------------
 
-# Hashes of the P2 renderer output, approved after inspecting the rendered images (Latin
-# digits, oval zero, unit labels). Any visual change must be inspected and re-approved.
+# Hashes of the decoded pixels of the P2 renderer output, approved after inspecting the
+# rendered images (Latin digits, oval zero, unit labels); they equal the pixels of the
+# originally approved PNGs, so a compression change (P5-U09) is proven invisible. Any visual
+# change must be inspected and re-approved.
 GOLDEN_DASHBOARD = {
-    (0, 0, 0): "226c2b45087c0b45",
-    (12_500_000, 3, 12): "dbf1be3267de9647",
-    (9_999_999_995, 1234, 56789): "2bcd97b79fd1a057",
-    (5, 1, 0): "1cf87103ef5ef404",
-    (123_456_789_012_345, 99_999, 1): "4aea5b8938ad738d",
+    (0, 0, 0): "f176eb737a61b0a9",
+    (12_500_000, 3, 12): "aa49ef4b561a4b8e",
+    (9_999_999_995, 1234, 56789): "1a8e0f63fd229760",
+    (5, 1, 0): "51a786fc0bf4c132",
+    (123_456_789_012_345, 99_999, 1): "f83ab74c7618007e",
 }
+
+
+def _pixels(png: bytes) -> bytes:
+    position, data = 8, b""
+    while position < len(png):
+        (size,) = struct.unpack(">I", png[position : position + 4])
+        if png[position + 4 : position + 8] == b"IDAT":
+            data += png[position + 8 : position + 8 + size]
+        position += 12 + size
+    return zlib.decompress(data)
 
 
 def test_renderer_output_is_deterministic_and_cheap():
     for values, digest in GOLDEN_DASHBOARD.items():
-        assert hashlib.sha256(render_png(DashboardStats(*values))).hexdigest()[:16] == digest
+        png = render_png(DashboardStats(*values))
+        assert hashlib.sha256(_pixels(png)).hexdigest()[:16] == digest
+        assert png == render_png(DashboardStats(*values))
     started = time.process_time()
     for _ in range(5):
         render_png(DashboardStats(12_500_000, 3, 12))

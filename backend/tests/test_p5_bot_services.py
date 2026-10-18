@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from bot_harness import Harness, detached_routers, fsm_storage  # noqa: F401
 from pydantic import SecretStr
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_phase4a_bot import phase_data  # noqa: F401
 
@@ -408,3 +409,48 @@ def test_qr_photos_are_tracked_per_chat_and_service():
     asyncio.run(run())
     bot.delete_message.assert_called_once_with(chat_id=1, message_id=10)
     assert services._qr_photos.get(1) == {}
+
+
+def test_committed_change_with_failed_telegram_reply_is_never_applied_twice(
+    engine, phase_data, fsm_storage, monkeypatch
+):
+    """DB commit succeeded, the screen update failed: the retry shows the earlier result."""
+    from aiogram.exceptions import TelegramNetworkError
+    from aiogram.methods import EditMessageText
+
+    from flexvpn.models import LinkRotation, ServiceLabelProposal
+
+    sub = phase_data.first_service
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+
+    async def scenario() -> None:
+        h = Harness(engine, phase_data.domain)
+        await h.press(CUSTOMER, f"label:{pack_uuid(sub)}")
+        await h.text(CUSTOMER, "سفر")
+        ok = next(b for b in h.buttons() if b.startswith("label-ok:"))
+        h.session.fail["EditMessageText"] = TelegramNetworkError(EditMessageText(text="x"), "lost")
+        await h.press(CUSTOMER, ok)
+        assert "خطای موقتی" in h.answers()[-1]["text"]  # honest: the screen did not update
+        assert phase_data.domain.service(phase_data.actor, sub).label == "سفر"  # but it did commit
+        await h.press(CUSTOMER, ok)
+        assert h.answers()[-1]["text"] == services.RENAMED
+        with Session(engine) as s:
+            confirmed = s.scalars(
+                select(ServiceLabelProposal.confirmed_at).where(
+                    ServiceLabelProposal.subscription_id == sub
+                )
+            ).all()
+            assert len([value for value in confirmed if value is not None]) == 1
+        # Link change: same per-screen nonce after a lost reply is the same single request.
+        h.session.fail["EditMessageText"] = TelegramNetworkError(EditMessageText(text="x"), "lost")
+        await h.press(CUSTOMER, f"svc-rot-ok:{pack_uuid(sub)}:abcdef")
+        await h.press(CUSTOMER, f"svc-rot-ok:{pack_uuid(sub)}:abcdef")
+        with Session(engine) as s:
+            assert (
+                len(
+                    s.scalars(select(LinkRotation).where(LinkRotation.subscription_id == sub)).all()
+                )
+                == 1
+            )
+
+    asyncio.run(scenario())

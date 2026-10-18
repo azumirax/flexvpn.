@@ -531,6 +531,10 @@ async def late_payment_start(
     )
 
 
+def _late_markup(order_id: UUID) -> InlineKeyboardMarkup:
+    return keyboard(add_navigation([], Navigation(2, cb("pay-status", order_id))))
+
+
 @router.message(LateReceipt.waiting_receipt)
 async def late_payment_receipt(
     message: Message,
@@ -544,7 +548,9 @@ async def late_payment_receipt(
         order_id = unpack_uuid(str(data.get("late_order", "")))
         downloaded = await incoming_attachment(bot, message, maximum=RECEIPT_MAX_BYTES)
         if downloaded is None:
-            await message.answer("تصویر یا فایل PDF رسید را بفرستید.")
+            await message.answer(
+                "تصویر یا فایل PDF رسید را بفرستید.", reply_markup=_late_markup(order_id)
+            )
             return
         content = downloaded[0]
         kind = sniff(content)
@@ -559,11 +565,17 @@ async def late_payment_receipt(
             f"telegram-late-receipt:{message.chat.id}:{message.message_id}",
         )
     except AttachmentTooLarge:
-        await message.answer("رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.")
+        await message.answer(
+            "رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.",
+            reply_markup=_late_markup(order_id),
+        )
         return
     except (ValueError, LookupError, PermissionError):
         await state.clear()
-        await message.answer("ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.")
+        await message.answer(
+            "ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.",
+            reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
+        )
         return
     await state.clear()
     await edit_or_send(

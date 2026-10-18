@@ -1115,8 +1115,11 @@ async def service_qr(
     if isinstance(bot, Bot):
         background(bot.send_chat_action(chat_id=message.chat.id, action="upload_photo"))
     try:
-        link = await bot_domain.access_link(customer, subscription_id)
-        name = await asyncio.to_thread(bot_domain.qr_name, customer, subscription_id)
+        # The caption name is read while the provider answers; both recheck ownership.
+        link, name = await asyncio.gather(
+            bot_domain.access_link(customer, subscription_id),
+            asyncio.to_thread(bot_domain.qr_name, customer, subscription_id),
+        )
     except PermissionError:
         await show_membership_gate(callback, bot_domain, customer, alert=None)
         return

@@ -196,7 +196,8 @@ class Canvas:
         return (
             b"\x89PNG\r\n\x1a\n"
             + _chunk(b"IHDR", header)
-            + _chunk(b"IDAT", zlib.compress(raw, 9))
+            # Level 6 (P5-U09): same pixels, ~11% larger file, ~4x less compression CPU than 9.
+            + _chunk(b"IDAT", zlib.compress(raw, 6))
             + _chunk(b"IEND", b"")
         )
 
