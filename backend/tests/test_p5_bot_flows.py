@@ -193,3 +193,34 @@ def test_redis_outage_fails_safe(engine, data, phase2_owner, bootstrap_config, m
         assert "برای ادامه از دکمه‌های ربات" in h.last_text()
 
     asyncio.run(scenario())
+
+
+def test_trial_double_tap_shows_the_existing_request_not_unavailable(
+    engine, phase2_owner, bootstrap_config, fsm_storage
+):
+    """P5-X05 (customer UI): two taps, one grant, the second tap reads «قبلاً ثبت شده»."""
+    from test_test_offers import foundation as _foundation
+
+    from flexvpn.models import TestGrant
+
+    user, _, offers = _foundation.__wrapped__(engine, phase2_owner)
+    domain = BotDomain(engine, bootstrap_config)
+
+    async def scenario() -> None:
+        h = Harness(engine, domain)
+        data = f"test-claim:{pack_uuid(offers[0])}"
+        await asyncio.gather(h.press(100000009, data), h.press(100000009, data, message_id=901))
+        await h.press(100000009, data, message_id=902)
+        texts = [
+            c.params["text"]
+            for c in h.session.calls
+            if c.method in ("EditMessageText", "SendMessage")
+        ]
+        assert sum("درخواست تست ثبت شد" in text for text in texts) == 1
+        assert sum("درخواست تست قبلاً ثبت شده" in text for text in texts) == 2
+        assert not any("در دسترس نیست" in (a.get("text") or "") for a in h.answers())
+
+    asyncio.run(scenario())
+    with Session(engine) as s:
+        grants = s.scalars(select(TestGrant).where(TestGrant.user_id == user)).all()
+        assert len(grants) == 1

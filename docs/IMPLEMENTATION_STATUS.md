@@ -1,6 +1,21 @@
 # Implementation status
 
-## P5 — Post-live bot and PasarGuard reliability (2026-10-15) — PART 1 IMPLEMENTED, PENDING OWNER REVIEW
+## P5 — Post-live bot and PasarGuard reliability — PART 1 MERGED (#36), PART 2 IMPLEMENTED (PR pending owner review), PART 3 NOT STARTED
+
+**Part 2 (owner-authorized 2026-10-18, intermediate design pause waived by the owner for this task only)** on branch `feat/p5-part2-telegram-reliability` from `main` `e313380`; one PR, not merged or deployed, no migration. Post-merge CI failure fixed first (test window used transaction-start `now()`; production accounting unchanged). Redis-backed FSM, universal `/cancel`/«لغو»/«انصراف», GiftRenewal code flow repaired (X01, reproduced), old/unchanged-screen toasts, text-only service detail with last verified update and real «بروزرسانی وضعیت», QR progress and `QR اتصال — <name>` caption, idempotent rename with superseded-proposal refusal and Persian normalization, concise Admin trial screen with a lookup that never traps, deletion of processed temporary inputs, payment Mini App re-check on return, Home PNG CPU p50 30 → 11 ms (same pixels), 159-handler machine-checked matrix with fuzzing. Item status: FIXED (local) U04–U08, U10–U13 (U12: caption; client remark investigation only), X01, X04, X05 UI, X07, X10–X12; PARTIAL U09 (branding Part 3); PENDING U01, U14 (Part 3). Real Telegram/PasarGuard/iPhone/Android acceptance pending the owner checklist. Details, timings, tests and rollback: [P5 master plan §14](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md#14-part-2-implementation-record-2026-10-18--implemented-pending-owner-review).
+
+| Part 2 check (local) | Result |
+| --- | --- |
+| Backend full suite (`uv run pytest -q`, PostgreSQL 16 + Redis) | running at commit time; see §14.5 update |
+| New Part 2 suites (`test_p5_bot_flows`, `test_p5_bot_services`, `test_p5_admin_trials`, `test_p5_callback_matrix`) | 26 passed (repeated runs) |
+| Finance regression (`test_phase5b3_profit` ×5, reports, refunds, renewal admin, ledger, paid cycle) | 113 passed; the repaired test fails on the old helper with the CI values |
+| `ruff check`, `ruff format --check`, `mypy src` | clean |
+| Web: `npm run lint`, `npm run typecheck`, `npm run build`, payment `test:bff` (+ resume test), admin `test` | payment lint, typecheck, build, `test:bff` + resume test passed; admin re-run pending |
+| GitHub CI on the PR | see PR checks |
+
+**Owner-reported after the PR #36 merge (2026-10-18, not independently observed):** new trial, account creation with an 8-character username, duplicate-trial prevention, new link and VPN connection, first-connection behavior, existing services and link rotation work on the owner's installation.
+
+### Part 1 record (2026-10-15)
 
 **Part 1 (owner-authorized 2026-10-15)** on branch `claude/flexvpn-p5-part-1-c4yojh`, not merged or deployed. New `ops` service = single PasarGuard executor (PostgreSQL LISTEN/NOTIFY + durable outbox, advisory executor lock, bounded slots, pooled HTTPS), 8-character usernames bound before the only create, state-aware polling with backoff and due index, manual-refresh backend, urgent/bulk Telegram lanes, idempotent trial taps, fault-isolated provider jobs, lighter alert sweep, migration `0026_p5_ops_engine`, installer/manager 1.1.0 integration. Local evidence: trial claim → verified account p50 0.17 s (was p50 99.5 s, range 81–116 s, on the 60 s beat), full suites in the P5 record. Live PasarGuard/Telegram timing and real-client first connection remain unverified. Details, item status and rollback: [P5 master plan §13](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md#13-part-1-implementation-record-2026-10-15--implemented-pending-owner-review). Parts 2 and 3: not started, separate approval.
 
