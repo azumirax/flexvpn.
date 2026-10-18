@@ -28,9 +28,7 @@ from flexvpn.customer_wallet import TransferRecipient
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import (
     DashboardStats,
-    ServiceCardStats,
     render_png,
-    render_service_card,
 )
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
@@ -99,9 +97,7 @@ def test_topup_confirmation_shows_frozen_bonus_and_nonce(monkeypatch):
     domain = SimpleNamespace(topup_quote=MagicMock(return_value=(500, 25_000)))
     callback = SimpleNamespace(data="tu-amt:500000", answer=AsyncMock())
     asyncio.run(wallet.topup_preset(callback, ACTOR, domain))
-    # Test doubles are not CallbackQuery instances, so the screen arrives as a new message.
-    text = callback.answer.await_args.args[0]
-    markup = callback.answer.await_args.kwargs["reply_markup"]
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
     assert "50,000 تومان" in text and "2,500 تومان" in text
     confirm = _buttons(markup)[0]
     assert confirm.callback_data.startswith("tu-ok:500000:") and len(confirm.callback_data) <= 64
@@ -161,13 +157,13 @@ def test_transfer_flow_confirms_recipient_and_amount(monkeypatch):
         assert await state.get_state() == wallet.WalletInput.transfer_recipient.state
         message = SimpleNamespace(text="222", answer=AsyncMock())
         await wallet.transfer_recipient(message, ACTOR, domain, state)
-        assert "@friend" in message.answer.await_args.args[0]
+        assert "@friend" in rendered.await_args.args[1]
         message = SimpleNamespace(text="10000", answer=AsyncMock())
         await wallet.transfer_amount(message, ACTOR, domain, state)
-        markup = message.answer.await_args.kwargs["reply_markup"]
+        markup = rendered.await_args.args[2]
         confirm = _buttons(markup)[0]
-        assert "100,000" not in message.answer.await_args.args[0]  # 10,000 toman shown
-        assert "10,000 تومان" in message.answer.await_args.args[0]
+        assert "100,000" not in rendered.await_args.args[1]  # 10,000 toman shown
+        assert "10,000 تومان" in rendered.await_args.args[1]
         # The middleware keeps the flow alive for its own confirm button only.
         middleware = NavigationStateMiddleware()
         handled = AsyncMock()
@@ -286,7 +282,8 @@ def test_builtin_guides_name_approved_apps_without_links_and_respect_admin_choic
 
 
 def test_stale_transfer_confirm_never_executes_a_newer_amount(monkeypatch):
-    monkeypatch.setattr(wallet, "edit_or_send", AsyncMock())
+    rendered = AsyncMock()
+    monkeypatch.setattr(wallet, "edit_or_send", rendered)
     monkeypatch.setattr(wallet, "ensure_current_membership", AsyncMock(return_value=True))
     domain = SimpleNamespace(
         transfer_allowance=MagicMock(
@@ -304,9 +301,10 @@ def test_stale_transfer_confirm_never_executes_a_newer_amount(monkeypatch):
         await state.update_data(transfer_to=222)
         first = SimpleNamespace(text="10000", answer=AsyncMock())
         await wallet.transfer_amount(first, ACTOR, domain, state)
-        old = _buttons(first.answer.await_args.kwargs["reply_markup"])[0].callback_data
+        old = _buttons(rendered.await_args.args[2])[0].callback_data
         second = SimpleNamespace(text="1000000", answer=AsyncMock())
         await wallet.transfer_amount(second, ACTOR, domain, state)
+        latest = _buttons(rendered.await_args.args[2])[0].callback_data
         # The confirm shown for 10,000 toman must not send the newer 1,000,000 entry.
         callback = SimpleNamespace(data=old, answer=AsyncMock())
         await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
@@ -314,7 +312,6 @@ def test_stale_transfer_confirm_never_executes_a_newer_amount(monkeypatch):
         callback.answer.assert_awaited_with(
             "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
         )
-        latest = _buttons(second.answer.await_args.kwargs["reply_markup"])[0].callback_data
         callback = SimpleNamespace(data=latest, answer=AsyncMock())
         await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
         assert domain.create_transfer.call_args.args[1:] == (222, 10_000_000)
@@ -406,13 +403,13 @@ def test_payment_support_start_opens_linked_payment_ticket():
     asyncio.run(exercise())
 
 
-def test_dashboard_and_service_card_are_deterministic_pngs():
+def test_dashboard_is_a_deterministic_png_and_the_service_card_is_gone():
     png = render_png(DashboardStats(12_500_005, 3, 12))
     assert png.startswith(b"\x89PNG") and png == render_png(DashboardStats(12_500_005, 3, 12))
-    card = ServiceCardStats(23_400_000_000, 50_000_000_000, 12 * 86400, 30 * 86400, "active")
-    assert render_service_card(card).startswith(b"\x89PNG")
-    unknown = ServiceCardStats(None, None, None, None, "on_hold")
-    assert render_service_card(unknown).startswith(b"\x89PNG")
+    # P5-U08: only Home keeps a graphic; no per-service image renderer remains.
+    from flexvpn.telegram_bot import dashboard
+
+    assert not hasattr(dashboard, "render_service_card")
 
 
 def test_bot_domain_topup_payment_url_and_detail(

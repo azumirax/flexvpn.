@@ -53,7 +53,7 @@ from flexvpn.service_labels import LabelProposal, normalize_label
 from flexvpn.telegram_bot import domain as bot_domain_module
 from flexvpn.telegram_bot.callbacks import callback, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats, render_png, render_preview_svg
-from flexvpn.telegram_bot.domain import BotDomain, DashboardView
+from flexvpn.telegram_bot.domain import BotDomain, DashboardView, RenameResult
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
 from flexvpn.telegram_bot.navigation import Navigation, labels
 from flexvpn.telegram_bot.routers import admin_emoji, common, customer, services, start
@@ -627,7 +627,6 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
     second = phase_data.domain.services(phase_data.actor)[1]
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
-    monkeypatch.setattr(services, "_card", lambda item: None)  # text fallback path
     callback = SimpleNamespace(data="menu:services", answer=AsyncMock())
     domain = SimpleNamespace(
         services_page=MagicMock(
@@ -637,7 +636,7 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
         propose_service_label=MagicMock(
             return_value=LabelProposal(uuid4(), "خانه", "خانه-2", True)
         ),
-        confirm_service_label=MagicMock(return_value=first),
+        confirm_service_label=MagicMock(return_value=RenameResult(first, first.label, False)),
     )
 
     async def exercise():
@@ -656,7 +655,7 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
         state.get_data.return_value = {"label_subscription": pack_uuid(first.id)}
         message = SimpleNamespace(text="خانه", answer=AsyncMock())
         await services.label_proposal(message, phase_data.actor, domain, state)
-        assert "خانه-2" in message.answer.await_args.args[0]
+        assert "خانه-2" in rendered.await_args.args[1]
 
         callback.data = f"label-ok:{pack_uuid(uuid4())}"
         await services.label_confirm(callback, phase_data.actor, domain, state)

@@ -48,6 +48,8 @@ from flexvpn.models import (
     ProductVersion,
     ProviderConnection,
     ProviderGroup,
+    ProviderOperation,
+    ProviderPoll,
     ProvisioningProfile,
     ReferralCommission,
     ReferralRelationship,
@@ -60,6 +62,7 @@ from flexvpn.models import (
     TelegramCustomerState,
     TelegramIdentity,
     TestGrant,
+    TestGrantOperation,
     TestOffer,
     TestOfferReset,
     TestOfferVersion,
@@ -69,6 +72,7 @@ from flexvpn.service_labels import (
     LabelProposal,
     active_label,
     confirm_label,
+    customer_chosen,
     ensure_label,
     propose_label,
 )
@@ -142,6 +146,17 @@ class ServiceView:
     # Display only: the last verified usage when no fresh (120s) observation exists.
     last_remaining_bytes: int | None = None
     last_observed_at: datetime | None = None
+    # Display only (P5 D05): time of the last verified provider read, and whether the latest
+    # attempt after it failed. Never evidence for any automatic decision.
+    checked_at: datetime | None = None
+    outage: bool = False
+
+
+@dataclass(frozen=True)
+class RenameResult:
+    service: ServiceView
+    applied: str
+    replayed: bool
 
 
 @dataclass(frozen=True)
@@ -833,6 +848,14 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         # Polls run every 2.5-3.5 min; between them show the last verified value with its time.
         last = latest_usage(session, sub.id) if usage is None and sub.state == "active" else None
         pref = session.get(AutoRenewPreference, sub.id)
+        poll = session.get(ProviderPoll, sub.id)
+        checked_at = poll.last_observed_at if poll else None
+        outage = bool(
+            poll
+            and poll.last_error_at is not None
+            and poll.last_error_code != "operation_in_progress"
+            and (checked_at is None or poll.last_error_at > checked_at)
+        )
         remaining_seconds = (
             max(0, int((sub.expiry_at - now(session)).total_seconds())) if sub.expiry_at else None
         )
@@ -852,7 +875,29 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             term.duration_seconds if term else None,
             last.remaining_bytes if last else None,
             last.observed_at if last else None,
+            checked_at,
+            outage,
         )
+
+    def qr_name(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> str:
+        """QR caption name (P5-U12): the customer's own label if they chose one, otherwise the
+        plan or TestOffer name. Never the provider username or a link."""
+        with Session(self.engine) as session, session.begin():
+            service = self._service(session, actor, subscription_id)
+            presentation = active_label(session, require_customer(session, actor), service.id)
+            if presentation is not None and customer_chosen(session, presentation):
+                return presentation.label
+            if service.plan_name:
+                return service.plan_name
+            trial = session.scalar(
+                select(TestOfferVersion.display_name)
+                .join(TestGrant, TestGrant.version_id == TestOfferVersion.id)
+                .join(TestGrantOperation, TestGrantOperation.grant_id == TestGrant.id)
+                .join(ProviderOperation, ProviderOperation.id == TestGrantOperation.operation_id)
+                .where(ProviderOperation.subscription_id == service.id)
+                .limit(1)
+            )
+            return trial or service.label
 
     def service(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> ServiceView:
         with Session(self.engine) as session, session.begin():
@@ -951,11 +996,14 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
 
     def confirm_service_label(
         self, actor: VerifiedCustomerPrincipal, proposal_id: UUID
-    ) -> ServiceView:
+    ) -> RenameResult:
         with Session(self.engine) as session, session.begin():
-            presentation = confirm_label(session, actor, proposal_id)
-            subscription_id = presentation.subscription_id
-        return self.service(actor, subscription_id)
+            confirmed = confirm_label(session, actor, proposal_id)
+            subscription_id = confirmed.presentation.subscription_id
+        # Committed above: a later read failure cannot undo or repeat the rename.
+        return RenameResult(
+            self.service(actor, subscription_id), confirmed.applied, confirmed.replayed
+        )
 
     def wallet(self, actor: VerifiedCustomerPrincipal) -> tuple[int, int, SupportConfiguration]:
         with Session(self.engine) as session:

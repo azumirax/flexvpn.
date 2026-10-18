@@ -36,9 +36,7 @@ from flexvpn.models import (
 )
 from flexvpn.telegram_bot.dashboard import (
     DashboardStats,
-    ServiceCardStats,
     render_png,
-    render_service_card,
 )
 from flexvpn.telegram_bot.media_cache import Photo, PhotoCache, _Bounded
 from flexvpn.telegram_bot.middleware import TrustedIdentityMiddleware
@@ -94,23 +92,11 @@ GOLDEN_DASHBOARD = {
     (5, 1, 0): "1cf87103ef5ef404",
     (123_456_789_012_345, 99_999, 1): "4aea5b8938ad738d",
 }
-GOLDEN_CARD = {
-    (37_000_000_000, 50_000_000_000, 20 * 86400, 30 * 86400, "active"): "a887d1e5fa145fea",
-    (None, None, None, None, "on_hold"): "9ee9cc18f2fa54c8",
-    (0, 10**10, 0, 86400, "expired"): "5586f7b8237156b5",
-    (1_500_000_000, 10**11, 3600, 30 * 86400, "disabled"): "d02896e9cf04477f",
-    (10**12, 10**12, 10**7, 10**7, "active"): "3978c49437f11238",
-    (5 * 10**9, 10**10, 86400 * 15 + 1, 86400 * 30, "on_hold"): "afceff3dfd572c4e",
-}
 
 
 def test_renderer_output_is_deterministic_and_cheap():
     for values, digest in GOLDEN_DASHBOARD.items():
         assert hashlib.sha256(render_png(DashboardStats(*values))).hexdigest()[:16] == digest
-    for values, digest in GOLDEN_CARD.items():
-        assert hashlib.sha256(render_service_card(ServiceCardStats(*values))).hexdigest()[:16] == (
-            digest
-        )
     started = time.process_time()
     for _ in range(5):
         render_png(DashboardStats(12_500_000, 3, 12))
