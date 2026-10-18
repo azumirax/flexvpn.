@@ -13,7 +13,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from aiogram.methods import DeleteMessage
-from bot_harness import fsm_storage  # noqa: F401
+from bot_harness import detached_routers, fsm_storage  # noqa: F401
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from test_auto_renew_alerts import active  # noqa: F401

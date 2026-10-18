@@ -183,7 +183,8 @@ export default function Catalog() {
   const readiness = useLoad<Readiness[]>("/api/admin/catalog/readiness");
   const [creating, setCreating] = useState(false);
   const canManage = profile.permissions.includes("catalog.manage");
-  const byProduct = Object.fromEntries((readiness.data ?? []).map((item) => [item.product_id, item]));
+  // Diagnostics are advisory: an older backend or unexpected body never breaks the catalog.
+  const byProduct = Object.fromEntries((Array.isArray(readiness.data) ? readiness.data : []).map((item) => [item.product_id, item]));
   const reload = () => { categories.reload(); readiness.reload(); };
   return (
     <>
