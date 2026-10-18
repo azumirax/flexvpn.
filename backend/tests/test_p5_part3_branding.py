@@ -428,3 +428,49 @@ def test_two_installations_keep_separate_brands(engine, phase2_owner, second_ins
     assert (one.name, one.wordmark) == ("Azumi VPN", "AZUMI VPN")
     assert (two.name, two.wordmark) == ("آزومی", "")
     assert pixels(render_png(STATS, one.wordmark)) != pixels(render_png(STATS, two.wordmark))
+
+
+@pytest.mark.integration
+def test_installer_brand_seeds_the_first_version_once(engine, bootstrap_config, tmp_path):
+    from flexvpn.bootstrap import BootstrapConfig, install, load_config
+    from flexvpn.models import CustomerConfiguration
+
+    config = BootstrapConfig.model_validate(
+        {
+            **bootstrap_config.model_dump(),
+            "bot_token": bootstrap_config.bot_token.get_secret_value(),
+            "brand_name": "  Azumi   VPN ",
+        }
+    )
+    path = tmp_path / "private" / "bootstrap.json"
+    assert install(engine, config, path) is True
+    assert install(engine, config, path) is False  # repeatable, no second brand version
+    with Session(engine) as s:
+        brand = branding.current_brand(s)
+        versions = s.scalars(
+            select(CustomerConfiguration.id).where(CustomerConfiguration.kind == "brand")
+        ).all()
+        audit = s.scalar(
+            select(AdminAuditLog.action).where(AdminAuditLog.action == "brand.changed")
+        )
+    assert (brand.name, brand.wordmark, len(versions), audit) == (
+        "Azumi VPN",
+        "AZUMI VPN",
+        1,
+        "brand.changed",
+    )
+    assert load_config(path).brand_name == "Azumi VPN"
+    with pytest.raises(ValidationError):
+        BootstrapConfig.model_validate(
+            {**config.model_dump(), "bot_token": "1:" + "x" * 35, "brand_name": "<b>"}
+        )
+
+
+@pytest.mark.integration
+def test_install_without_brand_keeps_the_default(engine, bootstrap_config, tmp_path):
+    from flexvpn.bootstrap import install
+
+    assert bootstrap_config.brand_name is None  # older answers/bootstrap files have no brand
+    install(engine, bootstrap_config, tmp_path / "private" / "bootstrap.json")
+    with Session(engine) as s:
+        assert branding.current_brand(s).name == "FlexVPN"

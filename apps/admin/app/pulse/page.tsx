@@ -2,7 +2,9 @@
 
 import { useEffect, type ReactNode } from "react";
 
+import { useLoad } from "../../components/hooks";
 import { useOverview } from "../../components/overview";
+import { useAdmin } from "../../components/session";
 import { Icon } from "../../components/icons";
 import { PageHeader, Skeleton, StateCard } from "../../components/ui";
 import { DEVICE_HEALTH } from "../../lib/finance";
@@ -33,6 +35,26 @@ function Row({ title, status, detail, labels = PULSE_LABELS }: { title: string; 
       </span>
       <span className={`chip ${tone}`}>{labels[status]}</span>
     </div>
+  );
+}
+
+interface ChatCleanup { categories: Record<string, Record<string, number>>; due_now: number; failures: Record<string, number> }
+
+// P5 chat hygiene (counts only): routine bot messages waiting for removal and failed removals.
+function ChatCleanupRow() {
+  const { profile } = useAdmin();
+  const allowed = profile.is_owner || profile.permissions.includes("audit.read");
+  const cleanup = useLoad<ChatCleanup>(allowed ? "/api/admin/operations/chat-cleanup" : null);
+  if (!allowed || !cleanup.data) return null;
+  const pending = Object.values(cleanup.data.categories).reduce((sum, row) => sum + (row.pending ?? 0), 0);
+  const failed = Object.values(cleanup.data.failures).reduce((sum, value) => sum + value, 0);
+  const status: PulseStatus = failed > 0 ? "warning" : "healthy";
+  return (
+    <Row
+      title="پاک‌سازی پیام‌های روزمرهٔ ربات"
+      status={status}
+      detail={`در انتظار: ${pending.toLocaleString("fa-IR")} · موعد رسیده: ${cleanup.data.due_now.toLocaleString("fa-IR")} · ناموفق (۷ روز اخیر): ${failed.toLocaleString("fa-IR")}`}
+    />
   );
 }
 
@@ -99,6 +121,7 @@ export default function Pulse() {
                 detail={`در صف: ${countLabel(data.outbox.pending)} (قدیمی‌ترین ${ago(data.outbox.pending.oldest_at)}) · ناموفق: ${countLabel(data.outbox.failed)}`}
               />
             ) : null}
+            <ChatCleanupRow />
           </div>
           <section className="card soft">
             <h2>آنچه این صفحه نشان نمی‌دهد</h2>

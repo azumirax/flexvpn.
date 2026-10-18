@@ -40,7 +40,7 @@ const READ = [
   // P4 audit: provider operations (Mission Control's uncertain signal) and per-service auto-renew.
   "providers/operations", "auto-renew/{id}",
   // P5 Part 3: catalog readiness (why a plan is not in the shop), per-install brand.
-  "catalog/readiness", "brand", "brand/telegram-profile",
+  "catalog/readiness", "brand", "brand/telegram-profile", "operations/chat-cleanup",
 ].map(re);
 
 const WRITE = [

@@ -13,6 +13,7 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from aiogram.methods import DeleteMessage
+from bot_harness import fsm_storage  # noqa: F401
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from test_auto_renew_alerts import active  # noqa: F401
@@ -326,3 +327,60 @@ def test_diagnostics_are_counts_only_and_prune_is_bounded(engine):
             update(BotMessage).values(completed_at=func.clock_timestamp() - timedelta(days=8))
         )
     assert cr.prune(engine) == 2 and rows(engine) == []
+
+
+@pytest.mark.integration
+def test_admin_diagnostic_is_counts_only_and_permission_gated(engine, phase2_browser):
+    from test_admin_core import as_admin, make_admin
+
+    from flexvpn.access import PermissionCode as P
+
+    _schedule(engine, 7, 1)
+    report = phase2_browser.get("/admin/operations/chat-cleanup")
+    assert report.status_code == 200
+    assert report.json()["categories"] == {"screen": {"pending": 1}}
+    stranger, _ = make_admin(engine, [(P.CONTENT_MANAGE, "global")])
+    as_admin(phase2_browser, stranger)
+    assert phase2_browser.get("/admin/operations/chat-cleanup").status_code == 403
+
+
+@pytest.mark.integration
+def test_real_dispatcher_keeps_one_home_screen_and_removes_processed_starts(
+    engine, data, bootstrap_config, fsm_storage
+):
+    from bot_harness import Harness
+
+    from flexvpn.telegram_bot import ui
+    from flexvpn.telegram_bot.domain import BotDomain
+
+    domain = BotDomain(engine, bootstrap_config)
+
+    async def scenario():
+        h = Harness(engine, domain)
+        cleaner = cr.Cleaner(engine, h.bot)
+        ui.configure_cleanup(cleaner)
+        try:
+            first = await h.text(111, "/start")
+            await cleaner.settle()
+            second = await h.text(111, "/start")
+            await cleaner.settle()
+            photos = [c for c in h.session.calls if c.method == "SendPhoto"]
+            assert len(photos) == 2
+            await cleaner.run_once()
+            deleted = [
+                m for call in h.session.named("DeleteMessages") for m in call.params["message_ids"]
+            ]
+            return first.message_id, second.message_id, deleted
+        finally:
+            ui.configure_cleanup(None)
+
+    first, second, deleted = asyncio.run(scenario())
+    # Both processed /start inputs and the first Home screen are gone; the latest Home stays.
+    assert {first, second} <= set(deleted)
+    with Session(engine) as s:
+        screens = s.execute(
+            select(BotMessage.message_id, BotMessage.status).where(BotMessage.category == "screen")
+        ).all()
+    assert sorted(status for _, status in screens) == ["deleted", "pending"]
+    current = next(message for message, status in screens if status == "pending")
+    assert current not in deleted
