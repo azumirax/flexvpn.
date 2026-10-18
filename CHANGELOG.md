@@ -7,7 +7,30 @@ No release has been tagged yet.
 
 ## [Unreleased]
 
+### Changed
+- P5 Part 3: a newly published plan or TestOffer "gig" is 1 GiB (1,073,741,824 bytes), what
+  PasarGuard shows as 1 GB; existing versions, orders and services keep their bytes and their
+  decimal cost basis. Traffic is shown in binary units everywhere (a legacy 30 GB plan reads
+  27.94 گیگ). Home buttons are «سرویس‌ها» and «کیف پول». New bank destinations are validated by
+  kind (card: 16 digits + Luhn; IBAN: IR + 24 digits + mod-97; account: 6-20 digits, not a mobile
+  number). Publishing a version never re-enables a disabled plan unless explicitly requested.
+
+### Fixed
+- P5 Part 3: a new plan could be published but never sold (products start disabled and the
+  catalog page had no product state control). `flexvpn status` no longer reports "no polling
+  confirmation" for a healthy bot that has run longer than 30 minutes (10-minute heartbeat).
+
 ### Added
+- P5 Part 3: per-installation commercial brand (Admin › Settings › Brand, installer question
+  `brand_name`) used by the bot (`{{brand}}` texts, `{brand}` notifications), the Home image
+  wordmark, the Admin and the payment Mini App; the bot's Telegram display name and
+  descriptions change only through an owner-confirmed sync that reads the values back.
+  Routine bot messages (service deleted, ready/first-connection notices, QR, input errors,
+  replaced screens, processed inputs) are removed after a short window
+  (`FLEXVPN_CHAT_SHORT_RETENTION_SECONDS`, `FLEXVPN_CHAT_STATUS_RETENTION_SECONDS`); money,
+  receipts, support, warnings and failures are kept. Catalog product state control and
+  readiness reasons; default service names are the plan/TestOffer name. Migration
+  `0027_p5_part3`. Manager 1.2.0.
 - P5 Part 1: new `ops` service (`python -m flexvpn.ops`), the single PasarGuard executor.
   It wakes on commit-time PostgreSQL notifications (5 s recovery sweep), keeps one keep-alive
   HTTPS pool per panel, and runs provider writes and status polls in separate bounded slots.
