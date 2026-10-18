@@ -45,6 +45,12 @@ class Settings(BaseSettings):
 
     # Report exports above this many rows are refused (never silently truncated).
     report_export_max_rows: int = Field(default=50_000, ge=1, le=1_000_000)
+    # P5 chat hygiene: how long routine bot messages stay before deletion. "short" covers
+    # acknowledgements of an action the customer is doing (service deleted, QR, input errors);
+    # "status" covers outcomes also visible in Services (trial/service ready, first connection,
+    # link changed). Both stay below Telegram's 48-hour deletion window.
+    chat_short_retention_seconds: int = Field(default=600, ge=60, le=3600)
+    chat_status_retention_seconds: int = Field(default=43_200, ge=600, le=165_600)
 
     @field_validator("admin_session_origins")
     @classmethod

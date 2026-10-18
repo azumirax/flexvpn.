@@ -7,6 +7,7 @@ from aiogram.types import CallbackQuery, ErrorEvent, InlineKeyboardMarkup, Messa
 
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.ui import answer, button, keyboard
+from flexvpn.telegram_bot.ui import reply as routine
 
 router = Router(name="fallback")
 logger = logging.getLogger(__name__)
@@ -25,7 +26,8 @@ def home_markup() -> InlineKeyboardMarkup:
 async def unexpected_message(message: Message) -> None:
     # Also reached by the answer to a prompt whose step expired or was lost in a restart: the
     # text is not acted on, and the customer is told how to continue (P5-X04).
-    await message.answer(
+    await routine(
+        message,
         f"{p.icon('info')} برای ادامه از دکمه‌های ربات استفاده کنید.\n"
         "اگر پاسخ مرحله‌ای را فرستادید، آن مرحله منقضی شده است؛ از منو دوباره شروع کنید.",
         reply_markup=home_markup(),
@@ -49,7 +51,8 @@ async def unexpected_error(event: ErrorEvent) -> bool:
     message = getattr(event.update, "message", None)
     if message is not None:
         try:
-            await message.answer(
+            await routine(
+                message,
                 f"{p.icon('warning')} خطای موقتی رخ داد؛ کمی بعد دوباره تلاش کنید.",
                 reply_markup=home_markup(),
             )

@@ -37,6 +37,7 @@ from flexvpn.telegram_bot.ui import (
     send_file,
 )
 from flexvpn.telegram_bot.ui import edit_or_send as _show
+from flexvpn.telegram_bot.ui import reply as routine
 
 router = Router(name="admin-panel")
 
@@ -385,25 +386,25 @@ async def reply(
         )
     except StaleTicket:
         await state.clear()
-        await message.answer(STALE)
+        await routine(message, STALE)
         await show_admin_ticket(message, customer, bot_domain, ticket_id)
         return
     except AttachmentTooLarge:
-        await message.answer(
-            "فایل باید تصویر یا PDF تا 10 مگابایت باشد.", reply_markup=_typed_markup()
+        await routine(
+            message, "فایل باید تصویر یا PDF تا 10 مگابایت باشد.", reply_markup=_typed_markup()
         )
         return
     except (PermissionDenied, PermissionError):
         await state.clear()
-        await message.answer(DENIED, reply_markup=_typed_markup())
+        await routine(message, DENIED, reply_markup=_typed_markup())
         return
     except (ValueError, LookupError):
-        await message.answer(
-            "پاسخ ثبت نشد؛ متن یا فایل معتبر بفرستید.", reply_markup=_typed_markup()
+        await routine(
+            message, "پاسخ ثبت نشد؛ متن یا فایل معتبر بفرستید.", reply_markup=_typed_markup()
         )
         return
     await state.clear()
-    await message.answer("✅ پاسخ ثبت و برای کاربر ارسال می‌شود.")
+    await routine(message, "✅ پاسخ ثبت و برای کاربر ارسال می‌شود.", category="admin_transient")
     await show_admin_ticket(message, customer, bot_domain, ticket_id)
 
 
@@ -552,7 +553,7 @@ async def broadcast_preview(
     audience = str(data.get("broadcast_audience", ""))
     if audience not in AUDIENCES:
         await state.clear()
-        await message.answer(STALE, reply_markup=_typed_markup())
+        await routine(message, STALE, reply_markup=_typed_markup())
         return
     try:
         count = await asyncio.to_thread(
@@ -560,11 +561,11 @@ async def broadcast_preview(
         )
     except (PermissionDenied, PermissionError):
         await state.clear()
-        await message.answer(DENIED, reply_markup=_typed_markup())
+        await routine(message, DENIED, reply_markup=_typed_markup())
         return
     if message.has_protected_content:
-        await message.answer(
-            "این پیام محافظت‌شده است و قابل ارسال مجدد نیست.", reply_markup=_typed_markup()
+        await routine(
+            message, "این پیام محافظت‌شده است و قابل ارسال مجدد نیست.", reply_markup=_typed_markup()
         )
         return
     await state.update_data(broadcast_source=message.message_id, broadcast_chat=message.chat.id)

@@ -83,6 +83,31 @@ _screens = _Recent(20_000)
 _versions = _Recent(20_000)
 _chat_locks: "weakref.WeakValueDictionary[Hashable, asyncio.Lock]" = weakref.WeakValueDictionary()
 _background: set[asyncio.Task[None]] = set()
+# P5 Part 3: durable chat cleanup (chat_retention.Cleaner) once the bot configures it. Without
+# it (tests, tools) the Part 2 in-process retire/disarm behaviour is unchanged.
+_cleaner: Any = None
+
+
+def configure_cleanup(cleaner: Any) -> None:
+    global _cleaner
+    _cleaner = cleaner
+
+
+def transient(sent: object, category: str = "input_error") -> None:
+    """Schedule a routine reply (input error, Admin step notice, QR) for durable removal."""
+    chat, message_id = _chat_id(sent), getattr(sent, "message_id", None)
+    if _cleaner is not None and isinstance(chat, int) and isinstance(message_id, int):
+        _cleaner.later(chat, message_id, category)
+
+
+async def reply(
+    message: Message, text: str, reply_markup: Markup = None, *, category: str = "input_error"
+) -> Message:
+    """A short routine reply under a typed step: shown now, removed by the next screen or
+    after the short retention window. Never for receipts, money, tickets or alerts."""
+    sent = await message.answer(text, reply_markup=reply_markup)
+    transient(sent, category)
+    return sent
 
 
 def reset_state() -> None:
@@ -315,6 +340,11 @@ def _retire_soon(message: Message) -> None:
     late tap on it is dropped while the deletion finishes in the background.
     """
     _superseded.put(_message_key(message))
+    chat = _chat_id(message)
+    if _cleaner is not None and isinstance(chat, int):
+        # Durable: survives a restart; past 48 h the cleaner disarms the keyboard instead.
+        _cleaner.retire(chat, message.message_id)
+        return
 
     async def run() -> None:
         try:
@@ -349,6 +379,10 @@ def discard_input(message: object) -> None:
     (e.g. after 48 hours); the message then simply stays, it carries no buttons.
     """
     delete = getattr(message, "delete", None)
+    chat = _chat_id(message)
+    if _cleaner is not None and isinstance(message, Message) and isinstance(chat, int):
+        _cleaner.discard_input(chat, message.message_id)
+        return
     if isinstance(message, Message) and callable(delete):
         background(delete())
 
@@ -362,7 +396,12 @@ async def settle() -> None:
 def _remember(chat: Hashable, shown: object) -> None:
     message_id = getattr(shown, "message_id", None)
     if isinstance(message_id, int):
+        previous = _screens.get(chat)
         _screens.put(chat, message_id)
+        if _cleaner is not None and isinstance(chat, int) and previous != message_id:
+            # One current screen per chat: older screens and transient replies go now.
+            retire = (previous,) if isinstance(previous, int) else ()
+            _cleaner.shown(chat, message_id, retire)
 
 
 def _retire_previous(event: Message, sent: object) -> None:
@@ -372,6 +411,8 @@ def _retire_previous(event: Message, sent: object) -> None:
         return
     previous = _screens.get(chat)
     _remember(chat, sent)
+    if _cleaner is not None:
+        return  # the previous screen is deleted (or disarmed past 48 h) by the cleaner
     bot = getattr(event, "bot", None)
     if bot is None or not isinstance(previous, int):
         return

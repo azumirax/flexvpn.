@@ -62,6 +62,8 @@ Button = tuple[str, str, Literal["callback", "url"]]
 class Message:
     text: str
     buttons: tuple[tuple[Button, ...], ...] = ()
+    # Template key or Admin event: decides how long the chat copy stays (chat_retention).
+    key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -97,8 +99,12 @@ def render(session: Session, key: str, context: Context) -> Message | None:
     text = override.text if override and override.text else template.default
     values = {name: context.values.get(name, "—") for name in template.variables}
     values.setdefault("customer_name", "کاربر گرامی")
+    if "{brand}" in text:
+        from flexvpn.branding import current_brand
+
+        values["brand"] = current_brand(session).name
     rendered = text.format_map(values)[:4000]
-    return Message(rendered, tuple(tuple(row) for row in context.buttons if row))
+    return Message(rendered, tuple(tuple(row) for row in context.buttons if row), key)
 
 
 def _customer_name(session: Session, user_id: UUID) -> str:
@@ -595,7 +601,7 @@ def content(session: Session, claim: Claim, user_id: UUID) -> Content | None:
         if text is None:
             return None
         rows = notice.buttons(session, claim)
-        return Message(text, tuple(tuple(row) for row in rows))
+        return Message(text, tuple(tuple(row) for row in rows), claim.event_type)
     if not delivery_allowed(session, user_id):
         return None
     if claim.event_type == "broadcast.deliver":

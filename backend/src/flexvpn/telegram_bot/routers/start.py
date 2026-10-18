@@ -95,6 +95,8 @@ async def command_start(
         return
     first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
     await show_dashboard(message, bot_domain, customer, first=first)
+    # The processed /start is a transient input: the chat keeps only the Home screen.
+    discard_input(message)
 
 
 @router.callback_query(F.data == "membership:recheck")
