@@ -474,3 +474,27 @@ def test_install_without_brand_keeps_the_default(engine, bootstrap_config, tmp_p
     install(engine, bootstrap_config, tmp_path / "private" / "bootstrap.json")
     with Session(engine) as s:
         assert branding.current_brand(s).name == "FlexVPN"
+
+
+def test_bot_token_never_reaches_logs_or_error_codes(caplog):
+    import logging
+
+    import httpx
+
+    token = "123456:" + "secret_token_value_" * 2
+
+    def handler(request):
+        return httpx.Response(429, json={"ok": False, "error_code": 429, "description": token})
+
+    api = branding.HttpProfileApi(
+        token, client=httpx.Client(transport=httpx.MockTransport(handler))
+    )
+    with (
+        caplog.at_level(logging.INFO, logger="httpx"),
+        pytest.raises(branding.TelegramProfileError) as error,
+    ):
+        api.call("setMyName", {"name": "Azumi VPN"})
+    assert error.value.code == "telegram.flood"
+    assert token not in str(error.value) and token not in caplog.text
+    assert "/bot<redacted>/setMyName" in caplog.text  # the request was logged, redacted
+    api.close()

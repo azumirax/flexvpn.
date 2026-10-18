@@ -14,6 +14,7 @@ changed by any Bot API method. A sync reads the values back and records the real
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -362,6 +363,22 @@ def last_sync(session: Session) -> BotProfileSync | None:
     return session.scalar(
         select(BotProfileSync).order_by(BotProfileSync.created_at.desc()).limit(1)
     )
+
+
+_TOKEN_IN_URL = re.compile(r"/bot[0-9]+:[A-Za-z0-9_-]+")
+
+
+class _RedactBotToken(logging.Filter):
+    """httpx logs request URLs at INFO; a Bot API URL contains the token. Never let it through."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if _TOKEN_IN_URL.search(message):
+            record.msg, record.args = _TOKEN_IN_URL.sub("/bot<redacted>", message), None
+        return True
+
+
+logging.getLogger("httpx").addFilter(_RedactBotToken())
 
 
 class HttpProfileApi:
