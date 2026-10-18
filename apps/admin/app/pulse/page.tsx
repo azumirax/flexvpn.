@@ -45,7 +45,9 @@ function ChatCleanupRow() {
   const { profile } = useAdmin();
   const allowed = profile.is_owner || profile.permissions.includes("audit.read");
   const cleanup = useLoad<ChatCleanup>(allowed ? "/api/admin/operations/chat-cleanup" : null);
-  if (!allowed || !cleanup.data) return null;
+  // An older backend (or any unexpected body) simply hides the row; it never breaks Pulse.
+  const valid = typeof cleanup.data?.categories === "object" && cleanup.data.categories !== null && typeof cleanup.data.failures === "object" && cleanup.data.failures !== null && typeof cleanup.data.due_now === "number";
+  if (!allowed || !cleanup.data || !valid) return null;
   const pending = Object.values(cleanup.data.categories).reduce((sum, row) => sum + (row.pending ?? 0), 0);
   const failed = Object.values(cleanup.data.failures).reduce((sum, value) => sum + value, 0);
   const status: PulseStatus = failed > 0 ? "warning" : "healthy";
