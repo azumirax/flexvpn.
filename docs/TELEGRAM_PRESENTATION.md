@@ -13,15 +13,16 @@ Code: `backend/src/flexvpn/telegram_bot/presentation.py` (layout, emoji, Rich),
 | From → to | Telegram operation |
 | --- | --- |
 | Text → text | `editMessageText` in place |
-| Text or photo → photo (Home, service card, banner) | `editMessageMedia` in place (Bot API 10.3 accepts a text message too) |
+| Text or photo → photo (Home, banner) | `editMessageMedia` in place (Bot API 10.3 accepts a text message too) |
 | Photo → text | send the text screen, then retire the photo in the background |
 | Edit impossible (deleted, too old) | send the new screen, retire the old one |
 
 *Retire* means delete; when Telegram no longer allows deletion the old message's keyboard is
 removed, so no stale screen stays active. A caption edit is never used for a text screen, so the
 Home dashboard image cannot remain behind Account, Wallet, Store, Services, Referrals, Guides,
-Support or payment screens. The per-service card, Admin banners (store, guides) and QR images
-are separate photo screens and keep their own images.
+Support or payment screens. Admin banners (store, guides) and QR images are separate photo
+screens and keep their own images. Since P5 Part 2 the service detail is text only (P5-U08);
+Home is the only dashboard graphic.
 
 Updates of one chat run in order. A second tap on a screen that an earlier tap already
 replaced is acknowledged and dropped, so a double tap never leaves two live screens. Each
@@ -30,6 +31,25 @@ the screen update's own acknowledgement becomes a no-op. When a typed message (/
 input) produces a new screen, the chat's previous screen keyboard is disarmed. Routers never
 call `callback.answer` directly: every popup, toast and silent acknowledgement goes through
 `ui.answer`, which a test enforces.
+
+## Feedback, state and clean-up (P5 Part 2)
+
+- A tap on a screen this process already replaced answers «این صفحه قدیمی است؛ از صفحهٔ جدید
+  ادامه دهید.» Re-checks (rotation status, refresh, «مشاهدهٔ نتیجه») answer after the update
+  with a short toast, or «اطلاعات این صفحه تغییری نکرده است.» when Telegram reports an
+  identical screen. A failed update leaves the callback to the error handler's alert.
+- A delayed follow-up (the refresh result) edits the screen only if nothing re-rendered it
+  meanwhile (`ui.screen_version`); otherwise the customer reads it with «مشاهدهٔ نتیجه».
+- Typed-input steps live in Redis (`telegram_bot/fsm.py`, 6 h TTL) and survive a bot restart.
+  `/cancel`, «لغو», «انصراف» or any other command ends the step; every error under typed input
+  carries a Back/Home button. A message answering a lost or expired step gets the neutral
+  recovery screen and is never acted on.
+- Processed temporary inputs (gift code, gift recipient, service name, amounts, a typed Admin
+  lookup ID, `/cancel`) are deleted in the background with `ui.discard_input`. Receipts,
+  tickets, broadcast sources, forwarded customer messages and all notifications are never
+  deleted. Telegram may refuse deletion after 48 hours; such inputs simply stay (they have no
+  buttons). Old QR photos are deleted when a new QR is sent or the link is changed.
+- Every handler is listed in [P5_PART2_CALLBACK_MATRIX.md](P5_PART2_CALLBACK_MATRIX.md).
 
 ## Layout and Persian RTL (U07)
 

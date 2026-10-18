@@ -30,10 +30,40 @@ class LabelProposal:
     adjusted: bool
 
 
+class LabelSuperseded(ValueError):
+    """A newer proposal exists for the service; only the latest one may be confirmed."""
+
+
+@dataclass(frozen=True)
+class LabelConfirmation:
+    presentation: ServicePresentation
+    # The name this proposal set; the presentation may since carry a newer one.
+    applied: str
+    # True when this proposal had already been confirmed: nothing was written again.
+    replayed: bool
+
+
+# Arabic Yeh/Kaf (and Alef Maksura) typed on Arabic keyboards are shown and compared as the
+# Persian letters, so "علي" and "علی" are one name.
+PERSIAN_LETTERS = str.maketrans({"\u064a": "\u06cc", "\u0649": "\u06cc", "\u0643": "\u06a9"})
+JOINERS = "\u200c\u200d"
+
+
+def _tidy_joiners(value: str) -> str:
+    # One joiner at most between characters, none at the edges of a word.
+    words = []
+    for word in value.split(" "):
+        while "\u200c\u200c" in word:
+            word = word.replace("\u200c\u200c", "\u200c")
+        words.append(word.strip("\u200c"))
+    return " ".join(word for word in words if word)
+
+
 def normalize_label(value: str) -> tuple[str, str]:
     if not isinstance(value, str):
         raise TypeError("Service label must be text")
-    display = " ".join(unicodedata.normalize("NFKC", value).strip().split())
+    text = unicodedata.normalize("NFKC", value).translate(PERSIAN_LETTERS)
+    display = _tidy_joiners(" ".join(text.strip().split()))
     if not 1 <= len(display) <= MAX_LABEL_LENGTH:
         raise ValueError("نام سرویس باید بین ۱ تا ۲۴ نویسه باشد.")
     if any(
@@ -43,8 +73,13 @@ def normalize_label(value: str) -> tuple[str, str]:
         raise ValueError("نام سرویس شامل نویسهٔ نامعتبر است.")
     if not any(unicodedata.category(character)[0] in {"L", "N", "S"} for character in display):
         raise ValueError("نام سرویس باید خوانا باشد.")
-    normalized = unicodedata.normalize("NFKC", display).casefold()
-    return display, normalized
+    # Diacritics, emoji variation selectors and joiners never make two names "different".
+    normalized = "".join(
+        character
+        for character in unicodedata.normalize("NFKD", display).casefold()
+        if unicodedata.category(character) != "Mn" and character not in JOINERS
+    )
+    return display, unicodedata.normalize("NFC", normalized)
 
 
 def _owned(session: Session, user_id: UUID, subscription_id: UUID) -> Subscription:
@@ -152,7 +187,10 @@ def propose_label(
     label, normalized, adjusted = _available_label(
         session, user_id, requested, subscription_id=subscription_id
     )
-    created = now(session)
+    # Real clock under the pipeline lock: proposals of a service are strictly ordered, which
+    # decides which one is the latest (P5-X12).
+    created = session.scalar(select(func.clock_timestamp()))
+    assert created is not None
     proposal = ServiceLabelProposal(
         subscription_id=subscription_id,
         user_id=user_id,
@@ -169,7 +207,13 @@ def propose_label(
 
 def confirm_label(
     session: Session, actor: VerifiedCustomerPrincipal, proposal_id: UUID
-) -> ServicePresentation:
+) -> LabelConfirmation:
+    """Apply only the service's latest proposal, once.
+
+    Confirming an already-confirmed proposal again (double tap, redelivered update, old
+    button) returns that earlier success and writes nothing, so it can never overwrite a newer
+    name. An older proposal that was overtaken by a newer one is refused.
+    """
     pipeline_lock(session)
     user_id = require_customer(session, actor)
     proposal = session.scalar(
@@ -178,7 +222,25 @@ def confirm_label(
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if proposal is None or proposal.confirmed_at is not None or proposal.expires_at <= now(session):
+    if proposal is None:
+        raise ValueError("این پیشنهاد دیگر معتبر نیست.")
+    if proposal.confirmed_at is not None:
+        _owned(session, user_id, proposal.subscription_id)
+        current = session.get(ServicePresentation, proposal.subscription_id)
+        if current is None or current.released_at is not None:
+            raise LookupError("Service not found")
+        return LabelConfirmation(current, proposal.proposed_label, replayed=True)
+    newer = session.scalar(
+        select(ServiceLabelProposal.id)
+        .where(
+            ServiceLabelProposal.subscription_id == proposal.subscription_id,
+            ServiceLabelProposal.created_at > proposal.created_at,
+        )
+        .limit(1)
+    )
+    if newer is not None:
+        raise LabelSuperseded("پیشنهاد جدیدتری برای این سرویس ثبت شده است.")
+    if proposal.expires_at <= now(session):
         raise ValueError("این پیشنهاد دیگر معتبر نیست.")
     _owned(session, user_id, proposal.subscription_id)
     if _conflicts(
@@ -203,7 +265,23 @@ def confirm_label(
         presentation.released_at = None
     proposal.confirmed_at = session.scalar(select(func.clock_timestamp()))
     session.flush()
-    return presentation
+    return LabelConfirmation(presentation, proposal.proposed_label, replayed=False)
+
+
+def customer_chosen(session: Session, presentation: ServicePresentation) -> bool:
+    """Whether the current label came from a confirmed customer rename (not auto-assigned)."""
+    return (
+        session.scalar(
+            select(ServiceLabelProposal.id)
+            .where(
+                ServiceLabelProposal.subscription_id == presentation.subscription_id,
+                ServiceLabelProposal.confirmed_at.is_not(None),
+                ServiceLabelProposal.proposed_label == presentation.label,
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 def release_label(session: Session, subscription_id: UUID) -> None:

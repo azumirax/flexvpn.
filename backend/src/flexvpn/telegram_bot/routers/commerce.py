@@ -23,6 +23,7 @@ from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
     button,
+    discard_input,
     edit_or_send,
     incoming_attachment,
     keyboard,
@@ -75,6 +76,11 @@ def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboa
         for item in plans
     ]
     return keyboard(add_navigation(rows, Navigation(3, back)))
+
+
+def _retry_markup() -> InlineKeyboardMarkup:
+    """Under an invalid typed answer: retry by typing again, or leave the step."""
+    return keyboard(add_navigation([], Navigation(2, "menu:buy")))
 
 
 def _title(emoji: str, title: str, *lines: str) -> str:
@@ -525,6 +531,10 @@ async def late_payment_start(
     )
 
 
+def _late_markup(order_id: UUID) -> InlineKeyboardMarkup:
+    return keyboard(add_navigation([], Navigation(2, cb("pay-status", order_id))))
+
+
 @router.message(LateReceipt.waiting_receipt)
 async def late_payment_receipt(
     message: Message,
@@ -538,7 +548,9 @@ async def late_payment_receipt(
         order_id = unpack_uuid(str(data.get("late_order", "")))
         downloaded = await incoming_attachment(bot, message, maximum=RECEIPT_MAX_BYTES)
         if downloaded is None:
-            await message.answer("تصویر یا فایل PDF رسید را بفرستید.")
+            await message.answer(
+                "تصویر یا فایل PDF رسید را بفرستید.", reply_markup=_late_markup(order_id)
+            )
             return
         content = downloaded[0]
         kind = sniff(content)
@@ -553,11 +565,17 @@ async def late_payment_receipt(
             f"telegram-late-receipt:{message.chat.id}:{message.message_id}",
         )
     except AttachmentTooLarge:
-        await message.answer("رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.")
+        await message.answer(
+            "رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.",
+            reply_markup=_late_markup(order_id),
+        )
         return
     except (ValueError, LookupError, PermissionError):
         await state.clear()
-        await message.answer("ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.")
+        await message.answer(
+            "ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.",
+            reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
+        )
         return
     await state.clear()
     await edit_or_send(
@@ -604,7 +622,10 @@ async def gift_recipient(
     try:
         recipient = await asyncio.to_thread(bot_domain.resolve_gift, customer, lookup)
     except (ValueError, LookupError, PermissionError):
-        await message.answer(f"{p.icon('warning')} گیرنده پیدا نشد یا امکان دریافت هدیه ندارد.")
+        await message.answer(
+            f"{p.icon('warning')} گیرنده پیدا نشد یا امکان دریافت هدیه ندارد.",
+            reply_markup=_retry_markup(),
+        )
         return
     await state.update_data(gift_lookup=lookup)
     await state.set_state(GiftPurchase.selecting)
@@ -621,9 +642,8 @@ async def gift_recipient(
             p.Field("شناسه", p.Code(str(recipient.identity.telegram_id)), "id"),
         ),
     ).html()
-    await message.answer(
-        text, reply_markup=keyboard(add_navigation(rows, Navigation(2, "menu:buy")))
-    )
+    await edit_or_send(message, text, keyboard(add_navigation(rows, Navigation(2, "menu:buy"))))
+    discard_input(message)
 
 
 @router.callback_query(F.data == "gift:categories", GiftPurchase.selecting)
@@ -754,10 +774,10 @@ async def giftcode_resolve(
             bot_domain.resolve_renewal_code, customer, message.text or ""
         )
     except PermissionError as error:
-        await message.answer(str(error) or MESSAGES["invalid"])
+        await message.answer(str(error) or MESSAGES["invalid"], reply_markup=_retry_markup())
         return
     except (ValueError, LookupError):
-        await message.answer(MESSAGES["invalid"])
+        await message.answer(MESSAGES["invalid"], reply_markup=_retry_markup())
         return
     await state.set_state(GiftRenewal.selecting)
     await state.update_data(giftcode_id=pack_uuid(target.code_id))
@@ -782,9 +802,9 @@ async def giftcode_resolve(
             p.Field("شناسه", p.Code(str(target.beneficiary_telegram_id)), "id"),
         ),
     ).html()
-    await message.answer(
-        text, reply_markup=keyboard(add_navigation(rows, Navigation(2, "menu:buy")))
-    )
+    await edit_or_send(message, text, keyboard(add_navigation(rows, Navigation(2, "menu:buy"))))
+    # The code is a one-time secret: once accepted it is removed from the chat (P5-U13).
+    discard_input(message)
 
 
 async def _code_id(callback: CallbackQuery, state: FSMContext) -> UUID | None:

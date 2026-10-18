@@ -3,20 +3,21 @@
 import asyncio
 
 from aiogram import Bot, F, Router
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.domain import BotDomain
+from flexvpn.telegram_bot.fsm import group_of
 from flexvpn.telegram_bot.preferences import modes
 from flexvpn.telegram_bot.routers.common import (
     MEMBERSHIP_PENDING,
     ensure_current_membership,
     show_dashboard,
 )
-from flexvpn.telegram_bot.ui import button, edit_or_send, keyboard, send_rich
+from flexvpn.telegram_bot.ui import button, discard_input, edit_or_send, keyboard, send_rich
 
 router = Router(name="start")
 
@@ -195,3 +196,47 @@ async def rich_off(
         ).html(),
         _home_markup(),
     )
+
+
+# Universal exit from any typed-input step (P5-X11). Registered in the first router, so a
+# waiting prompt can never consume these as its answer.
+CANCEL_WORDS = frozenset({"لغو", "انصراف", "cancel"})
+ADMIN_HOMES = {"AdminQuick": "admin:menu", "AdminInput": "admin:menu", "EmojiInput": "emoji:menu"}
+
+
+def exit_markup(group: str | None) -> InlineKeyboardMarkup:
+    rows = []
+    if group in ADMIN_HOMES:
+        rows.append([button("پنل مدیریت", callback_data=ADMIN_HOMES[group], icon="admin")])
+    rows.append([button("منوی اصلی", callback_data="nav:home", style="primary", icon="home")])
+    return keyboard(rows)
+
+
+async def _leave_flow(message: Message, state: FSMContext | None, done: str) -> None:
+    group = group_of(await state.get_state()) if state is not None else None
+    if state is not None:
+        await state.clear()
+    text = done if group else "کاری در جریان نیست."
+    await edit_or_send(message, p.screen(p.Title("info", text)).html(), exit_markup(group))
+
+
+def _is_cancel_word(text: str) -> bool:
+    return text.strip().casefold() in CANCEL_WORDS
+
+
+@router.message(Command("cancel"))
+async def command_cancel(message: Message, state: FSMContext | None = None) -> None:
+    await _leave_flow(message, state, "عملیات لغو شد.")
+    discard_input(message)
+
+
+@router.message(~StateFilter(None), F.text.func(_is_cancel_word))
+async def typed_cancel(message: Message, state: FSMContext | None = None) -> None:
+    await _leave_flow(message, state, "عملیات لغو شد.")
+    discard_input(message)
+
+
+@router.message(~StateFilter(None), F.text.startswith("/"))
+async def other_command_in_flow(message: Message, state: FSMContext | None = None) -> None:
+    """Another command ends the waiting step instead of being taken as its answer."""
+    await _leave_flow(message, state, "مرحلهٔ قبلی بسته شد؛ از منو ادامه دهید.")

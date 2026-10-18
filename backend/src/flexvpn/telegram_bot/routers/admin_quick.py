@@ -45,7 +45,7 @@ from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.presentation import admin_heading, appearance
-from flexvpn.telegram_bot.ui import add_navigation, answer, button, keyboard, safe
+from flexvpn.telegram_bot.ui import add_navigation, answer, button, discard_input, keyboard, safe
 from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="admin-quick")
@@ -228,7 +228,8 @@ def _is_message(event: object) -> bool:
 
 async def _notify(event: Message | CallbackQuery, text: str) -> None:
     if _is_message(event):
-        await event.answer(text)
+        # Under a typed answer: a way back is always one tap away (P5-U10).
+        await event.answer(text, reply_markup=_nav([], HOME, 1))
     else:
         await answer(cast(CallbackQuery, event), text, show_alert=True)
 
@@ -459,13 +460,18 @@ async def lookup_start(
         callback,
         f"<b>{LOOKUP_TITLE[purpose]}</b>\n"
         "شناسهٔ عددی تلگرام مشتری را بفرستید، یا یک پیام از خود مشتری را به اینجا فوروارد کنید.\n"
-        "نام کاربری برای شناسایی پذیرفته نمی‌شود.",
+        "نام کاربری برای شناسایی پذیرفته نمی‌شود.\n"
+        "<i>برای انصراف «بازگشت» را بزنید یا /cancel بفرستید.</i>",
         _nav([], HOME, 1),
     )
 
 
+HIDDEN_FORWARD = "فرستندهٔ این پیام شناسهٔ خود را پنهان کرده است؛ شناسهٔ عددی تلگرام مشتری را بفرستید."
+BAD_ID = "فقط شناسهٔ عددی تلگرام (مثلاً 123456789) یا پیام فورواردشده از مشتری پذیرفته می‌شود."
+
+
 def _telegram_id(message: Message) -> int | None:
-    origin = message.forward_origin
+    origin = getattr(message, "forward_origin", None)
     sender = getattr(origin, "sender_user", None) if origin is not None else None
     if sender is not None and not sender.is_bot:
         return int(sender.id)
@@ -487,11 +493,12 @@ async def lookup(
     telegram_id = _telegram_id(message)
     if purpose not in LOOKUP_TITLE:
         await state.clear()
+        await _notify(message, EXPIRED)
         return
     if telegram_id is None:
-        await message.answer(
-            "فقط شناسهٔ عددی تلگرام (مثلاً 123456789) یا پیام فورواردشده از مشتری پذیرفته می‌شود."
-        )
+        # The step stays open for another try; Back, Home and /cancel leave it (P5-U10).
+        hidden = getattr(message, "forward_origin", None) is not None
+        await _notify(message, HIDDEN_FORWARD if hidden else BAD_ID)
         return
     try:
         identity = await _load(
@@ -499,6 +506,8 @@ async def lookup(
         )
     except _Stop:
         return
+    if getattr(message, "forward_origin", None) is None:
+        discard_input(message)  # a typed ID only; a forwarded customer message is kept
     if purpose == "free":
         draft = data.get("qd") if isinstance(data.get("qd"), dict) else {}
         draft = {**cast(dict[str, Any], draft), "kind": "free", "user": str(identity.user_id)}
@@ -965,18 +974,27 @@ async def show_trials(
     bot_domain: BotDomain,
     user_id: UUID,
 ) -> None:
+    """Concise trial status of one customer (P5-U11); full history stays in the Admin Web."""
     card = await _load(event, bot_domain.trial_card, customer, user_id)
     lines = ["<b>تست رایگان مشتری</b>", _who(card.identity)]
+    claimable = [line for line in card.offers if line.claimable]
+    claimed = [line for line in card.offers if line.claimed_at]
+    lines.append(
+        "قابل دریافت: " + "، ".join(safe(line.name) for line in claimable)
+        if claimable
+        else "در حال حاضر تستی برای دریافت ندارد."
+    )
+    if card.latest is not None:
+        service = SERVICE_STATE.get(card.latest.service_state or "", "در حال آماده‌سازی")
+        lines.append(
+            f"آخرین تست: {safe(card.latest.name)} · {jalali(card.latest.claimed_at)} · {service}"
+        )
+    else:
+        lines.append("تاکنون تستی دریافت نکرده است.")
+    lines.append(f"ریست‌های قبلی: {card.resets}")
     rows = []
-    for line in card.offers:
-        enabled = "" if line.enabled else " (غیرفعال)"
-        if line.claimed_at:
-            service = SERVICE_STATE.get(line.service_state or "", "در حال آماده‌سازی")
-            status = f"دریافت‌شده {jalali(line.claimed_at)} — {service}"
-        else:
-            status = "قابل دریافت"
-        lines.append(f"• {safe(line.name)}{enabled}: {status}")
-        if card.can_reset and line.claimed_at:
+    if card.can_reset:
+        for line in claimed:
             rows.append(
                 [
                     button(
@@ -986,13 +1004,18 @@ async def show_trials(
                     )
                 ]
             )
-    if not card.offers:
-        lines.append("تست رایگانی تعریف نشده است.")
-    lines.append(f"تعداد ریست‌های قبلی: {card.resets}")
-    if card.can_reset and any(line.claimed_at for line in card.offers):
-        rows.append(
-            [button("♻️ ریست همهٔ تست‌ها", callback_data=cb("qtr", user_id, "all"), style="primary")]
-        )
+        if len(claimed) > 1:
+            rows.append(
+                [
+                    button(
+                        "♻️ ریست همهٔ تست‌ها",
+                        callback_data=cb("qtr", user_id, "all"),
+                        style="primary",
+                    )
+                ]
+            )
+    rows.append([button("🔎 مشتری دیگر", callback_data="qa:find:trials")])
+    lines.append("<i>تاریخچهٔ کامل در پنل وب.</i>")
     back = await _customer_back(bot_domain, customer, user_id, "qa:find:trials")
     await edit_or_send(event, "\n".join(lines), _nav(rows, back))
 

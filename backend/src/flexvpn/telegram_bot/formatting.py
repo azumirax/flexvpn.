@@ -35,6 +35,11 @@ def jalali(value: datetime) -> str:
     return ltr(_jalali(value, "%Y/%m/%d · %H:%M"))
 
 
+def clock(value: datetime) -> str:
+    """Tehran time with seconds, for "last checked" lines."""
+    return ltr(_jalali(value, "%H:%M:%S"))
+
+
 def jalali_date(value: datetime) -> str:
     return ltr(_jalali(value, "%Y/%m/%d"))
 

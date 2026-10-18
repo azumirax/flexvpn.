@@ -47,8 +47,8 @@ Phase records, in order: [Phase 1 review](PHASE1_REVIEW.md) ·
 
 ## Images
 
-Rendered bot dashboard and service-card samples (synthetic values) live in
-[assets/telegram/](assets/telegram/).
+Rendered bot dashboard samples (synthetic values) live in [assets/telegram/](assets/telegram/);
+the service-card samples there are historical (the per-service image was removed in P5 Part 2).
 Installation diagrams and rendered terminal transcripts live in
 [assets/installation/](assets/installation/). Terminal images are rendered from real captured
 sessions with `scripts/docs/render-installation-images.sh`; the Flex OS screenshots show a real

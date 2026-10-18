@@ -122,3 +122,4 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   width: max-content; max-width: 90%; padding: .45rem 1rem; border-radius: 999px;
   color: #fff; background: #12384fe6; font-size: .85rem; animation: rise .2s ease-out both; z-index: 20;
 }
+.state .checked { margin-top: .35rem; font-size: .78rem; opacity: .7; }

@@ -242,9 +242,9 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F07 | لحن کوتاه و نیمه‌رسمی/نیمه‌صمیمی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F08 | فروشگاه مبتنی بر دسته‌بندی سپس پلن. | `FLEXVPN_SPEC.md` | In progress — backend category/product/version and selectable catalog verified; admin UI/Telegram pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B |
 | F09 | پنل مدیریت ظاهری مجزا، مرتبط با برند. | `FLEXVPN_SPEC.md` | In progress — Flex OS branded Admin shell, workspaces, Mission Control, Spotlight, Flex 360 (TASK 1, browser-emulated); TASK 2 communications pending |
-| F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | In progress — P2 redesigned per-service card (Latin digits, remaining traffic/time rings), cached by value; tested locally |
+| F10 | فقط یک کارت تصویری ساده حجم و زمان با دکمه برگشت در بخش سرویس‌ها. | `FLEXVPN_SPEC.md` | Superseded by the owner's P5-U08 decision (2026-10-15): the per-service image card is removed (P5 Part 2); service detail is text only with traffic, validity and last verified update; Home keeps the only graphic. Tested locally (`test_p5_bot_services.py`) |
 | F11 | تنها وب مشتری، پرداخت است؛ تم انتخابی برای کاربر نداریم؛ هویت ثابت. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | In progress — P2: dashboard image only on Home; other images only for service card, Admin banners and QR; tested locally |
+| F12 | تصویر در چت فقط ضروری. | `FLEXVPN_SPEC.md` | In progress — P2/P5: dashboard image only on Home; other images only Admin banners and QR (per-service card removed in P5 Part 2); tested locally |
 | F13 | ایموجی‌های پیش‌فرض توسط توسعه‌دهنده انتخاب و از مدیریت قابل تغییر؛ منطبق با API/کلاینت و fallback. | `FLEXVPN_SPEC.md` | In progress — P2: 42 semantic keys (17 new, migration 0025) used on all native screens, Premium where mapped, Unicode fallback and automatic retry when Telegram rejects custom emoji; tested locally |
 | F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | In progress — receipt mandatory for bank acceptance, timely receipt mandatory for AUTO, private retained multiple receipts verified; UI deferred |

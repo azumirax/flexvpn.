@@ -65,6 +65,8 @@ class TrustedIdentityMiddleware(BaseMiddleware):
 # later free-text message is never consumed by a stale prompt.
 FLOW_CALLBACKS = {
     "GiftPurchase": ("gift:", "gift-cat:", "gift-plan:", "gift-buy:"),
+    # P5-X01: without this entry the selecting step was cleared before its own handlers ran.
+    "GiftRenewal": ("giftcode:plans", "giftcode-plan:", "giftcode-buy:"),
     "RenameService": ("label-ok:",),
     "EmojiInput": (),
     "SupportInput": (),

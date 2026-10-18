@@ -352,6 +352,11 @@ async def reply_start(
     )
 
 
+def _typed_markup() -> InlineKeyboardMarkup:
+    """Under a reply to typed Admin input: always a way back (P5-U10/X11)."""
+    return keyboard(add_navigation([], Navigation(1, "admin:menu")))
+
+
 @router.message(AdminInput.ticket_reply)
 async def reply(
     message: Message,
@@ -384,14 +389,18 @@ async def reply(
         await show_admin_ticket(message, customer, bot_domain, ticket_id)
         return
     except AttachmentTooLarge:
-        await message.answer("فایل باید تصویر یا PDF تا 10 مگابایت باشد.")
+        await message.answer(
+            "فایل باید تصویر یا PDF تا 10 مگابایت باشد.", reply_markup=_typed_markup()
+        )
         return
     except (PermissionDenied, PermissionError):
         await state.clear()
-        await message.answer(DENIED)
+        await message.answer(DENIED, reply_markup=_typed_markup())
         return
     except (ValueError, LookupError):
-        await message.answer("پاسخ ثبت نشد؛ متن یا فایل معتبر بفرستید.")
+        await message.answer(
+            "پاسخ ثبت نشد؛ متن یا فایل معتبر بفرستید.", reply_markup=_typed_markup()
+        )
         return
     await state.clear()
     await message.answer("✅ پاسخ ثبت و برای کاربر ارسال می‌شود.")
@@ -543,6 +552,7 @@ async def broadcast_preview(
     audience = str(data.get("broadcast_audience", ""))
     if audience not in AUDIENCES:
         await state.clear()
+        await message.answer(STALE, reply_markup=_typed_markup())
         return
     try:
         count = await asyncio.to_thread(
@@ -550,10 +560,12 @@ async def broadcast_preview(
         )
     except (PermissionDenied, PermissionError):
         await state.clear()
-        await message.answer(DENIED)
+        await message.answer(DENIED, reply_markup=_typed_markup())
         return
     if message.has_protected_content:
-        await message.answer("این پیام محافظت‌شده است و قابل ارسال مجدد نیست.")
+        await message.answer(
+            "این پیام محافظت‌شده است و قابل ارسال مجدد نیست.", reply_markup=_typed_markup()
+        )
         return
     await state.update_data(broadcast_source=message.message_id, broadcast_chat=message.chat.id)
     # Preview is the exact Telegram copy recipients will receive.

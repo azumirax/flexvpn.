@@ -106,7 +106,6 @@ def test_admin_panel_denies_without_fresh_permission(monkeypatch):
 def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
     rendered = AsyncMock()
     monkeypatch.setattr(services, "edit_or_send", rendered)
-    monkeypatch.setattr(services, "_card", lambda item: None)  # text fallback path
     for kind, renew in (("paid", True), ("trial", False)):
         item = service(kind)
         domain = SimpleNamespace(service_detail=MagicMock(return_value=(item, 0)))

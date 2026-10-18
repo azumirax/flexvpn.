@@ -44,6 +44,10 @@ from flexvpn.telegram_bot.presentation import safe as safe  # re-export
 logger = logging.getLogger(__name__)
 money_toman = toman
 Event = Message | CallbackQuery
+# P5-X07: an answer is always visible. A keyboard on a screen this process already replaced
+# gets OLD_SCREEN; re-rendering an identical screen gets the caller's `notice` or UNCHANGED.
+OLD_SCREEN = "این صفحه قدیمی است؛ از صفحهٔ جدید ادامه دهید."
+UNCHANGED = "اطلاعات این صفحه تغییری نکرده است."
 Markup = InlineKeyboardMarkup | None
 STYLES = (None, "primary", "success", "danger")
 
@@ -71,16 +75,19 @@ class _Recent:
         self._items.clear()
 
 
+Recent = _Recent
 _answered = _Recent(8192)
 _superseded = _Recent(8192)
 _screens = _Recent(20_000)
+# Render count per message: a delayed follow-up (refresh result) edits only the screen it left.
+_versions = _Recent(20_000)
 _chat_locks: "weakref.WeakValueDictionary[Hashable, asyncio.Lock]" = weakref.WeakValueDictionary()
 _background: set[asyncio.Task[None]] = set()
 
 
 def reset_state() -> None:
     """Forget transient UI state (tests start clean)."""
-    for item in (_answered, _superseded, _screens):
+    for item in (_answered, _superseded, _screens, _versions):
         item.clear()
 
 
@@ -110,6 +117,20 @@ def _lock(message: Message) -> asyncio.Lock:
         lock = asyncio.Lock()
         _chat_locks[key] = lock
     return lock
+
+
+def screen_version(message: Message) -> int:
+    return int(_versions.get(_message_key(message)) or 0)
+
+
+def _claim(message: Message, expected: int | None) -> bool:
+    """Inside the chat lock: refuse a follow-up whose screen was re-rendered meanwhile."""
+    key = _message_key(message)
+    current = int(_versions.get(key) or 0)
+    if expected is not None and current != expected:
+        return False
+    _versions.put(key, current + 1)
+    return True
 
 
 def _message_unchanged(error: TelegramBadRequest) -> bool:
@@ -306,6 +327,32 @@ def _retire_soon(message: Message) -> None:
     task.add_done_callback(_background.discard)
 
 
+def background(coroutine: Awaitable[object]) -> None:
+    """Run a cosmetic Telegram call (delete, chat action) without delaying the reply."""
+
+    async def run() -> None:
+        try:
+            await coroutine
+        except Exception:  # noqa: BLE001 - cosmetic clean-up never fails the visible reply
+            logger.debug("Background screen clean-up failed", exc_info=True)
+
+    task = asyncio.create_task(run())
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+def discard_input(message: object) -> None:
+    """Delete a typed input after it was processed successfully (P5-U13), in the background.
+
+    Only for transient answers (lookup IDs, names, amounts, codes). Receipts, tickets,
+    broadcast sources and anything that is evidence are never passed here. Telegram may refuse
+    (e.g. after 48 hours); the message then simply stays, it carries no buttons.
+    """
+    delete = getattr(message, "delete", None)
+    if isinstance(message, Message) and callable(delete):
+        background(delete())
+
+
 async def settle() -> None:
     """Wait for background screen clean-up (tests and orderly shutdown)."""
     while pending := [task for task in _background if not task.done()]:
@@ -415,20 +462,29 @@ async def edit_or_send(
     reply_markup: Markup,
     *,
     rich: Screen | None = None,
+    notice: str | None = None,
+    if_version: int | None = None,
 ) -> Message | bool | None:
     """Show a text screen: classic HTML `text`, or `rich` for customers who opted in.
 
     A Rich screen Telegram rejects is shown as the same content in classic HTML instead.
+    With `notice` (status re-checks, refreshes) the callback is answered after the update with
+    that short toast, or with UNCHANGED when Telegram reports an identical screen; without it
+    the acknowledgement runs concurrently with the update. `if_version` (from
+    `screen_version`) makes the update a no-op if the screen changed after that version.
     """
     if isinstance(event, CallbackQuery):
         message = event.message
         if not isinstance(message, Message):
-            await answer(event)
+            await answer(event, OLD_SCREEN)
+            return None
+        if _message_key(message) in _superseded:
+            await answer(event, OLD_SCREEN)
             return None
 
         async def update() -> Message | bool | None:
             async with _lock(message):
-                if _message_key(message) in _superseded:
+                if _message_key(message) in _superseded or not _claim(message, if_version):
                     return None  # an earlier tap on this screen already replaced it
                 result = None if rich is None else await _rich_update(message, rich, reply_markup)
                 if result is None:
@@ -436,7 +492,16 @@ async def edit_or_send(
                 _remember(_chat_key(message), result if isinstance(result, Message) else message)
                 return result
 
-        return await _acknowledged(event, update)
+        if notice is None:
+            return await _acknowledged(event, update)
+        # Unanswered on failure: the error handler then shows its alert (P5-X07).
+        result = await update()
+        if result is None:
+            await answer(event, OLD_SCREEN)
+        else:
+            # The edit helpers return the original message object only for "not modified".
+            await answer(event, UNCHANGED if result is message else notice)
+        return result
     sent = None if rich is None else await _send_rich(event, rich, reply_markup)
     if sent is None:
         sent = await _send_text(event, text, reply_markup)
@@ -460,8 +525,8 @@ async def _photo_message(
         _retire_previous(event, sent)
         return sent
     message = event.message
-    if not isinstance(message, Message):
-        await answer(event)
+    if not isinstance(message, Message) or _message_key(message) in _superseded:
+        await answer(event, OLD_SCREEN)
         return None
 
     async def edit(value: str | None, keys: Markup) -> Message | bool:
@@ -471,7 +536,7 @@ async def _photo_message(
 
     async def update() -> Message | bool | None:
         async with _lock(message):
-            if _message_key(message) in _superseded:
+            if _message_key(message) in _superseded or not _claim(message, None):
                 return None
             try:
                 result: Message | bool = await _premium_safe(edit, caption, reply_markup)

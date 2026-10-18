@@ -249,14 +249,25 @@ class TrialLine:
     enabled: bool
     claimed_at: datetime | None
     service_state: str | None
+    # The customer could claim it now (same checks as the customer's own test menu).
+    claimable: bool = False
+
+
+@dataclass(frozen=True)
+class TrialHistory:
+    name: str
+    claimed_at: datetime
+    service_state: str | None
 
 
 @dataclass(frozen=True)
 class TrialCard:
     identity: Identity
+    # Only offers that matter for this customer: claimable now, or claimed in this cycle.
     offers: tuple[TrialLine, ...]
     resets: int
     can_reset: bool
+    latest: TrialHistory | None = None
 
 
 @dataclass(frozen=True)
@@ -293,6 +304,9 @@ class ManualStatus:
 class AdminQuickMixin:
     engine: Engine
     readiness: Callable[[], dict[str, bool]] | None = None
+
+    def _available_test_offers(self, session: Session, user_id: UUID) -> list[Any]:
+        raise NotImplementedError  # BotDomain: the customer's own eligibility rules
 
     # ------------------------------------------------------------------ access
 
@@ -932,20 +946,36 @@ class AdminQuickMixin:
     # ------------------------------------------------------------------ test offers
 
     def trial_card(self, actor: VerifiedCustomerPrincipal, user_id: UUID) -> TrialCard:
+        """One customer's trial status (P5-U11): no list of unrelated or disabled offers."""
         with Session(self.engine) as session, session.begin():
             admin = self._admin(session, actor)
             require_admin_permission(session, admin, PermissionCode.TRIALS_READ)
             identity = self._identity(session, user_id)
+            claimable = {item.id for item in self._available_test_offers(session, user_id)}
+
+            def name_of(offer_id: UUID) -> str:
+                value = session.scalar(
+                    select(TestOfferVersion.display_name)
+                    .where(TestOfferVersion.offer_id == offer_id)
+                    .order_by(TestOfferVersion.version_number.desc())
+                    .limit(1)
+                )
+                return value or "تست"
+
+            def state_of(grant: TestGrant) -> str | None:
+                return session.scalar(
+                    select(Subscription.state)
+                    .join(ProviderOperation, ProviderOperation.subscription_id == Subscription.id)
+                    .join(
+                        TestGrantOperation, TestGrantOperation.operation_id == ProviderOperation.id
+                    )
+                    .where(TestGrantOperation.grant_id == grant.id)
+                )
+
             lines = []
             for offer in session.scalars(
                 select(TestOffer).order_by(TestOffer.display_order, TestOffer.id).limit(10)
             ):
-                name = session.scalar(
-                    select(TestOfferVersion.display_name)
-                    .where(TestOfferVersion.offer_id == offer.id)
-                    .order_by(TestOfferVersion.version_number.desc())
-                    .limit(1)
-                )
                 generation = int(
                     session.scalar(
                         select(func.count())
@@ -967,29 +997,29 @@ class AdminQuickMixin:
                         TestGrant.reset_generation == generation,
                     )
                 )
-                state = None
-                if grant is not None:
-                    state = session.scalar(
-                        select(Subscription.state)
-                        .join(
-                            ProviderOperation,
-                            ProviderOperation.subscription_id == Subscription.id,
-                        )
-                        .join(
-                            TestGrantOperation,
-                            TestGrantOperation.operation_id == ProviderOperation.id,
-                        )
-                        .where(TestGrantOperation.grant_id == grant.id)
-                    )
+                if grant is None and offer.id not in claimable:
+                    continue  # neither used in this cycle nor available to this customer
                 lines.append(
                     TrialLine(
                         offer.id,
-                        name or "تست",
+                        name_of(offer.id),
                         offer.enabled,
                         grant.created_at if grant else None,
-                        state,
+                        state_of(grant) if grant else None,
+                        offer.id in claimable,
                     )
                 )
+            last = session.scalar(
+                select(TestGrant)
+                .where(TestGrant.user_id == user_id)
+                .order_by(TestGrant.created_at.desc())
+                .limit(1)
+            )
+            latest = (
+                TrialHistory(name_of(last.offer_id), last.created_at, state_of(last))
+                if last is not None
+                else None
+            )
             resets = int(
                 session.scalar(
                     select(func.count())
@@ -1002,7 +1032,7 @@ class AdminQuickMixin:
                 effective_access(session, admin.admin_id).scopes.get(PermissionCode.TRIALS_MANAGE)
                 is Scope.GLOBAL
             )
-            return TrialCard(identity, tuple(lines), resets, can_reset)
+            return TrialCard(identity, tuple(lines), resets, can_reset, latest)
 
     def reset_trial(
         self,
