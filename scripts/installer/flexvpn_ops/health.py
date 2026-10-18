@@ -17,6 +17,8 @@ from flexvpn_ops.manifest import Instance
 REVISION = re.compile(r'^revision\s*=\s*"([^"]+)"', re.M)
 DOWN_REVISION = re.compile(r"^down_revision\s*=\s*(.+)$", re.M)
 BOT_POLLING = "Run polling for bot @"
+# Emitted every 10 minutes by bots from P5 Part 3 on; older images only log BOT_POLLING at start.
+BOT_HEARTBEAT = "Polling heartbeat for bot @"
 BOT_PROBLEMS = {
     "TelegramConflictError": "another process is polling this bot token (duplicate consumer)",
     "terminated by other getUpdates": "another process is polling this bot token (duplicate consumer)",
@@ -137,14 +139,14 @@ def known_revisions(app_dir: Path) -> set[str]:
 def bot_log_state(compose: Compose, since: str = "30m") -> tuple[bool, str]:
     logs = compose.run("logs", "--no-color", "--since", since, "bot", check=False, timeout=60)
     text = logs.stdout + logs.stderr
+    last_ok = max(text.rfind(BOT_POLLING), text.rfind(BOT_HEARTBEAT))
     for marker, meaning in BOT_PROBLEMS.items():
         if marker in text:
             last_problem = text.rfind(marker)
-            last_ok = text.rfind(BOT_POLLING)
             if last_problem > last_ok:
                 return False, meaning
-    if BOT_POLLING in text:
-        match = re.search(r"Run polling for bot @(\w+)", text)
+    if last_ok >= 0:
+        match = re.search(r"(?:Run polling|Polling heartbeat) for bot @(\w+)", text)
         return True, f"polling as @{match.group(1)}" if match else "polling"
     return False, "no polling confirmation in recent logs"
 

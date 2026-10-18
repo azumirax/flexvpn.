@@ -30,6 +30,20 @@ from flexvpn.telegram_delivery import AiogramSender, run_forever
 # executor has only cpu+4 threads, so a few slow requests would queue every other customer.
 # The pool exceeds the thread count so a thread never waits for a connection.
 WORKER_THREADS = 16
+# aiogram logs "Run polling for bot @…" once at start; the manager's health check reads recent
+# logs, so a long-running healthy bot needs a periodic, cheap liveness line (P5 Part 3, C08).
+HEARTBEAT_SECONDS = 600
+logger = logging.getLogger("flexvpn.bot")
+
+
+async def heartbeat(bot: Bot) -> None:
+    while True:
+        await asyncio.sleep(HEARTBEAT_SECONDS)
+        try:
+            me = await bot.me()
+            logger.info("Polling heartbeat for bot @%s", me.username)
+        except Exception:  # noqa: BLE001 - a failed getMe is itself visible in the logs
+            logger.warning("Polling heartbeat could not reach Telegram")
 
 
 async def run(config: BootstrapConfig, settings: Settings) -> None:
@@ -72,6 +86,7 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
     cleaner = Cleaner(engine, bot, policy=policy)
     configure_cleanup(cleaner)
     cleanup = asyncio.create_task(cleaner.run_forever(), name="chat-cleanup")
+    alive = asyncio.create_task(heartbeat(bot), name="heartbeat")
     # Durable outbox delivery shares this process's token, session and Telegram rate budget.
     delivery = asyncio.create_task(
         run_forever(engine, AiogramSender(bot), policy=policy), name="delivery"
@@ -83,7 +98,7 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
             bot_domain=domain,
         )
     finally:
-        for task in (delivery, cleanup):
+        for task in (delivery, cleanup, alive):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task

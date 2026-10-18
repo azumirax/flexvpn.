@@ -116,3 +116,25 @@ def test_server_tools_are_english_only() -> None:
         if arabic_script.search(line)
     ]
     assert len(sources) > 10 and not offenders
+
+
+def test_long_running_bot_is_not_reported_as_unconfirmed_polling() -> None:
+    """P5 Part 3 (C08): aiogram logs "Run polling" once; the 10-minute heartbeat keeps a
+    healthy bot confirmed after the 30-minute log window, and a later problem still wins."""
+    from types import SimpleNamespace
+
+    from flexvpn_ops import health
+
+    class Logs:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def run(self, *args: object, **kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(stdout=self.text, stderr="")
+
+    beat = "INFO flexvpn.bot Polling heartbeat for bot @shop_bot\n"
+    assert health.bot_log_state(Logs(beat)) == (True, "polling as @shop_bot")  # type: ignore[arg-type]
+    assert health.bot_log_state(Logs("")) == (False, "no polling confirmation in recent logs")  # type: ignore[arg-type]
+    problem = next(iter(health.BOT_PROBLEMS))
+    ok, _ = health.bot_log_state(Logs(beat + problem + "\n"))  # type: ignore[arg-type]
+    assert not ok
