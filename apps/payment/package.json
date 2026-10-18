@@ -6,7 +6,7 @@
     "dev": "next dev --port 3002",
     "build": "next build",
     "start": "next start --port 3002",
-    "test:bff": "node tests/bff-security.mjs",
+    "test:bff": "node tests/bff-security.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/resume.test.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": { "next": "16.3.7", "react": "19.3.0", "react-dom": "19.3.0" }

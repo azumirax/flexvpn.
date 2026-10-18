@@ -1,7 +1,7 @@
 """Compact service list, detail, label, renewal and auto-renew customer UI."""
 
 import asyncio
-from functools import partial
+from datetime import UTC, datetime
 from uuid import UUID
 
 from aiogram import Bot, F, Router
@@ -15,12 +15,14 @@ from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
-from flexvpn.service_lifecycle import TIMELINE_LABELS, ServiceBusy, qr_png
+from flexvpn.service_labels import LabelSuperseded
+from flexvpn.service_lifecycle import LINK_STATES, TIMELINE_LABELS, ServiceBusy, qr_png
+from flexvpn.service_refresh import RefreshStatus, RefreshThrottled
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
-from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali
+from flexvpn.telegram_bot.formatting import bytes_text, clock, expiry_text, jalali
 from flexvpn.telegram_bot.guides import (
     PLATFORM_NAMES,
     builtin_guide,
@@ -28,18 +30,21 @@ from flexvpn.telegram_bot.guides import (
     configured_guide,
     guide_platforms,
 )
-from flexvpn.telegram_bot.media_cache import Photo
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.commerce import _show_order, split_intent
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
 from flexvpn.telegram_bot.ui import (
+    OLD_SCREEN,
+    Recent,
     add_navigation,
     answer,
+    background,
     button,
-    dashboard_message,
+    discard_input,
     edit_or_send,
     keyboard,
     money_toman,
+    screen_version,
 )
 
 router = Router(name="services")
@@ -116,11 +121,8 @@ def service_view(service: ServiceView) -> p.Screen:
     state = display_state(service)
     traffic = _bytes(service.remaining_bytes)
     if service.remaining_bytes is None and service.last_observed_at is not None:
-        # A verified older reading, labelled with its real time; never presented as fresh.
-        traffic = (
-            f"{_bytes(service.last_remaining_bytes)}"
-            f" (آخرین بروزرسانی: {jalali(service.last_observed_at)})"
-        )
+        # A verified older reading, labelled as such; never presented as fresh.
+        traffic = f"{_bytes(service.last_remaining_bytes)} (ممکن است قدیمی باشد)"
     if service.purchased_bytes:
         traffic += f" از {_bytes(service.purchased_bytes)}"
     validity = _expiry(service.expiry_at)
@@ -128,6 +130,9 @@ def service_view(service: ServiceView) -> p.Screen:
         validity += f" ({-(-service.remaining_seconds // 86400)} روز مانده)"
     bar = _usage_bar(service.remaining_bytes, service.purchased_bytes)
     hint = STATE_HINTS.get(state)
+    # Last verified provider read; without a poll record, the newest verified usage reading.
+    seen = service.checked_at or service.last_observed_at
+    checked = jalali(seen) if seen else "هنوز ثبت نشده"
     return p.screen(
         p.Title("service", service.label),
         p.fields(
@@ -135,54 +140,22 @@ def service_view(service: ServiceView) -> p.Screen:
             p.Field("پلن", service.plan_name or "—", "plan"),
             p.Field("حجم باقی‌مانده", traffic, "traffic"),
             p.Field("اعتبار", validity, "time"),
+            p.Field("آخرین بروزرسانی", checked, "history"),
         ),
         p.line(bar) if bar else None,
+        p.note(OUTAGE) if service.outage else None,
         p.note(hint) if hint else None,
     )
+
+
+OUTAGE = "ارتباط با سرور سرویس فعلاً برقرار نیست؛ اطلاعات آخرین بررسی موفق نمایش داده شده است."
 
 
 def _service_text(service: ServiceView) -> str:
     return service_view(service).html()
 
 
-CARD_VERSION = 2
-
-
-def _card(service: ServiceView) -> Photo | None:
-    """The service's compact graphic, cached by every value it shows (and its design version)."""
-    from flexvpn.telegram_bot.dashboard import ServiceCardStats, render_service_card
-
-    if service.state not in ("active", "on_hold", "expired", "disabled"):
-        return None
-    try:
-        stats = ServiceCardStats(
-            service.remaining_bytes,
-            service.purchased_bytes,
-            service.remaining_seconds,
-            service.term_seconds,
-            service.state,
-        )
-    except ValueError:
-        return None
-    return Photo(
-        ("service-card", CARD_VERSION, stats),
-        partial(render_service_card, stats),
-        filename="flexvpn-service.png",
-    )
-
-
-async def _show_service(
-    callback: CallbackQuery,
-    domain: BotDomain,
-    actor: VerifiedCustomerPrincipal,
-    subscription_id_text: str,
-) -> None:
-    try:
-        subscription_id = unpack_uuid(subscription_id_text)
-        service, page = await asyncio.to_thread(domain.service_detail, actor, subscription_id)
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
-        return
+def _service_markup(service: ServiceView, page: int) -> InlineKeyboardMarkup:
     rows = []
     if service.kind == "paid":
         rows.append(
@@ -199,6 +172,10 @@ async def _show_service(
             button("تاریخچه", callback_data=cb("svc-tl", service.id), icon="history"),
         ]
     )
+    if service.state in LINK_STATES:
+        rows.append(
+            [button("بروزرسانی وضعیت", callback_data=cb("svc-rf", service.id), icon="renew")]
+        )
     second = [
         button("تغییر نام", callback_data=cb("label", service.id), icon="edit"),
         button("تغییر لینک", callback_data=cb("svc-rot", service.id), icon="security"),
@@ -213,15 +190,180 @@ async def _show_service(
     rows.append(
         [button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger", icon="trash")]
     )
-    image = _card(service)
-    markup = keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
-    if image is None:
-        await edit_or_send(callback, _service_text(service), markup)
-    else:
-        # The approved per-service graphic: a photo screen of its own (not the Home image).
-        await dashboard_message(
-            callback, caption=_service_text(service), image=image, reply_markup=markup
+    return keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
+
+
+async def _show_service(
+    callback: CallbackQuery,
+    domain: BotDomain,
+    actor: VerifiedCustomerPrincipal,
+    subscription_id_text: str,
+    *,
+    notice: str | None = None,
+    lead: p.Block | None = None,
+) -> None:
+    """Text only (P5-U06/U08): no per-service image is rendered or uploaded."""
+    try:
+        subscription_id = unpack_uuid(subscription_id_text)
+        service, page = await asyncio.to_thread(domain.service_detail, actor, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
+        return
+    content = service_view(service)
+    if lead is not None:
+        content.blocks.insert(0, lead)
+    await edit_or_send(callback, content.html(), _service_markup(service, page), notice=notice)
+
+
+# «بروزرسانی وضعیت» (P5 D04/D05): a real PasarGuard read by the ops executor, never a relabel
+# of cached data. The press is answered at once; the bot then waits briefly for that read and
+# shows its verified result on the same screen, unless the customer has moved on meanwhile.
+REFRESH_WAIT_SECONDS = 10.0
+REFRESH_POLL_SECONDS = 0.5
+REFRESH_ERRORS = {
+    "refresh_timeout": "پاسخ سرور سرویس دیر رسید.",
+    "timeout": "پاسخ سرور سرویس دیر رسید.",
+    "network": "ارتباط با سرور سرویس برقرار نشد.",
+    "provider_unavailable": "سرور سرویس در دسترس نیست.",
+}
+
+
+def _refresh_pending_screen(
+    subscription_id: UUID, waited: bool
+) -> tuple[str, InlineKeyboardMarkup]:
+    rows = [
+        [
+            button(
+                "مشاهدهٔ نتیجه",
+                callback_data=cb("svc-rf-st", subscription_id),
+                style="primary",
+                icon="renew",
+            )
+        ]
+    ]
+    text = p.screen(
+        p.Title("renew", "بروزرسانی وضعیت"),
+        p.line(
+            "هنوز پاسخی از سرور سرویس نرسیده است؛ کمی بعد «مشاهدهٔ نتیجه» را بزنید."
+            if waited
+            else "در حال دریافت وضعیت تازه از سرور سرویس…"
+        ),
+        p.note(f"آخرین بررسی: {clock(datetime.now(UTC))}"),
+    ).html()
+    return text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+
+
+def _refresh_outcome(status: RefreshStatus) -> tuple[p.Block, str] | None:
+    """Lead line and toast for a settled refresh; None while the read is still pending."""
+    if status.state == "succeeded" and status.observed_at is not None:
+        text = f"وضعیت از سرور به‌روز شد ({jalali(status.observed_at)})."
+        return p.line(p.Emoji("success"), " ", text), "وضعیت به‌روز شد."
+    if status.state == "busy":
+        text = "عملیات دیگری روی این سرویس در جریان است؛ پس از اتمام دوباره تلاش کنید."
+        return p.note(text), "عملیات دیگری در جریان است."
+    if status.state == "failed":
+        reason = REFRESH_ERRORS.get(status.error_code or "", "دریافت وضعیت از سرور ممکن نشد.")
+        text = f"بروزرسانی ناموفق بود: {reason} اطلاعات آخرین بررسی موفق نمایش داده شده است."
+        return p.note(text), "بروزرسانی ناموفق بود."
+    if status.state == "idle":
+        return p.note("درخواست بروزرسانی ثبت نشده است."), "درخواستی ثبت نشده است."
+    return None
+
+
+async def _refresh_result(
+    callback: CallbackQuery,
+    bot_domain: BotDomain,
+    customer: VerifiedCustomerPrincipal,
+    subscription_id: UUID,
+    status: RefreshStatus,
+    *,
+    if_version: int | None = None,
+    waited: bool = False,
+) -> bool:
+    """Render a settled outcome (True) or the pending screen (False)."""
+    outcome = _refresh_outcome(status)
+    if outcome is None:
+        text, markup = _refresh_pending_screen(subscription_id, waited)
+        notice = "هنوز در حال بروزرسانی است." if waited else "در حال بروزرسانی…"
+        await edit_or_send(callback, text, markup, notice=notice, if_version=if_version)
+        return False
+    lead, notice = outcome
+    try:
+        service, page = await asyncio.to_thread(
+            bot_domain.service_detail, customer, subscription_id
         )
+    except (LookupError, PermissionError):
+        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
+        return True
+    content = service_view(service)
+    content.blocks.insert(0, lead)
+    await edit_or_send(
+        callback,
+        content.html(),
+        _service_markup(service, page),
+        notice=notice,
+        if_version=if_version,
+    )
+    return True
+
+
+@router.callback_query(F.data.startswith("svc-rf:"))
+async def service_refresh(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        status = await asyncio.to_thread(
+            bot_domain.request_service_refresh, customer, subscription_id
+        )
+    except RefreshThrottled:
+        await answer(
+            callback,
+            "درخواست‌های بروزرسانی زیاد بود؛ حدود یک دقیقه دیگر دوباره تلاش کنید.",
+            show_alert=True,
+        )
+        return
+    except (ValueError, LookupError, PermissionError):
+        await answer(callback, "بروزرسانی وضعیت برای این سرویس فعلاً ممکن نیست.", show_alert=True)
+        return
+    message = callback.message
+    if await _refresh_result(callback, bot_domain, customer, subscription_id, status):
+        return
+    if not isinstance(message, Message):
+        return
+    version = screen_version(message)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + REFRESH_WAIT_SECONDS
+    while loop.time() < deadline:
+        await asyncio.sleep(REFRESH_POLL_SECONDS)
+        if screen_version(message) != version:
+            return  # the customer opened another screen; the result waits for «مشاهدهٔ نتیجه»
+        try:
+            status = await asyncio.to_thread(
+                bot_domain.service_refresh_status, customer, subscription_id
+            )
+        except (LookupError, PermissionError):
+            return
+        if status.state != "pending":
+            break
+    await _refresh_result(
+        callback, bot_domain, customer, subscription_id, status, if_version=version, waited=True
+    )
+
+
+@router.callback_query(F.data.startswith("svc-rf-st:"))
+async def service_refresh_check(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        status = await asyncio.to_thread(
+            bot_domain.service_refresh_status, customer, subscription_id
+        )
+    except (ValueError, LookupError, PermissionError):
+        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
+        return
+    await _refresh_result(callback, bot_domain, customer, subscription_id, status, waited=True)
 
 
 async def _show_services(
@@ -300,6 +442,10 @@ async def service_detail(
     await _show_service(callback, bot_domain, customer, (callback.data or "").split(":", 1)[1])
 
 
+def _rename_retry_markup(subscription_id: UUID) -> InlineKeyboardMarkup:
+    return keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id))))
+
+
 @router.callback_query(F.data.startswith("label:"))
 async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
     try:
@@ -312,10 +458,9 @@ async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
     text = p.screen(
         p.Title("edit", "تغییر نام سرویس"),
         p.line("یک نام کوتاه فارسی یا ایموجی‌دار برای سرویس بفرستید."),
+        p.note("برای انصراف «بازگشت» را بزنید یا /cancel بفرستید."),
     ).html()
-    await edit_or_send(
-        callback, text, keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id))))
-    )
+    await edit_or_send(callback, text, _rename_retry_markup(subscription_id))
 
 
 @router.message(RenameService.waiting_label)
@@ -328,6 +473,14 @@ async def label_proposal(
     data = await state.get_data()
     try:
         subscription_id = unpack_uuid(str(data.get("label_subscription", "")))
+    except ValueError:
+        await state.clear()
+        await message.answer(
+            f"{p.icon('warning')} این مرحله منقضی شده است؛ از منوی سرویس دوباره شروع کنید.",
+            reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
+        )
+        return
+    try:
         proposal = await asyncio.to_thread(
             bot_domain.propose_service_label,
             customer,
@@ -336,13 +489,15 @@ async def label_proposal(
         )
     except (ValueError, LookupError, PermissionError):
         await message.answer(
-            f"{p.icon('warning')} این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید."
+            f"{p.icon('warning')} این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید.",
+            reply_markup=_rename_retry_markup(subscription_id),
         )
         return
     text = p.screen(
         p.Title("edit", "نام جدید سرویس"),
         p.line("این نام قبلاً استفاده شده است؛ پیشنهاد ما:") if proposal.adjusted else None,
         p.fields(p.Field("نام", proposal.proposed, "service")),
+        p.note("می‌توانید به‌جای تأیید، نام دیگری بفرستید."),
     ).html()
     rows = [
         [
@@ -354,10 +509,11 @@ async def label_proposal(
             )
         ]
     ]
-    await message.answer(
-        text,
-        reply_markup=keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    # A fresh screen disarms the previous prompt or proposal keyboard (P5-X12/U13).
+    await edit_or_send(
+        message, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
+    discard_input(message)
 
 
 @router.callback_query(F.data.startswith("label-ok:"))
@@ -369,12 +525,30 @@ async def label_confirm(
 ) -> None:
     try:
         proposal_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        service = await asyncio.to_thread(bot_domain.confirm_service_label, customer, proposal_id)
+        result = await asyncio.to_thread(bot_domain.confirm_service_label, customer, proposal_id)
+    except LabelSuperseded:
+        await answer(
+            callback, "پیشنهاد جدیدتری ثبت شده است؛ آخرین پیشنهاد را تأیید کنید.", show_alert=True
+        )
+        return
     except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این پیشنهاد دیگر معتبر نیست؛ دوباره تلاش کنید.", show_alert=True)
+        await answer(callback, "این پیشنهاد دیگر معتبر نیست؛ دوباره نام بفرستید.", show_alert=True)
         return
     await state.clear()
-    await _show_service(callback, bot_domain, customer, pack_uuid(service.id))
+    lead: p.Block
+    if result.replayed and result.service.label != result.applied:
+        notice = "این تغییر قبلاً انجام شده بود."
+        lead = p.note(f"این تغییر قبلاً انجام شده بود؛ نام فعلی سرویس «{result.service.label}» است.")
+    else:
+        # A first confirmation and its replay (double tap, redelivery) read the same.
+        notice = RENAMED
+        lead = p.line(p.Emoji("success"), " ", p.Bold(RENAMED))
+    await _show_service(
+        callback, bot_domain, customer, pack_uuid(result.service.id), notice=notice, lead=lead
+    )
+
+
+RENAMED = "نام سرویس تغییر کرد."
 
 
 @router.callback_query(F.data.startswith("renew:"))
@@ -886,6 +1060,40 @@ async def service_copy_fallback(callback: CallbackQuery) -> None:
     await answer(callback, "لینک را از متن پیام کپی کنید.", show_alert=True)
 
 
+QR_PREPARING = "در حال آماده‌سازی QR…"
+LINK_UNAVAILABLE = "دریافت لینک از سرور فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید."
+QR_NAME_LIMIT = 64
+# Last QR photos per chat, so a new QR or a link change removes the old (now useless or soon
+# invalid) image. Per process: after a restart old QR photos keep only their delete button.
+_qr_photos = Recent(4096)
+
+
+def qr_caption(name: str) -> str:
+    """«QR اتصال — <name>» (P5-U12), escaped; the name is bounded far below Telegram's limit."""
+    shown = name if len(name) <= QR_NAME_LIMIT else name[: QR_NAME_LIMIT - 1] + "…"
+    return p.screen(
+        p.Title("qr", f"QR اتصال — {shown}"),
+        p.note("این تصویر را با دیگران به اشتراک نگذارید."),
+    ).html()
+
+
+def _retire_qr(bot: object, chat_id: int, subscription_id: UUID) -> None:
+    held = _qr_photos.get(chat_id) or {}
+    message_id = held.pop(subscription_id, None)
+    if message_id is None or not isinstance(bot, Bot):
+        return
+    _qr_photos.put(chat_id, held)
+    background(bot.delete_message(chat_id=chat_id, message_id=message_id))
+
+
+async def _qr_failed(message: Message, subscription_id: UUID, text: str) -> None:
+    # The callback was already answered with progress, so the failure is a short message.
+    await message.answer(
+        f"{p.icon('warning')} {text}",
+        reply_markup=keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
 @router.callback_query(F.data.startswith("svc-qr:"))
 async def service_qr(
     callback: CallbackQuery,
@@ -895,34 +1103,66 @@ async def service_qr(
 ) -> None:
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    result = await _link(callback, customer, bot_domain)
-    if result is None or not isinstance(callback.message, Message):
+    message = callback.message
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+    except ValueError:
+        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
         return
-    _, link = result
+    if not isinstance(message, Message):
+        await answer(callback, OLD_SCREEN)
+        return
+    # Immediate progress (P5-U05): the provider read below can take a few seconds.
+    await answer(callback, QR_PREPARING)
+    if isinstance(bot, Bot):
+        background(bot.send_chat_action(chat_id=message.chat.id, action="upload_photo"))
+    try:
+        # The caption name is read while the provider answers; both recheck ownership.
+        link, name = await asyncio.gather(
+            bot_domain.access_link(customer, subscription_id),
+            asyncio.to_thread(bot_domain.qr_name, customer, subscription_id),
+        )
+    except PermissionError:
+        await show_membership_gate(callback, bot_domain, customer, alert=None)
+        return
+    except (ValueError, LookupError):
+        await _qr_failed(message, subscription_id, "لینک این سرویس در دسترس نیست.")
+        return
+    except ProviderError:
+        await _qr_failed(
+            message,
+            subscription_id,
+            "دریافت لینک از سرور فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.",
+        )
+        return
+    # Generated in memory from the current, owner-checked provider link; never stored on disk
+    # or cached (the image is the private link). A separate message: the link screen stays.
     image = await asyncio.to_thread(qr_png, link)
-    await answer(callback)
-    # Generated in memory from the current provider link; nothing is stored on disk. A separate
-    # message by design: the link screen stays where it was.
-    await callback.message.answer_photo(
+    sent = await message.answer_photo(
         BufferedInputFile(image, filename="flexvpn-qr.png"),
-        caption=p.screen(
-            p.Title("qr", "QR اتصال سرویس"),
-            p.note("این تصویر را با دیگران به اشتراک نگذارید."),
-        ).html(),
+        caption=qr_caption(name),
         reply_markup=keyboard(
             [[button("حذف این تصویر", callback_data="svc-qr-x", style="danger", icon="trash")]]
         ),
     )
+    _retire_qr(bot, message.chat.id, subscription_id)
+    if isinstance(getattr(sent, "message_id", None), int):
+        held = _qr_photos.get(message.chat.id) or {}
+        _qr_photos.put(message.chat.id, {**held, subscription_id: sent.message_id})
 
 
 @router.callback_query(F.data == "svc-qr-x")
 async def service_qr_delete(callback: CallbackQuery) -> None:
-    await answer(callback)
+    await answer(callback, "تصویر QR حذف شد.")
     if isinstance(callback.message, Message):
         try:
             await callback.message.delete()
         except TelegramBadRequest:
-            pass
+            # Too old to delete (Telegram limit): at least remove the button.
+            try:
+                await callback.message.edit_reply_markup(reply_markup=None)
+            except TelegramBadRequest:
+                pass
 
 
 @router.callback_query(F.data.startswith("svc-tl:"))
@@ -1058,6 +1298,14 @@ ROTATION_STATUS = {
     "succeeded": "✅ لینک جدید آماده است. لینک و اطلاعات اتصال قبلی دیگر کار نمی‌کند.",
     "failed": "تغییر لینک انجام نشد و لینک فعلی همچنان معتبر است.",
 }
+# Short toast for each re-check so a tap is never silent (P5-U04).
+ROTATION_NOTICE = {
+    "pending": "هنوز در صف انجام است؛ نتیجه را اطلاع می‌دهیم.",
+    "running": "هنوز در حال انجام است؛ نتیجه را اطلاع می‌دهیم.",
+    "uncertain": "در حال بررسی نهایی است؛ نتیجه را اطلاع می‌دهیم.",
+    "succeeded": "لینک جدید آماده است.",
+    "failed": "تغییر لینک انجام نشد.",
+}
 
 
 @router.callback_query(F.data.startswith("svc-rot:"))
@@ -1098,6 +1346,7 @@ async def rotation_confirm(
 async def _rotation_status(
     callback: CallbackQuery, status: str | None, subscription_id: UUID
 ) -> None:
+    """The operation's real state, read now; the check time keeps each re-check visible."""
     rows = []
     if status == "succeeded":
         rows.append(
@@ -1117,9 +1366,13 @@ async def _rotation_status(
     text = p.screen(
         p.Title("link", "تغییر لینک"),
         p.line(ROTATION_STATUS.get(status or "", "درخواستی برای تغییر لینک ثبت نشده است.")),
+        p.note(f"آخرین بررسی: {clock(datetime.now(UTC))}"),
     ).html()
     await edit_or_send(
-        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        notice=ROTATION_NOTICE.get(status or "", "درخواستی برای تغییر لینک ثبت نشده است."),
     )
 
 
@@ -1142,6 +1395,10 @@ async def rotation_request(
             subscription_id,
             f"telegram-rotate:{subscription_id}:{nonce}",
         )
+        screen = getattr(callback, "message", None)
+        if isinstance(screen, Message):
+            # The QR photo shows the link being replaced; remove it with the request.
+            _retire_qr(bot, screen.chat.id, subscription_id)
         status = await asyncio.to_thread(bot_domain.link_rotation_status, customer, subscription_id)
     except RotationUnavailable as error:
         await answer(

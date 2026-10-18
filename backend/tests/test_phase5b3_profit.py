@@ -39,10 +39,11 @@ DISCOUNT = 100_001
 
 
 def far(session):
-    """[epoch, now] — every record created by the test."""
-    return datetime(2000, 1, 1, tzinfo=UTC), session.scalar(select(func.now())) + timedelta(
-        seconds=1
-    )
+    """[epoch, observed) — every record already written, including earlier in the caller's open
+    transaction. now() is that transaction's start; settlement/refund times use clock_timestamp(),
+    so a slow transaction must be bounded by the real clock (1 µs closes the half-open end)."""
+    observed = session.scalar(select(func.clock_timestamp()))
+    return datetime(2000, 1, 1, tzinfo=UTC), observed + timedelta(microseconds=1)
 
 
 def test_partial_gb_cogs_is_exact_and_rounds_half_up():
@@ -152,6 +153,8 @@ def test_renewal_costs_only_new_bytes_and_snapshot_survives_catalog_edit(
         first = wallet_order(s, data, cash=2 * PRICE)
         sub = deliver(s, phase2_owner, data, first)
         observe(s, sub, remaining=4_000_000_000)  # unused bytes carried into the renewal
+        # Outlive now() + 1 s inside the transaction, as on the slow CI runner of run 39144011344.
+        s.execute(select(func.pg_sleep(1.1)))
         renewed, _ = renewal(s, data, sub)
         term = s.get(SubscriptionTerm, sub.confirmed_term_id)
         assert term.resulting_bytes == 4_000_000_000 + TRAFFIC

@@ -61,6 +61,9 @@ async def _admin_id(
     if admin_id is None:
         if isinstance(callback_or_message, CallbackQuery):
             await answer(callback_or_message, "دسترسی ندارید.", show_alert=True)
+        else:
+            typed: Message = callback_or_message
+            await typed.answer("دسترسی ندارید.")
         return None
     return admin_id
 
@@ -255,6 +258,10 @@ async def emoji_set_message(
     key = data.get("emoji_key")
     if not isinstance(key, str):
         await state.clear()
+        await message.answer(
+            "این مرحله منقضی شده است.",
+            reply_markup=keyboard(add_navigation([], Navigation(1, "emoji:menu"))),
+        )
         return
     try:
         custom_id = extract_custom_emoji_id(message.entities)
@@ -270,7 +277,10 @@ async def emoji_set_message(
         await message.answer("دسترسی ندارید.")
         return
     except (ValueError, LookupError, PermissionError):
-        await message.answer("یک ایموجی سفارشی معتبر بفرستید.")
+        await message.answer(
+            "یک ایموجی سفارشی معتبر بفرستید.",
+            reply_markup=keyboard(add_navigation([], Navigation(3, f"emoji:key:{key}"))),
+        )
         return
     await state.clear()
     await message.answer(

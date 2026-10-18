@@ -178,6 +178,11 @@ async def _show_ticket(event: Message | CallbackQuery, view: TicketView) -> None
     await edit_or_send(event, ticket_text(view), ticket_markup(view))
 
 
+def _typed_markup() -> InlineKeyboardMarkup:
+    """Under a reply to typed support input: always a way back (P5-X11)."""
+    return keyboard(add_navigation([], Navigation(2, "menu:support")))
+
+
 @router.message(SupportInput.new_ticket)
 async def ticket_message(
     message: Message,
@@ -202,17 +207,17 @@ async def ticket_message(
             payment_attempt,
         )
     except AttachmentTooLarge:
-        await message.answer(ERRORS["attachment"])
+        await message.answer(ERRORS["attachment"], reply_markup=_typed_markup())
         return
     except LookupError:
-        await message.answer(ERRORS["empty"])
+        await message.answer(ERRORS["empty"], reply_markup=_typed_markup())
         return
     except PermissionError:
         await state.clear()
-        await message.answer(ERRORS["limit"])
+        await message.answer(ERRORS["limit"], reply_markup=_typed_markup())
         return
     except ValueError:
-        await message.answer(ERRORS["attachment"])
+        await message.answer(ERRORS["attachment"], reply_markup=_typed_markup())
         return
     await state.clear()
     await message.answer(
@@ -307,24 +312,25 @@ async def ticket_reply(
             bot_domain.reply_ticket, customer, ticket_id, body, attachment_id, _source(message)
         )
     except AttachmentTooLarge:
-        await message.answer(ERRORS["attachment"])
+        await message.answer(ERRORS["attachment"], reply_markup=_typed_markup())
         return
     except LookupError as error:
         if str(error) == "empty":
-            await message.answer(ERRORS["empty"])
+            await message.answer(ERRORS["empty"], reply_markup=_typed_markup())
             return
         await state.clear()
-        await message.answer("این تیکت در دسترس نیست.")
+        await message.answer("این تیکت در دسترس نیست.", reply_markup=_typed_markup())
         return
     except PermissionError:
         await state.clear()
+        await message.answer("این تیکت در دسترس نیست.", reply_markup=_typed_markup())
         return
     except ValueError as error:
         if str(error) == "Ticket closed":
             await state.clear()
-            await message.answer(ERRORS["closed"])
+            await message.answer(ERRORS["closed"], reply_markup=_typed_markup())
         else:
-            await message.answer(ERRORS["attachment"])
+            await message.answer(ERRORS["attachment"], reply_markup=_typed_markup())
         return
     await state.clear()
     await _show_ticket(message, view)

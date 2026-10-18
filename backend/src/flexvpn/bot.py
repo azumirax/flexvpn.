@@ -8,13 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
 from sqlalchemy import create_engine
 
 from flexvpn.api import dependency_probe
 from flexvpn.bootstrap import BootstrapConfig, load_config
 from flexvpn.settings import Settings
 from flexvpn.telegram_bot.domain import BotDomain
+from flexvpn.telegram_bot.fsm import redis_storage
 from flexvpn.telegram_bot.middleware import (
     MaintenanceMiddleware,
     NavigationStateMiddleware,
@@ -46,7 +46,8 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
         token=config.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dispatcher = Dispatcher(storage=MemoryStorage())
+    # Conversation steps survive a bot restart (P5-X04); see telegram_bot/fsm.py.
+    dispatcher = Dispatcher(storage=redis_storage(settings.redis_url.get_secret_value()))
     router = build_router()
     identity = TrustedIdentityMiddleware(engine)
     router.message.outer_middleware(identity)

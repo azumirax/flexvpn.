@@ -30,36 +30,12 @@ class DashboardStats:
             raise ValueError("Dashboard values must be non-negative integers")
 
 
-@dataclass(frozen=True)
-class ServiceCardStats:
-    """Remaining traffic and time for one service; None means not known (never guessed)."""
-
-    remaining_bytes: int | None
-    total_bytes: int | None
-    remaining_seconds: int | None
-    total_seconds: int | None
-    state: str
-
-    def __post_init__(self) -> None:
-        for value in (
-            self.remaining_bytes,
-            self.total_bytes,
-            self.remaining_seconds,
-            self.total_seconds,
-        ):
-            if value is not None and (type(value) is not int or value < 0):
-                raise ValueError("Service card values must be non-negative integers")
-
-
 WIDTH, HEIGHT = 960, 360
-SERVICE_WIDTH, SERVICE_HEIGHT = 720, 330
 BACKGROUND = (245, 249, 252)
 PRIMARY = (22, 75, 105)
 ACCENT = (54, 127, 167)
 SOFT = (215, 233, 244)
 WHITE = (255, 255, 255)
-MUTED = (120, 152, 172)
-WARNING = (196, 120, 40)
 
 
 class Canvas:
@@ -220,7 +196,8 @@ class Canvas:
         return (
             b"\x89PNG\r\n\x1a\n"
             + _chunk(b"IHDR", header)
-            + _chunk(b"IDAT", zlib.compress(raw, 9))
+            # Level 6 (P5-U09): same pixels, ~11% larger file, ~4x less compression CPU than 9.
+            + _chunk(b"IDAT", zlib.compress(raw, 6))
             + _chunk(b"IEND", b"")
         )
 
@@ -456,29 +433,6 @@ def icon_people(canvas: Canvas, cx: float, cy: float) -> None:
     canvas.arc(cx + 9, cy + 13, 8, 3.5, -math.pi / 2, math.pi, WHITE)
 
 
-def icon_box(canvas: Canvas, cx: float, cy: float) -> None:
-    outline = [
-        (cx - 12, cy - 6),
-        (cx, cy - 12),
-        (cx + 12, cy - 6),
-        (cx, cy),
-        (cx - 12, cy - 6),
-        (cx - 12, cy + 8),
-        (cx, cy + 14),
-        (cx + 12, cy + 8),
-        (cx + 12, cy - 6),
-    ]
-    canvas.stroke(outline, 2.6, WHITE)
-    canvas.stroke([(cx, cy), (cx, cy + 14)], 2.6, WHITE)
-
-
-def icon_hourglass(canvas: Canvas, cx: float, cy: float) -> None:
-    canvas.stroke([(cx - 9, cy - 13), (cx + 9, cy - 13)], 3, WHITE)
-    canvas.stroke([(cx - 9, cy + 13), (cx + 9, cy + 13)], 3, WHITE)
-    canvas.stroke([(cx - 7, cy - 13), (cx + 7, cy + 13)], 2.6, WHITE)
-    canvas.stroke([(cx + 7, cy - 13), (cx - 7, cy + 13)], 2.6, WHITE)
-
-
 def _grouped(value: int) -> str:
     return f"{value:,}"
 
@@ -512,8 +466,6 @@ DASHBOARD_CARDS: tuple[tuple[int, Icon, str], ...] = (
     (650, icon_wallet, "TOMAN"),
 )
 CARD_TOP, CARD_WIDTH, CARD_HEIGHT = 94, 280, 236
-SERVICE_RINGS: tuple[tuple[int, Icon], ...] = ((520, icon_box), (200, icon_hourglass))
-RING_Y, RING_RADIUS = 186, 80
 _layer_lock = threading.Lock()
 
 
@@ -533,19 +485,6 @@ def _dashboard_layer() -> bytes:
     return bytes(canvas.pixels)
 
 
-@cache
-def _service_layer() -> bytes:
-    canvas = Canvas(SERVICE_WIDTH, SERVICE_HEIGHT, BACKGROUND)
-    _backdrop(canvas, 56, 18)
-    canvas.shadow(30, 76, SERVICE_WIDTH - 60, 228, 28)
-    canvas.rounded(30, 76, SERVICE_WIDTH - 60, 228, 28, WHITE)
-    for cx, icon in SERVICE_RINGS:
-        canvas.arc(cx, RING_Y, RING_RADIUS, 12, 0, 2 * math.pi, SOFT)
-        canvas.circle(cx, RING_Y - 48, 18, ACCENT)
-        icon(canvas, cx, RING_Y - 48)
-    return bytes(canvas.pixels)
-
-
 def _layer(build: Callable[[], bytes]) -> bytes:
     with _layer_lock:
         return build()
@@ -560,45 +499,6 @@ def render_png(stats: DashboardStats) -> bytes:
         # Vertically centered in the band between the icon and the unit pill.
         draw_text(canvas, value, left + CARD_WIDTH / 2, CARD_TOP + 134 - size / 2, size, PRIMARY)
     return canvas.png()
-
-
-def render_service_card(stats: ServiceCardStats) -> bytes:
-    """One concise card: remaining traffic ring (right) and remaining time ring (left)."""
-    canvas = Canvas.from_pixels(SERVICE_WIDTH, SERVICE_HEIGHT, _layer(_service_layer))
-    days = _days_text(stats.remaining_seconds)
-    rings = (
-        (stats.remaining_bytes, stats.total_bytes, _gb_text(stats.remaining_bytes), "GB"),
-        (stats.remaining_seconds, stats.total_seconds, days, "DAY" if days == "1" else "DAYS"),
-    )
-    inactive = stats.state not in ("active", "on_hold")
-    for (cx, _), (remaining, total, label, unit) in zip(SERVICE_RINGS, rings, strict=True):
-        if remaining is not None and total:
-            share = max(0.0, min(1.0, remaining / total))
-            color = WARNING if share < 0.15 or inactive else ACCENT
-            canvas.arc(cx, RING_Y, RING_RADIUS, 12, 0, 2 * math.pi * share, color)
-        if label:
-            size = fit_size(label, 38, 108)
-            draw_text(canvas, label, cx, RING_Y + 8 - size / 2, size, PRIMARY)
-            draw_text(canvas, unit, cx, RING_Y + 37, 11, MUTED, weight_ratio=0.17, tracking=0.16)
-        else:
-            canvas.rounded(cx - 22, RING_Y, 44, 8, 4, MUTED)
-    return canvas.png()
-
-
-def _gb_text(value: int | None) -> str:
-    if value is None:
-        return ""
-    gigabytes = value / 1_000_000_000
-    if gigabytes >= 10:
-        return _grouped(int(gigabytes))
-    # Truncated, never rounded up: the card must not promise traffic that is not there.
-    return f"{int(gigabytes * 10) / 10:.1f}".removesuffix(".0")
-
-
-def _days_text(seconds: int | None) -> str:
-    if seconds is None:
-        return ""
-    return _grouped(max(0, math.ceil(seconds / 86400)))
 
 
 def render_preview_svg(stats: DashboardStats) -> str:

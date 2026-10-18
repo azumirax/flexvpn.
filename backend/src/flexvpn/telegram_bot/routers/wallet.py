@@ -21,6 +21,7 @@ from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
     button,
+    discard_input,
     edit_or_send,
     keyboard,
     money_toman,
@@ -195,15 +196,17 @@ async def _topup_confirm(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     amount_rial: int,
-) -> None:
+) -> bool:
     try:
         _, bonus = await asyncio.to_thread(bot_domain.topup_quote, customer, amount_rial)
     except (WalletFeatureUnavailable, TransferLimit, ValueError):
         if isinstance(event, CallbackQuery):
             await answer(event, "این مبلغ مجاز نیست.", show_alert=True)
         else:
-            await event.answer("این مبلغ در محدوده مجاز نیست؛ مبلغ دیگری بفرستید.")
-        return
+            await event.answer(
+                "این مبلغ در محدوده مجاز نیست؛ مبلغ دیگری بفرستید.", reply_markup=_wallet_nav([])
+            )
+        return False
     text = p.screen(
         p.Title("receipt", "تأیید شارژ"),
         p.fields(
@@ -227,10 +230,9 @@ async def _topup_confirm(
         ]
     ]
     markup = _wallet_nav(rows, 3, "wallet:topup")
-    if isinstance(event, CallbackQuery):
-        await edit_or_send(event, text, markup)
-    else:
-        await event.answer(text, reply_markup=markup)
+    # Typed amounts get a fresh screen that also disarms the previous one.
+    await edit_or_send(event, text, markup)
+    return True
 
 
 @router.callback_query(F.data.startswith("tu-amt:"))
@@ -251,10 +253,12 @@ async def topup_amount(
     toman = parse_toman(message.text)
     if toman is None or toman <= 0:
         await message.answer(
-            f"{p.icon('warning')} مبلغ را فقط به عدد و به تومان بفرستید؛ مثلاً 500000"
+            f"{p.icon('warning')} مبلغ را فقط به عدد و به تومان بفرستید؛ مثلاً 500000",
+            reply_markup=_wallet_nav([]),
         )
         return
-    await _topup_confirm(message, customer, bot_domain, toman * 10)
+    if await _topup_confirm(message, customer, bot_domain, toman * 10):
+        discard_input(message)
 
 
 async def _topup_payment(
@@ -507,7 +511,8 @@ async def transfer_recipient(
         recipient = await asyncio.to_thread(bot_domain.transfer_recipient, customer, value)
     except (LookupError, ValueError, WalletFeatureUnavailable):
         await message.answer(
-            f"{p.icon('warning')} گیرنده با این شناسه پیدا نشد یا امکان دریافت ندارد."
+            f"{p.icon('warning')} گیرنده با این شناسه پیدا نشد یا امکان دریافت ندارد.",
+            reply_markup=_wallet_nav([]),
         )
         return
     await state.update_data(transfer_to=recipient.telegram_id)
@@ -521,7 +526,8 @@ async def transfer_recipient(
         ),
         p.line("اگر گیرنده درست است، مبلغ انتقال را به تومان بفرستید."),
     ).html()
-    await message.answer(text, reply_markup=_wallet_nav([], 3, "wallet:transfer"))
+    await edit_or_send(message, text, _wallet_nav([], 3, "wallet:transfer"))
+    discard_input(message)
 
 
 @router.message(WalletInput.transfer_amount)
@@ -535,18 +541,21 @@ async def transfer_amount(
     data = await state.get_data()
     recipient = data.get("transfer_to")
     if toman is None or toman <= 0 or not isinstance(recipient, int):
-        await message.answer("مبلغ را فقط به عدد و به تومان بفرستید.")
+        await message.answer("مبلغ را فقط به عدد و به تومان بفرستید.", reply_markup=_wallet_nav([]))
         return
     try:
         allowance = await asyncio.to_thread(bot_domain.transfer_allowance, customer)
         target = await asyncio.to_thread(bot_domain.transfer_recipient, customer, recipient)
     except (LookupError, ValueError, WalletFeatureUnavailable):
         await state.clear()
-        await message.answer("انتقال فعلاً در دسترس نیست.")
+        await message.answer("انتقال فعلاً در دسترس نیست.", reply_markup=_wallet_nav([]))
         return
     amount = toman * 10
     if not allowance["min_rial"] <= amount <= allowance["max_rial"]:
-        await message.answer("این مبلغ در محدوده مجاز انتقال نیست؛ مبلغ دیگری بفرستید.")
+        await message.answer(
+            "این مبلغ در محدوده مجاز انتقال نیست؛ مبلغ دیگری بفرستید.",
+            reply_markup=_wallet_nav([]),
+        )
         return
     # The confirmation is bound to this exact amount and recipient: an older confirm button
     # (shown for a different amount) can never execute the newest entry.
@@ -570,7 +579,9 @@ async def transfer_amount(
         p.line(p.Emoji("warning"), " لطفاً شناسه گیرنده را با دقت بررسی کنید؛ انتقال برگشت ندارد."),
         p.note("انتقال فقط از موجودی نقدی است؛ اعتبار هدیه قابل انتقال نیست."),
     ).html()
-    await message.answer(text, reply_markup=keyboard(rows))
+    # A fresh screen disarms an older confirmation for a different amount.
+    await edit_or_send(message, text, keyboard(rows))
+    discard_input(message)
 
 
 @router.callback_query(F.data.startswith("tr-ok:"), WalletInput.transfer_amount)
