@@ -33,8 +33,10 @@ app.conf.beat_schedule = {
 # payment task every 30 seconds), so a stale file means beat, broker or pool stopped working.
 HEARTBEAT = Path("/tmp/flexvpn-worker-heartbeat")
 # Two-key advisory locks live in a key space separate from the single-key financial locks.
+# Key 3 belongs to the `flexvpn.ops` provider executor (the pre-P5 provider task used it), so
+# alerts take key 5 and an old worker image left running cannot start provider writes.
 TASK_LOCK_CLASS = 830010
-TASK_LOCKS = {"payment": 1, "customer": 2, "subscription": 3, "backup": 4}
+TASK_LOCKS = {"payment": 1, "customer": 2, "backup": 4, "alerts": 5}
 
 _engines: dict[str, Engine] = {}
 _engines_lock = threading.Lock()
@@ -109,25 +111,17 @@ def backup_operations() -> None:
 
 @app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]
 def subscription_operations() -> None:
+    """Usage/time alerts, expiry notices and auto-renew evaluation only.
+
+    Every PasarGuard write and status poll runs in the separate `flexvpn.ops` service, the
+    single authoritative provider executor; this worker never calls the provider for writes.
+    """
     from flexvpn.subscription_alerts import maintenance
 
     engine = _engine()
-    with _exclusive(engine, "subscription") as acquired:
-        if not acquired:
-            return
-        maintenance(engine)
-        import os
-
-        from flexvpn.provisioning import maintenance as provider_maintenance
-
-        if os.environ.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1":
-            from flexvpn.paid_fulfillment import maintenance as paid_maintenance
-
-            paid_maintenance(engine)
-            provider_maintenance(engine)
-            from flexvpn.service_lifecycle import revocation_maintenance
-
-            revocation_maintenance(engine)
+    with _exclusive(engine, "alerts") as acquired:
+        if acquired:
+            maintenance(engine)
 
 
 @app.task(name="flexvpn.payment_operations")  # type: ignore[untyped-decorator]

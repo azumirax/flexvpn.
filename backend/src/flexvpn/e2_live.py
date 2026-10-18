@@ -161,27 +161,35 @@ class LiveRun:
 
     async def guard(
         self, *, require_account: bool = True
-    ) -> tuple[ProviderBinding, ProviderAccountSnapshot | None]:
+    ) -> tuple[ProviderBinding | None, ProviderAccountSnapshot | None]:
         data = self.read()
         with Session(self.engine, expire_on_commit=False) as session:
             binding = session.get(ProviderBinding, UUID(data["subscription_id"]))
             sub = session.get(Subscription, UUID(data["subscription_id"]))
             connection = session.get(ProviderConnection, UUID(data["connection_id"]))
             op = session.get(ProviderOperation, UUID(data["operation_id"]))
+            # New provisions bind only inside the executor, so before delivery there may be none.
+            unbound = binding is None and not require_account and sub is not None
             if (
-                binding is None
-                or sub is None
+                sub is None
                 or connection is None
                 or op is None
                 or op.business_key != UUID(data["run_id"])
-                or binding.operation_id != op.id
                 or op.subscription_id != sub.id
                 or sub.user_id != UUID(data["user_id"])
-                or connection.id != binding.provider_connection_id
-                or binding.endpoint != ORIGIN
                 or connection.endpoint != ORIGIN
                 or not connection.enabled
-                or binding.group_external_id != data["group_id"]
+                or (unbound and sub.provider_connection_id != connection.id)
+                or (
+                    not unbound
+                    and (
+                        binding is None
+                        or binding.operation_id != op.id
+                        or connection.id != binding.provider_connection_id
+                        or binding.endpoint != ORIGIN
+                        or binding.group_external_id != data["group_id"]
+                    )
+                )
             ):
                 raise ValueError("Run ownership guard failed")
             account_id = sub.provider_account_id
@@ -195,6 +203,7 @@ class LiveRun:
             return binding, None
         if not account_id or not data.get("provider_id"):
             raise ValueError("Positively tracked provider ID required")
+        assert binding is not None
         snapshot = await adapter.read_account(account_id)
         provisioning._owned(snapshot, binding, account_id)
         return binding, snapshot
@@ -421,7 +430,7 @@ class LiveRun:
                 (self.directory / "test-subscription.txt").unlink(missing_ok=True)
                 return {"provider_id": data["provider_id"], "cleanup": "reconciled_not_found"}
         binding, snapshot = await self.guard()
-        assert snapshot is not None
+        assert binding is not None and snapshot is not None
         adapter = self.factory(ORIGIN, "secret://pasarguard/e2-test")
         # Reverse On Hold is exercised only here, immediately before cleanup.
         await self.guard()

@@ -1,6 +1,14 @@
 # AGENTS.md — FlexVPN Contributor Instructions
 Applies to the entire repository. Always read `FLEXVPN_SPEC.md` AND `docs/REQUIREMENTS_TRACEABILITY.md` before coding. The specification is the authoritative list of approved features, payment boundaries and design decisions; the 89-item register prevents omissions.
 
+## New owner-approved P5 documentation (2026-10-15) — approval gated
+
+A NEW, separate phase P5 is planned in [docs/P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md](docs/P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md), following actual PasarGuard + Telegram trial testing. **READ THE ENTIRE DOCUMENT before any P5 planning, prompts, implementation or related advice.** It records all 14 owner issues, X01–X12 findings, the exact 8-character random PasarGuard username rule, manual provider refresh + 2–5 minute background polling, complete button audit, per-installation branding and byte-precise PasarGuard quotas. The work is split into exactly three sequential substantial parts.
+
+**Current authorization = documentation/planning ONLY, not implementation.** After the owner separately confirms this saved documentation, an assistant may provide the requested Part 1 prompt; that prompt must make Claude explain the proposed Part 1 and wait for ANOTHER explicit owner approval **before editing code**. Parts 2 and 3 each require their own explicit explanation and coding approval. No unapproved PR creation/merge or production deployment.
+
+Historical P1–P4 milestones below remain historical and P3's 200-user load gate remains DEFERRED/UNVERIFIED; the later 2026-10-15 owner decision creates P5 without turning the former four-phase record into five retrospectively. Large simultaneous-user capacity testing (50/100/200/500/1000) is **out of P5 scope**; safety-focused concurrency tests are still necessary.
+
 ## Active post-Phase-6 quality and launch roadmap (owner re-prioritized 2026-10-14)
 
 For ANY work concerning bot speed/CPU, global DB locks, rendering, Telegram native UI,

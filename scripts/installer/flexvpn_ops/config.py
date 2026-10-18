@@ -308,7 +308,21 @@ def redacted_env(values: dict[str, str]) -> dict[str, str]:
 
 # -- generated Compose override ------------------------------------------------------------
 
-BACKEND_SERVICES = ("migrate", "setup", "api", "worker", "bot")
+BACKEND_SERVICES = ("migrate", "setup", "api", "worker", "ops", "bot")
+
+
+def compose_defines(app_dir: Path, service: str) -> bool:
+    """Whether the checked-out compose.yaml has this service (older releases have no `ops`).
+
+    An override must never introduce a service the base file lacks: Compose would run it
+    with the image's default command."""
+    try:
+        text = (app_dir / "compose.yaml").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return re.search(rf"(?m)^  {re.escape(service)}:\s*$", text) is not None
+
+
 WEB_SERVICES = ("admin", "payment")
 VOLUMES = ("postgres", "redis", "configuration", "private-files", "backups")
 
@@ -358,6 +372,8 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
             "PASARGUARD_E2_TEST_PANEL_ORIGIN": "${PASARGUARD_E2_TEST_PANEL_ORIGIN}",
             "PASARGUARD_E2_TEST_API_KEY": "${PASARGUARD_E2_TEST_API_KEY}",
         }
+    has_ops = compose_defines(instance.app_dir, "ops")
+    mutations = {"FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"}
     lifetime = env_values.get("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS") or "600"
     per_service: dict[str, dict[str, str]] = {
         "migrate": {},
@@ -372,11 +388,10 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
             **backup_env,
             **provider_env,
         },
-        "worker": {
-            "FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}",
-            **backup_env,
-            **provider_env,
-        },
+        # Auto-renew availability checks read the panel; writes happen only in `ops` (in the
+        # worker for releases that predate it).
+        "worker": {**({} if has_ops else mutations), **backup_env, **provider_env},
+        "ops": {**mutations, **provider_env},
         "bot": {**provider_env},
     }
     lines = [
@@ -399,6 +414,8 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
         *label_block(6),
     ]
     for service in BACKEND_SERVICES:
+        if service == "ops" and not has_ops:
+            continue
         lines += [
             f"  {service}:",
             f"    image: {_q(images['backend'] + ':' + tag)}",
@@ -413,7 +430,7 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
             lines.append(f"      {key}: {_q(value)}")
         if service == "api":
             lines.append(f"    ports: !override [{_q('127.0.0.1:' + str(ports['api']) + ':8000')}]")
-        if service in ("api", "worker", "bot"):
+        if service in ("api", "worker", "ops", "bot"):
             lines.append("    restart: unless-stopped")
     for service in WEB_SERVICES:
         internal = 3001 if service == "admin" else 3002

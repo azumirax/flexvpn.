@@ -388,3 +388,39 @@ def test_replacement_purchase_verifies_before_finance_and_replays_offline(
     with Session(engine) as s:
         assert count(s, PaymentAttempt) == count(s, OrderFunding) == 2
         assert count(s, WalletHold) == count(s, OrderSettlement) == count(s, JournalEntry) == 0
+
+
+def test_ops_executor_delivers_a_paid_order_once_without_wallet_side_effects(
+    engine, data, configured
+):
+    """P5: the accepted order is fulfilled by the ops executor on commit; money is unchanged."""
+    import time
+
+    from flexvpn import ops
+
+    panel, oid = configured
+    fund(engine, data, configured, wallet=True)
+    with Session(engine) as s:
+        journal = count(s, JournalEntry)
+
+    async def main():
+        stopping = asyncio.Event()
+        task = asyncio.create_task(
+            ops.run(engine, panel.factory, mutations=True, stopping=stopping, sweep_seconds=0.2)
+        )
+        started = time.perf_counter()
+        while True:
+            with Session(engine) as s:
+                row = s.get(PaidFulfillment, oid)
+                if row is not None and row.state == "delivered":
+                    break
+            assert time.perf_counter() - started < 5
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.3)  # a duplicate claim would have been dispatched by now
+        stopping.set()
+        await task
+
+    asyncio.run(main())
+    with Session(engine) as s:
+        assert panel.posts == 1 and count(s, JournalEntry) == journal
+        assert s.get(ServiceOrder, oid).status == "paid"

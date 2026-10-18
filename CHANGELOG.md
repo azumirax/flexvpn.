@@ -8,6 +8,19 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Added
+- P5 Part 1: new `ops` service (`python -m flexvpn.ops`), the single PasarGuard executor.
+  It wakes on commit-time PostgreSQL notifications (5 s recovery sweep), keeps one keep-alive
+  HTTPS pool per panel, and runs provider writes and status polls in separate bounded slots.
+  A trial, admin-created service, paid order or link rotation no longer waits for one or two
+  60-second worker cycles. New provider accounts get an 8-character random username checked
+  against the database and the panel before the only create request; existing accounts keep
+  their names. Status polls follow the service state (On Hold about every minute, active
+  every 2.5-3.5 minutes, expired/disabled every 30 minutes, failures back off) and a
+  customer status refresh backend reads the panel on request (button in Part 2). Urgent
+  Telegram notices have their own lane ahead of broadcasts. Migration `0026_p5_ops_engine`.
+  **Upgrading with an older manager:** `ops` starts with the worker automatically; afterwards
+  run `sudo flexvpn repair` once so the new manager labels and manages it like the other
+  services.
 - P4 installer wizard: one question at a time with parts and progress, short help, defaults,
   `<` Back to every pre-apply question (optional, conditional and hidden ones included), `?`
   help, numbered review with edit and re-validation of dependent answers; secrets are kept or

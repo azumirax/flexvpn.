@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from flexvpn_ops import OFFICIAL_REPOSITORY, backup, docker, health, install, manifest, proxy, system
+from flexvpn_ops import OFFICIAL_REPOSITORY, backup, health, install, manifest, proxy, system
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.manifest import Instance
 from flexvpn_ops.system import CommandError, Runner
@@ -172,7 +172,7 @@ def show_plan(ui: UI, instance: Instance, plan: UpdatePlan) -> None:
             "Check health, free space and payment/review activity",
             "Put the customer bot in maintenance mode (unless it already is)",
             "Check out the target and build new images (the old version keeps running)",
-            "Stop only this instance's API, worker, web apps and bot",
+            "Stop only this instance's API, worker, provider executor, web apps and bot",
             "Create and verify a full pre-update backup",
             "Apply database migrations",
             "Start the new version and wait for health checks",
@@ -268,8 +268,8 @@ def apply(
 
     ui.section("Stop and back up")
     stopped_at = manifest.now()
-    running = compose.running() or [name for name in docker.WRITERS if name != "bot"]
-    compose.run("stop", *docker.WRITERS, timeout=300)
+    running = compose.running() or [name for name in compose.writers() if name != "bot"]
+    compose.run("stop", *compose.writers(), timeout=300)
     try:
         snapshot = backup.create(instance, compose, runner, ui, kind="pre-update", writers_stopped=True)
     except backup.BackupError as error:
@@ -317,6 +317,7 @@ def apply(
         return 2
 
     ui.section("Start")
+    running = compose.with_companions(running)
     compose.start(running, check=False)
     result = health.wait_ready(instance, compose)
     bot_ok, bot_detail = (

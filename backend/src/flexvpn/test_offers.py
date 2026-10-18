@@ -166,6 +166,31 @@ def manage_offer(
     return offer
 
 
+def _generation(session: Session, user_id: UUID, offer_id: UUID) -> int:
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(TestOfferReset)
+            .where(
+                TestOfferReset.user_id == user_id,
+                or_(TestOfferReset.offer_id == offer_id, TestOfferReset.offer_id.is_(None)),
+            )
+        )
+        or 0
+    )
+
+
+def current_grant(session: Session, user_id: UUID, offer_id: UUID) -> TestGrant | None:
+    """The customer's grant for this offer since the latest Admin reset, if any."""
+    return session.scalar(
+        select(TestGrant).where(
+            TestGrant.user_id == user_id,
+            TestGrant.offer_id == offer_id,
+            TestGrant.reset_generation == _generation(session, user_id, offer_id),
+        )
+    )
+
+
 def claim(
     session: Session, actor: VerifiedCustomerPrincipal, offer_id: UUID, *, source_id: UUID
 ) -> TestGrant:
@@ -201,24 +226,8 @@ def claim(
     assert user is not None
     if user.created_at + timedelta(seconds=policy.min_account_age_seconds) > now(session):
         raise ValueError("Customer not eligible")
-    generation = (
-        session.scalar(
-            select(func.count())
-            .select_from(TestOfferReset)
-            .where(
-                TestOfferReset.user_id == user_id,
-                or_(TestOfferReset.offer_id == offer_id, TestOfferReset.offer_id.is_(None)),
-            )
-        )
-        or 0
-    )
-    if session.scalar(
-        select(TestGrant.id).where(
-            TestGrant.user_id == user_id,
-            TestGrant.offer_id == offer_id,
-            TestGrant.reset_generation == generation,
-        )
-    ):
+    generation = _generation(session, user_id, offer_id)
+    if current_grant(session, user_id, offer_id) is not None:
         raise ValueError("Offer already claimed")
     grant = TestGrant(
         user_id=user_id,

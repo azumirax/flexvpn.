@@ -33,7 +33,7 @@ from flexvpn_ops.system import CommandError, Runner
 from flexvpn_ops.ui import UI, Abort
 
 DOCS = "https://github.com/azumirax/flexvpn./blob/main/docs"
-SERVICES = ("api", "worker", "bot", "admin", "payment", "db", "redis")
+SERVICES = ("api", "worker", "ops", "bot", "admin", "payment", "db", "redis")
 ERROR_PATTERN = re.compile(r"error|critical|fatal|traceback|exception|panic|refused|denied", re.I)
 TOKEN_PATTERN = re.compile(r"\b\d{5,20}:[A-Za-z0-9_-]{30,}\b")
 CARD_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){12,15}(\d{4})(?!\d)")
@@ -193,7 +193,7 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
     )
     ui.section("Services")
     rows = [("Service", "State", "Health")]
-    for name in ("db", "redis", "api", "worker", "admin", "payment", "bot"):
+    for name in ("db", "redis", "api", "worker", "ops", "admin", "payment", "bot"):
         state = result.services.get(name, {})
         rows.append((name, state.get("state", "missing") or "missing", state.get("health") or "-"))
     ui.table(rows)
@@ -211,7 +211,8 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
 
 DISRUPTION = {
     "api": "the Admin, the payment Mini App and SMS webhooks stop responding",
-    "worker": "payment matching, expirations, backups and provider jobs pause",
+    "worker": "payment matching, expirations, alerts and backups pause",
+    "ops": "PasarGuard provisioning, link changes, deletions and status refresh pause",
     "bot": "the Telegram bot stops answering customers and admins",
     "admin": "the Admin web app is unavailable",
     "payment": "customers cannot open the payment Mini App",
@@ -227,7 +228,7 @@ def cmd_service(args: argparse.Namespace, ui: UI, runner: Runner, instance: Inst
         if name not in SERVICES:
             ui.fail(f"Unknown service '{name}'. Choose from: {', '.join(SERVICES)}")
             return 2
-    targets = services or list(SERVICES)
+    targets = services or [name for name in SERVICES if compose.defines(name)]
     if args.action in ("stop", "restart"):
         ui.warn(f"{args.action.capitalize()} affects only instance '{instance.name}':")
         for name in targets:
@@ -485,7 +486,7 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             origin = config.https_origin(origin)
             key = ui.ask_secret("PasarGuard API key", validate=config.api_key)
             values.update(PASARGUARD_E2_TEST_PANEL_ORIGIN=origin, PASARGUARD_E2_TEST_API_KEY=key)
-            restart = ("api", "worker", "bot")
+            restart = ("api", "worker", "ops", "bot")
             ui.info("In the Admin, the provider connection must use this exact URL and secret://pasarguard/e2-test.")
         elif action == "clear-pasarguard":
             values.update(
@@ -493,7 +494,7 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
                 PASARGUARD_E2_TEST_API_KEY="",
                 FLEXVPN_PROVIDER_MUTATIONS_ENABLED="0",
             )
-            restart = ("api", "worker", "bot")
+            restart = ("api", "worker", "ops", "bot")
         elif action == "set-backup-bot":
             token = ui.ask_secret("Backup bot token", validate=config.bot_token)
             chat = args.chat_id or ui.ask("Backup chat ID", validate=lambda v: str(config.chat_id(v)))
@@ -512,13 +513,13 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
                 if not values.get("PASARGUARD_E2_TEST_API_KEY"):
                     ui.fail("Configure the PasarGuard credentials first: sudo flexvpn config set-pasarguard")
                     return 1
-                ui.warn("Enabling provider mutations lets the worker create, renew, disable and delete")
+                ui.warn("Enabling provider mutations lets the ops service create, renew, disable and delete")
                 ui.warn("real PasarGuard users for paid orders. Enable only after verifying a test node.")
                 if not (args.yes or ui.type_to_confirm("enable", "This changes live VPN accounts.")):
                     ui.warn("Unchanged.")
                     return 1
             values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "1" if args.state == "enable" else "0"
-            restart = ("worker",)
+            restart = ("ops",)
         elif action == "proxy-apply":
             try:
                 outcome = proxy.apply(instance, runner, ui)
@@ -532,6 +533,8 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             config.write_env(instance.env_file, values, instance)
         install.write_override(instance)
         compose.run("config", "--quiet", timeout=120)
+        # Releases before the ops service read the provider settings in the worker.
+        restart = tuple(dict.fromkeys(n if compose.defines(n) else "worker" for n in restart))
         ui.info(f"Applying: recreate {', '.join(restart)}")
         compose.run("up", "-d", "--no-deps", "--wait", "--wait-timeout", "300", *restart, timeout=900)
         if action == "set-ports":
@@ -789,7 +792,7 @@ def cmd_backup(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         with instance.lock():
             running = compose.running()
             if args.consistent:
-                compose.run("stop", *docker.WRITERS, timeout=300)
+                compose.run("stop", *compose.writers(), timeout=300)
             try:
                 snapshot = backup.create(instance, compose, runner, ui, kind="manual", writers_stopped=args.consistent)
             finally:
@@ -1025,7 +1028,7 @@ def cmd_repair(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         install.ensure_proxy_trust(instance, compose, runner)
         if not install.images_present(instance, runner):
             install.build_images(instance, compose, runner, ui)
-        wanted = ["db", "redis", "api", "worker", "admin", "payment"]
+        wanted = compose.with_companions(["db", "redis", "api", "worker", "admin", "payment"])
         if instance.settings.get("start_bot", True):
             wanted.append("bot")
         compose.start(wanted, check=False)

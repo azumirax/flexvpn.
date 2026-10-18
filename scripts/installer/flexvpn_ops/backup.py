@@ -408,8 +408,8 @@ def restore(
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     retained = f"flexvpn_before_restore_{stamp}"
     ui.info("Stopping this instance's application services ...")
-    running = compose.running() or [name for name in docker.WRITERS if name != "bot"]
-    compose.run("stop", *docker.WRITERS, timeout=300)
+    running = compose.running() or [name for name in compose.writers() if name != "bot"]
+    compose.run("stop", *compose.writers(), timeout=300)
     _admin_sql(
         compose,
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'flexvpn' AND pid <> pg_backend_pid()",
