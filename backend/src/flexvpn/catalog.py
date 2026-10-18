@@ -12,6 +12,7 @@ from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.models import Product, ProductCategory, ProductVersion
+from flexvpn.traffic_units import NEW_UNIT
 
 
 class Availability(StrEnum):
@@ -41,6 +42,9 @@ class VersionInput(BaseModel):
     cost_per_gb_rials: int = Field(strict=True, ge=0, le=2**63 - 1)
     availability: Availability = Availability.AVAILABLE
     profile_id: UUID | None = None
+    # Explicit operator choice to put a disabled (never an archived) product on sale together
+    # with this publication; publishing alone never re-enables a product.
+    activate_product: bool = Field(default=False, strict=True)
 
 
 def _authorize(session: Session, actor: AuthenticatedAdmin, permission: PermissionCode) -> None:
@@ -180,9 +184,13 @@ def set_product_state(
     actor: AuthenticatedAdmin,
     product_id: UUID,
     state: Availability,
+    *,
+    expected: Availability | None = None,
 ) -> Product:
     _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
     product = _product(session, product_id)
+    if expected is not None and product.state != expected:
+        raise ValueError("Product state changed; reload and try again")
     if product.state == Availability.ARCHIVED and state != Availability.ARCHIVED:
         raise ValueError("Archival is permanent")
     if state == Availability.AVAILABLE:
@@ -203,11 +211,15 @@ def publish_version(
 
     Lock the stable product row to serialize numbering and selection across processes.
     Unavailable snapshots withdraw selection; availability changes require a new version.
+    New versions sell GiB (P5-U01). The product's own state changes only with
+    `activate_product`, which re-runs the same validation as an explicit state change.
     """
     _authorize(session, actor, PermissionCode.PRICING_MANAGE)
     product = _product(session, product_id)
     if product.state == Availability.ARCHIVED:
         raise ValueError("Archived product cannot receive versions")
+    if data.activate_product and data.availability != Availability.AVAILABLE:
+        raise ValueError("Only a sellable publication can activate the product")
     from flexvpn.provisioning import _profile
 
     profile = None
@@ -233,7 +245,8 @@ def publish_version(
         product_id=product_id,
         version_number=number + 1,
         is_current=data.availability == Availability.AVAILABLE,
-        **data.model_dump(exclude={"profile_id"}),
+        traffic_unit_bytes=NEW_UNIT,
+        **data.model_dump(exclude={"profile_id", "activate_product"}),
     )
     session.add(version)
     session.flush()
@@ -246,6 +259,8 @@ def publish_version(
         create_mapping(session, actor, version.id, profile.provider_group_id, profile_id=profile.id)
     _event(session, actor, AuditAction.VERSION_PUBLISHED, AuditTarget.PRODUCT_VERSION, version.id)
     _event(session, actor, AuditAction.VERSION_SELECTED, AuditTarget.PRODUCT_VERSION, version.id)
+    if data.activate_product and product.state != Availability.AVAILABLE:
+        set_product_state(session, actor, product_id, Availability.AVAILABLE)
     return version
 
 
@@ -411,3 +426,118 @@ def read_historical_version(
     if version is None:
         raise LookupError("Product version not found")
     return version
+
+
+# ------------------------------------------------------------------ readiness (A1, Admin only)
+
+# Why a product is not in the customer shop, in the selector's own order. Advisory reasons for
+# later checkout stages (stock, bank, provider writes) are reported where they actually apply.
+READINESS_LIMIT = 500
+
+
+def product_readiness(session: Session, actor: AuthenticatedAdmin) -> list[dict[str, object]]:
+    """Read-only, bounded explanation of catalog visibility; no endpoints, secrets or bank data.
+
+    `sellable` is the authoritative selector (`resolve_current_version`); `reasons` only
+    explains a False, so the two can never disagree silently (tested).
+    """
+    from flexvpn.models import (
+        ProductInventory,
+        ProductProviderMapping,
+        ProviderConnection,
+        ProviderGroup,
+        ProvisioningProfile,
+    )
+    from flexvpn.traffic_units import NEW_UNIT
+
+    require_admin_permission(session, actor, PermissionCode.CATALOG_READ)
+    rows = session.execute(
+        select(Product, ProductCategory)
+        .join(ProductCategory, ProductCategory.id == Product.category_id)
+        .where(Product.state != Availability.ARCHIVED)
+        .order_by(ProductCategory.display_order, ProductCategory.id, Product.name, Product.id)
+        .limit(READINESS_LIMIT)
+    ).all()
+    result: list[dict[str, object]] = []
+    for product, category in rows:
+        reasons: list[str] = []
+        notes: list[str] = []
+        if category.state != Availability.AVAILABLE:
+            reasons.append(f"category_{category.state}")
+        if product.state != Availability.AVAILABLE:
+            reasons.append(f"product_{product.state}")
+        version = session.scalar(
+            select(ProductVersion).where(
+                ProductVersion.product_id == product.id, ProductVersion.is_current.is_(True)
+            )
+        )
+        if version is None:
+            reasons.append("no_current_version")
+        else:
+            if version.traffic_unit_bytes != NEW_UNIT:
+                notes.append("legacy_decimal_unit")
+            mapping = session.scalar(
+                select(ProductProviderMapping).where(
+                    ProductProviderMapping.product_version_id == version.id,
+                    ProductProviderMapping.enabled.is_(True),
+                )
+            )
+            if mapping is None:
+                reasons.append("no_mapping")
+            else:
+                profile = (
+                    session.get(ProvisioningProfile, mapping.profile_id)
+                    if mapping.profile_id
+                    else None
+                )
+                group = session.get(ProviderGroup, mapping.provider_group_id)
+                connection = (
+                    session.get(ProviderConnection, group.provider_connection_id) if group else None
+                )
+                if profile is None:
+                    reasons.append("profile_missing")
+                elif not profile.enabled:
+                    reasons.append("profile_disabled")
+                if profile is not None and profile.provider_group_id != mapping.provider_group_id:
+                    reasons.append("profile_group_mismatch")
+                if group is None or not group.enabled:
+                    reasons.append("group_disabled")
+                elif group.verified_at is None:
+                    reasons.append("group_unverified")
+                if connection is None or not connection.enabled:
+                    reasons.append("connection_disabled")
+                elif (
+                    group is not None
+                    and group.verified_at is not None
+                    and group.verified_origin != connection.endpoint
+                ):
+                    reasons.append("group_origin_mismatch")
+                if (
+                    profile is not None
+                    and connection is not None
+                    and profile.provider_connection_id != connection.id
+                ):
+                    reasons.append("profile_connection_mismatch")
+        stock = session.get(ProductInventory, product.id)
+        if stock is not None and stock.enabled and stock.available <= 0:
+            notes.append("sold_out_at_checkout")
+        sellable = resolve_current_version(session, product.id) is not None
+        if not sellable and not reasons:
+            reasons.append("unknown")  # selector and explanation disagree: never hidden
+        result.append(
+            {
+                "product_id": product.id,
+                "product_name": product.name,
+                "product_state": product.state,
+                "category_id": category.id,
+                "category_name": category.name,
+                "category_state": category.state,
+                "version_number": version.version_number if version else None,
+                "traffic_bytes": version.traffic_bytes if version else None,
+                "traffic_unit_bytes": version.traffic_unit_bytes if version else None,
+                "sellable": sellable,
+                "reasons": [] if sellable else reasons,
+                "notes": notes,
+            }
+        )
+    return result

@@ -22,6 +22,7 @@ from test_refunds import policy as refund_policy
 from flexvpn import business_reports, catalog, orders, promotions, referrals, refunds
 from flexvpn.access import PermissionCode as P
 from flexvpn.business_reports import GB_BYTES, order_cogs, profit_totals
+from flexvpn.traffic_units import GIB
 from flexvpn.models import (
     OrderSettlement,
     PaymentAllocation,
@@ -33,8 +34,11 @@ from flexvpn.payment_settlement import settle_wallet_order
 
 pytestmark = pytest.mark.integration
 PRICE = 500_001
-TRAFFIC = 10_000_000_001  # catalog fixture: just over 10 decimal GB
-COST = 15_000  # rial per GB in the fixture's immutable version
+TRAFFIC = 10_000_000_001  # catalog fixture: just over 10 decimal GB worth of bytes
+COST = 15_000  # rial per gig in the fixture's immutable version
+# The fixture publishes through today's catalog, so its version (and orders) cost per GiB;
+# legacy decimal-GB cost keeps its own regression in test_p5_part3_quota.py.
+UNIT = GIB
 DISCOUNT = 100_001
 
 
@@ -59,7 +63,7 @@ def test_partial_gb_cogs_is_exact_and_rounds_half_up():
 def test_purchase_discount_mixed_funding_commission_refund_and_credit(
     engine, setup, data, phase2_owner, phase2_browser
 ):
-    cogs = order_cogs(TRAFFIC, COST)
+    cogs = order_cogs(TRAFFIC, COST, UNIT)
     with Session(engine) as s, s.begin():
         # Promotional credit granted by an admin is a ledger expense at grant time.
         grant(s, phase2_owner, data.actor.user_id, amount=100_000)
@@ -148,7 +152,7 @@ def test_purchase_discount_mixed_funding_commission_refund_and_credit(
 def test_renewal_costs_only_new_bytes_and_snapshot_survives_catalog_edit(
     engine, data, phase2_owner
 ):
-    cogs = order_cogs(TRAFFIC, COST)
+    cogs = order_cogs(TRAFFIC, COST, UNIT)
     with Session(engine) as s, s.begin():
         first = wallet_order(s, data, cash=2 * PRICE)
         sub = deliver(s, phase2_owner, data, first)
@@ -181,7 +185,7 @@ def test_renewal_costs_only_new_bytes_and_snapshot_survives_catalog_edit(
 def test_refund_recognized_in_decision_period_once_despite_payout(
     engine, setup, data, phase2_owner
 ):
-    cogs = order_cogs(TRAFFIC, COST)
+    cogs = order_cogs(TRAFFIC, COST, UNIT)
     oid = bank_order(engine, setup, data, phase2_owner)
     with Session(engine) as s, s.begin():
         sub = deliver(s, phase2_owner, data, oid)  # entitlement applied: cost really incurred

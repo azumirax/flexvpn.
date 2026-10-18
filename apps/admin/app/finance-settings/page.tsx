@@ -196,7 +196,7 @@ function RefundSettings() {
           <dl className="facts">
             <dt>درخواست توسط مشتری</dt><dd>{data.enabled ? <Badge tone="good">فعال</Badge> : <Badge>غیرفعال</Badge>}</dd>
             <dt>مهلت از تسویه</dt><dd>{formatDuration(data.time_seconds)}</dd>
-            <dt>سقف مصرف</dt><dd>{formatBytes(data.traffic_bytes)}</dd>
+            <dt>سقف مصرف</dt><dd>{(data.traffic_bytes / 1_000_000).toLocaleString("fa-IR")} مگابایت دهدهی ({formatBytes(data.traffic_bytes)})</dd>
           </dl>
         </Setting>
       ) : null}

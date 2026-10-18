@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import jdatetime
 
+from flexvpn.traffic_units import GIB, gib_text, mib_text
+
 TEHRAN = ZoneInfo("Asia/Tehran")
 LRI, PDI = "⁦", "⁩"
 
@@ -20,9 +22,15 @@ def ltr(value: object) -> str:
 
 
 def bytes_text(value: int | None) -> str:
+    """Binary units, as PasarGuard and VPN clients show them: 1 گیگ = 1 GiB (P5-U01).
+
+    A legacy decimal 30 GB entitlement is shown truthfully as 27.94 گیگ, never as 30.
+    """
     if value is None:
         return "اطلاعات تازه در دسترس نیست"
-    return f"{value / 1_000_000_000:.2f}".rstrip("0").rstrip(".") + " گیگابایت"
+    if value == 0 or value >= GIB:
+        return f"{gib_text(value)} گیگ"
+    return f"{mib_text(value)} مگ"
 
 
 def _jalali(value: datetime, pattern: str) -> str:

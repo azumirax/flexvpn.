@@ -31,7 +31,7 @@ def test_roundtrip_head_and_drift(engine):
     assert not {"orders.read", "resellers.read", "resellers.manage"} & keys
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0026_p5_ops_engine"})
+    assert migration_heads() == frozenset({"0027_p5_part3"})
 
 
 def test_existing_orders_and_grants_are_preserved(engine, data, phase2_owner):
@@ -89,4 +89,4 @@ def test_downgrade_refuses_to_discard_reseller_history(engine, data, phase2_owne
         command.downgrade(config(), PREVIOUS)
     with engine.connect() as connection:
         version = connection.scalar(text("SELECT version_num FROM alembic_version"))
-    assert version == "0026_p5_ops_engine"
+    assert version == "0027_p5_part3"

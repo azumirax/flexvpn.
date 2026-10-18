@@ -9,10 +9,11 @@ import { useAdmin } from "../../components/session";
 import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
 import { AVAILABILITY, label } from "../../lib/format";
-import { sortOrder } from "../../lib/catalog";
+import { NOTES, REASONS, sortOrder } from "../../lib/catalog";
 
 interface Category { id: string; name: string; description: string | null; display_order: number; state: string }
 interface Product { id: string; name: string; state: string }
+interface Readiness { product_id: string; sellable: boolean; reasons: string[]; notes: string[] }
 
 function tone(state: string): "good" | "warn" | "neutral" {
   return state === "available" ? "good" : state === "disabled" ? "warn" : "neutral";
@@ -55,8 +56,9 @@ function StateControl({ path, name, state, kind, onDone }: { path: string; name:
   const [target, setTarget] = useState<string | null>(null);
   const options = ["available", "disabled", "archived"].filter((value) => value !== state);
   const submit = async () => {
-    if (!target) return;
-    const result = await action.run("POST", path, { state: target });
+    if (!target || action.busy) return;
+    // expected_state: a stale screen or a second submit gets a conflict, never a silent change.
+    const result = await action.run("POST", path, kind === "پلن" ? { state: target, expected_state: state } : { state: target });
     if (result.ok) {
       setTarget(null);
       onDone();
@@ -77,7 +79,9 @@ function StateControl({ path, name, state, kind, onDone }: { path: string; name:
               ? `${kind} «${name}» برای همیشه بایگانی می‌شود و دیگر فعال نخواهد شد. تاریخچهٔ سفارش‌ها و سرویس‌ها حفظ می‌شود.`
               : target === "disabled"
                 ? `${kind} «${name}» از فروش و نمایش در ربات خارج می‌شود؛ سرویس‌های فعلی کاربران تغییر نمی‌کند.`
-                : `${kind} «${name}» دوباره در دسترس می‌شود.`
+                : kind === "پلن"
+                  ? `پلن «${name}» در دسترس می‌شود و اگر دسته‌اش فعال و نسخهٔ فعلی‌اش قابل‌فروش با پروفایل معتبر باشد، در ربات نمایش داده می‌شود. سرور این شرایط را دوباره بررسی می‌کند.`
+                  : `${kind} «${name}» دوباره در دسترس می‌شود.`
           }
           confirmLabel="ثبت تغییر"
           danger={target === "archived"}
@@ -91,7 +95,7 @@ function StateControl({ path, name, state, kind, onDone }: { path: string; name:
   );
 }
 
-function CategoryBlock({ category, canManage, onChanged }: { category: Category; canManage: boolean; onChanged: () => void }) {
+function CategoryBlock({ category, canManage, readiness, onChanged }: { category: Category; canManage: boolean; readiness: Record<string, Readiness>; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -105,6 +109,7 @@ function CategoryBlock({ category, canManage, onChanged }: { category: Category;
       setName("");
       setAdding(false);
       products.reload();
+      onChanged();
     }
   };
   return (
@@ -129,9 +134,25 @@ function CategoryBlock({ category, canManage, onChanged }: { category: Category;
         <LoadGate status={products.status === "ready" && !products.data ? "loading" : products.status} onRetry={products.reload}>
           <ul className="list-plain">
             {products.data?.map((product) => (
-              <li key={product.id} className="row">
-                <Link href={`/catalog/products/${product.id}`}><strong>{product.name}</strong></Link>
-                <Badge tone={tone(product.state)}>{label(AVAILABILITY, product.state)}</Badge>
+              <li key={product.id} className="stack product-row">
+                <div className="row">
+                  <Link href={`/catalog/products/${product.id}`}><strong>{product.name}</strong></Link>
+                  <Badge tone={tone(product.state)}>{label(AVAILABILITY, product.state)}</Badge>
+                  {readiness[product.id]?.sellable ? <Badge tone="good">در ربات قابل خرید</Badge> : null}
+                  {canManage ? (
+                    <StateControl
+                      path={`/api/admin/catalog/products/${product.id}/state`}
+                      name={product.name}
+                      state={product.state}
+                      kind="پلن"
+                      onDone={() => { products.reload(); onChanged(); }}
+                    />
+                  ) : null}
+                </div>
+                {readiness[product.id] && !readiness[product.id].sellable && product.state !== "archived" ? (
+                  <Notice tone="warn">در ربات دیده نمی‌شود: {readiness[product.id].reasons.map((code) => REASONS[code] ?? code).join("؛ ")}</Notice>
+                ) : null}
+                {readiness[product.id]?.notes.map((code) => <p key={code} className="muted">{NOTES[code] ?? code}</p>)}
               </li>
             ))}
           </ul>
@@ -157,20 +178,23 @@ function CategoryBlock({ category, canManage, onChanged }: { category: Category;
 export default function Catalog() {
   const { profile } = useAdmin();
   const categories = useLoad<Category[]>("/api/admin/catalog/categories?include_unavailable=true");
+  const readiness = useLoad<Readiness[]>("/api/admin/catalog/readiness");
   const [creating, setCreating] = useState(false);
   const canManage = profile.permissions.includes("catalog.manage");
+  const byProduct = Object.fromEntries((readiness.data ?? []).map((item) => [item.product_id, item]));
+  const reload = () => { categories.reload(); readiness.reload(); };
   return (
     <>
       <div className="section-head">
         <h1>
           پلن‌ها و قیمت{" "}
-          <HelpTip title="دسته و پلن" text="هر پلن به یک دسته تعلق دارد. شرایط تجاری (حجم، مدت، قیمت) با انتشار «نسخهٔ جدید» تغییر می‌کند و نسخه‌های قبلی ثابت می‌مانند." />
+          <HelpTip title="دسته و پلن" text="هر پلن به یک دسته تعلق دارد. برای نمایش در ربات: دسته «در دسترس»، پلن «در دسترس» و یک نسخهٔ فعلی قابل‌فروش با پروفایل سرویس‌دهندهٔ معتبر لازم است. پلن تازه غیرفعال ساخته می‌شود. شرایط تجاری (حجم، مدت، قیمت) با انتشار «نسخهٔ جدید» تغییر می‌کند و نسخه‌های قبلی ثابت می‌مانند." />
         </h1>
         {canManage ? <button type="button" className="button small" onClick={() => setCreating(true)}>دستهٔ جدید</button> : null}
       </div>
       {creating ? (
         <Panel onClose={() => setCreating(false)}>
-          <CategoryForm onSaved={() => { setCreating(false); categories.reload(); }} onCancel={() => setCreating(false)} />
+          <CategoryForm onSaved={() => { setCreating(false); reload(); }} onCancel={() => setCreating(false)} />
         </Panel>
       ) : null}
       <LoadGate status={categories.status === "ready" && !categories.data ? "loading" : categories.status} onRetry={categories.reload}>
@@ -179,7 +203,7 @@ export default function Catalog() {
         ) : (
           <div className="stack">
             {categories.data?.map((category) => (
-              <CategoryBlock key={category.id} category={category} canManage={canManage} onChanged={categories.reload} />
+              <CategoryBlock key={category.id} category={category} canManage={canManage} readiness={byProduct} onChanged={reload} />
             ))}
           </div>
         )}

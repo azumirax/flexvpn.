@@ -157,8 +157,8 @@ def test_dynamic_main_menu_labels_conditional_test_and_admin_entry():
     labels_without_test = [button.text for row in ordinary for button in row]
     for expected in (
         "خرید سرویس",
-        "سرویس‌های من / تمدید",
-        "کیف پول / شارژ",
+        "سرویس‌ها",
+        "کیف پول",
         "حساب کاربری",
         "زیرمجموعه‌ها",
         "آموزش اتصال",

@@ -85,7 +85,8 @@ def test_dashboard_kpis_use_settled_snapshots_and_refunds(engine, sales, phase2_
     assert body["customers"]["buyers"] == 1 and body["customers"]["registered"] >= 2
     # Owner-approved profit: the refunded discounted order was never delivered, so its COGS is
     # reversed; the synthetic promotional funding is not a ledger grant expense.
-    cogs = business_reports.order_cogs(10_000_000_001, 15_000)
+    # Fixture versions are published by today's catalog: cost per GiB (P5-U01).
+    cogs = business_reports.order_cogs(10_000_000_001, 15_000, 1_073_741_824)
     profit = body["today"]["profit"]
     assert body["profit"]["available"] is True and body["profit"]["vat_applied"] is False
     assert profit["net_revenue_rial"] == PRICE

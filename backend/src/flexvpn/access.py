@@ -89,6 +89,8 @@ class PermissionCode(StrEnum):
     CONTENT_MANAGE = "content.manage"
     # Phase 6: wallet top-up, top-up bonus and transfer settings (not wallet balance actions).
     WALLET_SETTINGS_MANAGE = "wallet_settings.manage"
+    # P5 Part 3: per-installation commercial brand. Telegram profile sync is owner-only on top.
+    BRANDING_MANAGE = "branding.manage"
 
 
 class PermissionDenied(Exception):

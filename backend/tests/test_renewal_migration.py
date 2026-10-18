@@ -25,7 +25,7 @@ def test_disposable_empty_upgrade_roundtrip_and_drift(engine):
     command.upgrade(config(), "0012_gift_flows")
     assert "product_inventory" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
-    assert migration_heads() == frozenset({"0026_p5_ops_engine"})
+    assert migration_heads() == frozenset({"0027_p5_part3"})
     command.check(config())
     command.downgrade(config(), "base")
     command.upgrade(config(), "head")
@@ -53,6 +53,11 @@ def test_upgrade_preserves_d3_financial_gift_audit_history(engine, data, legacy_
             t: c.execute(text(f'SELECT to_jsonb(t) FROM "{t}" t ORDER BY to_jsonb(t)::text')).all()
             for t in tables
         }
+    for table in ("product_versions", "service_orders"):  # P5 Part 3 adds the defaulted unit
+        after[table] = [
+            ({k: v for k, v in row[0].items() if k != "traffic_unit_bytes"},)
+            for row in after[table]
+        ]
     for table in ("roles", "role_permissions"):  # Phase 5-B1 adds defaulted scope/version
         after[table] = [
             ({k: v for k, v in row[0].items() if k not in {"scope", "version"}},)

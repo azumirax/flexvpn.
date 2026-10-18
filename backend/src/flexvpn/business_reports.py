@@ -362,7 +362,8 @@ def customer_counts(session: Session, at: datetime) -> CustomerCounts:
 
 # ------------------------------------------------------------------ profit (owner policy)
 
-# Canonical decimal GB, as used for catalog cost-per-GB and customer traffic display.
+# Historic decimal GB: the cost-per-GB denominator of every order before P5 Part 3. Each order
+# now carries its own snapshot `traffic_unit_bytes` (10^9 legacy, 2^30 GiB for new versions).
 GB_BYTES = 1_000_000_000
 # Ledger expense accounts for admin/campaign credit grants and their expiry/zeroing reversals.
 CREDIT_EXPENSE_ACCOUNTS = ("admin.wallet_adjustments", "promotions.adjustments")
@@ -380,16 +381,18 @@ PROFIT_COMPONENTS = (
 PROFIT_POLICY = "owner_approved_2026_10_11"
 
 
-def order_cogs(traffic_bytes: int, cost_per_gb_rial: int) -> int:
-    """Cost of the newly purchased bytes, rounded half up to a whole rial (exact integers)."""
-    return (traffic_bytes * cost_per_gb_rial + GB_BYTES // 2) // GB_BYTES
+def order_cogs(traffic_bytes: int, cost_per_gb_rial: int, unit_bytes: int = GB_BYTES) -> int:
+    """Cost of the newly purchased bytes at the order's per-unit cost, rounded half up."""
+    from flexvpn.traffic_units import cost_rial
+
+    return cost_rial(traffic_bytes, cost_per_gb_rial, unit_bytes)
 
 
 def _cogs(order: type[ServiceOrder]) -> ColumnElement[Any]:
-    # Same rounding as order_cogs; numeric avoids bigint overflow of bytes x rial.
-    return func.div(
-        cast(order.traffic_bytes, Numeric) * order.cost_per_gb_rial + GB_BYTES // 2, GB_BYTES
-    )
+    # Same rounding as order_cogs; numeric avoids bigint overflow of bytes x rial. Units are
+    # even, so `unit / 2` is exact.
+    unit = cast(order.traffic_unit_bytes, Numeric)
+    return func.div(cast(order.traffic_bytes, Numeric) * order.cost_per_gb_rial + unit / 2, unit)
 
 
 def _profit_parts() -> Any:
