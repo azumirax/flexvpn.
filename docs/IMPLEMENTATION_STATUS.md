@@ -6,11 +6,11 @@
 
 | Part 2 check (local) | Result |
 | --- | --- |
-| Backend full suite (`uv run pytest -q`, PostgreSQL 16 + Redis) | running at commit time; see §14.5 update |
+| Backend full suite (`uv run pytest -q`, PostgreSQL 16 + Redis) | first run: 1662 passed, 2 failed (a raw `.answer(` call caught by the P2 guard; stale-usage time lost without a poll row) — both fixed; rerun: FULL2 |
 | New Part 2 suites (`test_p5_bot_flows`, `test_p5_bot_services`, `test_p5_admin_trials`, `test_p5_callback_matrix`) | 26 passed (repeated runs) |
 | Finance regression (`test_phase5b3_profit` ×5, reports, refunds, renewal admin, ledger, paid cycle) | 113 passed; the repaired test fails on the old helper with the CI values |
-| `ruff check`, `ruff format --check`, `mypy src` | clean |
-| Web: `npm run lint`, `npm run typecheck`, `npm run build`, payment `test:bff` (+ resume test), admin `test` | payment lint, typecheck, build, `test:bff` + resume test passed; admin re-run pending |
+| `ruff check`, `ruff format --check`, `mypy src`, `alembic check` (fresh DB at head) | clean; no new migration |
+| Web: `npm run lint`, `npm run typecheck`, `npm run build`, payment `test:bff` (+ resume test), admin `test` | all passed (lint, typecheck, build both apps, payment BFF + resume, admin logic + BFF) |
 | GitHub CI on the PR | see PR checks |
 
 **Owner-reported after the PR #36 merge (2026-10-18, not independently observed):** new trial, account creation with an 8-character username, duplicate-trial prevention, new link and VPN connection, first-connection behavior, existing services and link rotation work on the owner's installation.

@@ -130,7 +130,9 @@ def service_view(service: ServiceView) -> p.Screen:
         validity += f" ({-(-service.remaining_seconds // 86400)} روز مانده)"
     bar = _usage_bar(service.remaining_bytes, service.purchased_bytes)
     hint = STATE_HINTS.get(state)
-    checked = jalali(service.checked_at) if service.checked_at else "هنوز ثبت نشده"
+    # Last verified provider read; without a poll record, the newest verified usage reading.
+    seen = service.checked_at or service.last_observed_at
+    checked = jalali(seen) if seen else "هنوز ثبت نشده"
     return p.screen(
         p.Title("service", service.label),
         p.fields(

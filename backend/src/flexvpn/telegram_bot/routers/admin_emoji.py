@@ -62,7 +62,8 @@ async def _admin_id(
         if isinstance(callback_or_message, CallbackQuery):
             await answer(callback_or_message, "دسترسی ندارید.", show_alert=True)
         else:
-            await callback_or_message.answer("دسترسی ندارید.")
+            typed: Message = callback_or_message
+            await typed.answer("دسترسی ندارید.")
         return None
     return admin_id
 
