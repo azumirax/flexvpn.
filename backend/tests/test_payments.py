@@ -232,7 +232,7 @@ def test_multiple_destinations_and_archive_history(engine, setup, data, phase2_o
     details_id = store_transfer_details(
         setup.files,
         TransferDetails(
-            recipient_name="Second Synthetic Recipient", number=SecretStr("0000000000000002")
+            recipient_name="Second Synthetic Recipient", number=SecretStr("0000000000000026")
         ),
     )
     with Session(engine) as session, session.begin():
@@ -240,7 +240,7 @@ def test_multiple_destinations_and_archive_history(engine, setup, data, phase2_o
             session,
             phase2_owner.principal,
             bank_id=setup.bank,
-            kind="account",
+            kind="card",
             details_file_id=details_id,
             files=setup.files,
             priority=1,

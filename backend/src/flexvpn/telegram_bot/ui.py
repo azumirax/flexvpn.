@@ -397,6 +397,12 @@ def _remember(chat: Hashable, shown: object) -> None:
     message_id = getattr(shown, "message_id", None)
     if isinstance(message_id, int):
         previous = _screens.get(chat)
+        if isinstance(previous, int) and message_id < previous:
+            # A late completion for an older screen: the newer one stays current (Telegram
+            # message IDs grow within a chat); the durable record retires the older one.
+            if _cleaner is not None and isinstance(chat, int):
+                _cleaner.shown(chat, message_id)
+            return
         _screens.put(chat, message_id)
         if _cleaner is not None and isinstance(chat, int) and previous != message_id:
             # One current screen per chat: older screens and transient replies go now.

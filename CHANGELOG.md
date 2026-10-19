@@ -11,9 +11,10 @@ No release has been tagged yet.
 - P5 Part 3: a newly published plan or TestOffer "gig" is 1 GiB (1,073,741,824 bytes), what
   PasarGuard shows as 1 GB; existing versions, orders and services keep their bytes and their
   decimal cost basis. Traffic is shown in binary units everywhere (a legacy 30 GB plan reads
-  27.94 گیگ). Home buttons are «سرویس‌ها» and «کیف پول». New bank destinations are validated by
-  kind (card: 16 digits + Luhn; IBAN: IR + 24 digits + mod-97; account: 6-20 digits, not a mobile
-  number). Publishing a version never re-enables a disabled plan unless explicitly requested.
+  27.94 گیگ). Home buttons are «سرویس‌ها» and «کیف پول». New payment destinations are bank cards
+  only (16 digits + Luhn; a mobile number, account number or IBAN is refused), and new purchase
+  and top-up attempts are quoted on active card destinations only; stored account/IBAN
+  destinations keep serving their existing attempts and SMS reconciliation. Publishing a version never re-enables a disabled plan unless explicitly requested.
 
 ### Fixed
 - P5 Part 3: a new plan could be published but never sold (products start disabled and the

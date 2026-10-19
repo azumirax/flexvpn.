@@ -232,7 +232,6 @@ export function healthTone(health: string): Tone {
 
 // Kind-aware destination number check (A2), mirroring payment_config.normalize_destination_number.
 // The backend is authoritative; this only gives early feedback. Returns [normalized, problem].
-const MOBILE = /^(?:09|989|00989)/;
 
 function luhn(digits: string): boolean {
   let total = 0;
@@ -244,31 +243,11 @@ function luhn(digits: string): boolean {
   return total % 10 === 0;
 }
 
-function ibanValid(iban: string): boolean {
-  const rearranged = iban.slice(4) + iban.slice(0, 4);
-  let remainder = 0;
-  for (const character of rearranged) {
-    const value = /[0-9]/.test(character) ? character : String(character.charCodeAt(0) - 55);
-    for (const digit of value) remainder = (remainder * 10 + Number(digit)) % 97;
-  }
-  return remainder === 1;
-}
-
-export function destinationNumber(kind: "card" | "account" | "iban", raw: string): [string, string | null] {
+// New payment destinations are bank cards only (owner decision); the backend enforces the same.
+export function cardNumber(raw: string): [string, string | null] {
   const digits = raw.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
-  let text = digits.toUpperCase().replace(/[\s‌\-./_]/g, "");
-  if (kind === "card") {
-    if (!/^[0-9]{16}$/.test(text)) return [text, "شمارهٔ کارت باید دقیقاً ۱۶ رقم باشد (شمارهٔ موبایل پذیرفته نمی‌شود)."];
-    if (!luhn(text)) return [text, "رقم کنترل شمارهٔ کارت درست نیست؛ شماره را دوباره بررسی کنید."];
-    return [text, null];
-  }
-  if (kind === "iban") {
-    if (/^[0-9]{24}$/.test(text)) text = `IR${text}`;
-    if (!/^IR[0-9]{24}$/.test(text)) return [text, "شبا باید IR و ۲۴ رقم باشد."];
-    if (!ibanValid(text)) return [text, "رقم کنترل شبا درست نیست."];
-    return [text, null];
-  }
-  if (!/^[0-9]{6,20}$/.test(text)) return [text, "شمارهٔ حساب باید ۶ تا ۲۰ رقم باشد."];
-  if (MOBILE.test(text) && [11, 12, 14].includes(text.length)) return [text, "این شماره شبیه شمارهٔ موبایل است، نه شمارهٔ حساب."];
+  const text = digits.replace(/[\s‌\-./_]/g, "");
+  if (!/^[0-9]{16}$/.test(text)) return [text, "شمارهٔ کارت باید دقیقاً ۱۶ رقم باشد (شمارهٔ موبایل، حساب یا شبا پذیرفته نمی‌شود)."];
+  if (!luhn(text)) return [text, "رقم کنترل شمارهٔ کارت درست نیست؛ شماره را دوباره بررسی کنید."];
   return [text, null];
 }

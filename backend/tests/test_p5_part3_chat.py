@@ -310,6 +310,49 @@ def test_new_screen_retires_older_screens_and_errors_but_not_notices(engine):
     assert sorted(bot.deleted()) == [99, 100, 101]
 
 
+def test_late_bookkeeping_of_an_older_screen_never_removes_the_newer_one(engine):
+    """Screens A (301) then B (302) are sent; their background registrations commit B first."""
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from flexvpn.telegram_bot import ui
+
+    cr.screen_shown(engine, BOT, 9, 300)
+    cr.screen_shown(engine, BOT, 9, 302, retire=(301,))
+    cr.screen_shown(engine, BOT, 9, 301, retire=(300,))  # late, and repeated: idempotent
+    cr.screen_shown(engine, BOT, 9, 301, retire=(300,))
+    cr.screen_shown(engine, BOT, 9, 302, retire=(301,))
+    # Truly simultaneous registrations (both transactions in flight) settle the same way.
+    with ThreadPoolExecutor(8) as pool:
+        for chat in range(20, 28):
+            list(pool.map(lambda m, c=chat: cr.screen_shown(engine, BOT, c, m), (2, 1)))
+    with Session(engine) as s:
+        now = s.scalar(select(func.clock_timestamp()))
+    due = {
+        (row.chat_id, row.message_id)
+        for row in rows(engine)
+        if row.delete_after is not None and row.delete_after <= now
+    }
+    assert due == {(9, 300), (9, 301)} | {(chat, 1) for chat in range(20, 28)}
+    current = {(r.chat_id, r.message_id) for r in rows(engine) if r.delete_after is None}
+    assert current == {(9, 302)} | {(chat, 2) for chat in range(20, 28)}
+    bot = FakeBot()
+    asyncio.run(cr.Cleaner(engine, bot).run_once())
+    assert 302 not in bot.deleted() and 2 not in bot.deleted()
+
+    # The in-memory current screen never regresses to an older message either.
+    calls = []
+    ui.configure_cleanup(SimpleNamespace(shown=lambda *a: calls.append(a)))
+    try:
+        ui._remember(9, SimpleNamespace(message_id=402))
+        ui._remember(9, SimpleNamespace(message_id=401))
+        assert ui._screens.get(9) == 402
+        assert calls[-1] == (9, 401)  # registered durably, where the newer screen wins
+    finally:
+        ui.configure_cleanup(None)
+        ui.reset_state()
+
+
 @pytest.mark.integration
 def test_diagnostics_are_counts_only_and_prune_is_bounded(engine):
     _schedule(engine, 7, 1)

@@ -295,13 +295,22 @@ def quote_attempt(
     policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
     if policy is None:
         raise PaymentUnavailable("Payment policy is not configured")
+    # Only card destinations are quoted to customers; existing attempts on legacy account/IBAN
+    # destinations keep settling and matching through their own destination_id.
     destinations = session.execute(
         select(BankDestination, Bank)
         .join(Bank)
-        .where(BankDestination.is_active, BankDestination.payment_eligible, Bank.is_active)
+        .where(
+            BankDestination.is_active,
+            BankDestination.payment_eligible,
+            BankDestination.kind == "card",
+            Bank.is_active,
+        )
         .order_by(BankDestination.priority, BankDestination.id)
         .with_for_update(read=True)
     ).all()
+    if not destinations:
+        raise PaymentUnavailable("No active card destination is configured")
     for destination, bank in destinations:
         for uplift in range(
             policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial

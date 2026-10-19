@@ -1,10 +1,16 @@
-"""A2: a bank destination's number must match its kind; a phone number is never a card."""
+# ruff: noqa: F811
+"""A2: a bank destination's number must match its kind; a phone number is never a card.
+
+New destinations are bank cards only; stored account/IBAN destinations stay readable and keep
+serving their existing attempts, but are never quoted for a new payment."""
 
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from test_admin_core import key
+from test_orders_wallet import data  # noqa: F401
+from test_payments import attempt, setup, submit  # noqa: F401
 
 from flexvpn import payment_config
 from flexvpn.models import BankDestination
@@ -100,12 +106,16 @@ def test_api_rejects_phone_as_card_and_flags_legacy_destinations(engine, client)
         json={**destination, "number": "۰۰۰۰ ۰۰۰۰ ۰۰۰۴ ۴۳۲۱"},
     )
     assert made.status_code == 200, made.text
-    iban = client.post(
-        "/admin/payments/destinations",
-        headers=key(),
-        json={**destination, "kind": "iban", "number": IBAN},
-    )
-    assert iban.status_code == 200
+    # Card only (owner decision): IBAN/account kinds are refused before anything is stored.
+    for kind, number in (("iban", IBAN), ("account", "2078000123456781")):
+        refused = client.post(
+            "/admin/payments/destinations",
+            headers=key(),
+            json={**destination, "kind": kind, "number": number},
+        )
+        assert refused.status_code == 422, refused.text
+    with Session(engine) as s:
+        assert len(list(s.scalars(select(BankDestination.id)))) == 1
     # A destination stored by an older release with a phone number as "card" stays as it is
     # (no rewrite, no disable) and is only flagged for the operator.
     from flexvpn.storage import FileService, LocalPrivateStorage
@@ -131,5 +141,119 @@ def test_api_rejects_phone_as_card_and_flags_legacy_destinations(engine, client)
     listed = client.get("/admin/payments/banks").json()
     rows = next(b for b in listed if b["id"] == bank_id)["destinations"]
     flags = {row["number_masked"]: row["format_valid"] for row in rows}
-    assert flags == {"•••• 4321": True, "•••• 9002": True, "•••• 4567": False}
+    assert flags == {"•••• 4321": True, "•••• 4567": False}
     assert "09121234567" not in str(listed)
+
+
+def _legacy_attempt(session, data, destination_id, template):
+    """A pending attempt an older release issued on a legacy account destination."""
+    import secrets
+
+    from paid_fixtures import availability
+    from test_orders_wallet import make_order
+
+    from flexvpn import orders, payments
+    from flexvpn.models import AmountReservation, PaymentAttempt
+
+    order = make_order(session, data)
+    orders.reserve_funding(
+        session,
+        data.actor,
+        order.id,
+        key="legacy-fund",
+        mode="cash",
+        verification=availability(session, order.id),
+    )
+    now = payments._now(session)
+    row = PaymentAttempt(
+        order_id=order.id,
+        destination_id=destination_id,
+        policy_version_id=template.policy_version_id,
+        bank_name=template.bank_name,
+        destination_kind="account",
+        base_remainder_rial=session.scalar(
+            text("SELECT bank_base_remainder_rial FROM order_funding WHERE order_id=:id"),
+            {"id": order.id},
+        ),
+        uplift_rial=template.uplift_rial,
+        expected_amount_rial=template.expected_amount_rial,
+        public_token=secrets.token_urlsafe(32),
+        created_at=now,
+        deadline=now + (template.deadline - template.created_at),
+    )
+    session.add(row)
+    session.flush()
+    session.add(
+        AmountReservation(
+            attempt_id=row.id,
+            destination_id=destination_id,
+            exact_amount_rial=row.expected_amount_rial,
+        )
+    )
+    session.flush()
+    return payments.AttemptView.model_validate(row)
+
+
+@pytest.mark.integration
+def test_new_checkout_and_topup_quote_cards_only_and_legacy_attempts_still_settle(
+    engine, setup, data, phase2_owner
+):
+    from test_phase6_wallet import TOPUP, configure_wallet, topup_attempt
+
+    from flexvpn import payments
+    from flexvpn.models import PaymentAttempt
+    from flexvpn.payment_config import set_destination_state
+
+    configure_wallet(engine, phase2_owner, **TOPUP)
+    legacy_file = payment_config.store_transfer_details(
+        setup.files,
+        payment_config.TransferDetails(recipient_name="Legacy", number=SecretStr("2078000123")),
+    )
+    with Session(engine) as s, s.begin():
+        set_destination_state(
+            s,
+            phase2_owner.principal,
+            setup.destination,
+            is_active=True,
+            payment_eligible=True,
+            priority=5,
+        )
+        # Stored by an older release, active and FIRST by priority: still never quoted.
+        legacy = BankDestination(
+            bank_id=setup.bank,
+            kind="account",
+            details_file_id=legacy_file,
+            transfer_fingerprint="1" * 64,
+            priority=0,
+        )
+        s.add(legacy)
+        s.flush()
+        legacy_id = legacy.id
+        _, new = attempt(s, data)
+        template = s.scalar(
+            select(PaymentAttempt).where(PaymentAttempt.public_token == new.public_token)
+        )
+        old = _legacy_attempt(s, data, legacy_id, template)
+    _, topup = topup_attempt(engine, data.actor, 200_000 * 10)
+    with Session(engine) as s:
+        quoted = s.execute(
+            select(PaymentAttempt.destination_id, PaymentAttempt.destination_kind).where(
+                PaymentAttempt.public_token.in_([new.public_token, topup.public_token])
+            )
+        ).all()
+        assert set(quoted) == {(setup.destination, "card")} and len(quoted) == 2
+        # The legacy attempt is untouched: its checkout still shows its own destination.
+        checkout = payments.read_checkout(s, data.actor, old.public_token, setup.files)
+        assert checkout.destination_kind == "account" and checkout.normal_receipt_allowed
+    receipt = submit(engine, setup, data, old)
+    assert receipt  # a receipt for the pending legacy attempt is still accepted for review
+    with Session(engine) as s, s.begin():
+        set_destination_state(
+            s,
+            phase2_owner.principal,
+            setup.destination,
+            is_active=False,
+            payment_eligible=False,
+        )
+        with pytest.raises(payments.PaymentUnavailable, match="card destination"):
+            attempt(s, data)

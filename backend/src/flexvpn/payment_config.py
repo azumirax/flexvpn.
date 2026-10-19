@@ -238,7 +238,9 @@ def create_destination(
     priority: int = 0,
 ) -> UUID:
     _authorize(session, actor)
-    if kind not in {"card", "account", "iban"} or type(priority) is not int or priority < 0:
+    # New destinations are bank cards only (owner decision, P5 Part 3). Stored account/IBAN
+    # destinations stay readable for history, review and SMS reconciliation, never selectable.
+    if kind != "card" or type(priority) is not int or priority < 0:
         raise ValueError("Invalid destination kind or priority")
     if session.get(Bank, bank_id) is None:
         raise LookupError("Bank not found")

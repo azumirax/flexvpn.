@@ -15,7 +15,7 @@ import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, s
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
 import { bootTheme, contrast, parseMode, resolveTheme, THEME_BACKGROUND, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "../lib/theme.ts";
-import { destinationNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
+import { cardNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
 import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
@@ -392,16 +392,13 @@ assert.equal(formatBytes(null), "—");
 
 // --- A2: kind-aware bank destinations (backend payment_config is authoritative).
 {
-  assert.deepEqual(destinationNumber("card", "0000-0000-0004-4321"), ["0000000000044321", null]);
-  assert.deepEqual(destinationNumber("card", "۰۰۰۰ ۰۰۰۰ ۰۰۰۴ ۴۳۲۱"), ["0000000000044321", null]);
-  assert.match(destinationNumber("card", "09121234567")[1] ?? "", /۱۶ رقم/); // a mobile number
-  assert.match(destinationNumber("card", "0000000000044322")[1] ?? "", /رقم کنترل/);
-  assert.deepEqual(destinationNumber("iban", "IR820540102680020817909002"), ["IR820540102680020817909002", null]);
-  assert.match(destinationNumber("iban", "IR820540102680020817909003")[1] ?? "", /رقم کنترل/);
-  assert.equal(destinationNumber("iban", "820540102680020817909002")[0], "IR820540102680020817909002");
-  assert.deepEqual(destinationNumber("account", "207.8000.12345678.1"), ["207800012345678 1".replace(" ", ""), null]);
-  assert.match(destinationNumber("account", "09121234567")[1] ?? "", /موبایل/);
-  assert.match(destinationNumber("account", "IR820540102680020817909002")[1] ?? "", /۶ تا ۲۰/);
+  assert.deepEqual(cardNumber("0000-0000-0004-4321"), ["0000000000044321", null]);
+  assert.deepEqual(cardNumber("۰۰۰۰ ۰۰۰۰ ۰۰۰۴ ۴۳۲۱"), ["0000000000044321", null]);
+  assert.match(cardNumber("09121234567")[1] ?? "", /۱۶ رقم/); // a mobile number
+  assert.match(cardNumber("0000000000044322")[1] ?? "", /رقم کنترل/);
+  assert.deepEqual(cardNumber("٠٠٠٠٠٠٠٠٠٠٠٤٤٣٢١"), ["0000000000044321", null]);
+  assert.match(cardNumber("IR820540102680020817909002")[1] ?? "", /۱۶ رقم/); // IBAN is not a card
+  assert.match(cardNumber("0000000000044321a")[1] ?? "", /۱۶ رقم/);
 }
 
 // --- Plan version payload: rials are derived once; hidden fair-use name never affects bytes.

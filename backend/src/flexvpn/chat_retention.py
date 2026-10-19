@@ -141,12 +141,51 @@ def track(
     )
 
 
+def _due_now(session: Session, bot_id: int, chat_id: int, message_id: int, at: datetime) -> None:
+    """Mark one screen due now, whether or not it was tracked before (pending rows only)."""
+    session.execute(
+        insert(BotMessage)
+        .values(
+            bot_id=bot_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            category=SCREEN,
+            sent_at=at,
+            delete_after=at,
+        )
+        .on_conflict_do_update(
+            constraint="uq_bot_message",
+            set_={"delete_after": at},
+            where=BotMessage.status == "pending",
+        )
+    )
+
+
 def screen_shown(
     engine: Engine, bot_id: int, chat_id: int, message_id: int, retire: tuple[int, ...] = ()
 ) -> None:
-    """A new screen is the chat's current one: earlier screens and transient errors go now."""
+    """A new screen is the chat's current one: earlier screens and transient errors go now.
+
+    This bookkeeping runs in background threads, so its commits can arrive in any order.
+    Telegram message IDs only grow within a chat; they — not commit order — decide which
+    screen is current, so a late registration of an older screen never removes a newer one.
+    """
     with Session(engine) as session, session.begin():
+        # Serialize registrations per chat so the "newer screen?" check and the updates agree.
+        session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(f"chat:{bot_id}:{chat_id}", 0)))
+        )
         at = _now(session)
+        superseded = session.scalar(
+            select(BotMessage.id)
+            .where(
+                BotMessage.bot_id == bot_id,
+                BotMessage.chat_id == chat_id,
+                BotMessage.category == SCREEN,
+                BotMessage.message_id > message_id,
+            )
+            .limit(1)
+        )
         session.execute(
             update(BotMessage)
             .where(
@@ -154,28 +193,17 @@ def screen_shown(
                 BotMessage.chat_id == chat_id,
                 BotMessage.status == "pending",
                 BotMessage.category.in_(REPLACED_BY_SCREEN),
-                BotMessage.message_id != message_id,
+                BotMessage.message_id < message_id,
             )
             .values(delete_after=at)
         )
         for old in retire:
-            if old != message_id:
-                session.execute(
-                    insert(BotMessage)
-                    .values(
-                        bot_id=bot_id,
-                        chat_id=chat_id,
-                        message_id=old,
-                        category=SCREEN,
-                        sent_at=at,
-                        delete_after=at,
-                    )
-                    .on_conflict_do_update(
-                        constraint="uq_bot_message",
-                        set_={"delete_after": at},
-                        where=BotMessage.status == "pending",
-                    )
-                )
+            if old < message_id:
+                _due_now(session, bot_id, chat_id, old, at)
+        if superseded is not None:
+            # A newer screen is already registered: this one was replaced before it got here.
+            _due_now(session, bot_id, chat_id, message_id, at)
+            return
         track(
             session,
             bot_id=bot_id,
@@ -189,23 +217,7 @@ def screen_shown(
 def retire(engine: Engine, bot_id: int, chat_id: int, message_id: int) -> None:
     """A screen this process just replaced: due now, whether or not it was tracked before."""
     with Session(engine) as session, session.begin():
-        at = _now(session)
-        session.execute(
-            insert(BotMessage)
-            .values(
-                bot_id=bot_id,
-                chat_id=chat_id,
-                message_id=message_id,
-                category=SCREEN,
-                sent_at=at,
-                delete_after=at,
-            )
-            .on_conflict_do_update(
-                constraint="uq_bot_message",
-                set_={"delete_after": at},
-                where=BotMessage.status == "pending",
-            )
-        )
+        _due_now(session, bot_id, chat_id, message_id, _now(session))
 
 
 def schedule(

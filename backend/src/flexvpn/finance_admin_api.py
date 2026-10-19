@@ -638,7 +638,8 @@ def update_bank(
 class DestinationInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     bank_id: UUID
-    kind: Literal["card", "account", "iban"]
+    # Owner decision (P5 Part 3): new payment destinations are bank cards only.
+    kind: Literal["card"] = "card"
     recipient_name: str = Field(min_length=1, max_length=200)
     number: SecretStr
     priority: int = Field(default=0, strict=True, ge=0, le=10_000)
