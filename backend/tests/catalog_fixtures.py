@@ -74,7 +74,7 @@ def publish_version(session, actor, product_id, data):
             product_id=product_id,
             version_number=len(previous) + 1,
             is_current=data.availability == "available",
-            **data.model_dump(exclude={"profile_id"}),
+            **data.model_dump(exclude={"profile_id", "activate_product"}),
         )
         session.add(version)
         session.get(Product, product_id).state = "available"

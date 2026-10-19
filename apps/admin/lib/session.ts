@@ -3,6 +3,8 @@
 
 export interface AdminProfile {
   username: string | null;
+  // The installation's commercial brand (P5-U14); older backends omit it.
+  brand?: string;
   is_owner: boolean;
   permissions: string[];
   scopes?: Record<string, string>;

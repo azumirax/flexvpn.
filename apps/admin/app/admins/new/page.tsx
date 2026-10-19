@@ -60,7 +60,7 @@ export default function NewAdmin() {
             </Field>
             <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی</button>
           </form>
-          {missing ? <Notice tone="warn">این شناسه در FlexVPN ثبت نشده است. از فرد بخواهید ابتدا ربات FlexVPN را در تلگرام استارت کند، سپس دوباره تلاش کنید.</Notice> : null}
+          {missing ? <Notice tone="warn">این شناسه در ربات ثبت نشده است. از فرد بخواهید ابتدا ربات فروشگاه را در تلگرام استارت کند، سپس دوباره تلاش کنید.</Notice> : null}
           {lookup.error ? <Notice>{lookup.error}</Notice> : null}
           {identity ? (
             <div className="notice good">

@@ -8,7 +8,7 @@ import { StickyActions, useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
 import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "../../components/ui";
 import { dateTime } from "../../lib/format";
-import { formatBytes, gbToBytes, positiveInt } from "../../lib/money";
+import { bytesToGb, formatBytes, gbToBytes, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
 
 interface Maintenance { customer_bot_enabled: boolean; message: string; default_message: string; revision: string | null; updated_at: string | null }
@@ -88,7 +88,7 @@ function MaintenanceSection() {
 }
 
 const hoursOf = (seconds: number) => (seconds % 3600 === 0 ? String(seconds / 3600) : "");
-const gbOf = (bytes: number) => (bytes % 1_000_000 === 0 ? String(bytes / 1_000_000_000) : "");
+const gbOf = (bytes: number) => bytesToGb(bytes);
 
 function AutoRenewSection({ canManage }: { canManage: boolean }) {
   const load = useLoad<Versioned<AutoRenew>>("/api/admin/auto-renew/settings");
@@ -146,7 +146,7 @@ function AutoRenewSection({ canManage }: { canManage: boolean }) {
               <input inputMode="numeric" dir="ltr" disabled={!canManage} value={hours} onChange={(e) => setHours(e.target.value)} />
             </Field>
             {flag("traffic_enabled", "شرط حجم باقی‌مانده", "وقتی حجم باقی‌مانده به آستانه برسد تمدید آغاز می‌شود.")}
-            <Field label="آستانهٔ حجم (گیگابایت اعشاری)" hint={`فعلی: ${formatBytes(saved?.remaining_traffic_threshold_bytes)}`}>
+            <Field label="آستانهٔ حجم (گیگ = GiB)" hint={`فعلی: ${formatBytes(saved?.remaining_traffic_threshold_bytes)}`}>
               <input inputMode="decimal" dir="ltr" disabled={!canManage} value={gb} onChange={(e) => setGb(e.target.value)} />
             </Field>
             {invalid ? <Notice tone="warn">آستانه‌ها باید عدد مثبت باشند.</Notice> : null}

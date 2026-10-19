@@ -245,6 +245,7 @@ def create_order(
             duration_days=version.duration_days,
             selling_price_rial=price.price_rial,
             cost_per_gb_rial=version.cost_per_gb_rials,
+            # traffic_unit_bytes is copied from the version by the database (0027 trigger).
             service_amount_rial=price.price_rial,
         )
         if price.reseller_price_id is not None:

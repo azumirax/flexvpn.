@@ -29,6 +29,7 @@ from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.presentation import admin_heading, appearance
 from flexvpn.telegram_bot.ui import add_navigation, answer, button, keyboard, safe
 from flexvpn.telegram_bot.ui import edit_or_send as _show
+from flexvpn.telegram_bot.ui import reply as routine
 
 router = Router(name="emoji-admin")
 
@@ -63,7 +64,7 @@ async def _admin_id(
             await answer(callback_or_message, "دسترسی ندارید.", show_alert=True)
         else:
             typed: Message = callback_or_message
-            await typed.answer("دسترسی ندارید.")
+            await routine(typed, "دسترسی ندارید.")
         return None
     return admin_id
 
@@ -258,7 +259,8 @@ async def emoji_set_message(
     key = data.get("emoji_key")
     if not isinstance(key, str):
         await state.clear()
-        await message.answer(
+        await routine(
+            message,
             "این مرحله منقضی شده است.",
             reply_markup=keyboard(add_navigation([], Navigation(1, "emoji:menu"))),
         )
@@ -274,18 +276,21 @@ async def emoji_set_message(
         appearance.invalidate()
     except PermissionDenied:
         await state.clear()
-        await message.answer("دسترسی ندارید.")
+        await routine(message, "دسترسی ندارید.")
         return
     except (ValueError, LookupError, PermissionError):
-        await message.answer(
+        await routine(
+            message,
             "یک ایموجی سفارشی معتبر بفرستید.",
             reply_markup=keyboard(add_navigation([], Navigation(3, f"emoji:key:{key}"))),
         )
         return
     await state.clear()
-    await message.answer(
+    await routine(
+        message,
         "نگاشت ایموجی ذخیره شد.",
         reply_markup=keyboard(add_navigation([], Navigation(3, f"emoji:key:{key}"))),
+        category="admin_transient",
     )
 
 

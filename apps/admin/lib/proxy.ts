@@ -39,6 +39,8 @@ const READ = [
   "wallet-topups", "wallet-transfers",
   // P4 audit: provider operations (Mission Control's uncertain signal) and per-service auto-renew.
   "providers/operations", "auto-renew/{id}",
+  // P5 Part 3: catalog readiness (why a plan is not in the shop), per-install brand.
+  "catalog/readiness", "brand", "brand/telegram-profile", "operations/chat-cleanup",
 ].map(re);
 
 const WRITE = [
@@ -74,6 +76,8 @@ const WRITE = [
   // the fixed secret reference travels), explicit version selection, auto-renew pause.
   "providers/connections", "providers/connections/{id}/details", "catalog/products/{id}/selection",
   "auto-renew/{id}/pause",
+  // P5 Part 3: brand save, guided custom-text fix, owner-confirmed Telegram profile sync.
+  "brand", "brand/literal-texts", "brand/telegram-profile",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

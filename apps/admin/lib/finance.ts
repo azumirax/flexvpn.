@@ -229,3 +229,25 @@ export function refundTone(state: string): Tone {
 export function healthTone(health: string): Tone {
   return health === "ONLINE" ? "good" : health === "STALE" ? "warn" : health === "OFFLINE" ? "bad" : "neutral";
 }
+
+// Kind-aware destination number check (A2), mirroring payment_config.normalize_destination_number.
+// The backend is authoritative; this only gives early feedback. Returns [normalized, problem].
+
+function luhn(digits: string): boolean {
+  let total = 0;
+  for (let index = 0; index < digits.length; index += 1) {
+    let value = Number(digits[digits.length - 1 - index]) * (index % 2 ? 2 : 1);
+    if (value > 9) value -= 9;
+    total += value;
+  }
+  return total % 10 === 0;
+}
+
+// New payment destinations are bank cards only (owner decision); the backend enforces the same.
+export function cardNumber(raw: string): [string, string | null] {
+  const digits = raw.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  const text = digits.replace(/[\s‌\-./_]/g, "");
+  if (!/^[0-9]{16}$/.test(text)) return [text, "شمارهٔ کارت باید دقیقاً ۱۶ رقم باشد (شمارهٔ موبایل، حساب یا شبا پذیرفته نمی‌شود)."];
+  if (!luhn(text)) return [text, "رقم کنترل شمارهٔ کارت درست نیست؛ شماره را دوباره بررسی کنید."];
+  return [text, null];
+}

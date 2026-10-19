@@ -23,7 +23,7 @@ export type BuiltTerms = { ok: true; payload: TermsPayload } | { ok: false; erro
 export function buildTerms(form: TermsForm): BuiltTerms {
   if (!form.name.trim()) return { ok: false, error: "نام نمایشی را وارد کنید." };
   const traffic = gbToBytes(form.trafficGb);
-  if (traffic === null) return { ok: false, error: "حجم را به گیگابایت وارد کنید." };
+  if (traffic === null) return { ok: false, error: "حجم را به گیگ (GiB) وارد کنید." };
   const seconds = durationToSeconds(form.amount, form.unit);
   if (seconds === null) return { ok: false, error: "مدت را به صورت عدد صحیح وارد کنید." };
   if (!form.profileId) return { ok: false, error: "پروفایل سرویس‌دهنده را انتخاب کنید." };

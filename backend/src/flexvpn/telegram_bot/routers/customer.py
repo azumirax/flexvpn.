@@ -91,7 +91,7 @@ async def account_screen(
             )
         ],
         [
-            button("سرویس‌های من", callback_data="menu:services", style="primary", icon="service"),
+            button("سرویس‌ها", callback_data="menu:services", style="primary", icon="service"),
             button("کیف پول", callback_data="menu:wallet", style="primary", icon="wallet"),
         ],
     ]
@@ -379,7 +379,7 @@ async def test_offer_claim(
                 [
                     [
                         button(
-                            "سرویس‌های من",
+                            "سرویس‌ها",
                             callback_data="menu:services",
                             style="primary",
                             icon="service",

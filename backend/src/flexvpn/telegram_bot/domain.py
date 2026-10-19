@@ -25,6 +25,7 @@ from flexvpn import (
 from flexvpn.access import PermissionCode, effective_access, has_permission
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.bot_appearance import EffectiveEmoji, effective_many
+from flexvpn.branding import current_brand
 from flexvpn.catalog import (
     list_enabled_categories,
     list_selectable_products,
@@ -95,6 +96,8 @@ class DashboardView:
     admin_panel: bool = False
     admin_app_url: str | None = None
     topup_enabled: bool = False
+    # Latin wordmark drawn in the Home image ("" = none); part of the image cache key.
+    wordmark: str = "FLEXVPN"
 
 
 @dataclass(frozen=True)
@@ -329,6 +332,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             # Button visibility is UX only; the Mini App re-authorizes server-side.
             f"{self.config.admin_url}/" if access and access.permissions else None,
             customer_wallet.wallet_configuration(session)[1].topup_enabled,
+            current_brand(session).wordmark,
         )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:
@@ -1085,8 +1089,10 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         """Admin-edited (or default) texts as safe Telegram HTML with registry emoji."""
         from flexvpn.bot_appearance import DEFAULT_EMOJIS, message_markup
         from flexvpn.bot_content import PLACEHOLDER, TEXTS, current_content, render
+        from flexvpn.branding import current_brand
 
         _, content = current_content(session)
+        brand = current_brand(session).name
         raw = {key: content.texts.get(key, TEXTS[key].default) for key in keys}
         used = {name for text in raw.values() for name in PLACEHOLDER.findall(text)}
         known = [name for name in used if name in DEFAULT_EMOJIS]
@@ -1094,7 +1100,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             name: message_markup(value)
             for name, value in (effective_many(session, known) if known else {}).items()
         }
-        return {key: render(text, emoji) for key, text in raw.items()}
+        return {key: render(text, emoji, brand) for key, text in raw.items()}
 
     def banner(self, slot: str) -> Photo | None:
         """The active banner for a screen, or None (missing/archived never breaks it).

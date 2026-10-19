@@ -39,6 +39,7 @@ DEFAULT_FLOW = [
     "",  # SMS gateway
     "",  # PasarGuard now
     "",  # backup bot now
+    "",  # commercial brand (optional; empty keeps FlexVPN)
     "n",  # Telegram check
 ]
 
@@ -93,6 +94,12 @@ class Driver:
         monkeypatch.setattr(install, "offer_test_message", lambda ui, instance, token: None)
         monkeypatch.setattr(install.manifest.Instance, "save", lambda self: None)
         monkeypatch.setattr(install.UI, "open_log", lambda self, path: None)
+
+        def offline(*args: object, **kwargs: object) -> None:
+            raise AssertionError("a wizard test reached the real Telegram check; stub it explicitly")
+
+        monkeypatch.setattr(telegram, "get_me", offline)
+        monkeypatch.setattr(telegram, "webhook_info", offline)
 
     def run(self, lines: list[str], *, columns: int = 100, **options: object) -> tuple[int, str]:
         queue = list(lines)
@@ -178,7 +185,7 @@ def test_back_reaches_every_previous_question_and_keeps_answers(driver: Driver) 
 
 
 def test_back_from_conditional_questions_and_the_review(driver: Driver) -> None:
-    flow = DEFAULT_FLOW[:16] + ["y", "https://panel.flexvpn.example", "<", "<", "n", "", "n"]
+    flow = DEFAULT_FLOW[:16] + ["y", "https://panel.flexvpn.example", "<", "<", "n", "", "", "n"]
     # At the review: < goes back to the last question; Enter keeps every answer to the end.
     flow += ["<", "", "a"]
     code, out = driver.run(flow)
@@ -226,6 +233,7 @@ def test_secrets_are_kept_replaced_and_never_shown(driver: Driver, tmp_path: Pat
         "y",
         SECOND_TOKEN,
         "-1001234567890",
+        "",  # commercial brand
         "n",
     ]
     # Keep the PasarGuard key; give the customer bot the backup bot's token: the backup token
@@ -239,6 +247,7 @@ def test_secrets_are_kept_replaced_and_never_shown(driver: Driver, tmp_path: Pat
     answers = driver.applied[0]
     assert answers.pasarguard_api_key == "panel-secret-key-0001"
     assert (answers.bot_token, answers.backup_bot_token) == (SECOND_TOKEN, SYNTHETIC_TOKEN)
+    assert answers.brand_name == ""
     assert "set (hidden)" in out
 
 
@@ -252,12 +261,13 @@ def test_owner_id_is_revalidated_when_the_bot_token_changes(driver: Driver) -> N
 
 
 def test_disabled_optional_answers_are_kept_for_back_but_not_applied(driver: Driver) -> None:
-    flow = DEFAULT_FLOW[:16] + ["y", "https://panel.flexvpn.example", "panel-secret-key-0001", "", "n"]
+    flow = DEFAULT_FLOW[:16] + ["y", "https://panel.flexvpn.example", "panel-secret-key-0001", "", "", "n"]
     flow += ["16", "n", "16", "y", "", "", "16", "n", "a"]
     code, out = driver.run(flow)
     assert code == 0, out
     answers = driver.applied[0]
     assert (answers.use_pasarguard, answers.pasarguard_origin, answers.pasarguard_api_key) == (False, "", "")
+    assert answers.brand_name == ""
 
 
 def test_port_answers_stay_distinct_after_edits(driver: Driver) -> None:
@@ -366,6 +376,47 @@ def test_non_interactive_answers_file_keeps_its_contract(driver: Driver, tmp_pat
     assert applied.pasarguard_api_key == "panel-secret-key-0001" and applied.use_pasarguard
     assert "panel-secret-key-0001" not in out and SYNTHETIC_TOKEN not in out
     assert "> " not in out  # no prompt was shown
+    assert applied.brand_name == ""  # an older answers file keeps the default brand
+
+
+def test_brand_question_answers_file_and_back(driver: Driver, tmp_path: Path) -> None:
+    """P5-U14: the commercial brand is asked, editable with Back and set by answers files."""
+    flow = [*DEFAULT_FLOW[:-2], "Azumi VPN", "<", "", "n", "a"]  # Back from the brand keeps it
+    code, out = driver.run(flow)
+    assert code == 0, out
+    assert driver.applied[0].brand_name == "Azumi VPN"
+    assert "Commercial brand name" in out
+    answers = tmp_path / "answers.json"
+    answers.write_text(
+        json.dumps(
+            {
+                "bot_token": SYNTHETIC_TOKEN,
+                "owner_telegram_id": 100000001,
+                "admin_domain": "admin.flexvpn.example",
+                "payment_domain": "pay.flexvpn.example",
+                "owner_started_bot": True,
+                "brand_name": "  آزومی  ",
+            }
+        )
+    )
+    answers.chmod(0o600)
+    code, out = driver.run([], interactive=False, answers=str(answers), accept_plan=True)
+    assert code == 0, out
+    assert driver.applied[-1].brand_name == "آزومی"
+    answers.write_text(json.dumps({**json.loads(answers.read_text()), "brand_name": "<b>x</b>"}))
+    code, out = driver.run([], interactive=False, answers=str(answers), accept_plan=True)
+    assert code == 1
+
+
+def test_brand_name_validation() -> None:
+    from flexvpn_ops import config as cfg
+
+    assert cfg.brand_name("  Azumi   VPN ") == "Azumi VPN"
+    assert cfg.brand_name("") == ""
+    assert cfg.brand_name("آزومی\u200cوی‌پی‌ان").startswith("آزومی")
+    for bad in ("{brand}", "<b>", "x" * 33, "...", "a\u202eb"):
+        with pytest.raises(ValueError):
+            cfg.brand_name(bad)
 
 
 def test_non_interactive_missing_prerequisites_need_consent(driver: Driver, tmp_path: Path) -> None:
@@ -405,6 +456,7 @@ def test_every_question_supports_back_and_review_editing() -> None:
         "bot_token",
         "owner_telegram_id",
         "owner_username",
+        "brand_name",
         "proxy_mode",
         "https_port",
         "admin_host",
@@ -450,16 +502,16 @@ def test_real_terminal_hides_secrets_and_supports_back(tmp_path: Path) -> None:
         ["[main]: ", ""],
         ["[/opt/flexvpn/main]: ", ""],
         ["(hidden): ", SYNTHETIC_TOKEN],
-        ["[4/18] Owner Telegram ID", "<"],
+        ["[4/19] Owner Telegram ID", "<"],
         ["(hidden; Enter keeps the current value): ", ""],
-        ["[4/18] Owner Telegram ID", OWNER],
+        ["[4/19] Owner Telegram ID", OWNER],
         ["[optional]: ", ""],
         ["Choose 1-3 [1]: ", ""],
         ["[443]: ", ""],
         ["Admin domain", "admin.flexvpn.example"],
         ["Payment Mini App domain", "pay.flexvpn.example"],
-        *[[f"[{n}/18]", ""] for n in range(10, 18)],
-        ["[18/18]", "n"],
+        *[[f"[{n}/19]", ""] for n in range(10, 19)],
+        ["[19/19]", "n"],
         ["A to apply, Q to quit: ", "3"],
         ["(hidden; Enter keeps the current value): ", ""],
         ["A to apply, Q to quit: ", "q"],

@@ -35,7 +35,12 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
             return {
                 table: sorted(
                     connection.scalars(
-                        text(f"SELECT (to_jsonb(t) - 'username_verified_at')::text FROM {table} t")
+                        text(
+                            # 0027's unit column exists only at head; downgrades remove it and
+                            # re-upgrades restore the historic decimal default (asserted below).
+                            f"SELECT (to_jsonb(t) - 'username_verified_at' - 'traffic_unit_bytes')"
+                            f"::text FROM {table} t"
+                        )
                     )
                 )
                 for table in (
@@ -60,8 +65,12 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0026_p5_ops_engine"})
+        assert migration_heads() == frozenset({"0027_p5_part3"})
         assert snapshot() == before
+        with engine.connect() as connection:
+            assert set(
+                connection.scalars(text("SELECT traffic_unit_bytes FROM product_versions"))
+            ) == {1_000_000_000}
         for table in ("service_orders", "order_funding", "wallet_holds"):
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):

@@ -25,23 +25,39 @@ export function rialsToToman(rials: number): number {
   return Math.floor(rials / 10);
 }
 
-const GB = 1_000_000_000; // decimal GB, as used for customer display and cost-per-GB
+// Traffic is integer bytes. PasarGuard shows limits in base 1024, so a "gig" sold from P5 Part 3
+// on is one GiB (1 073 741 824 bytes); legacy versions keep decimal GB (10^9) and their bytes.
+export const GIB = 1_073_741_824;
+export const DECIMAL_GB = 1_000_000_000;
+const MIB = 1_048_576;
 
-// Decimal GB (up to 3 fraction digits) → integer bytes.
+// GiB (up to 3 fraction digits) → integer bytes, rounded half up to a whole byte.
 export function gbToBytes(input: string): number | null {
   const text = normalizeDigits(input).replace("٫", ".");
-  const match = /^(\d{1,9})(?:\.(\d{1,3}))?$/.exec(text);
+  const match = /^(\d{1,6})(?:\.(\d{1,3}))?$/.exec(text);
   if (!match) return null;
-  const fraction = (match[2] ?? "").padEnd(3, "0");
-  const bytes = Number(match[1]) * GB + Number(fraction) * (GB / 1000);
+  // Split so every intermediate stays an exact safe integer (≤ ~10^15).
+  const fraction = Number((match[2] ?? "").padEnd(3, "0"));
+  const bytes = Number(match[1]) * GIB + Math.floor((fraction * GIB + 500) / 1000);
   return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
+}
+
+// Bytes → GiB text for a form field ("" when not exactly representable with 3 decimals).
+export function bytesToGb(bytes: number): string {
+  const thousandths = Math.round((bytes * 1000) / GIB);
+  const text = (thousandths / 1000).toFixed(3).replace(/\.?0+$/, "");
+  return gbToBytes(text) === bytes ? text : "";
 }
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return "—";
-  const gb = bytes / GB;
-  if (gb >= 0.1) return `${Number(gb.toFixed(2)).toLocaleString("fa-IR")} گیگابایت`;
-  return `${Math.round(bytes / 1_000_000).toLocaleString("fa-IR")} مگابایت`;
+  if (bytes === 0 || bytes >= GIB / 10) return `${Number((bytes / GIB).toFixed(2)).toLocaleString("fa-IR")} GiB`;
+  return `${Math.round(bytes / MIB).toLocaleString("fa-IR")} MiB`;
+}
+
+// Unit label of a catalog version's commercial "gig" (legacy versions sold decimal GB).
+export function unitLabel(unitBytes: number | undefined): string {
+  return unitBytes === DECIMAL_GB ? "GB اعشاری (قدیمی)" : "GiB";
 }
 
 export function positiveInt(input: string, max = 2 ** 31 - 1): number | null {

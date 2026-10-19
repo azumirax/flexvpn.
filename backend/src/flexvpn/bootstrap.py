@@ -36,6 +36,8 @@ class BootstrapConfig(BaseModel):
     bot_token: SecretStr
     owner_telegram_id: Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
     owner_username: str | None = None
+    # Optional commercial brand from the installer (P5-U14); None keeps "FlexVPN".
+    brand_name: str | None = None
     payment_url: str
     admin_url: str
 
@@ -55,6 +57,15 @@ class BootstrapConfig(BaseModel):
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", value):
             raise ValueError("Invalid optional Telegram username")
         return value
+
+    @field_validator("brand_name")
+    @classmethod
+    def brand_shape(cls, value: str | None) -> str | None:
+        if not value or not value.strip():
+            return None
+        from flexvpn.branding import validate_name
+
+        return validate_name(value)
 
     @field_validator("payment_url", "admin_url")
     @classmethod
@@ -187,6 +198,28 @@ def install(engine: Engine, config: BootstrapConfig, path: Path) -> bool:
             target_type=AuditTarget.ADMIN,
             target_id=admin.id,
         )
+        if config.brand_name:
+            # The installer's brand becomes the first brand version, attributed to the owner.
+            from flexvpn.branding import BrandConfiguration, suggested_wordmark
+            from flexvpn.models import CustomerConfiguration
+
+            brand = CustomerConfiguration(
+                kind="brand",
+                settings=BrandConfiguration(
+                    name=config.brand_name,
+                    latin_wordmark=suggested_wordmark(config.brand_name) or "",
+                ).model_dump(mode="json"),
+                actor_admin_id=admin.id,
+            )
+            session.add(brand)
+            session.flush()
+            record_admin_action(
+                session,
+                actor_admin_id=admin.id,
+                action=AuditAction.BRAND_CHANGED,
+                target_type=AuditTarget.CUSTOMER_CONFIGURATION,
+                target_id=brand.id,
+            )
     return True
 
 

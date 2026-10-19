@@ -58,8 +58,10 @@ def main_menu_rows(
     rows = [[item("buy", "خرید سرویس", "menu:buy")]]
     rows.append(
         [
-            item("service", "سرویس‌های من / تمدید", "menu:services"),
-            item("wallet", "کیف پول / شارژ", "menu:wallet"),
+            # Short labels fit a narrow iPhone two-column row (P5 Part 3); renewal and top-up
+            # stay inside the service and wallet screens, the callbacks are unchanged.
+            item("service", "سرویس‌ها", "menu:services"),
+            item("wallet", "کیف پول", "menu:wallet"),
         ]
     )
     optional = []
@@ -183,9 +185,12 @@ async def show_dashboard(
         domain.home_screen, actor, (), ("welcome", "dashboard_title")
     )
     rows = main_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
-    # The key is every rendered value plus the design version: a cached image or Telegram
-    # file ID is never stale.
-    image = Photo(("dashboard", DASHBOARD_VERSION, view.stats), partial(render_png, view.stats))
+    # The key is every rendered value plus the design version and the brand wordmark: a cached
+    # image or Telegram file ID is never stale, also after a brand change.
+    image = Photo(
+        ("dashboard", DASHBOARD_VERSION, view.wordmark, view.stats),
+        partial(render_png, view.stats, view.wordmark),
+    )
     await dashboard_message(
         event,
         caption=home_caption(view, texts, first=first),

@@ -1,6 +1,5 @@
 """Durable FlexVPN-only service labels; provider usernames are never touched."""
 
-import secrets
 import unicodedata
 from dataclasses import dataclass
 from datetime import timedelta
@@ -11,14 +10,22 @@ from sqlalchemy.orm import Session
 
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
+    Product,
+    ProductVersion,
+    ProviderOperation,
     ServiceLabelProposal,
     ServicePresentation,
     Subscription,
     SubscriptionRestriction,
+    SubscriptionTerm,
+    TestGrant,
+    TestGrantOperation,
+    TestOfferVersion,
 )
 from flexvpn.sms_config import now, pipeline_lock
 
-RANDOM_LABELS = ("آبی", "باران", "دریا", "سپهر", "روشن", "لندن", "ابر", "کاج")
+# Used only when a service has no readable commercial name (never random any more).
+GENERIC_LABEL = "سرویس"
 MAX_LABEL_LENGTH = 24
 
 
@@ -144,20 +151,68 @@ def active_label(
     )
 
 
+def commercial_name(session: Session, subscription_id: UUID) -> str | None:
+    """The plan (or TestOffer) name this service was first sold/granted as; display only.
+
+    Never the provider username, a link or another identifier; renewals keep the first name.
+    """
+    term = session.scalar(
+        select(SubscriptionTerm)
+        .where(SubscriptionTerm.subscription_id == subscription_id)
+        .order_by(SubscriptionTerm.effective_at, SubscriptionTerm.created_at, SubscriptionTerm.id)
+        .limit(1)
+    )
+    if term is not None and term.product_version_id is not None:
+        return session.scalar(
+            select(Product.name)
+            .join(ProductVersion, ProductVersion.product_id == Product.id)
+            .where(ProductVersion.id == term.product_version_id)
+        )
+    return session.scalar(
+        select(TestOfferVersion.display_name)
+        .join(TestGrant, TestGrant.version_id == TestOfferVersion.id)
+        .join(TestGrantOperation, TestGrantOperation.grant_id == TestGrant.id)
+        .join(ProviderOperation, ProviderOperation.id == TestGrantOperation.operation_id)
+        .where(ProviderOperation.subscription_id == subscription_id)
+        .order_by(ProviderOperation.created_at)
+        .limit(1)
+    )
+
+
+def _readable(name: str | None) -> str | None:
+    """A commercial name cut to the label length, or None if it cannot be a valid label."""
+    if not name:
+        return None
+    try:
+        display, _ = normalize_label(" ".join(name.split())[:MAX_LABEL_LENGTH])
+    except ValueError:
+        return None
+    return display
+
+
 def ensure_label(
     session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
 ) -> ServicePresentation:
+    """Give a service without a label its commercial name (P5 Part 3).
+
+    Uniqueness stays per customer (`uq_service_label_customer_live`): two customers may both
+    have «تست آلمان»; the same customer's second one becomes «تست آلمان-2». Existing labels,
+    including older random ones and customer renames, are never changed here.
+    """
     pipeline_lock(session)
     user_id = require_customer(session, actor)
     _owned(session, user_id, subscription_id)
     current = session.get(ServicePresentation, subscription_id, populate_existing=True)
     if current is not None and current.released_at is None:
         return current
-    for _ in range(len(RANDOM_LABELS) * 2):
-        requested = f"سرویس {secrets.choice(RANDOM_LABELS)}"
-        label, normalized, _ = _available_label(
-            session, user_id, requested, subscription_id=subscription_id
-        )
+    candidates = [_readable(commercial_name(session, subscription_id)), GENERIC_LABEL]
+    for requested in dict.fromkeys(name for name in candidates if name):
+        try:
+            label, normalized, _ = _available_label(
+                session, user_id, requested, subscription_id=subscription_id
+            )
+        except ValueError:
+            continue  # all 98 suffixes of this name are taken by the same customer
         if current is None:
             current = ServicePresentation(
                 subscription_id=subscription_id,
@@ -172,7 +227,7 @@ def ensure_label(
             current.released_at = None
         session.flush()
         return current
-    raise RuntimeError("Unable to allocate a service label")
+    raise ValueError("نام مشابه زیادی ثبت شده؛ نام دیگری انتخاب کنید.")
 
 
 def propose_label(

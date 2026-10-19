@@ -110,6 +110,33 @@ def telegram_username(value: str) -> str:
     return value
 
 
+BRAND_MAX = 32
+_BRAND_PUNCTUATION = set(" .-_&+!'")
+
+
+def brand_name(value: str) -> str:
+    """Commercial brand shown to customers (P5-U14); empty keeps the default "FlexVPN".
+
+    Same rules as the backend: letters (any script) or digits, a little punctuation, at most
+    32 characters, no markup, placeholders or invisible characters except ZWNJ.
+    """
+    import unicodedata
+
+    name = " ".join(unicodedata.normalize("NFC", value).split())
+    if not name:
+        return ""
+    if len(name) > BRAND_MAX:
+        raise ValueError(f"Use at most {BRAND_MAX} characters.")
+    for character in name:
+        category = unicodedata.category(character)
+        if ord(character) == 0x200C or category[0] in "LMN" or character in _BRAND_PUNCTUATION:
+            continue
+        raise ValueError("Use letters, digits, spaces and . - _ & + ! ' only.")
+    if not any(unicodedata.category(c)[0] in "LN" for c in name):
+        raise ValueError("The brand needs at least one letter or digit.")
+    return name
+
+
 def domain(value: str) -> str:
     value = value.strip().lower().rstrip(".")
     if value.startswith(("http://", "https://")):

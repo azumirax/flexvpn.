@@ -13,6 +13,9 @@ class Template:
     mandatory: bool = False
 
 
+# Every template may use the installation's commercial brand (P5-U14).
+COMMON_VARIABLES = frozenset({"brand"})
+
 TEMPLATES: dict[str, Template] = {
     "payment_confirmed": Template(
         "✅ پرداخت سفارش شما به مبلغ {amount} تومان تأیید شد.\n"
@@ -166,6 +169,12 @@ TEMPLATES: dict[str, Template] = {
         frozenset({"customer_name", "service"}),
         mandatory=True,
     ),
+}
+
+
+TEMPLATES = {
+    key: Template(value.default, value.variables | COMMON_VARIABLES, value.mandatory)
+    for key, value in TEMPLATES.items()
 }
 
 

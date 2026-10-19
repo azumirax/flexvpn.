@@ -65,6 +65,7 @@ class VersionView(BaseModel):
     traffic_bytes: int
     selling_price_rials: int
     cost_per_gb_rials: int
+    traffic_unit_bytes: int
     availability: str
     is_current: bool
     created_at: datetime
@@ -73,6 +74,23 @@ class VersionView(BaseModel):
 class StateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     state: catalog.Availability
+    # The state the editor saw: a stale or repeated submit gets 409 instead of a silent change.
+    expected_state: catalog.Availability | None = None
+
+
+class ReadinessView(BaseModel):
+    product_id: UUID
+    product_name: str
+    product_state: str
+    category_id: UUID
+    category_name: str
+    category_state: str
+    version_number: int | None
+    traffic_bytes: int | None
+    traffic_unit_bytes: int | None
+    sellable: bool
+    reasons: list[str]
+    notes: list[str]
 
 
 class SelectionInput(BaseModel):
@@ -161,7 +179,9 @@ def update_product(
 def product_state(
     product_id: UUID, data: StateInput, session: CatalogDatabase, actor: CurrentAdmin
 ) -> Product:
-    return catalog.set_product_state(session, actor, product_id, data.state)
+    return catalog.set_product_state(
+        session, actor, product_id, data.state, expected=data.expected_state
+    )
 
 
 @router.post("/products/{product_id}/versions", response_model=VersionView, status_code=201)
@@ -201,6 +221,11 @@ def versions(
             .order_by(ProductVersion.version_number)
         )
     )
+
+
+@router.get("/readiness", response_model=list[ReadinessView])
+def readiness(session: CatalogDatabase, actor: CurrentAdmin) -> list[dict[str, object]]:
+    return catalog.product_readiness(session, actor)
 
 
 @router.get("/versions/{version_id}", response_model=VersionView)

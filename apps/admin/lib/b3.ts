@@ -328,7 +328,7 @@ export function contentProblem(text: string, maxLength: number, emojiKeys: reado
   if (text.length > maxLength) return `حداکثر ${maxLength.toLocaleString("fa-IR")} نویسه.`;
   const unknown = [...text.matchAll(PLACEHOLDER)].map((m) => m[1]).filter((key) => !emojiKeys.includes(key));
   if (unknown.length) return `ایموجی ناشناخته: ${unknown.join("، ")}`;
-  if (/[{}]/.test(text.replace(PLACEHOLDER, ""))) return "فقط {{emoji:نام}} مجاز است؛ متغیر یا قالب دیگری پذیرفته نمی‌شود.";
+  if (/[{}]/.test(text.replace(PLACEHOLDER, "").replaceAll("{{brand}}", ""))) return "فقط {{emoji:نام}} و {{brand}} (نام برند) مجاز است؛ متغیر یا قالب دیگری پذیرفته نمی‌شود.";
   return null;
 }
 

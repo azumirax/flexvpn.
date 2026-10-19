@@ -40,7 +40,7 @@ export const SETTINGS_PERMISSIONS = [
   "maintenance.manage", "auto_renew.read", "subscriptions.read", "channels.manage", "guides.manage",
   "content.manage", "bot_appearance.manage", "payments.manage", "notification_settings.read",
   "support.manage", "refunds.read", "referral.read", "sms.read", "backups.read",
-  "wallet_settings.manage",
+  "wallet_settings.manage", "branding.manage",
 ] as const;
 
 export interface AdminRoute {
@@ -183,7 +183,12 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
     path: "/content", title: "متن‌ها و بنرهای ربات", icon: "palette", group: "settings", permissions: ["content.manage"], order: 79.5,
     keywords: ["متن", "بنر", "قوانین", "حریم خصوصی", "خوش آمد", "content", "banner"],
-    help: { title: "متن‌ها و بنرهای ربات", text: "متن‌های قابل‌ویرایش ربات و تصویر بنر بعضی صفحه‌ها. متن به‌صورت ساده نمایش داده می‌شود؛ فقط {{emoji:نام}} مجاز است." },
+    help: { title: "متن‌ها و بنرهای ربات", text: "متن‌های قابل‌ویرایش ربات و تصویر بنر بعضی صفحه‌ها. متن به‌صورت ساده نمایش داده می‌شود؛ فقط {{emoji:نام}} و {{brand}} مجاز است." },
+  },
+  {
+    path: "/branding", title: "برند فروشگاه", icon: "spark", group: "settings", permissions: ["branding.manage"], order: 79.45,
+    keywords: ["برند", "نام تجاری", "لوگو", "پروفایل ربات", "brand", "telegram profile", "setMyName"],
+    help: { title: "برند فروشگاه", text: "نام تجاری همین نصب در ربات، تصویر خانه، پنل و پرداخت؛ و اعمال جداگانهٔ نام روی پروفایل تلگرام با تأیید مالک." },
   },
   {
     path: "/emoji", title: "ایموجی‌های ربات", icon: "spark", group: "settings", permissions: ["bot_appearance.manage"], order: 79.6,

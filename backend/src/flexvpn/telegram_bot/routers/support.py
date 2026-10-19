@@ -26,6 +26,7 @@ from flexvpn.telegram_bot.ui import (
     keyboard,
     send_file,
 )
+from flexvpn.telegram_bot.ui import reply as routine
 
 router = Router(name="support")
 
@@ -207,17 +208,17 @@ async def ticket_message(
             payment_attempt,
         )
     except AttachmentTooLarge:
-        await message.answer(ERRORS["attachment"], reply_markup=_typed_markup())
+        await routine(message, ERRORS["attachment"], reply_markup=_typed_markup())
         return
     except LookupError:
-        await message.answer(ERRORS["empty"], reply_markup=_typed_markup())
+        await routine(message, ERRORS["empty"], reply_markup=_typed_markup())
         return
     except PermissionError:
         await state.clear()
-        await message.answer(ERRORS["limit"], reply_markup=_typed_markup())
+        await routine(message, ERRORS["limit"], reply_markup=_typed_markup())
         return
     except ValueError:
-        await message.answer(ERRORS["attachment"], reply_markup=_typed_markup())
+        await routine(message, ERRORS["attachment"], reply_markup=_typed_markup())
         return
     await state.clear()
     await message.answer(
