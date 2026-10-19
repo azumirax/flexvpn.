@@ -171,7 +171,8 @@ class AdminAuditLog(Base):
                 "'reseller_price.set', 'report.exported', 'backup.configured', "
                 "'backup.created', 'backup.downloaded', 'backup.deleted', 'backup.verified', "
                 "'maintenance.changed', 'content.published', 'asset.uploaded', "
-                "'asset.archived', 'topup.created', 'topup.cancelled', 'transfer.created')"
+                "'asset.archived', 'topup.created', 'topup.cancelled', 'transfer.created', "
+                "'brand.changed', 'bot_profile.synced')"
             ),
             name="ck_admin_audit_action",
         ),
@@ -187,7 +188,7 @@ class AdminAuditLog(Base):
                 "customer_config', 'broadcast', 'refund', 'refund_policy', "
                 "'profile', 'test_offer', 'test_reset', 'ticket', 'reseller', "
                 "'reseller_price', 'report_export', 'backup', 'media_asset', "
-                "'wallet_topup', 'wallet_transfer')"
+                "'wallet_topup', 'wallet_transfer', 'bot_profile')"
             ),
             name="ck_admin_audit_target",
         ),
@@ -285,6 +286,7 @@ class ProductVersion(Base):
     """Published snapshot: only selection metadata may change, never its terms."""
 
     __tablename__ = "product_versions"
+    __mapper_args__ = {"eager_defaults": False}
     __table_args__ = (
         UniqueConstraint("product_id", "version_number", name="uq_product_version_number"),
         CheckConstraint("version_number > 0", name="ck_version_number"),
@@ -292,6 +294,9 @@ class ProductVersion(Base):
         CheckConstraint("traffic_bytes > 0", name="ck_version_traffic"),
         CheckConstraint("selling_price_rials > 0", name="ck_version_price"),
         CheckConstraint("cost_per_gb_rials >= 0", name="ck_version_cost"),
+        CheckConstraint(
+            "traffic_unit_bytes IN (1000000000, 1073741824)", name="ck_version_traffic_unit"
+        ),
         CheckConstraint(
             "availability IN ('available', 'disabled', 'archived')", name="ck_version_availability"
         ),
@@ -312,6 +317,13 @@ class ProductVersion(Base):
     traffic_bytes: Mapped[int] = mapped_column(BigInteger)
     selling_price_rials: Mapped[int] = mapped_column(BigInteger)
     cost_per_gb_rials: Mapped[int] = mapped_column(BigInteger)
+    # Bytes in one commercial "gig" of this version and the cost-per-gig denominator:
+    # 10^9 for versions published before P5 Part 3, 2^30 (GiB) after it.
+    # Deferred and never fetched with RETURNING (eager_defaults off): only unit-aware code reads
+    # it, so ordinary catalog code also runs against a schema that predates the column.
+    traffic_unit_bytes: Mapped[int] = mapped_column(
+        BigInteger, server_default="1000000000", deferred=True
+    )
     availability: Mapped[str] = mapped_column(String(16))
     is_current: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -960,6 +972,7 @@ class ServiceOrder(Base):
     """One service item per order; commercial terms are frozen on creation."""
 
     __tablename__ = "service_orders"
+    __mapper_args__ = {"eager_defaults": False}
     __table_args__ = (
         CheckConstraint("kind IN ('purchase','renewal')", name="ck_order_kind"),
         CheckConstraint(
@@ -977,6 +990,9 @@ class ServiceOrder(Base):
             name="ck_order_status",
         ),
         CheckConstraint("traffic_bytes > 0 AND duration_days > 0", name="ck_order_entitlement"),
+        CheckConstraint(
+            "traffic_unit_bytes IN (1000000000, 1073741824)", name="ck_order_traffic_unit"
+        ),
         CheckConstraint(
             "selling_price_rial > 0 AND service_amount_rial >= 0 AND "
             "service_amount_rial = selling_price_rial - discount_amount_rial "
@@ -1010,6 +1026,11 @@ class ServiceOrder(Base):
     duration_days: Mapped[int] = mapped_column(Integer)
     selling_price_rial: Mapped[int] = mapped_column(BigInteger)
     cost_per_gb_rial: Mapped[int] = mapped_column(BigInteger)
+    # Snapshot of the version's unit, set by a database trigger: the COGS denominator. Deferred
+    # and not RETURNING-fetched, like ProductVersion.traffic_unit_bytes.
+    traffic_unit_bytes: Mapped[int] = mapped_column(
+        BigInteger, server_default="1000000000", deferred=True
+    )
     service_amount_rial: Mapped[int] = mapped_column(BigInteger)
     discount_amount_rial: Mapped[int] = mapped_column(BigInteger, server_default="0")
     discount_snapshot_id: Mapped[UUID | None] = mapped_column(
@@ -1751,7 +1772,7 @@ class CustomerConfiguration(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('channels','guides','support','notifications','maintenance','content',"
-            "'wallet','checkout')",
+            "'wallet','checkout','brand')",
             name="ck_customer_config_kind",
         ),
     )
@@ -3051,3 +3072,94 @@ class PaymentSupportHandoff(Base):
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BotMessage(Base):
+    """A Telegram message the bot may remove later (P5 chat hygiene); never its content.
+
+    Only messages classified as transient are tracked. `delete_after` NULL means "until a
+    newer screen replaces it". Evidence, receipts, money, support and alerts are never here.
+    """
+
+    __tablename__ = "bot_messages"
+    __table_args__ = (
+        UniqueConstraint("bot_id", "chat_id", "message_id", name="uq_bot_message"),
+        CheckConstraint(
+            "status IN ('pending','deleting','deleted','disarmed','expired','failed')",
+            name="ck_bot_message_status",
+        ),
+        CheckConstraint(
+            "(status = 'deleting') = (claim_until IS NOT NULL)", name="ck_bot_message_claim"
+        ),
+        CheckConstraint(
+            "(status IN ('deleted','disarmed','expired','failed')) = (completed_at IS NOT NULL)",
+            name="ck_bot_message_completed",
+        ),
+        CheckConstraint(
+            "bot_id > 0 AND message_id > 0 AND attempt_count >= 0", name="ck_bot_message_ids"
+        ),
+        CheckConstraint("category ~ '^[a-z][a-z0-9_.]{0,47}$'", name="ck_bot_message_category"),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_bot_message_error",
+        ),
+        Index(
+            "ix_bot_messages_due",
+            "bot_id",
+            "delete_after",
+            postgresql_where=text("status IN ('pending','deleting') AND delete_after IS NOT NULL"),
+        ),
+        Index(
+            "ix_bot_messages_chat_open",
+            "bot_id",
+            "chat_id",
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_bot_messages_completed", "completed_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    bot_id: Mapped[int] = mapped_column(BigInteger)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(BigInteger)
+    category: Mapped[str] = mapped_column(String(48))
+    # False for a customer's own processed input (deleted, never "disarmed").
+    outgoing: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    delete_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    notification_delivery_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("notification_deliveries.id"), unique=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BotProfileSync(Base):
+    """Append-only record of one owner-confirmed Telegram profile update and its read-back."""
+
+    __tablename__ = "bot_profile_syncs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('succeeded','partial','failed')", name="ck_bot_profile_sync_status"
+        ),
+        CheckConstraint("bot_id > 0", name="ck_bot_profile_sync_bot"),
+        Index("ix_bot_profile_sync_time", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    brand_configuration_id: Mapped[UUID] = mapped_column(ForeignKey("customer_configurations.id"))
+    bot_id: Mapped[int] = mapped_column(BigInteger)
+    requested: Mapped[dict[str, object]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16))
+    result: Mapped[dict[str, object]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )

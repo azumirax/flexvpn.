@@ -744,6 +744,10 @@ def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Ins
 PAYMENT_SQL = {
     "Verification mode": "SELECT COALESCE((SELECT settings->>'verification_mode' FROM sms_policies WHERE is_current ORDER BY created_at DESC LIMIT 1), 'SMS_ASSISTED (default)')",
     "Active payment destinations": "SELECT count(*) FROM bank_destinations WHERE is_active AND payment_eligible",
+    # First-sale readiness (P5 Part 3, 8B): checkout needs a published policy and a sellable plan.
+    "Published payment policy": "SELECT CASE WHEN EXISTS (SELECT 1 FROM payment_policy_versions WHERE is_current) THEN 'yes' ELSE 'NO (publish one in Admin > Finance settings)' END",
+    "Products on sale (state only)": "SELECT count(*) FROM products p JOIN product_categories c ON c.id = p.category_id WHERE p.state = 'available' AND c.state = 'available'",
+    "Products disabled": "SELECT count(*) FROM products WHERE state = 'disabled'",
     "Open payment windows": "SELECT count(*) FROM payment_attempts WHERE status IN ('awaiting_evidence','evidence_submitted')",
     "Receipts waiting for review": "SELECT count(*) FROM payment_reviews WHERE decision IS NULL",
     "Pending wallet top-ups": "SELECT count(*) FROM wallet_topups WHERE status = 'pending'",

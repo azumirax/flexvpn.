@@ -9,6 +9,8 @@ from flexvpn.models import AdminAuditLog
 
 
 class AuditAction(StrEnum):
+    BRAND_CHANGED = "brand.changed"
+    BOT_PROFILE_SYNCED = "bot_profile.synced"
     TOPUP_CREATED = "topup.created"
     TOPUP_CANCELLED = "topup.cancelled"
     TRANSFER_CREATED = "transfer.created"
@@ -96,6 +98,7 @@ class AuditAction(StrEnum):
 
 
 class AuditTarget(StrEnum):
+    BOT_PROFILE = "bot_profile"
     WALLET_TOPUP = "wallet_topup"
     WALLET_TRANSFER = "wallet_transfer"
     REPORT_EXPORT = "report_export"

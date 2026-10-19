@@ -141,9 +141,10 @@ def test_phase2c_seeded_upgrade_retains_catalog_identity_sessions_grants_audit(
             )
         with engine.connect() as c:
             assert (
+                # 0027 appends the defaulted traffic unit; the historic columns are unchanged.
                 c.execute(
                     text("SELECT * FROM product_versions WHERE id=:id"), {"id": version}
-                ).one()
+                ).one()[: len(before)]
                 == before
             )
             assert (
@@ -179,9 +180,10 @@ def test_phase2c_seeded_upgrade_retains_catalog_identity_sessions_grants_audit(
             assert "provider.created" in set(session.scalars(select(AdminAuditLog.action)))
         with engine.connect() as c:
             assert (
+                # 0027 appends the defaulted traffic unit; the historic columns are unchanged.
                 c.execute(
                     text("SELECT * FROM product_versions WHERE id=:id"), {"id": version}
-                ).one()
+                ).one()[: len(before)]
                 == before
             )
     finally:

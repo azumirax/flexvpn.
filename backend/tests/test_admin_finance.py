@@ -252,7 +252,7 @@ def test_bank_destination_and_policy_adapters_persist_without_exposing_numbers(
         ).status_code
         == 200
     )
-    secret = "0000000000004321"
+    secret = "0000000000044321"  # synthetic, Luhn-valid
     destination = {
         "bank_id": first,
         "kind": "card",

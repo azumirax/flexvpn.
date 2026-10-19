@@ -10,7 +10,7 @@ import { useAdmin } from "../../../../components/session";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../../components/ui";
 import { buildVersion, type VersionForm } from "../../../../lib/catalog.ts";
 import { AVAILABILITY, dateTime, label } from "../../../../lib/format";
-import { formatBytes, formatTomanExact } from "../../../../lib/money";
+import { DECIMAL_GB, formatBytes, formatTomanExact, rialsToToman, unitLabel } from "../../../../lib/money";
 
 interface Product { id: string; name: string; state: string }
 interface Version {
@@ -20,6 +20,7 @@ interface Version {
   traffic_bytes: number;
   selling_price_rials: number;
   cost_per_gb_rials: number;
+  traffic_unit_bytes: number;
   availability: string;
   is_current: boolean;
   created_at: string;
@@ -65,8 +66,23 @@ export default function ProductPage() {
       product.reload();
     }
   };
+  // Legacy decimal-GB version → a prefilled NEW GiB version (same nominal gigs, price and cost).
+  // Nothing is published until the operator reviews the form and confirms; the old version and
+  // every order/service sold from it stay unchanged.
+  const republish = (version: Version) => {
+    setForm({
+      trafficGb: String(version.traffic_bytes / DECIMAL_GB),
+      durationDays: String(version.duration_days),
+      // A price that is not a whole toman is left for the operator to type (never rounded).
+      priceToman: version.selling_price_rials % 10 === 0 ? String(rialsToToman(version.selling_price_rials)) : "",
+      costPerGbToman: version.cost_per_gb_rials % 10 === 0 ? String(rialsToToman(version.cost_per_gb_rials)) : "",
+      availability: "available",
+      profileId: "",
+      activate: false,
+    });
+  };
   const submit = async () => {
-    if (!built.ok) return;
+    if (!built.ok || publish.busy) return;
     const result = await publish.run("POST", `/api/admin/catalog/products/${id}/versions`, built.payload);
     if (result.ok) {
       setConfirming(false);
@@ -115,7 +131,11 @@ export default function ProductPage() {
                       </span>
                       <span>{formatBytes(version.traffic_bytes)} · {version.duration_days.toLocaleString("fa-IR")} روز</span>
                       <span>فروش: {formatTomanExact(version.selling_price_rials)}</span>
-                      <span className="muted">هزینه/گیگ: {formatTomanExact(version.cost_per_gb_rials)}</span>
+                      <span className="muted">هزینه/{unitLabel(version.traffic_unit_bytes)}: {formatTomanExact(version.cost_per_gb_rials)}</span>
+                      {version.traffic_unit_bytes === DECIMAL_GB ? <Badge tone="warn">واحد قدیمی: {(version.traffic_bytes / DECIMAL_GB).toLocaleString("fa-IR")} GB اعشاری</Badge> : null}
+                      {canPublish && version.is_current && version.traffic_unit_bytes === DECIMAL_GB && product.data?.state !== "archived" ? (
+                        <button type="button" className="button ghost small" onClick={() => republish(version)}>بازانتشار با GiB…</button>
+                      ) : null}
                       {canPublish && !version.is_current && version.availability === "available" && product.data?.state !== "archived" ? (
                         <button type="button" className="button ghost small" onClick={() => setSelecting(version)}>انتخاب به‌عنوان نسخهٔ فعلی</button>
                       ) : null}
@@ -128,15 +148,15 @@ export default function ProductPage() {
               <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (built.ok) setConfirming(true); }}>
                 <h2>انتشار نسخهٔ جدید</h2>
                 <div className="field-grid">
-                  <Field label="حجم (گیگابایت)" hint="مثال: ۵۰ یا ۱۰.۵"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
+                  <Field label="حجم (گیگ = GiB)" hint="مثال: ۵۰ یا ۱۰.۵ — همان عددی که PasarGuard و برنامه‌ها نشان می‌دهند"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
                   <Field label="مدت (روز)"><input dir="ltr" inputMode="numeric" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} /></Field>
                   <Field label="قیمت فروش (تومان)" help={{ title: "قیمت فروش", text: "مبلغی که مشتری برای این پلن می‌پردازد." }}>
                     <input dir="ltr" inputMode="numeric" value={form.priceToman} onChange={(e) => setForm({ ...form, priceToman: e.target.value })} />
                   </Field>
-                  <Field label="هزینهٔ هر گیگ (تومان)" help={{ title: "هزینهٔ هر گیگ", text: "هزینهٔ تمام‌شدهٔ شما برای هر گیگابایت، فقط برای محاسبهٔ سود؛ به مشتری نمایش داده نمی‌شود و با قیمت فروش فرق دارد." }}>
+                  <Field label="هزینهٔ هر گیگ GiB (تومان)" help={{ title: "هزینهٔ هر گیگ", text: "هزینهٔ تمام‌شدهٔ شما برای هر گیگ (GiB) همین نسخه، فقط برای محاسبهٔ سود؛ به مشتری نمایش داده نمی‌شود. نسخه‌های قدیمی با همان واحد زمان انتشارشان (GB اعشاری) حساب می‌شوند." }}>
                     <input dir="ltr" inputMode="numeric" value={form.costPerGbToman} onChange={(e) => setForm({ ...form, costPerGbToman: e.target.value })} />
                   </Field>
-                  <Field label="وضعیت نسخه" help={{ title: "وضعیت نسخه", text: "«قابل فروش» پلن را بلافاصله فعال می‌کند؛ «غیرفعال» فقط شرایط را ذخیره می‌کند و پلن را از فروش خارج می‌کند." }}>
+                  <Field label="وضعیت نسخه" help={{ title: "وضعیت نسخه", text: "«قابل فروش» این نسخه را نسخهٔ فعلی پلن می‌کند، اما خودِ پلن را فعال نمی‌کند: پلن فقط وقتی در ربات دیده می‌شود که وضعیت پلن و دسته‌اش «در دسترس» باشد. «غیرفعال» شرایط را ذخیره و پلن را از فروش خارج می‌کند." }}>
                     <select value={form.availability} onChange={(e) => setForm({ ...form, availability: e.target.value as VersionForm["availability"] })}>
                       <option value="available">قابل فروش</option>
                       <option value="disabled">غیرفعال</option>
@@ -169,7 +189,17 @@ export default function ProductPage() {
           summary={
             <>
               <p>{formatBytes(built.payload.traffic_bytes)} · {built.payload.duration_days.toLocaleString("fa-IR")} روز · فروش {formatTomanExact(built.payload.selling_price_rials)} · هزینه/گیگ {formatTomanExact(built.payload.cost_per_gb_rials)}</p>
-              <p>{built.payload.availability === "available" ? "این نسخه بلافاصله نسخهٔ فعلی و قابل‌فروش می‌شود." : "پلن از فروش خارج می‌شود."} نسخه‌ها و سفارش‌های قبلی تغییر نمی‌کنند و موجودی دست‌نخورده می‌ماند.</p>
+              <p>{built.payload.availability === "available" ? "این نسخه نسخهٔ فعلی پلن می‌شود." : "پلن از فروش خارج می‌شود."} نسخه‌ها و سفارش‌های قبلی تغییر نمی‌کنند و موجودی دست‌نخورده می‌ماند.</p>
+              {built.payload.availability === "available" && product.data.state === "available" ? <p>پلن هم‌اکنون «در دسترس» است؛ سفارش‌های جدید با همین نسخه ثبت می‌شوند.</p> : null}
+              {built.payload.availability === "available" && product.data.state === "disabled" && profile.permissions.includes("catalog.manage") ? (
+                <label className="check">
+                  <input type="checkbox" checked={form.activate === true} onChange={(e) => setForm({ ...form, activate: e.target.checked })} />
+                  پلن هم‌اکنون غیرفعال است؛ همراه این انتشار برای فروش «در دسترس» شود
+                </label>
+              ) : null}
+              {built.payload.availability === "available" && product.data.state === "disabled" && !form.activate ? (
+                <Notice tone="warn">پلن غیرفعال می‌ماند و در ربات دیده نمی‌شود تا وضعیت آن را «در دسترس» کنید.</Notice>
+              ) : null}
             </>
           }
           confirmLabel="انتشار"

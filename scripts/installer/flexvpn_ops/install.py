@@ -61,6 +61,8 @@ class Answers:
     bot_token: str = ""
     owner_telegram_id: int = 0
     owner_username: str = ""
+    # Commercial brand for this instance (P5-U14); "" keeps the default "FlexVPN".
+    brand_name: str = ""
     bot_username: str = ""
     proxy_mode: str = "manual"
     https_port: int = 443
@@ -542,6 +544,18 @@ def wizard_steps(ui: UI, answers: Answers, report: preflight.Report, wiz: wizard
             **attr("backup_chat_id"),
         ),
         Step(
+            key="brand_name",
+            section="Brand",
+            label="Commercial brand name",
+            help="The name customers and admins see in the bot, the Home image, the Admin and the "
+            "payment page, for example 'Azumi VPN' (Persian is fine). Leave empty for 'FlexVPN'. "
+            "It can be changed later in the Admin (Settings > Brand). The bot's Telegram profile "
+            "name is changed there separately, only when you confirm it.",
+            parse=config.brand_name,
+            optional=True,
+            **attr("brand_name"),
+        ),
+        Step(
             key="telegram_checks",
             section="Checks",
             label="Check the token with Telegram",
@@ -692,6 +706,7 @@ def _settings_from(answers: Answers) -> dict[str, Any]:
         "payment_origin": answers.payment_origin,
         "owner_telegram_id": answers.owner_telegram_id,
         "owner_username": answers.owner_username,
+        "brand_name": answers.brand_name,
         "bot_id": config.bot_id_of(answers.bot_token) if answers.bot_token else None,
         "bot_username": answers.bot_username,
         "ports": dict(answers.ports),
@@ -774,6 +789,7 @@ def bootstrap(compose: Compose, answers: Answers) -> str:
         "bot_token": answers.bot_token,
         "owner_telegram_id": answers.owner_telegram_id,
         "owner_username": answers.owner_username or None,
+        "brand_name": answers.brand_name or None,
         "payment_url": answers.payment_origin,
         "admin_url": answers.admin_origin,
     }
@@ -1107,6 +1123,7 @@ def answers_from_file(data: dict[str, Any]) -> Answers:
         "bot_token",
         "owner_telegram_id",
         "owner_username",
+        "brand_name",
         "proxy_mode",
         "https_port",
         "admin_domain",
@@ -1138,6 +1155,8 @@ def answers_from_file(data: dict[str, Any]) -> Answers:
             raise ValueError("owner_telegram_id is the bot's own ID")
         if data.get("owner_username"):
             answers.owner_username = config.telegram_username(str(data["owner_username"]))
+        # Optional and absent from older answers files: the default brand is kept.
+        answers.brand_name = config.brand_name(str(data.get("brand_name") or ""))
         answers.proxy_mode = str(data.get("proxy_mode", "manual"))
         if answers.proxy_mode not in proxy.MODES:
             raise ValueError("proxy_mode must be caddy, nginx or manual")
@@ -1402,6 +1421,7 @@ def _resume(instance: Instance, args: Any, ui: UI, runner: Runner, answers_data:
         base_dir=instance.base_dir,
         owner_telegram_id=int(settings["owner_telegram_id"]),
         owner_username=settings.get("owner_username", ""),
+        brand_name=settings.get("brand_name", ""),
         bot_username=settings.get("bot_username", ""),
         proxy_mode=settings["proxy"]["mode"],
         https_port=int(settings["proxy"]["https_port"]),

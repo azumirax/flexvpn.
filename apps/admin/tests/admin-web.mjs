@@ -6,7 +6,7 @@ import { AUDIT_ACTIONS, actionLabel, actorLabel, auditQuery } from "../lib/audit
 import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
 import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
-import { bpsToPercent, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, wholeToman } from "../lib/money.ts";
+import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
@@ -15,7 +15,7 @@ import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, s
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
 import { bootTheme, contrast, parseMode, resolveTheme, THEME_BACKGROUND, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "../lib/theme.ts";
-import { FULFILLMENT_FILTER } from "../lib/finance.ts";
+import { cardNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
 import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
@@ -365,21 +365,48 @@ assert.equal(tomanToRials("0", { allowZero: true }), 0);
 for (const bad of ["", "1.5", "-4", "12e3", "abc", "99999999999999999", "٫٣"]) assert.equal(tomanToRials(bad), null, bad);
 assert.equal(Number.isSafeInteger(tomanToRials("900719925474099")), true);
 assert.equal(tomanToRials("900719925474100"), null);
-assert.equal(gbToBytes("50"), 50_000_000_000);
-assert.equal(gbToBytes("0.5"), 500_000_000);
-assert.equal(gbToBytes("10.123"), 10_123_000_000);
-for (const bad of ["", "0", "1.2345", "-1", "1e3", "x"]) assert.equal(gbToBytes(bad), null, bad);
+// P5-U01: a new "gig" is one GiB, exactly what PasarGuard shows as 1 GB.
+assert.equal(gbToBytes("1"), 1_073_741_824);
+assert.equal(gbToBytes("5"), 5_368_709_120);
+assert.equal(gbToBytes("30"), 32_212_254_720);
+assert.equal(gbToBytes("۳۰"), 32_212_254_720);
+assert.equal(gbToBytes("50"), 53_687_091_200);
+assert.equal(gbToBytes("0.5"), 536_870_912);
+assert.equal(gbToBytes("10.123"), 10_869_488_484);
+assert.equal(gbToBytes("999999"), 999_999 * 1_073_741_824);
+for (const bad of ["", "0", "1.2345", "-1", "1e3", "x", "1000000"]) assert.equal(gbToBytes(bad), null, bad);
+assert.equal(bytesToGb(32_212_254_720), "30");
+assert.equal(bytesToGb(536_870_912), "0.5");
+assert.equal(bytesToGb(30_000_000_000), "");
+assert.equal(formatBytes(32_212_254_720), "۳۰ GiB");
+// A legacy decimal 30 GB entitlement is shown truthfully, never as 30.
+assert.equal(formatBytes(30_000_000_000), "۲۷٫۹۴ GiB");
+assert.equal(formatBytes(1_000_000_000), "۰٫۹۳ GiB");
+assert.equal(formatBytes(52_428_800), "۵۰ MiB");
+assert.equal(unitLabel(1_000_000_000), "GB اعشاری (قدیمی)");
+assert.equal(unitLabel(1_073_741_824), "GiB");
 assert.equal(durationToSeconds("2", "hour"), 7200);
 assert.equal(durationToSeconds("30", "day"), 2_592_000);
 assert.equal(durationToSeconds("0", "hour"), null);
 assert.equal(formatBytes(null), "—");
 
+// --- A2: kind-aware bank destinations (backend payment_config is authoritative).
+{
+  assert.deepEqual(cardNumber("0000-0000-0004-4321"), ["0000000000044321", null]);
+  assert.deepEqual(cardNumber("۰۰۰۰ ۰۰۰۰ ۰۰۰۴ ۴۳۲۱"), ["0000000000044321", null]);
+  assert.match(cardNumber("09121234567")[1] ?? "", /۱۶ رقم/); // a mobile number
+  assert.match(cardNumber("0000000000044322")[1] ?? "", /رقم کنترل/);
+  assert.deepEqual(cardNumber("٠٠٠٠٠٠٠٠٠٠٠٤٤٣٢١"), ["0000000000044321", null]);
+  assert.match(cardNumber("IR820540102680020817909002")[1] ?? "", /۱۶ رقم/); // IBAN is not a card
+  assert.match(cardNumber("0000000000044321a")[1] ?? "", /۱۶ رقم/);
+}
+
 // --- Plan version payload: rials are derived once; hidden fair-use name never affects bytes.
 {
   const built = buildVersion({ trafficGb: "300", durationDays: "30", priceToman: "250000", costPerGbToman: "1500", availability: "available", profileId: "p" });
   assert.deepEqual(built.payload, {
-    traffic_bytes: 300_000_000_000, duration_days: 30, selling_price_rials: 2_500_000,
-    cost_per_gb_rials: 15_000, availability: "available", profile_id: "p",
+    traffic_bytes: 322_122_547_200, duration_days: 30, selling_price_rials: 2_500_000,
+    cost_per_gb_rials: 15_000, availability: "available", profile_id: "p", activate_product: false,
   });
   assert.equal(buildVersion({ trafficGb: "1", durationDays: "30", priceToman: "1", costPerGbToman: "0", availability: "available", profileId: "" }).ok, false);
   const draft = buildVersion({ trafficGb: "1", durationDays: "30", priceToman: "1", costPerGbToman: "0", availability: "disabled", profileId: "ignored" });

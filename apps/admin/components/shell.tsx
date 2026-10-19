@@ -30,6 +30,7 @@ function useWaiting(): number {
 
 function Frame({ children }: { children: ReactNode }) {
   const { profile, logout } = useAdmin();
+  const brand = profile.brand || "FlexVPN";
   const pathname = usePathname();
   const [more, setMore] = useState(false);
   const [search, setSearch] = useState(false);
@@ -94,12 +95,12 @@ function Frame({ children }: { children: ReactNode }) {
           </span>
         )}
         <span className="topbar-title">
-          <strong>{!current || current.path === "/" ? "Flex OS" : current.title}</strong>
-          <span>{!current || current.path === "/" ? "مرکز عملیات FlexVPN" : parent ? "جزئیات" : (space?.title ?? "مدیریت FlexVPN")}</span>
+          <strong>{!current || current.path === "/" ? brand : current.title}</strong>
+          <span>{!current || current.path === "/" ? "مرکز عملیات" : parent ? "جزئیات" : (space?.title ?? `مدیریت ${brand}`)}</span>
         </span>
         <Link href="/" className="brand desktop-only">
           <span className="brand-mark"><Icon name="spark" size={18} /></span>
-          <span>Flex OS <small>FlexVPN</small></span>
+          <span>{brand} <small>مدیریت</small></span>
         </Link>
         <span className="topbar-spacer desktop-only" />
         <button type="button" className="search-trigger" onClick={() => setSearch(true)} aria-haspopup="dialog">

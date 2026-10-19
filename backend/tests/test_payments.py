@@ -65,7 +65,7 @@ def setup(engine, phase2_owner, tmp_path):
     files = FileService(engine, LocalPrivateStorage(root))
     details_id = store_transfer_details(
         files,
-        TransferDetails(recipient_name="Synthetic Recipient", number=SecretStr("0000000000000001")),
+        TransferDetails(recipient_name="Synthetic Recipient", number=SecretStr("0000000000000018")),
     )
     with Session(engine) as session, session.begin():
         bank = save_bank(
@@ -144,7 +144,7 @@ def test_attempt_from_funding_policy_and_checkout(engine, setup, data):  # noqa:
         assert checkout.payable_amount_rial == 500050
         assert checkout.payable_amount_toman == 50005
         assert checkout.rial_copy_value == "500050" and checkout.toman_copy_value == "50005"
-        assert checkout.destination_copy_value == "0000000000000001"
+        assert checkout.destination_copy_value == "0000000000000018"
         assert checkout.normal_receipt_allowed and not checkout.late_payment_applicable
         assert checkout.deadline > checkout.server_now
         assert (
@@ -232,7 +232,7 @@ def test_multiple_destinations_and_archive_history(engine, setup, data, phase2_o
     details_id = store_transfer_details(
         setup.files,
         TransferDetails(
-            recipient_name="Second Synthetic Recipient", number=SecretStr("0000000000000002")
+            recipient_name="Second Synthetic Recipient", number=SecretStr("0000000000000026")
         ),
     )
     with Session(engine) as session, session.begin():
@@ -240,7 +240,7 @@ def test_multiple_destinations_and_archive_history(engine, setup, data, phase2_o
             session,
             phase2_owner.principal,
             bank_id=setup.bank,
-            kind="account",
+            kind="card",
             details_file_id=details_id,
             files=setup.files,
             priority=1,

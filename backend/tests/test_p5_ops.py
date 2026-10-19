@@ -668,6 +668,6 @@ def test_stale_usage_is_shown_with_its_real_time_never_as_fresh():
     fresh_missing = service_view(ServiceView(*base)).html()
     assert "اطلاعات تازه در دسترس نیست" in fresh_missing
     stale = service_view(
-        ServiceView(*base, last_remaining_bytes=4 * 10**9, last_observed_at=observed)
+        ServiceView(*base, last_remaining_bytes=4 * 2**30, last_observed_at=observed)
     ).html()
-    assert "4 گیگابایت" in stale and "آخرین بروزرسانی" in stale and "11:30" in stale
+    assert "4 گیگ" in stale and "آخرین بروزرسانی" in stale and "11:30" in stale

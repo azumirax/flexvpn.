@@ -505,3 +505,15 @@ def search(
                 SearchHit(kind="category", id=category_id, title=name, subtitle=None, status=state)
             )
     return SearchResult(query=text, interpreted_as=interpreted, hits=hits)
+
+
+@router.get("/operations/chat-cleanup")
+def chat_cleanup(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    """P5 chat hygiene: pending/failed removals by category. Counts only — no chat IDs,
+    message IDs or contents. Owner or audit.read (same audience as the system pages)."""
+    from flexvpn.chat_retention import diagnostics
+
+    access = effective_access(session, actor.admin_id)
+    if not access.is_owner and PermissionCode.AUDIT_READ not in access.permissions:
+        raise PermissionDenied("Audit permission required")
+    return diagnostics(session)

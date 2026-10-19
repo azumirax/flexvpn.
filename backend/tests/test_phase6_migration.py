@@ -26,7 +26,7 @@ def _definition(engine, name: str) -> str:
 
 def test_phase6_schema_guards_and_exact_roundtrip(engine):
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0026_p5_ops_engine"})
+    assert migration_heads() == frozenset({"0027_p5_part3"})
     command.downgrade(config(), "0023_phase5_b3_management")
     tables = set(inspect(engine).get_table_names())
     assert not {"wallet_topups", "wallet_transfers", "payment_acknowledgements"} & tables
@@ -95,7 +95,10 @@ def test_settled_order_history_crosses_0024_unchanged_and_still_pays(
             return {
                 table: sorted(
                     connection.scalars(
-                        text(f"SELECT (to_jsonb(t) - 'topup_id')::text FROM {table} t")
+                        text(
+                            f"SELECT (to_jsonb(t) - 'topup_id' - 'traffic_unit_bytes')::text "
+                            f"FROM {table} t"
+                        )
                     )
                 )
                 for table in (
@@ -138,7 +141,4 @@ def test_downgrade_refuses_to_discard_phase6_history(engine):
     with pytest.raises(DBAPIError, match="Phase 6 wallet history exists"):
         command.downgrade(config(), "0023_phase5_b3_management")
     with engine.connect() as connection:
-        assert (
-            connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0026_p5_ops_engine"
-        )
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0027_p5_part3"

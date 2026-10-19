@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import ColumnElement, and_, func, select, true
 from sqlalchemy.orm import Session
@@ -499,13 +499,18 @@ def list_reviews(
 # ------------------------------------------------------------------ banks, destinations, policy
 
 
-def _masked(files: FileService, file_id: UUID) -> dict[str, str | None]:
+def _masked(files: FileService, file_id: UUID, kind: str) -> dict[str, object]:
     try:
         details = payment_config.read_transfer_details(files, file_id)
     except (LookupError, ValueError, OSError):
-        return {"recipient_name": None, "number_masked": None}
+        return {"recipient_name": None, "number_masked": None, "format_valid": None}
     number = details.number.get_secret_value()
-    return {"recipient_name": details.recipient_name, "number_masked": f"•••• {number[-4:]}"}
+    return {
+        "recipient_name": details.recipient_name,
+        "number_masked": f"•••• {number[-4:]}",
+        # Read-only diagnostic for destinations saved before kind-aware validation (A2).
+        "format_valid": payment_config.destination_format_valid(kind, number),
+    }
 
 
 @router.get("/payments/banks")
@@ -527,7 +532,7 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
                 "payment_eligible": d.payment_eligible,
                 "priority": d.priority,
                 "created_at": d.created_at,
-                **_masked(files, d.details_file_id),
+                **_masked(files, d.details_file_id, d.kind),
             }
         )
     result: list[dict[str, object]] = []
@@ -633,7 +638,8 @@ def update_bank(
 class DestinationInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     bank_id: UUID
-    kind: Literal["card", "account", "iban"]
+    # Owner decision (P5 Part 3): new payment destinations are bank cards only.
+    kind: Literal["card"] = "card"
     recipient_name: str = Field(min_length=1, max_length=200)
     number: SecretStr
     priority: int = Field(default=0, strict=True, ge=0, le=10_000)
@@ -646,9 +652,19 @@ def create_destination(
     # Authorize before private bytes are staged; the number itself never enters the request
     # fingerprint, logs or responses.
     require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
-    details = payment_config.TransferDetails(recipient_name=data.recipient_name, number=data.number)
+    # Kind-aware format before anything is staged; the code (not the number) is returned.
+    try:
+        number = payment_config.normalize_destination_number(
+            data.kind, data.number.get_secret_value()
+        )
+    except ValueError as error:
+        # A machine code such as card_format/card_checksum; never the number itself.
+        raise HTTPException(409, str(error)) from None
+    details = payment_config.TransferDetails(
+        recipient_name=data.recipient_name, number=SecretStr(number)
+    )
     files = _files(request)
-    digest = hashlib.sha256(data.number.get_secret_value().encode()).hexdigest()
+    digest = hashlib.sha256(number.encode()).hexdigest()
 
     def effect() -> UUID:
         file_id = payment_config.store_transfer_details(files, details)

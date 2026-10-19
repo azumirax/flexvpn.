@@ -84,6 +84,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "trial_policy.updated",
   "trial.issued",
   "subscription.disable_requested",
+  "brand.changed",
+  "bot_profile.synced",
 ];
 
 const NOUNS: Record<string, string> = {
@@ -99,6 +101,7 @@ const NOUNS: Record<string, string> = {
   test_offer: "تست رایگان", ticket: "تیکت", trial: "دوره آزمایشی",
   trial_policy: "سیاست آزمایشی", user: "کاربر", version: "نسخه",
   topup: "شارژ کیف پول", transfer: "انتقال موجودی",
+  brand: "برند فروشگاه", bot_profile: "پروفایل تلگرام ربات",
 };
 
 const VERBS: Record<string, string> = {
@@ -114,7 +117,7 @@ const VERBS: Record<string, string> = {
   priority_changed: "اولویت تغییر کرد", published: "منتشر شد", reopened: "بازگشایی شد",
   replied: "پاسخ داده شد", reset: "بازنشانی شد", reviewed: "بررسی شد",
   revoked: "باطل شد", roles_changed: "نقش‌ها تغییر کرد", saved: "ذخیره شد",
-  selected: "انتخاب شد", submitted: "ثبت شد", suspended: "معلق شد",
+  selected: "انتخاب شد", synced: "اعمال شد", submitted: "ثبت شد", suspended: "معلق شد",
   test_deleted: "سرویس تست حذف شد", test_on_hold: "سرویس تست ساخته شد", updated: "ویرایش شد",
 };
 

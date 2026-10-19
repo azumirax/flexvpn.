@@ -165,6 +165,7 @@ export const TEMPLATE_INFO: Record<string, { group: string; title: string; help:
 
 export const VARIABLE_INFO: Record<string, { title: string; sample: string }> = {
   customer_name: { title: "نام کاربری مشتری", sample: "@flex_customer" },
+  brand: { title: "نام برند فروشگاه", sample: "Azumi VPN" },
   amount: { title: "مبلغ (تومان)", sample: "۲۵۰٬۰۰۰" },
   plan: { title: "نام پلن", sample: "پلن طلایی ۳۰ روزه" },
   service: { title: "نام سرویس", sample: "سرویس شخصی" },

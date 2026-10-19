@@ -48,6 +48,14 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         session.execute(text("ALTER TABLE provisioning_profiles DISABLE TRIGGER guard_e1_profile"))
         session.execute(text("DELETE FROM provisioning_profiles"))
         session.execute(text("ALTER TABLE provisioning_profiles ENABLE TRIGGER guard_e1_profile"))
+        # Likewise pre-0027: every historical version sold decimal GB.
+        session.execute(
+            text("ALTER TABLE product_versions DISABLE TRIGGER protect_product_versions")
+        )
+        session.execute(text("UPDATE product_versions SET traffic_unit_bytes = 1000000000"))
+        session.execute(
+            text("ALTER TABLE product_versions ENABLE TRIGGER protect_product_versions")
+        )
     previous = [
         "users",
         "admins",
@@ -68,6 +76,8 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
                 # Phase 5-B1 adds scope/version with defaults; older schemas never had them.
                 row.pop("scope", None)
                 row.pop("version", None)
+            # P5 Part 3 (0027) adds the traffic unit; this history predates it.
+            row.pop("traffic_unit_bytes", None)
             if table == "subscription_terms" and "duration_days" in row:
                 row["duration_seconds"] = row.pop("duration_days") * 86400
             if table == "subscription_terms":
@@ -103,7 +113,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0026_p5_ops_engine"})
+        assert migration_heads() == frozenset({"0027_p5_part3"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)

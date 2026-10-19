@@ -992,7 +992,7 @@ def test_tejarat_pipeline_and_mapping_ambiguity(
     details = store_transfer_details(
         setup.files,
         TransferDetails(
-            recipient_name="Synthetic Other Card", number=SecretStr("0000000000000002")
+            recipient_name="Synthetic Other Card", number=SecretStr("0000000000000026")
         ),
     )
     with Session(engine) as session, session.begin():

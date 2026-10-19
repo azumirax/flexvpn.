@@ -6,6 +6,7 @@ immutable: replace a card with a new destination, then archive the old one.
 
 import hashlib
 import io
+import re
 from datetime import datetime
 from uuid import UUID
 
@@ -66,6 +67,71 @@ class TransferDetails(BaseModel):
         if re.fullmatch(r"(?:IR)?[0-9]{6,34}", self.number.get_secret_value()) is None:
             raise ValueError("Clean ASCII transfer number required")
         return self
+
+
+# ------------------------------------------------------------------ destination numbers (A2)
+
+_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
+_SEPARATORS = " \u00a0\u200c-./_"
+# An Iranian mobile number (09xx…, 989xx…, 00989xx…) is never a card, account or IBAN.
+_MOBILE = ("09", "989", "00989")
+
+
+def _luhn(digits: str) -> bool:
+    total = 0
+    for index, character in enumerate(reversed(digits)):
+        value = int(character) * (2 if index % 2 else 1)
+        total += value - 9 if value > 9 else value
+    return total % 10 == 0
+
+
+def _iban_valid(iban: str) -> bool:
+    rearranged = iban[4:] + iban[:4]
+    numeric = "".join(str(int(character, 36)) for character in rearranged)
+    return int(numeric) % 97 == 1
+
+
+def normalize_destination_number(kind: str, raw: str) -> str:
+    """Kind-aware validation of a NEW destination; returns the canonical ASCII number.
+
+    card: exactly 16 digits with a valid Luhn check digit (Shetab card numbers).
+    iban: "IR" + 24 digits (the prefix may be omitted) with a valid ISO 13616 mod-97 check.
+    account: 6-20 digits; separators (spaces, dots, hyphens) are removed. Formats differ per
+    bank, so no checksum is imposed — but a mobile number or an IBAN is refused.
+    Persian/Arabic digits are converted; anything else is rejected, never guessed.
+    """
+    text = raw.translate(_DIGITS).strip().upper()
+    for character in _SEPARATORS:
+        text = text.replace(character, "")
+    if kind == "card":
+        if not re.fullmatch(r"[0-9]{16}", text):
+            raise ValueError("card_format")
+        if not _luhn(text):
+            raise ValueError("card_checksum")
+        return text
+    if kind == "iban":
+        if re.fullmatch(r"[0-9]{24}", text):
+            text = "IR" + text
+        if not re.fullmatch(r"IR[0-9]{24}", text):
+            raise ValueError("iban_format")
+        if not _iban_valid(text):
+            raise ValueError("iban_checksum")
+        return text
+    if kind == "account":
+        if not re.fullmatch(r"[0-9]{6,20}", text):
+            raise ValueError("account_format")
+        if text.startswith(_MOBILE) and len(text) in (11, 12, 14):
+            raise ValueError("account_phone")
+        return text
+    raise ValueError("Invalid destination kind")
+
+
+def destination_format_valid(kind: str, number: str) -> bool:
+    """Read-only check of a stored (possibly legacy) destination; never changes it."""
+    try:
+        return normalize_destination_number(kind, number) == number
+    except ValueError:
+        return False
 
 
 def _event(
@@ -172,11 +238,17 @@ def create_destination(
     priority: int = 0,
 ) -> UUID:
     _authorize(session, actor)
-    if kind not in {"card", "account", "iban"} or type(priority) is not int or priority < 0:
+    # New destinations are bank cards only (owner decision, P5 Part 3). Stored account/IBAN
+    # destinations stay readable for history, review and SMS reconciliation, never selectable.
+    if kind != "card" or type(priority) is not int or priority < 0:
         raise ValueError("Invalid destination kind or priority")
     if session.get(Bank, bank_id) is None:
         raise LookupError("Bank not found")
     details = read_transfer_details(files, details_file_id)
+    # New destinations must match their kind exactly (a mobile number is not a card).
+    number = details.number.get_secret_value()
+    if normalize_destination_number(kind, number) != number:
+        raise ValueError("destination_not_normalized")
     # Only a restricted fingerprint goes into the DB; never log bank numbers.
     digest = hashlib.sha256(details.number.get_secret_value().encode()).hexdigest()
     destination = BankDestination(

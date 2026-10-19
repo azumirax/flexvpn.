@@ -16,6 +16,7 @@ from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain, CategoryView, PlanView
+from flexvpn.telegram_bot.formatting import bytes_text
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
 from flexvpn.telegram_bot.ui import (
@@ -29,6 +30,7 @@ from flexvpn.telegram_bot.ui import (
     keyboard,
     money_toman,
 )
+from flexvpn.telegram_bot.ui import reply as routine
 
 router = Router(name="commerce")
 # Telegram transport bound; the payment policy's own receipt limit is enforced by the service.
@@ -156,7 +158,7 @@ async def purchase_confirmation(
     text = p.screen(
         p.Title("plan", plan.name),
         p.fields(
-            p.Field("حجم", f"{plan.traffic_bytes / 1_000_000_000:g} گیگابایت", "traffic"),
+            p.Field("حجم", bytes_text(plan.traffic_bytes), "traffic"),
             p.Field("مدت", f"{plan.duration_days} روز", "time"),
             p.Field("مبلغ", f"{money_toman(plan.price_rial)} تومان", "payment"),
         ),
@@ -548,8 +550,8 @@ async def late_payment_receipt(
         order_id = unpack_uuid(str(data.get("late_order", "")))
         downloaded = await incoming_attachment(bot, message, maximum=RECEIPT_MAX_BYTES)
         if downloaded is None:
-            await message.answer(
-                "تصویر یا فایل PDF رسید را بفرستید.", reply_markup=_late_markup(order_id)
+            await routine(
+                message, "تصویر یا فایل PDF رسید را بفرستید.", reply_markup=_late_markup(order_id)
             )
             return
         content = downloaded[0]
@@ -565,14 +567,16 @@ async def late_payment_receipt(
             f"telegram-late-receipt:{message.chat.id}:{message.message_id}",
         )
     except AttachmentTooLarge:
-        await message.answer(
+        await routine(
+            message,
             "رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.",
             reply_markup=_late_markup(order_id),
         )
         return
     except (ValueError, LookupError, PermissionError):
         await state.clear()
-        await message.answer(
+        await routine(
+            message,
             "ثبت رسید ممکن نشد؛ ممکن است مهلت بررسی دستی تمام شده باشد.",
             reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
         )
@@ -622,7 +626,8 @@ async def gift_recipient(
     try:
         recipient = await asyncio.to_thread(bot_domain.resolve_gift, customer, lookup)
     except (ValueError, LookupError, PermissionError):
-        await message.answer(
+        await routine(
+            message,
             f"{p.icon('warning')} گیرنده پیدا نشد یا امکان دریافت هدیه ندارد.",
             reply_markup=_retry_markup(),
         )
@@ -774,10 +779,10 @@ async def giftcode_resolve(
             bot_domain.resolve_renewal_code, customer, message.text or ""
         )
     except PermissionError as error:
-        await message.answer(str(error) or MESSAGES["invalid"], reply_markup=_retry_markup())
+        await routine(message, str(error) or MESSAGES["invalid"], reply_markup=_retry_markup())
         return
     except (ValueError, LookupError):
-        await message.answer(MESSAGES["invalid"], reply_markup=_retry_markup())
+        await routine(message, MESSAGES["invalid"], reply_markup=_retry_markup())
         return
     await state.set_state(GiftRenewal.selecting)
     await state.update_data(giftcode_id=pack_uuid(target.code_id))

@@ -26,7 +26,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
                         text(
                             f"SELECT (to_jsonb(t) - ARRAY['discount_amount_rial', "
                             "'discount_snapshot_id', 'cash_real_money_rial', "
-                            "'username_verified_at'])::text "
+                            "'username_verified_at', 'traffic_unit_bytes'])::text "
                             f"FROM {table} t"
                         )
                     )
@@ -62,7 +62,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
         command.upgrade(config, "head")
         command.check(config)
         assert snapshot() == before
-        assert migration_heads() == frozenset({"0026_p5_ops_engine"})
+        assert migration_heads() == frozenset({"0027_p5_part3"})
         for table in new_tables:
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):

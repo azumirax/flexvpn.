@@ -140,6 +140,12 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
 - **Remedy:** open the bot with the owner account, press START (unblock it if needed), then
   `sudo flexvpn bot test-message`.
 
+### "no polling confirmation in recent logs" while the bot answers
+- Before P5 Part 3 the check only looked for aiogram's start-up line in the last 30 minutes of
+  bot logs, so any bot running longer than that was reported this way although it worked.
+  Bots from P5 Part 3 log `Polling heartbeat for bot @…` every 10 minutes and the warning goes
+  away after `sudo flexvpn update`. If it remains, read `sudo flexvpn logs bot --since 30m`.
+
 ### Another program uses the same bot (webhook or polling)
 - **Symptom:** installer warns `A webhook is set for this bot`; doctor `--telegram` reports
   `a webhook is set`; bot status `another process is polling this bot token (duplicate consumer)`.

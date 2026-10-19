@@ -10,7 +10,7 @@ import { useAdmin } from "../../../components/session";
 import { DirtyGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../../components/ui";
 import { dateTime } from "../../../lib/format";
-import { formatBytes, formatDuration } from "../../../lib/money";
+import { bytesToGb, DECIMAL_GB, formatBytes, formatDuration } from "../../../lib/money";
 import { buildTerms, type TermsForm } from "../../../lib/test-offers.ts";
 
 interface Offer { id: string; enabled: boolean; display_order: number }
@@ -48,7 +48,8 @@ export default function TestOfferDetail() {
     setForm({
       name: current.display_name,
       description: current.description,
-      trafficGb: String(current.traffic_bytes / 1_000_000_000),
+      // A legacy decimal-GB offer is offered back at the same nominal number of (now GiB) gigs.
+      trafficGb: bytesToGb(current.traffic_bytes) || String(current.traffic_bytes / DECIMAL_GB),
       amount: String(hours ? current.duration_seconds / 3600 : current.duration_seconds / 86400),
       unit: hours ? "hour" : "day",
       profileId: current.profile_id,
@@ -109,7 +110,7 @@ export default function TestOfferDetail() {
                 <Field label="نام نمایشی"><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
                 <Field label="توضیح"><input value={form.description} maxLength={1000} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
                 <div className="field-grid">
-                  <Field label="حجم (گیگابایت)"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
+                  <Field label="حجم (گیگ = GiB)" hint={bytesToGb(offer.data?.terms?.traffic_bytes ?? 0) ? undefined : "نسخهٔ فعلی با واحد قدیمی GB اعشاری است؛ نسخهٔ جدید با GiB منتشر می‌شود (مطابق نمایش PasarGuard)."}><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
                   <Field label="مدت">
                     <span className="row">
                       <input dir="ltr" inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />

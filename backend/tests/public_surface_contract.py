@@ -19,6 +19,8 @@ REVIEWED_NON_ADMIN_OPERATIONS = frozenset(
         ("/customer/payment/late-claim", "POST"),
         ("/customer/payment/late-receipt", "POST"),
         ("/customer/payment/support", "POST"),
+        # P5 Part 3 (reviewed): commercial name + Latin wordmark only, for page titles/headers.
+        ("/public/brand", "GET"),
     }
 )
 

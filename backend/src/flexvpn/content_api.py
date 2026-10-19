@@ -18,6 +18,7 @@ from flexvpn import bot_appearance, bot_content, media_assets
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
 from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permission
+from flexvpn.branding import current_brand
 from flexvpn.customer_controls import StaleConfiguration
 from flexvpn.idempotency import IdempotencyConflict
 from flexvpn.models import BotAppearanceSetting, MediaAsset, SemanticEmoji
@@ -233,7 +234,7 @@ def preview(data: PreviewInput, session: Database, actor: CurrentAdmin) -> Previ
         return PreviewView(valid=False, text="", length=len(data.text), max_length=slot.max_length)
     return PreviewView(
         valid=True,
-        text=bot_content.plain_preview(text),
+        text=bot_content.plain_preview(text, current_brand(session).name),
         length=len(text),
         max_length=slot.max_length,
     )

@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from flexvpn.chat_retention import Policy, notice_retention, track
 from flexvpn.models import NotificationDelivery, TelegramIdentity
 from flexvpn.notifications import DELIVERABLE_EVENTS, Content, Copy, Message, content, recipients
 from flexvpn.outbox import Claim, acknowledge, claim_events
@@ -52,6 +53,12 @@ class DeliveryError(Exception):
 
 class Sender(Protocol):
     async def send(self, chat_id: int, item: Content) -> int: ...
+
+
+def _bot_id(sender: object) -> int | None:
+    """Telegram ID of the sending bot; chat cleanup is only scheduled when it is known."""
+    value = getattr(sender, "bot_id", None)
+    return value if isinstance(value, int) and value > 0 else None
 
 
 def classify(error: Exception) -> DeliveryError:
@@ -93,6 +100,7 @@ def classify(error: Exception) -> DeliveryError:
 class AiogramSender:
     def __init__(self, bot: object):
         self.bot = bot
+        self.bot_id = getattr(bot, "id", None)
 
     async def send(self, chat_id: int, item: Content) -> int:
         from aiogram import Bot
@@ -240,8 +248,33 @@ def _return_unsent(engine: Engine, delivery_id: UUID, retry_at: datetime) -> Non
             row.attempt_count -= 1  # _start reserved an attempt that was never sent
 
 
+@dataclass(frozen=True)
+class Cleanup:
+    """Where a sent notice lives and when its chat copy may go (P5 chat hygiene)."""
+
+    bot_id: int
+    chat_id: int
+    category: str
+    delay: timedelta
+
+
+def cleanup_for(sender: object, chat_id: int, item: Content, policy: Policy) -> Cleanup | None:
+    bot_id = _bot_id(sender)
+    if bot_id is None or not isinstance(item, Message):
+        return None  # broadcasts (copies) and unknown bots are never tracked
+    delay = policy.delay(notice_retention(item.key))
+    if delay is None:
+        return None
+    return Cleanup(bot_id, chat_id, f"notice.{item.key}", delay)
+
+
 def _finish(
-    engine: Engine, delivery_id: UUID, *, message_id: int | None, error: DeliveryError | None
+    engine: Engine,
+    delivery_id: UUID,
+    *,
+    message_id: int | None,
+    error: DeliveryError | None,
+    cleanup: Cleanup | None = None,
 ) -> str:
     with Session(engine) as session, session.begin():
         row = session.scalar(
@@ -258,6 +291,17 @@ def _finish(
             assert message_id is not None
             row.status, row.completed_at = "sent", at
             row.telegram_message_id, row.error_code = message_id, None
+            if cleanup is not None:
+                # Same transaction as `sent`: a delivered routine notice is always scheduled.
+                track(
+                    session,
+                    bot_id=cleanup.bot_id,
+                    chat_id=cleanup.chat_id,
+                    message_id=message_id,
+                    category=cleanup.category,
+                    delay=cleanup.delay,
+                    delivery_id=row.id,
+                )
         elif error.retryable and row.attempt_count < MAX_ATTEMPTS:
             delay = error.retry_after or min(1800, 30 * 2 ** (row.attempt_count - 1))
             row.status, row.error_code = "pending", error.code
@@ -300,8 +344,10 @@ async def deliver(
     *,
     pace: float = 0.0,
     gate: FloodGate | None = None,
+    policy: Policy | None = None,
 ) -> None:
     await asyncio.to_thread(plan, engine, claim)
+    policy = policy or Policy()
 
     def pending() -> list[UUID]:
         with Session(engine) as session, session.begin():
@@ -363,7 +409,14 @@ async def deliver(
                 if gate is not None:
                     gate.extend(result.pause_until)
             continue
-        await asyncio.to_thread(_finish, engine, delivery_id, message_id=message_id, error=None)
+        await asyncio.to_thread(
+            _finish,
+            engine,
+            delivery_id,
+            message_id=message_id,
+            error=None,
+            cleanup=cleanup_for(sender, chat_id, item, policy),
+        )
         result.sent += 1
     await asyncio.to_thread(_settle_event, engine, claim, result.pause_until)
 
@@ -420,6 +473,7 @@ async def process_batch(
     event_types: tuple[str, ...] = (*DELIVERABLE_EVENTS, "broadcast.expand"),
     pace: float = 0.0,
     gate: FloodGate | None = None,
+    policy: Policy | None = None,
 ) -> BatchResult:
     result = BatchResult()
     claims = await asyncio.to_thread(
@@ -441,7 +495,7 @@ async def process_batch(
             await asyncio.to_thread(_expand, engine, claim)
             continue
         try:
-            await deliver(engine, sender, claim, result, pace=pace, gate=gate)
+            await deliver(engine, sender, claim, result, pace=pace, gate=gate, policy=policy)
         except Exception:
             logger.exception("Telegram delivery event %s failed", claim.event_id)
             await asyncio.to_thread(_retry_event, engine, claim)
@@ -474,6 +528,7 @@ async def _lane(
     idle_seconds: float,
     limit: int,
     pace: float = 0.0,
+    policy: Policy | None = None,
 ) -> None:
     from flexvpn.pg_wakeup import wait
 
@@ -490,6 +545,7 @@ async def _lane(
                 event_types=event_types,
                 pace=pace,
                 gate=gate,
+                policy=policy,
             )
         except Exception:
             logger.exception("Telegram delivery batch failed")
@@ -501,7 +557,9 @@ async def _lane(
             await wait(wake, idle_seconds)
 
 
-async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 5.0) -> None:
+async def run_forever(
+    engine: Engine, sender: Sender, *, idle_seconds: float = 5.0, policy: Policy | None = None
+) -> None:
     from flexvpn.pg_wakeup import listen_forever
 
     gate = FloodGate()
@@ -516,6 +574,7 @@ async def run_forever(engine: Engine, sender: Sender, *, idle_seconds: float = 5
             event_types=URGENT_EVENTS,
             idle_seconds=idle_seconds,
             limit=50,
+            policy=policy,
         ),
         _lane(
             engine,

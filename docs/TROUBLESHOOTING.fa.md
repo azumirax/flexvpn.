@@ -144,6 +144,12 @@ sudo flexvpn logs --errors --tail 2000
 - **راه‌حل:** ربات را با حساب مالک باز کنید، START را بزنید (اگر مسدود شده، رفع انسداد کنید) و سپس
   `sudo flexvpn bot test-message`.
 
+### پیام «no polling confirmation in recent logs» در حالی که ربات پاسخ می‌دهد
+- پیش از P5 بخش ۳ این بررسی فقط خط شروع aiogram را در ۳۰ دقیقهٔ آخر گزارش‌ها جست‌وجو می‌کرد؛
+  رباتی که بیش از ۳۰ دقیقه کار کرده بود با وجود سالم‌بودن چنین گزارش می‌شد. نسخهٔ جدید هر ۱۰ دقیقه
+  `Polling heartbeat for bot @…` ثبت می‌کند و پس از `sudo flexvpn update` این هشدار برطرف می‌شود.
+  اگر ماند، `sudo flexvpn logs bot --since 30m` را بخوانید.
+
 ### برنامهٔ دیگری از همین ربات استفاده می‌کند (webhook یا polling)
 - **نشانه:** هشدار نصب‌کننده `A webhook is set for this bot`؛ گزارش `doctor --telegram` با
   `a webhook is set`؛ وضعیت ربات `another process is polling this bot token (duplicate consumer)`.

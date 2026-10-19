@@ -8,9 +8,9 @@ import { Panel } from "../../components/layers";
 import { useDirtyGuard } from "../../components/studio";
 import { useAction, useLoad } from "../../components/hooks";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
-import { DESTINATION_KIND, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
+import { cardNumber, DESTINATION_KIND, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
-import { nonNegativeInt, normalizeDigits } from "../../lib/money";
+import { nonNegativeInt } from "../../lib/money";
 
 interface Destination {
   id: string;
@@ -21,6 +21,8 @@ interface Destination {
   created_at: string;
   recipient_name: string | null;
   number_masked: string | null;
+  // Read-only check of destinations saved before kind-aware validation (A2).
+  format_valid?: boolean | null;
 }
 interface BankRow {
   id: string;
@@ -68,20 +70,19 @@ function BankForm({ bank, onDone, onCancel }: { bank?: BankRow; onDone: () => vo
 
 function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: () => void; onCancel: () => void }) {
   const action = useAction();
-  const [kind, setKind] = useState<"card" | "account" | "iban">("card");
   const [recipient, setRecipient] = useState("");
   const [number, setNumber] = useState("");
   const [priority, setPriority] = useState("0");
   const [confirm, setConfirm] = useState(false);
-  useDirtyGuard({ kind, recipient, number, priority });
-  const clean = normalizeDigits(number).toUpperCase();
-  const numberOk = /^(?:IR)?[0-9]{6,34}$/.test(clean);
+  useDirtyGuard({ recipient, number, priority });
+  const [clean, numberProblem] = cardNumber(number);
+  const numberOk = numberProblem === null;
   const order = nonNegativeInt(priority, 10_000);
   const valid = numberOk && Boolean(recipient.trim()) && order !== null;
   const submit = async () => {
     if (!valid) return;
     const result = await action.run("POST", "/api/admin/payments/destinations", {
-      bank_id: bank.id, kind, recipient_name: recipient.trim(), number: clean, priority: order,
+      bank_id: bank.id, kind: "card", recipient_name: recipient.trim(), number: clean, priority: order,
     });
     if (result.ok) {
       setNumber("");
@@ -93,27 +94,22 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
     <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (valid) setConfirm(true); }}>
       <h2>مقصد واریز جدید برای {bank.name}</h2>
       <div className="field-grid">
-        <Field label="نوع">
-          <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-            {Object.entries(DESTINATION_KIND).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-          </select>
-        </Field>
         <Field label="نام صاحب حساب"><input value={recipient} maxLength={200} onChange={(e) => setRecipient(e.target.value)} /></Field>
         <Field
-          label="شماره"
+          label="شماره کارت بانکی"
           help={{
-            title: "شمارهٔ مقصد",
-            text: "فقط ارقام (یا شبا با IR). پس از ذخیره فقط چهار رقم آخر نمایش داده می‌شود.",
+            title: "شماره کارت بانکی",
+            text: "۱۶ رقم کارت بانکی. پس از ذخیره فقط چهار رقم آخر نمایش داده می‌شود.",
             warning: "شماره قابل ویرایش نیست؛ برای تغییر، مقصد جدید بسازید و مقصد قبلی را غیرفعال کنید.",
           }}
         >
-          <input dir="ltr" autoComplete="off" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+          <input dir="ltr" inputMode="numeric" autoComplete="off" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
         </Field>
         <Field label="اولویت" help={{ title: "اولویت", text: "عدد کمتر زودتر برای پرداخت انتخاب می‌شود." }}>
           <input dir="ltr" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} />
         </Field>
       </div>
-      {number && !numberOk ? <Notice tone="warn">شماره باید ۶ تا ۳۴ رقم باشد.</Notice> : null}
+      {number && numberProblem ? <Notice tone="warn">{numberProblem}</Notice> : null}
       <div className="row">
         <button type="submit" className="button small" disabled={!valid || action.busy}>ثبت مقصد</button>
         <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
@@ -121,7 +117,7 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
       {confirm ? (
         <ConfirmDialog
           title="ثبت مقصد واریز"
-          summary={`${label(DESTINATION_KIND, kind)} به نام «${recipient.trim()}» با پایان ${clean.slice(-4)} برای ${bank.name} ثبت و برای پرداخت فعال می‌شود.`}
+          summary={`کارت به نام «${recipient.trim()}» با پایان ${clean.slice(-4)} برای ${bank.name} ثبت و برای پرداخت فعال می‌شود.`}
           confirmLabel="ثبت"
           busy={action.busy}
           error={action.error}
@@ -192,7 +188,7 @@ export default function Banks() {
       <div className="section-head">
         <h1>
           بانک‌ها و کارت‌ها{" "}
-          <HelpTip title="بانک‌ها و مقصدهای واریز" text="بانک‌ها و کارت/حساب/شبای مقصد واریز. شمارهٔ کامل فقط در فضای ذخیرهٔ خصوصی نگهداری می‌شود." />
+          <HelpTip title="بانک‌ها و مقصدهای واریز" text="بانک‌ها و کارت‌های مقصد واریز. پرداخت‌های جدید فقط به کارت بانکی است؛ شمارهٔ کامل فقط در فضای ذخیرهٔ خصوصی نگهداری می‌شود." />
         </h1>
         {editing === null ? <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن بانک</button> : null}
       </div>
@@ -231,6 +227,8 @@ export default function Banks() {
                   {bank.destinations.map((destination) => (
                     <li key={destination.id} className="row">
                       <strong>{label(DESTINATION_KIND, destination.kind)} <span dir="ltr">{destination.number_masked ?? "—"}</span></strong>
+                      {destination.format_valid === false ? <Badge tone="warn">قالب شماره با نوع آن نمی‌خواند — بررسی کنید</Badge> : null}
+                      {destination.kind !== "card" ? <Badge tone="warn">فقط برای سوابق؛ در پرداخت‌های جدید انتخاب نمی‌شود</Badge> : null}
                       <span>{destination.recipient_name ?? "—"}</span>
                       <Badge tone={destination.is_active && destination.payment_eligible ? "good" : "neutral"}>
                         {!destination.is_active ? "بایگانی" : destination.payment_eligible ? "فعال برای پرداخت" : "غیرفعال برای پرداخت جدید"}

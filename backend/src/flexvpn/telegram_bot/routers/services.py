@@ -45,7 +45,9 @@ from flexvpn.telegram_bot.ui import (
     keyboard,
     money_toman,
     screen_version,
+    transient,
 )
+from flexvpn.telegram_bot.ui import reply as routine
 
 router = Router(name="services")
 BUSY = "این سرویس یک سفارش یا عملیات در جریان دارد؛ پس از تکمیل یا لغو آن دوباره تلاش کنید."
@@ -475,7 +477,8 @@ async def label_proposal(
         subscription_id = unpack_uuid(str(data.get("label_subscription", "")))
     except ValueError:
         await state.clear()
-        await message.answer(
+        await routine(
+            message,
             f"{p.icon('warning')} این مرحله منقضی شده است؛ از منوی سرویس دوباره شروع کنید.",
             reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
         )
@@ -488,7 +491,8 @@ async def label_proposal(
             message.text or "",
         )
     except (ValueError, LookupError, PermissionError):
-        await message.answer(
+        await routine(
+            message,
             f"{p.icon('warning')} این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید.",
             reply_markup=_rename_retry_markup(subscription_id),
         )
@@ -1088,7 +1092,8 @@ def _retire_qr(bot: object, chat_id: int, subscription_id: UUID) -> None:
 
 async def _qr_failed(message: Message, subscription_id: UUID, text: str) -> None:
     # The callback was already answered with progress, so the failure is a short message.
-    await message.answer(
+    await routine(
+        message,
         f"{p.icon('warning')} {text}",
         reply_markup=keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
     )
@@ -1146,6 +1151,8 @@ async def service_qr(
         ),
     )
     _retire_qr(bot, message.chat.id, subscription_id)
+    # Durable expiry too (P5 Part 3): an old QR leaves the chat after the short window.
+    transient(sent, "qr")
     if isinstance(getattr(sent, "message_id", None), int):
         held = _qr_photos.get(message.chat.id) or {}
         _qr_photos.put(message.chat.id, {**held, subscription_id: sent.message_id})

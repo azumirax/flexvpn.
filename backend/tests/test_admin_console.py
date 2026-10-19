@@ -132,6 +132,7 @@ def test_verified_admin_and_owner_receive_cookie_only_session(
         "permissions",
         "scopes",
         "session_expires_at",
+        "brand",
     }
     assert (len(profile["permissions"]) > 1) is (telegram_id == OWNER_ID)
 

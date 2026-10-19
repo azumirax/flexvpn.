@@ -26,6 +26,8 @@ from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import CustomerConfiguration, Installation, MediaAsset
 
 PLACEHOLDER = re.compile(r"\{\{emoji:([a-z][a-z0-9_]{0,63})\}\}")
+# The installation's commercial brand (P5-U14), filled in at render time.
+BRAND = "{{brand}}"
 BRACES = re.compile(r"[{}]")
 ContentChange = Callable[[Session, dict[str, str], dict[str, UUID]], None]
 
@@ -50,7 +52,7 @@ TEXTS: dict[str, TextSlot] = {
     "dashboard_title": TextSlot(
         "عنوان داشبورد",
         "داشبورد اصلی",
-        "داشبورد FlexVPN",
+        f"داشبورد {BRAND}",
         120,
         "عنوان پررنگ بالای موجودی، سرویس فعال و زیرمجموعه‌ها.",
     ),
@@ -111,7 +113,7 @@ def validate_text(key: str, text: str) -> str:
         raise ValueError("Content text too long")
     # Only known semantic emoji placeholders; no other template syntax reaches the bot.
     unknown = [m for m in PLACEHOLDER.findall(text) if m not in DEFAULT_EMOJIS]
-    if unknown or BRACES.search(PLACEHOLDER.sub("", text)):
+    if unknown or BRACES.search(PLACEHOLDER.sub("", text).replace(BRAND, "")):
         raise ValueError("Invalid placeholder")
     if not text and slot.default and key in ("welcome", "dashboard_title"):
         raise ValueError("Content text is empty")
@@ -132,20 +134,21 @@ def effective_text(session: Session, key: str) -> str:
     return content.texts.get(key, TEXTS[key].default)
 
 
-def render(text: str, emoji: dict[str, str]) -> str:
-    """Telegram HTML: escaped text with registry emoji (custom where configured)."""
+def render(text: str, emoji: dict[str, str], brand: str = "FlexVPN") -> str:
+    """Telegram HTML: escaped text with registry emoji (custom where configured) and brand."""
     parts, last = [], 0
     for match in PLACEHOLDER.finditer(text):
         parts.append(escape(text[last : match.start()], quote=False))
         parts.append(emoji.get(match.group(1), ""))
         last = match.end()
     parts.append(escape(text[last:], quote=False))
-    return "".join(parts)
+    return "".join(parts).replace(BRAND, escape(brand, quote=False))
 
 
-def plain_preview(text: str) -> str:
+def plain_preview(text: str, brand: str = "FlexVPN") -> str:
     """Unicode-fallback rendering for Admin previews (no HTML, no Telegram call)."""
-    return PLACEHOLDER.sub(lambda m: DEFAULT_EMOJIS.get(m.group(1), ("", ""))[0], text)
+    text = PLACEHOLDER.sub(lambda m: DEFAULT_EMOJIS.get(m.group(1), ("", ""))[0], text)
+    return text.replace(BRAND, brand)
 
 
 def _publish(
