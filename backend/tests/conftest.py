@@ -15,6 +15,22 @@ from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.models import Base, Permission
 
 
+class LowestChoice:
+    """Deterministic stand-in for the random quote draw: always the cheapest candidate."""
+
+    def choice(self, values: list[int]) -> int:
+        return min(values)
+
+
+@pytest.fixture(autouse=True)
+def deterministic_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Quote randomness is tested explicitly with a seeded generator (test_payment_ownership);
+    # everything else keeps reproducible amounts.
+    from flexvpn import payments
+
+    monkeypatch.setattr(payments, "QUOTE_RANDOM", LowestChoice())
+
+
 @pytest.fixture
 def bootstrap_config() -> BootstrapConfig:
     return BootstrapConfig(

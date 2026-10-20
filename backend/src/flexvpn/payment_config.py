@@ -22,6 +22,10 @@ from flexvpn.models import Bank, BankDestination, PaymentPolicyVersion
 from flexvpn.storage import FileService
 
 SAFE_RECEIPT_TYPES = frozenset({"image/jpeg", "image/png", "application/pdf"})
+# Owner hard ceiling for the exact-amount matching uplift (never a product price cap). Also
+# enforced on insert by the database (0028) and at quote time for older stored policies.
+MAX_UPLIFT_TOMAN = 1_500
+MAX_UPLIFT_RIAL = MAX_UPLIFT_TOMAN * 10
 
 
 class PaymentPolicyInput(BaseModel):
@@ -29,9 +33,10 @@ class PaymentPolicyInput(BaseModel):
     window_seconds: int = Field(default=900, strict=True, gt=0, le=2**31 - 1)
     sms_grace_seconds: int = Field(default=900, strict=True, ge=0, le=86400)
     late_window_seconds: int = Field(default=3600, strict=True, gt=0, le=86400)
-    initial_uplift_toman: int = Field(default=5, strict=True, ge=0, le=(2**63 - 1) // 10)
-    step_toman: int = Field(default=5, strict=True, gt=0, le=(2**63 - 1) // 10)
-    max_uplift_toman: int = Field(default=15, strict=True, ge=0, le=(2**63 - 1) // 10)
+    # Small, varied amounts (+1 … +1,500 toman) so concurrent buyers rarely share history.
+    initial_uplift_toman: int = Field(default=1, strict=True, ge=0, le=MAX_UPLIFT_TOMAN)
+    step_toman: int = Field(default=1, strict=True, gt=0, le=MAX_UPLIFT_TOMAN)
+    max_uplift_toman: int = Field(default=MAX_UPLIFT_TOMAN, strict=True, ge=0, le=MAX_UPLIFT_TOMAN)
     receipt_max_bytes: int = Field(default=8 * 1024 * 1024, strict=True, gt=0, le=2**63 - 1)
     receipt_content_types: tuple[str, ...] = ("image/jpeg", "image/png", "application/pdf")
 

@@ -48,6 +48,7 @@ from flexvpn.payment_config import (
 from flexvpn.storage import FileService, LocalPrivateStorage
 
 PDF = b"%PDF-1.4\nSynthetic receipt evidence, never payment proof\n%%EOF"
+LEGACY_POLICY = PaymentPolicyInput(initial_uplift_toman=5, step_toman=5, max_uplift_toman=15)
 
 
 @dataclass
@@ -71,7 +72,8 @@ def setup(engine, phase2_owner, tmp_path):
         bank = save_bank(
             session, phase2_owner.principal, BankInput(key="synthetic", name="Test Bank")
         )
-        policy = publish_policy(session, phase2_owner.principal, PaymentPolicyInput())
+        # The pre-ceiling default (+5 / +5 / +15 toman), as on existing installations.
+        policy = publish_policy(session, phase2_owner.principal, LEGACY_POLICY)
         destination = create_destination(
             session,
             phase2_owner.principal,
@@ -107,8 +109,8 @@ def configure(engine, phase2_owner, **kwargs):
         return publish_policy(session, phase2_owner.principal, PaymentPolicyInput(**kwargs))
 
 
-def expired(engine, data, phase2_owner):
-    configure(engine, phase2_owner, window_seconds=1)
+def expired(engine, data, phase2_owner, **policy):
+    configure(engine, phase2_owner, window_seconds=1, **policy)
     with Session(engine) as session, session.begin():
         order, view = attempt(session, data)
     time.sleep(1.05)
@@ -185,7 +187,10 @@ def test_policy_rejects_noninteger_or_negative_money(value):
     "kwargs",
     [
         {"step_toman": 0},
-        {"initial_uplift_toman": 20},
+        {"initial_uplift_toman": 20, "max_uplift_toman": 15},
+        {"max_uplift_toman": 1501},
+        {"initial_uplift_toman": 1501},
+        {"step_toman": 1501},
         {"receipt_max_bytes": 0},
         {"window_seconds": 0},
         {"receipt_content_types": ("text/html",)},
@@ -436,7 +441,8 @@ def test_real_postgres_race_reservations_and_retry(engine, setup, data, same_key
 
 
 def test_expiration_reuse_history_and_idempotent_release(engine, setup, data, phase2_owner):  # noqa: F811
-    order, old = expired(engine, data, phase2_owner)
+    # A single configured amount forces reuse; otherwise a fresh amount is preferred.
+    order, old = expired(engine, data, phase2_owner, max_uplift_toman=1)
     with Session(engine) as session, session.begin():
         for key in ("expire", "new-expire"):
             assert (
@@ -485,7 +491,8 @@ def test_order_cancellation_releases_bank_and_wallet_holds(engine, setup, data):
         orders.close_order(session, data.actor, order.id, key="close")
         checkout = payments.read_checkout(session, data.actor, view.public_token, setup.files)
         assert checkout.status == "cancelled" and not checkout.normal_receipt_allowed
-        assert session.scalar(select(AmountReservation.status)) == "released"
+        # The exact amount stays exclusive until its own deadline, never longer.
+        assert session.scalar(select(AmountReservation.status)) == "held"
         assert session.scalar(select(WalletHold.status)) == "released"
         assert session.get(OrderFunding, order.id).cash_contribution_rial == 100000
 
@@ -559,7 +566,7 @@ def test_receipt_size_and_historical_policy(engine, setup, data, phase2_owner): 
 def test_expired_normal_rejected_late_claim_and_evidence_no_relock(
     engine, setup, data, phase2_owner
 ):  # noqa: F811
-    _, old = expired(engine, data, phase2_owner)
+    _, old = expired(engine, data, phase2_owner, max_uplift_toman=1)
     with pytest.raises(payments.NormalWindowExpired):
         submit(engine, setup, data, old)
     with Session(engine) as session, session.begin():

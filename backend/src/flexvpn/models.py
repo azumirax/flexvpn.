@@ -12,6 +12,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -1233,6 +1234,14 @@ class PaymentAttempt(Base):
             name="ck_attempt_closed",
         ),
         CheckConstraint("public_token ~ '^[A-Za-z0-9_-]{43}$'", name="ck_attempt_token"),
+        # Time-bounded matching and fresh-amount ranking (0028).
+        Index(
+            "ix_payment_attempt_destination_amount",
+            "destination_id",
+            "expected_amount_rial",
+            "created_at",
+        ),
+        Index("ix_payment_attempt_destination_time", "destination_id", "created_at"),
         Index(
             "uq_attempt_active_order",
             "order_id",
@@ -1507,7 +1516,10 @@ class SmsEvent(Base):
 
 class SmsProcessing(Base):
     __tablename__ = "sms_processing"
-    __table_args__ = (Index("ix_sms_processing_bank_time", "bank_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_sms_processing_bank_time", "bank_id", "created_at"),
+        Index("ix_sms_processing_destination_bank_time", "destination_id", "bank_at"),
+    )
     event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
     bank_id: Mapped[UUID | None] = mapped_column(ForeignKey("banks.id"))
     # Safe parsed values; account is represented only by a hash.
@@ -1542,6 +1554,10 @@ class PaymentReview(Base):
     override_reason: Mapped[str | None] = mapped_column(String(2000))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Reason code -> ISO time it was first flagged; reasons stay historical, not current facts.
+    reason_seen_at: Mapped[dict[str, str]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
 
 
 class ReviewSmsEvidence(Base):
@@ -1594,6 +1610,24 @@ class PaymentReceiptConsumption(Base):
     checksum_sha256: Mapped[str] = mapped_column(String(64), unique=True)
     receipt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_receipts.id"), primary_key=True)
     payment_id: Mapped[UUID] = mapped_column(ForeignKey("accepted_payments.id"))
+
+
+class PaymentReceiptExclusion(Base):
+    """A receipt an admin explicitly kept out of one manual decision (append-only)."""
+
+    __tablename__ = "payment_receipt_exclusions"
+    __table_args__ = (
+        CheckConstraint(
+            "length(trim(reason)) BETWEEN 10 AND 2000", name="ck_receipt_exclusion_reason"
+        ),
+    )
+    review_id: Mapped[UUID] = mapped_column(ForeignKey("payment_reviews.id"), primary_key=True)
+    receipt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_receipts.id"), primary_key=True)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class OrderSettlement(Base):

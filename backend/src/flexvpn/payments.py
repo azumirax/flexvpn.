@@ -7,13 +7,14 @@ Domain mutations own no commit. File staging has separate short transactions.
 
 import hashlib
 import io
+import random
 import secrets
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -29,6 +30,7 @@ from flexvpn.models import (
     AmountReservation,
     Bank,
     BankDestination,
+    CustomerPaymentSession,
     IdempotencyRecord,
     LatePaymentClaim,
     OrderFunding,
@@ -39,10 +41,18 @@ from flexvpn.models import (
     ServiceOrder,
     WalletTopup,
 )
-from flexvpn.payment_config import read_transfer_details
+from flexvpn.payment_config import MAX_UPLIFT_RIAL, read_transfer_details
 from flexvpn.storage import FileService
 
 LIVE = ("awaiting_evidence", "evidence_submitted")
+PAID_DECISIONS = ("ACCEPT", "AUTO_ACCEPT", "CASH_CREDIT")
+# Bank SMS carry no payer reference. An earlier unpaid holder of an amount whose customer saw
+# the payment details (or sent a receipt/claim) may still transfer it late, without a claim,
+# within this horizon; reusing such an amount is only a last resort and its credits go to review.
+PRIOR_PAYER_SECONDS = 86_400
+# Fresh-first, non-sequential selection among the cheapest free offsets of the best rank.
+QUOTE_SPREAD = 100
+QUOTE_RANDOM: random.Random = random.SystemRandom()
 
 
 class PaymentUnavailable(ValueError):
@@ -148,6 +158,63 @@ def _event(
     )
 
 
+def unpaid_engaged(attempt: Any = PaymentAttempt) -> ColumnElement[bool]:
+    """SQL: the attempt is unpaid and its customer saw the card and exact amount.
+
+    Only the payment page (behind a payment session) shows the card and exact amount, so an
+    attempt without a session, receipt or late claim cannot be the source of a transfer.
+    """
+    paid = or_(
+        attempt.status == "accepted",
+        exists().where(
+            PaymentReview.attempt_id == attempt.id, PaymentReview.decision.in_(PAID_DECISIONS)
+        ),
+    )
+    engaged = or_(
+        exists().where(CustomerPaymentSession.attempt_id == attempt.id),
+        exists().where(PaymentReceipt.attempt_id == attempt.id),
+        exists().where(LatePaymentClaim.attempt_id == attempt.id),
+    )
+    return and_(not_(paid), engaged)
+
+
+def release_expired_amounts(
+    session: Session, current: datetime, destination_id: UUID | None = None
+) -> None:
+    """End exclusive amount ownership exactly at each deadline, independent of worker timing.
+
+    Releasing a number does not close its attempt: a timely receipt keeps its SMS grace, and
+    settlement eligibility is decided from bank-time evidence (payment_matching).
+    """
+    query = (
+        update(AmountReservation)
+        .where(
+            AmountReservation.status == "held",
+            AmountReservation.attempt_id == PaymentAttempt.id,
+            PaymentAttempt.deadline <= current,
+        )
+        .values(status="released", released_at=PaymentAttempt.deadline)
+        .execution_options(synchronize_session=False)
+    )
+    if destination_id is not None:
+        query = query.where(AmountReservation.destination_id == destination_id)
+    session.execute(query)
+
+
+def release_amount(session: Session, attempt: PaymentAttempt, current: datetime) -> None:
+    """Release this attempt's amount once its own window has ended; never earlier."""
+    reservation = session.scalar(
+        select(AmountReservation)
+        .where(AmountReservation.attempt_id == attempt.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    assert reservation is not None
+    if reservation.status == "held" and current >= attempt.deadline:
+        reservation.status, reservation.released_at = "released", attempt.deadline
+        session.flush()
+
+
 def _close(
     session: Session,
     attempt: PaymentAttempt,
@@ -165,17 +232,13 @@ def _close(
         policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
         assert policy is not None
         if now < attempt.deadline + timedelta(seconds=policy.sms_grace_seconds):
+            # The SMS grace keeps the attempt open, never its exclusive amount.
+            release_amount(session, attempt, now)
             return
     attempt.status, attempt.closed_at = status, now
     session.flush()
-    reservation = session.scalar(
-        select(AmountReservation)
-        .where(AmountReservation.attempt_id == attempt.id)
-        .with_for_update()
-    )
-    assert reservation is not None
-    reservation.status, reservation.released_at = "released", now
-    session.flush()
+    # A cancelled attempt keeps its amount until its own deadline (it may already be paid).
+    release_amount(session, attempt, now)
     if attempt.order_id is not None:
         from flexvpn.inventory import release
 
@@ -278,6 +341,19 @@ def create_attempt(
     return AttemptView.model_validate(attempt)
 
 
+def _amount_ranks(session: Session, destination_id: UUID, current: datetime) -> dict[int, int]:
+    """Recent exact amounts on one card: 1 = used, 2 = a prior holder may still pay late."""
+    ranks: dict[int, int] = {}
+    for amount, risky in session.execute(
+        select(PaymentAttempt.expected_amount_rial, unpaid_engaged()).where(
+            PaymentAttempt.destination_id == destination_id,
+            PaymentAttempt.created_at >= current - timedelta(seconds=PRIOR_PAYER_SECONDS),
+        )
+    ):
+        ranks[amount] = max(ranks.get(amount, 0), 2 if risky else 1)
+    return ranks
+
+
 def quote_attempt(
     session: Session,
     user_id: UUID,
@@ -289,8 +365,11 @@ def quote_attempt(
 ) -> Outcome:
     """Reserve one unique exact amount on an eligible destination for an order or a top-up.
 
-    Orders and top-ups share one reservation space, so concurrently matchable attempts on a
-    destination never quote the same exact amount. Caller holds the pipeline lock.
+    Orders and top-ups share one reservation space, so attempts whose windows overlap never
+    quote the same exact amount on a destination; an amount becomes reusable exactly at its
+    previous deadline. Among free offsets (never above the 1,500-toman ceiling) unused amounts
+    rank first, then used ones, then amounts a prior unpaid holder may still pay; one of the
+    cheapest of the best rank is drawn at random. Caller holds the pipeline lock.
     """
     policy = session.scalar(select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current))
     if policy is None:
@@ -311,55 +390,77 @@ def quote_attempt(
     ).all()
     if not destinations:
         raise PaymentUnavailable("No active card destination is configured")
+    current = _now(session)
+    # Policies stored before the ceiling existed are capped here, never above it.
+    ceiling = min(policy.max_uplift_rial, MAX_UPLIFT_RIAL)
     for destination, bank in destinations:
-        for uplift in range(
-            policy.initial_uplift_rial, policy.max_uplift_rial + 1, policy.step_rial
-        ):
-            if avoid_amount is not None and avoid_amount[1] == base + uplift:
+        release_expired_amounts(session, current, destination.id)
+        held = set(
+            session.scalars(
+                select(AmountReservation.exact_amount_rial).where(
+                    AmountReservation.destination_id == destination.id,
+                    AmountReservation.status == "held",
+                )
+            )
+        )
+        ranks = _amount_ranks(session, destination.id, current)
+        buckets: dict[int, list[int]] = {0: [], 1: [], 2: []}
+        for uplift in range(policy.initial_uplift_rial, ceiling + 1, policy.step_rial):
+            amount = base + uplift
+            if amount in held or (avoid_amount is not None and avoid_amount[1] == amount):
                 continue
-            if base + uplift > 2**63 - 1:
+            if amount > 2**63 - 1:
                 raise ValueError("Payable amount exceeds integer rial storage")
-            try:
-                with session.begin_nested():
-                    now = _now(session)
-                    attempt = PaymentAttempt(
-                        order_id=order_id,
-                        topup_id=topup_id,
-                        destination_id=destination.id,
-                        policy_version_id=policy.id,
-                        bank_name=bank.name,
-                        bank_icon_asset_id=bank.icon_asset_id,
-                        destination_kind=destination.kind,
-                        base_remainder_rial=base,
-                        uplift_rial=uplift,
-                        expected_amount_rial=base + uplift,
-                        public_token=secrets.token_urlsafe(32),
-                        created_at=now,
-                        deadline=now + timedelta(seconds=policy.window_seconds),
-                    )
-                    session.add(attempt)
-                    session.flush()
-                    session.add(
-                        AmountReservation(
-                            attempt_id=attempt.id,
+            bucket = buckets[ranks.get(amount, 0)]
+            if len(bucket) < QUOTE_SPREAD:
+                bucket.append(uplift)
+            if len(buckets[0]) >= QUOTE_SPREAD:
+                break
+        for rank in (0, 1, 2):
+            choices = buckets[rank]
+            while choices:
+                uplift = QUOTE_RANDOM.choice(choices)
+                choices.remove(uplift)
+                try:
+                    with session.begin_nested():
+                        attempt = PaymentAttempt(
+                            order_id=order_id,
+                            topup_id=topup_id,
                             destination_id=destination.id,
-                            exact_amount_rial=base + uplift,
+                            policy_version_id=policy.id,
+                            bank_name=bank.name,
+                            bank_icon_asset_id=bank.icon_asset_id,
+                            destination_kind=destination.kind,
+                            base_remainder_rial=base,
+                            uplift_rial=uplift,
+                            expected_amount_rial=base + uplift,
+                            public_token=secrets.token_urlsafe(32),
+                            created_at=current,
+                            deadline=current + timedelta(seconds=policy.window_seconds),
                         )
-                    )
-                    session.flush()
-                    _event(
-                        session,
-                        user_id,
-                        AuditAction.ATTEMPT_CREATED,
-                        AuditTarget.ATTEMPT,
-                        attempt.id,
-                    )
-                    return Outcome("payment_attempt", attempt.id)
-            except IntegrityError as exc:
-                if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
-                    "uq_reservation_held_amount"
-                ):
-                    raise
+                        session.add(attempt)
+                        session.flush()
+                        session.add(
+                            AmountReservation(
+                                attempt_id=attempt.id,
+                                destination_id=destination.id,
+                                exact_amount_rial=base + uplift,
+                            )
+                        )
+                        session.flush()
+                        _event(
+                            session,
+                            user_id,
+                            AuditAction.ATTEMPT_CREATED,
+                            AuditTarget.ATTEMPT,
+                            attempt.id,
+                        )
+                        return Outcome("payment_attempt", attempt.id)
+                except IntegrityError as exc:
+                    if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
+                        "uq_reservation_held_amount"
+                    ):
+                        raise
     raise PaymentUnavailable("Exact payment amounts are temporarily unavailable")
 
 
