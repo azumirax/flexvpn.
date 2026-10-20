@@ -586,7 +586,8 @@ def test_support_handoff_is_owner_bound_and_opaque(engine, setup, data):
         assert checkout_experience.resolve_support_handoff(session, data.actor, token) == attempt_id
         for actor, value in (
             (data.recipient, token),
-            (data.actor, token[:-1] + "x"),
+            # A changed last character (never a no-op when the token already ends in "x").
+            (data.actor, token[:-1] + ("y" if token.endswith("x") else "x")),
             (data.actor, "not-a-token-at-all-0000"),
         ):
             with pytest.raises(LookupError):
