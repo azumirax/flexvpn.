@@ -41,6 +41,8 @@ const READ = [
   "providers/operations", "auto-renew/{id}",
   // P5 Part 3: catalog readiness (why a plan is not in the shop), per-install brand.
   "catalog/readiness", "brand", "brand/telegram-profile", "operations/chat-cleanup",
+  // Live payment fixes 2026-10-20: every SMS mapping (enabled or not) with masked card digits.
+  "payments/mappings",
 ].map(re);
 
 const WRITE = [
@@ -78,6 +80,8 @@ const WRITE = [
   "auto-renew/{id}/pause",
   // P5 Part 3: brand save, guided custom-text fix, owner-confirmed Telegram profile sync.
   "brand", "brand/literal-texts", "brand/telegram-profile",
+  // Live payment fixes 2026-10-20: ID-targeted SMS mapping enable/disable (expected state).
+  "payments/mappings/{id}/state",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

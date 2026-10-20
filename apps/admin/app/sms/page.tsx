@@ -45,6 +45,19 @@ interface ParserBank {
   destinations: { id: string; kind: string; is_active: boolean; created_at: string }[];
 }
 interface Sender { id: string; identity: string; bank_id: string; is_test: boolean; enabled: boolean }
+interface Mapping {
+  id: string;
+  enabled: boolean;
+  device_label: string;
+  sim_number: number;
+  destination_kind: string;
+  number_masked: string | null;
+  bank_name: string;
+  destination_active: boolean;
+  payment_eligible: boolean;
+  ambiguous: boolean;
+  effective_mode: string;
+}
 type Tab = "events" | "devices" | "parsers";
 
 function Events() {
@@ -186,7 +199,7 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
         <Field label="شمارهٔ سیم‌کارت (از ۱)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
         <Field
           label="شمارهٔ حساب در پیامک بانک"
-          help={{ title: "شمارهٔ حساب", text: "ارقام حساب همان‌طور که در پیامک بانک می‌آید. فقط اثر رمزنگاری‌شدهٔ آن ذخیره می‌شود؛ برای غیرفعال‌کردن اتصال دوباره همین شماره را وارد کنید." }}
+          help={{ title: "شمارهٔ حساب", text: "ارقام حساب همان‌طور که در پیامک بانک می‌آید. فقط اثر رمزنگاری‌شدهٔ آن ذخیره می‌شود؛ برای غیرفعال‌سازی یا فعال‌سازی دوباره از فهرست «اتصال‌های پیامک» استفاده کنید." }}
         >
           <input dir="ltr" autoComplete="off" value={account} maxLength={40} onChange={(e) => setAccount(e.target.value)} />
         </Field>
@@ -198,6 +211,62 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
         <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
       </div>
     </form>
+  );
+}
+
+// Every mapping, enabled or not, targeted by its own ID; the account is never asked again.
+function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => void }) {
+  const mappings = useLoad<Mapping[]>("/api/admin/payments/mappings");
+  const action = useAction();
+  const [target, setTarget] = useState<Mapping | null>(null);
+  const toggle = async () => {
+    if (!target) return;
+    const result = await action.run("POST", `/api/admin/payments/mappings/${target.id}/state`, {
+      enabled: !target.enabled, expected_enabled: target.enabled,
+    });
+    if (result.ok || result.reason === "conflict") {
+      setTarget(null);
+      mappings.reload();
+      onChanged();
+    }
+  };
+  return (
+    <section className="card stack">
+      <h2>
+        اتصال‌های پیامک <HelpTip title="اتصال‌ها" text="هر ردیف یک اتصال «گوشی + سیم‌کارت + حساب» به یک کارت است. اتصال غیرفعال هیچ پیامکی را به آن کارت وصل نمی‌کند؛ سابقه حذف نمی‌شود." />
+      </h2>
+      <LoadGate status={mappings.status === "ready" && !mappings.data ? "loading" : mappings.status} onRetry={mappings.reload}>
+        {mappings.data?.length === 0 ? <p className="muted">اتصالی ثبت نشده است.</p> : null}
+        <ul className="list-plain">
+          {mappings.data?.map((item) => (
+            <li key={item.id} className="row">
+              <span>{item.device_label} · سیم {item.sim_number.toLocaleString("fa-IR")} · {item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <span dir="ltr">{item.number_masked ?? "—"}</span></span>
+              <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "فعال" : "غیرفعال"}</Badge>
+              {item.enabled ? <Badge tone={item.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, item.effective_mode)}</Badge> : null}
+              {!item.destination_active ? <Badge tone="warn">کارت بایگانی‌شده</Badge> : null}
+              {item.ambiguous ? <Badge tone="bad">چند اتصال فعال برای یک حساب و سیم‌کارت</Badge> : null}
+              {manage ? (
+                <button type="button" className={`button ghost small${item.enabled ? " danger" : ""}`} onClick={() => { action.clear(); setTarget(item); }}>
+                  {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </LoadGate>
+      {target ? (
+        <ConfirmDialog
+          title={target.enabled ? "غیرفعال‌سازی اتصال پیامک" : "فعال‌سازی دوبارهٔ اتصال پیامک"}
+          summary={`${target.device_label} · سیم ${target.sim_number.toLocaleString("fa-IR")} · ${target.bank_name} ${target.number_masked ?? ""}: ${target.enabled ? "پیامک‌های این حساب دیگر به این کارت وصل نمی‌شوند و پرداخت‌های آن به بررسی دستی می‌روند." : "پیامک‌های این حساب دوباره برای تطبیق خودکار این کارت استفاده می‌شوند."}`}
+          confirmLabel={target.enabled ? "غیرفعال شود" : "فعال شود"}
+          danger={target.enabled}
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void toggle()}
+          onCancel={() => setTarget(null)}
+        />
+      ) : null}
+    </section>
   );
 }
 
@@ -266,6 +335,7 @@ function Devices() {
           </div>
         )}
       </LoadGate>
+      <Mappings key={mapping ? "editing" : "list"} manage={manage} onChanged={devices.reload} />
     </>
   );
 }
