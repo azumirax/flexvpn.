@@ -1,0 +1,104 @@
+{
+ "id": "T09",
+ "group": "ambiguous",
+ "title": "Ali pays late and Reza pays genuinely (indistinguishable)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "Ali": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "d2945fec-e8e1-4bd6-86ed-2ae35e9b38b3",
+   "deadline": 900.0
+  },
+  "Reza": {
+   "ok": true,
+   "at": 960,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "d2945fec-e8e1-4bd6-86ed-2ae35e9b38b3",
+   "deadline": 1860.0
+  }
+ },
+ "transfers": {
+  "ali-late": {
+   "owner": "Ali",
+   "tau": 1020,
+   "sms": 1025,
+   "event": "7eabad8b-e9e2-4ebb-98d8-5ff857b6af51",
+   "processed": true,
+   "ms": 68.55,
+   "statements": 41,
+   "reasons": [
+    "MULTIPLE_CANDIDATES"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  },
+  "pay-Reza": {
+   "owner": "Reza",
+   "tau": 1030,
+   "sms": 1035,
+   "event": "833efc69-7dd1-4f71-965f-1bf223379ce4",
+   "processed": true,
+   "ms": 49.08,
+   "statements": 39,
+   "reasons": [
+    "MULTIPLE_CANDIDATES"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Reza": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "Reza": {
+   "processed": true,
+   "ms": 52.53,
+   "statements": 47
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Ali": {
+   "decision": null,
+   "reasons": [
+    "MULTIPLE_CANDIDATES"
+   ]
+  },
+  "Reza": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "MULTIPLE_CANDIDATES",
+    "NO_SMS",
+    "RECEIPT_LATE"
+   ]
+  }
+ },
+ "settlements": {
+  "Ali": 0,
+  "Reza": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

@@ -1,8 +1,60 @@
 # Implementation status
 
-## P5 — Post-live bot and PasarGuard reliability — PART 1 MERGED (#36), PART 2 MERGED (#37), PART 3 IMPLEMENTED (PR pending owner review)
+## Live payment auto-approval recovery and Admin CRUD — 2026-10-20 — IMPLEMENTED on branch, pending owner review
 
-**Part 3 (owner-authorized 2026-10-18, design pause waived for this task only)** on branch `feat/p5-part3-quota-branding-chat-commerce` from `main` `8cbee3a`; one PR, not merged or deployed; migration `0027_p5_part3` (additive). New plans/TestOffers sell 1 gig = 1 GiB (PasarGuard v5.4.1 displays base 1024; 30 → 32,212,254,720 bytes) with per-version/per-order unit snapshots so historic bytes, prices and COGS are unchanged; plan/TestOffer-named service labels with per-customer suffixes; «سرویس‌ها»/«کیف پول» Home buttons; durable removal of routine bot messages (service deleted, ready/activation notices, QR, input errors, replaced screens, processed inputs) while money/support/evidence/warnings stay; per-installation brand across bot, Home image, notifications, Admin and payment Mini App, installer question, owner-confirmed Telegram profile sync with read-back; product state control + catalog readiness reasons (fixes the empty shop: products start disabled and publishing never enabled them); kind-aware bank destination numbers (phone-as-card rejected); bot polling heartbeat (fixes the false "no polling confirmation" warning). Item status: FIXED (local) U01, U09 (wordmark), U13 (completed), U14, decisions A–D, C01–C03, C08; live checks pending: PasarGuard display of a new 30-gig plan, iPhone/Android chat behaviour, Telegram profile sync on the real bot, real low-value purchase. Details: [P5 master plan §15](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md#15-part-3-implementation-record-2026-10-18--implemented-pending-owner-review), owner runbook [P5_PART3_FIRST_SALE_RUNBOOK.fa.md](P5_PART3_FIRST_SALE_RUNBOOK.fa.md), brand audit [P5_PART3_BRAND_AUDIT.md](P5_PART3_BRAND_AUDIT.md).
+**Authorization and scope.**
+- Owner's final brief: `docs/prompts/CLAUDE_LIVE_PAYMENT_AUTO_APPROVAL_AND_ADMIN_CRUD_EN.txt`, plus the plan and backlog imported from `docs/live-bugfix-backlog-20261020` @ `fc047ad`.
+- Branch `fix/live-payment-auto-approval` from `main` `71bbb43`. No PR, merge, deployment, production database or real-money test.
+- Spec amendment: [FLEXVPN_SPEC §4.3](../FLEXVPN_SPEC.md).
+
+**Migrations.**
+- `0028_payment_ownership`: reservation coherence rule; insert-only 1,500-toman triggers; `reason_seen_at`; append-only `payment_receipt_exclusions`; bounded-matching indexes.
+- `0029_broadcast_stop`.
+- Both are additive with guarded downgrades. Up/down/up and `alembic check` are clean.
+
+**Item status (FIXED (local) = tested on this branch, not live-verified):**
+
+| Item | Fix | Evidence |
+| --- | --- | --- |
+| Uplift ceiling | 1,500-toman ceiling enforced in the API, Admin Web and database; defaults +1/+1/1,500; existing policies unchanged. | `test_payment_ownership.py`, `test_payments.py`, `admin-web.mjs` |
+| Fresh-first quotes | Randomized, non-sequential, seeded in tests. | same |
+| 15-minute ownership | Exactly `[created_at, deadline)`; released in the quote path; the worker is not required. | same |
+| BUG-003 / F1 / F2 / F4 | Bank minute treated as an interval. Candidates limited to overlapping windows plus engaged prior holders within 24 h. Blanket history counts removed; bounded indexed queries. | benchmark H07–H11, H17, T01–T13, S01–S03; `test_sms_settlement.py` |
+| BUG-002 / F3 | Reused receipt returns `409 receipt_already_used` (worker and maintenance never fail). Explicit audited exclusion is possible. | `test_payment_decisions.py`, benchmark F01, F02, A01 |
+| BUG-004 / F6 | Shared Persian labels, synced Web = Telegram. `RECEIPT_LATE` / `NO_SMS` / `DEVICE_OFFLINE` corrected. Recorded and current facts shown separately. | `test_payment_decisions.py` |
+| BUG-007 | Structured `plan_sold_out` in Web, Telegram and API; no financial effect. | `test_inventory.py`, `test_payment_decisions.py`, benchmark A03 / A04 |
+| BUG-010 / F5 / F7 | Per-admin notice buttons that open the guarded wizard below the retained notice; best-effort disarm of every copy. | `test_review_notice_actions.py` |
+| D1 / D4 / D5 | Honest coded decisions (`already_decided` etc.). Only unspent linked credits force selection; a documented no-SMS path remains. | `test_payment_decisions.py`, benchmark A02 / A06 / A07 |
+| BUG-001 | All SMS mappings listed with masked card last-4, effective mode and ambiguity, toggled by ID. | `test_sms_mappings_admin.py` |
+| BUG-006 | CLI shows notifications separately from background jobs. | `test_ops_notification_metrics.py`, installer suite |
+| BUG-011 | Audit `docs/ADMIN_CRUD_AUDIT_20261020.md` (82 rows). Fixed: G3 stop broadcast, G6 stock correction, G7 test-offer order, G10 sender-toggle confirmation. | `test_broadcast_stop.py`, `test_inventory.py` |
+
+**Still open (owner decision):** G1, G2, G4, G5. BUG-005, BUG-008 and BUG-009 are untouched by owner decision.
+
+**Benchmark.** [docs/payment-auto-approval-benchmark](payment-auto-approval-benchmark/README.md): same 61 synthetic scenarios and a predeclared oracle, PostgreSQL 17.
+
+| Measure | Baseline | After |
+| --- | --- | --- |
+| Scenarios passing | 43/61 | 61/61 |
+| Eligible AUTO | 35/42 (83.3%) | 43/43 (100%) |
+| Wrongful AUTO | 3 | 0 |
+| Post-deadline AUTO | 1 | 0 |
+| Blocked quotes | 3 | 0 |
+| Decision HTTP 500 | 1 | 0 |
+| Worker failures | 4 | 0 |
+| `sms.process` p95 | 199 ms | 92 ms |
+
+The duplicate, oversell and ledger-imbalance gates were 0 in both runs.
+
+**Known limitation.** When two causally plausible payers share a credit (amount reuse across a minute, or an unpaid prior holder who engaged within 24 h), it stays manual: the bank SMS carries no payer reference.
+
+**Still unverified:** real Telegram clients, the physical SMS phone, and an owner-run real low-value payment.
+
+**Rollback.** Redeploy `71bbb43`, then `alembic downgrade 0027_p5_part3`. The downgrade refuses while receipt exclusions, released-while-open reservations or a recorded broadcast stop exist; use forward recovery in that case.
+
+## P5 — Post-live bot and PasarGuard reliability — PART 1 MERGED (#36), PART 2 MERGED (#37), PART 3 MERGED (#38, `main` `71bbb43`)
+
+**Part 3 (owner-authorized 2026-10-18, design pause waived for this task only)** on branch `feat/p5-part3-quota-branding-chat-commerce` from `main` `8cbee3a`; merged as PR #38 (`main` `71bbb43`, verified from git history 2026-10-20; deployment state not recorded here); migration `0027_p5_part3` (additive). New plans/TestOffers sell 1 gig = 1 GiB (PasarGuard v5.4.1 displays base 1024; 30 → 32,212,254,720 bytes) with per-version/per-order unit snapshots so historic bytes, prices and COGS are unchanged; plan/TestOffer-named service labels with per-customer suffixes; «سرویس‌ها»/«کیف پول» Home buttons; durable removal of routine bot messages (service deleted, ready/activation notices, QR, input errors, replaced screens, processed inputs) while money/support/evidence/warnings stay; per-installation brand across bot, Home image, notifications, Admin and payment Mini App, installer question, owner-confirmed Telegram profile sync with read-back; product state control + catalog readiness reasons (fixes the empty shop: products start disabled and publishing never enabled them); kind-aware bank destination numbers (phone-as-card rejected); bot polling heartbeat (fixes the false "no polling confirmation" warning). Item status: FIXED (local) U01, U09 (wordmark), U13 (completed), U14, decisions A–D, C01–C03, C08; live checks pending: PasarGuard display of a new 30-gig plan, iPhone/Android chat behaviour, Telegram profile sync on the real bot, real low-value purchase. Details: [P5 master plan §15](P5_LIVE_BOT_RELIABILITY_MASTER_PLAN.md#15-part-3-implementation-record-2026-10-18--implemented-pending-owner-review), owner runbook [P5_PART3_FIRST_SALE_RUNBOOK.fa.md](P5_PART3_FIRST_SALE_RUNBOOK.fa.md), brand audit [P5_PART3_BRAND_AUDIT.md](P5_PART3_BRAND_AUDIT.md).
 
 Part 3 tests (local; PostgreSQL 16, Redis): `uv run ruff check . && uv run ruff format --check . && uv run mypy src` clean; `alembic upgrade head && alembic check` clean; full `uv run pytest -q` — see PR description for the final count; new suites `test_p5_part3_{quota,labels,menu,chat,branding,brand_audit,bank_destinations,commerce}.py`; installer `pytest -q scripts/installer/tests`; Admin/payment `npm run typecheck`, `npx eslint apps`, `npm run test --workspace=@flexvpn/admin`, `npm run test:bff --workspace=@flexvpn/payment`, both `next build`s; Playwright `apps/admin/tests/p5-part3-visual.mjs` (Chromium emulation, production build).
 

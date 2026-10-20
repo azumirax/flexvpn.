@@ -1,0 +1,129 @@
+{
+ "id": "Q03",
+ "group": "quote",
+ "title": "10 overlapping orders on one card",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "N0": {
+   "ok": true,
+   "at": 5,
+   "amount": 500251,
+   "uplift": 250,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 905.0
+  },
+  "N1": {
+   "ok": true,
+   "at": 10,
+   "amount": 500841,
+   "uplift": 840,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 910.0
+  },
+  "N2": {
+   "ok": true,
+   "at": 15,
+   "amount": 500511,
+   "uplift": 510,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 915.0
+  },
+  "N3": {
+   "ok": true,
+   "at": 20,
+   "amount": 500021,
+   "uplift": 20,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 920.0
+  },
+  "N4": {
+   "ok": true,
+   "at": 25,
+   "amount": 500361,
+   "uplift": 360,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 925.0
+  },
+  "N5": {
+   "ok": true,
+   "at": 30,
+   "amount": 501031,
+   "uplift": 1030,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 930.0
+  },
+  "N6": {
+   "ok": true,
+   "at": 35,
+   "amount": 500231,
+   "uplift": 230,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 935.0
+  },
+  "N7": {
+   "ok": true,
+   "at": 40,
+   "amount": 500101,
+   "uplift": 100,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 940.0
+  },
+  "N8": {
+   "ok": true,
+   "at": 45,
+   "amount": 500041,
+   "uplift": 40,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 945.0
+  },
+  "N9": {
+   "ok": true,
+   "at": 50,
+   "amount": 501041,
+   "uplift": 1040,
+   "base": 500001,
+   "destination": "79acb3ca-3ccf-4d96-944f-03bf449b75ec",
+   "deadline": 950.0
+  }
+ },
+ "transfers": {},
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 20,
+ "stuck_jobs": 0,
+ "settlements": {
+  "N0": 0,
+  "N1": 0,
+  "N2": 0,
+  "N3": 0,
+  "N4": 0,
+  "N5": 0,
+  "N6": 0,
+  "N7": 0,
+  "N8": 0,
+  "N9": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

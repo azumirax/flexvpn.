@@ -1,0 +1,85 @@
+{
+ "id": "Q10",
+ "group": "quote",
+ "title": "paid order keeps its amount until its own deadline",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "19b1bc29-3662-487a-acf3-3cd3aee73140",
+   "deadline": 900.0
+  },
+  "P1": {
+   "ok": true,
+   "at": 300,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "19b1bc29-3662-487a-acf3-3cd3aee73140",
+   "deadline": 1200.0
+  },
+  "P2": {
+   "ok": false,
+   "at": 900,
+   "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "f6f25ab6-1171-4b10-8040-35b57905d3d6",
+   "processed": true,
+   "ms": 68.63,
+   "statements": 43,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 900.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 181.76,
+   "statements": 97
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "P1": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

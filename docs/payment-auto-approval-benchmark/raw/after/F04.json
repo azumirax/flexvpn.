@@ -1,0 +1,84 @@
+{
+ "id": "F04",
+ "group": "fraud",
+ "title": "duplicate SMS body with a new message id",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500711,
+   "uplift": 710,
+   "base": 500001,
+   "destination": "b1439ce2-e587-4027-a51d-8b51b119434d",
+   "deadline": 910.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "4354698b-1969-4885-aca0-61962da65974",
+   "processed": true,
+   "ms": 75.3,
+   "statements": 46,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 910.0
+  },
+  "dup": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 120,
+   "event": "bb32a0bb-c833-4163-bb8d-ef24c6fea01f",
+   "processed": true,
+   "ms": 45.14,
+   "statements": 33,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 183.7,
+   "statements": 107
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}
