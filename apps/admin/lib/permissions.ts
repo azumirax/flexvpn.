@@ -109,6 +109,8 @@ const MESSAGES: Record<string, string> = {
   receipt_required: "دست‌کم یک رسید استفاده‌نشده لازم است؛ همهٔ رسیدها را نمی‌توان کنار گذاشت.",
   decision_unavailable: "این تصمیم در وضعیت فعلی قابل اعمال نیست؛ بررسی را تازه کنید.",
   unchanged: "این مورد از قبل در همین وضعیت است؛ صفحه را تازه کنید.",
+  already_stopped: "این ارسال همگانی قبلاً متوقف شده است.",
+  remove_exceeds_available: "بیش از موجودی قابل‌فروش نمی‌توان کم کرد؛ واحدهای رزروشده و فروخته‌شده دست نمی‌خورند.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {

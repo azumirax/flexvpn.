@@ -82,6 +82,8 @@ const WRITE = [
   "brand", "brand/literal-texts", "brand/telegram-profile",
   // Live payment fixes 2026-10-20: ID-targeted SMS mapping enable/disable (expected state).
   "payments/mappings/{id}/state",
+  // Admin CRUD audit 2026-10-20 (G3): stop a queued or running broadcast.
+  "customer-controls/broadcasts/{id}/stop",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

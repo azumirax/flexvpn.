@@ -644,8 +644,8 @@ def content(session: Session, claim: Claim, user_id: UUID) -> Content | None:
         from flexvpn.models import BroadcastJob
 
         job = session.get(BroadcastJob, UUID(str(claim.payload.get("job_id"))))
-        if job is None:
-            return None
+        if job is None or job.stopped_at is not None:
+            return None  # a stopped broadcast skips every recipient not yet sent
         if job.content_kind == "text":
             return Message(job.message or "")
         assert job.source_chat_id is not None and job.source_message_id is not None

@@ -1897,6 +1897,9 @@ class BroadcastJob(Base):
             "AND source_chat_id IS NOT NULL AND source_message_id > 0)",
             name="ck_broadcast_source",
         ),
+        CheckConstraint(
+            "(stopped_at IS NULL) = (stopped_by_admin_id IS NULL)", name="ck_broadcast_stop"
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
@@ -1911,6 +1914,9 @@ class BroadcastJob(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+    # A stop skips recipients not yet sent; sent deliveries stay as history.
+    stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    stopped_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
 
 
 class ReferralInvite(Base):

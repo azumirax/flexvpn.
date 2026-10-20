@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -31,6 +31,14 @@ class InventoryInput(BaseModel):
     enabled: bool = Field(strict=True)
     count_renewals: bool = Field(default=False, strict=True)
     add_units: int = Field(default=0, strict=True, ge=0, le=2**31 - 1)
+    # Audited correction of an over-count; only free stock, never reserved or sold units.
+    remove_units: int = Field(default=0, strict=True, ge=0, le=2**31 - 1)
+
+    @model_validator(mode="after")
+    def one_direction(self) -> "InventoryInput":
+        if self.add_units and self.remove_units:
+            raise ValueError("Add or remove units, not both")
+        return self
 
 
 def locked_inventory(session: Session, product_id: UUID) -> ProductInventory:
@@ -85,9 +93,15 @@ def configure(
 
     def effect() -> Outcome:
         row = locked_inventory(session, product_id)
+        if data.remove_units > row.available:
+            from flexvpn.admin_directory import ManagementError
+
+            raise ManagementError("remove_exceeds_available")
         row.enabled, row.count_renewals = data.enabled, data.count_renewals
-        row.available += data.add_units
-        event = _event(session, row, "configured", actor_id=actor.admin_id, added=data.add_units)
+        change = data.add_units - data.remove_units
+        row.available += change
+        # A negative `added` keeps available + reserved + consumed equal to the event total.
+        event = _event(session, row, "configured", actor_id=actor.admin_id, added=change)
         record_admin_action(
             session,
             actor_admin_id=actor.admin_id,
@@ -101,7 +115,11 @@ def configure(
         session,
         scope=f"inventory.configure.{actor.admin_id}",
         key=key,
-        request={"product_id": str(product_id), **data.model_dump()},
+        # remove_units only when used, so earlier request fingerprints stay unchanged.
+        request={
+            "product_id": str(product_id),
+            **data.model_dump(exclude=set() if data.remove_units else {"remove_units"}),
+        },
         effect=effect,
     ).result_id
 

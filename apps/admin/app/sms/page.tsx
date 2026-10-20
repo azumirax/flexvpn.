@@ -457,16 +457,34 @@ function SenderForm({ banks, onDone }: { banks: ParserBank[]; onDone: () => void
 
 function SenderToggle({ sender, onDone }: { sender: Sender; onDone: () => void }) {
   const action = useAction();
+  const [confirm, setConfirm] = useState(false);
   const toggle = async () => {
     const result = await action.run("POST", "/api/admin/payments/senders", {
       sender: sender.identity, bank_id: sender.bank_id, is_test: sender.is_test, enabled: !sender.enabled,
     });
-    if (result.ok) onDone();
+    if (result.ok) {
+      setConfirm(false);
+      onDone();
+    }
   };
   return (
-    <button type="button" className="button ghost small" disabled={action.busy} onClick={() => void toggle()}>
-      {sender.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}
-    </button>
+    <>
+      <button type="button" className={`button ghost small${sender.enabled ? " danger" : ""}`} disabled={action.busy} onClick={() => { action.clear(); setConfirm(true); }}>
+        {sender.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}
+      </button>
+      {confirm ? (
+        <ConfirmDialog
+          title={sender.enabled ? "غیرفعال‌سازی فرستنده" : "فعال‌سازی فرستنده"}
+          summary={sender.enabled ? `پیامک‌های «${sender.identity}» دیگر پردازش مالی نمی‌شوند و فقط نگهداری می‌شوند.` : `پیامک‌های «${sender.identity}» دوباره برای تطبیق پرداخت استفاده می‌شوند.`}
+          confirmLabel={sender.enabled ? "غیرفعال شود" : "فعال شود"}
+          danger={sender.enabled}
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void toggle()}
+          onCancel={() => setConfirm(false)}
+        />
+      ) : null}
+    </>
   );
 }
 

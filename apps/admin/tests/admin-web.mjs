@@ -475,6 +475,7 @@ for (const [method, path] of [
   ["POST", "providers/connections"], ["POST", `providers/connections/${uuid}/details`], ["GET", "providers/operations"],
   ["POST", `catalog/products/${uuid}/selection`], ["GET", `auto-renew/${uuid}`], ["POST", `auto-renew/${uuid}/pause`],
   ["GET", "payments/mappings"], ["POST", `payments/mappings/${uuid}/state`],
+  ["POST", `customer-controls/broadcasts/${uuid}/stop`],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 assert.equal(machineCode("auth_configuration"), "auth_configuration");
 assert.equal(machineCode("Provider endpoint requires HTTPS"), null);
@@ -614,6 +615,8 @@ assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
   assert.equal(broadcastPhase({ expanded: false, pending: 0 }), "preparing");
   assert.equal(broadcastPhase({ expanded: true, pending: 3 }), "sending");
   assert.equal(broadcastPhase({ expanded: true, pending: 0 }), "finished");
+  // A stopped broadcast reads as stopped even while skipped recipients drain from the queue.
+  assert.equal(broadcastPhase({ expanded: true, pending: 4, stopped_at: "2026-10-20T10:00:00Z" }), "stopped");
   const item = { queued: 10, sent: 5, failed: 1, uncertain: 1, skipped: 1, pending: 2 };
   assert.deepEqual(segments(item).map((s) => [s.key, s.value]), [["sent", 5], ["failed", 1], ["uncertain", 1], ["skipped", 1], ["pending", 2]]);
   assert.equal(resolvedShare(item), 0.8);

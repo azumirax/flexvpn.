@@ -10,7 +10,7 @@ import { useAdmin } from "../../../components/session";
 import { DirtyGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../../components/ui";
 import { dateTime } from "../../../lib/format";
-import { bytesToGb, DECIMAL_GB, formatBytes, formatDuration } from "../../../lib/money";
+import { bytesToGb, DECIMAL_GB, formatBytes, formatDuration, nonNegativeInt } from "../../../lib/money";
 import { buildTerms, type TermsForm } from "../../../lib/test-offers.ts";
 
 interface Offer { id: string; enabled: boolean; display_order: number }
@@ -37,6 +37,8 @@ export default function TestOfferDetail() {
   const [confirmToggle, setConfirmToggle] = useState(false);
   const [form, setForm] = useState<TermsForm | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const ordering = useAction();
+  const [order, setOrder] = useState<string | null>(null);
   const canManage = profile.permissions.includes("trials.manage");
   const built = form ? buildTerms(form) : null;
   const labelOf = (profileId: string) => profiles.data?.find((item) => item.id === profileId)?.label ?? "—";
@@ -63,6 +65,20 @@ export default function TestOfferDetail() {
     });
     if (result.ok) {
       setConfirmToggle(false);
+      offer.reload();
+    }
+  };
+  // Display order only; enablement and terms are unchanged by this save.
+  const orderValue = order ?? String(offer.data?.offer.display_order ?? 0);
+  const orderNumber = nonNegativeInt(orderValue, 2_147_483_647);
+  const saveOrder = async () => {
+    if (!offer.data || orderNumber === null) return;
+    const result = await ordering.run("PUT", `/api/admin/test-offers/${id}`, {
+      enabled: offer.data.offer.enabled,
+      display_order: orderNumber,
+    });
+    if (result.ok) {
+      setOrder(null);
       offer.reload();
     }
   };
@@ -99,6 +115,15 @@ export default function TestOfferDetail() {
                       {offer.data.offer.enabled ? "غیرفعال‌کردن پلن" : "فعال‌کردن پلن"}
                     </button>
                   </div>
+                ) : null}
+                {canManage ? (
+                  <form className="row" onSubmit={(event) => { event.preventDefault(); void saveOrder(); }}>
+                    <Field label="ترتیب نمایش" hint="عدد کوچک‌تر بالاتر نمایش داده می‌شود.">
+                      <input dir="ltr" inputMode="numeric" value={orderValue} onChange={(e) => setOrder(e.target.value)} />
+                    </Field>
+                    <button type="submit" className="button ghost small" disabled={orderNumber === null || order === null || ordering.busy}>ذخیرهٔ ترتیب</button>
+                    {ordering.error ? <Notice>{ordering.error}</Notice> : null}
+                  </form>
                 ) : null}
               </section>
             ) : null}
