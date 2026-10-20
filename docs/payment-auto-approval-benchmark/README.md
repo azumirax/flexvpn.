@@ -61,7 +61,8 @@ A pytest pass only means the harness ran; the oracle is applied by the scorer.
 ## Results (2026-10-20)
 
 Baseline = `27d1c27` (main `71bbb43` + harness only). After = branch
-`fix/live-payment-auto-approval` at `1f37709` (all code commits; later commits are docs only).
+`fix/live-payment-auto-approval` at `1f37709` (later commits change no payment code: an audit
+label, a test fix and docs).
 An earlier after-run at `339c936` produced the same 61 scenario results.
 
 | Gate / metric | Baseline | After |

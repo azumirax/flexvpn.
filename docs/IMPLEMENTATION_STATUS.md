@@ -46,6 +46,13 @@
 
 The duplicate, oversell and ledger-imbalance gates were 0 in both runs.
 
+**Tests (2026-10-20, PostgreSQL 17.10 + Redis, local).**
+- Full backend suite at `46bb207`: 1757 passed, 29 skipped, 0 failed.
+- `ruff check` / `ruff format --check` / `mypy src` clean.
+- Installer suite: 165 passed.
+- Admin Web `admin-web.mjs`, `typecheck` and `eslint` clean.
+- Alembic up/down/up and `check` clean.
+
 **Known limitation.** When two causally plausible payers share a credit (amount reuse across a minute, or an unpaid prior holder who engaged within 24 h), it stays manual: the bank SMS carries no payer reference.
 
 **Still unverified:** real Telegram clients, the physical SMS phone, and an owner-run real low-value payment.
