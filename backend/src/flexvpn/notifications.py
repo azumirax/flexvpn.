@@ -36,6 +36,7 @@ from flexvpn.models import (
 )
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
+from flexvpn.payment_reasons import reason_label
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, hours_text, toman
 
 GIFT_STATUS = {
@@ -56,12 +57,15 @@ REFUND_STATUS = {
 
 
 Button = tuple[str, str, Literal["callback", "url"]]
+# A callback button with an explicit Telegram style (default for callbacks: primary).
+StyledButton = tuple[str, str, Literal["callback"], Literal["primary", "success", "danger"]]
+Keyboard = list[list[Button | StyledButton]]
 
 
 @dataclass(frozen=True)
 class Message:
     text: str
-    buttons: tuple[tuple[Button, ...], ...] = ()
+    buttons: tuple[tuple[Button | StyledButton, ...], ...] = ()
     # Template key or Admin event: decides how long the chat copy stays (chat_retention).
     key: str | None = None
 
@@ -430,7 +434,8 @@ for _event in REFUND_STATUS:
 class AdminNotice:
     permissions: tuple[PermissionCode, ...]
     text: Callable[[Session, Claim], str | None]
-    buttons: Callable[[Session, Claim], list[list[Button]]] = lambda s, c: []
+    # Rendered per recipient admin (session, claim, admin_id): only actions it may open.
+    buttons: Callable[[Session, Claim, UUID], Keyboard] = lambda s, c, a: []
     assignee_only: bool = False
 
 
@@ -459,14 +464,35 @@ def _review_text(session: Session, claim: Claim) -> str | None:
         )
         + f"مبلغ مورد انتظار: {toman(attempt.expected_amount_rial)} تومان\n"
         f"مقصد: {attempt.bank_name}\n"
-        f"علت: {', '.join(review.reasons) or '—'}"
+        f"علت: {'، '.join(reason_label(code) for code in review.reasons) or '—'}"
     )
 
 
-def _review_buttons(session: Session, claim: Claim) -> list[list[Button]]:
+def _review_buttons(
+    session: Session, claim: Claim, admin_id: UUID
+) -> list[list[Button | StyledButton]]:
+    """Approve/Reject open the guarded decision wizard (with its final confirmation) in a new
+    message; a tap never settles or rejects by itself. ``n`` marks a notice origin."""
+    from flexvpn.access import Scope, effective_access
     from flexvpn.telegram_bot.callbacks import callback
 
-    return [[("مشاهده رسید", callback("adm-rc", claim.aggregate_id), "callback")]]
+    review = session.get(PaymentReview, claim.aggregate_id)
+    if review is None or review.decision is not None:
+        return []
+    scopes = effective_access(session, admin_id).scopes
+    allowed = {code for code, scope in scopes.items() if scope is Scope.GLOBAL}
+    rid = claim.aggregate_id
+    decide: list[Button | StyledButton] = []
+    if PermissionCode.PAYMENT_ACCEPT in allowed:
+        decide.append(("✅ تأیید پرداخت", callback("qpd", rid, "A", "n"), "callback", "success"))
+    if PermissionCode.PAYMENT_REJECT in allowed:
+        decide.append(("❌ رد رسید", callback("qpd", rid, "R", "n"), "callback", "danger"))
+    rows: list[list[Button | StyledButton]] = [decide] if decide else []
+    view: list[Button | StyledButton] = [("🧾 مشاهده رسید", callback("adm-rc", rid), "callback")]
+    if PermissionCode.PAYMENT_REVIEW_READ in allowed:
+        # Details also reach cash credit, for admins allowed to use it.
+        view.append(("🔎 جزئیات", callback("qpr", rid, "n"), "callback"))
+    return [*rows, view]
 
 
 def _ticket_text(session: Session, claim: Claim) -> str | None:
@@ -476,7 +502,9 @@ def _ticket_text(session: Session, claim: Claim) -> str | None:
     return f"🎧 پیام جدید در تیکت #{ticket.number} ({_category(ticket.category)})"
 
 
-def _ticket_buttons(session: Session, claim: Claim) -> list[list[Button]]:
+def _ticket_buttons(
+    session: Session, claim: Claim, admin_id: UUID
+) -> list[list[Button | StyledButton]]:
     from flexvpn.telegram_bot.callbacks import callback
 
     return [[("باز کردن تیکت", callback("adm-tk", claim.aggregate_id), "callback")]]
@@ -495,6 +523,14 @@ def _fixed(text: str) -> Callable[[Session, Claim], str | None]:
 ADMIN_EVENTS: dict[str, AdminNotice] = {
     "payment.review_required": AdminNotice(
         (PermissionCode.PAYMENT_REVIEW_READ,), _review_text, _review_buttons
+    ),
+    "payment.amounts_exhausted": AdminNotice(
+        (PermissionCode.PAYMENTS_MANAGE,),
+        _fixed(
+            "⚠️ همهٔ مبلغ‌های یکتای پرداخت روی کارت‌های فعال موقتاً در حال استفاده است و مشتری "
+            "پیام «موقتاً در دسترس نیست» دید. کارت دیگری فعال کنید یا سقف افزایش مبلغ را "
+            "(حداکثر ۱٬۵۰۰ تومان) بالاتر ببرید."
+        ),
     ),
     "payment.unresolved_credit": AdminNotice(
         (PermissionCode.PAYMENT_REVIEW_READ,),
@@ -600,7 +636,7 @@ def content(session: Session, claim: Claim, user_id: UUID) -> Content | None:
         text = notice.text(session, claim)
         if text is None:
             return None
-        rows = notice.buttons(session, claim)
+        rows = notice.buttons(session, claim, admin_id)
         return Message(text, tuple(tuple(row) for row in rows), claim.event_type)
     if not delivery_allowed(session, user_id):
         return None

@@ -53,6 +53,21 @@ def notify(
         )
 
 
+def close_review_notice(session: Session, review_id: UUID) -> None:
+    """After a final decision, ask delivery to remove the buttons from sent review notices."""
+    sent = select(OutboxEvent.id).where(
+        OutboxEvent.deduplication_key == f"review.required.{review_id}"
+    )
+    if session.scalar(sent) is not None:
+        notify(
+            session,
+            "payment.review_notice_closed",
+            review_id,
+            f"review.notice_closed.{review_id}",
+            review_id=str(review_id),
+        )
+
+
 def device_health(device: SmsDevice, current: datetime, settings: SmsPolicyInput) -> str:
     if not device.enabled:
         return "DISABLED"
@@ -572,6 +587,7 @@ def _settle(
         ensure_review(session, eligible, [reason], event.id)
         result.reasons = sorted({*result.reasons, reason})
         return False
+    close_review_notice(session, review.id)
     return True
 
 
@@ -703,7 +719,7 @@ def maintenance(session: Session) -> None:
 
     pipeline_lock(session)
     refresh_health(session)
-    release_expired_amounts(session, now(session))
+    release_expired_amounts(session)
     attempts = list(
         session.scalars(
             select(PaymentAttempt).where(

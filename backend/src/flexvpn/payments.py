@@ -34,6 +34,7 @@ from flexvpn.models import (
     IdempotencyRecord,
     LatePaymentClaim,
     OrderFunding,
+    OutboxEvent,
     PaymentAttempt,
     PaymentPolicyVersion,
     PaymentReceipt,
@@ -178,20 +179,19 @@ def unpaid_engaged(attempt: Any = PaymentAttempt) -> ColumnElement[bool]:
     return and_(not_(paid), engaged)
 
 
-def release_expired_amounts(
-    session: Session, current: datetime, destination_id: UUID | None = None
-) -> None:
+def release_expired_amounts(session: Session, destination_id: UUID | None = None) -> None:
     """End exclusive amount ownership exactly at each deadline, independent of worker timing.
 
     Releasing a number does not close its attempt: a timely receipt keeps its SMS grace, and
-    settlement eligibility is decided from bank-time evidence (payment_matching).
+    settlement eligibility is decided from bank-time evidence (payment_matching). Database time
+    decides, the same clock the reservation triggers enforce.
     """
     query = (
         update(AmountReservation)
         .where(
             AmountReservation.status == "held",
             AmountReservation.attempt_id == PaymentAttempt.id,
-            PaymentAttempt.deadline <= current,
+            PaymentAttempt.deadline <= func.clock_timestamp(),
         )
         .values(status="released", released_at=PaymentAttempt.deadline)
         .execution_options(synchronize_session=False)
@@ -201,8 +201,9 @@ def release_expired_amounts(
     session.execute(query)
 
 
-def release_amount(session: Session, attempt: PaymentAttempt, current: datetime) -> None:
-    """Release this attempt's amount once its own window has ended; never earlier."""
+def release_amount(session: Session, attempt: PaymentAttempt) -> None:
+    """Release this attempt's amount once its own window has ended (database time); never
+    earlier."""
     reservation = session.scalar(
         select(AmountReservation)
         .where(AmountReservation.attempt_id == attempt.id)
@@ -210,7 +211,8 @@ def release_amount(session: Session, attempt: PaymentAttempt, current: datetime)
         .execution_options(populate_existing=True)
     )
     assert reservation is not None
-    if reservation.status == "held" and current >= attempt.deadline:
+    ended = session.scalar(select(func.clock_timestamp() >= attempt.deadline))
+    if reservation.status == "held" and ended:
         reservation.status, reservation.released_at = "released", attempt.deadline
         session.flush()
 
@@ -233,12 +235,12 @@ def _close(
         assert policy is not None
         if now < attempt.deadline + timedelta(seconds=policy.sms_grace_seconds):
             # The SMS grace keeps the attempt open, never its exclusive amount.
-            release_amount(session, attempt, now)
+            release_amount(session, attempt)
             return
     attempt.status, attempt.closed_at = status, now
     session.flush()
     # A cancelled attempt keeps its amount until its own deadline (it may already be paid).
-    release_amount(session, attempt, now)
+    release_amount(session, attempt)
     if attempt.order_id is not None:
         from flexvpn.inventory import release
 
@@ -394,7 +396,7 @@ def quote_attempt(
     # Policies stored before the ceiling existed are capped here, never above it.
     ceiling = min(policy.max_uplift_rial, MAX_UPLIFT_RIAL)
     for destination, bank in destinations:
-        release_expired_amounts(session, current, destination.id)
+        release_expired_amounts(session, destination.id)
         held = set(
             session.scalars(
                 select(AmountReservation.exact_amount_rial).where(
@@ -461,7 +463,31 @@ def quote_attempt(
                         "uq_reservation_held_amount"
                     ):
                         raise
+    _alert_exhausted(session, policy.id)
     raise PaymentUnavailable("Exact payment amounts are temporarily unavailable")
+
+
+def _alert_exhausted(session: Session, policy_id: UUID) -> None:
+    """Tell payment admins, at most hourly, in its own short transaction: the customer's
+    transaction rolls back with the unavailable quote."""
+    from flexvpn.outbox import enqueue
+
+    try:
+        with Session(session.get_bind().engine) as alert, alert.begin():
+            hour = alert.scalar(select(func.to_char(func.clock_timestamp(), "YYYYMMDDHH24")))
+            key = f"payment.amounts_exhausted.{hour}"
+            if alert.scalar(select(OutboxEvent.id).where(OutboxEvent.deduplication_key == key)):
+                return
+            enqueue(
+                alert,
+                event_type="payment.amounts_exhausted",
+                aggregate_type="payment_operations",
+                aggregate_id=policy_id,
+                payload={},
+                deduplication_key=key,
+            )
+    except IntegrityError:
+        pass  # a concurrent quote already raised this hour's alert
 
 
 def attempt_purpose(session: Session, attempt: PaymentAttempt) -> tuple[str, str]:

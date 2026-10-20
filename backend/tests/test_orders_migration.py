@@ -65,7 +65,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0027_p5_part3"})
+        assert migration_heads() == frozenset({"0028_payment_ownership"})
         assert snapshot() == before
         with engine.connect() as connection:
             assert set(

@@ -44,7 +44,7 @@ def insert(engine, event_type: str, *, rollback: bool = False) -> None:
 
 def test_wakeup_trigger_poll_columns_and_index_roundtrip(engine):
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0027_p5_part3"})
+    assert migration_heads() == frozenset({"0028_payment_ownership"})
     columns = {c["name"] for c in inspect(engine).get_columns("provider_polls")}
     assert {"refresh_requested_at", "failure_count", "last_error_code", "last_error_at"} <= columns
     assert "ix_provider_polls_due" in {

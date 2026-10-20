@@ -207,8 +207,12 @@ def test_bank_settlement_recognizes_received_money_independent_of_provider(
             note="Synthetic independently confirmed transfer",
             actual_amount_rial=view.expected_amount_rial,
         )
-        for key in ("accept", "accept", "duplicate-admin"):
+        for key in ("accept", "accept"):
             payment_review.decide_review(s, phase2_owner.principal, review_id, decision, key=key)
+        with pytest.raises(ValueError, match="already_decided"):
+            payment_review.decide_review(
+                s, phase2_owner.principal, review_id, decision, key="duplicate-admin"
+            )
         assert s.get(PaymentReview, review_id).decided_at == settled_at
         assert s.get(ServiceOrder, oid).status == "paid"
         assert count(s, AcceptedPayment) == count(s, OrderSettlement) == count(s, JournalEntry) == 1
@@ -303,17 +307,18 @@ def test_duplicate_sms_then_manual_review_never_duplicates_paid_delivery(
     with Session(engine) as s, s.begin():
         review = s.scalar(select(PaymentReview))
         assert review.decision == "AUTO_ACCEPT"
-        payment_review.decide_review(
-            s,
-            phase2_owner.principal,
-            review.id,
-            payment_review.DecisionInput(
-                action="ACCEPT",
-                note="Duplicate synthetic manual acceptance",
-                actual_amount_rial=view.expected_amount_rial,
-            ),
-            key="manual-after-sms",
-        )
+        with pytest.raises(ValueError, match="already_decided"):
+            payment_review.decide_review(
+                s,
+                phase2_owner.principal,
+                review.id,
+                payment_review.DecisionInput(
+                    action="ACCEPT",
+                    note="Duplicate synthetic manual acceptance",
+                    actual_amount_rial=view.expected_amount_rial,
+                ),
+                key="manual-after-sms",
+            )
         assert s.get(ServiceOrder, oid).status == "paid"
         assert count(s, AcceptedPayment) == count(s, OrderSettlement) == count(s, JournalEntry) == 1
     paid_fulfillment.maintenance(engine, panel.factory)

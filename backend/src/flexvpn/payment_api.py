@@ -74,8 +74,22 @@ def review_decision(
         raise HTTPException(403, "Financial permission required") from None
     except LookupError:
         raise HTTPException(404, "Review not found") from None
-    except ValueError:
-        raise HTTPException(409, "Decision cannot be applied; refresh the review") from None
+    except ValueError as error:
+        # Machine codes only (already_decided, receipt_already_used, plan_sold_out, ...);
+        # never another customer's or payment's details.
+        from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
+
+        code = getattr(error, "code", None)
+        detail = (
+            code
+            if isinstance(code, str)
+            else "idempotency_conflict"
+            if isinstance(error, IdempotencyConflict)
+            else "in_progress"
+            if isinstance(error, OperationInProgress)
+            else "decision_unavailable"
+        )
+        raise HTTPException(409, detail) from None
 
 
 @router.get("/admin/payments/devices")

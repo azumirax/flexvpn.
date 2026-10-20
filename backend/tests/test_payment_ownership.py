@@ -7,13 +7,13 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_payments import attempt, configure, data, setup  # noqa: F401
 
 from flexvpn import payments
-from flexvpn.models import AmountReservation, PaymentAttempt, PaymentPolicyVersion
+from flexvpn.models import AmountReservation, OutboxEvent, PaymentAttempt, PaymentPolicyVersion
 from flexvpn.payment_config import PaymentPolicyInput
 from flexvpn.payment_matching import transfer_timing
 
@@ -135,3 +135,21 @@ def test_bank_minute_is_an_interval(created, minute, received, expected):
         return ORDER.replace(hour=parts[0], minute=parts[1], second=parts[2])
 
     assert timing(created, at(minute) if minute else None, at(received)) == expected
+
+
+def test_exhausted_amounts_alert_admins_once_per_hour(engine, setup, data, phase2_owner):
+    configure(engine, phase2_owner, max_uplift_toman=1)
+    with Session(engine) as session, session.begin():
+        attempt(session, data)
+    for _ in range(2):
+        # The customer's transaction rolls back; the alert is written independently.
+        with pytest.raises(payments.PaymentUnavailable), Session(engine) as session:
+            with session.begin():
+                attempt(session, data)
+    with Session(engine) as session:
+        alerts = session.scalar(
+            select(func.count())
+            .select_from(OutboxEvent)
+            .where(OutboxEvent.event_type == "payment.amounts_exhausted")
+        )
+        assert alerts == 1

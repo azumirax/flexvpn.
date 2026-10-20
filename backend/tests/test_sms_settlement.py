@@ -298,7 +298,7 @@ def test_cash_credit_toman_override_single_use(
     with Session(engine) as session, session.begin():
         review = session.scalar(select(PaymentReview))
         rid = review.id
-        with pytest.raises(ValueError, match="override"):
+        with pytest.raises(ValueError, match="amount_mismatch"):
             decide_review(
                 session,
                 phase2_owner.principal,
@@ -322,13 +322,15 @@ def test_cash_credit_toman_override_single_use(
         decide_review(session, phase2_owner.principal, rid, decision, key="cash")
     with Session(engine) as session, session.begin():
         decide_review(session, phase2_owner.principal, rid, decision, key="cash")
-        decide_review(
-            session,
-            phase2_owner.principal,
-            rid,
-            DecisionInput(action="REJECT", note="Stale action"),
-            key="stale",
-        )
+        # A stale contradictory action is reported, never a silent "success".
+        with pytest.raises(ValueError, match="already_decided"):
+            decide_review(
+                session,
+                phase2_owner.principal,
+                rid,
+                DecisionInput(action="REJECT", note="Stale action"),
+                key="stale",
+            )
         balances = {w.source: w.posted_balance_rial for w in read_wallets(session, data.actor)}
         assert balances == {"cash": 3000000, "promotional": 0}
         assert session.get(ServiceOrder, order.id).status == "reserved"
@@ -517,11 +519,20 @@ def test_concurrent_financial_decisions(
                     actual_amount_rial=view.expected_amount_rial,
                 )
             )
-            with Session(engine) as session, session.begin():
-                decide_review(session, actor, rid, decision, key=f"decision-{index}")
+            try:
+                with Session(engine) as session, session.begin():
+                    decide_review(session, actor, rid, decision, key=f"decision-{index}")
+            except ValueError as error:
+                # The loser is told the review was already decided; nothing changed.
+                assert str(error) == "already_decided"
+                return "conflict"
+            return "ok"
+        return "matcher"
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(run, range(2)))
+        outcomes = list(pool.map(run, range(2)))
+    if race != "matcher_admin":
+        assert sorted(outcomes) == ["conflict", "ok"]
     with Session(engine) as session:
         assert count(session, AcceptedPayment) == 1
         assert count(session, OrderSettlement) == (0 if race == "cash_admins" else 1)

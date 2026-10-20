@@ -121,8 +121,8 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | admin-quick | system_status | `qa:status` | A:any problem read | read | - | rerender | test_telegram_admin_quick |
 | admin-quick | review_queue | `qp:` | A:payment_review.read | read | - | alert | test_telegram_admin_quick |
 | admin-quick | customer_reviews | `qcp:` | A:payment_review.read | read | - | alert | test_telegram_admin_quick |
-| admin-quick | review_detail | `qpr:` | A:payment_review.read | read | - | alert | test_telegram_admin_quick |
-| admin-quick | decision_start | `qpd:` | A:payment_review.accept/reject/cash_credit | state | nonce | alert | test_telegram_admin_quick |
+| admin-quick | review_detail | `qpr:` | A:payment_review.read | read | - | alert | test_telegram_admin_quick,test_review_notice_actions |
+| admin-quick | decision_start | `qpd:` | A:payment_review.accept/reject/cash_credit | state | nonce | alert | test_telegram_admin_quick,test_review_notice_actions |
 | admin-quick | decision_sms | `qps:` | A:payment_review.accept/reject/cash_credit | state | nonce | alert | test_telegram_admin_quick |
 | admin-quick | decision_skip_bank | `qpb:` | A:payment_review.accept/reject/cash_credit | state | nonce | alert | test_telegram_admin_quick |
 | admin-quick | create_start | `qa:create` | A:subscriptions.manual_free | state | - | rerender | test_telegram_admin_quick |

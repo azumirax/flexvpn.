@@ -164,15 +164,16 @@ def test_topup_manual_accept_credits_cash_and_frozen_bonus_once(engine, setup, d
         assert read_review(session, phase2_owner.principal, review).topup_id == topup.id
         decide_review(session, phase2_owner.principal, review, decision, key="accept")
     with Session(engine) as session, session.begin():
-        # Replays and stale actions are no-ops.
+        # A replay returns the stored outcome; a stale action is refused with no effect.
         decide_review(session, phase2_owner.principal, review, decision, key="accept")
-        decide_review(
-            session,
-            phase2_owner.principal,
-            review,
-            DecisionInput(action="REJECT", note="stale"),
-            key="stale",
-        )
+        with pytest.raises(ValueError, match="already_decided"):
+            decide_review(
+                session,
+                phase2_owner.principal,
+                review,
+                DecisionInput(action="REJECT", note="stale"),
+                key="stale",
+            )
         assert balances(session, data.actor) == {
             "cash": view.expected_amount_rial,
             "promotional": 100_000,

@@ -183,10 +183,15 @@ def downgrade() -> None:
         """DO $$ BEGIN
         IF EXISTS(SELECT 1 FROM payment_receipt_exclusions) OR EXISTS(
             SELECT 1 FROM amount_reservations r JOIN payment_attempts a ON a.id = r.attempt_id
-            WHERE (r.status = 'held') IS DISTINCT FROM
-                  (a.status IN ('awaiting_evidence','evidence_submitted')))
+            WHERE r.status = 'released' AND a.status IN ('awaiting_evidence','evidence_submitted'))
         THEN RAISE EXCEPTION 'Exact-ownership data exists; use forward recovery';
         END IF; END $$"""
+    )
+    # The previous rule releases a closed attempt's amount at closure: end the remaining holds.
+    op.execute(
+        """UPDATE amount_reservations r SET status = 'released', released_at = clock_timestamp()
+        FROM payment_attempts a WHERE a.id = r.attempt_id AND r.status = 'held'
+        AND a.status NOT IN ('awaiting_evidence','evidence_submitted')"""
     )
     op.drop_index("ix_sms_processing_destination_bank_time", table_name="sms_processing")
     op.drop_index("ix_payment_attempt_destination_time", table_name="payment_attempts")

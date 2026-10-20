@@ -25,7 +25,7 @@ def test_disposable_empty_upgrade_roundtrip_and_drift(engine):
     command.upgrade(config(), "0012_gift_flows")
     assert "product_inventory" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
-    assert migration_heads() == frozenset({"0027_p5_part3"})
+    assert migration_heads() == frozenset({"0028_payment_ownership"})
     command.check(config())
     command.downgrade(config(), "base")
     command.upgrade(config(), "head")

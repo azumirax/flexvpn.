@@ -308,7 +308,7 @@ def settle_order(
             from flexvpn.payments import release_amount
 
             # Paid early, the amount stays exclusive until its own deadline.
-            release_amount(session, attempt, now(session))
+            release_amount(session, attempt)
             review.decision = "ACCEPT" if actor_id else "AUTO_ACCEPT"
             review.actor_admin_id, review.actual_amount_rial, review.decided_at = (
                 actor_id,
@@ -496,7 +496,7 @@ def settle_topup(
         session.flush()
         from flexvpn.payments import release_amount
 
-        release_amount(session, attempt, current)
+        release_amount(session, attempt)
         review.decision = "ACCEPT" if actor_id else "AUTO_ACCEPT"
         review.actor_admin_id, review.actual_amount_rial, review.decided_at = (
             actor_id,

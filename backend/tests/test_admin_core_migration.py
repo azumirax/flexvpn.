@@ -28,7 +28,7 @@ def test_empty_roundtrip_head_and_drift(engine):
     assert "customer_assignments" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0027_p5_part3"})
+    assert migration_heads() == frozenset({"0028_payment_ownership"})
     names = set(inspect(engine).get_table_names())
     assert {"customer_assignments", "admin_login_proofs"} <= names
 
@@ -96,4 +96,7 @@ def test_downgrade_refuses_to_discard_scope_history(engine):
     with pytest.raises(DBAPIError, match="forward recovery"):
         command.downgrade(config(), "0019_renewal_codes")
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0027_p5_part3"
+        assert (
+            connection.scalar(text("SELECT version_num FROM alembic_version"))
+            == "0028_payment_ownership"
+        )

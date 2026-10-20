@@ -23,7 +23,7 @@ from flexvpn.sms_config import pipeline_lock
 
 
 class SoldOut(ValueError):
-    pass
+    code = "plan_sold_out"
 
 
 class InventoryInput(BaseModel):
