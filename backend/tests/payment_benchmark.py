@@ -1415,6 +1415,7 @@ class Runner:
             tr = Transfer(f"hist-{index}", name, start + 40, start + 45)
             self.do_sms(start + 45, tr)
             self.obs["transfers"].pop(tr.id, None)
+            self.events.pop(tr.id, None)
         self.obs["quotes"] = {
             k: v for k, v in self.obs["quotes"].items() if not k.startswith("hist")
         }
