@@ -18,7 +18,17 @@ Commands (from `backend/`, `TEST_DATABASE_URL` pointing at the prepared `flexvpn
     uv run python tests/payment_benchmark_report.py summary <dir>/raw/v1-after v1-after <dir>
     uv run python tests/payment_benchmark_v2_report.py summary <dir>/raw/v2-after v2-after <dir>
 
-## v2 (the owner's 2026-10-21 policies): 13/38 → 34/38
+## v2 (the owner's 2026-10-21 policies): 13/38 → 38/38 (scorer 2); 34/38 with scorer 1
+
+**Scorer 2 (2026-10-22).** The defect described below is fixed in
+`payment_benchmark_v2_report.py` (`SCORER_VERSION = 2`): a reconciled deposit passes the
+UNMATCHED check only with a `RECONCILED:<customer>` outcome and no invoice link.
+* Oracle labels and raw observations are unchanged; both runs were re-scored from the same raw
+  files without rerunning the benchmark.
+* Results: `v2-baseline-scorer2.*` 13/38 (as before), `v2-after-scorer2.*` **38/38**, and
+  `v2-comparison-scorer2.md`.
+* The scorer-1 reports (`v2-baseline.*`, `v2-after.*`, `v2-comparison.md`) are kept as they were.
+
 
 * All 26 eligible transfers auto-settle (13 before). Telemetry (warn/fail Ping, old or missing
   Ping, inferred offline) no longer sends a legitimate payment to review.

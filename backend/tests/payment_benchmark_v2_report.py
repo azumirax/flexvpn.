@@ -18,6 +18,11 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent))
 from payment_benchmark_v2 import FIXTURE_VERSION, GROUPS, SCENARIOS  # noqa: E402
 
+# 2 (2026-10-22): a reconciled deposit's SMS processing state is RECONCILED, which the UNMATCHED
+# check accepts together with a RECONCILED:<customer> outcome and no invoice link. Oracle labels
+# are unchanged; reports from scorer 1 are kept as they were.
+SCORER_VERSION = 2
+
 INTEGRITY = (
     "unbalanced_entries",
     "orders_settled_twice",
@@ -115,7 +120,11 @@ def evaluate(raw_dir: Path) -> dict[str, Any]:  # noqa: PLR0912, PLR0915
                 if settled_to and not outcome.startswith("RECONCILED:"):
                     counts["false_auto"] += 1
                     verdict = "FAIL: unrelated deposit settled an invoice"
-                elif links or record.get("processing") not in ("UNMATCHED", None):
+                elif links or record.get("processing") not in (
+                    "UNMATCHED",
+                    None,
+                    *(("RECONCILED",) if outcome.startswith("RECONCILED:") else ()),
+                ):
                     counts["unrelated_linked"] += bool(links)
                     verdict = (
                         f"FAIL: unrelated deposit linked to {links} invoice review(s)"
@@ -208,6 +217,7 @@ def evaluate(raw_dir: Path) -> dict[str, Any]:  # noqa: PLR0912, PLR0915
 
     return {
         "fixture_version": FIXTURE_VERSION,
+        "scorer_version": SCORER_VERSION,
         "totals": dict(totals),
         "auto_rate": round(totals["auto_ok"] / eligible, 4) if eligible else None,
         "by_group": {g: dict(c) for g, c in by_group.items()},
@@ -222,7 +232,8 @@ def markdown(summary: dict[str, Any], label: str) -> str:
     lines = [
         f"# Payment benchmark v2 — {label}",
         "",
-        f"- Fixture version: `{summary['fixture_version']}` (owner policies of 2026-10-21)",
+        f"- Fixture version: `{summary['fixture_version']}` (owner policies of 2026-10-21), "
+        f"scorer {summary.get('scorer_version', 1)}",
         "",
         "| Metric | Value |",
         "| --- | --- |",
