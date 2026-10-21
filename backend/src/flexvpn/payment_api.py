@@ -95,6 +95,7 @@ def review_decision(
 @router.get("/admin/payments/devices")
 def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, object]]:
     from flexvpn.payment_matching import device_health
+    from flexvpn.sms_readiness import effective_mode
 
     try:
         authorize(session, actor, PermissionCode.SMS_READ)
@@ -111,17 +112,9 @@ def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, objec
             .join(BankParser, BankParser.bank_id == BankDestination.bank_id)
             .where(SmsDestinationMapping.device_id == device.id, SmsDestinationMapping.enabled)
         ):
-            effective = (
-                "AUTO"
-                if health == "ONLINE"
-                and settings.verification_mode == "SMS_ASSISTED"
-                and parser.mode == "AUTO"
-                and not parser.suspended
-                else "OFF"
-                if parser.mode == "OFF"
-                else "MANUAL"
-                if parser.mode == "AUTO"
-                else "SHADOW"
+            # Configuration only; connectivity is the separate ``health`` field (Issue #40).
+            effective = effective_mode(
+                settings, mapping_enabled=True, device_enabled=device.enabled, parser=parser
             )
             mappings.append(
                 {

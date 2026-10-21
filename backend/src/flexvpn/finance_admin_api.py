@@ -949,9 +949,9 @@ def list_mappings(
         if mapping.enabled:
             slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
             shared[slot] = shared.get(slot, 0) + 1
-    from flexvpn.payment_matching import device_health
+    from flexvpn.sms_readiness import effective_mode
 
-    settings, current = sms_config.policy(session), sms_config.now(session)
+    settings = sms_config.policy(session)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
     masks: dict[UUID, object] = {}
     result: list[dict[str, object]] = []
@@ -962,18 +962,9 @@ def list_mappings(
             ]
         slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
         parser = parsers.get(bank.id)
-        # Same rule as the device health view; a disabled mapping never matches.
-        effective = (
-            "OFF"
-            if not mapping.enabled or parser is None or parser.mode == "OFF"
-            else "AUTO"
-            if parser.mode == "AUTO"
-            and not parser.suspended
-            and settings.verification_mode == "SMS_ASSISTED"
-            and device_health(device, current, settings) == "ONLINE"
-            else "MANUAL"
-            if parser.mode == "AUTO"
-            else "SHADOW"
+        # Same configuration-only rule as the device view; a disabled mapping never matches.
+        effective = effective_mode(
+            settings, mapping_enabled=mapping.enabled, device_enabled=device.enabled, parser=parser
         )
         result.append(
             {

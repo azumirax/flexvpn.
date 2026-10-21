@@ -217,7 +217,8 @@ def test_raw_bytes_timestamp_and_replay():
         "OFF",
         "TEST",
         "MANUAL",
-        "OFFLINE",
+        # "OFFLINE" left this list with the owner decision of 2026-10-21 (#40): an authenticated
+        # credit settles whatever the phone telemetry; see test_sms_eligibility.py.
         "UNKNOWN",
         "WRONG_ACCOUNT",
         "UNDER",
@@ -239,9 +240,6 @@ def test_uncertain_or_shadow_never_settles(
             publish_sms_policy(
                 session, phase2_owner.principal, SmsPolicyInput(verification_mode="MANUAL")
             )
-        elif mode == "OFFLINE":
-            device = session.get(SmsDevice, sms_setup)
-            device.last_heartbeat_at = datetime.now(UTC) - timedelta(hours=1)
     amount = view.expected_amount_rial + ({"UNDER": -10, "OVER": 10}.get(mode, 0))
     message = body(
         amount,
@@ -575,14 +573,19 @@ def test_health_outage_episode_and_recovery(engine, setup, data, sms_setup, monk
     submit(engine, setup, data, view)
     with Session(engine) as session, session.begin():
         device = session.get(SmsDevice, sms_setup)
-        device.last_heartbeat_at = datetime.now(UTC) - timedelta(seconds=400)
+        device.last_heartbeat_at = device.last_authenticated_at = datetime.now(UTC) - timedelta(
+            seconds=400
+        )
         maintenance(session)
         maintenance(session)
         assert device.health == "STALE"
-        device.last_heartbeat_at = datetime.now(UTC) - timedelta(hours=1)
+        device.last_heartbeat_at = device.last_authenticated_at = datetime.now(UTC) - timedelta(
+            hours=1
+        )
         maintenance(session)
         assert device.health == "OFFLINE"
-        assert "DEVICE_OFFLINE" in session.scalar(select(PaymentReview.reasons))
+        # Owner decision 2026-10-21 (#40): connectivity never becomes a payment review reason.
+        assert "DEVICE_OFFLINE" not in (session.scalar(select(PaymentReview.reasons)) or [])
         assert (
             session.scalar(
                 select(func.count())

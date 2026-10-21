@@ -8,7 +8,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn.bank_parsers import StructuredProfile, parse
+from flexvpn.bank_parsers import StructuredProfile, parse, sender_identity
 from flexvpn.models import (
     AcceptedPayment,
     BankDestination,
@@ -26,6 +26,7 @@ from flexvpn.models import (
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
+    SmsSender,
     WalletTopup,
 )
 from flexvpn.outbox import enqueue
@@ -69,14 +70,20 @@ def close_review_notice(session: Session, review_id: UUID) -> None:
 
 
 def device_health(device: SmsDevice, current: datetime, settings: SmsPolicyInput) -> str:
+    """Operational connectivity only, never an input to a payment decision (Issue #40).
+
+    Any authenticated event (Ping, SMS, app start) is contact; a Ping's warn/fail status reports
+    the phone's own checks (battery, outgoing messages) and does not mean the network was down.
+    """
     if not device.enabled:
         return "DISABLED"
-    if device.last_heartbeat_at is None or device.ping_status == "fail":
+    contacts = [t for t in (device.last_authenticated_at, device.last_heartbeat_at) if t]
+    if not contacts:
         return "OFFLINE"
-    age = (current - device.last_heartbeat_at).total_seconds()
+    age = (current - max(contacts)).total_seconds()
     if age >= settings.heartbeat_offline_seconds:
         return "OFFLINE"
-    if age >= settings.heartbeat_stale_seconds or device.ping_status != "pass":
+    if age >= settings.heartbeat_stale_seconds:
         return "STALE"
     return "ONLINE"
 
@@ -108,21 +115,9 @@ def refresh_health(session: Session) -> None:
                 device_id=str(device.id),
             )
             device.outage_id = None
+        # Connectivity is reported, never turned into payment reviews: an authenticated credit
+        # is evaluated on its own evidence, and no SMS means NO_SMS at the deadline.
         device.health, device.updated_at = health, current
-        if health != "ONLINE":
-            destinations = select(SmsDestinationMapping.destination_id).where(
-                SmsDestinationMapping.device_id == device.id, SmsDestinationMapping.enabled
-            )
-            for attempt in session.scalars(
-                select(PaymentAttempt).where(
-                    PaymentAttempt.destination_id.in_(destinations),
-                    # Health matters while an attempt can still settle; a closed attempt's
-                    # review keeps the reasons it had, not a later outage.
-                    PaymentAttempt.status.in_(LIVE),
-                )
-            ):
-                if has_receipt(session, attempt.id):
-                    ensure_review(session, attempt, ["DEVICE_OFFLINE"])
 
 
 def has_receipt(session: Session, attempt_id: UUID, *, timely: bool = False) -> bool:
@@ -380,10 +375,21 @@ def evaluate(
         result.outcome = "SETTLED"
         return
     parser = session.get(BankParser, event.bank_id) if event.bank_id else None
-    if parser is None or parser.mode == "OFF" or event.mode_at_ingest == "OFF":
+    sender = session.scalar(
+        select(SmsSender).where(SmsSender.identity == sender_identity(event.sender or ""))
+    )
+    if (
+        parser is None
+        or parser.mode == "OFF"
+        or event.mode_at_ingest == "OFF"
+        # Authorization holds at ingest and again now: a sender disabled meanwhile is not evidence.
+        or sender is None
+        or not sender.enabled
+        or sender.bank_id != event.bank_id
+    ):
         result.outcome, result.reasons = "RETAINED", ["SENDER_OR_BANK_OFF"]
         return
-    settings, current = policy(session), now(session)
+    settings = policy(session)
     device = session.get(SmsDevice, event.device_id)
     assert device is not None
     reasons: list[str] = []
@@ -412,8 +418,10 @@ def evaluate(
         reasons.append("DESTINATION_AMBIGUOUS")
     if settings.verification_mode != "SMS_ASSISTED":
         reasons.append("MANUAL_MODE")
-    if device_health(device, current, settings) != "ONLINE":
-        reasons.append("DEVICE_OFFLINE")
+    if not device.enabled:
+        # An admin revoked the phone after this event was authenticated. Ping age, warn/fail
+        # status and battery are telemetry and never block an authenticated credit.
+        reasons.append("DEVICE_DISABLED")
     if parser.mode != "AUTO" or event.mode_at_ingest != "AUTO":
         reasons.append("PARSER_SHADOW_MODE")
     if (
@@ -666,25 +674,6 @@ def reevaluate_attempt(session: Session, attempt_id: UUID) -> None:
             reasons.append("PARSER_DRIFT")
         elif parser and parser.mode != "AUTO":
             reasons.append("PARSER_SHADOW_MODE")
-        mapped_devices = list(
-            session.scalars(
-                select(SmsDevice)
-                .join(SmsDestinationMapping, SmsDestinationMapping.device_id == SmsDevice.id)
-                .where(
-                    SmsDestinationMapping.destination_id == attempt.destination_id,
-                    SmsDestinationMapping.enabled,
-                )
-            )
-        )
-        if (
-            attempt.status in LIVE
-            and mapped_devices
-            and not any(
-                device_health(device, current, policy(session)) == "ONLINE"
-                for device in mapped_devices
-            )
-        ):
-            reasons.append("DEVICE_OFFLINE")
         if attempt.status == "expired":
             reasons.append("ATTEMPT_EXPIRED")
             # Only once the window (and a timely receipt's SMS grace) is over, and only if no
