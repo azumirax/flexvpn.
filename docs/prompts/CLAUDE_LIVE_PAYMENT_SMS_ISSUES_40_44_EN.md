@@ -1,6 +1,6 @@
 # FLEXVPN — Complete Live Payment, SMS Gateway, Bank Matching & Admin Reliability Fix
 
-> **SUPERSEDED FOR IMPLEMENTATION:** The final authoritative prompt is [CLAUDE_FINAL_PAYMENT_SMS_ADAPTIVE_PING_20261021.txt](CLAUDE_FINAL_PAYMENT_SMS_ADAPTIVE_PING_20261021.txt), adding real adaptive Ping design/stock app constraints and owner-approved unmatched CASH-wallet reconciliation. This Markdown file is retained for historical context.
+> **SUPERSEDED FOR IMPLEMENTATION:** The final authoritative prompt is [CLAUDE_FINAL_PAYMENT_SMS_STOCK_GATEWAY_20261021.txt](CLAUDE_FINAL_PAYMENT_SMS_STOCK_GATEWAY_20261021.txt), using the stock app's FIXED Ping interval, truthful server-observed connectivity and owner-approved unmatched CASH-wallet reconciliation. This Markdown file is retained for historical context. The final TXT uses only the stock Android SMS Gateway's FIXED Ping interval and server-side inferred connection status.
 
 
 > **Persistent GitHub index for new conversations:** [Issue #46](https://github.com/azumirax/flexvpn./issues/46); **documentation-only Draft PR:** [#45](https://github.com/azumirax/flexvpn./pull/45).
