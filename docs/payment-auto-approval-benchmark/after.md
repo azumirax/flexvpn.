@@ -38,7 +38,7 @@
 
 ## SMS processing cost (sms.process, per message)
 
-n=67, statements p50/p95 = 46.0/51.0, wall ms p50/p95 = 66.24/91.73
+n=67, statements p50/p95 = 46.0/51.0, wall ms p50/p95 = 53.73/72.98
 
 ## Scenarios
 

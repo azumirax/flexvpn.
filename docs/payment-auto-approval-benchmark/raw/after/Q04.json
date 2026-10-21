@@ -11,7 +11,7 @@
    "amount": 500051,
    "uplift": 50,
    "base": 500001,
-   "destination": "940446e6-e201-4bf6-9d28-6a6f862c4c13",
+   "destination": "0b62df6d-3a6e-42f0-9ff8-e13b2dc51568",
    "deadline": 910.0
   },
   "B": {
@@ -20,7 +20,7 @@
    "amount": 500101,
    "uplift": 100,
    "base": 500001,
-   "destination": "940446e6-e201-4bf6-9d28-6a6f862c4c13",
+   "destination": "0b62df6d-3a6e-42f0-9ff8-e13b2dc51568",
    "deadline": 920.0
   },
   "C": {
@@ -29,7 +29,7 @@
    "amount": 500151,
    "uplift": 150,
    "base": 500001,
-   "destination": "940446e6-e201-4bf6-9d28-6a6f862c4c13",
+   "destination": "0b62df6d-3a6e-42f0-9ff8-e13b2dc51568",
    "deadline": 930.0
   },
   "D": {

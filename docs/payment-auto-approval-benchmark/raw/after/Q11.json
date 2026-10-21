@@ -11,7 +11,7 @@
    "amount": 500051,
    "uplift": 50,
    "base": 500001,
-   "destination": "fb39eb74-feaa-44a5-b65d-fb7da0206400",
+   "destination": "f71b9c50-3afc-4592-85c4-57adcc351bdd",
    "deadline": 900.0
   },
   "P": {
@@ -20,7 +20,7 @@
    "amount": 500051,
    "uplift": 50,
    "base": 500001,
-   "destination": "fb39eb74-feaa-44a5-b65d-fb7da0206400",
+   "destination": "f71b9c50-3afc-4592-85c4-57adcc351bdd",
    "deadline": 1890.0
   }
  },

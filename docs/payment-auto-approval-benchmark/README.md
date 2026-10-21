@@ -61,9 +61,9 @@ A pytest pass only means the harness ran; the oracle is applied by the scorer.
 ## Results (2026-10-20)
 
 Baseline = `27d1c27` (main `71bbb43` + harness only). After = branch
-`fix/live-payment-auto-approval` at `1f37709` (later commits change no payment code: an audit
-label, a test fix and docs).
-An earlier after-run at `339c936` produced the same 61 scenario results.
+`fix/live-payment-auto-approval` at `2f8500d`, the release-gate candidate (2026-10-21) that adds
+four matching/decision fixes. Earlier after-runs at `339c936` and `1f37709` produced the same 61
+scenario results; only timings and random IDs differ.
 
 | Gate / metric | Baseline | After |
 | --- | --- | --- |
@@ -81,7 +81,7 @@ An earlier after-run at `339c936` produced the same 61 scenario results.
 | Admin decision domain 409 (expected refusals) | 2 | 4 |
 | Worker job failures | 4 | **0** |
 | `sms.process` statements p50/p95 | 43 / 103 | 46 / 51 |
-| `sms.process` wall ms p50/p95 | 68.6 / 198.7 | 66.2 / 91.7 |
+| `sms.process` wall ms p50/p95 | 68.6 / 198.7 | 53.7 / 73.0 |
 
 The baseline has 42 eligible transfers instead of 43 because in H06 the second buyer could not
 be quoted at all (amount still "held" after its deadline), so that transfer had no order. No

@@ -11,7 +11,7 @@
    "amount": 500381,
    "uplift": 380,
    "base": 500001,
-   "destination": "8906b5f6-61db-4100-8a6a-68ca16da121c",
+   "destination": "27a29e98-f351-49aa-9d19-a787e3102f22",
    "deadline": 910.0
   },
   "B": {
@@ -20,7 +20,7 @@
    "amount": 500171,
    "uplift": 170,
    "base": 500001,
-   "destination": "8906b5f6-61db-4100-8a6a-68ca16da121c",
+   "destination": "27a29e98-f351-49aa-9d19-a787e3102f22",
    "deadline": 920.0
   },
   "C": {
@@ -29,7 +29,7 @@
    "amount": 500671,
    "uplift": 670,
    "base": 500001,
-   "destination": "8906b5f6-61db-4100-8a6a-68ca16da121c",
+   "destination": "27a29e98-f351-49aa-9d19-a787e3102f22",
    "deadline": 930.0
   },
   "D": {
@@ -38,7 +38,7 @@
    "amount": 500211,
    "uplift": 210,
    "base": 500001,
-   "destination": "8906b5f6-61db-4100-8a6a-68ca16da121c",
+   "destination": "27a29e98-f351-49aa-9d19-a787e3102f22",
    "deadline": 940.0
   }
  },
