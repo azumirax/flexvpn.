@@ -33,6 +33,7 @@ NOTIFICATION_EVENTS = (
     "gift.settled",
     "membership.operational_error",
     "payment.amounts_exhausted",
+    "payment.no_sms_route",
     "payment.review_completed",
     "payment.review_required",
     "payment.unresolved_credit",

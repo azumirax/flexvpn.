@@ -67,6 +67,7 @@ from flexvpn.models import (
     WalletTopup,
 )
 from flexvpn.promotions import promotional_available
+from flexvpn.sms_readiness import destination_readiness, effective_mode
 from flexvpn.storage import FileService, LocalPrivateStorage
 from flexvpn.wallet import balance
 
@@ -519,12 +520,16 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
     require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
     files = _files(request)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
+    # #42: SMS readiness from configuration only, shown apart from the card's own state.
+    manual_mode = sms_config.policy(session).verification_mode != "SMS_ASSISTED"
+    readiness = destination_readiness(session)
     destinations: dict[UUID, list[dict[str, object]]] = {}
     for d in session.scalars(
         select(BankDestination).order_by(
             BankDestination.priority, BankDestination.created_at, BankDestination.id
         )
     ):
+        ready = readiness[d.id]
         destinations.setdefault(d.bank_id, []).append(
             {
                 "id": d.id,
@@ -533,6 +538,9 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
                 "payment_eligible": d.payment_eligible,
                 "priority": d.priority,
                 "created_at": d.created_at,
+                "sms_ready": ready.ready and not manual_mode,
+                "sms_reasons": (["MANUAL_MODE"] if manual_mode else []) + ready.reasons,
+                "sms_mappings": len(ready.mapping_ids),
                 **_masked(files, d.details_file_id, d.kind),
             }
         )
@@ -949,8 +957,6 @@ def list_mappings(
         if mapping.enabled:
             slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
             shared[slot] = shared.get(slot, 0) + 1
-    from flexvpn.sms_readiness import effective_mode
-
     settings = sms_config.policy(session)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
     masks: dict[UUID, object] = {}

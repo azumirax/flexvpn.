@@ -32,6 +32,7 @@ from flexvpn.models import (
 from flexvpn.outbox import enqueue
 from flexvpn.payments import PAID_DECISIONS, PRIOR_PAYER_SECONDS, unpaid_engaged
 from flexvpn.sms_config import SmsPolicyInput, account_hash, now, pipeline_lock, policy
+from flexvpn.sms_readiness import needs_manual_review
 from flexvpn.storage import FileService
 
 # Supported bank SMS state the transfer time to the minute: "10:00" means [10:00:00, 10:01:00).
@@ -662,6 +663,9 @@ def reevaluate_attempt(session: Session, attempt_id: UUID) -> None:
             reasons.append("PARSER_DRIFT")
         elif parser and parser.mode != "AUTO":
             reasons.append("PARSER_SHADOW_MODE")
+        if not reasons and needs_manual_review(session, attempt.destination_id):
+            # #42: no bank-SMS route for this card, so the receipt is reviewed now, not at expiry.
+            reasons.append("NO_SMS_ROUTE")
         if attempt.status == "expired":
             reasons.append("ATTEMPT_EXPIRED")
             # Only once the window (and a timely receipt's SMS grace) is over, and only if no

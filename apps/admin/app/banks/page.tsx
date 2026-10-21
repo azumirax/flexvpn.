@@ -8,7 +8,7 @@ import { Panel } from "../../components/layers";
 import { useDirtyGuard } from "../../components/studio";
 import { useAction, useLoad } from "../../components/hooks";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
-import { cardNumber, DESTINATION_KIND, PARSER_KEYS, PARSER_MODE } from "../../lib/finance";
+import { cardNumber, DESTINATION_KIND, PARSER_KEYS, PARSER_MODE, SMS_READINESS } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
 
@@ -23,6 +23,10 @@ interface Destination {
   number_masked: string | null;
   // Read-only check of destinations saved before kind-aware validation (A2).
   format_valid?: boolean | null;
+  // #42: SMS readiness from configuration only (mapping, device, parser, sender), never telemetry.
+  sms_ready: boolean;
+  sms_reasons: string[];
+  sms_mappings: number;
 }
 interface BankRow {
   id: string;
@@ -188,7 +192,10 @@ export default function Banks() {
       <div className="section-head">
         <h1>
           بانک‌ها و کارت‌ها{" "}
-          <HelpTip title="بانک‌ها و مقصدهای واریز" text="بانک‌ها و کارت‌های مقصد واریز. پرداخت‌های جدید فقط به کارت بانکی است؛ شمارهٔ کامل فقط در فضای ذخیرهٔ خصوصی نگهداری می‌شود." />
+          <HelpTip
+            title="بانک‌ها و مقصدهای واریز"
+            text="بانک‌ها و کارت‌های مقصد واریز. پرداخت‌های جدید فقط به کارت بانکی است؛ شمارهٔ کامل فقط در فضای ذخیرهٔ خصوصی نگهداری می‌شود. ترتیب انتخاب کارت برای پرداخت جدید: اول کارت‌های «آمادهٔ تأیید پیامکی» به ترتیب اولویت، سپس فقط اگر هیچ‌کدام مبلغ آزاد نداشت کارت بدون مسیر پیامک؛ در این حالت مشتری پیام «این پرداخت نیازمند بررسی دستی است» را می‌بیند. وضعیت اتصال گوشی (Ping، باتری) در این ترتیب اثری ندارد."
+          />
         </h1>
         {editing === null ? <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن بانک</button> : null}
       </div>
@@ -234,6 +241,14 @@ export default function Banks() {
                         {!destination.is_active ? "بایگانی" : destination.payment_eligible ? "فعال برای پرداخت" : "غیرفعال برای پرداخت جدید"}
                       </Badge>
                       <span className="muted">اولویت {destination.priority.toLocaleString("fa-IR")} · {dateTime(destination.created_at)}</span>
+                      {destination.kind === "card" ? (
+                        <Badge tone={destination.sms_ready ? "good" : "warn"}>
+                          {destination.sms_ready ? "آمادهٔ تأیید پیامکی" : "بدون مسیر پیامک — بررسی دستی"}
+                        </Badge>
+                      ) : null}
+                      {destination.kind === "card" && !destination.sms_ready ? (
+                        <span className="muted">{destination.sms_reasons.map((reason) => label(SMS_READINESS, reason)).join("، ")}</span>
+                      ) : null}
                       <DestinationState destination={destination} onDone={reload} />
                     </li>
                   ))}

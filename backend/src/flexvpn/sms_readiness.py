@@ -22,7 +22,7 @@ from flexvpn.models import (
     SmsDevice,
     SmsSender,
 )
-from flexvpn.sms_config import SmsPolicyInput
+from flexvpn.sms_config import SmsPolicyInput, policy
 
 
 def effective_mode(
@@ -42,6 +42,21 @@ def effective_mode(
     return "AUTO"
 
 
+# Reasons about the SMS route itself. Card and bank states only gate new quotes: an existing
+# attempt on an archived card still settles from its mapped SMS.
+ROUTE_REASONS = frozenset(
+    {
+        "NO_MAPPING",
+        "DEVICE_DISABLED",
+        "MAPPING_CONFLICT",
+        "PARSER_MISSING",
+        "PARSER_SHADOW",
+        "PARSER_SUSPENDED",
+        "NO_SENDER",
+    }
+)
+
+
 @dataclass
 class Readiness:
     """Whether new checkouts on a card can be verified by bank SMS; ``reasons`` when not."""
@@ -50,6 +65,10 @@ class Readiness:
     ready: bool
     reasons: list[str] = field(default_factory=list)
     mapping_ids: list[UUID] = field(default_factory=list)
+
+    @property
+    def route_ready(self) -> bool:
+        return not ROUTE_REASONS.intersection(self.reasons)
 
 
 def destination_readiness(
@@ -127,3 +146,12 @@ def destination_readiness(
             destination.id, not reasons, reasons, [m.id for m, _ in own]
         )
     return result
+
+
+def needs_manual_review(session: Session, destination_id: UUID) -> bool:
+    """True when a payment to this card cannot be approved from bank SMS right now (#42):
+    MANUAL verification mode, or no complete SMS route for the card. Configuration only."""
+    if policy(session).verification_mode != "SMS_ASSISTED":
+        return True
+    readiness = destination_readiness(session, [destination_id]).get(destination_id)
+    return readiness is None or not readiness.route_ready

@@ -682,9 +682,15 @@ class RunnerV2(Runner):
             return
         from flexvpn.models import PaymentAttempt
 
+        record["manual"] = None
+        try:
+            # What the checkout shows as «نیازمند بررسی دستی» (absent before #42).
+            from flexvpn.sms_readiness import needs_manual_review
+        except ImportError:
+            return
         with Session(self.engine) as session:
             attempt = session.get(PaymentAttempt, live.attempt_id)
-            record["manual"] = getattr(attempt, "manual_verification", None)
+            record["manual"] = needs_manual_review(session, attempt.destination_id)
 
     def do_customer(self, p: dict[str, Any]) -> None:
         with Session(self.engine) as session, session.begin():

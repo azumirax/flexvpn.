@@ -33,6 +33,7 @@ export const REVIEW_REASONS: Record<string, string> = {
   BANK_TIME_OUTSIDE_WINDOW: "زمان واریز خارج از مهلت پرداخت",
   DESTINATION_AMBIGUOUS: "حساب مقصد مبهم",
   DEVICE_DISABLED: "گوشی پیامک پیش از بررسی این پیامک توسط مدیر غیرفعال شد",
+  NO_SMS_ROUTE: "کارت این پرداخت مسیر کامل پیامک بانکی ندارد؛ رسید فوراً بررسی دستی می‌شود",
   DEVICE_OFFLINE: "گوشی پیامک آفلاین شناخته شد (قاعدهٔ قبلی؛ دیگر مانع تأیید نیست)",
   LATE_CLAIM: "ادعای پرداخت دیرهنگام",
   MANUAL_MODE: "حالت بررسی دستی",
@@ -72,6 +73,21 @@ export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "آنلاین", S
 export const PARSER_MODE: Record<string, string> = { OFF: "خاموش", SHADOW: "آزمایشی (بدون اثر)", AUTO: "خودکار", MANUAL: "دستی" };
 export const PARSER_KEYS: Record<string, string> = { mellat: "قالب بانک ملت", tejarat: "قالب بانک تجارت", structured: "قالب ساخت‌یافته" };
 export const DESTINATION_KIND: Record<string, string> = { card: "کارت", account: "حساب", iban: "شبا" };
+// Why a card cannot take SMS-verified new payments (#42); configuration only, never telemetry.
+export const SMS_READINESS: Record<string, string> = {
+  MANUAL_MODE: "حالت تأیید دستی پرداخت فعال است",
+  NOT_CARD: "فقط کارت بانکی برای پرداخت جدید انتخاب می‌شود",
+  CARD_ARCHIVED: "کارت بایگانی است",
+  NOT_ELIGIBLE: "برای پرداخت جدید غیرفعال است",
+  BANK_INACTIVE: "بانک غیرفعال است",
+  NO_MAPPING: "نگاشت پیامک فعالی ندارد",
+  DEVICE_DISABLED: "گوشی نگاشت‌شده غیرفعال است",
+  MAPPING_CONFLICT: "نگاشت با کارت دیگری روی همان گوشی و سیم‌کارت تداخل دارد",
+  PARSER_MISSING: "تحلیل‌گر پیامک بانک خاموش یا ثبت‌نشده است",
+  PARSER_SHADOW: "تحلیل‌گر پیامک بانک در حالت آزمایشی است",
+  PARSER_SUSPENDED: "تحلیل‌گر پیامک بانک معلق است",
+  NO_SENDER: "فرستندهٔ مجاز پیامک برای این بانک ثبت نشده است",
+};
 export const REFUND_STATES: Record<string, string> = {
   PENDING_REVIEW: "در انتظار بررسی", REJECTED: "ردشده", BANK_PAYOUT_PENDING: "در انتظار واریز بانکی", COMPLETED: "تکمیل‌شده",
 };

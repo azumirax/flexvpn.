@@ -566,6 +566,14 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
             "(حداکثر ۱٬۵۰۰ تومان) بالاتر ببرید."
         ),
     ),
+    "payment.no_sms_route": AdminNotice(
+        (PermissionCode.PAYMENTS_MANAGE,),
+        _fixed(
+            "⚠️ برای یک پرداخت جدید هیچ کارت آماده با مسیر پیامک بانکی در دسترس نبود؛ مشتری به "
+            "کارت بدون پیامک هدایت شد و پیام «این پرداخت نیازمند بررسی دستی است» را دید. "
+            "آمادگی پیامکی کارت‌ها را در «بانک‌ها و کارت‌ها» بررسی کنید."
+        ),
+    ),
     "payment.unresolved_credit": AdminNotice((PermissionCode.PAYMENT_REVIEW_READ,), _credit_text),
     "sms.device_unhealthy": AdminNotice(
         (PermissionCode.SMS_READ,), _fixed("⚠️ ارتباط دستگاه پیامک قطع یا ناپایدار شده است.")

@@ -43,6 +43,7 @@ from flexvpn.models import (
     WalletTopup,
 )
 from flexvpn.payment_config import MAX_UPLIFT_RIAL, read_transfer_details
+from flexvpn.sms_readiness import destination_readiness, needs_manual_review
 from flexvpn.storage import FileService
 
 LIVE = ("awaiting_evidence", "evidence_submitted")
@@ -101,6 +102,8 @@ class CheckoutView(BaseModel):
     server_now: datetime
     normal_receipt_allowed: bool
     late_payment_applicable: bool
+    # No bank-SMS approval is possible for this card now; shown as «نیازمند بررسی دستی» (#42).
+    manual_verification: bool = False
 
 
 class ReceiptView(BaseModel):
@@ -409,6 +412,21 @@ def quote_attempt(
     ).all()
     if not destinations:
         raise PaymentUnavailable("No active card destination is configured")
+    from flexvpn.sms_config import policy as sms_policy
+
+    assisted = sms_policy(session).verification_mode == "SMS_ASSISTED"
+    ready: set[UUID] = set()
+    if assisted:
+        ready = {
+            destination_id
+            for destination_id, readiness in destination_readiness(
+                session, [destination.id for destination, _ in destinations]
+            ).items()
+            if readiness.ready
+        }
+        # #42: cards with a complete SMS route first, the admin's priority order within each
+        # group. A card without a route is a last resort, announced to the customer as manual.
+        destinations = sorted(destinations, key=lambda row: row[0].id not in ready)
     current = _now(session)
     # Policies stored before the ceiling existed are capped here, never above it.
     ceiling = min(policy.max_uplift_rial, MAX_UPLIFT_RIAL)
@@ -474,7 +492,9 @@ def quote_attempt(
                             AuditTarget.ATTEMPT,
                             attempt.id,
                         )
-                        return Outcome("payment_attempt", attempt.id)
+                    if assisted and destination.id not in ready:
+                        _alert_no_sms_route(session, destination.id)
+                    return Outcome("payment_attempt", attempt.id)
                 except IntegrityError as exc:
                     if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != (
                         "uq_reservation_held_amount"
@@ -505,6 +525,29 @@ def _alert_exhausted(session: Session, policy_id: UUID) -> None:
             )
     except IntegrityError:
         pass  # a concurrent quote already raised this hour's alert
+
+
+def _alert_no_sms_route(session: Session, destination_id: UUID) -> None:
+    """Tell payment admins, at most hourly, that a checkout went to a card without an SMS route.
+    Rides the customer's committed quote; a concurrent quote's alert this hour wins quietly."""
+    from flexvpn.outbox import enqueue
+
+    hour = session.scalar(select(func.to_char(func.clock_timestamp(), "YYYYMMDDHH24")))
+    key = f"payment.no_sms_route.{hour}"
+    if session.scalar(select(OutboxEvent.id).where(OutboxEvent.deduplication_key == key)):
+        return
+    try:
+        with session.begin_nested():
+            enqueue(
+                session,
+                event_type="payment.no_sms_route",
+                aggregate_type="bank_destination",
+                aggregate_id=destination_id,
+                payload={},
+                deduplication_key=key,
+            )
+    except IntegrityError:
+        pass
 
 
 def attempt_purpose(session: Session, attempt: PaymentAttempt) -> tuple[str, str]:
@@ -605,6 +648,8 @@ def read_checkout(
         late_payment_applicable=expired
         and not review_final
         and now < attempt.deadline + timedelta(seconds=(policy.late_window_seconds)),
+        manual_verification=status in {"awaiting_evidence", "evidence_submitted"}
+        and needs_manual_review(session, attempt.destination_id),
     )
 
 

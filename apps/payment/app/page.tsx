@@ -31,6 +31,8 @@ type Checkout = {
   server_now: string;
   normal_receipt_allowed: boolean;
   late_payment_applicable: boolean;
+  // No bank-SMS approval is possible for this card; the receipt goes straight to an admin.
+  manual_verification: boolean;
 };
 
 type WebApp = {
@@ -390,6 +392,12 @@ export default function Home() {
               <h1>{status.title}</h1>
             </div>
             <p className="title">{checkout.title}</p>
+            {checkout.manual_verification && (
+              <p className="manual" role="note">
+                این پرداخت نیازمند بررسی دستی است. پس از واریز مبلغ دقیق، رسید را همین‌جا بفرستید تا
+                مدیر آن را بررسی کند.
+              </p>
+            )}
             {status.note && <p>{status.note}</p>}
             {PENDING.includes(checkout.status) && (
               <p className="checked">آخرین بررسی: {timeOfDay.format(new Date(checkout.server_now))}</p>
