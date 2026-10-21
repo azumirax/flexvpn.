@@ -15,6 +15,10 @@ Historical P1–P4 milestones below remain historical and P3's 200-user load gat
 
 Rules for exact-amount ownership, the 1,500-toman uplift ceiling, bank-minute attribution and honest review decisions are in `FLEXVPN_SPEC.md` §4.3 (source: `docs/prompts/CLAUDE_LIVE_PAYMENT_AUTO_APPROVAL_AND_ADMIN_CRUD_EN.txt`). Implemented on branch `fix/live-payment-auto-approval`, pending owner review, not merged or deployed. Evidence is in `docs/payment-auto-approval-benchmark/` and `docs/ADMIN_CRUD_AUDIT_20261020.md`. Any change to the matcher or quoting must rerun that benchmark with an unchanged oracle.
 
+## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44, owner approval 2026-10-21)
+
+Rules are in `FLEXVPN_SPEC.md` §4.4. Implemented on branch `fix/payment-sms-40-44`; pending owner review, not merged or deployed. Evidence: `docs/SMS_CONNECTIVITY_AND_PING_COST_20261021.md` and `docs/payment-auto-approval-benchmark/2026-10-21/` (v1 oracle unchanged, plus the v2 pack). Merging, deploying, running migrations on the main server, changing phone settings or testing with real money each need the owner's separate approval.
+
 ## Active post-Phase-6 quality and launch roadmap (owner re-prioritized 2026-10-14)
 
 For ANY work concerning bot speed/CPU, global DB locks, rendering, Telegram native UI,
