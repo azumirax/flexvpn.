@@ -28,6 +28,17 @@
 - v2 (the owner's 2026-10-21 policies): 13/38 → 34/38, with 26/26 eligible payments AUTO and 0 cross-amount links. The 4 remaining failures are a documented defect in the pre-committed scorer; every functional check in them passes.
 - v1 (2026-10-20 oracle, unchanged): 54/61. All 43 eligible payments are AUTO. The 7 differences are the new owner policies, including 4 wrong-payer attributions (Ali/Reza) that the owner accepted.
 
+**Tests (2026-10-21, PostgreSQL 17 + Redis, local).**
+- Full backend suite: `uv run pytest -q tests` → 1,985 passed, 11 skipped. Every skip is a backup test needing `pg_dump` 17; the container has 16.
+- `ruff check`, `ruff format --check`, `mypy src`: clean.
+- Installer: `pytest -q scripts/installer/tests` → 165 passed.
+- Web:
+  - `npx eslint apps`: clean.
+  - Admin and payment typecheck: clean.
+  - `node apps/admin/tests/admin-web.mjs`: passed.
+  - Payment `test:bff`: passed.
+  - `npm run build --workspaces`: succeeded.
+
 **Open / not verified.**
 - Physical phone, live Telegram edits and real low-value payments: they need the owner's separate approval.
 - Live latency for the 70/115 s thresholds.
