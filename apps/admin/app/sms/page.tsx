@@ -53,6 +53,7 @@ interface Mapping {
   destination_kind: string;
   number_masked: string | null;
   bank_name: string;
+  destination_id: string;
   destination_active: boolean;
   payment_eligible: boolean;
   ambiguous: boolean;
@@ -216,6 +217,7 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
 
 // Every mapping, enabled or not, targeted by its own ID; the account is never asked again.
 function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => void }) {
+  const can = useCan();
   const mappings = useLoad<Mapping[]>("/api/admin/payments/mappings");
   const action = useAction();
   const [target, setTarget] = useState<Mapping | null>(null);
@@ -241,9 +243,15 @@ function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => voi
           {mappings.data?.map((item) => (
             <li key={item.id} className="row">
               <span>{item.device_label} · سیم {item.sim_number.toLocaleString("fa-IR")} · {item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <span dir="ltr">{item.number_masked ?? "—"}</span></span>
-              <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "فعال" : "غیرفعال"}</Badge>
+              <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "اتصال پیامک فعال" : "اتصال پیامک غیرفعال"}</Badge>
               {item.enabled ? <Badge tone={item.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, item.effective_mode)}</Badge> : null}
-              {!item.destination_active ? <Badge tone="warn">کارت بایگانی‌شده</Badge> : null}
+              {/* #43: the card's own state, never merged with the mapping's. */}
+              {!item.destination_active || !item.payment_eligible ? (
+                <Badge tone="warn">{item.destination_active ? "کارت برای پرداخت جدید غیرفعال است" : "کارت برای پرداخت جدید بایگانی شده است"}</Badge>
+              ) : null}
+              {(!item.destination_active || !item.payment_eligible) && can("payments.manage") ? (
+                <Link className="button ghost small" href={`/banks#destination-${item.destination_id}`}>بازیابی همین کارت</Link>
+              ) : null}
               {item.ambiguous ? <Badge tone="bad">چند اتصال فعال برای یک حساب و سیم‌کارت</Badge> : null}
               {manage ? (
                 <button type="button" className={`button ghost small${item.enabled ? " danger" : ""}`} onClick={() => { action.clear(); setTarget(item); }}>
@@ -257,7 +265,7 @@ function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => voi
       {target ? (
         <ConfirmDialog
           title={target.enabled ? "غیرفعال‌سازی اتصال پیامک" : "فعال‌سازی دوبارهٔ اتصال پیامک"}
-          summary={`${target.device_label} · سیم ${target.sim_number.toLocaleString("fa-IR")} · ${target.bank_name} ${target.number_masked ?? ""}: ${target.enabled ? "پیامک‌های این حساب دیگر به این کارت وصل نمی‌شوند و پرداخت‌های آن به بررسی دستی می‌روند." : "پیامک‌های این حساب دوباره برای تطبیق خودکار این کارت استفاده می‌شوند."}`}
+          summary={`${target.device_label} · سیم ${target.sim_number.toLocaleString("fa-IR")} · ${target.bank_name} ${target.number_masked ?? ""}: ${target.enabled ? "پیامک‌های این حساب دیگر به این کارت وصل نمی‌شوند و پرداخت‌های آن به بررسی دستی می‌روند." : "پیامک‌های این حساب دوباره برای تطبیق خودکار این کارت استفاده می‌شوند."}${!target.enabled && !target.destination_active ? " کارت همچنان بایگانی می‌ماند؛ برای پرداخت جدید باید جداگانه در «بانک‌ها و کارت‌ها» بازیابی شود." : ""}`}
           confirmLabel={target.enabled ? "غیرفعال شود" : "فعال شود"}
           danger={target.enabled}
           busy={action.busy}

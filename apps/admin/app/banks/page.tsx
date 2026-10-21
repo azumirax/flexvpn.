@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useCan } from "../../components/finance";
 import { Panel } from "../../components/layers";
@@ -133,44 +133,65 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
   );
 }
 
-function DestinationState({ destination, onDone }: { destination: Destination; onDone: () => void }) {
+interface StateDraft { active: boolean; eligible: boolean; priority: string }
+
+function DestinationState({ destination, onDone, onStale }: { destination: Destination; onDone: () => void; onStale: () => void }) {
   const action = useAction();
-  const [draft, setDraft] = useState<{ active: boolean; eligible: boolean; priority: string } | null>(null);
+  // What this screen showed when the dialog opened; a different stored state is refused (409).
+  const [seen, setSeen] = useState<Destination | null>(null);
+  const [draft, setDraft] = useState<StateDraft | null>(null);
   const order = draft ? nonNegativeInt(draft.priority, 10_000) : null;
+  const restore = !destination.is_active;
+  const unchanged = Boolean(seen && draft && order !== null && draft.active === seen.is_active && draft.eligible === seen.payment_eligible && order === seen.priority);
+  const open = () => {
+    action.clear();
+    setSeen(destination);
+    // Restoring proposes "active" only; payment eligibility and priority stay explicit choices.
+    setDraft({ active: restore ? true : destination.is_active, eligible: destination.payment_eligible, priority: String(destination.priority) });
+  };
+  const close = () => { setDraft(null); setSeen(null); action.clear(); };
   const submit = async () => {
-    if (!draft || order === null) return;
+    if (!draft || !seen || order === null || unchanged) return;
     const result = await action.run("POST", `/api/admin/payments/destinations/${destination.id}/state`, {
       is_active: draft.active, payment_eligible: draft.eligible, priority: order,
+      expected_is_active: seen.is_active, expected_payment_eligible: seen.payment_eligible, expected_priority: seen.priority,
     });
     if (result.ok) {
-      setDraft(null);
+      close();
       onDone();
-    }
+    } else if (result.reason === "conflict") onStale();
   };
+  const outcome = draft
+    ? !draft.active
+      ? "پس از ذخیره کارت بایگانی می‌ماند و برای هیچ پرداخت جدیدی انتخاب نمی‌شود."
+      : draft.eligible
+        ? `پس از ذخیره کارت فعال است و با اولویت ${order === null ? "—" : order.toLocaleString("fa-IR")} برای پرداخت‌های جدید قابل انتخاب است.`
+        : "پس از ذخیره کارت فعال است ولی برای پرداخت جدید انتخاب نمی‌شود."
+    : "";
   return (
     <>
-      <button
-        type="button"
-        className="button ghost small"
-        onClick={() => setDraft({ active: destination.is_active, eligible: destination.payment_eligible, priority: String(destination.priority) })}
-      >
-        تغییر وضعیت
+      <button type="button" className={`button ${restore ? "" : "ghost "}small`} onClick={open}>
+        {restore ? "بازیابی کارت برای پرداخت‌های جدید" : "تغییر وضعیت"}
       </button>
-      {draft ? (
+      {draft && seen ? (
         <ConfirmDialog
-          title="وضعیت مقصد واریز"
-          summary="پرداخت‌های در جریان با همان مقصد قبلی ادامه می‌یابند؛ این تغییر فقط روی پرداخت‌های جدید اثر دارد."
-          confirmLabel="ذخیره"
+          title={restore ? `بازیابی کارت ${destination.number_masked ?? ""}` : `وضعیت کارت ${destination.number_masked ?? ""}`}
+          summary={`فقط پرداخت‌های جدید اثر می‌گیرند؛ پرداخت‌های در جریان، پیامک‌ها و سوابق همان کارت قبلی را نگه می‌دارند و اتصال‌های پیامک تغییر نمی‌کنند. ${outcome}`}
+          confirmLabel={restore ? "بازیابی" : "ذخیره"}
           danger={!draft.active || !draft.eligible}
-          busy={action.busy}
+          busy={action.busy || unchanged || order === null}
           error={action.error}
           onConfirm={() => void submit()}
-          onCancel={() => { setDraft(null); action.clear(); }}
+          onCancel={close}
         >
-          <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> فعال (غیرفعال = بایگانی)</label>
+          <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> کارت فعال باشد (غیرفعال = بایگانی)</label>
           <label className="check"><input type="checkbox" checked={draft.eligible} onChange={(e) => setDraft({ ...draft, eligible: e.target.checked })} /> قابل انتخاب برای پرداخت جدید</label>
-          <Field label="اولویت"><input dir="ltr" inputMode="numeric" value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value })} /></Field>
+          <Field label="اولویت (عدد کمتر زودتر)"><input dir="ltr" inputMode="numeric" value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value })} /></Field>
           {order === null ? <Notice tone="warn">اولویت باید عدد صفر یا مثبت باشد.</Notice> : null}
+          {unchanged ? <Notice tone="warn">تغییری انتخاب نشده است.</Notice> : null}
+          {draft.active && draft.eligible && !destination.sms_ready && destination.kind === "card" ? (
+            <Notice tone="warn">این کارت مسیر پیامک کامل ندارد؛ فقط وقتی کارت آمادهٔ پیامکی مبلغ آزاد نداشته باشد انتخاب می‌شود و مشتری پیام «این پرداخت نیازمند بررسی دستی است» را می‌بیند.</Notice>
+          ) : null}
         </ConfirmDialog>
       ) : null}
     </>
@@ -180,6 +201,11 @@ function DestinationState({ destination, onDone }: { destination: Destination; o
 export default function Banks() {
   const can = useCan();
   const { status, data, reload } = useLoad<BankRow[]>("/api/admin/payments/banks");
+  // Links from «پیامک بانکی» open the exact card: /banks#destination-<id>.
+  useEffect(() => {
+    if (!data || typeof window === "undefined" || !window.location.hash.startsWith("#destination-")) return;
+    document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, [data]);
   const [editing, setEditing] = useState<BankRow | "new" | null>(null);
   const [adding, setAdding] = useState<BankRow | null>(null);
   const done = () => {
@@ -232,7 +258,7 @@ export default function Banks() {
                 {bank.destinations.length === 0 ? <p className="muted">مقصد واریزی ندارد.</p> : null}
                 <ul className="list-plain">
                   {bank.destinations.map((destination) => (
-                    <li key={destination.id} className="row">
+                    <li key={destination.id} id={`destination-${destination.id}`} className="row destination-row">
                       <strong>{label(DESTINATION_KIND, destination.kind)} <span dir="ltr">{destination.number_masked ?? "—"}</span></strong>
                       {destination.format_valid === false ? <Badge tone="warn">قالب شماره با نوع آن نمی‌خواند — بررسی کنید</Badge> : null}
                       {destination.kind !== "card" ? <Badge tone="warn">فقط برای سوابق؛ در پرداخت‌های جدید انتخاب نمی‌شود</Badge> : null}
@@ -249,7 +275,7 @@ export default function Banks() {
                       {destination.kind === "card" && !destination.sms_ready ? (
                         <span className="muted">{destination.sms_reasons.map((reason) => label(SMS_READINESS, reason)).join("، ")}</span>
                       ) : null}
-                      <DestinationState destination={destination} onDone={reload} />
+                      <DestinationState destination={destination} onDone={reload} onStale={reload} />
                     </li>
                   ))}
                 </ul>

@@ -711,13 +711,25 @@ class DestinationState(BaseModel):
     is_active: bool = Field(strict=True)
     payment_eligible: bool = Field(strict=True)
     priority: int = Field(strict=True, ge=0, le=10_000)
+    # The state the admin's screen showed (#43): a concurrent edit is refused as "stale".
+    expected_is_active: bool = Field(strict=True)
+    expected_payment_eligible: bool = Field(strict=True)
+    expected_priority: int = Field(strict=True, ge=0, le=10_000)
 
 
 @router.post("/payments/destinations/{destination_id}/state", status_code=204)
 def destination_state(
     destination_id: UUID, data: DestinationState, session: Database, actor: CurrentAdmin
 ) -> None:
-    payment_config.set_destination_state(session, actor, destination_id, **data.model_dump())
+    payment_config.set_destination_state(
+        session,
+        actor,
+        destination_id,
+        is_active=data.is_active,
+        payment_eligible=data.payment_eligible,
+        priority=data.priority,
+        expected=(data.expected_is_active, data.expected_payment_eligible, data.expected_priority),
+    )
 
 
 def _policy_view(row: PaymentPolicyVersion | None) -> dict[str, object]:
