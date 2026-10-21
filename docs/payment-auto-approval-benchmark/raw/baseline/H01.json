@@ -1,0 +1,68 @@
+{
+ "id": "H01",
+ "group": "eligible",
+ "title": "receipt before SMS",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500011,
+   "uplift": 10,
+   "base": 500001,
+   "destination": "fc75265b-9017-497f-b0c1-ffc3f82ed806",
+   "deadline": 920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 70,
+   "sms": 110,
+   "event": "7c6487a9-82a7-412d-85b4-eea222701e1a",
+   "processed": true,
+   "ms": 198.72,
+   "statements": 103,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 920.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 30.15,
+   "statements": 15
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  }
+ },
+ "settlements": {
+  "X": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

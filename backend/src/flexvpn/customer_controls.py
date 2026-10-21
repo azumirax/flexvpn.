@@ -831,6 +831,44 @@ def create_broadcast(
     ).result_id
 
 
+def stop_broadcast(
+    session: Session,
+    actor: AuthenticatedAdmin | VerifiedCustomerPrincipal,
+    job_id: UUID,
+    *,
+    key: str,
+) -> UUID:
+    """Stop sending a broadcast: recipients not yet sent are skipped; nothing is deleted."""
+    admin_id = _broadcast_admin(session, actor)
+
+    def effect() -> Outcome:
+        from flexvpn.admin_directory import ManagementError
+
+        job = session.get(BroadcastJob, job_id, with_for_update=True, populate_existing=True)
+        if job is None:
+            raise LookupError("Broadcast not found")
+        if job.stopped_at is not None:
+            raise ManagementError("already_stopped")
+        job.stopped_at = session.scalar(select(func.clock_timestamp()))
+        job.stopped_by_admin_id, job.complete = admin_id, True
+        record_admin_action(
+            session,
+            actor_admin_id=admin_id,
+            action=AuditAction.BROADCAST_STOPPED,
+            target_type=AuditTarget.BROADCAST,
+            target_id=job.id,
+        )
+        return Outcome("broadcast", job.id)
+
+    return execute_once(
+        session,
+        scope=f"broadcast.stop.{admin_id}",
+        key=key,
+        request={"job_id": str(job_id)},
+        effect=effect,
+    ).result_id
+
+
 def audience_count(
     session: Session,
     actor: AuthenticatedAdmin | VerifiedCustomerPrincipal,
@@ -860,6 +898,7 @@ class BroadcastProgress(BaseModel):
     uncertain: int
     skipped: int
     pending: int
+    stopped_at: datetime | None = None
 
 
 def broadcast_progress(
@@ -902,6 +941,7 @@ def broadcast_progress(
         pending=max(0, int(queued or 0) - resolved)
         + counts.get("pending", 0)
         + counts.get("sending", 0),
+        stopped_at=job.stopped_at,
     )
 
 
@@ -920,7 +960,7 @@ def expand_broadcast(session: Session, job_id: UUID, *, limit: int = 100) -> boo
     job = session.get(BroadcastJob, job_id, with_for_update=True, populate_existing=True)
     if job is None:
         raise LookupError("Broadcast not found")
-    if job.complete:
+    if job.complete or job.stopped_at is not None:
         return True
     query = (
         select(User.id)

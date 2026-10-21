@@ -206,6 +206,8 @@ class SmsLine:
     amount_rial: int | None
     at: datetime | None
     is_test: bool
+    # A genuine, unconsumed bank credit that a decision may spend.
+    selectable: bool = False
 
 
 @dataclass(frozen=True)
@@ -824,6 +826,7 @@ class AdminQuickMixin:
                     else None,
                     item["device_received_at"] or item["ingested_at"],  # type: ignore[arg-type]
                     bool(item["is_test"]),
+                    bool(item.get("selectable")),
                 )
                 for item in view.sms
                 for parsed in (item.get("parsed"),)

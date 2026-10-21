@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "customer.controlled",
   "customer.configured",
   "broadcast.created",
+  "broadcast.stopped",
   "order.discounted",
   "sms.configured",
   "parser.configured",
@@ -105,7 +106,7 @@ const NOUNS: Record<string, string> = {
 };
 
 const VERBS: Record<string, string> = {
-  archived: "بایگانی شد", downloaded: "دانلود شد", exported: "خروجی گرفته شد",
+  archived: "بایگانی شد", downloaded: "دانلود شد", exported: "خروجی گرفته شد", stopped: "متوقف شد",
   uploaded: "بارگذاری شد", verified: "اعتبارسنجی شد", deleted: "حذف شد",
   assigned: "ارجاع شد", cancelled: "لغو شد", changed: "تغییر کرد", set: "ثبت شد", card_read: "شماره کارت مشاهده شد",
   closed: "بسته شد", configured: "تنظیم شد", confirmed: "تأیید شد", controlled: "مدیریت شد",

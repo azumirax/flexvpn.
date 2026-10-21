@@ -106,12 +106,9 @@ def test_order_and_review_views_follow_authoritative_settlement(
         == 200
     )
     reject = {"action": "REJECT", "note": "Stale view"}
-    assert (
-        client.post(
-            f"/admin/payments/reviews/{review}/decision", headers=key(), json=reject
-        ).status_code
-        == 200
-    )
+    stale = client.post(f"/admin/payments/reviews/{review}/decision", headers=key(), json=reject)
+    # The stale view is told the review was already decided, never a misleading success.
+    assert stale.status_code == 409 and stale.json()["detail"] == "already_decided"
     assert count(engine, AcceptedPayment) == 1 and count(engine, OrderSettlement) == 1
     detail = client.get(f"/admin/orders/{order.id}").json()
     assert detail["status"] == "paid" and detail["attempts"][0]["review_decision"] == "ACCEPT"
@@ -190,7 +187,8 @@ def test_competing_admins_settle_once(engine, setup, data, client, phase2_owner,
         ).status_code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(run, range(2))) == [200, 200]
+        # The losing admin is told the review was already decided (409), never a fake success.
+        assert sorted(pool.map(run, range(2))) == [200, 409]
     assert count(engine, AcceptedPayment) == 1 and count(engine, OrderSettlement) == 1
 
 

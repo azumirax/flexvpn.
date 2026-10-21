@@ -164,15 +164,16 @@ def test_topup_manual_accept_credits_cash_and_frozen_bonus_once(engine, setup, d
         assert read_review(session, phase2_owner.principal, review).topup_id == topup.id
         decide_review(session, phase2_owner.principal, review, decision, key="accept")
     with Session(engine) as session, session.begin():
-        # Replays and stale actions are no-ops.
+        # A replay returns the stored outcome; a stale action is refused with no effect.
         decide_review(session, phase2_owner.principal, review, decision, key="accept")
-        decide_review(
-            session,
-            phase2_owner.principal,
-            review,
-            DecisionInput(action="REJECT", note="stale"),
-            key="stale",
-        )
+        with pytest.raises(ValueError, match="already_decided"):
+            decide_review(
+                session,
+                phase2_owner.principal,
+                review,
+                DecisionInput(action="REJECT", note="stale"),
+                key="stale",
+            )
         assert balances(session, data.actor) == {
             "cash": view.expected_amount_rial,
             "promotional": 100_000,
@@ -585,7 +586,8 @@ def test_support_handoff_is_owner_bound_and_opaque(engine, setup, data):
         assert checkout_experience.resolve_support_handoff(session, data.actor, token) == attempt_id
         for actor, value in (
             (data.recipient, token),
-            (data.actor, token[:-1] + "x"),
+            # A changed last character (never a no-op when the token already ends in "x").
+            (data.actor, token[:-1] + ("y" if token.endswith("x") else "x")),
             (data.actor, "not-a-token-at-all-0000"),
         ):
             with pytest.raises(LookupError):

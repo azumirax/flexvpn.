@@ -34,8 +34,12 @@ def control_database(session: AdminDatabase) -> Iterator[Session]:
         raise HTTPException(403, "Admin permission required") from None
     except LookupError:
         raise HTTPException(404, "Record not found") from None
-    except (ValueError, PermissionError):
-        raise HTTPException(409, "Operation unavailable") from None
+    except (ValueError, PermissionError) as error:
+        # Domain errors with a stable machine code (e.g. plan_sold_out) relay it; others stay
+        # generic so no internal text reaches the browser.
+        code = getattr(error, "code", None)
+        detail = code if isinstance(code, str) else "Operation unavailable"
+        raise HTTPException(409, detail) from None
 
 
 Database = Annotated[Session, Depends(control_database, scope="function")]
@@ -223,3 +227,8 @@ def broadcast(data: BroadcastInput, key: Key, session: Database, actor: CurrentA
             session, actor, key=key, audience=data.audience, message=data.message
         )
     )
+
+
+@router.post("/broadcasts/{job_id}/stop", response_model=Reference)
+def stop_broadcast(job_id: UUID, key: Key, session: Database, actor: CurrentAdmin) -> Reference:
+    return Reference(id=controls.stop_broadcast(session, actor, job_id, key=key))

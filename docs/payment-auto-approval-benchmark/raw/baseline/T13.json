@@ -1,0 +1,88 @@
+{
+ "id": "T13",
+ "group": "ambiguous",
+ "title": "reused amount: prior unpaid holder saw it 3 h earlier",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "e8c8aaba-48ca-4f0c-911a-2b46ee11d1bd",
+   "deadline": 900.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 10800,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "e8c8aaba-48ca-4f0c-911a-2b46ee11d1bd",
+   "deadline": 11700.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 10920,
+   "sms": 10925,
+   "event": "ddd7ea96-2bcf-4a7a-8640-fef105712b18",
+   "processed": true,
+   "ms": 70.11,
+   "statements": 44,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "RESERVATION_REUSED",
+    "SMS_LATE"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "Y": {
+   "processed": true,
+   "ms": 54.65,
+   "statements": 37
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS",
+    "NO_VALID_RECEIPT",
+    "RECEIPT_LATE",
+    "RESERVATION_REUSED",
+    "SMS_LATE"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0,
+  "Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

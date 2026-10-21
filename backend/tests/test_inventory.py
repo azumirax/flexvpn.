@@ -322,3 +322,35 @@ def test_expiry_releases_and_late_acceptance_cannot_oversell(engine, data, setup
             ),
         )
         assert s.get(ProductInventory, data.product_id).consumed == 2
+
+
+def test_audited_stock_correction_only_removes_free_units(engine, data, phase2_owner):
+    from pydantic import ValidationError
+
+    from flexvpn.admin_directory import ManagementError
+
+    def correct(s, **units):
+        return inventory.configure(
+            s,
+            phase2_owner.principal,
+            data.product_id,
+            key=str(uuid4()),
+            data=inventory.InventoryInput(enabled=True, **units),
+        )
+
+    with Session(engine) as s, s.begin():
+        configure(s, phase2_owner, data, units=5)
+        credit(s, data, cash=500001)
+        sale(s, data, settle=False)  # holds one unit
+        with pytest.raises(ManagementError, match="remove_exceeds_available"), s.begin_nested():
+            correct(s, remove_units=5)
+        correct(s, remove_units=4)
+        row = s.get(ProductInventory, data.product_id)
+        assert (row.available, row.reserved, row.consumed) == (0, 1, 0)
+        latest = s.scalar(
+            select(InventoryEvent).order_by(InventoryEvent.created_at.desc()).limit(1)
+        )
+        assert latest.kind == "configured" and latest.added == -4
+    # The deferred stock-history trigger accepted the commit: totals still agree.
+    with pytest.raises(ValidationError):
+        inventory.InventoryInput(enabled=True, add_units=1, remove_units=1)

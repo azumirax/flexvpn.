@@ -20,7 +20,8 @@ ACTIVITY_SQL = {
     "undecided payment reviews": "SELECT count(*) FROM payment_reviews WHERE decision IS NULL",
     "pending wallet top-ups": "SELECT count(*) FROM wallet_topups WHERE status = 'pending'",
     "running provider operations": "SELECT count(*) FROM provider_operations WHERE status IN ('pending','running','uncertain')",
-    "undelivered notifications": "SELECT count(*) FROM outbox_events WHERE status IN ('pending','processing')",
+    # Queued outbox work: Telegram notices and background jobs (not only notifications).
+    "queued notifications and background jobs": "SELECT count(*) FROM outbox_events WHERE status IN ('pending','processing')",
 }
 
 

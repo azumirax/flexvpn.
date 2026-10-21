@@ -54,7 +54,10 @@ def sent_count(engine, event_id):
 
 
 def test_lanes_partition_every_deliverable_event():
-    assert set(delivery.URGENT_EVENTS) | {"broadcast.deliver"} == set(DELIVERABLE_EVENTS)
+    # Plus the review-notice disarm, which edits sent notices and sends nothing new.
+    assert set(delivery.URGENT_EVENTS) | {"broadcast.deliver"} == set(DELIVERABLE_EVENTS) | {
+        delivery.REVIEW_NOTICE_CLOSED
+    }
     assert not set(delivery.URGENT_EVENTS) & set(delivery.BULK_EVENTS)
 
 

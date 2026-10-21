@@ -9,12 +9,12 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from flexvpn.ledger import LineInput, create_entry, post_entry
 from flexvpn.models import (
     AcceptedPayment,
-    AmountReservation,
     JournalEntry,
     LedgerAccount,
     OrderFunding,
@@ -36,6 +36,29 @@ from flexvpn.wallet import lock_wallets
 
 if TYPE_CHECKING:
     from flexvpn.paid_checkout import VerifiedAvailability
+
+
+class ReceiptAlreadyUsed(ValueError):
+    """These receipt bytes already funded another payment; says nothing about that payment."""
+
+    code = "receipt_already_used"
+
+    def __init__(self) -> None:
+        super().__init__(self.code)
+
+
+def reused_receipts(session: Session, attempt_id: UUID) -> list[UUID]:
+    """Receipts of this attempt whose exact bytes already funded an accepted payment."""
+    return list(
+        session.scalars(
+            select(PaymentReceipt.id)
+            .join(
+                PaymentReceiptConsumption,
+                PaymentReceiptConsumption.checksum_sha256 == PaymentReceipt.checksum_sha256,
+            )
+            .where(PaymentReceipt.attempt_id == attempt_id)
+        )
+    )
 
 
 def accounting_account(session: Session, code: str, classification: str) -> UUID:
@@ -81,12 +104,21 @@ def _bank_payment(
     actor_id: UUID | None,
     purpose: str,
     bank_reference: str | None,
+    excluded: frozenset[UUID] = frozenset(),
 ) -> AcceptedPayment:
-    receipts = list(
-        session.scalars(select(PaymentReceipt).where(PaymentReceipt.attempt_id == attempt.id))
-    )
+    receipts = [
+        r
+        for r in session.scalars(
+            select(PaymentReceipt).where(PaymentReceipt.attempt_id == attempt.id)
+        )
+        if r.id not in excluded
+    ]
     if not receipts or review.decision is not None:
         raise ValueError("Open review with durable receipts required")
+    # Evidence is single-use: a reused file never funds a second payment. Checked first for a
+    # clean domain error; the unique checksum stays the last line of defence below.
+    if set(reused_receipts(session, attempt.id)) - excluded:
+        raise ReceiptAlreadyUsed()
     if event_id:
         event = session.get(SmsEvent, event_id, with_for_update=True)
         if event is None or event.is_test or event.event_type != "sms:received":
@@ -108,12 +140,20 @@ def _bank_payment(
     if event_id:
         session.add(SmsEvidenceConsumption(event_id=event_id, payment_id=payment.id))
     distinct_receipts = {r.checksum_sha256: r for r in receipts}
-    session.add_all(
-        PaymentReceiptConsumption(
-            receipt_id=r.id, payment_id=payment.id, checksum_sha256=r.checksum_sha256
-        )
-        for r in distinct_receipts.values()
-    )
+    try:
+        with session.begin_nested():
+            session.add_all(
+                PaymentReceiptConsumption(
+                    receipt_id=r.id, payment_id=payment.id, checksum_sha256=r.checksum_sha256
+                )
+                for r in distinct_receipts.values()
+            )
+            session.flush()
+    except IntegrityError as exc:
+        constraint = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+        if constraint != "payment_receipt_consumptions_checksum_sha256_key":
+            raise
+        raise ReceiptAlreadyUsed() from None
     return payment
 
 
@@ -127,6 +167,7 @@ def settle_order(
     actor_id: UUID | None = None,
     bank_reference: str | None = None,
     verification: "VerifiedAvailability | None" = None,
+    excluded_receipts: frozenset[UUID] = frozenset(),
 ) -> OrderSettlement:
     with session.begin_nested():
         order = lock_order(session, order_id)
@@ -235,6 +276,7 @@ def settle_order(
                 actor_id,
                 "ORDER",
                 bank_reference,
+                excluded_receipts,
             )
             session.add(
                 PaymentAllocation(
@@ -263,14 +305,10 @@ def settle_order(
         if attempt and review:
             attempt.status, attempt.closed_at = "accepted", now(session)
             session.flush()
-            reservation = session.scalar(
-                select(AmountReservation)
-                .where(AmountReservation.attempt_id == attempt.id)
-                .with_for_update()
-            )
-            assert reservation is not None
-            if reservation.status == "held":
-                reservation.status, reservation.released_at = "released", now(session)
+            from flexvpn.payments import release_amount
+
+            # Paid early, the amount stays exclusive until its own deadline.
+            release_amount(session, attempt)
             review.decision = "ACCEPT" if actor_id else "AUTO_ACCEPT"
             review.actor_admin_id, review.actual_amount_rial, review.decided_at = (
                 actor_id,
@@ -314,6 +352,7 @@ def credit_cash(
     event_id: UUID | None,
     actor_id: UUID,
     bank_reference: str | None,
+    excluded_receipts: frozenset[UUID] = frozenset(),
 ) -> AcceptedPayment:
     wallets = lock_wallets(session, user_id)
     cash = next(w for w in wallets if w.source == "cash")
@@ -343,6 +382,7 @@ def credit_cash(
         actor_id,
         "CASH_WALLET",
         bank_reference,
+        excluded_receipts,
     )
     post_entry(session, entry.id)
     review.decision, review.actor_admin_id = "CASH_CREDIT", actor_id
@@ -397,6 +437,7 @@ def settle_topup(
     event_id: UUID | None = None,
     actor_id: UUID | None = None,
     bank_reference: str | None = None,
+    excluded_receipts: frozenset[UUID] = frozenset(),
 ) -> AcceptedPayment:
     """Credit a verified exact top-up payment to cash, then its frozen bonus as promotion.
 
@@ -447,19 +488,15 @@ def settle_topup(
             actor_id,
             "TOPUP",
             bank_reference,
+            excluded_receipts,
         )
         post_entry(session, entry.id)
         current = now(session)
         attempt.status, attempt.closed_at = "accepted", current
         session.flush()
-        reservation = session.scalar(
-            select(AmountReservation)
-            .where(AmountReservation.attempt_id == attempt.id)
-            .with_for_update()
-        )
-        assert reservation is not None
-        if reservation.status == "held":
-            reservation.status, reservation.released_at = "released", current
+        from flexvpn.payments import release_amount
+
+        release_amount(session, attempt)
         review.decision = "ACCEPT" if actor_id else "AUTO_ACCEPT"
         review.actor_admin_id, review.actual_amount_rial, review.decided_at = (
             actor_id,

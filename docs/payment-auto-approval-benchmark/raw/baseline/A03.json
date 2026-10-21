@@ -1,0 +1,101 @@
+{
+ "id": "A03",
+ "group": "decision",
+ "title": "finite stock sold to another buyer after expiry",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500011,
+   "uplift": 10,
+   "base": 500001,
+   "destination": "8cef304a-daad-4d9d-9d51-3a7948c106fc",
+   "deadline": 900.0
+  },
+  "Z": {
+   "ok": true,
+   "at": 1860,
+   "amount": 500011,
+   "uplift": 10,
+   "base": 500001,
+   "destination": "8cef304a-daad-4d9d-9d51-3a7948c106fc",
+   "deadline": 2760.0
+  }
+ },
+ "transfers": {
+  "pay-Z": {
+   "owner": "Z",
+   "tau": 1920,
+   "sms": 1925,
+   "event": "50b1f03f-2197-47d1-84a8-5b7161531b19",
+   "processed": true,
+   "ms": 60.87,
+   "statements": 42,
+   "reasons": [
+    "MULTIPLE_CANDIDATES"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {
+  "accept-X": "conflict:Select linked bank evidence for its single-use claim"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Z": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 33.96,
+   "statements": 15
+  },
+  "Z": {
+   "processed": true,
+   "ms": 33.67,
+   "statements": 32
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "MULTIPLE_CANDIDATES",
+    "NO_SMS",
+    "RECEIPT_LATE"
+   ]
+  },
+  "Z": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "MULTIPLE_CANDIDATES",
+    "NO_SMS",
+    "RECEIPT_LATE"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0,
+  "Z": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

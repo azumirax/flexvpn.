@@ -55,6 +55,7 @@ from flexvpn.models import (
     RefundCase,
     ReviewSmsEvidence,
     ServiceOrder,
+    SmsDestinationMapping,
     SmsDevice,
     SmsEvent,
     SmsPolicy,
@@ -926,6 +927,85 @@ def save_mapping(data: MappingInput, session: Database, actor: CurrentAdmin) -> 
     ):
         raise LookupError("Destination or device not found")
     return Reference(id=sms_config.map_destination(session, actor, **data.model_dump()))
+
+
+@router.get("/payments/mappings")
+def list_mappings(
+    request: Request, session: Database, actor: CurrentAdmin
+) -> list[dict[str, object]]:
+    """Every SMS mapping, enabled or not, identified by masked card digits; never a hash."""
+    sms_config.authorize(session, actor, PermissionCode.SMS_READ)
+    files = _files(request)
+    rows = session.execute(
+        select(SmsDestinationMapping, SmsDevice, BankDestination, Bank)
+        .join(SmsDevice, SmsDevice.id == SmsDestinationMapping.device_id)
+        .join(BankDestination, BankDestination.id == SmsDestinationMapping.destination_id)
+        .join(Bank, Bank.id == BankDestination.bank_id)
+        .order_by(SmsDevice.label, SmsDestinationMapping.sim_number, SmsDestinationMapping.id)
+    ).all()
+    # Two enabled mappings receiving the same account on one SIM make credits ambiguous.
+    shared: dict[tuple[UUID, int, str], int] = {}
+    for mapping, *_ in rows:
+        if mapping.enabled:
+            slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
+            shared[slot] = shared.get(slot, 0) + 1
+    from flexvpn.payment_matching import device_health
+
+    settings, current = sms_config.policy(session), sms_config.now(session)
+    parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
+    masks: dict[UUID, object] = {}
+    result: list[dict[str, object]] = []
+    for mapping, device, destination, bank in rows:
+        if destination.id not in masks:
+            masks[destination.id] = _masked(files, destination.details_file_id, destination.kind)[
+                "number_masked"
+            ]
+        slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
+        parser = parsers.get(bank.id)
+        # Same rule as the device health view; a disabled mapping never matches.
+        effective = (
+            "OFF"
+            if not mapping.enabled or parser is None or parser.mode == "OFF"
+            else "AUTO"
+            if parser.mode == "AUTO"
+            and not parser.suspended
+            and settings.verification_mode == "SMS_ASSISTED"
+            and device_health(device, current, settings) == "ONLINE"
+            else "MANUAL"
+            if parser.mode == "AUTO"
+            else "SHADOW"
+        )
+        result.append(
+            {
+                "id": mapping.id,
+                "enabled": mapping.enabled,
+                "device_id": device.id,
+                "device_label": device.label,
+                "sim_number": mapping.sim_number,
+                "destination_id": destination.id,
+                "destination_kind": destination.kind,
+                "number_masked": masks[destination.id],
+                "bank_name": bank.name,
+                "destination_active": destination.is_active,
+                "payment_eligible": destination.payment_eligible,
+                "ambiguous": mapping.enabled and shared.get(slot, 0) > 1,
+                "effective_mode": effective,
+            }
+        )
+    return result
+
+
+class MappingStateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+    expected_enabled: bool = Field(strict=True)
+
+
+@router.post("/payments/mappings/{mapping_id}/state", status_code=204)
+def mapping_state(
+    mapping_id: UUID, data: MappingStateInput, session: Database, actor: CurrentAdmin
+) -> None:
+    sms_config.set_mapping_state(session, actor, mapping_id, **data.model_dump())
 
 
 class SmsSummary(BaseModel):

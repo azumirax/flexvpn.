@@ -380,8 +380,11 @@ def test_payment_decisions_keep_exact_permissions_and_decide_once(
     reject = DecisionInput(action="REJECT", note="رسید نامرتبط")
     domain.decide_review(rejecter, review_id, reject, key="tg-1")
     domain.decide_review(rejecter, review_id, reject, key="tg-1")  # double tap replay
-    # A later, different decision attempt cannot overturn the first.
-    domain.decide_review(rejecter, review_id, DecisionInput(action="REJECT", note="b"), key="tg-2")
+    # A later, different decision attempt cannot overturn the first and is told so.
+    with pytest.raises(ValueError, match="already_decided"):
+        domain.decide_review(
+            rejecter, review_id, DecisionInput(action="REJECT", note="b"), key="tg-2"
+        )
     card = domain.review_card(rejecter, review_id)
     assert card.decision == "REJECT" and card.allowed == ()
     with Session(engine) as s:
@@ -849,7 +852,9 @@ def test_wrong_accept_amount_is_rejected_by_the_review_workflow(
     asyncio.run(quick._confirm(cbq("x"), state, params, "t", "t", "qp:0"))
     tap = cbq(callbacks(rendered.await_args.args[2])[0])
     asyncio.run(quick.execute(tap, actor, domain, state))
-    tap.answer.assert_awaited_with("این عملیات در وضعیت فعلی ممکن نیست.", show_alert=True)
+    # The coded refusal is shown in Persian, not a generic failure.
+    expected = quick.DECISION_ERRORS["exact_amount_required"]
+    tap.answer.assert_awaited_with(expected, show_alert=True)
     with Session(engine) as s:
         assert s.get(PaymentReview, review_id).decision is None
 
