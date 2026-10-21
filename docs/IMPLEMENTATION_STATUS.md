@@ -53,6 +53,21 @@ The duplicate, oversell and ledger-imbalance gates were 0 in both runs.
 - Admin Web `admin-web.mjs`, `typecheck` and `eslint` clean.
 - Alembic up/down/up and `check` clean.
 
+**Release-gate pass (2026-10-21).** Verification against `RELEASE_NOW_DEFER_LATER_20261020.fa.md` §A found four defects, fixed in `2f8500d` with regression tests:
+- An SMS that arrived before its order now never settles that order (wrong-payer risk when the bank clock runs ahead).
+- The quote's 24 h horizon now matches the matcher's.
+- REJECT/CASH_CREDIT on an older attempt keeps the stock unit held for the order's live attempt.
+- ACCEPT on an order that another attempt already paid returns `409 order_already_paid`.
+
+The last two predate this branch. New tests: `test_release_gate_{quotes,matching,evidence,e2e,upgrade_migration}.py`. These cover:
+- 1/4/10 concurrent buyers and equal totals from different prices;
+- the 24 h boundary to the second, and creation/deadline minutes;
+- disabled or unmapped SMS routes, and sold-out rollback;
+- one HTTP-to-Telegram purchase with provider/worker retries, and an offline device;
+- a 0027→0029 upgrade with in-flight payments and legacy policies.
+
+The benchmark was rerun at `2f8500d`: 61/61, all scenarios unchanged. Full-suite results for the final revision are recorded below once the run completes. Runbook: [LIVE_PAYMENT_RELEASE_RUNBOOK_20261021.fa.md](LIVE_PAYMENT_RELEASE_RUNBOOK_20261021.fa.md).
+
 **Known limitation.** When two causally plausible payers share a credit (amount reuse across a minute, or an unpaid prior holder who engaged within 24 h), it stays manual: the bank SMS carries no payer reference.
 
 **Still unverified:** real Telegram clients, the physical SMS phone, and an owner-run real low-value payment.
