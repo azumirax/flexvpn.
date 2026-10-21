@@ -1,5 +1,8 @@
 # تحویل کامل پروژه برای ادامه در چت جدید — اصلاح پرداخت واقعی و SMS Gateway
 
+**پرامپت نهایی جدید (مرجع اجرایی فعلی و دارای طرح Ping تطبیقی):** [`docs/prompts/CLAUDE_FINAL_PAYMENT_SMS_ADAPTIVE_PING_20261021.txt`](prompts/CLAUDE_FINAL_PAYMENT_SMS_ADAPTIVE_PING_20261021.txt) — این نسخه شامل تصمیم تأییدشده مدیریت واریزهای بی‌سفارش برای کیف پول نقدی نیز هست؛ از پرامپت Markdown قدیمی جدیدتر است. محدودیت upstream Android 1.77.0 و تمایز پایش ۵ثانیه‌ای سرور با Ping ۵ثانیه‌ای واقعی گوشی در آن توضیح داده شده است.
+
+
 **مرجع ثابت برای چت جدید:** [Issue #46 — START HERE](https://github.com/azumirax/flexvpn./issues/46)؛ [Draft PR #45 — دو سند در شاخه مستندات](https://github.com/azumirax/flexvpn./pull/45).  
 
 **تاریخ ثبت:** ۲۰۲۶-۱۰-۲۱ (۱۴۰۵/۰۷/۲۹)  
