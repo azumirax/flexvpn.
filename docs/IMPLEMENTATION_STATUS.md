@@ -1,5 +1,38 @@
 # Implementation status
 
+## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — IMPLEMENTED on branch, pending owner review
+
+**Authorization and scope.**
+- Owner's Stage 0 approval of 2026-10-21, with four conditions.
+- Branch `fix/payment-sms-40-44` from `main` `0195cca`. No merge, deployment, main-server migration, phone setting change or real-money test.
+- Rules: [FLEXVPN_SPEC §4.4](../FLEXVPN_SPEC.md).
+- Release checklist: [RELEASE_CHECKLIST_PAYMENT_SMS_20261021.fa.md](RELEASE_CHECKLIST_PAYMENT_SMS_20261021.fa.md).
+
+**Migration `0030_payment_sms_reliability`.**
+- Additive.
+- New tables: append-only reconciliations and notes, `sms_device_pings`, incidents and per-admin notices.
+- `sms_evidence_consumptions` names exactly one effect (payment or reconciliation), with a deferred coherence trigger.
+- `payment_attempts` and `sms_devices` are unchanged.
+- The downgrade is guarded.
+- `test_payment_sms_reliability_migration.py` covers 0029 → 0030 → 0029 → 0030 with history, plus every consumption path spending an SMS exactly once.
+
+| Issue | Fix (FIXED (local) = tested on this branch, not live-verified) | Evidence |
+| --- | --- | --- |
+| #40 | Telemetry never gates AUTO and never creates reviews. Evidence gates are rechecked: device disabled, sender/bank, mapping, parser, timing, receipt, single use. | `test_sms_eligibility.py`, v2 V01–V13 |
+| #41 | Exact-amount, same-card attribution only; the newest-holder policy; «واریزهای بدون سفارش همخوان» with notes and guarded CASH reconciliation (exact rial amount, bank verification, reason, confirmation, permission, idempotency, two-admin race). | `test_deposit_attribution.py` (120 arrival permutations), v2 W/R groups |
+| #42 | SMS-ready cards are quoted first; a last-resort manual card shows the manual-review notice; immediate `NO_SMS_ROUTE` review; hourly admin alert; readiness shown on the banks page. | `test_sms_ready_checkout.py`, v2 C group |
+| #43 | Mapping and card states are independent; explicit card restore with stale-checked `409`. | `test_destination_restore.py` |
+| #44 | Server-inferred connectivity (70/115 s, configurable); one editable message per episode and admin; 60-minute stability rule; snapshot refresh; Ping jobs removed (condition 4). | `test_sms_connectivity.py`, `bench_ping_volume.py`, [analysis](SMS_CONNECTIVITY_AND_PING_COST_20261021.md) |
+
+**Benchmarks.** See [2026-10-21/README](payment-auto-approval-benchmark/2026-10-21/README.md).
+- v2 (the owner's 2026-10-21 policies): 13/38 → 34/38, with 26/26 eligible payments AUTO and 0 cross-amount links. The 4 remaining failures are a documented defect in the pre-committed scorer; every functional check in them passes.
+- v1 (2026-10-20 oracle, unchanged): 54/61. All 43 eligible payments are AUTO. The 7 differences are the new owner policies, including 4 wrong-payer attributions (Ali/Reza) that the owner accepted.
+
+**Open / not verified.**
+- Physical phone, live Telegram edits and real low-value payments: they need the owner's separate approval.
+- Live latency for the 70/115 s thresholds.
+- Reducing Ping evidence storage needs an owner decision.
+
 ## Live payment auto-approval recovery and Admin CRUD — 2026-10-20 — IMPLEMENTED on branch, pending owner review
 
 **Authorization and scope.**
