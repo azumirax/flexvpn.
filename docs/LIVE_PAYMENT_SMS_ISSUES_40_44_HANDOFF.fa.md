@@ -1,6 +1,6 @@
 # تحویل کامل پروژه برای ادامه در چت جدید — اصلاح پرداخت واقعی و SMS Gateway
 
-**پرامپت نهایی جدید (مرجع اجرایی فعلی و دارای طرح Ping تطبیقی):** [`docs/prompts/CLAUDE_FINAL_PAYMENT_SMS_ADAPTIVE_PING_20261021.txt`](prompts/CLAUDE_FINAL_PAYMENT_SMS_ADAPTIVE_PING_20261021.txt) — این نسخه شامل تصمیم تأییدشده مدیریت واریزهای بی‌سفارش برای کیف پول نقدی نیز هست؛ از پرامپت Markdown قدیمی جدیدتر است. محدودیت upstream Android 1.77.0 و تمایز پایش ۵ثانیه‌ای سرور با Ping ۵ثانیه‌ای واقعی گوشی در آن توضیح داده شده است.
+**پرامپت نهایی جدید (مرجع اجرایی فعلی، سازگار با Ping ثابت SMS Gateway موجود):** [`docs/prompts/CLAUDE_FINAL_PAYMENT_SMS_STOCK_GATEWAY_20261021.txt`](prompts/CLAUDE_FINAL_PAYMENT_SMS_STOCK_GATEWAY_20261021.txt) — این نسخه شامل شارژ دستی کیف پول نقدی از واریز بدون سفارش با بررسی بانک است و همه طرح‌های Ping تطبیقیِ پشتیبانی‌نشده در گوشی از آن حذف شده‌اند. Ping گوشی ثابت و قابل تنظیم است؛ سرور فقط بر اساس دریافت واقعی Ping/SMS و گذشت مهلت، وضعیت اتصال را استنباط می‌کند.
 
 
 **مرجع ثابت برای چت جدید:** [Issue #46 — START HERE](https://github.com/azumirax/flexvpn./issues/46)؛ [Draft PR #45 — دو سند در شاخه مستندات](https://github.com/azumirax/flexvpn./pull/45).  
