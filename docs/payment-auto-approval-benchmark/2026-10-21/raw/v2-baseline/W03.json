@@ -1,0 +1,108 @@
+{
+ "id": "W03",
+ "group": "attribution",
+ "title": "production shape: exact credit with Ping warn, unrelated 210,000 two minutes later",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500771,
+   "uplift": 770,
+   "base": 500001,
+   "destination": "b7fdee55-e789-424b-9f6e-3ea498f79eea",
+   "deadline": 920.0,
+   "manual": null
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "73755771-5eab-4bb5-87ff-6d9997fce4ed",
+   "processed": true,
+   "ms": 50.01,
+   "statements": 55,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "DEVICE_OFFLINE"
+   ],
+   "processing": "REVIEW",
+   "links": 1,
+   "outcome": "REVIEW"
+  },
+  "u210000": {
+   "owner": null,
+   "tau": 240,
+   "sms": 245,
+   "event": "2e194ef6-360a-4ab8-840a-85aa103010a6",
+   "processed": true,
+   "ms": 40.45,
+   "statements": 48,
+   "reasons": [
+    "AMOUNT_MISMATCH",
+    "DEVICE_OFFLINE",
+    "NO_CANDIDATE"
+   ],
+   "processing": "REVIEW",
+   "links": 1,
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "b7fdee55-e789-424b-9f6e-3ea498f79eea"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 25.84,
+   "statements": 20
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "AMOUNT_MISMATCH",
+    "ATTEMPT_EXPIRED",
+    "DEVICE_OFFLINE",
+    "NO_CANDIDATE"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 1
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0,
+  "u210000": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 1
+ }
+}

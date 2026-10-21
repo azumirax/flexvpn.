@@ -1,0 +1,186 @@
+{
+ "id": "W02",
+ "group": "attribution",
+ "title": "3 invoices, 5 deposits, reversed arrival",
+ "fixture_version": "2026-10-21.1",
+ "policy": "ex",
+ "quotes": {
+  "A": {
+   "ok": true,
+   "at": 10,
+   "amount": 100100,
+   "uplift": 100,
+   "base": 100000,
+   "destination": "20468dd7-773a-4fcc-b868-f53cf79d7a0a",
+   "deadline": 910.0,
+   "manual": null
+  },
+  "B": {
+   "ok": true,
+   "at": 20,
+   "amount": 50200,
+   "uplift": 200,
+   "base": 50000,
+   "destination": "20468dd7-773a-4fcc-b868-f53cf79d7a0a",
+   "deadline": 920.0,
+   "manual": null
+  },
+  "C": {
+   "ok": true,
+   "at": 30,
+   "amount": 800150,
+   "uplift": 150,
+   "base": 800000,
+   "destination": "20468dd7-773a-4fcc-b868-f53cf79d7a0a",
+   "deadline": 930.0,
+   "manual": null
+  }
+ },
+ "transfers": {
+  "pay-A": {
+   "owner": "A",
+   "tau": 120,
+   "sms": 125,
+   "event": "af7ef42f-8eef-4d4d-952f-15cf517e9ac2",
+   "processed": true,
+   "ms": 109.96,
+   "statements": 85,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:A"
+  },
+  "pay-C": {
+   "owner": "C",
+   "tau": 130,
+   "sms": 135,
+   "event": "2c1379ab-3b23-47b6-bf73-f5fb78efc712",
+   "processed": true,
+   "ms": 73.8,
+   "statements": 85,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:C"
+  },
+  "pay-B": {
+   "owner": "B",
+   "tau": 140,
+   "sms": 145,
+   "event": "19da14a1-09bf-44ca-ab54-6e0bf35df129",
+   "processed": true,
+   "ms": 70.69,
+   "statements": 85,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:B"
+  },
+  "u4010": {
+   "owner": null,
+   "tau": 150,
+   "sms": 155,
+   "event": "6c5d7af0-ac5a-4c3e-84c6-6397f9ddd129",
+   "processed": true,
+   "ms": 25.16,
+   "statements": 33,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  },
+  "u100020": {
+   "owner": null,
+   "tau": 160,
+   "sms": 165,
+   "event": "f1e635a5-0a71-42c0-91de-a69d8ed7f6c4",
+   "processed": true,
+   "ms": 23.34,
+   "statements": 33,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "A": "ok",
+  "B": "ok",
+  "C": "ok"
+ },
+ "claims": {},
+ "ticks": 6,
+ "cards": [
+  "20468dd7-773a-4fcc-b868-f53cf79d7a0a"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "A": {
+   "processed": true,
+   "ms": 24.2,
+   "statements": 17
+  },
+  "B": {
+   "processed": true,
+   "ms": 19.45,
+   "statements": 17
+  },
+  "C": {
+   "processed": true,
+   "ms": 17.43,
+   "statements": 17
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "A": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "B": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "C": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  }
+ },
+ "review_notices": {
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ "settlements": {
+  "A": 1,
+  "B": 1,
+  "C": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-A": 0,
+  "pay-C": 0,
+  "pay-B": 0,
+  "u4010": 0,
+  "u100020": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

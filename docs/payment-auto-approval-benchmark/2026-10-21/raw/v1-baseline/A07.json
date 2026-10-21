@@ -1,0 +1,99 @@
+{
+ "id": "A07",
+ "group": "decision",
+ "title": "consumed SMS linked to an old review must not trap the admin",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "fcfbca7f-af0b-4356-b32f-ae3bab646c52",
+   "deadline": 900.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 1860,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "fcfbca7f-af0b-4356-b32f-ae3bab646c52",
+   "deadline": 2760.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 1920,
+   "sms": 1925,
+   "event": "a91d0ed8-6278-4af2-b66f-a2a3f37c99e6",
+   "processed": true,
+   "ms": 43.16,
+   "statements": 47,
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ],
+   "processing": "SETTLED",
+   "outcome": "MANUAL:Y",
+   "settled_deadline": 2760.0
+  }
+ },
+ "decisions": {
+  "accept-Y": "ok",
+  "accept-X": "ok"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 16.7,
+   "statements": 17
+  },
+  "Y": {
+   "processed": true,
+   "ms": 29.49,
+   "statements": 39
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "ACCEPT",
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS",
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  },
+  "Y": {
+   "decision": "ACCEPT",
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}
