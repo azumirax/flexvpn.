@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -15,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_payments import attempt, data, setup, submit  # noqa: F401
 
-from flexvpn import payments
+from flexvpn import payments, sms_gateway
 from flexvpn.models import (
     AcceptedPayment,
     AmountReservation,
@@ -140,10 +141,10 @@ def body(amount, *, at=None, account=ACCOUNT):
     )
 
 
-def new_attempt(engine, data, monkeypatch):
+def new_attempt(engine, data, monkeypatch, back=65):
     original = payments._now
     with monkeypatch.context() as patch:
-        patch.setattr(payments, "_now", lambda session: original(session) - timedelta(seconds=65))
+        patch.setattr(payments, "_now", lambda session: original(session) - timedelta(seconds=back))
         with Session(engine) as session, session.begin():
             return attempt(session, data)
 
@@ -172,7 +173,8 @@ def test_auto_settlement_and_duplicate_delivery(
         assert count(session, AcceptedPayment) == count(session, OrderSettlement) == 1
         assert session.get(ServiceOrder, order.id).status == "paid"
         assert session.scalar(select(PaymentAttempt.status)) == "accepted"
-        assert session.scalar(select(AmountReservation.status)) == "released"
+        # Paid amounts stay exclusive until their own deadline.
+        assert session.scalar(select(AmountReservation.status)) == "held"
         assert session.scalar(select(SmsProcessing.outcome)) == "SETTLED"
         assert count(session, PaymentReceiptConsumption) == 1
         assert (
@@ -296,7 +298,7 @@ def test_cash_credit_toman_override_single_use(
     with Session(engine) as session, session.begin():
         review = session.scalar(select(PaymentReview))
         rid = review.id
-        with pytest.raises(ValueError, match="override"):
+        with pytest.raises(ValueError, match="amount_mismatch"):
             decide_review(
                 session,
                 phase2_owner.principal,
@@ -320,13 +322,15 @@ def test_cash_credit_toman_override_single_use(
         decide_review(session, phase2_owner.principal, rid, decision, key="cash")
     with Session(engine) as session, session.begin():
         decide_review(session, phase2_owner.principal, rid, decision, key="cash")
-        decide_review(
-            session,
-            phase2_owner.principal,
-            rid,
-            DecisionInput(action="REJECT", note="Stale action"),
-            key="stale",
-        )
+        # A stale contradictory action is reported, never a silent "success".
+        with pytest.raises(ValueError, match="already_decided"):
+            decide_review(
+                session,
+                phase2_owner.principal,
+                rid,
+                DecisionInput(action="REJECT", note="Stale action"),
+                key="stale",
+            )
         balances = {w.source: w.posted_balance_rial for w in read_wallets(session, data.actor)}
         assert balances == {"cash": 3000000, "promotional": 0}
         assert session.get(ServiceOrder, order.id).status == "reserved"
@@ -515,11 +519,20 @@ def test_concurrent_financial_decisions(
                     actual_amount_rial=view.expected_amount_rial,
                 )
             )
-            with Session(engine) as session, session.begin():
-                decide_review(session, actor, rid, decision, key=f"decision-{index}")
+            try:
+                with Session(engine) as session, session.begin():
+                    decide_review(session, actor, rid, decision, key=f"decision-{index}")
+            except ValueError as error:
+                # The loser is told the review was already decided; nothing changed.
+                assert str(error) == "already_decided"
+                return "conflict"
+            return "ok"
+        return "matcher"
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(run, range(2)))
+        outcomes = list(pool.map(run, range(2)))
+    if race != "matcher_admin":
+        assert sorted(outcomes) == ["conflict", "ok"]
     with Session(engine) as session:
         assert count(session, AcceptedPayment) == 1
         assert count(session, OrderSettlement) == (0 if race == "cash_admins" else 1)
@@ -635,24 +648,14 @@ def test_timely_receipt_delivery_grace(
 ):
     from test_payments import configure
 
-    import flexvpn.payment_matching as matching
-
-    configure(engine, phase2_owner, window_seconds=70, sms_grace_seconds=900)
-    order, view = new_attempt(engine, data, monkeypatch)
+    # Grace runs from the deadline to the SMS reaching the gateway. The transfer minute lies
+    # wholly inside [created_at, deadline), so only the late SMS arrival is in question.
+    configure(engine, phase2_owner, window_seconds=130, sms_grace_seconds=900 if in_grace else 0)
+    order, view = new_attempt(engine, data, monkeypatch, back=125)
     submit(engine, setup, data, view)
-    actual_now = datetime.now(UTC)
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            matching,
-            "now",
-            lambda session: actual_now + timedelta(seconds=10 if in_grace else 1000),
-        )
-        # Keep a current healthy heartbeat relative to matcher evaluation time.
-        with Session(engine) as session, session.begin():
-            session.get(SmsDevice, sms_setup).last_heartbeat_at = actual_now + timedelta(
-                seconds=10 if in_grace else 1000
-            )
-        deliver(engine, setup, sms_setup, body=body(view.expected_amount_rial))
+    time.sleep(max(0.0, (view.deadline - datetime.now(UTC)).total_seconds()) + 0.2)
+    at = view.created_at + timedelta(seconds=61)
+    deliver(engine, setup, sms_setup, body=body(view.expected_amount_rial, at=at))
     with Session(engine) as session:
         assert count(session, AcceptedPayment) == int(in_grace)
         if not in_grace:
@@ -1116,21 +1119,31 @@ def test_new_bank_purchase_keeps_available_wallet_funds(engine, setup, data, pha
         assert {w.posted_balance_rial for w in read_wallets(session, data.actor)} == {900000}
 
 
-def test_historical_amount_reuse_never_automatically_settles(
-    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+@pytest.mark.parametrize("engaged", [False, True])
+def test_reused_amount_settles_only_without_an_engaged_prior_holder(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch, engaged
 ):
     from test_payments import configure, expired
 
-    _, old = expired(engine, data, phase2_owner)
-    configure(engine, phase2_owner, window_seconds=900)
-    _, fresh = new_attempt(engine, data, monkeypatch)
+    _, old = expired(engine, data, phase2_owner, max_uplift_toman=1)
+    if engaged:
+        with Session(engine) as session, session.begin():
+            payments.create_late_claim(session, data.actor, old.public_token, key="late")
+    configure(engine, phase2_owner, window_seconds=900, max_uplift_toman=1)
+    _, fresh = new_attempt(engine, data, monkeypatch, back=0)
     assert fresh.expected_amount_rial == old.expected_amount_rial
     submit(engine, setup, data, fresh)
-    event = deliver(engine, setup, sms_setup, body=body(fresh.expected_amount_rial))
+    # Bank minute strictly after the new quote and the old window; as in reality, its SMS
+    # reaches the server after that minute begins (an earlier arrival bounds the transfer).
+    at = fresh.created_at + timedelta(seconds=61)
+    with monkeypatch.context() as patch:
+        patch.setattr(sms_gateway, "now", lambda session: at + timedelta(seconds=5))
+        event = deliver(engine, setup, sms_setup, body=body(fresh.expected_amount_rial, at=at))
     with Session(engine) as session:
-        assert count(session, AcceptedPayment) == 0
-        assert "MULTIPLE_CANDIDATES" in session.get(SmsProcessing, event).reasons
-        assert count(session, PaymentReview) == 2
+        assert count(session, AcceptedPayment) == int(not engaged)
+        if engaged:
+            # The earlier holder engaged with that exact number and may have paid it late.
+            assert "PRIOR_HOLDER_MAY_HAVE_PAID" in session.get(SmsProcessing, event).reasons
 
 
 def test_test_sender_cannot_be_promoted_or_consume_production_evidence(
@@ -1163,7 +1176,7 @@ def test_test_sender_cannot_be_promoted_or_consume_production_evidence(
 def test_same_receipt_bytes_cannot_fund_two_payments(
     engine, setup, data, phase2_owner, monkeypatch
 ):
-    from sqlalchemy.exc import IntegrityError
+    from flexvpn.payment_settlement import ReceiptAlreadyUsed
 
     for index in range(2):
         _, view = new_attempt(engine, data, monkeypatch)
@@ -1190,7 +1203,7 @@ def test_same_receipt_bytes_cannot_fund_two_payments(
                 )
 
         if index:
-            with pytest.raises(IntegrityError):
+            with pytest.raises(ReceiptAlreadyUsed):
                 accept()
         else:
             accept()

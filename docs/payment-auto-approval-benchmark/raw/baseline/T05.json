@@ -1,0 +1,79 @@
+{
+ "id": "T05",
+ "group": "ambiguous",
+ "title": "transfer a minute after deadline with an earlier receipt",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 30,
+   "amount": 500011,
+   "uplift": 10,
+   "base": 500001,
+   "destination": "c66c1862-5d5b-446a-b3d1-51ee3aaf84df",
+   "deadline": 930.0
+  }
+ },
+ "transfers": {
+  "late": {
+   "owner": "X",
+   "tau": 990,
+   "sms": 995,
+   "event": "75fa5ac2-ae5c-4d6a-869b-717550db47b0",
+   "processed": true,
+   "ms": 64.75,
+   "statements": 43,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "BANK_TIME_OUTSIDE_WINDOW",
+    "RESERVATION_REUSED",
+    "SMS_LATE"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 24.68,
+   "statements": 15
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "BANK_TIME_OUTSIDE_WINDOW",
+    "NO_SMS",
+    "RECEIPT_LATE",
+    "RESERVATION_REUSED",
+    "SMS_LATE"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

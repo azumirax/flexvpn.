@@ -6,7 +6,7 @@ import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
-import { buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
+import { MAX_UPLIFT_TOMAN, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
 import { bpsToPercent, exactTomanToRials, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
@@ -122,7 +122,9 @@ function PaymentSettings() {
                   <input dir="ltr" inputMode="numeric" value={current.initialUplift} onChange={(e) => set({ initialUplift: e.target.value })} />
                 </Field>
                 <Field label="گام افزایش (تومان)"><input dir="ltr" inputMode="numeric" value={current.step} onChange={(e) => set({ step: e.target.value })} /></Field>
-                <Field label="سقف افزایش (تومان)"><input dir="ltr" inputMode="numeric" value={current.maxUplift} onChange={(e) => set({ maxUplift: e.target.value })} /></Field>
+                <Field label="سقف افزایش (تومان)" help={{ title: "سقف افزایش", text: "حداکثر مجاز ۱٬۵۰۰ تومان. پیشنهاد: شروع ۱، گام ۱، سقف ۱٬۵۰۰؛ تا برای هر کارت مبلغ‌های یکتای کافی و غیرپشت‌سرهم وجود داشته باشد.", warning: "سقف کوچک‌تر یعنی مبلغ‌های کمتر؛ اگر همه در حال استفاده باشند، مشتری پیام «موقتاً در دسترس نیست» می‌بیند." }}>
+                  <input dir="ltr" inputMode="numeric" value={current.maxUplift} onChange={(e) => set({ maxUplift: e.target.value })} />
+                </Field>
                 <Field label="حداکثر حجم رسید (مگابایت)"><input dir="ltr" inputMode="numeric" value={current.receiptMb} onChange={(e) => set({ receiptMb: e.target.value })} /></Field>
               </div>
               <div className="row">
@@ -132,6 +134,7 @@ function PaymentSettings() {
                   </label>
                 ))}
               </div>
+              {data.max_uplift_toman > MAX_UPLIFT_TOMAN ? <Notice tone="warn">سیاست فعلی سقفی بالاتر از ۱٬۵۰۰ تومان دارد؛ مبلغ‌ها حداکثر تا ۱٬۵۰۰ تومان پیشنهاد می‌شوند. برای انتشار نسخهٔ جدید، سقف را اصلاح کنید.</Notice> : null}
               <Publish
                 title="انتشار سیاست پرداخت"
                 summary="از این پس پرداخت‌های جدید با این مقادیر ساخته می‌شوند؛ پرداخت‌های در جریان تغییر نمی‌کنند."

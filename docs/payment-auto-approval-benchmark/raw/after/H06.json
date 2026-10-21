@@ -1,0 +1,105 @@
+{
+ "id": "H06",
+ "group": "eligible",
+ "title": "late SMS for timely transfer after the amount was reused",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "38f24636-3678-4640-a220-2edc4c3a3563",
+   "deadline": 920.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 930,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "38f24636-3678-4640-a220-2edc4c3a3563",
+   "deadline": 1830.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 1020,
+   "sms": 1024,
+   "event": "c1c080b7-cad3-4522-a292-32d3d2b95ce9",
+   "processed": true,
+   "ms": 48.41,
+   "statements": 48,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Y",
+   "settled_deadline": 1830.0
+  },
+  "pay-X": {
+   "owner": "X",
+   "tau": 600,
+   "sms": 1320,
+   "event": "72c0cc79-5abb-4a1d-8f00-d4a8c0a3a089",
+   "processed": true,
+   "ms": 561.75,
+   "statements": 204,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 920.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 21.46,
+   "statements": 17
+  },
+  "Y": {
+   "processed": true,
+   "ms": 34.31,
+   "statements": 39
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  },
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

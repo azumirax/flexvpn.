@@ -474,6 +474,8 @@ for (const [method, path] of [
 for (const [method, path] of [
   ["POST", "providers/connections"], ["POST", `providers/connections/${uuid}/details`], ["GET", "providers/operations"],
   ["POST", `catalog/products/${uuid}/selection`], ["GET", `auto-renew/${uuid}`], ["POST", `auto-renew/${uuid}/pause`],
+  ["GET", "payments/mappings"], ["POST", `payments/mappings/${uuid}/state`],
+  ["POST", `customer-controls/broadcasts/${uuid}/stop`],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 assert.equal(machineCode("auth_configuration"), "auth_configuration");
 assert.equal(machineCode("Provider endpoint requires HTTPS"), null);
@@ -613,6 +615,8 @@ assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
   assert.equal(broadcastPhase({ expanded: false, pending: 0 }), "preparing");
   assert.equal(broadcastPhase({ expanded: true, pending: 3 }), "sending");
   assert.equal(broadcastPhase({ expanded: true, pending: 0 }), "finished");
+  // A stopped broadcast reads as stopped even while skipped recipients drain from the queue.
+  assert.equal(broadcastPhase({ expanded: true, pending: 4, stopped_at: "2026-10-20T10:00:00Z" }), "stopped");
   const item = { queued: 10, sent: 5, failed: 1, uncertain: 1, skipped: 1, pending: 2 };
   assert.deepEqual(segments(item).map((s) => [s.key, s.value]), [["sent", 5], ["failed", 1], ["uncertain", 1], ["skipped", 1], ["pending", 2]]);
   assert.equal(resolvedShare(item), 0.8);
@@ -736,6 +740,16 @@ assert.equal(bpsToPercent(500), "5");
   assert.deepEqual(buildDecision({ ...base, action: "REJECT", amount: "999" }, 1).payload, { action: "REJECT", note: "بررسی شد" });
   assert.equal(buildDecision({ ...base, action: "REJECT", note: "  " }, 1).ok, false);
   assert.equal(buildDecision({ ...base, action: "ACCEPT", amount: "1", smsEventId: "x" }, 10).ok, false);
+  // D: an already-used receipt is set aside only explicitly, with a written reason.
+  const receipt = "11111111-2222-4333-8444-555555555555";
+  const excluded = { ...base, action: "ACCEPT", amount: "12345.6", excludedReceipts: [receipt] };
+  assert.equal(buildDecision({ ...excluded, exclusionReason: "short" }, 123_456).ok, false);
+  assert.deepEqual(buildDecision({ ...excluded, exclusionReason: "  Separate deposit on statement " }, 123_456).payload, {
+    action: "ACCEPT", note: "بررسی شد", actual_amount_rial: 123_456,
+    excluded_receipt_ids: [receipt], exclusion_reason: "Separate deposit on statement",
+  });
+  assert.equal(buildDecision({ ...excluded, excludedReceipts: ["x"], exclusionReason: "Separate deposit" }, 123_456).ok, false);
+  assert.deepEqual(buildDecision({ ...excluded, action: "REJECT", exclusionReason: "Separate deposit" }, 1).payload, { action: "REJECT", note: "بررسی شد" });
 }
 {
   const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf", "evil/type"] });
@@ -745,6 +759,14 @@ assert.equal(bpsToPercent(500), "5");
   });
   assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
   assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
+  // Owner ceiling: 1,500 toman is accepted, anything above is rejected (never clamped).
+  const capped = { windowMinutes: "15", smsGraceMinutes: "15", lateWindowMinutes: "60", initialUplift: "1", step: "1", maxUplift: "1500", receiptMb: "8", types: ["image/png"] };
+  assert.equal(buildPaymentPolicy(capped).payload.max_uplift_toman, 1500);
+  for (const field of ["maxUplift", "initialUplift", "step"]) {
+    const result = buildPaymentPolicy({ ...capped, [field]: "1501", ...(field === "initialUplift" ? { maxUplift: "1501" } : {}) });
+    assert.equal(result.ok, false, field);
+    assert.match(result.error, /۱٬۵۰۰/);
+  }
   // Approved refund defaults: 24 h and 200 MB decimal.
   assert.deepEqual(buildRefundPolicy({ enabled: false, hours: "24", trafficMb: "200", text: "" }).payload, {
     enabled: false, time_seconds: 86_400, traffic_bytes: 200_000_000, policy_text: "",

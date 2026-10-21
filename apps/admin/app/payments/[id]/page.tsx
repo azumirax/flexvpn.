@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { BackLink, CustomerName, Money, ShortId, useCan, type CustomerRef } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useDirtyGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
-import { DECISIONS, ORDER_KIND, REVIEW_REASONS, SMS_CATEGORY, buildDecision, type DecisionForm } from "../../../lib/finance";
+import { ATTEMPT_STATUS, DECISIONS, DEVICE_HEALTH, ORDER_KIND, REVIEW_REASONS, SMS_CATEGORY, buildDecision, type DecisionForm } from "../../../lib/finance";
 import { dateTime, label } from "../../../lib/format";
 import { exactTomanToRials, formatTomanExact, wholeToman } from "../../../lib/money";
 
@@ -17,9 +17,13 @@ interface SmsEvidence {
   sender: string | null;
   device_received_at: string | null;
   ingested_at: string;
+  bank_at?: string | null;
   is_test: boolean;
   parsed: { category?: string; amount_rial?: number | null; reason?: string } | null;
   mode: string;
+  consumed?: boolean;
+  // A genuine, unspent bank credit that this decision may use.
+  selectable?: boolean;
 }
 interface Review {
   id: string;
@@ -33,6 +37,14 @@ interface Review {
   sms: SmsEvidence[];
   late_claim_at: string | null;
   reasons: string[];
+  reason_seen_at?: Record<string, string>;
+  attempt_status?: string;
+  attempt_created_at?: string | null;
+  receipt_types?: string[];
+  receipt_reused?: string[];
+  receipt_exclusions?: { receipt_id: string; reason: string; created_at: string }[];
+  device_health?: string[];
+  unlinked_credits?: number;
   decision: string | null;
   actor_admin_id: string | null;
   note: string | null;
@@ -83,10 +95,13 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
   const allowed = ACTIONS.filter((item) => can(item.permission)).map((item) =>
     review.topup_id ? { ...item, ...TOPUP_TEXT[item.action] } : item,
   );
-  const production = review.sms.filter((sms) => !sms.is_test);
+  // Only genuine unspent bank credits can fund a decision; used, test or non-credit SMS never
+  // force a choice, so an independently verified no-SMS decision stays possible.
+  const usable = review.sms.filter((sms) => sms.selectable);
+  const reused = review.receipt_reused ?? [];
   const [form, setForm] = useState<DecisionForm>({
-    action: allowed[0]?.action ?? "REJECT", note: "", amount: "", smsEventId: production.length === 1 ? production[0].event_id : "",
-    bankReference: "", overrideReason: "",
+    action: allowed[0]?.action ?? "REJECT", note: "", amount: "", smsEventId: usable.length === 1 ? usable[0].event_id : "",
+    bankReference: "", overrideReason: "", excludedReceipts: [], exclusionReason: "",
   });
   const [confirm, setConfirm] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -95,25 +110,36 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
 
   const whole = wholeToman(form.amount);
   const enteredRial = form.action === "ACCEPT" ? exactTomanToRials(form.amount) : whole === null ? null : whole * 10;
-  const selected = production.find((sms) => sms.event_id === form.smsEventId);
-  const credits = production.filter((sms) => sms.parsed?.category === "CREDIT" && typeof sms.parsed.amount_rial === "number");
+  const selected = usable.find((sms) => sms.event_id === form.smsEventId);
+  const credits = usable.filter((sms) => typeof sms.parsed?.amount_rial === "number");
+  const noSms = form.action !== "REJECT" && (!usable.length || form.smsEventId === "none");
   const mismatch =
     form.action === "ACCEPT"
-      ? typeof selected?.parsed?.amount_rial === "number" && selected.parsed.category === "CREDIT" && selected.parsed.amount_rial !== enteredRial
+      ? typeof selected?.parsed?.amount_rial === "number" && selected.parsed.amount_rial !== enteredRial
       : form.action === "CASH_CREDIT" && enteredRial !== null && credits.some((sms) => sms.parsed?.amount_rial !== enteredRial);
-  const needsSms = form.action !== "REJECT" && review.sms.length > 0;
+  const needsSms = form.action !== "REJECT" && usable.length > 0;
+  const needsReason = mismatch || (needsSms && form.smsEventId === "none");
+  const excluded = form.excludedReceipts ?? [];
   const choice = allowed.find((item) => item.action === form.action)!;
+  const payloadForm = (): DecisionForm => ({
+    ...form,
+    smsEventId: form.smsEventId === "none" ? "" : form.smsEventId,
+    excludedReceipts: form.action === "REJECT" ? [] : excluded,
+  });
+  const toggleExcluded = (id: string) =>
+    setForm({ ...form, excludedReceipts: excluded.includes(id) ? excluded.filter((item) => item !== id) : [...excluded, id] });
 
   const open = () => {
-    const built = buildDecision(form, review.expected_amount_rial);
+    const built = buildDecision(payloadForm(), review.expected_amount_rial);
     if (!built.ok) return setProblem(built.error);
-    if (needsSms && !form.smsEventId) return setProblem("پیامک بانکی مرتبط را انتخاب کنید؛ هر پیامک فقط یک‌بار قابل استفاده است.");
-    if (mismatch && !form.overrideReason.trim()) return setProblem("مبلغ با پیامک بانکی متفاوت است؛ دلیل نادیده‌گرفتن را بنویسید.");
+    if (needsSms && !form.smsEventId) return setProblem("پیامک بانکی مرتبط را انتخاب کنید، یا «بدون پیامک» را برگزینید؛ هر پیامک فقط یک‌بار قابل استفاده است.");
+    if (needsReason && !form.overrideReason.trim())
+      return setProblem(mismatch ? "مبلغ با پیامک بانکی متفاوت است؛ دلیل نادیده‌گرفتن را بنویسید." : "بنویسید چرا پیامک‌های پیوست‌شده مربوط به این واریز نیست و واریز را چگونه در حساب بانکی بررسی کردید.");
     setProblem(null);
     setConfirm(true);
   };
   const submit = async () => {
-    const built = buildDecision(form, review.expected_amount_rial);
+    const built = buildDecision(payloadForm(), review.expected_amount_rial);
     if (!built.ok) return;
     const result = await action.run("POST", `/api/admin/payments/reviews/${review.id}/decision`, built.payload);
     if (result.ok) {
@@ -129,6 +155,7 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
       : form.action === "CASH_CREDIT"
         ? `مبلغ ${enteredRial !== null ? formatTomanExact(enteredRial) : "—"} به کیف پول نقدی مشتری اضافه می‌شود و سفارش تسویه نمی‌شود. این تصمیم قطعی است.`
         : "این مورد رد می‌شود و هیچ مبلغی جابه‌جا نمی‌شود.";
+  const caution = noSms ? " بدون پیامک بانکی: فقط اگر همین واریز را مستقیم در حساب بانکی دیده‌اید تأیید کنید." : "";
 
   return (
     <section className="card stack">
@@ -155,22 +182,44 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
           >
             <input dir="ltr" inputMode="decimal" autoComplete="off" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
           </Field>
-          {production.length ? (
+          {usable.length ? (
             <Field label="پیامک بانکی مرتبط">
               <select value={form.smsEventId} onChange={(e) => setForm({ ...form, smsEventId: e.target.value })}>
                 <option value="">انتخاب کنید</option>
-                {production.map((sms) => (
+                {usable.map((sms) => (
                   <option key={sms.event_id} value={sms.event_id}>
                     {label(SMS_CATEGORY, sms.parsed?.category)} · {typeof sms.parsed?.amount_rial === "number" ? formatTomanExact(sms.parsed.amount_rial) : "بدون مبلغ"} · {dateTime(sms.device_received_at ?? sms.ingested_at)}
                   </option>
                 ))}
+                <option value="none">بدون پیامک — واریز را مستقیم در حساب بانکی دیده‌ام</option>
               </select>
             </Field>
           ) : null}
-          {mismatch ? (
-            <Field label="دلیل پذیرش با وجود اختلاف با پیامک (لازم)">
+          {noSms ? <Notice tone="warn">پیامک بانکی برای این تصمیم استفاده نمی‌شود؛ رسید به‌تنهایی اثبات پرداخت نیست. فقط اگر همین واریز را مستقیم در حساب بانکی دیده‌اید ادامه دهید.</Notice> : null}
+          {needsReason ? (
+            <Field label={mismatch ? "دلیل پذیرش با وجود اختلاف با پیامک (لازم)" : "چرا پیامک‌های پیوست‌شده مربوط به این واریز نیست؟ (لازم)"}>
               <input value={form.overrideReason} maxLength={2000} onChange={(e) => setForm({ ...form, overrideReason: e.target.value })} />
             </Field>
+          ) : null}
+          {reused.length ? (
+            <fieldset className="stack">
+              <legend>رسید تکراری</legend>
+              <Notice tone="warn">فایل این رسید قبلاً برای پرداخت دیگری استفاده شده است. فقط اگر واریز جداگانهٔ همین سفارش را مستقیم در حساب بانکی دیده‌اید، رسید تکراری را کنار بگذارید و دلیل را بنویسید؛ سابقهٔ رسید حذف نمی‌شود.</Notice>
+              {reused.map((id) => {
+                const index = review.receipt_ids.indexOf(id);
+                return (
+                  <label key={id} className="row">
+                    <input type="checkbox" checked={excluded.includes(id)} onChange={() => toggleExcluded(id)} />
+                    <span>کنار گذاشتن رسید ارسال‌شده در {dateTime(review.receipt_times[index])}</span>
+                  </label>
+                );
+              })}
+              {excluded.length ? (
+                <Field label="دلیل کنار گذاشتن رسید تکراری (لازم، دست‌کم ۱۰ نویسه)">
+                  <input value={form.exclusionReason ?? ""} maxLength={2000} onChange={(e) => setForm({ ...form, exclusionReason: e.target.value })} />
+                </Field>
+              ) : null}
+            </fieldset>
           ) : null}
           <Field label="شمارهٔ پیگیری بانکی (اختیاری)" help={{ title: "شمارهٔ پیگیری", text: "در صورت ثبت، همان شماره برای پرداخت دیگری روی همین حساب قابل استفاده نیست." }}>
             <input dir="ltr" value={form.bankReference} maxLength={200} onChange={(e) => setForm({ ...form, bankReference: e.target.value })} />
@@ -189,7 +238,7 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
       {confirm ? (
         <ConfirmDialog
           title={choice.title}
-          summary={summary}
+          summary={summary + caution}
           confirmLabel="ثبت قطعی تصمیم"
           danger={form.action === "REJECT"}
           busy={action.busy}
@@ -242,9 +291,32 @@ export default function ReviewDetail() {
                     <dt>مبلغ دقیق مورد انتظار</dt><dd><strong><Money rial={data.expected_amount_rial} /></strong></dd>
                     <dt>مهلت پرداخت</dt><dd>{dateTime(data.deadline)}</dd>
                     {data.late_claim_at ? (<><dt>ادعای دیرهنگام</dt><dd>{dateTime(data.late_claim_at)}</dd></>) : null}
-                    <dt>علت بررسی</dt>
-                    <dd>{data.reasons.length ? data.reasons.map((reason) => label(REVIEW_REASONS, reason)).join("، ") : "بررسی دستی"}</dd>
+                    <dt>علت ثبت‌شده <HelpTip title="سابقهٔ علت" text="هر علت با زمانی که نخستین بار ثبت شد نمایش داده می‌شود و بعداً تغییر نمی‌کند؛ وضعیت فعلی جداگانه در زیر آمده است." /></dt>
+                    <dd>
+                      {data.reasons.length ? (
+                        <ul className="list-plain">
+                          {data.reasons.map((reason) => (
+                            <li key={reason}>
+                              {label(REVIEW_REASONS, reason)}
+                              {data.reason_seen_at?.[reason] ? <span className="muted"> · {dateTime(data.reason_seen_at[reason])}</span> : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : "بررسی دستی"}
+                    </dd>
                   </dl>
+                </section>
+                <section className="card">
+                  <h2>وضعیت فعلی</h2>
+                  <dl className="facts">
+                    {data.attempt_created_at ? (<><dt>ثبت سفارش پرداخت</dt><dd>{dateTime(data.attempt_created_at)}</dd></>) : null}
+                    {data.attempt_status ? (<><dt>وضعیت پرداخت</dt><dd>{label(ATTEMPT_STATUS, data.attempt_status)}</dd></>) : null}
+                    <dt>گوشی پیامک این کارت</dt>
+                    <dd>{data.device_health?.length ? data.device_health.map((health) => label(DEVICE_HEALTH, health)).join("، ") : "گوشی‌ای به این کارت متصل نیست"}</dd>
+                  </dl>
+                  {data.unlinked_credits ? (
+                    <Notice tone="warn">{data.unlinked_credits} پیامک واریز با همین مبلغ روی همین کارت در بازهٔ این پرداخت رسیده که به این بررسی پیوست نشده است؛ پیش از تصمیم، صفحهٔ پیامک‌ها را بررسی کنید.</Notice>
+                  ) : null}
                 </section>
                 <section className="card stack">
                   <h2>
@@ -257,8 +329,10 @@ export default function ReviewDetail() {
                         <Badge tone={sms.is_test ? "neutral" : sms.parsed?.category === "CREDIT" ? "good" : "bad"}>
                           {sms.is_test ? "آزمایشی" : label(SMS_CATEGORY, sms.parsed?.category)}
                         </Badge>
+                        {sms.consumed ? <Badge tone="neutral">استفاده‌شده</Badge> : null}
                         <span>{typeof sms.parsed?.amount_rial === "number" ? formatTomanExact(sms.parsed.amount_rial) : "بدون مبلغ"}</span>
-                        <span className="muted">{dateTime(sms.device_received_at ?? sms.ingested_at)}</span>
+                        {sms.bank_at ? <span className="muted">زمان بانک: {dateTime(sms.bank_at)}</span> : null}
+                        <span className="muted">رسیدن: {dateTime(sms.device_received_at ?? sms.ingested_at)}</span>
                         {can("sms.read") ? <Link href={`/sms/${sms.event_id}`}>جزئیات</Link> : null}
                       </li>
                     ))}
@@ -273,6 +347,12 @@ export default function ReviewDetail() {
                       {data.actual_amount_rial ? (<><dt>مبلغ</dt><dd><Money rial={data.actual_amount_rial} /></dd></>) : null}
                       {data.note ? (<><dt>توضیح</dt><dd>{data.note}</dd></>) : null}
                       <dt>ثبت‌کننده</dt><dd>{data.actor_admin_id ? "ادمین" : "سیستم"}</dd>
+                      {data.receipt_exclusions?.map((item) => (
+                        <Fragment key={item.receipt_id}>
+                          <dt>رسید تکراری کنارگذاشته</dt>
+                          <dd>{item.reason} <span className="muted">· {dateTime(item.created_at)}</span></dd>
+                        </Fragment>
+                      ))}
                     </dl>
                   </section>
                 ) : (
@@ -283,7 +363,11 @@ export default function ReviewDetail() {
                 <h2>رسیدهای ارسالی</h2>
                 {data.receipt_ids.length === 0 ? <p className="muted">رسیدی ارسال نشده است.</p> : null}
                 {data.receipt_ids.map((receipt, index) => (
-                  <ReceiptPreview key={receipt} reviewId={data.id} receiptId={receipt} at={data.receipt_times[index]} />
+                  <div key={receipt} className="stack">
+                    {data.receipt_reused?.includes(receipt) ? <Badge tone="bad">فایل تکراری: قبلاً برای پرداخت دیگری استفاده شده</Badge> : null}
+                    {data.receipt_types?.[index] === "late" ? <Badge tone="warn">رسید دیرهنگام</Badge> : null}
+                    <ReceiptPreview reviewId={data.id} receiptId={receipt} at={data.receipt_times[index]} />
+                  </div>
                 ))}
               </section>
             </div>

@@ -29,6 +29,7 @@ from flexvpn_ops import (
 from flexvpn_ops import ports as port_tools
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.manifest import Instance
+from flexvpn_ops.notification_metrics import NOTIFICATION_SQL
 from flexvpn_ops.system import CommandError, Runner
 from flexvpn_ops.ui import UI, Abort
 
@@ -753,7 +754,8 @@ PAYMENT_SQL = {
     "Pending wallet top-ups": "SELECT count(*) FROM wallet_topups WHERE status = 'pending'",
     "Accepted payments (24 h)": "SELECT count(*) FROM accepted_payments WHERE created_at > now() - interval '24 hours'",
     "SMS events received (24 h)": "SELECT count(*) FROM sms_events WHERE received_at > now() - interval '24 hours'",
-    "Undelivered notifications": "SELECT count(*) FROM outbox_events WHERE status IN ('pending','processing','failed')",
+    # Telegram notices and internal background work are counted separately (BUG-006).
+    **NOTIFICATION_SQL,
 }
 
 

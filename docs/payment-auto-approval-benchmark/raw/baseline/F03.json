@@ -1,0 +1,77 @@
+{
+ "id": "F03",
+ "group": "fraud",
+ "title": "replayed SMS (same gateway message)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500011,
+   "uplift": 10,
+   "base": 500001,
+   "destination": "e7a85544-b1a2-4eb8-a49d-c51809441a2a",
+   "deadline": 910.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "9bba9a36-1c3c-47d8-968d-7522fc6d0bdb",
+   "processed": true,
+   "ms": 77.92,
+   "statements": 43,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 910.0
+  },
+  "replay": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 120,
+   "outcome": "DEDUPLICATED",
+   "event": "9bba9a36-1c3c-47d8-968d-7522fc6d0bdb"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 162.3,
+   "statements": 97
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

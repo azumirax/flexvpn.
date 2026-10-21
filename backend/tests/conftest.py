@@ -15,6 +15,22 @@ from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.models import Base, Permission
 
 
+class LowestChoice:
+    """Deterministic stand-in for the random quote draw: always the cheapest candidate."""
+
+    def choice(self, values: list[int]) -> int:
+        return min(values)
+
+
+@pytest.fixture(autouse=True)
+def deterministic_quotes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Quote randomness is tested explicitly with a seeded generator (test_payment_ownership);
+    # everything else keeps reproducible amounts.
+    from flexvpn import payments
+
+    monkeypatch.setattr(payments, "QUOTE_RANDOM", LowestChoice())
+
+
 @pytest.fixture
 def bootstrap_config() -> BootstrapConfig:
     return BootstrapConfig(
@@ -118,13 +134,19 @@ def legacy_inventory_schema(
     # Historical 0012 catalogs predate provisioning-profile publication gates.
     monkeypatch.setattr(catalog, "_configured_version", lambda: true())
 
-    # Current payment queries name payment_attempts.topup_id and outer-join wallet_topups (0024).
-    # The 0012 schema gets a NULL column and an empty table, removed before the first real
-    # migration step of the test.
+    # Current payment queries name payment_attempts.topup_id and outer-join wallet_topups (0024),
+    # rank quotes by customer_payment_sessions (0024) and record review reason times (0028).
+    # The 0012 schema gets NULL/empty stand-ins, removed before the first real migration step.
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE payment_attempts ADD COLUMN topup_id uuid"))
         connection.execute(
             text("CREATE TABLE wallet_topups (id uuid PRIMARY KEY, user_id uuid, status text)")
+        )
+        connection.execute(
+            text("CREATE TABLE customer_payment_sessions (id uuid PRIMARY KEY, attempt_id uuid)")
+        )
+        connection.execute(
+            text("ALTER TABLE payment_reviews ADD COLUMN reason_seen_at jsonb DEFAULT '{}'")
         )
     shim = [True]
 
@@ -135,6 +157,10 @@ def legacy_inventory_schema(
                 with engine.begin() as connection:
                     connection.execute(text("ALTER TABLE payment_attempts DROP COLUMN topup_id"))
                     connection.execute(text("DROP TABLE wallet_topups"))
+                    connection.execute(text("DROP TABLE customer_payment_sessions"))
+                    connection.execute(
+                        text("ALTER TABLE payment_reviews DROP COLUMN reason_seen_at")
+                    )
             return run(*args, **kwargs)
 
         return wrapper

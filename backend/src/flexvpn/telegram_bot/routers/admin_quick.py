@@ -28,6 +28,7 @@ from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.inventory import SoldOut
+from flexvpn.payment_reasons import DECISION_ERRORS, REVIEW_REASON_LABELS
 from flexvpn.payment_review import DecisionInput
 from flexvpn.telegram_bot.admin_quick import (
     LOW_STOCK_UNITS,
@@ -140,26 +141,7 @@ DECISION_LABEL = {
     "CASH_CREDIT": "شارژ کیف پول نقدی",
     "REJECT": "رد پرداخت",
 }
-REVIEW_REASONS = {
-    "AMOUNT_MISMATCH": "مبلغ پیامک با مبلغ سفارش برابر نیست",
-    "ATTEMPT_EXPIRED": "مهلت پرداخت تمام شده بود",
-    "BANK_TIME_OUTSIDE_WINDOW": "زمان بانکی خارج از مهلت",
-    "DESTINATION_AMBIGUOUS": "حساب مقصد مبهم",
-    "DEVICE_OFFLINE": "گوشی پیامک آفلاین",
-    "MANUAL_MODE": "حالت بررسی دستی",
-    "MULTIPLE_CANDIDATES": "چند سفارش هم‌خوان",
-    "NO_CANDIDATE": "سفارش هم‌خوان پیدا نشد",
-    "NO_SMS": "پیامک واریز دریافت نشد",
-    "NO_VALID_RECEIPT": "رسید معتبر به‌موقع نیست",
-    "ORDER_CLOSED": "سفارش بسته شده بود",
-    "PARSER_DRIFT": "تحلیل‌گر پیامک معلق است",
-    "PARSER_SHADOW_MODE": "تحلیل‌گر در حالت آزمایشی",
-    "RECEIPT_LATE": "رسید دیرهنگام",
-    "RESERVATION_REUSED": "مبلغ رزرو قبلاً استفاده شده",
-    "SENDER_OR_BANK_OFF": "فرستنده یا بانک غیرفعال",
-    "SMS_LATE": "پیامک دیرهنگام",
-    "LATE_CLAIM": "ادعای پرداخت دیرهنگام",
-}
+REVIEW_REASONS = REVIEW_REASON_LABELS
 SMS_CATEGORY = {
     "CREDIT": "واریز",
     "DEBIT": "برداشت",
@@ -239,6 +221,9 @@ def _error_text(error: Exception) -> str:
         return DENIED
     if isinstance(error, SoldOut):
         return "موجودی این پلن تمام شده است."
+    code = getattr(error, "code", None)
+    if isinstance(code, str) and code in DECISION_ERRORS:
+        return DECISION_ERRORS[code]
     if isinstance(error, IdempotencyConflict):
         return EXPIRED
     if isinstance(error, OperationInProgress):
@@ -263,6 +248,24 @@ def _parts(callback: CallbackQuery, prefix: str, count: int) -> list[str]:
     if len(parts) != count + 1 or parts[0] != prefix:
         raise ValueError("Malformed callback")
     return parts[1:]
+
+
+def _notice_origin(callback: CallbackQuery, prefix: str, count: int) -> tuple[list[str], bool]:
+    """Parts of a callback that may end in ``:n`` (tapped on a retained admin notice)."""
+    data = callback.data or ""
+    notice = data.endswith(":n")
+    parts = data.removesuffix(":n").split(":") if notice else data.split(":")
+    if len(parts) != count + 1 or parts[0] != prefix:
+        raise ValueError("Malformed callback")
+    return parts[1:], notice
+
+
+async def _from_notice(callback: CallbackQuery) -> Message | CallbackQuery:
+    """A notice stays in chat untouched: its follow-up screen is a new message below it."""
+    if isinstance(callback.message, Message):
+        await answer(callback)
+        return callback.message
+    return callback
 
 
 def _uuid(callback: CallbackQuery, prefix: str) -> UUID:
@@ -1387,9 +1390,14 @@ async def review_detail(
     callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
 ) -> None:
     try:
-        await show_review(callback, customer, bot_domain, _uuid(callback, "qpr"))
+        (packed,), notice = _notice_origin(callback, "qpr", 1)
+        review_id = unpack_uuid(packed)
     except ValueError:
         await answer(callback, INVALID, show_alert=True)
+        return
+    event = await _from_notice(callback) if notice else callback
+    try:
+        await show_review(event, customer, bot_domain, review_id)
     except _Stop:
         return
 
@@ -1405,7 +1413,7 @@ async def decision_start(
     state: FSMContext,
 ) -> None:
     try:
-        packed, letter = _parts(callback, "qpd", 2)
+        (packed, letter), notice = _notice_origin(callback, "qpd", 2)
         action = ACTIONS[letter]
         review_id = unpack_uuid(packed)
         card = await _load(callback, bot_domain.review_card, customer, review_id)
@@ -1422,7 +1430,8 @@ async def decision_start(
         )
         return
     draft = {"kind": "pay", "review": str(review_id), "action": action}
-    await _pay_next(callback, state, card, draft)
+    # From a notice, the wizard opens below it; it still ends in the explicit final confirm.
+    await _pay_next(await _from_notice(callback) if notice else callback, state, card, draft)
 
 
 async def _pay_next(
@@ -1432,9 +1441,11 @@ async def _pay_next(
     action = draft["action"]
     back = cb("qpr", card.id)
     head = f"<b>{DECISION_LABEL[action]}</b>\n{_who(card.customer)}\n"
-    production = [sms for sms in card.sms if not sms.is_test]
+    # Only genuine unconsumed bank credits can fund a decision; test, non-credit or already used
+    # SMS never force a choice, so independently verified no-SMS acceptance stays possible.
+    usable = [sms for sms in card.sms if sms.selectable]
     if action != "REJECT":
-        if card.sms and "sms" not in draft:
+        if usable and "sms" not in draft:
             draft["id"] = new_nonce()
             await state.set_state(AdminQuick.choose)
             await state.update_data(qd=draft)
@@ -1447,12 +1458,27 @@ async def _pay_next(
                     )
                 ]
                 for index, sms in enumerate(card.sms, start=1)
-                if not sms.is_test
+                if sms.selectable
             ]
-            text = head + "پیامک بانکی مرتبط را انتخاب کنید؛ هر پیامک فقط یک‌بار قابل استفاده است."
-            if not production:
-                text = head + "فقط پیامک آزمایشی ثبت شده است؛ این تصمیم از اینجا ممکن نیست."
+            rows.append(
+                [button("بدون پیامک (حساب را مستقیم دیده‌ام)", callback_data=f"qps:{draft['id']}:0")]
+            )
+            text = head + (
+                "پیامک بانکی مرتبط را انتخاب کنید؛ هر پیامک فقط یک‌بار قابل استفاده است.\n"
+                "اگر این پیامک‌ها مربوط به واریز دیگری است، «بدون پیامک» را بزنید."
+            )
             await _render(event, text, _nav(rows, back, 3))
+            return
+        if usable and draft.get("sms") is None and not draft.get("override"):
+            await _ask_text(
+                event,
+                state,
+                draft,
+                "override",
+                head + "بدون پیامک: بنویسید چرا پیامک‌های پیوست‌شده مربوط به این واریز نیست و "
+                "واریز را چگونه مستقیم در حساب بانکی بررسی کردید.",
+                back,
+            )
             return
         if "amount" not in draft:
             label = (
@@ -1477,12 +1503,8 @@ async def _pay_next(
                 back,
             )
             return
-        selected = next((sms for sms in production if str(sms.event_id) == draft.get("sms")), None)
-        credits = [
-            sms.amount_rial
-            for sms in production
-            if sms.category == "CREDIT" and sms.amount_rial is not None
-        ]
+        selected = next((sms for sms in usable if str(sms.event_id) == draft.get("sms")), None)
+        credits = [sms.amount_rial for sms in usable if sms.amount_rial is not None]
         mismatch = (
             selected is not None
             and selected.category == "CREDIT"
@@ -1537,6 +1559,10 @@ async def _pay_next(
     else:
         summary = "این پرداخت <b>رد</b> می‌شود و هیچ مبلغی جابه‌جا نمی‌شود."
     extra = []
+    if action != "REJECT" and not draft.get("sms"):
+        extra.append(
+            "⚠️ بدون پیامک بانکی: فقط اگر همین واریز را مستقیم در حساب بانکی دیده‌اید تأیید کنید."
+        )
     if draft.get("bank"):
         extra.append(f"شمارهٔ پیگیری: <code>{safe(draft['bank'])}</code>")
     if draft.get("override"):
@@ -1563,17 +1589,18 @@ async def decision_sms(
         draft_id, index = _parts(callback, "qps", 2)
         draft = await _draft(state, draft_id, "pay")
         card = await _load(callback, bot_domain.review_card, customer, UUID(draft["review"]))
-        if not index.isdigit() or int(index) < 1:
+        if not index.isdigit():
             raise ValueError("Bad index")
-        sms = card.sms[int(index) - 1]
-        if sms.is_test:
-            raise ValueError("Test evidence")
+        # 0 = no SMS: the admin verified the deposit directly in the bank account.
+        sms = card.sms[int(index) - 1] if int(index) else None
+        if sms is not None and not sms.selectable:
+            raise ValueError("Evidence not selectable")
     except (ValueError, IndexError):
         await answer(callback, EXPIRED, show_alert=True)
         return
     except _Stop:
         return
-    draft["sms"] = str(sms.event_id)
+    draft["sms"] = str(sms.event_id) if sms else None
     await _pay_next(callback, state, card, draft)
 
 
@@ -2130,7 +2157,11 @@ async def execute(
     except (*DENIED_ERRORS, LookupError, ValueError) as error:
         if isinstance(error, DENIED_ERRORS):
             await state.clear()
-        await answer(callback, _error_text(error), show_alert=True)
+        text = _error_text(error)
+        if params.get("kind") == "pay" and isinstance(error, SoldOut):
+            # Nothing was paid or consumed; say how the admin can resolve it.
+            text = DECISION_ERRORS["plan_sold_out"]
+        await answer(callback, text, show_alert=True)
         return
     # Keep the finished intent so a late double tap re-shows the result instead of an error.
     await state.set_state(None)

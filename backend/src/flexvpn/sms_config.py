@@ -260,3 +260,34 @@ def map_destination(
     session.flush()
     audit(session, actor, AuditTarget.SMS_MAPPING, row.id)
     return row.id
+
+
+def set_mapping_state(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    mapping_id: UUID,
+    *,
+    enabled: bool,
+    expected_enabled: bool,
+) -> None:
+    """Disable or re-enable one mapping by its ID; the account digits are never asked again.
+
+    The account hash, SIM and device stay as recorded: changing identity to force a match is
+    not possible here. A state other than ``expected_enabled`` means a stale screen.
+    """
+    from flexvpn.admin_directory import ManagementError, Stale
+
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    pipeline_lock(session)
+    if type(enabled) is not bool or type(expected_enabled) is not bool:
+        raise ValueError("Invalid mapping state")
+    if enabled == expected_enabled:
+        raise ManagementError("unchanged")
+    row = session.get(SmsDestinationMapping, mapping_id, with_for_update=True)
+    if row is None:
+        raise LookupError("Mapping not found")
+    if row.enabled != expected_enabled:
+        raise Stale()
+    row.enabled = enabled
+    session.flush()
+    audit(session, actor, AuditTarget.SMS_MAPPING, row.id)

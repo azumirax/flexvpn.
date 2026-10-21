@@ -22,14 +22,36 @@ export const FULFILLMENT_FILTER: Record<string, string> = {
 export const DECISIONS: Record<string, string> = {
   ACCEPT: "تأیید برای سفارش", AUTO_ACCEPT: "تأیید خودکار", CASH_CREDIT: "واریز به کیف پول نقدی", REJECT: "رد / نامرتبط",
 };
+// Same texts as backend flexvpn/payment_reasons.py (Telegram); a backend test keeps them equal.
 export const REVIEW_REASONS: Record<string, string> = {
-  AMOUNT_MISMATCH: "مبلغ پیامک با مبلغ سفارش برابر نیست", ATTEMPT_EXPIRED: "مهلت پرداخت تمام شده بود",
-  BANK_TIME_OUTSIDE_WINDOW: "زمان بانکی خارج از مهلت", DESTINATION_AMBIGUOUS: "حساب مقصد مبهم",
-  DEVICE_OFFLINE: "گوشی پیامک آفلاین", MANUAL_MODE: "حالت بررسی دستی", MULTIPLE_CANDIDATES: "چند سفارش هم‌خوان",
-  NO_CANDIDATE: "سفارش هم‌خوان پیدا نشد", NO_SMS: "پیامک واریز دریافت نشد", NO_VALID_RECEIPT: "رسید معتبر به‌موقع نیست",
-  ORDER_CLOSED: "سفارش بسته شده بود", PARSER_DRIFT: "تحلیل‌گر پیامک معلق است", PARSER_SHADOW_MODE: "تحلیل‌گر در حالت آزمایشی",
-  RECEIPT_LATE: "رسید دیرهنگام", RESERVATION_REUSED: "مبلغ رزرو قبلاً استفاده شده", SENDER_OR_BANK_OFF: "فرستنده یا بانک غیرفعال",
-  SMS_LATE: "پیامک دیرهنگام", LATE_CLAIM: "ادعای پرداخت دیرهنگام",
+  AMOUNT_MISMATCH: "مبلغ پیامک با مبلغ سفارش برابر نیست",
+  ATTEMPT_EXPIRED: "مهلت پرداخت تمام شده بود",
+  BANK_TIME_AT_CREATION: "واریز در همان دقیقهٔ ثبت سفارش؛ شاید پیش از سفارش بوده",
+  BANK_TIME_AT_DEADLINE: "واریز در دقیقهٔ پایان مهلت و پیامک پس از مهلت رسید",
+  BANK_TIME_INCONSISTENT: "زمان واریز پیامک با زمان دریافت آن هم‌خوان نیست",
+  BANK_TIME_MISSING: "زمان واریز در پیامک بانک نیست",
+  BANK_TIME_OUTSIDE_WINDOW: "زمان واریز خارج از مهلت پرداخت",
+  DESTINATION_AMBIGUOUS: "حساب مقصد مبهم",
+  DEVICE_OFFLINE: "گوشی پیامک آفلاین بود",
+  LATE_CLAIM: "ادعای پرداخت دیرهنگام",
+  MANUAL_MODE: "حالت بررسی دستی",
+  MULTIPLE_CANDIDATES: "چند سفارش هم‌زمان با همین مبلغ",
+  NO_CANDIDATE: "سفارش هم‌خوان پیدا نشد",
+  NO_SMS: "پیامک واریز دریافت نشد؛ واریز را مستقیم در حساب بانکی بررسی کنید",
+  NO_VALID_RECEIPT: "رسید به‌موقع ارسال نشده است",
+  ORDER_CLOSED: "سفارش بسته شده بود",
+  PARSER_DRIFT: "تحلیل‌گر پیامک معلق است",
+  PARSER_SHADOW_MODE: "تحلیل‌گر در حالت آزمایشی",
+  PLAN_SOLD_OUT: "موجودی پلن تمام شده است",
+  PRIOR_HOLDER_MAY_HAVE_PAID: "خریدار قبلی همین مبلغ ممکن است دیرتر واریز کرده باشد",
+  RECEIPT_LATE: "رسید یا ادعای پرداخت پس از مهلت",
+  RECEIPT_REUSED: "فایل رسید قبلاً برای پرداخت دیگری استفاده شده",
+  RESERVATION_REUSED: "مبلغ رزرو قبلاً استفاده شده (قاعدهٔ قدیمی)",
+  REVIEW_FINALIZED: "بررسی قبلاً بسته شده بود",
+  SENDER_OR_BANK_OFF: "فرستنده یا بانک غیرفعال",
+  SETTLEMENT_BLOCKED: "تسویهٔ خودکار ممکن نشد",
+  SMS_LATE: "پیامک پس از مهلت مجاز رسید",
+  UNSUPPORTED_SMS_FORMAT: "پیامک واریز قابل‌خواندن نیست",
 };
 export const SMS_OUTCOMES: Record<string, string> = {
   PENDING: "در صف پردازش", SETTLED: "تسویه شد", REVIEW: "ارسال به بررسی", RETAINED: "نگهداری بدون اثر مالی",
@@ -77,6 +99,9 @@ export interface DecisionForm {
   smsEventId: string;
   bankReference: string;
   overrideReason: string;
+  // Already-used receipt bytes the admin sets aside after checking the bank account directly.
+  excludedReceipts?: string[];
+  exclusionReason?: string;
 }
 
 // Mirrors the backend contract: ACCEPT needs the exact verified rial amount, CASH_CREDIT a
@@ -95,6 +120,14 @@ export function buildDecision(form: DecisionForm, expectedRial: number): Built<R
   if (reference) payload.bank_reference = reference.slice(0, 200);
   const override = form.overrideReason.trim();
   if (override) payload.override_reason = override.slice(0, NOTE_MAX);
+  const excluded = form.excludedReceipts ?? [];
+  if (excluded.length) {
+    if (excluded.some((id) => !UUID_RE.test(id))) return fail("رسید انتخاب‌شده معتبر نیست.");
+    const reason = (form.exclusionReason ?? "").trim();
+    if (reason.length < 10) return fail("دلیل کنار گذاشتن رسید تکراری را دست‌کم با ۱۰ نویسه بنویسید.");
+    payload.excluded_receipt_ids = excluded;
+    payload.exclusion_reason = reason.slice(0, NOTE_MAX);
+  }
   if (form.action === "ACCEPT") {
     const rials = exactTomanToRials(form.amount);
     if (rials === null) return fail("مبلغ واریزی را دقیق به تومان وارد کنید.");
@@ -116,6 +149,8 @@ export interface PaymentPolicyForm {
 
 const RECEIPT_TYPES = ["image/jpeg", "image/png", "application/pdf"];
 
+export const MAX_UPLIFT_TOMAN = 1_500;
+
 export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string, unknown>> {
   const window = positiveInt(form.windowMinutes, 35_791_394);
   const grace = nonNegativeInt(form.smsGraceMinutes, 1440);
@@ -125,6 +160,8 @@ export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string
   const step = wholeToman(form.step);
   const max = wholeToman(form.maxUplift, { allowZero: true });
   if (initial === null || step === null || max === null) return fail("مبالغ افزایش را به تومان و بدون اعشار وارد کنید.");
+  // Owner hard ceiling (backend and database enforce it too): rejected, never clamped.
+  if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("افزایش یکتای مبلغ حداکثر ۱٬۵۰۰ تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
   if (max < initial) return fail("سقف افزایش باید حداقل برابر افزایش اولیه باشد.");
   const mb = positiveInt(form.receiptMb, 1024);
   if (mb === null) return fail("حداکثر حجم رسید معتبر نیست.");

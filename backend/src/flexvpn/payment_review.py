@@ -1,11 +1,11 @@
 """Single-admin, durable review decisions using the shared settlement service."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
@@ -15,11 +15,16 @@ from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
     AcceptedPayment,
     LatePaymentClaim,
+    OrderSettlement,
     PaymentAttempt,
+    PaymentPolicyVersion,
     PaymentReceipt,
+    PaymentReceiptExclusion,
     PaymentReview,
     ReviewSmsEvidence,
     ServiceOrder,
+    SmsDestinationMapping,
+    SmsDevice,
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
@@ -29,10 +34,19 @@ from flexvpn.payment_settlement import (
     credit_cash,
     lock_order,
     lock_topup,
+    reused_receipts,
     settle_order,
     settle_topup,
 )
-from flexvpn.sms_config import authorize, now, pipeline_lock
+from flexvpn.sms_config import authorize, now, pipeline_lock, policy
+
+
+class DecisionConflict(ValueError):
+    """The decision cannot apply as asked; ``code`` is a stable machine code for clients."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class DecisionInput(BaseModel):
@@ -44,6 +58,10 @@ class DecisionInput(BaseModel):
     sms_event_id: UUID | None = None
     bank_reference: str | None = Field(default=None, min_length=1, max_length=200)
     override_reason: str | None = Field(default=None, min_length=1, max_length=2000)
+    # Receipts whose exact bytes already funded another payment, set aside by the admin after
+    # independently verifying a separate bank deposit (Admin Web only; never in AUTO).
+    excluded_receipt_ids: tuple[UUID, ...] = Field(default=(), max_length=20)
+    exclusion_reason: str | None = Field(default=None, min_length=10, max_length=2000)
 
 
 class ReviewView(BaseModel):
@@ -61,6 +79,16 @@ class ReviewView(BaseModel):
     sms: list[dict[str, object]]
     late_claim_at: datetime | None
     reasons: list[str]
+    # When each reason was first recorded; reasons are history, not current state.
+    reason_seen_at: dict[str, str] = {}
+    attempt_status: str = ""
+    attempt_created_at: datetime | None = None
+    receipt_types: list[str] = []
+    receipt_reused: list[UUID] = []
+    receipt_exclusions: list[dict[str, object]] = []
+    # Current facts, read now: SMS phone health for this card and unlinked same-amount credits.
+    device_health: list[str] = []
+    unlinked_credits: int = 0
     decision: str | None
     actor_admin_id: UUID | None
     note: str | None
@@ -90,15 +118,19 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
         .where(ReviewSmsEvidence.review_id == review.id)
     ):
+        consumed = session.get(SmsEvidenceConsumption, event.id) is not None
         sms.append(
             {
                 "event_id": str(event.id),
                 "sender": event.sender,
                 "device_received_at": event.device_received_at,
                 "ingested_at": event.received_at,
+                "bank_at": result.bank_at if result else None,
                 "is_test": event.is_test,
                 "parsed": result.interpretation if result else None,
                 "mode": event.mode_at_ingest,
+                "consumed": consumed,
+                "selectable": _selectable(event, result, consumed),
             }
         )
     claim = session.scalar(
@@ -118,11 +150,100 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         sms=sms,
         late_claim_at=claim.created_at if claim else None,
         reasons=review.reasons,
+        reason_seen_at=review.reason_seen_at,
+        attempt_status=attempt.status,
+        attempt_created_at=attempt.created_at,
+        receipt_types=[r.submission_type for r in receipts],
+        receipt_reused=reused_receipts(session, attempt.id),
+        receipt_exclusions=[
+            {"receipt_id": str(x.receipt_id), "reason": x.reason, "created_at": x.created_at}
+            for x in session.scalars(
+                select(PaymentReceiptExclusion).where(
+                    PaymentReceiptExclusion.review_id == review.id
+                )
+            )
+        ],
+        device_health=_device_health(session, attempt),
+        unlinked_credits=0 if review.decision else _unlinked_credits(session, review, attempt),
         decision=review.decision,
         actor_admin_id=review.actor_admin_id,
         note=review.note,
         actual_amount_rial=review.actual_amount_rial,
         decided_at=review.decided_at,
+    )
+
+
+def _selectable(event: SmsEvent, result: SmsProcessing | None, consumed: bool) -> bool:
+    """Linked SMS an admin may spend on this decision: genuine, unconsumed bank credits."""
+    return (
+        not consumed
+        and not event.is_test
+        and event.event_type == "sms:received"
+        and result is not None
+        and result.category == "CREDIT"
+    )
+
+
+def _selectable_ids(session: Session, review_id: UUID) -> set[UUID]:
+    return {
+        event.id
+        for event, result in session.execute(
+            select(SmsEvent, SmsProcessing)
+            .join(ReviewSmsEvidence, ReviewSmsEvidence.event_id == SmsEvent.id)
+            .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
+            .where(ReviewSmsEvidence.review_id == review_id)
+        )
+        if _selectable(event, result, session.get(SmsEvidenceConsumption, event.id) is not None)
+    }
+
+
+def _device_health(session: Session, attempt: PaymentAttempt) -> list[str]:
+    from flexvpn.payment_matching import device_health
+
+    settings, current = policy(session), now(session)
+    return [
+        device_health(device, current, settings)
+        for device in session.scalars(
+            select(SmsDevice)
+            .join(SmsDestinationMapping, SmsDestinationMapping.device_id == SmsDevice.id)
+            .where(
+                SmsDestinationMapping.destination_id == attempt.destination_id,
+                SmsDestinationMapping.enabled,
+            )
+            .distinct()
+        )
+    ]
+
+
+def _unlinked_credits(session: Session, review: PaymentReview, attempt: PaymentAttempt) -> int:
+    """Unspent credits of exactly this amount on this card around this window, not linked here."""
+    from flexvpn.payment_matching import BANK_MINUTE
+
+    payment_policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+    assert payment_policy is not None
+    linked = exists().where(
+        ReviewSmsEvidence.review_id == review.id,
+        ReviewSmsEvidence.event_id == SmsProcessing.event_id,
+    )
+    spent = exists().where(SmsEvidenceConsumption.event_id == SmsProcessing.event_id)
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(SmsProcessing)
+            .join(SmsEvent, SmsEvent.id == SmsProcessing.event_id)
+            .where(
+                SmsProcessing.destination_id == attempt.destination_id,
+                SmsProcessing.category == "CREDIT",
+                SmsProcessing.amount_rial == attempt.expected_amount_rial,
+                SmsProcessing.bank_at >= attempt.created_at - BANK_MINUTE,
+                SmsProcessing.bank_at
+                < attempt.deadline + timedelta(seconds=payment_policy.late_window_seconds),
+                ~linked,
+                ~spent,
+                SmsEvent.is_test.is_(False),
+            )
+        )
+        or 0
     )
 
 
@@ -163,7 +284,8 @@ def decide_review(
         session.refresh(attempt, with_for_update=True)
         session.refresh(review, with_for_update=True)
         if review.decision is not None:
-            return Outcome("payment_review", review.id)
+            # Another admin (or AUTO) already decided; this request changed nothing.
+            raise DecisionConflict("already_decided")
         review.note, review.override_reason = data.note, data.override_reason
         if data.bank_reference and session.scalar(
             select(AcceptedPayment.id).where(
@@ -171,7 +293,9 @@ def decide_review(
                 AcceptedPayment.bank_reference == data.bank_reference,
             )
         ):
-            raise ValueError("BANK_REFERENCE_CONFLICT")
+            raise DecisionConflict("bank_reference_conflict")
+        excluded = _exclude_receipts(session, actor, review, attempt, data)
+        selectable = _selectable_ids(session, review.id)
         event_id = data.sms_event_id
         parsed_amount = None
         if event_id:
@@ -181,20 +305,17 @@ def decide_review(
                 or event.is_test
                 or session.get(ReviewSmsEvidence, (review_id, event_id)) is None
             ):
-                raise ValueError("Only linked production evidence may fund review")
+                raise DecisionConflict("evidence_unavailable")
             if session.get(SmsEvidenceConsumption, event_id):
-                raise ValueError("Evidence already consumed")
+                raise DecisionConflict("evidence_consumed")
+            if event_id not in selectable:
+                raise DecisionConflict("evidence_unavailable")
             parsed = session.get(SmsProcessing, event_id)
-            parsed_amount = parsed.amount_rial if parsed and parsed.category == "CREDIT" else None
-        if (
-            data.action != "REJECT"
-            and event_id is None
-            and session.scalar(
-                select(ReviewSmsEvidence.event_id).where(ReviewSmsEvidence.review_id == review_id)
-            )
-            is not None
-        ):
-            raise ValueError("Select linked bank evidence for its single-use claim")
+            parsed_amount = parsed.amount_rial if parsed else None
+        elif data.action != "REJECT" and selectable and not data.override_reason:
+            # An unspent linked credit must be spent by the decision it funds, unless the admin
+            # documents that it belongs to another transfer and the deposit was checked directly.
+            raise DecisionConflict("evidence_required")
         if data.action == "REJECT":
             review.decision, review.actor_admin_id, review.decided_at = (
                 "REJECT",
@@ -203,22 +324,17 @@ def decide_review(
             )
         elif data.action == "CASH_CREDIT":
             if data.actual_amount_toman is None or data.actual_amount_rial is not None:
-                raise ValueError("Cash credit requires a positive whole-toman input")
+                raise DecisionConflict("cash_amount_invalid")
             actual = data.actual_amount_toman * 10
             # A reliable linked amount must not be bypassed merely by omitting sms_event_id.
-            reliable = list(
-                session.scalars(
-                    select(SmsProcessing.amount_rial)
-                    .join(ReviewSmsEvidence, ReviewSmsEvidence.event_id == SmsProcessing.event_id)
-                    .where(
-                        ReviewSmsEvidence.review_id == review_id, SmsProcessing.category == "CREDIT"
-                    )
+            reliable = [
+                parsed.amount_rial
+                for parsed in session.scalars(
+                    select(SmsProcessing).where(SmsProcessing.event_id.in_(selectable))
                 )
-            )
+            ]
             if any(amount != actual for amount in reliable) and not data.override_reason:
-                raise ValueError("Parsed amount mismatch requires explicit override reason")
-            if event_id is None and reliable:
-                raise ValueError("Select the linked bank evidence for its single-use claim")
+                raise DecisionConflict("amount_mismatch")
             credit_cash(
                 session,
                 payer(session, attempt),
@@ -228,22 +344,20 @@ def decide_review(
                 event_id=event_id,
                 actor_id=actor.admin_id,
                 bank_reference=data.bank_reference,
+                excluded_receipts=excluded,
             )
         else:
             if (
                 data.actual_amount_rial != attempt.expected_amount_rial
                 or data.actual_amount_toman is not None
             ):
-                raise ValueError(
-                    "Order acceptance requires the exact verified rial amount; "
-                    "otherwise credit cash"
-                )
+                raise DecisionConflict("exact_amount_required")
             if (
                 parsed_amount is not None
                 and parsed_amount != data.actual_amount_rial
                 and not data.override_reason
             ):
-                raise ValueError("Parsed amount mismatch requires explicit override reason")
+                raise DecisionConflict("amount_mismatch")
             if attempt.topup_id is not None:
                 settle_topup(
                     session,
@@ -253,9 +367,13 @@ def decide_review(
                     event_id=event_id,
                     actor_id=actor.admin_id,
                     bank_reference=data.bank_reference,
+                    excluded_receipts=excluded,
                 )
             else:
                 assert attempt.order_id is not None
+                if session.get(OrderSettlement, attempt.order_id) is not None:
+                    # Another attempt already paid this order; this transfer needs CASH_CREDIT.
+                    raise DecisionConflict("order_already_paid")
                 settle_order(
                     session,
                     attempt.order_id,
@@ -264,12 +382,24 @@ def decide_review(
                     event_id=event_id,
                     actor_id=actor.admin_id,
                     bank_reference=data.bank_reference,
+                    excluded_receipts=excluded,
                 )
         session.flush()
         if data.action in {"REJECT", "CASH_CREDIT"} and attempt.order_id is not None:
             from flexvpn.inventory import release
+            from flexvpn.payments import LIVE
 
-            release(session, attempt.order_id)
+            # A newer live attempt of the same order still owns the order's stock unit.
+            if not session.scalar(
+                select(PaymentAttempt.id)
+                .where(
+                    PaymentAttempt.order_id == attempt.order_id,
+                    PaymentAttempt.id != attempt.id,
+                    PaymentAttempt.status.in_(LIVE),
+                )
+                .limit(1)
+            ):
+                release(session, attempt.order_id)
         record_admin_action(
             session,
             actor_admin_id=actor.admin_id,
@@ -277,7 +407,7 @@ def decide_review(
             target_type=AuditTarget.PAYMENT_REVIEW,
             target_id=review.id,
         )
-        from flexvpn.payment_matching import notify
+        from flexvpn.payment_matching import close_review_notice, notify, reevaluate_amount
 
         notify(
             session,
@@ -286,15 +416,60 @@ def decide_review(
             f"review.completed.{review.id}",
             review_id=str(review.id),
         )
+        close_review_notice(session, review.id)
+        if data.action != "REJECT":
+            # A paid attempt no longer competes for other credits of its amount on its card.
+            reevaluate_amount(session, attempt)
         return Outcome("payment_review", review.id)
 
+    request: dict[str, object] = data.model_dump(
+        mode="json", exclude={"excluded_receipt_ids", "exclusion_reason"}
+    )
+    if data.excluded_receipt_ids:
+        # Only present when used, so fingerprints of earlier requests stay unchanged.
+        request["excluded_receipt_ids"] = sorted(str(x) for x in data.excluded_receipt_ids)
+        request["exclusion_reason"] = data.exclusion_reason
     return execute_once(
         session,
         scope=f"payment.review.{actor.admin_id}",
         key=key,
-        request={"review_id": str(review_id), **data.model_dump(mode="json")},
+        request={"review_id": str(review_id), **request},
         effect=effect,
     ).result_id
+
+
+def _exclude_receipts(
+    session: Session,
+    actor: AdminActor,
+    review: PaymentReview,
+    attempt: PaymentAttempt,
+    data: DecisionInput,
+) -> frozenset[UUID]:
+    """Record the admin's explicit, reasoned exclusion of already-used receipt bytes."""
+    excluded = frozenset(data.excluded_receipt_ids)
+    if not excluded:
+        return excluded
+    if data.action == "REJECT" or not excluded <= set(reused_receipts(session, attempt.id)):
+        # Only bytes that already funded another payment may be set aside, and only to pay.
+        raise DecisionConflict("receipt_not_excludable")
+    if not data.exclusion_reason:
+        raise DecisionConflict("exclusion_reason_required")
+    receipts = set(
+        session.scalars(select(PaymentReceipt.id).where(PaymentReceipt.attempt_id == attempt.id))
+    )
+    if not receipts - excluded:
+        raise DecisionConflict("receipt_required")
+    for receipt_id in sorted(excluded):
+        session.add(
+            PaymentReceiptExclusion(
+                review_id=review.id,
+                receipt_id=receipt_id,
+                actor_admin_id=actor.admin_id,
+                reason=data.exclusion_reason,
+            )
+        )
+    session.flush()
+    return excluded
 
 
 def link_review_evidence(

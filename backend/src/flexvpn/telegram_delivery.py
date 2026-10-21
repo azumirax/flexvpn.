@@ -38,7 +38,12 @@ SEND_LEASE = timedelta(seconds=90)
 EVENT_LEASE = timedelta(minutes=5)
 TERMINAL = ("sent", "failed", "skipped", "uncertain")
 BULK_EVENTS = ("broadcast.deliver", "broadcast.expand")
-URGENT_EVENTS = tuple(event for event in DELIVERABLE_EVENTS if event not in BULK_EVENTS)
+# Not a message: removes the action buttons from every admin copy of a decided review notice.
+REVIEW_NOTICE_CLOSED = "payment.review_notice_closed"
+URGENT_EVENTS = (
+    *(event for event in DELIVERABLE_EVENTS if event not in BULK_EVENTS),
+    REVIEW_NOTICE_CLOSED,
+)
 # Telegram allows about 30 messages/second per bot; bulk keeps headroom for urgent notices.
 BULK_PER_SECOND = 20
 
@@ -127,11 +132,14 @@ class AiogramSender:
             markup = InlineKeyboardMarkup(
                 inline_keyboard=[
                     [
-                        # Notification actions open the related screen: the primary style.
-                        InlineKeyboardButton(text=label, callback_data=value, style="primary")
+                        # Notification actions open the related screen: primary unless the
+                        # notice asks for success/danger (approve/reject wizard entries).
+                        InlineKeyboardButton(
+                            text=label, callback_data=value, style=style[0] if style else "primary"
+                        )
                         if kind == "callback"
                         else InlineKeyboardButton(text=label, url=value)
-                        for label, value, kind in row
+                        for label, value, kind, *style in row
                     ]
                     for row in item.buttons
                 ]
@@ -152,6 +160,20 @@ class AiogramSender:
                     raise  # unrelated to the HTML form: classified by the outbox as usual
         message = await bot.send_message(chat_id, item.text, parse_mode=None, reply_markup=markup)
         return message.message_id
+
+    async def clear_buttons(self, chat_id: int, message_id: int) -> None:
+        from aiogram import Bot
+        from aiogram.exceptions import TelegramBadRequest
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        try:
+            await bot.edit_message_reply_markup(
+                chat_id=chat_id, message_id=message_id, reply_markup=None
+            )
+        except TelegramBadRequest as error:
+            if "not modified" not in str(error).casefold():
+                raise
 
 
 @dataclass
@@ -465,12 +487,61 @@ def _expand(engine: Engine, claim: Claim) -> None:
         acknowledge(engine, claim)
 
 
+def _notice_copies(engine: Engine, review_id: UUID) -> list[tuple[int, int]]:
+    """(chat, message) of every sent admin copy of one review's payment.review_required."""
+    from flexvpn.models import OutboxEvent
+
+    with Session(engine) as session:
+        return [
+            (chat_id, message_id)
+            for chat_id, message_id in session.execute(
+                select(TelegramIdentity.telegram_id, NotificationDelivery.telegram_message_id)
+                .join(OutboxEvent, OutboxEvent.id == NotificationDelivery.event_id)
+                .join(
+                    TelegramIdentity,
+                    TelegramIdentity.user_id == NotificationDelivery.recipient_user_id,
+                )
+                .where(
+                    OutboxEvent.deduplication_key == f"review.required.{review_id}",
+                    NotificationDelivery.status == "sent",
+                    NotificationDelivery.telegram_message_id.is_not(None),
+                )
+            )
+            if message_id is not None
+        ]
+
+
+async def _disarm(engine: Engine, sender: Sender, claim: Claim, gate: FloodGate | None) -> None:
+    """Best effort, never financial: a failed edit leaves a stale keyboard whose wizard still
+    rechecks the decision; only a flood wait retries."""
+    clear = getattr(sender, "clear_buttons", None)
+    if clear is not None:
+        for chat_id, message_id in await asyncio.to_thread(
+            _notice_copies, engine, claim.aggregate_id
+        ):
+            try:
+                await clear(chat_id, message_id)
+            except Exception as raw:  # noqa: BLE001 - classified, never retried except flood
+                error = classify(raw)
+                if error.retry_after is not None:
+                    until = await asyncio.to_thread(_pause_until, engine, error.retry_after)
+                    if gate is not None:
+                        gate.extend(until)
+                    await asyncio.to_thread(_defer, engine, claim, until)
+                    return
+                logger.info("Review notice disarm %s skipped (%s)", claim.aggregate_id, error.code)
+    try:
+        await asyncio.to_thread(acknowledge, engine, claim)
+    except ValueError:
+        logger.warning("Review notice disarm claim %s expired", claim.event_id)
+
+
 async def process_batch(
     engine: Engine,
     sender: Sender,
     *,
     limit: int = 50,
-    event_types: tuple[str, ...] = (*DELIVERABLE_EVENTS, "broadcast.expand"),
+    event_types: tuple[str, ...] = (*DELIVERABLE_EVENTS, "broadcast.expand", REVIEW_NOTICE_CLOSED),
     pace: float = 0.0,
     gate: FloodGate | None = None,
     policy: Policy | None = None,
@@ -493,6 +564,9 @@ async def process_batch(
             break
         if claim.event_type == "broadcast.expand":
             await asyncio.to_thread(_expand, engine, claim)
+            continue
+        if claim.event_type == REVIEW_NOTICE_CLOSED:
+            await _disarm(engine, sender, claim, gate)
             continue
         try:
             await deliver(engine, sender, claim, result, pace=pace, gate=gate, policy=policy)

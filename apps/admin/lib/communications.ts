@@ -29,6 +29,8 @@ export interface BroadcastItem {
   pending: number;
   actor_label: string | null;
   preview: string | null;
+  // Set once an admin stopped it: recipients not yet sent are skipped, nothing is deleted.
+  stopped_at?: string | null;
 }
 export interface BroadcastPage { items: BroadcastItem[]; page: number; page_size: number; total: number }
 export interface BroadcastDetail extends BroadcastItem {
@@ -49,10 +51,11 @@ export function broadcastProblem(text: string): string | null {
   return null;
 }
 
-export type BroadcastPhase = "preparing" | "sending" | "finished";
+export type BroadcastPhase = "preparing" | "sending" | "finished" | "stopped";
 
 // Truthful phase from persisted counts: queued is never shown as delivered.
-export function broadcastPhase(item: Pick<BroadcastItem, "expanded" | "pending">): BroadcastPhase {
+export function broadcastPhase(item: Pick<BroadcastItem, "expanded" | "pending" | "stopped_at">): BroadcastPhase {
+  if (item.stopped_at) return "stopped";
   if (!item.expanded) return "preparing";
   return item.pending > 0 ? "sending" : "finished";
 }
@@ -61,6 +64,7 @@ export const PHASE_LABELS: Record<BroadcastPhase, string> = {
   preparing: "در حال آماده‌سازی فهرست گیرندگان",
   sending: "در حال ارسال",
   finished: "پایان یافته",
+  stopped: "متوقف‌شده؛ گیرندگان باقی‌مانده پیام را دریافت نمی‌کنند",
 };
 
 export interface Segment { key: "sent" | "failed" | "uncertain" | "skipped" | "pending"; label: string; value: number; tone: "good" | "bad" | "warn" | "neutral" | "info" }

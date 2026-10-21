@@ -1,0 +1,80 @@
+{
+ "id": "T01",
+ "group": "ambiguous",
+ "title": "transfer in the creation minute (bank minute starts before)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 30,
+   "amount": 500011,
+   "uplift": 10,
+   "base": 500001,
+   "destination": "d5b46b49-e836-48e5-8b69-49fe7b6834b3",
+   "deadline": 930.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 45,
+   "sms": 50,
+   "event": "c1d67cd6-9fff-490b-81dd-9c26f836dcac",
+   "processed": true,
+   "ms": 87.57,
+   "statements": 42,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "BANK_TIME_OUTSIDE_WINDOW",
+    "RESERVATION_REUSED",
+    "SMS_LATE"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 59.22,
+   "statements": 35
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "BANK_TIME_OUTSIDE_WINDOW",
+    "NO_SMS",
+    "NO_VALID_RECEIPT",
+    "RECEIPT_LATE",
+    "RESERVATION_REUSED",
+    "SMS_LATE"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

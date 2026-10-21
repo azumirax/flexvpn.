@@ -52,6 +52,7 @@ class AuditAction(StrEnum):
     CUSTOMER_CONTROLLED = "customer.controlled"
     CUSTOMER_CONFIGURED = "customer.configured"
     BROADCAST_CREATED = "broadcast.created"
+    BROADCAST_STOPPED = "broadcast.stopped"
     ORDER_DISCOUNTED = "order.discounted"
     SMS_CONFIGURED = "sms.configured"
     PARSER_CONFIGURED = "parser.configured"
