@@ -1,5 +1,8 @@
 # FLEXVPN — Complete Live Payment, SMS Gateway, Bank Matching & Admin Reliability Fix
 
+> **Persistent GitHub index for new conversations:** [Issue #46](https://github.com/azumirax/flexvpn./issues/46); **documentation-only Draft PR:** [#45](https://github.com/azumirax/flexvpn./pull/45).
+>
+
 > **Owner-requested implementation prompt. Documentation only until separate implementation approval.**
 >
 > Repository: **azumirax/flexvpn.** (the trailing dot is part of the name).
