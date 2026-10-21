@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_payments import attempt, data, setup, submit  # noqa: F401
 
-from flexvpn import payments
+from flexvpn import payments, sms_gateway
 from flexvpn.models import (
     AcceptedPayment,
     AmountReservation,
@@ -1133,9 +1133,12 @@ def test_reused_amount_settles_only_without_an_engaged_prior_holder(
     _, fresh = new_attempt(engine, data, monkeypatch, back=0)
     assert fresh.expected_amount_rial == old.expected_amount_rial
     submit(engine, setup, data, fresh)
-    # Bank minute strictly after the new quote and the old window (within clock-skew allowance).
+    # Bank minute strictly after the new quote and the old window; as in reality, its SMS
+    # reaches the server after that minute begins (an earlier arrival bounds the transfer).
     at = fresh.created_at + timedelta(seconds=61)
-    event = deliver(engine, setup, sms_setup, body=body(fresh.expected_amount_rial, at=at))
+    with monkeypatch.context() as patch:
+        patch.setattr(sms_gateway, "now", lambda session: at + timedelta(seconds=5))
+        event = deliver(engine, setup, sms_setup, body=body(fresh.expected_amount_rial, at=at))
     with Session(engine) as session:
         assert count(session, AcceptedPayment) == int(not engaged)
         if engaged:

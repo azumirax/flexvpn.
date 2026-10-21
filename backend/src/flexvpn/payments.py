@@ -344,15 +344,32 @@ def create_attempt(
 
 
 def _amount_ranks(session: Session, destination_id: UUID, current: datetime) -> dict[int, int]:
-    """Recent exact amounts on one card: 1 = used, 2 = a prior holder may still pay late."""
+    """Recent exact amounts on one card: 1 = used, 2 = a prior holder may still pay late.
+
+    The late-payer horizon ends PRIOR_PAYER_SECONDS after the holder's deadline, as in the
+    matcher's ``_claimants``; "used" counts quotes created within PRIOR_PAYER_SECONDS.
+    """
+    horizon = timedelta(seconds=PRIOR_PAYER_SECONDS)
+    longest = session.scalar(select(func.max(PaymentPolicyVersion.window_seconds))) or 0
     ranks: dict[int, int] = {}
-    for amount, risky in session.execute(
-        select(PaymentAttempt.expected_amount_rial, unpaid_engaged()).where(
+    for amount, risky, created_at, deadline in session.execute(
+        select(
+            PaymentAttempt.expected_amount_rial,
+            unpaid_engaged(),
+            PaymentAttempt.created_at,
+            PaymentAttempt.deadline,
+        ).where(
             PaymentAttempt.destination_id == destination_id,
-            PaymentAttempt.created_at >= current - timedelta(seconds=PRIOR_PAYER_SECONDS),
+            PaymentAttempt.created_at >= current - horizon - timedelta(seconds=longest),
         )
     ):
-        ranks[amount] = max(ranks.get(amount, 0), 2 if risky else 1)
+        if risky and current < deadline + horizon:
+            rank = 2
+        elif created_at >= current - horizon:
+            rank = 1
+        else:
+            continue
+        ranks[amount] = max(ranks.get(amount, 0), rank)
     return ranks
 
 

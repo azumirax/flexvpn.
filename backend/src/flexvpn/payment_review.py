@@ -15,6 +15,7 @@ from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
     AcceptedPayment,
     LatePaymentClaim,
+    OrderSettlement,
     PaymentAttempt,
     PaymentPolicyVersion,
     PaymentReceipt,
@@ -370,6 +371,9 @@ def decide_review(
                 )
             else:
                 assert attempt.order_id is not None
+                if session.get(OrderSettlement, attempt.order_id) is not None:
+                    # Another attempt already paid this order; this transfer needs CASH_CREDIT.
+                    raise DecisionConflict("order_already_paid")
                 settle_order(
                     session,
                     attempt.order_id,
@@ -383,8 +387,19 @@ def decide_review(
         session.flush()
         if data.action in {"REJECT", "CASH_CREDIT"} and attempt.order_id is not None:
             from flexvpn.inventory import release
+            from flexvpn.payments import LIVE
 
-            release(session, attempt.order_id)
+            # A newer live attempt of the same order still owns the order's stock unit.
+            if not session.scalar(
+                select(PaymentAttempt.id)
+                .where(
+                    PaymentAttempt.order_id == attempt.order_id,
+                    PaymentAttempt.id != attempt.id,
+                    PaymentAttempt.status.in_(LIVE),
+                )
+                .limit(1)
+            ):
+                release(session, attempt.order_id)
         record_admin_action(
             session,
             actor_admin_id=actor.admin_id,

@@ -327,6 +327,12 @@ def transfer_timing(result: SmsProcessing, event: SmsEvent, attempt: PaymentAtte
     start, end = result.bank_at, result.bank_at + BANK_MINUTE
     if start > event.received_at + CLOCK_SKEW:
         return ["BANK_TIME_INCONSISTENT"]
+    if event.received_at <= attempt.created_at:
+        # The SMS reached us before the order existed, so its transfer did too.
+        return ["BANK_TIME_OUTSIDE_WINDOW"]
+    if start > event.received_at:
+        # The bank clock runs ahead of ours: its minute bounds the transfer only within the skew.
+        start -= CLOCK_SKEW
     if attempt.created_at <= start and end <= attempt.deadline:
         return []
     if start < attempt.created_at < end:
