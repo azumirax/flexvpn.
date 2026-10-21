@@ -71,54 +71,23 @@ def close_review_notice(session: Session, review_id: UUID) -> None:
 
 
 def device_health(device: SmsDevice, current: datetime, settings: SmsPolicyInput) -> str:
-    """Operational connectivity only, never an input to a payment decision (Issue #40).
+    """Stored health label of the live connectivity (Issue #44); never a payment input (#40)."""
+    from flexvpn.sms_connectivity import CONNECTED, DISABLED, SUSPECT, connectivity
 
-    Any authenticated event (Ping, SMS, app start) is contact; a Ping's warn/fail status reports
-    the phone's own checks (battery, outgoing messages) and does not mean the network was down.
-    """
-    if not device.enabled:
-        return "DISABLED"
-    contacts = [t for t in (device.last_authenticated_at, device.last_heartbeat_at) if t]
-    if not contacts:
-        return "OFFLINE"
-    age = (current - max(contacts)).total_seconds()
-    if age >= settings.heartbeat_offline_seconds:
-        return "OFFLINE"
-    if age >= settings.heartbeat_stale_seconds:
-        return "STALE"
-    return "ONLINE"
+    state = connectivity(device, current, settings)
+    return {CONNECTED: "ONLINE", SUSPECT: "STALE", DISABLED: "DISABLED"}.get(state, "OFFLINE")
 
 
 def refresh_health(session: Session) -> None:
+    """Connectivity is reported in one editable incident per outage episode (#44), never
+    turned into payment reviews: a credit is evaluated on its own evidence."""
+    from flexvpn.sms_connectivity import observe
+
     pipeline_lock(session)
     settings, current = policy(session), now(session)
     for device in session.scalars(select(SmsDevice).order_by(SmsDevice.id)):
-        health = device_health(device, current, settings)
-        if health != "ONLINE" and device.outage_id is None:
-            device.outage_id = uuid4()
-            notify(
-                session,
-                "sms.device_unhealthy",
-                device.id,
-                f"device.outage.{device.outage_id}",
-                device_id=str(device.id),
-                health=health,
-                last_heartbeat=device.last_heartbeat_at.isoformat()
-                if device.last_heartbeat_at
-                else None,
-            )
-        elif health == "ONLINE" and device.outage_id is not None:
-            notify(
-                session,
-                "sms.device_recovered",
-                device.id,
-                f"device.recovered.{device.outage_id}",
-                device_id=str(device.id),
-            )
-            device.outage_id = None
-        # Connectivity is reported, never turned into payment reviews: an authenticated credit
-        # is evaluated on its own evidence, and no SMS means NO_SMS at the deadline.
-        device.health, device.updated_at = health, current
+        observe(session, device, current, settings)
+        device.health, device.updated_at = device_health(device, current, settings), current
 
 
 def has_receipt(session: Session, attempt_id: UUID, *, timely: bool = False) -> bool:

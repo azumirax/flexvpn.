@@ -583,44 +583,47 @@ def test_injected_outbox_failure_rolls_back_entire_settlement(
 
 
 def test_health_outage_episode_and_recovery(engine, setup, data, sms_setup, monkeypatch):
+    from flexvpn.models import SmsConnectivityIncident
+
+    def events(session, event_type):
+        return session.scalar(
+            select(func.count())
+            .select_from(OutboxEvent)
+            .where(OutboxEvent.event_type == event_type)
+        )
+
     order, view = new_attempt(engine, data, monkeypatch)
     submit(engine, setup, data, view)
     with Session(engine) as session, session.begin():
         device = session.get(SmsDevice, sms_setup)
         device.last_heartbeat_at = device.last_authenticated_at = datetime.now(UTC) - timedelta(
-            seconds=400
+            seconds=90
         )
         maintenance(session)
         maintenance(session)
-        assert device.health == "STALE"
+        assert device.health == "STALE"  # SUSPECT (#44): shown in the panel, never announced
+        assert count(session, SmsConnectivityIncident) == 0
         device.last_heartbeat_at = device.last_authenticated_at = datetime.now(UTC) - timedelta(
             hours=1
         )
         maintenance(session)
+        maintenance(session)
         assert device.health == "OFFLINE"
         # Owner decision 2026-10-21 (#40): connectivity never becomes a payment review reason.
         assert "DEVICE_OFFLINE" not in (session.scalar(select(PaymentReview.reasons)) or [])
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(OutboxEvent)
-                .where(OutboxEvent.event_type == "sms.device_unhealthy")
-            )
-            == 1
-        )
+        assert events(session, "sms.connectivity_notice") == 1
+        assert events(session, "sms.device_unhealthy") == 0
     deliver(engine, setup, sms_setup, event="system:ping")
     deliver(engine, setup, sms_setup, event="app:started")
     with Session(engine) as session:
         assert session.get(SmsDevice, sms_setup).health == "ONLINE"
         assert session.get(SmsDevice, sms_setup).last_app_start_at is not None
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(OutboxEvent)
-                .where(OutboxEvent.event_type == "sms.device_recovered")
-            )
-            == 1
-        )
+        incident = session.scalar(select(SmsConnectivityIncident))
+        assert (incident.state, incident.revision, incident.closed_at) == ("RESUMED", 2, None)
+        assert events(session, "sms.connectivity_notice") == 2  # the same incident, edited
+        assert events(session, "sms.device_recovered") == 0
+        # Pings and app starts are evidence of contact only: no processing job (condition 4).
+        assert events(session, "sms.process") == 0
 
 
 def test_parser_drift_latches_until_explicit_admin_recovery(engine, setup, sms_setup, phase2_owner):

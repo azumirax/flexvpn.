@@ -22,6 +22,17 @@ export function dateTime(value: string | null | undefined): string {
   return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString("fa-IR");
 }
 
+// Seconds and an explicit Tehran zone, for connectivity observations (#44).
+export function tehranTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "—";
+  return date.toLocaleString("fa-IR", {
+    timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+  });
+}
+
 // Provider Group data is cached; stale data may be displayed but never authorizes provisioning.
 export function isStale(verifiedAt: string | null | undefined, now = Date.now()): boolean {
   if (!verifiedAt) return true;

@@ -69,7 +69,7 @@ export const SMS_OUTCOMES: Record<string, string> = {
 export const SMS_CATEGORY: Record<string, string> = {
   CREDIT: "واریز", DEBIT: "برداشت", PURCHASE: "خرید", OTP: "رمز پویا", UNKNOWN: "نامشخص",
 };
-export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "آنلاین", STALE: "تأخیر در اتصال", OFFLINE: "آفلاین", DISABLED: "غیرفعال" };
+export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "متصل", STALE: "اتصال مشکوک", OFFLINE: "قطع استنباطی", DISABLED: "غیرفعال" };
 export const PARSER_MODE: Record<string, string> = { OFF: "خاموش", SHADOW: "آزمایشی (بدون اثر)", AUTO: "خودکار", MANUAL: "دستی" };
 export const PARSER_KEYS: Record<string, string> = { mellat: "قالب بانک ملت", tejarat: "قالب بانک تجارت", structured: "قالب ساخت‌یافته" };
 export const DESTINATION_KIND: Record<string, string> = { card: "کارت", account: "حساب", iban: "شبا" };
@@ -286,8 +286,19 @@ export function orderTone(status: string): Tone {
 export function refundTone(state: string): Tone {
   return state === "COMPLETED" ? "good" : state === "REJECTED" ? "neutral" : "warn";
 }
-export function healthTone(health: string): Tone {
-  return health === "ONLINE" ? "good" : health === "STALE" ? "warn" : health === "OFFLINE" ? "bad" : "neutral";
+// Server-side inference only (#44); never an input to a payment decision (#40).
+export const CONNECTIVITY: Record<string, string> = {
+  CONNECTED: "متصل", SUSPECT: "اتصال مشکوک", INFERRED_OFFLINE: "قطع استنباطی",
+  NO_CONTACT: "هنوز ارتباطی ثبت نشده", DISABLED: "غیرفعال",
+};
+export const PING_STATUS: Record<string, string> = { pass: "سالم", warn: "هشدار", fail: "خطا" };
+export const HEALTH_CHECKS: Record<string, string> = {
+  "battery:level": "باتری", "battery:charging": "شارژ", "connection:status": "اینترنت به گزارش گوشی",
+  "connection:transport": "نوع شبکه", "connection:cellular": "شبکهٔ همراه", "messages:failed": "پیامک خروجی ناموفق در یک ساعت",
+};
+
+export function connectivityTone(state: string): Tone {
+  return state === "CONNECTED" ? "good" : state === "SUSPECT" ? "warn" : state === "INFERRED_OFFLINE" ? "bad" : "neutral";
 }
 
 // Kind-aware destination number check (A2), mirroring payment_config.normalize_destination_number.

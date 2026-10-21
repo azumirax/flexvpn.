@@ -575,6 +575,8 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
         ),
     ),
     "payment.unresolved_credit": AdminNotice((PermissionCode.PAYMENT_REVIEW_READ,), _credit_text),
+    # No longer emitted (#44: one editable message per incident, sms_connectivity); kept so
+    # notices queued before the upgrade still deliver.
     "sms.device_unhealthy": AdminNotice(
         (PermissionCode.SMS_READ,), _fixed("⚠️ ارتباط دستگاه پیامک قطع یا ناپایدار شده است.")
     ),

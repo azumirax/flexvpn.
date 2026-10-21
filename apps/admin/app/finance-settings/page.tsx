@@ -250,8 +250,8 @@ function SmsSettings() {
   const [saved, setSaved] = useState(false);
   const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const form = draft ?? (data ? {
-    verification_mode: data.verification_mode, replay: String(data.replay_seconds), stale: String(data.heartbeat_stale_seconds / 60),
-    offline: String(data.heartbeat_offline_seconds / 60), samples: String(data.drift_min_samples), percent: String(data.drift_unknown_percent),
+    verification_mode: data.verification_mode, replay: String(data.replay_seconds), stale: String(data.heartbeat_stale_seconds),
+    offline: String(data.heartbeat_offline_seconds), samples: String(data.drift_min_samples), percent: String(data.drift_unknown_percent),
     drift_window: String(data.drift_window_seconds / 60), min: rialInput(data.unmatched_min_rial), max: rialInput(data.unmatched_max_rial),
     recent: String(data.recent_attempt_seconds / 60),
   } : null);
@@ -260,16 +260,17 @@ function SmsSettings() {
   let error: string | null = null;
   if (form) {
     const numbers = {
-      replay: positiveInt(form.replay, 3600), stale: positiveInt(form.stale, 1440), offline: positiveInt(form.offline, 2880),
+      replay: positiveInt(form.replay, 3600), stale: positiveInt(form.stale, 86400), offline: positiveInt(form.offline, 172800),
       samples: positiveInt(form.samples, 10000), percent: positiveInt(form.percent, 100), drift: positiveInt(form.drift_window, 1440),
       recent: positiveInt(form.recent, 1440), min: exactTomanToRials(form.min), max: exactTomanToRials(form.max),
     };
     if (Object.values(numbers).some((value) => value === null)) error = "همهٔ مقادیر باید عدد مثبت و در محدودهٔ مجاز باشند.";
-    else if (numbers.stale! >= numbers.offline!) error = "آستانهٔ آفلاین باید بیشتر از آستانهٔ تأخیر باشد.";
+    else if (numbers.stale! < 30 || numbers.offline! < 60) error = "آستانهٔ مشکوک حداقل ۳۰ و قطع استنباطی حداقل ۶۰ ثانیه است.";
+    else if (numbers.stale! >= numbers.offline!) error = "آستانهٔ قطع استنباطی باید بیشتر از آستانهٔ مشکوک باشد.";
     else if (numbers.min! > numbers.max!) error = "بازهٔ مبلغ اعلان نامعتبر است.";
     else payload = {
-      verification_mode: form.verification_mode, replay_seconds: numbers.replay, heartbeat_stale_seconds: numbers.stale! * 60,
-      heartbeat_offline_seconds: numbers.offline! * 60, drift_min_samples: numbers.samples, drift_unknown_percent: numbers.percent,
+      verification_mode: form.verification_mode, replay_seconds: numbers.replay, heartbeat_stale_seconds: numbers.stale,
+      heartbeat_offline_seconds: numbers.offline, drift_min_samples: numbers.samples, drift_unknown_percent: numbers.percent,
       drift_window_seconds: numbers.drift! * 60, unmatched_min_rial: numbers.min, unmatched_max_rial: numbers.max,
       recent_attempt_seconds: numbers.recent! * 60,
     };
@@ -295,8 +296,12 @@ function SmsSettings() {
                 <Field label="بازهٔ پذیرش امضا (ثانیه)" help={{ title: "ضد تکرار", text: "درخواست پیامکی که زمان امضای آن قدیمی‌تر باشد پذیرفته نمی‌شود (۳۰ تا ۳۶۰۰ ثانیه)." }}>
                   <input dir="ltr" inputMode="numeric" value={form.replay} onChange={(e) => set("replay", e.target.value)} />
                 </Field>
-                <Field label="تأخیر اتصال گوشی (دقیقه)"><input dir="ltr" inputMode="numeric" value={form.stale} onChange={(e) => set("stale", e.target.value)} /></Field>
-                <Field label="آفلاین‌شدن گوشی (دقیقه)"><input dir="ltr" inputMode="numeric" value={form.offline} onChange={(e) => set("offline", e.target.value)} /></Field>
+                <Field label="اتصال مشکوک گوشی پس از (ثانیه)" help={{ title: "اتصال مشکوک", text: "اگر این مدت هیچ Ping یا پیامک امضاشده‌ای نرسد، گوشی «مشکوک» نشان داده می‌شود؛ اعلانی ارسال نمی‌شود. برای Ping ثابت ۴۵ ثانیه‌ای مقدار اولیه ۷۰ است." }}>
+                  <input dir="ltr" inputMode="numeric" value={form.stale} onChange={(e) => set("stale", e.target.value)} />
+                </Field>
+                <Field label="قطع استنباطی گوشی پس از (ثانیه)" help={{ title: "قطع استنباطی", text: "اگر این مدت هیچ ارتباط امضاشده‌ای نرسد، سرور قطع را استنباط و به مدیران اعلام می‌کند. برای Ping ثابت ۴۵ ثانیه‌ای مقدار اولیه ۱۱۵ است (حدود دو Ping ازدست‌رفته). بازهٔ Ping خود گوشی از اینجا تغییر نمی‌کند و بر تأیید پرداخت اثری ندارد." }}>
+                  <input dir="ltr" inputMode="numeric" value={form.offline} onChange={(e) => set("offline", e.target.value)} />
+                </Field>
                 <Field label="حداقل نمونه برای تعلیق قالب"><input dir="ltr" inputMode="numeric" value={form.samples} onChange={(e) => set("samples", e.target.value)} /></Field>
                 <Field label="درصد پیامک ناشناخته برای تعلیق"><input dir="ltr" inputMode="numeric" value={form.percent} onChange={(e) => set("percent", e.target.value)} /></Field>
                 <Field label="بازهٔ سنجش تعلیق (دقیقه)"><input dir="ltr" inputMode="numeric" value={form.drift_window} onChange={(e) => set("drift_window", e.target.value)} /></Field>
@@ -306,7 +311,7 @@ function SmsSettings() {
               </div>
               <Publish
                 title="انتشار تنظیمات پیامک"
-                summary={form.verification_mode === "MANUAL" ? "از این پس هیچ پرداختی با پیامک خودکار تأیید نمی‌شود و همه به بررسی دستی می‌روند." : "پیامک‌های واریز دقیق از گوشی‌های آنلاین و قالب‌های خودکار، پرداخت را خودکار تأیید می‌کنند."}
+                summary={form.verification_mode === "MANUAL" ? "از این پس هیچ پرداختی با پیامک خودکار تأیید نمی‌شود و همه به بررسی دستی می‌روند." : "پیامک‌های امضاشدهٔ واریز دقیق از گوشی‌های فعال و قالب‌های خودکار، پرداخت را خودکار تأیید می‌کنند."}
                 path="/api/admin/payments/sms-policy"
                 payload={payload}
                 error={error}
@@ -317,7 +322,7 @@ function SmsSettings() {
         >
           <dl className="facts">
             <dt>روش تأیید</dt><dd>{data.verification_mode === "MANUAL" ? "فقط بررسی دستی" : "با کمک پیامک"}</dd>
-            <dt>وضعیت گوشی</dt><dd>تأخیر پس از {formatDuration(data.heartbeat_stale_seconds)}، آفلاین پس از {formatDuration(data.heartbeat_offline_seconds)}</dd>
+            <dt>اتصال گوشی</dt><dd>مشکوک پس از {formatDuration(data.heartbeat_stale_seconds)}، قطع استنباطی پس از {formatDuration(data.heartbeat_offline_seconds)} (فقط گزارش؛ بر تأیید پرداخت اثر ندارد)</dd>
             <dt>تعلیق قالب</dt><dd>{data.drift_unknown_percent.toLocaleString("fa-IR")}٪ ناشناخته از حداقل {data.drift_min_samples.toLocaleString("fa-IR")} پیامک در {formatDuration(data.drift_window_seconds)}</dd>
             <dt>اعلان واریز نامرتبط</dt><dd>{formatTomanExact(data.unmatched_min_rial)} تا {formatTomanExact(data.unmatched_max_rial)}</dd>
           </dl>

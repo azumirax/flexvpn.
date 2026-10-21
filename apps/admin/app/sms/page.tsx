@@ -9,9 +9,9 @@ import { Panel } from "../../components/layers";
 import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, Pager, StateCard } from "../../components/ui";
 import {
-  DESTINATION_KIND, DEVICE_HEALTH, PARSER_KEYS, PARSER_MODE, SMS_CATEGORY, SMS_OUTCOMES, healthTone, pageQuery,
+  CONNECTIVITY, DESTINATION_KIND, HEALTH_CHECKS, PARSER_KEYS, PARSER_MODE, PING_STATUS, SMS_CATEGORY, SMS_OUTCOMES, connectivityTone, pageQuery,
 } from "../../lib/finance";
-import { dateTime, label } from "../../lib/format";
+import { dateTime, label, tehranTime } from "../../lib/format";
 import { normalizeDigits, positiveInt } from "../../lib/money";
 
 interface SmsRow {
@@ -31,11 +31,40 @@ interface Device {
   id: string;
   label: string;
   external_id: string;
+  enabled: boolean;
+  // A server snapshot at observed_at (#44): refreshing re-reads it and never pings the phone.
+  observed_at: string;
+  connectivity: string;
   health: string;
+  suspect_after_seconds: number;
+  offline_after_seconds: number;
+  contact_at: string | null;
+  contact_age_seconds: number | null;
+  last_ping_received_at: string | null;
+  ping_status: string | null;
   last_heartbeat: string | null;
+  observed_interval_seconds: number | null;
+  health_checks: Record<string, { status: string; value: number | null }> | null;
   last_sms: string | null;
   last_app_start: string | null;
+  incident: {
+    state: string; opened_at: string; last_contact_before_at: string | null; last_offline_at: string;
+    last_resumed_at: string | null; outage_count: number; stable_at: string | null;
+  } | null;
   destinations: { destination_id: string; sim_number: number; bank_id: string; effective_mode: string }[];
+}
+
+function checkValue(key: string, check: { status: string; value: number | null }): string {
+  if (check.value === null) return label(PING_STATUS, check.status);
+  if (key === "battery:level") return `${check.value.toLocaleString("fa-IR")}٪`;
+  if (key === "battery:charging") return check.value & 1 ? "در حال شارژ" : "بدون شارژ";
+  if (key === "connection:status") return check.value ? "وصل" : "قطع";
+  if (key === "messages:failed") return check.value.toLocaleString("fa-IR");
+  return label(PING_STATUS, check.status);
+}
+
+function seconds(value: number | null): string {
+  return value === null ? "—" : `${value.toLocaleString("fa-IR")} ثانیه`;
 }
 interface ParserBank {
   id: string;
@@ -284,6 +313,7 @@ function Devices() {
   const banks = useLoad<ParserBank[]>("/api/admin/payments/parsers");
   const [editing, setEditing] = useState<Device | "new" | null>(null);
   const [mapping, setMapping] = useState(false);
+  const [refreshed, setRefreshed] = useState<string | null>(null);
   const bankName = (id: string) => banks.data?.find((bank) => bank.id === id)?.name ?? "بانک";
   const manage = can("sms.manage");
   const done = () => {
@@ -291,8 +321,17 @@ function Devices() {
     setMapping(false);
     devices.reload();
   };
+  const observed = devices.data?.[0]?.observed_at ?? null;
   return (
     <>
+      <div className="card row">
+        <button type="button" className="button ghost small" disabled={devices.status === "loading"} onClick={() => { devices.reload(); setRefreshed(new Date().toISOString()); }}>
+          تازه‌سازی وضعیت اتصال
+        </button>
+        <span className="muted">
+          مشاهدهٔ سرور: {tehranTime(observed)} · تازه‌سازی صفحه: {tehranTime(refreshed)} (وقت تهران). این دکمه از گوشی Ping تازه نمی‌خواهد؛ آخرین وضعیت ثبت‌شده در سرور را می‌خواند.
+        </span>
+      </div>
       {manage && editing === null && !mapping ? (
         <div className="row">
           <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن گوشی</button>
@@ -320,13 +359,39 @@ function Devices() {
               <section key={device.id} className="card stack">
                 <div className="section-head">
                   <h2>{device.label}</h2>
-                  <Badge tone={healthTone(device.health)}>{label(DEVICE_HEALTH, device.health)}</Badge>
+                  <Badge tone={connectivityTone(device.connectivity)}>{label(CONNECTIVITY, device.connectivity)}</Badge>
                 </div>
                 <dl className="facts">
-                  <dt>آخرین اتصال</dt><dd>{dateTime(device.last_heartbeat)}</dd>
-                  <dt>آخرین پیامک</dt><dd>{dateTime(device.last_sms)}</dd>
-                  <dt>آخرین اجرای برنامه</dt><dd>{dateTime(device.last_app_start)}</dd>
+                  <dt>آخرین ارتباط احرازشده</dt>
+                  <dd>{tehranTime(device.contact_at)}{device.contact_age_seconds !== null ? ` (${seconds(device.contact_age_seconds)} پیش)` : ""}</dd>
+                  <dt>آخرین Ping دریافتی</dt>
+                  <dd>{tehranTime(device.last_ping_received_at)}{device.ping_status ? ` · گزارش گوشی: ${label(PING_STATUS, device.ping_status)}` : ""}</dd>
+                  <dt>بازهٔ مشاهده‌شدهٔ Ping</dt><dd>{seconds(device.observed_interval_seconds)}</dd>
+                  <dt>آستانه‌ها</dt><dd>مشکوک پس از {seconds(device.suspect_after_seconds)}، قطع استنباطی پس از {seconds(device.offline_after_seconds)}</dd>
+                  <dt>آخرین پیامک</dt><dd>{tehranTime(device.last_sms)}</dd>
+                  <dt>آخرین اجرای برنامه</dt><dd>{tehranTime(device.last_app_start)}</dd>
                 </dl>
+                {device.observed_interval_seconds !== null && device.observed_interval_seconds * 2 + 25 > device.offline_after_seconds ? (
+                  <Notice tone="warn">آستانهٔ قطع استنباطی برای بازهٔ Ping این گوشی کوتاه است و ممکن است تأخیر کوتاه شبکه قطع نشان داده شود؛ در «تنظیمات مالی» آن را بیشتر کنید.</Notice>
+                ) : null}
+                {device.health_checks && Object.keys(device.health_checks).length ? (
+                  <div className="row">
+                    {Object.entries(device.health_checks).map(([key, check]) => (
+                      <Badge key={key} tone={check.status === "pass" ? "neutral" : check.status === "warn" ? "warn" : "bad"}>
+                        {label(HEALTH_CHECKS, key)}: {checkValue(key, check)}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null}
+                {device.incident ? (
+                  <Notice tone={device.incident.state === "OFFLINE" ? "bad" : "warn"}>
+                    {device.incident.state === "OFFLINE" ? "دورهٔ قطع باز است" : "ارتباط برگشته و تا ۶۰ دقیقه پایداری زیر نظر است"}
+                    {` · قطع‌ها: ${device.incident.outage_count.toLocaleString("fa-IR")} · آخرین ارتباط پیش از قطع: ${tehranTime(device.incident.last_contact_before_at)} · قطع استنباطی از: ${tehranTime(device.incident.last_offline_at)}`}
+                    {device.incident.last_resumed_at ? ` · ارتباط دوباره: ${tehranTime(device.incident.last_resumed_at)}` : ""}
+                    {device.incident.stable_at ? ` · بسته‌شدن دوره در صورت پایداری: ${tehranTime(device.incident.stable_at)}` : ""}
+                  </Notice>
+                ) : null}
+                <p className="muted">وضعیت اتصال فقط گزارش است: تأیید خودکار پرداخت به آن وابسته نیست و پیامک امضاشده از گوشی فعال، با همهٔ کنترل‌های خودش بررسی می‌شود.</p>
                 {device.destinations.length ? (
                   <ul className="list-plain">
                     {device.destinations.map((d) => (

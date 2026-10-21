@@ -1438,16 +1438,14 @@ class SmsDevicePing(Base):
     __tablename__ = "sms_device_pings"
     __table_args__ = (
         CheckConstraint(
-            "(interval_seconds IS NULL OR interval_seconds BETWEEN 5 AND 3600) AND "
-            "(observed_interval_seconds IS NULL OR observed_interval_seconds > 0)",
+            "observed_interval_seconds IS NULL OR observed_interval_seconds > 0",
             name="ck_sms_device_ping_interval",
         ),
     )
     device_id: Mapped[UUID] = mapped_column(ForeignKey("sms_devices.id"), primary_key=True)
     # Server receive time; sms_devices.last_heartbeat_at keeps the signed send time.
     last_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # The phone's fixed Ping interval as recorded by an admin, and as observed from arrivals.
-    interval_seconds: Mapped[int | None] = mapped_column(Integer)
+    # The phone's fixed Ping interval as observed from arrivals (smoothed); never set by us.
     observed_interval_seconds: Mapped[int | None] = mapped_column(Integer)
     # Allow-listed numeric results of the last Ping's health checks (no free text).
     health_checks: Mapped[dict[str, object] | None] = mapped_column(JSONB)

@@ -9,9 +9,8 @@ Additive only:
   trigger skips rows without a payment; a new deferred trigger checks reconciliations
   (production CREDIT of the same amount and card, its own claim, a posted two-line journal
   debiting that card's bank asset and crediting that customer's cash wallet);
-- phone connectivity (#44): ``sms_device_pings`` (Ping receive time, admin-recorded and observed
-  fixed Ping interval, sanitized health checks), durable outage incidents and per-admin editable
-  Telegram notices.
+- phone connectivity (#44): ``sms_device_pings`` (Ping receive time, observed fixed Ping interval,
+  sanitized health checks), durable outage incidents and per-admin editable Telegram notices.
 
 The only column added to an existing table is the nullable
 ``sms_evidence_consumptions.reconciliation_id``; ``payment_attempts`` and ``sms_devices`` are
@@ -163,7 +162,6 @@ def upgrade() -> None:
         "sms_device_pings",
         sa.Column("device_id", sa.Uuid(), sa.ForeignKey("sms_devices.id"), primary_key=True),
         sa.Column("last_received_at", sa.DateTime(timezone=True)),
-        sa.Column("interval_seconds", sa.Integer()),
         sa.Column("observed_interval_seconds", sa.Integer()),
         sa.Column("health_checks", postgresql.JSONB()),
         sa.Column(
@@ -173,8 +171,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "(interval_seconds IS NULL OR interval_seconds BETWEEN 5 AND 3600) AND "
-            "(observed_interval_seconds IS NULL OR observed_interval_seconds > 0)",
+            "observed_interval_seconds IS NULL OR observed_interval_seconds > 0",
             name="ck_sms_device_ping_interval",
         ),
     )

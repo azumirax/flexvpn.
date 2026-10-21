@@ -28,8 +28,10 @@ class SmsPolicyInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     verification_mode: Literal["SMS_ASSISTED", "MANUAL"] = "SMS_ASSISTED"
     replay_seconds: int = Field(default=300, strict=True, ge=30, le=3600)
-    heartbeat_stale_seconds: int = Field(default=300, strict=True, ge=30, le=86400)
-    heartbeat_offline_seconds: int = Field(default=900, strict=True, ge=60, le=172800)
+    # Connectivity only (#44): SUSPECT and INFERRED_OFFLINE after this long without any
+    # authenticated contact. Initial values for the stock app's fixed 45 s Ping, configurable.
+    heartbeat_stale_seconds: int = Field(default=70, strict=True, ge=30, le=86400)
+    heartbeat_offline_seconds: int = Field(default=115, strict=True, ge=60, le=172800)
     drift_min_samples: int = Field(default=10, strict=True, ge=2, le=10000)
     drift_unknown_percent: int = Field(default=60, strict=True, ge=1, le=100)
     drift_window_seconds: int = Field(default=3600, strict=True, ge=60, le=86400)

@@ -19,6 +19,7 @@ from flexvpn.idempotency import fingerprint
 from flexvpn.models import BankParser, SmsDevice, SmsEvent, SmsSender
 from flexvpn.outbox import enqueue
 from flexvpn.sms_config import now, pipeline_lock, policy
+from flexvpn.sms_connectivity import observe, record_ping
 from flexvpn.storage import FileService
 
 MAX_BODY_BYTES = 32768
@@ -208,7 +209,8 @@ def ingest(
         )
         session.add(event)
         session.flush()
-        device.last_authenticated_at = current
+        previous, device.last_authenticated_at = device.last_authenticated_at, current
+        settings = policy(session)
         if sms:
             device.last_sms_at = current
         elif envelope.event == "system:ping":
@@ -216,14 +218,25 @@ def ingest(
             if device.last_heartbeat_at is None or signed_at > device.last_heartbeat_at:
                 device.last_heartbeat_at = signed_at
                 device.ping_status = str(envelope.payload["health"]["status"])  # type: ignore[index]
+            record_ping(
+                session,
+                device_id,
+                current,
+                envelope.payload.get("health"),
+                settings.heartbeat_offline_seconds,
+            )
         else:
             device.last_app_start_at = current
-        enqueue(
-            session,
-            event_type="sms.process",
-            aggregate_type="sms_event",
-            aggregate_id=event.id,
-            payload={"event_id": str(event.id)},
-            deduplication_key=f"sms.process.{event.id}",
-        )
+        observe(session, device, current, settings, previous_contact=previous)
+        if sms:
+            # Pings and app starts are stored as evidence of contact but need no processing:
+            # the worker's 30 s cycle refreshes connectivity (owner condition 4, #44).
+            enqueue(
+                session,
+                event_type="sms.process",
+                aggregate_type="sms_event",
+                aggregate_id=event.id,
+                payload={"event_id": str(event.id)},
+                deduplication_key=f"sms.process.{event.id}",
+            )
         return event.id
