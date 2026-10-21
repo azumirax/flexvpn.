@@ -66,7 +66,7 @@ The last two predate this branch. New tests: `test_release_gate_{quotes,matching
 - one HTTP-to-Telegram purchase with provider/worker retries, and an offline device;
 - a 0027→0029 upgrade with in-flight payments and legacy policies.
 
-The benchmark was rerun at `2f8500d`: 61/61, all scenarios unchanged. Full-suite results for the final revision are recorded below once the run completes. Runbook: [LIVE_PAYMENT_RELEASE_RUNBOOK_20261021.fa.md](LIVE_PAYMENT_RELEASE_RUNBOOK_20261021.fa.md).
+The benchmark was rerun at `2f8500d`: 61/61, all scenarios unchanged. Full backend suite at `3873175` (later commits are docs only): 1807 passed, 11 skipped, 0 failed. The 11 skips are backup drills that need `pg_dump` 17, unavailable in this container; CI requires them. The suite includes the 41 Redis FSM bot tests, which skipped in earlier local runs. Runbook: [LIVE_PAYMENT_RELEASE_RUNBOOK_20261021.fa.md](LIVE_PAYMENT_RELEASE_RUNBOOK_20261021.fa.md).
 
 **Known limitation.** When two causally plausible payers share a credit (amount reuse across a minute, or an unpaid prior holder who engaged within 24 h), it stays manual: the bank SMS carries no payer reference.
 
