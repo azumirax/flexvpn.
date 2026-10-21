@@ -1,0 +1,93 @@
+{
+ "id": "H11",
+ "group": "eligible",
+ "title": "prior holder with receipt and pending review >24 h earlier",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "0cb58e3d-89be-46b3-9e20-e3ee028acf6d",
+   "deadline": 900.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 93600,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "0cb58e3d-89be-46b3-9e20-e3ee028acf6d",
+   "deadline": 94500.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 93720,
+   "sms": 93725,
+   "event": "e188b7b5-c374-4197-8e1d-24755227fc68",
+   "processed": true,
+   "ms": 52.56,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Y",
+   "settled_deadline": 94500.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 24.19,
+   "statements": 20
+  },
+  "Y": {
+   "processed": true,
+   "ms": 143.6,
+   "statements": 111
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS"
+   ]
+  },
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

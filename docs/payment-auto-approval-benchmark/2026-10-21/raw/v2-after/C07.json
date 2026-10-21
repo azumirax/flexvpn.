@@ -1,0 +1,60 @@
+{
+ "id": "C07",
+ "group": "card",
+ "title": "only ready card exhausted: the next order gets the announced manual card",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "a9e63f16-69d6-4cfb-9c52-5013b99f2210",
+   "deadline": 910.0,
+   "manual": false
+  },
+  "Y": {
+   "ok": true,
+   "at": 20,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "8b686fe9-acb5-4d9a-92ab-2103caf661ea",
+   "deadline": 920.0,
+   "manual": true
+  }
+ },
+ "transfers": {},
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 4,
+ "cards": [
+  "a9e63f16-69d6-4cfb-9c52-5013b99f2210",
+  "8b686fe9-acb5-4d9a-92ab-2103caf661ea"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "stuck_jobs": 0,
+ "settlements": {
+  "X": 0,
+  "Y": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {},
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

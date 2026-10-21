@@ -1,0 +1,97 @@
+{
+ "id": "W09",
+ "group": "attribution",
+ "title": "reused amount: Ali files a late claim, then pays into Reza's window (T11 shape)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "Ali": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "165c1849-7bc8-435d-bc6a-5377dc02e558",
+   "deadline": 900.0,
+   "manual": false
+  },
+  "Reza": {
+   "ok": true,
+   "at": 990,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "165c1849-7bc8-435d-bc6a-5377dc02e558",
+   "deadline": 1890.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "ali-late": {
+   "owner": "Ali",
+   "tau": 1020,
+   "sms": 1025,
+   "event": "50dd1f83-ae0c-43fe-b63d-785ced671ce1",
+   "processed": true,
+   "ms": 59.31,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:Reza"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Reza": "ok"
+ },
+ "claims": {
+  "Ali": "ok"
+ },
+ "ticks": 4,
+ "cards": [
+  "165c1849-7bc8-435d-bc6a-5377dc02e558"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "Reza": {
+   "processed": true,
+   "ms": 127.95,
+   "statements": 111
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Reza": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "Reza": 0
+ },
+ "settlements": {
+  "Ali": 0,
+  "Reza": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "ali-late": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}
