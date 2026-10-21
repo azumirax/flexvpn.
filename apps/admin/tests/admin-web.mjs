@@ -149,7 +149,7 @@ assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").r
 assert.deepEqual(
   workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
     .find((w) => w.key === "commerce").routes.map((r) => r.path),
-  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/wallet-activity", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings", "/wallet-settings"],
+  ["/orders", "/payments", "/banks", "/sms", "/unmatched-credits", "/wallets", "/wallet-activity", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings", "/wallet-settings"],
 );
 assert.equal(workspaceFor("/payments/x")?.key, "commerce");
 assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
@@ -476,7 +476,19 @@ for (const [method, path] of [
   ["POST", `catalog/products/${uuid}/selection`], ["GET", `auto-renew/${uuid}`], ["POST", `auto-renew/${uuid}/pause`],
   ["GET", "payments/mappings"], ["POST", `payments/mappings/${uuid}/state`],
   ["POST", `customer-controls/broadcasts/${uuid}/stop`],
+  // Issue #41: unmatched bank credits, customer check, notes and verified CASH reconciliation.
+  ["GET", "payments/unmatched-credits"], ["GET", "payments/unmatched-credits/customer"],
+  ["POST", `payments/unmatched-credits/${uuid}/notes`], ["POST", `payments/unmatched-credits/${uuid}/reconcile`],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+// Reconciliation is POST-only and ID-targeted; no list-level write or GET on the action exists.
+for (const [method, path] of [
+  ["POST", "payments/unmatched-credits"], ["GET", `payments/unmatched-credits/${uuid}/reconcile`],
+  ["POST", "payments/unmatched-credits/not-a-uuid/reconcile"],
+]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+assert.equal(
+  safeQuery(new URLSearchParams(`status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00:00:00.000Z`)),
+  `status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00%3A00%3A00.000Z`,
+);
 assert.equal(machineCode("auth_configuration"), "auth_configuration");
 assert.equal(machineCode("Provider endpoint requires HTTPS"), null);
 assert.equal(safeQuery(new URLSearchParams("page=2&telegram_id=123")), "page=2&telegram_id=123");

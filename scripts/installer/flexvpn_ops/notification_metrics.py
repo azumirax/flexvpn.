@@ -16,6 +16,7 @@ NOTIFICATION_EVENTS = (
     "auto_renew.topup_confirmation_required",
     "broadcast.deliver",
     "customer.cash_credited",
+    "customer.credit_reconciled",
     "customer.fulfillment_delayed",
     "customer.order_paid",
     "customer.renewed_disabled",

@@ -800,17 +800,22 @@ class RunnerV2(Runner):
         if event_id is None:
             return "no_event"
         record = self.obs["transfers"].get(p["transfer"], {})
+        # The admin types the amount in rial, as on the bank statement.
         toman = p.get("toman")
-        if toman is None:
-            for tr in self.sc.transfers:
-                if tr.id == p["transfer"]:
-                    toman = getattr(tr, "absolute_toman", None)
-            if toman is None:
-                toman = self.obs["quotes"].get(record.get("owner") or "", {}).get("amount", 0)
-                toman //= TOMAN
+        if toman is not None:
+            rial = toman * TOMAN
+        else:
+            rial = next(
+                (
+                    tr.absolute_toman * TOMAN
+                    for tr in self.sc.transfers
+                    if tr.id == p["transfer"] and getattr(tr, "absolute_toman", None)
+                ),
+                self.obs["quotes"].get(record.get("owner") or "", {}).get("amount", 0),
+            )
         values = {
             "user_id": UUID(self.obs["customers"][p["customer"]]),
-            "amount_toman": toman,
+            "amount_rial": rial,
             "bank_verified": True,
             "reason": "Bench: deposit found in the bank statement",
         }

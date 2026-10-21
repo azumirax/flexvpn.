@@ -260,7 +260,9 @@ def test_uncertain_or_shadow_never_settles(
         if mode in ("TEST", "SHADOW"):
             assert session.get(SmsProcessing, event).outcome == "WOULD_MATCH"
         if mode in ("UNDER", "OVER"):
-            assert len(session.get(SmsProcessing, event).candidate_ids) == 1
+            # Owner decision 2026-10-21 (#41): another amount is never this invoice's candidate.
+            result = session.get(SmsProcessing, event)
+            assert result.outcome == "UNMATCHED" and result.candidate_ids == []
 
 
 def test_manual_accept_no_sms_and_wallet_credit(
@@ -285,18 +287,27 @@ def test_manual_accept_no_sms_and_wallet_credit(
         assert session.scalar(select(AcceptedPayment.provenance)) == "MANUAL"
 
 
-def test_cash_credit_toman_override_single_use(
+def test_wrong_amount_credit_is_reconciled_to_cash_once_never_review_evidence(
     engine, setup, data, sms_setup, phase2_owner, monkeypatch
 ):
+    """A customer who sent 1 toman too little: the credit stays unmatched and unlinked; the admin
+    credits it, after checking the bank, to that customer's CASH wallet exactly once (#41)."""
+    from flexvpn.models import SmsCreditReconciliation, SmsEvidenceConsumption
+    from flexvpn.sms_reconciliation import ReconciliationInput, reconcile_credit
     from flexvpn.wallet import read_wallets
 
     order, view = new_attempt(engine, data, monkeypatch)
     submit(engine, setup, data, view)
-    event = deliver(engine, setup, sms_setup, body=body(view.expected_amount_rial - 10))
+    short = view.expected_amount_rial - 10
+    event = deliver(engine, setup, sms_setup, body=body(short))
     with Session(engine) as session, session.begin():
-        review = session.scalar(select(PaymentReview))
-        rid = review.id
-        with pytest.raises(ValueError, match="amount_mismatch"):
+        reevaluate_attempt(session, session.scalar(select(PaymentAttempt.id)))
+        rid = session.scalar(select(PaymentReview.id))
+        view_review = read_review(session, phase2_owner.principal, rid)
+        assert view_review.sms == []
+        assert [c["event_id"] for c in view_review.other_credits] == [str(event)]
+        assert not view_review.other_credits[0]["selectable"]
+        with pytest.raises(ValueError, match="evidence_unavailable"):
             decide_review(
                 session,
                 phase2_owner.principal,
@@ -304,37 +315,40 @@ def test_cash_credit_toman_override_single_use(
                 DecisionInput(
                     action="CASH_CREDIT",
                     note="Bank checked",
-                    actual_amount_toman=300000,
+                    actual_amount_toman=short // 10,
                     sms_event_id=event,
                 ),
                 key="cash",
             )
-        assert count(session, AcceptedPayment) == 0
-        decision = DecisionInput(
-            action="CASH_CREDIT",
-            note="Bank checked",
-            actual_amount_toman=300000,
-            sms_event_id=event,
-            override_reason="Independently verified with bank statement",
-        )
-        decide_review(session, phase2_owner.principal, rid, decision, key="cash")
+    data_in = ReconciliationInput(
+        user_id=data.actor.user_id,
+        amount_rial=short,
+        bank_verified=True,
+        reason="Deposit found on the bank statement",
+    )
     with Session(engine) as session, session.begin():
-        decide_review(session, phase2_owner.principal, rid, decision, key="cash")
-        # A stale contradictory action is reported, never a silent "success".
-        with pytest.raises(ValueError, match="already_decided"):
-            decide_review(
+        with pytest.raises(ValueError, match="amount_mismatch"):
+            reconcile_credit(
                 session,
                 phase2_owner.principal,
-                rid,
-                DecisionInput(action="REJECT", note="Stale action"),
-                key="stale",
+                event,
+                data_in.model_copy(update={"amount_rial": short + 10}),
+                key="wrong",
             )
+    for _ in range(2):  # an idempotent retry of the same request changes nothing
+        with Session(engine) as session, session.begin():
+            reconcile_credit(session, phase2_owner.principal, event, data_in, key="rec")
+    with Session(engine) as session, session.begin():
+        with pytest.raises(ValueError, match="evidence_consumed"):
+            reconcile_credit(session, phase2_owner.principal, event, data_in, key="again")
+    with Session(engine) as session, session.begin():
         balances = {w.source: w.posted_balance_rial for w in read_wallets(session, data.actor)}
-        assert balances == {"cash": 3000000, "promotional": 0}
+        assert balances == {"cash": short, "promotional": 0}
         assert session.get(ServiceOrder, order.id).status == "reserved"
-        assert count(session, AcceptedPayment) == 1
-        assert count(session, OrderSettlement) == 0
-        assert session.get(PaymentReview, rid).decision == "CASH_CREDIT"
+        assert count(session, AcceptedPayment) == 0
+        assert count(session, SmsCreditReconciliation) == 1
+        assert session.get(SmsEvidenceConsumption, event).reconciliation_id is not None
+        assert session.get(SmsProcessing, event).outcome == "RECONCILED"
 
 
 @pytest.mark.parametrize(
@@ -714,7 +728,10 @@ def test_late_window_new_purchase_and_old_sms_cannot_settle(
 
 
 @pytest.mark.parametrize(
-    "amount,related,expected", [(20, False, 0), (1500, False, 1), (500041, True, 1)]
+    # An open invoice of another amount makes a credit neither related nor exempt from the
+    # unrelated-credit bounds (owner decision 2026-10-21, #41).
+    "amount,related,expected",
+    [(20, False, 0), (1500, False, 1), (500041, True, 0)],
 )
 def test_unmatched_credit_notification_filter(
     engine, setup, data, sms_setup, phase2_owner, monkeypatch, amount, related, expected
@@ -1123,7 +1140,7 @@ def test_new_bank_purchase_keeps_available_wallet_funds(engine, setup, data, pha
 
 
 @pytest.mark.parametrize("engaged", [False, True])
-def test_reused_amount_settles_only_without_an_engaged_prior_holder(
+def test_reused_amount_settles_for_the_new_holder_even_after_an_engaged_one(
     engine, setup, data, sms_setup, phase2_owner, monkeypatch, engaged
 ):
     from test_payments import configure, expired
@@ -1143,10 +1160,12 @@ def test_reused_amount_settles_only_without_an_engaged_prior_holder(
         patch.setattr(sms_gateway, "now", lambda session: at + timedelta(seconds=5))
         event = deliver(engine, setup, sms_setup, body=body(fresh.expected_amount_rial, at=at))
     with Session(engine) as session:
-        assert count(session, AcceptedPayment) == int(not engaged)
-        if engaged:
-            # The earlier holder engaged with that exact number and may have paid it late.
-            assert "PRIOR_HOLDER_MAY_HAVE_PAID" in session.get(SmsProcessing, event).reasons
+        # Owner decision 2026-10-21 (#41): after its 15 minutes the amount belongs to the new
+        # holder, whose timely receipt and in-window transfer settle it; an earlier holder who
+        # engaged no longer blocks this (the owner's precedence rule, not proof of the payer).
+        assert count(session, AcceptedPayment) == 1
+        assert session.get(SmsProcessing, event).outcome == "SETTLED"
+        assert "PRIOR_HOLDER_MAY_HAVE_PAID" not in session.get(SmsProcessing, event).reasons
 
 
 def test_test_sender_cannot_be_promoted_or_consume_production_evidence(

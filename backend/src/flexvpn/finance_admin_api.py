@@ -21,7 +21,7 @@ from flexvpn import payment_config, sms_config
 from flexvpn.access import PermissionCode
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_directory import MAX_PAGE_SIZE, Page
-from flexvpn.admin_management_api import Database
+from flexvpn.admin_management_api import Database, TelegramId
 from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_permission
 from flexvpn.bank_parsers import StructuredProfile
 from flexvpn.customer_controls import list_balances
@@ -1065,6 +1065,134 @@ def list_sms(
         page_size=page_size,
         total=total,
     )
+
+
+# ------------------------------------------------- bank credits without a matching invoice
+
+
+@router.get("/payments/unmatched-credits")
+def unmatched_credits(
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+    page: PageNumber = 1,
+    page_size: PageSize = 25,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    bank_id: UUID | None = None,
+    destination_id: UUID | None = None,
+    amount_toman: Annotated[int | None, Query(gt=0, le=(2**63 - 1) // 10)] = None,
+    status: Literal["all", "open", "reviewed", "reconciled", "settled"] = "all",
+) -> dict[str, object]:
+    """«واریزهای بدون سفارش همخوان»: genuine credits no exact-amount invoice can own (#41)."""
+    from flexvpn.sms_reconciliation import UnmatchedFilters, list_unmatched
+
+    page, page_size = _bounds(page, page_size)
+    items, total = list_unmatched(
+        session,
+        actor,
+        UnmatchedFilters(
+            received_from=date_from,
+            received_to=date_to,
+            bank_id=bank_id,
+            destination_id=destination_id,
+            amount_toman=amount_toman,
+            status=status,
+        ),
+        page=page,
+        page_size=page_size,
+    )
+    files = _files(request)
+    masks: dict[UUID, object] = {}
+    for item in items:
+        destination = item["destination_id"]
+        if isinstance(destination, UUID) and destination not in masks:
+            row = session.get(BankDestination, destination)
+            masks[destination] = (
+                _masked(files, row.details_file_id, row.kind)["number_masked"] if row else None
+            )
+        item["number_masked"] = masks.get(destination) if isinstance(destination, UUID) else None
+    return {"items": items, "page": page, "page_size": page_size, "total": total}
+
+
+@router.get("/payments/unmatched-credits/customer")
+def unmatched_credit_customer(
+    session: Database, actor: CurrentAdmin, telegram_id: TelegramId
+) -> dict[str, object]:
+    """Identify the customer for a reconciliation by Telegram ID (shown back for confirmation)."""
+    from flexvpn.sms_reconciliation import resolve_customer
+
+    return resolve_customer(session, actor, telegram_id)
+
+
+def _credit_conflict(error: ValueError) -> HTTPException:
+    from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
+
+    code = getattr(error, "code", None)
+    return HTTPException(
+        409,
+        code
+        if isinstance(code, str)
+        else "idempotency_conflict"
+        if isinstance(error, IdempotencyConflict)
+        else "in_progress"
+        if isinstance(error, OperationInProgress)
+        else "unavailable",
+    )
+
+
+class CreditNoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=3, max_length=2000)
+    reviewed: bool = Field(default=False, strict=True)
+
+
+@router.post("/payments/unmatched-credits/{event_id}/notes", response_model=Reference)
+def unmatched_credit_note(
+    event_id: UUID, data: CreditNoteInput, session: Database, actor: CurrentAdmin
+) -> Reference:
+    from flexvpn.sms_reconciliation import NoteInput, ReconciliationConflict, add_note
+
+    try:
+        return Reference(id=add_note(session, actor, event_id, NoteInput(**data.model_dump())))
+    except ReconciliationConflict as error:
+        raise _credit_conflict(error) from None
+
+
+class CreditReconcileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: UUID
+    amount_rial: int = Field(strict=True, gt=0, le=2**63 - 1)
+    bank_verified: bool = Field(strict=True)
+    reason: str = Field(min_length=10, max_length=2000)
+    bank_reference: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+@router.post("/payments/unmatched-credits/{event_id}/reconcile", response_model=Reference)
+def unmatched_credit_reconcile(
+    event_id: UUID,
+    data: CreditReconcileInput,
+    session: Database,
+    actor: CurrentAdmin,
+    idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+) -> Reference:
+    """Credit a bank-verified unmatched deposit to one customer's CASH wallet, once."""
+    from flexvpn.sms_reconciliation import ReconciliationInput, reconcile_credit
+
+    if not idempotency_key:
+        raise HTTPException(400, "Idempotency-Key required")
+    try:
+        identity = reconcile_credit(
+            session,
+            actor,
+            event_id,
+            ReconciliationInput(**data.model_dump()),
+            key=idempotency_key,
+        )
+    except ValueError as error:
+        # Machine codes only; never another customer's or payment's details.
+        raise _credit_conflict(error) from None
+    return Reference(id=identity)
 
 
 # ------------------------------------------------------------------ wallets

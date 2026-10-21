@@ -354,6 +354,17 @@ def _cash_credited(session: Session, claim: Claim) -> Resolved:
     return payment.user_id, "payment_cash_credited", context
 
 
+def _credit_reconciled(session: Session, claim: Claim) -> Resolved:
+    from flexvpn.models import SmsCreditReconciliation
+
+    reconciliation = session.get(SmsCreditReconciliation, claim.aggregate_id)
+    if reconciliation is None:
+        return None
+    context = Context({"amount": toman(reconciliation.amount_rial)})
+    context.buttons.append([("کیف پول", "menu:wallet", "callback")])
+    return reconciliation.user_id, "payment_cash_credited", context
+
+
 def _review_completed(session: Session, claim: Claim) -> Resolved:
     review = session.get(PaymentReview, claim.aggregate_id)
     attempt = session.get(PaymentAttempt, review.attempt_id) if review else None
@@ -379,6 +390,7 @@ def _transfer_received(session: Session, claim: Claim) -> Resolved:
 CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     "customer.topup_credited": _topup_credited,
     "customer.cash_credited": _cash_credited,
+    "customer.credit_reconciled": _credit_reconciled,
     "customer.transfer_received": _transfer_received,
     "payment.review_completed": _review_completed,
     "customer.order_paid": _order_paid,
@@ -495,6 +507,28 @@ def _review_buttons(
     return [*rows, view]
 
 
+def _credit_text(session: Session, claim: Claim) -> str | None:
+    """A bank credit without a definite owner; never names a customer or full account."""
+    from flexvpn.models import Bank, SmsEvidenceConsumption, SmsProcessing
+
+    result = session.get(SmsProcessing, claim.aggregate_id)
+    if result is None or result.amount_rial is None:
+        return None
+    if session.get(SmsEvidenceConsumption, result.event_id) is not None:
+        return None  # settled or reconciled before this notice went out
+    bank = session.get(Bank, result.bank_id) if result.bank_id else None
+    where = f" · {bank.name}" if bank else ""
+    if claim.payload.get("related"):
+        return (
+            f"🧾 واریز {toman(result.amount_rial)} تومان{where} با سفارش هم‌مبلغ ثبت شد ولی "
+            "تطبیق قطعی نشد و نیازمند بررسی است."
+        )
+    return (
+        f"🧾 واریز بدون سفارش هم‌خوان: {toman(result.amount_rial)} تومان{where}.\n"
+        "به هیچ سفارشی وصل نشده است؛ در پنل «واریزهای بدون سفارش همخوان» بررسی کنید."
+    )
+
+
 def _ticket_text(session: Session, claim: Claim) -> str | None:
     ticket = session.get(SupportTicket, claim.aggregate_id)
     if ticket is None or ticket.status != "open":
@@ -532,10 +566,7 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
             "(حداکثر ۱٬۵۰۰ تومان) بالاتر ببرید."
         ),
     ),
-    "payment.unresolved_credit": AdminNotice(
-        (PermissionCode.PAYMENT_REVIEW_READ,),
-        _fixed("🧾 یک واریز بدون تطبیق قطعی ثبت شد و نیازمند بررسی است."),
-    ),
+    "payment.unresolved_credit": AdminNotice((PermissionCode.PAYMENT_REVIEW_READ,), _credit_text),
     "sms.device_unhealthy": AdminNotice(
         (PermissionCode.SMS_READ,), _fixed("⚠️ ارتباط دستگاه پیامک قطع یا ناپایدار شده است.")
     ),

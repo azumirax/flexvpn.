@@ -63,4 +63,13 @@ DECISION_ERRORS: dict[str, str] = {
     "receipt_not_excludable": "فقط رسیدی که قبلاً برای پرداخت دیگری استفاده شده "
     "قابل کنار گذاشتن است.",
     "receipt_required": "دست‌کم یک رسید استفاده‌نشده لازم است؛ همهٔ رسیدها را نمی‌توان کنار گذاشت.",
+    # Reconciliation of a bank credit without a matching invoice (sms_reconciliation).
+    "not_unmatched": "این واریز سفارش هم‌مبلغ دارد؛ آن را از بررسی پرداخت همان سفارش "
+    "تعیین تکلیف کنید.",
+    "not_a_credit": "این پیامک واریز بانکی نیست.",
+    "test_evidence": "پیامک آزمایشی هرگز اثر مالی ندارد.",
+    "destination_unknown": "کارت مقصد این واریز معلوم نیست؛ ابتدا نگاشت پیامک را بررسی کنید.",
+    "bank_verification_required": "پیش از واریز به کیف پول، واریز را مستقیم در حساب بانکی "
+    "پیدا و تأیید کنید.",
+    "customer_not_found": "مشتری با این شناسه پیدا نشد یا غیرفعال است.",
 }

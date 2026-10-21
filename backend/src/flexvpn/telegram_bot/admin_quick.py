@@ -230,6 +230,8 @@ class ReviewCard:
     decided_at: datetime | None
     actual_amount_rial: int | None
     allowed: tuple[str, ...]
+    # Credits of another amount on this card around this window: shown, never selectable.
+    other_credits: int = 0
 
 
 @dataclass(frozen=True)
@@ -871,6 +873,7 @@ class AdminQuickMixin:
                 decided_at=view.decided_at,
                 actual_amount_rial=view.actual_amount_rial,
                 allowed=allowed if view.decision is None else (),
+                other_credits=len(view.other_credits),
             )
 
     def decide_review(

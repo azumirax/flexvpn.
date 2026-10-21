@@ -54,9 +54,15 @@ export const REVIEW_REASONS: Record<string, string> = {
   SMS_LATE: "پیامک پس از مهلت مجاز رسید",
   UNSUPPORTED_SMS_FORMAT: "پیامک واریز قابل‌خواندن نیست",
 };
+// Read-time attribution class of a bank credit (backend sms_reconciliation.credit_class).
+export const MATCH_CLASS: Record<string, string> = {
+  EXACT_CANDIDATE: "سفارش هم‌مبلغ دارد", AMBIGUOUS: "مبهم؛ بررسی دستی", UNMATCHED: "بدون سفارش هم‌خوان",
+  SETTLED: "تسویهٔ یک پرداخت", RECONCILED: "واریز به کیف پول نقدی",
+};
 export const SMS_OUTCOMES: Record<string, string> = {
   PENDING: "در صف پردازش", SETTLED: "تسویه شد", REVIEW: "ارسال به بررسی", RETAINED: "نگهداری بدون اثر مالی",
   UNMATCHED: "بدون سفارش هم‌خوان", ATTACHED_TO_PAYMENT: "پیوست به پرداخت موجود", REVIEW_FINALIZED: "بررسی قبلاً بسته شده",
+  RECONCILED: "واریز به کیف پول نقدی پس از بررسی بانک",
   WOULD_MATCH: "آزمایشی: تطبیق می‌شد", WOULD_REVIEW: "آزمایشی: بررسی می‌شد", WOULD_REJECT: "آزمایشی: رد می‌شد",
 };
 export const SMS_CATEGORY: Record<string, string> = {

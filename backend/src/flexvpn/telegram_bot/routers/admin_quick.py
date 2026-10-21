@@ -1339,7 +1339,7 @@ def review_text(card: ReviewCard) -> str:
         lines.append(f"ادعای پرداخت دیرهنگام: {jalali(card.late_claim_at)}")
     lines.append(f"رسیدها: {card.receipts}")
     if card.sms:
-        lines.append("پیامک‌های بانکی مرتبط:")
+        lines.append("پیامک‌های بانکی هم‌مبلغ:")
         for index, sms in enumerate(card.sms, start=1):
             amount = f"{toman(sms.amount_rial)} ت" if sms.amount_rial is not None else "بدون مبلغ"
             when = jalali(sms.at) if sms.at else "—"
@@ -1347,7 +1347,12 @@ def review_text(card: ReviewCard) -> str:
             category = SMS_CATEGORY.get(sms.category or "", "نامشخص")
             lines.append(f"  {index}. {category} · {amount} · {when}{test}")
     else:
-        lines.append("پیامک بانکی مرتبطی ثبت نشده است.")
+        lines.append("پیامک بانکی هم‌مبلغی ثبت نشده است.")
+    if card.other_credits:
+        lines.append(
+            f"واریزهای دیگر همین کارت با مبلغ متفاوت: {card.other_credits} "
+            "(شاهد این سفارش نیستند؛ در پنل «واریزهای بدون سفارش همخوان»)"
+        )
     if card.decision:
         amount = f" · {toman(card.actual_amount_rial)} تومان" if card.actual_amount_rial else ""
         decided = jalali(card.decided_at) if card.decided_at else ""

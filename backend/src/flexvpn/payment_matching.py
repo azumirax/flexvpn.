@@ -30,7 +30,7 @@ from flexvpn.models import (
     WalletTopup,
 )
 from flexvpn.outbox import enqueue
-from flexvpn.payments import LIVE, PAID_DECISIONS, PRIOR_PAYER_SECONDS, unpaid_engaged
+from flexvpn.payments import PAID_DECISIONS, PRIOR_PAYER_SECONDS, unpaid_engaged
 from flexvpn.sms_config import SmsPolicyInput, account_hash, now, pipeline_lock, policy
 from flexvpn.storage import FileService
 
@@ -275,14 +275,22 @@ def _bank_interval(result: SmsProcessing, event: SmsEvent) -> tuple[datetime, da
 
 
 def _claimants(
-    session: Session, destination_id: UUID, amount: int, start: datetime, end: datetime
+    session: Session,
+    destination_id: UUID,
+    amount: int,
+    start: datetime,
+    end: datetime,
+    received_at: datetime | None = None,
 ) -> tuple[list[PaymentAttempt], list[PaymentAttempt]]:
-    """Attempts that could own a credit of ``amount`` made in [start, end).
+    """Attempts that could own a credit of exactly ``amount`` made in [start, end).
 
+    Only the same exact integer-rial amount on the same card is ever a candidate (#41).
     ``owners``: attempts whose own window overlaps the transfer minute, except attempts already
-    settled with their own bank SMS. ``prior``: earlier unpaid holders of the same amount whose
-    customer saw the payment details within PRIOR_PAYER_SECONDS; their late transfer cannot be
-    told apart from a new owner's, with or without a late claim. Bounded by indexed time ranges.
+    settled with their own bank SMS. ``prior``: earlier unpaid holders of the amount whose
+    customer saw the payment details within PRIOR_PAYER_SECONDS; they become candidates only for
+    a credit no current owner can take (a late transfer, manual only). An attempt created after
+    the SMS reached the server never owns it: the transfer provably predates the order.
+    Bounded by indexed time ranges.
     """
     longest = session.scalar(select(func.max(PaymentPolicyVersion.window_seconds))) or 0
     settled_with_sms = exists().where(
@@ -295,7 +303,7 @@ def _claimants(
         .where(
             PaymentAttempt.destination_id == destination_id,
             PaymentAttempt.expected_amount_rial == amount,
-            PaymentAttempt.created_at < end,
+            PaymentAttempt.created_at < (end if received_at is None else min(end, received_at)),
             PaymentAttempt.created_at >= start - timedelta(seconds=PRIOR_PAYER_SECONDS + longest),
         )
         .order_by(PaymentAttempt.created_at)
@@ -346,33 +354,13 @@ def _paid(session: Session, attempt: PaymentAttempt) -> bool:
     return decision in PAID_DECISIONS
 
 
-def _related(
-    session: Session, destination_id: UUID, start: datetime, end: datetime
-) -> list[PaymentAttempt]:
-    """Undecided attempts whose window overlaps the transfer minute (any amount)."""
-    longest = session.scalar(select(func.max(PaymentPolicyVersion.window_seconds))) or 0
-    rows = session.scalars(
-        select(PaymentAttempt)
-        .outerjoin(PaymentReview, PaymentReview.attempt_id == PaymentAttempt.id)
-        .where(
-            PaymentAttempt.destination_id == destination_id,
-            PaymentAttempt.created_at < end,
-            PaymentAttempt.created_at >= start - timedelta(seconds=longest),
-            PaymentAttempt.deadline > start,
-            PaymentAttempt.status.in_([*LIVE, "expired"]),
-            PaymentReview.decision.is_(None),
-        )
-        .order_by(PaymentAttempt.created_at)
-    )
-    return [a for a in rows if a.status in LIVE or has_receipt(session, a.id)]
-
-
 def evaluate(
     session: Session, event: SmsEvent, result: SmsProcessing, *, cascade: bool = True
 ) -> None:
     pipeline_lock(session)
-    if session.get(SmsEvidenceConsumption, event.id):
-        result.outcome = "SETTLED"
+    claim = session.get(SmsEvidenceConsumption, event.id)
+    if claim is not None:
+        result.outcome = "SETTLED" if claim.payment_id else "RECONCILED"
         return
     parser = session.get(BankParser, event.bank_id) if event.bank_id else None
     sender = session.scalar(
@@ -435,19 +423,22 @@ def evaluate(
     owners: list[PaymentAttempt] = []
     prior: list[PaymentAttempt] = []
     if result.destination_id is not None and result.amount_rial is not None:
-        owners, prior = _claimants(session, result.destination_id, result.amount_rial, start, end)
-    candidates = owners + prior
-    # Exactly one possible owner and no earlier holder who may have paid late: only then can
-    # the credit be attributed to an order. Numeric amounts repeat across time; transfers don't.
-    eligible = owners[0] if len(owners) == 1 and not prior else None
+        owners, prior = _claimants(
+            session, result.destination_id, result.amount_rial, start, end, event.received_at
+        )
+    # Owner policy 2026-10-21 (#41): once an amount is reassigned after its 15 minutes, the one
+    # attempt whose own window holds the transfer minute takes the credit (its timely receipt and
+    # every other gate still apply); an earlier holder who may have paid late does not block it.
+    # This is the owner's precedence rule, not proof of who sent the money. Earlier holders are
+    # candidates only for a credit no current owner can take.
+    candidates = owners or prior
+    eligible = owners[0] if len(owners) == 1 else None
     if not candidates:
         reasons.append("NO_CANDIDATE")
     elif eligible is None:
         if len(owners) > 1:
             reasons.append("MULTIPLE_CANDIDATES")
-        if prior and owners:
-            reasons.append("PRIOR_HOLDER_MAY_HAVE_PAID")
-        if prior and not owners:
+        else:
             # After its own deadline: a late transfer for an expired order is manual only.
             reasons.append("BANK_TIME_OUTSIDE_WINDOW" if len(prior) == 1 else "MULTIPLE_CANDIDATES")
     paid = eligible is not None and _paid(session, eligible)
@@ -485,11 +476,8 @@ def evaluate(
                 order = session.get(ServiceOrder, eligible.order_id)
                 if order is None or order.status != "reserved":
                     reasons.append("ORDER_CLOSED")
-    if result.category == "CREDIT" and not candidates and result.destination_id is not None:
-        related = _related(session, result.destination_id, start, end)
-        if related:
-            candidates = related
-            reasons.append("AMOUNT_MISMATCH")
+    # A credit of another amount is never linked to an invoice, even on the same card at the
+    # same time (#41); without an exact candidate it stays an independent UNMATCHED deposit.
     result.candidate_ids = [str(a.id) for a in candidates]
     result.reasons = sorted(set(reasons))
     # TEST and SHADOW run all checks but never create production review/financial effects.

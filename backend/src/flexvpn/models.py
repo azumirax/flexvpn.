@@ -1426,9 +1426,122 @@ class SmsDevice(Base):
     last_sms_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_app_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ping_status: Mapped[str | None] = mapped_column(String(8))
+    # Superseded by sms_connectivity_incidents (#44); kept for history, no longer written.
     outage_id: Mapped[UUID | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SmsDevicePing(Base):
+    """Latest authenticated Ping of a phone, kept apart from ``sms_devices`` (#44)."""
+
+    __tablename__ = "sms_device_pings"
+    __table_args__ = (
+        CheckConstraint(
+            "(interval_seconds IS NULL OR interval_seconds BETWEEN 5 AND 3600) AND "
+            "(observed_interval_seconds IS NULL OR observed_interval_seconds > 0)",
+            name="ck_sms_device_ping_interval",
+        ),
+    )
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("sms_devices.id"), primary_key=True)
+    # Server receive time; sms_devices.last_heartbeat_at keeps the signed send time.
+    last_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The phone's fixed Ping interval as recorded by an admin, and as observed from arrivals.
+    interval_seconds: Mapped[int | None] = mapped_column(Integer)
+    observed_interval_seconds: Mapped[int | None] = mapped_column(Integer)
+    # Allow-listed numeric results of the last Ping's health checks (no free text).
+    health_checks: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class SmsConnectivityIncident(Base):
+    """One outage episode of a phone, edited in place until 60 minutes of steady contact."""
+
+    __tablename__ = "sms_connectivity_incidents"
+    __table_args__ = (
+        CheckConstraint("state IN ('OFFLINE','RESUMED')", name="ck_sms_incident_state"),
+        CheckConstraint("revision > 0 AND outage_count > 0", name="ck_sms_incident_counters"),
+        CheckConstraint(
+            "(closed_at IS NULL) = (closed_reason IS NULL) AND "
+            "(closed_reason IS NULL OR closed_reason IN ('STABLE','DISABLED'))",
+            name="ck_sms_incident_closed",
+        ),
+        Index(
+            "uq_sms_incident_open",
+            "device_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("sms_devices.id"))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closed_reason: Mapped[str | None] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16))
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
+    outage_count: Mapped[int] = mapped_column(Integer, server_default="1")
+    last_contact_before_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_offline_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    healthy_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class SmsIncidentNotice(Base):
+    """Per-admin Telegram copy of one incident; edited to the incident's latest revision."""
+
+    __tablename__ = "sms_incident_notices"
+    __table_args__ = (
+        UniqueConstraint("incident_id", "recipient_user_id", name="uq_sms_incident_notice"),
+        CheckConstraint(
+            "status IN ('pending','sending','sent','editing','uncertain','failed','revoked')",
+            name="ck_sms_notice_status",
+        ),
+        CheckConstraint(
+            "(status IN ('sending','editing')) = (claim_until IS NOT NULL AND "
+            "claim_token IS NOT NULL)",
+            name="ck_sms_notice_claim",
+        ),
+        CheckConstraint(
+            "status NOT IN ('sent','editing') OR telegram_message_id IS NOT NULL",
+            name="ck_sms_notice_message",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0 AND replacements BETWEEN 0 AND 1 AND rendered_revision >= 0",
+            name="ck_sms_notice_counters",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_.-]{0,63}$'",
+            name="ck_sms_notice_error",
+        ),
+        Index("ix_sms_notice_due", "status", "next_attempt_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    incident_id: Mapped[UUID] = mapped_column(ForeignKey("sms_connectivity_incidents.id"))
+    recipient_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    rendered_revision: Mapped[int] = mapped_column(Integer, server_default="0")
+    claim_token: Mapped[UUID | None] = mapped_column()
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempt_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    replacements: Mapped[int] = mapped_column(Integer, server_default="0")
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class BankParser(Base):
@@ -1519,6 +1632,13 @@ class SmsProcessing(Base):
     __table_args__ = (
         Index("ix_sms_processing_bank_time", "bank_id", "created_at"),
         Index("ix_sms_processing_destination_bank_time", "destination_id", "bank_at"),
+        # Unmatched-deposit administration pages bank credits by outcome and time.
+        Index(
+            "ix_sms_processing_credit_outcome",
+            "outcome",
+            "created_at",
+            postgresql_where=text("category = 'CREDIT'"),
+        ),
     )
     event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
     bank_id: Mapped[UUID | None] = mapped_column(ForeignKey("banks.id"))
@@ -1643,9 +1763,62 @@ class OrderSettlement(Base):
 
 
 class SmsEvidenceConsumption(Base):
+    """The one financial effect of an SMS: an accepted payment or a wallet reconciliation."""
+
     __tablename__ = "sms_evidence_consumptions"
+    __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(payment_id, reconciliation_id) = 1",
+            name="ck_sms_consumption_single_effect",
+        ),
+    )
     event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
-    payment_id: Mapped[UUID] = mapped_column(ForeignKey("accepted_payments.id"))
+    payment_id: Mapped[UUID | None] = mapped_column(ForeignKey("accepted_payments.id"))
+    reconciliation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("sms_credit_reconciliations.id"), unique=True
+    )
+
+
+class SmsCreditReconciliation(Base):
+    """An unmatched bank credit an admin verified and credited to one CASH wallet (#41)."""
+
+    __tablename__ = "sms_credit_reconciliations"
+    __table_args__ = (
+        CheckConstraint("amount_rial > 0", name="ck_sms_reconciliation_amount"),
+        CheckConstraint(
+            "length(trim(reason)) BETWEEN 10 AND 2000", name="ck_sms_reconciliation_reason"
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), unique=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    destination_id: Mapped[UUID] = mapped_column(ForeignKey("bank_destinations.id"))
+    amount_rial: Mapped[int] = mapped_column(BigInteger)
+    journal_entry_id: Mapped[UUID] = mapped_column(ForeignKey("journal_entries.id"), unique=True)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    bank_reference: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class SmsCreditNote(Base):
+    """Append-only admin note on a bank credit; ``reviewed`` marks it checked."""
+
+    __tablename__ = "sms_credit_notes"
+    __table_args__ = (
+        CheckConstraint("length(trim(note)) BETWEEN 3 AND 2000", name="ck_sms_credit_note"),
+        Index("ix_sms_credit_note_event", "event_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reviewed: Mapped[bool] = mapped_column()
+    note: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class DiscountCode(Base):
