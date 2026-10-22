@@ -8,7 +8,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn.bank_parsers import StructuredProfile, parse
+from flexvpn.bank_parsers import StructuredProfile, parse, sender_identity
 from flexvpn.models import (
     AcceptedPayment,
     BankDestination,
@@ -26,11 +26,13 @@ from flexvpn.models import (
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
+    SmsSender,
     WalletTopup,
 )
 from flexvpn.outbox import enqueue
-from flexvpn.payments import LIVE, PAID_DECISIONS, PRIOR_PAYER_SECONDS, unpaid_engaged
+from flexvpn.payments import PAID_DECISIONS, PRIOR_PAYER_SECONDS, unpaid_engaged
 from flexvpn.sms_config import SmsPolicyInput, account_hash, now, pipeline_lock, policy
+from flexvpn.sms_readiness import needs_manual_review
 from flexvpn.storage import FileService
 
 # Supported bank SMS state the transfer time to the minute: "10:00" means [10:00:00, 10:01:00).
@@ -69,60 +71,23 @@ def close_review_notice(session: Session, review_id: UUID) -> None:
 
 
 def device_health(device: SmsDevice, current: datetime, settings: SmsPolicyInput) -> str:
-    if not device.enabled:
-        return "DISABLED"
-    if device.last_heartbeat_at is None or device.ping_status == "fail":
-        return "OFFLINE"
-    age = (current - device.last_heartbeat_at).total_seconds()
-    if age >= settings.heartbeat_offline_seconds:
-        return "OFFLINE"
-    if age >= settings.heartbeat_stale_seconds or device.ping_status != "pass":
-        return "STALE"
-    return "ONLINE"
+    """Stored health label of the live connectivity (Issue #44); never a payment input (#40)."""
+    from flexvpn.sms_connectivity import CONNECTED, DISABLED, SUSPECT, connectivity
+
+    state = connectivity(device, current, settings)
+    return {CONNECTED: "ONLINE", SUSPECT: "STALE", DISABLED: "DISABLED"}.get(state, "OFFLINE")
 
 
 def refresh_health(session: Session) -> None:
+    """Connectivity is reported in one editable incident per outage episode (#44), never
+    turned into payment reviews: a credit is evaluated on its own evidence."""
+    from flexvpn.sms_connectivity import observe
+
     pipeline_lock(session)
     settings, current = policy(session), now(session)
     for device in session.scalars(select(SmsDevice).order_by(SmsDevice.id)):
-        health = device_health(device, current, settings)
-        if health != "ONLINE" and device.outage_id is None:
-            device.outage_id = uuid4()
-            notify(
-                session,
-                "sms.device_unhealthy",
-                device.id,
-                f"device.outage.{device.outage_id}",
-                device_id=str(device.id),
-                health=health,
-                last_heartbeat=device.last_heartbeat_at.isoformat()
-                if device.last_heartbeat_at
-                else None,
-            )
-        elif health == "ONLINE" and device.outage_id is not None:
-            notify(
-                session,
-                "sms.device_recovered",
-                device.id,
-                f"device.recovered.{device.outage_id}",
-                device_id=str(device.id),
-            )
-            device.outage_id = None
-        device.health, device.updated_at = health, current
-        if health != "ONLINE":
-            destinations = select(SmsDestinationMapping.destination_id).where(
-                SmsDestinationMapping.device_id == device.id, SmsDestinationMapping.enabled
-            )
-            for attempt in session.scalars(
-                select(PaymentAttempt).where(
-                    PaymentAttempt.destination_id.in_(destinations),
-                    # Health matters while an attempt can still settle; a closed attempt's
-                    # review keeps the reasons it had, not a later outage.
-                    PaymentAttempt.status.in_(LIVE),
-                )
-            ):
-                if has_receipt(session, attempt.id):
-                    ensure_review(session, attempt, ["DEVICE_OFFLINE"])
+        observe(session, device, current, settings)
+        device.health, device.updated_at = device_health(device, current, settings), current
 
 
 def has_receipt(session: Session, attempt_id: UUID, *, timely: bool = False) -> bool:
@@ -280,14 +245,22 @@ def _bank_interval(result: SmsProcessing, event: SmsEvent) -> tuple[datetime, da
 
 
 def _claimants(
-    session: Session, destination_id: UUID, amount: int, start: datetime, end: datetime
+    session: Session,
+    destination_id: UUID,
+    amount: int,
+    start: datetime,
+    end: datetime,
+    received_at: datetime | None = None,
 ) -> tuple[list[PaymentAttempt], list[PaymentAttempt]]:
-    """Attempts that could own a credit of ``amount`` made in [start, end).
+    """Attempts that could own a credit of exactly ``amount`` made in [start, end).
 
+    Only the same exact integer-rial amount on the same card is ever a candidate (#41).
     ``owners``: attempts whose own window overlaps the transfer minute, except attempts already
-    settled with their own bank SMS. ``prior``: earlier unpaid holders of the same amount whose
-    customer saw the payment details within PRIOR_PAYER_SECONDS; their late transfer cannot be
-    told apart from a new owner's, with or without a late claim. Bounded by indexed time ranges.
+    settled with their own bank SMS. ``prior``: earlier unpaid holders of the amount whose
+    customer saw the payment details within PRIOR_PAYER_SECONDS; they become candidates only for
+    a credit no current owner can take (a late transfer, manual only). An attempt created after
+    the SMS reached the server never owns it: the transfer provably predates the order.
+    Bounded by indexed time ranges.
     """
     longest = session.scalar(select(func.max(PaymentPolicyVersion.window_seconds))) or 0
     settled_with_sms = exists().where(
@@ -300,7 +273,7 @@ def _claimants(
         .where(
             PaymentAttempt.destination_id == destination_id,
             PaymentAttempt.expected_amount_rial == amount,
-            PaymentAttempt.created_at < end,
+            PaymentAttempt.created_at < (end if received_at is None else min(end, received_at)),
             PaymentAttempt.created_at >= start - timedelta(seconds=PRIOR_PAYER_SECONDS + longest),
         )
         .order_by(PaymentAttempt.created_at)
@@ -351,39 +324,30 @@ def _paid(session: Session, attempt: PaymentAttempt) -> bool:
     return decision in PAID_DECISIONS
 
 
-def _related(
-    session: Session, destination_id: UUID, start: datetime, end: datetime
-) -> list[PaymentAttempt]:
-    """Undecided attempts whose window overlaps the transfer minute (any amount)."""
-    longest = session.scalar(select(func.max(PaymentPolicyVersion.window_seconds))) or 0
-    rows = session.scalars(
-        select(PaymentAttempt)
-        .outerjoin(PaymentReview, PaymentReview.attempt_id == PaymentAttempt.id)
-        .where(
-            PaymentAttempt.destination_id == destination_id,
-            PaymentAttempt.created_at < end,
-            PaymentAttempt.created_at >= start - timedelta(seconds=longest),
-            PaymentAttempt.deadline > start,
-            PaymentAttempt.status.in_([*LIVE, "expired"]),
-            PaymentReview.decision.is_(None),
-        )
-        .order_by(PaymentAttempt.created_at)
-    )
-    return [a for a in rows if a.status in LIVE or has_receipt(session, a.id)]
-
-
 def evaluate(
     session: Session, event: SmsEvent, result: SmsProcessing, *, cascade: bool = True
 ) -> None:
     pipeline_lock(session)
-    if session.get(SmsEvidenceConsumption, event.id):
-        result.outcome = "SETTLED"
+    claim = session.get(SmsEvidenceConsumption, event.id)
+    if claim is not None:
+        result.outcome = "SETTLED" if claim.payment_id else "RECONCILED"
         return
     parser = session.get(BankParser, event.bank_id) if event.bank_id else None
-    if parser is None or parser.mode == "OFF" or event.mode_at_ingest == "OFF":
+    sender = session.scalar(
+        select(SmsSender).where(SmsSender.identity == sender_identity(event.sender or ""))
+    )
+    if (
+        parser is None
+        or parser.mode == "OFF"
+        or event.mode_at_ingest == "OFF"
+        # Authorization holds at ingest and again now: a sender disabled meanwhile is not evidence.
+        or sender is None
+        or not sender.enabled
+        or sender.bank_id != event.bank_id
+    ):
         result.outcome, result.reasons = "RETAINED", ["SENDER_OR_BANK_OFF"]
         return
-    settings, current = policy(session), now(session)
+    settings = policy(session)
     device = session.get(SmsDevice, event.device_id)
     assert device is not None
     reasons: list[str] = []
@@ -412,8 +376,10 @@ def evaluate(
         reasons.append("DESTINATION_AMBIGUOUS")
     if settings.verification_mode != "SMS_ASSISTED":
         reasons.append("MANUAL_MODE")
-    if device_health(device, current, settings) != "ONLINE":
-        reasons.append("DEVICE_OFFLINE")
+    if not device.enabled:
+        # An admin revoked the phone after this event was authenticated. Ping age, warn/fail
+        # status and battery are telemetry and never block an authenticated credit.
+        reasons.append("DEVICE_DISABLED")
     if parser.mode != "AUTO" or event.mode_at_ingest != "AUTO":
         reasons.append("PARSER_SHADOW_MODE")
     if (
@@ -427,19 +393,22 @@ def evaluate(
     owners: list[PaymentAttempt] = []
     prior: list[PaymentAttempt] = []
     if result.destination_id is not None and result.amount_rial is not None:
-        owners, prior = _claimants(session, result.destination_id, result.amount_rial, start, end)
-    candidates = owners + prior
-    # Exactly one possible owner and no earlier holder who may have paid late: only then can
-    # the credit be attributed to an order. Numeric amounts repeat across time; transfers don't.
-    eligible = owners[0] if len(owners) == 1 and not prior else None
+        owners, prior = _claimants(
+            session, result.destination_id, result.amount_rial, start, end, event.received_at
+        )
+    # Owner policy 2026-10-21 (#41): once an amount is reassigned after its 15 minutes, the one
+    # attempt whose own window holds the transfer minute takes the credit (its timely receipt and
+    # every other gate still apply); an earlier holder who may have paid late does not block it.
+    # This is the owner's precedence rule, not proof of who sent the money. Earlier holders are
+    # candidates only for a credit no current owner can take.
+    candidates = owners or prior
+    eligible = owners[0] if len(owners) == 1 else None
     if not candidates:
         reasons.append("NO_CANDIDATE")
     elif eligible is None:
         if len(owners) > 1:
             reasons.append("MULTIPLE_CANDIDATES")
-        if prior and owners:
-            reasons.append("PRIOR_HOLDER_MAY_HAVE_PAID")
-        if prior and not owners:
+        else:
             # After its own deadline: a late transfer for an expired order is manual only.
             reasons.append("BANK_TIME_OUTSIDE_WINDOW" if len(prior) == 1 else "MULTIPLE_CANDIDATES")
     paid = eligible is not None and _paid(session, eligible)
@@ -477,11 +446,8 @@ def evaluate(
                 order = session.get(ServiceOrder, eligible.order_id)
                 if order is None or order.status != "reserved":
                     reasons.append("ORDER_CLOSED")
-    if result.category == "CREDIT" and not candidates and result.destination_id is not None:
-        related = _related(session, result.destination_id, start, end)
-        if related:
-            candidates = related
-            reasons.append("AMOUNT_MISMATCH")
+    # A credit of another amount is never linked to an invoice, even on the same card at the
+    # same time (#41); without an exact candidate it stays an independent UNMATCHED deposit.
     result.candidate_ids = [str(a.id) for a in candidates]
     result.reasons = sorted(set(reasons))
     # TEST and SHADOW run all checks but never create production review/financial effects.
@@ -666,25 +632,9 @@ def reevaluate_attempt(session: Session, attempt_id: UUID) -> None:
             reasons.append("PARSER_DRIFT")
         elif parser and parser.mode != "AUTO":
             reasons.append("PARSER_SHADOW_MODE")
-        mapped_devices = list(
-            session.scalars(
-                select(SmsDevice)
-                .join(SmsDestinationMapping, SmsDestinationMapping.device_id == SmsDevice.id)
-                .where(
-                    SmsDestinationMapping.destination_id == attempt.destination_id,
-                    SmsDestinationMapping.enabled,
-                )
-            )
-        )
-        if (
-            attempt.status in LIVE
-            and mapped_devices
-            and not any(
-                device_health(device, current, policy(session)) == "ONLINE"
-                for device in mapped_devices
-            )
-        ):
-            reasons.append("DEVICE_OFFLINE")
+        if not reasons and needs_manual_review(session, attempt.destination_id):
+            # #42: no bank-SMS route for this card, so the receipt is reviewed now, not at expiry.
+            reasons.append("NO_SMS_ROUTE")
         if attempt.status == "expired":
             reasons.append("ATTEMPT_EXPIRED")
             # Only once the window (and a timely receipt's SMS grace) is over, and only if no

@@ -45,6 +45,8 @@ interface Review {
   receipt_exclusions?: { receipt_id: string; reason: string; created_at: string }[];
   device_health?: string[];
   unlinked_credits?: number;
+  // Credits of another amount on this card: context only, never this invoice's evidence.
+  other_credits?: { event_id: string; amount_rial: number | null; bank_at: string | null; ingested_at: string; consumed: boolean; linked_by_old_rule: boolean }[];
   decision: string | null;
   actor_admin_id: string | null;
   note: string | null;
@@ -320,9 +322,9 @@ export default function ReviewDetail() {
                 </section>
                 <section className="card stack">
                   <h2>
-                    پیامک‌های بانکی <HelpTip title="شواهد پیامک" text="پیامک به‌تنهایی اثبات پرداخت نیست. فقط واریز (نه برداشت، خرید، رمز یا موجودی) و فقط پیامک واقعی (نه آزمایشی) قابل استفاده است." />
+                    پیامک‌های بانکی هم‌مبلغ <HelpTip title="شواهد پیامک" text="فقط واریز واقعی با دقیقاً همین مبلغ روی همین کارت شاهد این پرداخت است. پیامک به‌تنهایی اثبات پرداخت نیست؛ برداشت، خرید، رمز، موجودی و پیامک آزمایشی هرگز قابل استفاده نیستند." />
                   </h2>
-                  {data.sms.length === 0 ? <p className="muted">پیامکی به این مورد پیوست نشده است.</p> : null}
+                  {data.sms.length === 0 ? <p className="muted">پیامک هم‌مبلغی به این مورد پیوست نشده است.</p> : null}
                   <ul className="list-plain">
                     {data.sms.map((sms) => (
                       <li key={sms.event_id} className="row">
@@ -338,6 +340,26 @@ export default function ReviewDetail() {
                     ))}
                   </ul>
                 </section>
+                {data.other_credits?.length ? (
+                  <section className="card stack">
+                    <h2>
+                      واریزهای دیگر همین کارت (مبلغ متفاوت) <HelpTip title="فقط برای آگاهی" text="این واریزها مبلغ این سفارش را ندارند، پس شاهد آن نیستند و قابل انتخاب نیستند. اگر یکی از آن‌ها پول همین مشتری است، پس از بررسی حساب بانکی از صفحهٔ «واریزهای بدون سفارش همخوان» به کیف پول نقدی او واریز کنید." />
+                    </h2>
+                    <Notice tone="warn">فقط‌خواندنی؛ هیچ‌کدام برای تصمیم این سفارش قابل استفاده نیست.</Notice>
+                    <ul className="list-plain">
+                      {data.other_credits.map((credit) => (
+                        <li key={credit.event_id} className="row">
+                          <span><Money rial={credit.amount_rial} /></span>
+                          {credit.bank_at ? <span className="muted">زمان بانک: {dateTime(credit.bank_at)}</span> : null}
+                          <span className="muted">رسیدن: {dateTime(credit.ingested_at)}</span>
+                          {credit.consumed ? <Badge tone="neutral">استفاده‌شده</Badge> : null}
+                          {credit.linked_by_old_rule ? <Badge tone="warn">پیوست‌شده با قاعدهٔ قدیمی</Badge> : null}
+                          {can("sms.read") ? <Link href="/unmatched-credits">واریزهای بدون سفارش</Link> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
                 {data.decision ? (
                   <section className="card">
                     <h2>تصمیم ثبت‌شده</h2>

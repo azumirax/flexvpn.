@@ -277,7 +277,16 @@ def set_destination_state(
     is_active: bool,
     payment_eligible: bool,
     priority: int = 0,
+    expected: tuple[bool, bool, int] | None = None,
 ) -> None:
+    """Card state for new quotes only; issued attempts keep their card (#42, #43).
+
+    ``expected`` is the (is_active, payment_eligible, priority) the admin's screen showed: any
+    other stored state means a concurrent edit, refused as stale. SMS mappings are independent:
+    enabling one never restores an archived card, and this never touches mappings.
+    """
+    from flexvpn.admin_directory import ManagementError, Stale
+
     _authorize(session, actor)
     if (
         type(is_active) is not bool
@@ -288,6 +297,11 @@ def set_destination_state(
     destination = session.get(BankDestination, destination_id, with_for_update=True)
     if destination is None:
         raise LookupError("Destination not found")
+    if expected is not None:
+        if (destination.is_active, destination.payment_eligible, destination.priority) != expected:
+            raise Stale()
+        if (is_active, payment_eligible, priority) == expected:
+            raise ManagementError("unchanged")
     destination.is_active, destination.payment_eligible, destination.priority = (
         is_active,
         payment_eligible,

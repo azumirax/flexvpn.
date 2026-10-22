@@ -32,7 +32,9 @@ export const REVIEW_REASONS: Record<string, string> = {
   BANK_TIME_MISSING: "زمان واریز در پیامک بانک نیست",
   BANK_TIME_OUTSIDE_WINDOW: "زمان واریز خارج از مهلت پرداخت",
   DESTINATION_AMBIGUOUS: "حساب مقصد مبهم",
-  DEVICE_OFFLINE: "گوشی پیامک آفلاین بود",
+  DEVICE_DISABLED: "گوشی پیامک پیش از بررسی این پیامک توسط مدیر غیرفعال شد",
+  NO_SMS_ROUTE: "کارت این پرداخت مسیر کامل پیامک بانکی ندارد؛ رسید فوراً بررسی دستی می‌شود",
+  DEVICE_OFFLINE: "گوشی پیامک آفلاین شناخته شد (قاعدهٔ قبلی؛ دیگر مانع تأیید نیست)",
   LATE_CLAIM: "ادعای پرداخت دیرهنگام",
   MANUAL_MODE: "حالت بررسی دستی",
   MULTIPLE_CANDIDATES: "چند سفارش هم‌زمان با همین مبلغ",
@@ -53,18 +55,39 @@ export const REVIEW_REASONS: Record<string, string> = {
   SMS_LATE: "پیامک پس از مهلت مجاز رسید",
   UNSUPPORTED_SMS_FORMAT: "پیامک واریز قابل‌خواندن نیست",
 };
+// Read-time attribution class of a bank credit (backend sms_reconciliation.credit_class).
+export const MATCH_CLASS: Record<string, string> = {
+  EXACT_CANDIDATE: "سفارش هم‌مبلغ دارد", AMBIGUOUS: "مبهم؛ بررسی دستی", UNMATCHED: "بدون سفارش هم‌خوان",
+  SETTLED: "تسویهٔ یک پرداخت", RECONCILED: "واریز به کیف پول نقدی",
+};
 export const SMS_OUTCOMES: Record<string, string> = {
   PENDING: "در صف پردازش", SETTLED: "تسویه شد", REVIEW: "ارسال به بررسی", RETAINED: "نگهداری بدون اثر مالی",
   UNMATCHED: "بدون سفارش هم‌خوان", ATTACHED_TO_PAYMENT: "پیوست به پرداخت موجود", REVIEW_FINALIZED: "بررسی قبلاً بسته شده",
+  RECONCILED: "واریز به کیف پول نقدی پس از بررسی بانک",
   WOULD_MATCH: "آزمایشی: تطبیق می‌شد", WOULD_REVIEW: "آزمایشی: بررسی می‌شد", WOULD_REJECT: "آزمایشی: رد می‌شد",
 };
 export const SMS_CATEGORY: Record<string, string> = {
   CREDIT: "واریز", DEBIT: "برداشت", PURCHASE: "خرید", OTP: "رمز پویا", UNKNOWN: "نامشخص",
 };
-export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "آنلاین", STALE: "تأخیر در اتصال", OFFLINE: "آفلاین", DISABLED: "غیرفعال" };
+export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "متصل", STALE: "اتصال مشکوک", OFFLINE: "قطع استنباطی", DISABLED: "غیرفعال" };
 export const PARSER_MODE: Record<string, string> = { OFF: "خاموش", SHADOW: "آزمایشی (بدون اثر)", AUTO: "خودکار", MANUAL: "دستی" };
 export const PARSER_KEYS: Record<string, string> = { mellat: "قالب بانک ملت", tejarat: "قالب بانک تجارت", structured: "قالب ساخت‌یافته" };
 export const DESTINATION_KIND: Record<string, string> = { card: "کارت", account: "حساب", iban: "شبا" };
+// Why a card cannot take SMS-verified new payments (#42); configuration only, never telemetry.
+export const SMS_READINESS: Record<string, string> = {
+  MANUAL_MODE: "حالت تأیید دستی پرداخت فعال است",
+  NOT_CARD: "فقط کارت بانکی برای پرداخت جدید انتخاب می‌شود",
+  CARD_ARCHIVED: "کارت بایگانی است",
+  NOT_ELIGIBLE: "برای پرداخت جدید غیرفعال است",
+  BANK_INACTIVE: "بانک غیرفعال است",
+  NO_MAPPING: "نگاشت پیامک فعالی ندارد",
+  DEVICE_DISABLED: "گوشی نگاشت‌شده غیرفعال است",
+  MAPPING_CONFLICT: "نگاشت با کارت دیگری روی همان گوشی و سیم‌کارت تداخل دارد",
+  PARSER_MISSING: "تحلیل‌گر پیامک بانک خاموش یا ثبت‌نشده است",
+  PARSER_SHADOW: "تحلیل‌گر پیامک بانک در حالت آزمایشی است",
+  PARSER_SUSPENDED: "تحلیل‌گر پیامک بانک معلق است",
+  NO_SENDER: "فرستندهٔ مجاز پیامک برای این بانک ثبت نشده است",
+};
 export const REFUND_STATES: Record<string, string> = {
   PENDING_REVIEW: "در انتظار بررسی", REJECTED: "ردشده", BANK_PAYOUT_PENDING: "در انتظار واریز بانکی", COMPLETED: "تکمیل‌شده",
 };
@@ -263,8 +286,19 @@ export function orderTone(status: string): Tone {
 export function refundTone(state: string): Tone {
   return state === "COMPLETED" ? "good" : state === "REJECTED" ? "neutral" : "warn";
 }
-export function healthTone(health: string): Tone {
-  return health === "ONLINE" ? "good" : health === "STALE" ? "warn" : health === "OFFLINE" ? "bad" : "neutral";
+// Server-side inference only (#44); never an input to a payment decision (#40).
+export const CONNECTIVITY: Record<string, string> = {
+  CONNECTED: "متصل", SUSPECT: "اتصال مشکوک", INFERRED_OFFLINE: "قطع استنباطی",
+  NO_CONTACT: "هنوز ارتباطی ثبت نشده", DISABLED: "غیرفعال",
+};
+export const PING_STATUS: Record<string, string> = { pass: "سالم", warn: "هشدار", fail: "خطا" };
+export const HEALTH_CHECKS: Record<string, string> = {
+  "battery:level": "باتری", "battery:charging": "شارژ", "connection:status": "اینترنت به گزارش گوشی",
+  "connection:transport": "نوع شبکه", "connection:cellular": "شبکهٔ همراه", "messages:failed": "پیامک خروجی ناموفق در یک ساعت",
+};
+
+export function connectivityTone(state: string): Tone {
+  return state === "CONNECTED" ? "good" : state === "SUSPECT" ? "warn" : state === "INFERRED_OFFLINE" ? "bad" : "neutral";
 }
 
 // Kind-aware destination number check (A2), mirroring payment_config.normalize_destination_number.

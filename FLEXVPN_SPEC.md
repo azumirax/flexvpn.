@@ -166,6 +166,33 @@ Approved in `docs/prompts/CLAUDE_LIVE_PAYMENT_AUTO_APPROVAL_AND_ADMIN_CRUD_EN.tx
 - **Decisions are honest:** a second decision on a decided review returns `409 already_decided`; ACCEPT on a review whose order another attempt already paid returns `409 order_already_paid` (use cash credit or reject); rejecting or cash-crediting an older attempt never releases stock held by the same order's live attempt; reused receipt bytes return `409 receipt_already_used` (never a raw 500, never in AUTO); an admin may explicitly exclude already-used receipt bytes with a written reason after independently verifying a separate deposit (append-only audit, history kept). Only genuine, unconsumed linked CREDIT SMS can fund a decision or force its selection; a documented no-SMS decision remains possible. Sold-out stock returns `409 plan_sold_out` without any financial effect.
 - **Telegram review notices** offer approve/reject (opening the guarded wizard with its final confirmation, never a one-tap settlement), receipt and details buttons per the recipient's own permissions; after a final decision every sent copy is disarmed best-effort.
 
+### 4.4 Owner amendment 2026-10-21: Issues #40–#44 (bank SMS, attribution, cards, phone connectivity)
+Approved with four conditions in the owner's Stage 0 approval (branch `fix/payment-sms-40-44`). It supersedes the §4.1 health/failover sentence, and the §4.3 prior-holder clause, for these points only. Evidence: `docs/SMS_CONNECTIVITY_AND_PING_COST_20261021.md` and `docs/payment-auto-approval-benchmark/2026-10-21/`.
+- **#40 Telemetry never gates money.** Ping status, battery and heartbeat age do not decide AUTO and never create reviews. AUTO still requires every evidence gate: HMAC/replay, enabled device at decision time (`DEVICE_DISABLED`), enabled production sender of the same bank, mapping, parser AUTO without drift, exact amount and card, bank-minute timing, timely unique receipt and single-use evidence.
+- **#41 Exact attribution only.** A credit links only to invoices of the same exact amount on the same card that existed before the bank minute and before the SMS arrived. There is no cross-amount linking or "amount mismatch" candidate. Owner policy: on a reused amount the holder whose own 15-minute window holds the transfer minute takes it, and an earlier engaged holder no longer blocks it. A credit no invoice can own stays independent, under Admin «واریزهای بدون سفارش همخوان»:
+  * filters and append-only notes;
+  * one guarded reconciliation into a verified customer's CASH wallet, which requires:
+    * independent bank verification;
+    * a typed rial amount equal to the SMS amount;
+    * a reason and a final confirmation;
+    * the `payment_cash_credit` permission and an idempotency key.
+
+  The reconciliation is one atomic posted two-line journal (bank asset → customer cash) with audit and a customer notice. The database keeps one financial effect per SMS: each consumption names exactly one payment *or* one reconciliation, and a deferred trigger checks coherence.
+- **#42 SMS-ready cards first.** In SMS_ASSISTED, a new quote prefers cards with a complete SMS route; the admin's priority applies within each group. A complete route means:
+  * an enabled mapping on an enabled device, with no conflicting slot;
+  * a live AUTO parser for the bank;
+  * a production sender for the bank.
+
+  Telemetry never reorders cards. A card without a route is a last resort: the payment page says «این پرداخت نیازمند بررسی دستی است», a receipt opens an immediate review (`NO_SMS_ROUTE`), and payment admins get at most one alert per hour. Issued attempts never change card.
+- **#43 Independent states.** Enabling an SMS mapping never restores an archived card. A card is restored only by its own explicit control («بازیابی کارت برای پرداخت‌های جدید»), with active, eligible and priority set separately. A concurrent edit is refused (`409 stale`), and only new quotes are affected.
+- **#44 Connectivity is inferred by the server only.** Contact means the server receive time of any authenticated event. The states are `CONNECTED` / `SUSPECT` / `INFERRED_OFFLINE`, with configurable thresholds (initial 70 s / 115 s for the stock app's fixed 45 s Ping).
+  * There is no adaptive or remote Ping, and no phone or Android change.
+  * «تازه‌سازی» re-reads the server snapshot.
+  * Each outage episode has one Telegram message per SMS-read admin, edited in place.
+  * A new message comes only after 60 minutes of contact without an offline-length gap.
+  * `SUSPECT` and warn/fail Pings appear in the panel only.
+  * Pings and app starts are stored as evidence of contact, without a processing job.
+
 ## 5. Refunds
 - Defaults: customer self-service OFF, time limit **24 hours / 86,400 integer seconds**, traffic limit **200 MB decimal / 200,000,000 integer bytes**. Ordinary eligibility requires **BOTH <= limits**. Time starts at authoritative successful financial settlement of the target purchase/renewal, never order creation, registration, /start or first connection. Policies are admin-configurable/versioned; each request freezes its governing policy and evidence.
 - Measure traffic for the purchased entitlement; renewal calculations retain pre-renewal usage and measure only subsequent consumption. Stale, missing or contradictory evidence is unverifiable/manual operational status, never assumed zero. Free trials/test grants have no cash refund merely because they have a subscription record.

@@ -1,0 +1,105 @@
+{
+ "id": "W07",
+ "group": "attribution",
+ "title": "reused amount: prior holder only looked, new holder pays (T13 shape)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "a1018e31-0305-47c0-abd3-2ec76f431417",
+   "deadline": 900.0,
+   "manual": null
+  },
+  "Y": {
+   "ok": true,
+   "at": 10800,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "a1018e31-0305-47c0-abd3-2ec76f431417",
+   "deadline": 11700.0,
+   "manual": null
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 10920,
+   "sms": 10925,
+   "event": "55deab1e-28b5-4aa7-a468-70872f63b37b",
+   "processed": true,
+   "ms": 47.67,
+   "statements": 46,
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ],
+   "processing": "REVIEW",
+   "links": 2,
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "cards": [
+  "a1018e31-0305-47c0-abd3-2ec76f431417"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "Y": {
+   "processed": true,
+   "ms": 32.86,
+   "statements": 38
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  },
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 0,
+  "Y": 1
+ },
+ "settlements": {
+  "X": 0,
+  "Y": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

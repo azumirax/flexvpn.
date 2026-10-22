@@ -43,6 +43,8 @@ const READ = [
   "catalog/readiness", "brand", "brand/telegram-profile", "operations/chat-cleanup",
   // Live payment fixes 2026-10-20: every SMS mapping (enabled or not) with masked card digits.
   "payments/mappings",
+  // Issue #41: bank credits without a matching invoice, and the customer check before crediting.
+  "payments/unmatched-credits", "payments/unmatched-credits/customer",
 ].map(re);
 
 const WRITE = [
@@ -84,6 +86,8 @@ const WRITE = [
   "payments/mappings/{id}/state",
   // Admin CRUD audit 2026-10-20 (G3): stop a queued or running broadcast.
   "customer-controls/broadcasts/{id}/stop",
+  // Issue #41: append-only notes and verified CASH-wallet reconciliation of an unmatched credit.
+  "payments/unmatched-credits/{id}/notes", "payments/unmatched-credits/{id}/reconcile",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
@@ -98,6 +102,7 @@ const QUERY_KEYS = new Set([
   "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
   "outcome", "fulfillment", "queue", "category", "priority", "before",
   "granularity", "length", "period", "date_from", "date_to", "purpose", "include_archived",
+  "bank_id", "destination_id", "amount_toman",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 // Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.

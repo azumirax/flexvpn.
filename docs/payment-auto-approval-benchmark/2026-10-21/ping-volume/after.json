@@ -1,0 +1,36 @@
+{
+ "pings": 1920,
+ "raw_ping_bytes": 188,
+ "db_bytes_after_ingest": {
+  "sms_events": 1294336,
+  "stored_files": 671744,
+  "outbox_events": 0,
+  "sms_devices": 0,
+  "sms_device_pings": 0,
+  "sms_processing": 0,
+  "sms_connectivity_incidents": 0
+ },
+ "db_bytes_after_worker": {
+  "sms_events": 1294336,
+  "stored_files": 671744,
+  "outbox_events": 0,
+  "sms_devices": 0,
+  "sms_device_pings": 0,
+  "sms_processing": 0,
+  "sms_connectivity_incidents": 0
+ },
+ "storage": {
+  "files": 1920,
+  "logical_bytes": 360960,
+  "allocated_bytes": 7864320
+ },
+ "jobs_queued": {},
+ "jobs_processed": 0,
+ "ingest_ms": {
+  "p50": 14.87,
+  "p95": 18.57,
+  "max": 36.35
+ },
+ "worker_seconds_for_ping_jobs": 0.004,
+ "maintenance_pass_ms": 14.21
+}

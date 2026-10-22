@@ -12,7 +12,9 @@ REVIEW_REASON_LABELS: dict[str, str] = {
     "BANK_TIME_MISSING": "زمان واریز در پیامک بانک نیست",
     "BANK_TIME_OUTSIDE_WINDOW": "زمان واریز خارج از مهلت پرداخت",
     "DESTINATION_AMBIGUOUS": "حساب مقصد مبهم",
-    "DEVICE_OFFLINE": "گوشی پیامک آفلاین بود",
+    "DEVICE_DISABLED": "گوشی پیامک پیش از بررسی این پیامک توسط مدیر غیرفعال شد",
+    "NO_SMS_ROUTE": "کارت این پرداخت مسیر کامل پیامک بانکی ندارد؛ رسید فوراً بررسی دستی می‌شود",
+    "DEVICE_OFFLINE": "گوشی پیامک آفلاین شناخته شد (قاعدهٔ قبلی؛ دیگر مانع تأیید نیست)",
     "LATE_CLAIM": "ادعای پرداخت دیرهنگام",
     "MANUAL_MODE": "حالت بررسی دستی",
     "MULTIPLE_CANDIDATES": "چند سفارش هم‌زمان با همین مبلغ",
@@ -62,4 +64,13 @@ DECISION_ERRORS: dict[str, str] = {
     "receipt_not_excludable": "فقط رسیدی که قبلاً برای پرداخت دیگری استفاده شده "
     "قابل کنار گذاشتن است.",
     "receipt_required": "دست‌کم یک رسید استفاده‌نشده لازم است؛ همهٔ رسیدها را نمی‌توان کنار گذاشت.",
+    # Reconciliation of a bank credit without a matching invoice (sms_reconciliation).
+    "not_unmatched": "این واریز سفارش هم‌مبلغ دارد؛ آن را از بررسی پرداخت همان سفارش "
+    "تعیین تکلیف کنید.",
+    "not_a_credit": "این پیامک واریز بانکی نیست.",
+    "test_evidence": "پیامک آزمایشی هرگز اثر مالی ندارد.",
+    "destination_unknown": "کارت مقصد این واریز معلوم نیست؛ ابتدا نگاشت پیامک را بررسی کنید.",
+    "bank_verification_required": "پیش از واریز به کیف پول، واریز را مستقیم در حساب بانکی "
+    "پیدا و تأیید کنید.",
+    "customer_not_found": "مشتری با این شناسه پیدا نشد یا غیرفعال است.",
 }

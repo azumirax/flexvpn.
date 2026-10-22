@@ -42,6 +42,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "customer.configured",
   "broadcast.created",
   "broadcast.stopped",
+  "sms_credit.reconciled",
+  "sms_credit.noted",
   "order.discounted",
   "sms.configured",
   "parser.configured",
@@ -103,10 +105,12 @@ const NOUNS: Record<string, string> = {
   trial_policy: "سیاست آزمایشی", user: "کاربر", version: "نسخه",
   topup: "شارژ کیف پول", transfer: "انتقال موجودی",
   brand: "برند فروشگاه", bot_profile: "پروفایل تلگرام ربات",
+  sms_credit: "واریز بدون سفارش همخوان",
 };
 
 const VERBS: Record<string, string> = {
   archived: "بایگانی شد", downloaded: "دانلود شد", exported: "خروجی گرفته شد", stopped: "متوقف شد",
+  reconciled: "به کیف پول نقدی واریز شد", noted: "یادداشت گرفت",
   uploaded: "بارگذاری شد", verified: "اعتبارسنجی شد", deleted: "حذف شد",
   assigned: "ارجاع شد", cancelled: "لغو شد", changed: "تغییر کرد", set: "ثبت شد", card_read: "شماره کارت مشاهده شد",
   closed: "بسته شد", configured: "تنظیم شد", confirmed: "تأیید شد", controlled: "مدیریت شد",

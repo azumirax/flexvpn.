@@ -70,6 +70,7 @@ p { margin: .3rem 0; color: #2e5368; }
 .state.bad { background: linear-gradient(180deg, var(--bad-soft), #ffffffd9); color: var(--bad); }
 .title { color: var(--muted); font-size: .88rem; margin-top: .15rem; }
 .reason { font-weight: 700; color: var(--bad); }
+.manual { font-weight: 700; color: #8a5a12; background: var(--wait-soft); border-radius: .7rem; padding: .45rem .6rem; }
 .countdown { display: flex; align-items: center; gap: .75rem; margin-top: .7rem; }
 .countdown .bar { flex: 1; height: .45rem; border-radius: 99px; background: var(--soft); overflow: hidden; }
 .countdown .bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--primary)); transition: width 1s linear; }

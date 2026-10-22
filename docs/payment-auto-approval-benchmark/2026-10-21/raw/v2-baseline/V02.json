@@ -1,0 +1,89 @@
+{
+ "id": "V02",
+ "group": "telemetry",
+ "title": "valid credit, SMS before receipt: Ping warn, 135 s old (production incident shape)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500941,
+   "uplift": 940,
+   "base": 500001,
+   "destination": "83144ed6-1780-4d06-84fd-f3dc14a74197",
+   "deadline": 920.0,
+   "manual": null
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "c8212849-39eb-40d6-94be-e82cd2f8c073",
+   "processed": true,
+   "ms": 254.77,
+   "statements": 51,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "DEVICE_OFFLINE"
+   ],
+   "processing": "REVIEW",
+   "links": 1,
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "83144ed6-1780-4d06-84fd-f3dc14a74197"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 40.56,
+   "statements": 43
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "DEVICE_OFFLINE",
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 1
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

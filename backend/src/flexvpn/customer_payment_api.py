@@ -75,6 +75,7 @@ class CustomerCheckoutView(BaseModel):
     server_now: datetime
     normal_receipt_allowed: bool
     late_payment_applicable: bool
+    manual_verification: bool
 
 
 def _auth_error() -> HTTPException:

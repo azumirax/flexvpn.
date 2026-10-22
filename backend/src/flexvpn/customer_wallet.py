@@ -665,6 +665,7 @@ def reverse_transfer(
 HISTORY_LABELS = (
     ("order.settle.", "پرداخت سفارش"),
     ("review.cash.", "واریز بانکی به کیف پول"),
+    ("sms.reconcile.", "واریز بانکی به کیف پول"),
     ("topup.settle.", "شارژ کیف پول"),
     ("topup.bonus.", "پاداش شارژ"),
     ("referral.commission.", "پورسانت زیرمجموعه"),

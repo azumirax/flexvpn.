@@ -85,7 +85,8 @@ export function durationToSeconds(amount: string, unit: "hour" | "day"): number 
 export function formatDuration(seconds: number): string {
   if (seconds % 86400 === 0) return `${(seconds / 86400).toLocaleString("fa-IR")} روز`;
   if (seconds % 3600 === 0) return `${(seconds / 3600).toLocaleString("fa-IR")} ساعت`;
-  return `${Math.round(seconds / 60).toLocaleString("fa-IR")} دقیقه`;
+  if (seconds % 60 === 0) return `${(seconds / 60).toLocaleString("fa-IR")} دقیقه`;
+  return `${seconds.toLocaleString("fa-IR")} ثانیه`;
 }
 
 // Exact display: a rial amount that is not a whole toman keeps its one fractional digit.

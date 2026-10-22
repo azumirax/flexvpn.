@@ -21,7 +21,7 @@ from flexvpn import payment_config, sms_config
 from flexvpn.access import PermissionCode
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_directory import MAX_PAGE_SIZE, Page
-from flexvpn.admin_management_api import Database
+from flexvpn.admin_management_api import Database, TelegramId
 from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_permission
 from flexvpn.bank_parsers import StructuredProfile
 from flexvpn.customer_controls import list_balances
@@ -67,6 +67,7 @@ from flexvpn.models import (
     WalletTopup,
 )
 from flexvpn.promotions import promotional_available
+from flexvpn.sms_readiness import destination_readiness, effective_mode
 from flexvpn.storage import FileService, LocalPrivateStorage
 from flexvpn.wallet import balance
 
@@ -519,12 +520,16 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
     require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
     files = _files(request)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
+    # #42: SMS readiness from configuration only, shown apart from the card's own state.
+    manual_mode = sms_config.policy(session).verification_mode != "SMS_ASSISTED"
+    readiness = destination_readiness(session)
     destinations: dict[UUID, list[dict[str, object]]] = {}
     for d in session.scalars(
         select(BankDestination).order_by(
             BankDestination.priority, BankDestination.created_at, BankDestination.id
         )
     ):
+        ready = readiness[d.id]
         destinations.setdefault(d.bank_id, []).append(
             {
                 "id": d.id,
@@ -533,6 +538,9 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
                 "payment_eligible": d.payment_eligible,
                 "priority": d.priority,
                 "created_at": d.created_at,
+                "sms_ready": ready.ready and not manual_mode,
+                "sms_reasons": (["MANUAL_MODE"] if manual_mode else []) + ready.reasons,
+                "sms_mappings": len(ready.mapping_ids),
                 **_masked(files, d.details_file_id, d.kind),
             }
         )
@@ -703,13 +711,25 @@ class DestinationState(BaseModel):
     is_active: bool = Field(strict=True)
     payment_eligible: bool = Field(strict=True)
     priority: int = Field(strict=True, ge=0, le=10_000)
+    # The state the admin's screen showed (#43): a concurrent edit is refused as "stale".
+    expected_is_active: bool = Field(strict=True)
+    expected_payment_eligible: bool = Field(strict=True)
+    expected_priority: int = Field(strict=True, ge=0, le=10_000)
 
 
 @router.post("/payments/destinations/{destination_id}/state", status_code=204)
 def destination_state(
     destination_id: UUID, data: DestinationState, session: Database, actor: CurrentAdmin
 ) -> None:
-    payment_config.set_destination_state(session, actor, destination_id, **data.model_dump())
+    payment_config.set_destination_state(
+        session,
+        actor,
+        destination_id,
+        is_active=data.is_active,
+        payment_eligible=data.payment_eligible,
+        priority=data.priority,
+        expected=(data.expected_is_active, data.expected_payment_eligible, data.expected_priority),
+    )
 
 
 def _policy_view(row: PaymentPolicyVersion | None) -> dict[str, object]:
@@ -949,9 +969,7 @@ def list_mappings(
         if mapping.enabled:
             slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
             shared[slot] = shared.get(slot, 0) + 1
-    from flexvpn.payment_matching import device_health
-
-    settings, current = sms_config.policy(session), sms_config.now(session)
+    settings = sms_config.policy(session)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
     masks: dict[UUID, object] = {}
     result: list[dict[str, object]] = []
@@ -962,18 +980,9 @@ def list_mappings(
             ]
         slot = (mapping.device_id, mapping.sim_number, mapping.account_hash)
         parser = parsers.get(bank.id)
-        # Same rule as the device health view; a disabled mapping never matches.
-        effective = (
-            "OFF"
-            if not mapping.enabled or parser is None or parser.mode == "OFF"
-            else "AUTO"
-            if parser.mode == "AUTO"
-            and not parser.suspended
-            and settings.verification_mode == "SMS_ASSISTED"
-            and device_health(device, current, settings) == "ONLINE"
-            else "MANUAL"
-            if parser.mode == "AUTO"
-            else "SHADOW"
+        # Same configuration-only rule as the device view; a disabled mapping never matches.
+        effective = effective_mode(
+            settings, mapping_enabled=mapping.enabled, device_enabled=device.enabled, parser=parser
         )
         result.append(
             {
@@ -1074,6 +1083,134 @@ def list_sms(
         page_size=page_size,
         total=total,
     )
+
+
+# ------------------------------------------------- bank credits without a matching invoice
+
+
+@router.get("/payments/unmatched-credits")
+def unmatched_credits(
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+    page: PageNumber = 1,
+    page_size: PageSize = 25,
+    date_from: datetime | None = None,
+    date_to: datetime | None = None,
+    bank_id: UUID | None = None,
+    destination_id: UUID | None = None,
+    amount_toman: Annotated[int | None, Query(gt=0, le=(2**63 - 1) // 10)] = None,
+    status: Literal["all", "open", "reviewed", "reconciled", "settled"] = "all",
+) -> dict[str, object]:
+    """«واریزهای بدون سفارش همخوان»: genuine credits no exact-amount invoice can own (#41)."""
+    from flexvpn.sms_reconciliation import UnmatchedFilters, list_unmatched
+
+    page, page_size = _bounds(page, page_size)
+    items, total = list_unmatched(
+        session,
+        actor,
+        UnmatchedFilters(
+            received_from=date_from,
+            received_to=date_to,
+            bank_id=bank_id,
+            destination_id=destination_id,
+            amount_toman=amount_toman,
+            status=status,
+        ),
+        page=page,
+        page_size=page_size,
+    )
+    files = _files(request)
+    masks: dict[UUID, object] = {}
+    for item in items:
+        destination = item["destination_id"]
+        if isinstance(destination, UUID) and destination not in masks:
+            row = session.get(BankDestination, destination)
+            masks[destination] = (
+                _masked(files, row.details_file_id, row.kind)["number_masked"] if row else None
+            )
+        item["number_masked"] = masks.get(destination) if isinstance(destination, UUID) else None
+    return {"items": items, "page": page, "page_size": page_size, "total": total}
+
+
+@router.get("/payments/unmatched-credits/customer")
+def unmatched_credit_customer(
+    session: Database, actor: CurrentAdmin, telegram_id: TelegramId
+) -> dict[str, object]:
+    """Identify the customer for a reconciliation by Telegram ID (shown back for confirmation)."""
+    from flexvpn.sms_reconciliation import resolve_customer
+
+    return resolve_customer(session, actor, telegram_id)
+
+
+def _credit_conflict(error: ValueError) -> HTTPException:
+    from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
+
+    code = getattr(error, "code", None)
+    return HTTPException(
+        409,
+        code
+        if isinstance(code, str)
+        else "idempotency_conflict"
+        if isinstance(error, IdempotencyConflict)
+        else "in_progress"
+        if isinstance(error, OperationInProgress)
+        else "unavailable",
+    )
+
+
+class CreditNoteInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: str = Field(min_length=3, max_length=2000)
+    reviewed: bool = Field(default=False, strict=True)
+
+
+@router.post("/payments/unmatched-credits/{event_id}/notes", response_model=Reference)
+def unmatched_credit_note(
+    event_id: UUID, data: CreditNoteInput, session: Database, actor: CurrentAdmin
+) -> Reference:
+    from flexvpn.sms_reconciliation import NoteInput, ReconciliationConflict, add_note
+
+    try:
+        return Reference(id=add_note(session, actor, event_id, NoteInput(**data.model_dump())))
+    except ReconciliationConflict as error:
+        raise _credit_conflict(error) from None
+
+
+class CreditReconcileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: UUID
+    amount_rial: int = Field(strict=True, gt=0, le=2**63 - 1)
+    bank_verified: bool = Field(strict=True)
+    reason: str = Field(min_length=10, max_length=2000)
+    bank_reference: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+@router.post("/payments/unmatched-credits/{event_id}/reconcile", response_model=Reference)
+def unmatched_credit_reconcile(
+    event_id: UUID,
+    data: CreditReconcileInput,
+    session: Database,
+    actor: CurrentAdmin,
+    idempotency_key: Annotated[str | None, Header(max_length=200)] = None,
+) -> Reference:
+    """Credit a bank-verified unmatched deposit to one customer's CASH wallet, once."""
+    from flexvpn.sms_reconciliation import ReconciliationInput, reconcile_credit
+
+    if not idempotency_key:
+        raise HTTPException(400, "Idempotency-Key required")
+    try:
+        identity = reconcile_credit(
+            session,
+            actor,
+            event_id,
+            ReconciliationInput(**data.model_dump()),
+            key=idempotency_key,
+        )
+    except ValueError as error:
+        # Machine codes only; never another customer's or payment's details.
+        raise _credit_conflict(error) from None
+    return Reference(id=identity)
 
 
 # ------------------------------------------------------------------ wallets

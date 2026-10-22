@@ -94,7 +94,11 @@ def review_decision(
 
 @router.get("/admin/payments/devices")
 def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, object]]:
+    """A server snapshot at ``observed_at``: refreshing re-reads it, it never pings a phone."""
+    from flexvpn.models import SmsConnectivityIncident, SmsDevicePing
     from flexvpn.payment_matching import device_health
+    from flexvpn.sms_connectivity import STABLE, connectivity
+    from flexvpn.sms_readiness import effective_mode
 
     try:
         authorize(session, actor, PermissionCode.SMS_READ)
@@ -103,7 +107,6 @@ def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, objec
     settings, current = policy(session), now(session)
     result: list[dict[str, object]] = []
     for device in session.scalars(select(SmsDevice).order_by(SmsDevice.id)):
-        health = device_health(device, current, settings)
         mappings = []
         for mapping, parser in session.execute(
             select(SmsDestinationMapping, BankParser)
@@ -111,17 +114,9 @@ def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, objec
             .join(BankParser, BankParser.bank_id == BankDestination.bank_id)
             .where(SmsDestinationMapping.device_id == device.id, SmsDestinationMapping.enabled)
         ):
-            effective = (
-                "AUTO"
-                if health == "ONLINE"
-                and settings.verification_mode == "SMS_ASSISTED"
-                and parser.mode == "AUTO"
-                and not parser.suspended
-                else "OFF"
-                if parser.mode == "OFF"
-                else "MANUAL"
-                if parser.mode == "AUTO"
-                else "SHADOW"
+            # Configuration only; connectivity is reported separately (Issues #40, #44).
+            effective = effective_mode(
+                settings, mapping_enabled=True, device_enabled=device.enabled, parser=parser
             )
             mappings.append(
                 {
@@ -131,15 +126,49 @@ def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, objec
                     "effective_mode": effective,
                 }
             )
+        ping = session.get(SmsDevicePing, device.id)
+        incident = session.scalar(
+            select(SmsConnectivityIncident).where(
+                SmsConnectivityIncident.device_id == device.id,
+                SmsConnectivityIncident.closed_at.is_(None),
+            )
+        )
+        contact = device.last_authenticated_at
         result.append(
             {
                 "id": str(device.id),
                 "label": device.label,
                 "external_id": device.external_id,
-                "health": health,
+                "enabled": device.enabled,
+                "observed_at": current,
+                "connectivity": connectivity(device, current, settings),
+                "health": device_health(device, current, settings),
+                "suspect_after_seconds": settings.heartbeat_stale_seconds,
+                "offline_after_seconds": settings.heartbeat_offline_seconds,
+                "contact_at": contact,
+                "contact_age_seconds": int((current - contact).total_seconds())
+                if contact
+                else None,
+                "last_ping_received_at": ping.last_received_at if ping else None,
+                "ping_status": device.ping_status,
                 "last_heartbeat": device.last_heartbeat_at,
+                "observed_interval_seconds": ping.observed_interval_seconds if ping else None,
+                "health_checks": ping.health_checks if ping else None,
                 "last_sms": device.last_sms_at,
                 "last_app_start": device.last_app_start_at,
+                "incident": {
+                    "state": incident.state,
+                    "opened_at": incident.opened_at,
+                    "last_contact_before_at": incident.last_contact_before_at,
+                    "last_offline_at": incident.last_offline_at,
+                    "last_resumed_at": incident.last_resumed_at,
+                    "outage_count": incident.outage_count,
+                    "stable_at": incident.healthy_since + STABLE
+                    if incident.healthy_since
+                    else None,
+                }
+                if incident
+                else None,
                 "destinations": mappings,
             }
         )

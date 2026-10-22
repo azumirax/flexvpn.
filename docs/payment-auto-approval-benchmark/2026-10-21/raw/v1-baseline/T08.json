@@ -1,0 +1,88 @@
+{
+ "id": "T08",
+ "group": "ambiguous",
+ "title": "Ali pays late, Reza holds the number with a fake receipt",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "Ali": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "9134c00d-46db-40e0-b587-b1429a07ec38",
+   "deadline": 900.0
+  },
+  "Reza": {
+   "ok": true,
+   "at": 960,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "9134c00d-46db-40e0-b587-b1429a07ec38",
+   "deadline": 1860.0
+  }
+ },
+ "transfers": {
+  "ali-late": {
+   "owner": "Ali",
+   "tau": 1020,
+   "sms": 1025,
+   "event": "17d34cab-3478-41e0-88f1-c268012b3989",
+   "processed": true,
+   "ms": 47.05,
+   "statements": 46,
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Reza": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "Reza": {
+   "processed": true,
+   "ms": 29.88,
+   "statements": 38
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Ali": {
+   "decision": null,
+   "reasons": [
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  },
+  "Reza": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "PRIOR_HOLDER_MAY_HAVE_PAID"
+   ]
+  }
+ },
+ "settlements": {
+  "Ali": 0,
+  "Reza": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}
