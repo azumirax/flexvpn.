@@ -1,0 +1,95 @@
+{
+ "id": "W07",
+ "group": "attribution",
+ "title": "reused amount: prior holder only looked, new holder pays (T13 shape)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "f49a04ba-e693-4124-bb09-b27ca579c64e",
+   "deadline": 900.0,
+   "manual": false
+  },
+  "Y": {
+   "ok": true,
+   "at": 10800,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "f49a04ba-e693-4124-bb09-b27ca579c64e",
+   "deadline": 11700.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 10920,
+   "sms": 10925,
+   "event": "72d33f48-bc71-4da5-b683-0496150bf166",
+   "processed": true,
+   "ms": 56.83,
+   "statements": 48,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:Y"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "cards": [
+  "f49a04ba-e693-4124-bb09-b27ca579c64e"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "Y": {
+   "processed": true,
+   "ms": 127.12,
+   "statements": 111
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "Y": 0
+ },
+ "settlements": {
+  "X": 0,
+  "Y": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

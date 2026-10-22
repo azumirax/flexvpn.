@@ -1,0 +1,86 @@
+{
+ "id": "W05",
+ "group": "attribution",
+ "title": "equal-amount credit reached the server before the order existed (same minute)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 40,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "46191539-d373-457a-b504-de8e893fad01",
+   "deadline": 940.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "early": {
+   "owner": null,
+   "tau": 5,
+   "sms": 15,
+   "event": "c773abb1-1839-4c77-8d1f-542ea3525008",
+   "processed": true,
+   "ms": 43.44,
+   "statements": 32,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "46191539-d373-457a-b504-de8e893fad01"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 30.1,
+   "statements": 31
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "early": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

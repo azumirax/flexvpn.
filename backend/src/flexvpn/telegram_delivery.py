@@ -29,7 +29,8 @@ from sqlalchemy.orm import Session
 from flexvpn.chat_retention import Policy, notice_retention, track
 from flexvpn.models import NotificationDelivery, TelegramIdentity
 from flexvpn.notifications import DELIVERABLE_EVENTS, Content, Copy, Message, content, recipients
-from flexvpn.outbox import Claim, acknowledge, claim_events
+from flexvpn.outbox import Claim, acknowledge, claim_events, settle
+from flexvpn.sms_connectivity import NOTICE_EVENT as CONNECTIVITY_NOTICE
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,7 @@ REVIEW_NOTICE_CLOSED = "payment.review_notice_closed"
 URGENT_EVENTS = (
     *(event for event in DELIVERABLE_EVENTS if event not in BULK_EVENTS),
     REVIEW_NOTICE_CLOSED,
+    CONNECTIVITY_NOTICE,
 )
 # Telegram allows about 30 messages/second per bot; bulk keeps headroom for urgent notices.
 BULK_PER_SECOND = 20
@@ -58,6 +60,8 @@ class DeliveryError(Exception):
 
 class Sender(Protocol):
     async def send(self, chat_id: int, item: Content) -> int: ...
+
+    async def edit(self, chat_id: int, message_id: int, text: str) -> None: ...
 
 
 def _bot_id(sender: object) -> int | None:
@@ -86,6 +90,10 @@ def classify(error: Exception) -> DeliveryError:
         return DeliveryError("telegram.forbidden", retryable=False)
     if isinstance(error, TelegramBadRequest | TelegramNotFound):
         text = str(error).casefold()
+        if "message is not modified" in text:
+            return DeliveryError("telegram.not_modified", retryable=False)
+        if "message to edit not found" in text or "message can't be edited" in text:
+            return DeliveryError("telegram.edit_target_missing", retryable=False)
         if "chat not found" in text or "user not found" in text:
             return DeliveryError("telegram.chat_not_found", retryable=False)
         if "too long" in text:
@@ -160,6 +168,14 @@ class AiogramSender:
                     raise  # unrelated to the HTML form: classified by the outbox as usual
         message = await bot.send_message(chat_id, item.text, parse_mode=None, reply_markup=markup)
         return message.message_id
+
+    async def edit(self, chat_id: int, message_id: int, text: str) -> None:
+        """Plain text in place of a sent message (connectivity incidents)."""
+        from aiogram import Bot
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, parse_mode=None)
 
     async def clear_buttons(self, chat_id: int, message_id: int) -> None:
         from aiogram import Bot
@@ -536,12 +552,80 @@ async def _disarm(engine: Engine, sender: Sender, claim: Claim, gate: FloodGate 
         logger.warning("Review notice disarm claim %s expired", claim.event_id)
 
 
+async def _connectivity(
+    engine: Engine, sender: Sender, claim: Claim, result: BatchResult, gate: FloodGate | None
+) -> None:
+    """Each admin copy of one phone incident: sent once, then edited to the latest revision.
+    The copy ledger is sms_incident_notices; the outbox event only wakes this handler."""
+    from flexvpn import sms_connectivity as connectivity
+
+    queue = await asyncio.to_thread(connectivity.due_notices, engine, claim.aggregate_id)
+    while queue:
+        notice_id = queue.pop(0)
+        if gate is not None and gate.remaining() > 0:
+            result.pause_until = gate.until
+            break
+        work = await asyncio.to_thread(connectivity.start_notice, engine, notice_id)
+        if work is None:
+            result.skipped += 1
+            continue
+        message_id = work.message_id
+        try:
+            if work.message_id is not None:
+                await sender.edit(work.chat_id, work.message_id, work.text)
+            else:
+                message_id = await sender.send(
+                    work.chat_id, Message(work.text, key=connectivity.NOTICE_EVENT)
+                )
+        except Exception as raw:  # noqa: BLE001 - classified and retained without content
+            error = classify(raw)
+            if error.retry_after is not None and gate is not None:
+                gate.extend(datetime.now().astimezone() + timedelta(seconds=error.retry_after))
+            status = await asyncio.to_thread(
+                connectivity.finish_notice,
+                engine,
+                work,
+                error_code=error.code,
+                retryable=error.retryable,
+                retry_after=error.retry_after,
+            )
+            logger.info("Connectivity notice %s: %s (%s)", notice_id, status, error.code)
+            result.failed += status == "failed"
+            if status == "pending" and error.code == "telegram.edit_target_missing":
+                queue.append(notice_id)  # its one replacement message, now
+            if error.retry_after is not None:
+                result.pause_until = await asyncio.to_thread(
+                    _pause_until, engine, error.retry_after
+                )
+                break
+            continue
+        await asyncio.to_thread(connectivity.finish_notice, engine, work, message_id=message_id)
+        result.sent += 1
+    retry = result.pause_until or await asyncio.to_thread(
+        connectivity.next_due, engine, claim.aggregate_id
+    )
+    if retry is None:
+        settled = await asyncio.to_thread(settle, engine, claim)
+    else:
+        floor = await asyncio.to_thread(_pause_until, engine, 2)
+        settled = await asyncio.to_thread(
+            settle, engine, claim, failure="telegram.notice_pending", retry_at=max(retry, floor)
+        )
+    if not settled:
+        logger.warning("Connectivity notice claim %s expired", claim.event_id)
+
+
 async def process_batch(
     engine: Engine,
     sender: Sender,
     *,
     limit: int = 50,
-    event_types: tuple[str, ...] = (*DELIVERABLE_EVENTS, "broadcast.expand", REVIEW_NOTICE_CLOSED),
+    event_types: tuple[str, ...] = (
+        *DELIVERABLE_EVENTS,
+        "broadcast.expand",
+        REVIEW_NOTICE_CLOSED,
+        CONNECTIVITY_NOTICE,
+    ),
     pace: float = 0.0,
     gate: FloodGate | None = None,
     policy: Policy | None = None,
@@ -567,6 +651,13 @@ async def process_batch(
             continue
         if claim.event_type == REVIEW_NOTICE_CLOSED:
             await _disarm(engine, sender, claim, gate)
+            continue
+        if claim.event_type == CONNECTIVITY_NOTICE:
+            try:
+                await _connectivity(engine, sender, claim, result, gate)
+            except Exception:
+                logger.exception("Connectivity notice event %s failed", claim.event_id)
+                await asyncio.to_thread(_retry_event, engine, claim)
             continue
         try:
             await deliver(engine, sender, claim, result, pace=pace, gate=gate, policy=policy)

@@ -399,11 +399,18 @@ def test_offline_sms_device_without_sms_settles_nothing_until_manual_decision(
     view = bot_checkout(engine, data, panel, oid, back=0)
     submit(engine, setup, data, view)
     with Session(engine) as s, s.begin():
-        s.get(SmsDevice, sms_setup).last_heartbeat_at = datetime.now(UTC) - timedelta(hours=1)
+        device = s.get(SmsDevice, sms_setup)
+        device.last_heartbeat_at = device.last_authenticated_at = datetime.now(UTC) - timedelta(
+            hours=1
+        )
     worker.payment_operations.run()
     with Session(engine) as s:
         assert s.scalar(select(func.clock_timestamp())) < view.deadline, "timing precondition"
-        assert "DEVICE_OFFLINE" in s.scalar(select(PaymentReview.reasons))
+        # Owner decision 2026-10-21 (#40): an offline phone is reported, never turned into a
+        # premature review; the receipt waits for its SMS until the window ends.
+        assert s.get(SmsDevice, sms_setup).health == "OFFLINE"
+        assert "DEVICE_OFFLINE" not in s.scalar(select(PaymentReview.reasons))
+        assert events(s, "payment.review_required") == 0
         assert s.get(ServiceOrder, oid).status == "reserved"
 
     # No SMS ever arrives: the window and its grace end; the order is manual, never settled.
@@ -414,7 +421,8 @@ def test_offline_sms_device_without_sms_settles_nothing_until_manual_decision(
         review = s.scalar(select(PaymentReview))
         attempt = s.scalar(select(PaymentAttempt))
         assert review.decision is None and attempt.status == "expired"
-        assert {"DEVICE_OFFLINE", "ATTEMPT_EXPIRED", "NO_SMS"} <= set(review.reasons)
+        assert {"ATTEMPT_EXPIRED", "NO_SMS"} <= set(review.reasons)
+        assert "DEVICE_OFFLINE" not in review.reasons
         assert s.get(ServiceOrder, oid).status == "reserved"
         assert count(s, AcceptedPayment) == count(s, OrderSettlement) == 0
         assert count(s, JournalEntry) == 0

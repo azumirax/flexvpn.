@@ -1,0 +1,98 @@
+{
+ "id": "W03",
+ "group": "attribution",
+ "title": "production shape: exact credit with Ping warn, unrelated 210,000 two minutes later",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500771,
+   "uplift": 770,
+   "base": 500001,
+   "destination": "b805ead7-4e18-43ff-9565-3dcdc9dae2b8",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "1a6b6440-434e-4160-9456-8e9ab8c64467",
+   "processed": true,
+   "ms": 159.27,
+   "statements": 114,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  },
+  "u210000": {
+   "owner": null,
+   "tau": 240,
+   "sms": 245,
+   "event": "46acf90b-6005-4729-a52e-1c54fbdc9389",
+   "processed": true,
+   "ms": 30.85,
+   "statements": 34,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "b805ead7-4e18-43ff-9565-3dcdc9dae2b8"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 20.15,
+   "statements": 20
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0,
+  "u210000": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

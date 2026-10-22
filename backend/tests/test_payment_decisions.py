@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_payments import PDF, data, setup, submit  # noqa: F401
 from test_sms_settlement import body, count, deliver, new_attempt, sms_setup  # noqa: F401
@@ -15,6 +15,7 @@ from flexvpn.models import (
     PaymentAttempt,
     PaymentReceiptExclusion,
     PaymentReview,
+    ReviewSmsEvidence,
     SmsEvidenceConsumption,
 )
 from flexvpn.payment_matching import reevaluate_attempt
@@ -32,6 +33,13 @@ def review_for(engine, view):
         )
         reevaluate_attempt(session, aid)
         return session.scalar(select(PaymentReview.id).where(PaymentReview.attempt_id == aid))
+
+
+def stored_attempt(engine, view):
+    with Session(engine) as session:
+        return session.scalar(
+            select(PaymentAttempt).where(PaymentAttempt.public_token == view.public_token)
+        )
 
 
 def decide(engine, actor, rid, key, **fields):
@@ -120,31 +128,61 @@ def test_only_unspent_linked_credit_forces_selection(
 ):
     actor = phase2_owner.principal
     _, x = new_attempt(engine, data, monkeypatch)
+    submit(engine, setup, data, x)
+    # An exact-amount credit in X's creation minute is linked to X but never AUTO.
+    created = stored_attempt(engine, x).created_at
+    event = deliver(engine, setup, sms_setup, body=body(x.expected_amount_rial, at=created))
+    rx = review_for(engine, x)
+    with Session(engine) as session, session.begin():
+        assert [s["selectable"] for s in read_review(session, actor, rx).sms] == [True]
+    assert conflict(engine, actor, rx, "x-nosms", **accept(x)) == "evidence_required"
+    decide(engine, actor, rx, "x-sms", **accept(x, sms_event_id=event))
+    with Session(engine) as session:
+        assert count(session, AcceptedPayment) == 1
+        assert count(session, SmsEvidenceConsumption) == 1
+
+
+def test_other_amount_credit_is_never_review_evidence(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    """The 4,010 / 210,000 incident (#41): a credit matching neither open invoice is linked to
+    neither review, cannot be selected or forced, and leaves both decisions free."""
+    actor = phase2_owner.principal
+    _, x = new_attempt(engine, data, monkeypatch)
     _, y = new_attempt(engine, data, monkeypatch)
     submit(engine, setup, data, x)
     submit(engine, setup, data, y, key="y", content=PDF + b"\ny")
-    # A credit matching neither amount is linked to both open reviews (AMOUNT_MISMATCH).
-    amount = (x.expected_amount_rial // 10 + 2) * 10  # whole toman, so cash credit can match
+    amount = (x.expected_amount_rial // 10 + 2) * 10
     event = deliver(engine, setup, sms_setup, body=body(amount))
+    with Session(engine) as session, session.begin():
+        reevaluate_attempt(session, stored_attempt(engine, x).id)
+        reevaluate_attempt(session, stored_attempt(engine, y).id)
     rx, ry = review_for(engine, x), review_for(engine, y)
     with Session(engine) as session, session.begin():
-        assert [s["selectable"] for s in read_review(session, actor, ry).sms] == [True]
-    assert conflict(engine, actor, ry, "y-nosms", **accept(y)) == "evidence_required"
-    cash = {
-        "action": "CASH_CREDIT",
-        "note": "Matched statement",
-        "actual_amount_toman": amount // 10,
-    }
-    decide(engine, actor, rx, "x-cash", sms_event_id=event, **cash)
-    # Spent by X, the SMS no longer forces (or can fund) a choice on Y: no trap, no reuse.
-    with Session(engine) as session, session.begin():
-        assert [s["selectable"] for s in read_review(session, actor, ry).sms] == [False]
-    spent = accept(y, sms_event_id=event)
-    assert conflict(engine, actor, ry, "y-spent", **spent) == "evidence_consumed"
+        for review in (rx, ry):
+            shown = read_review(session, actor, review)
+            assert shown.sms == []
+            assert [c["event_id"] for c in shown.other_credits] == [str(event)]
+            assert shown.other_credits[0]["selectable"] is False
+    cash = {"action": "CASH_CREDIT", "note": "Matched statement", "actual_amount_toman": 1}
+    assert conflict(engine, actor, rx, "x-cash", sms_event_id=event, **cash) == (
+        "evidence_unavailable"
+    )
+    assert conflict(engine, actor, ry, "y-sms", **accept(y, sms_event_id=event)) == (
+        "evidence_unavailable"
+    )
     decide(engine, actor, ry, "y-direct", **accept(y))
     with Session(engine) as session:
-        assert count(session, AcceptedPayment) == 2
-        assert count(session, SmsEvidenceConsumption) == 1
+        assert count(session, AcceptedPayment) == 1
+        assert count(session, SmsEvidenceConsumption) == 0
+        assert (
+            session.scalar(
+                select(func.count())
+                .select_from(ReviewSmsEvidence)
+                .where(ReviewSmsEvidence.event_id == event)
+            )
+            == 0
+        )
 
 
 def test_documented_no_sms_decision_with_unrelated_linked_credit(

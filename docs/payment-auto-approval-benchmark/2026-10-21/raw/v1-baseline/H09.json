@@ -1,0 +1,80 @@
+{
+ "id": "H09",
+ "group": "eligible",
+ "title": "prior holder abandoned without opening the payment page",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "7e7281bb-2565-4493-b17b-876c12eccfe0",
+   "deadline": 900.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 10800,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "7e7281bb-2565-4493-b17b-876c12eccfe0",
+   "deadline": 11700.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 10920,
+   "sms": 10925,
+   "event": "12512fc3-a43e-45da-88ea-c3ec35ecca6b",
+   "processed": true,
+   "ms": 43.8,
+   "statements": 46,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Y",
+   "settled_deadline": 11700.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "Y": {
+   "processed": true,
+   "ms": 106.0,
+   "statements": 107
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

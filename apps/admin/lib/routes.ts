@@ -133,6 +133,11 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/test-offers", title: "پلن‌های تست", icon: "test", group: "catalog", permissions: ["trials.read"], order: 70, keywords: ["تست", "trial", "رایگان"] },
   { path: "/banks", title: "بانک‌ها و کارت‌ها", icon: "bank", group: "commerce", permissions: ["payments.manage"], order: 72, keywords: ["کارت", "شبا", "bank"] },
   { path: "/sms", title: "پیامک بانکی", icon: "sms", group: "commerce", permissions: ["sms.read"], order: 73, keywords: ["sms", "گوشی", "قالب"] },
+  {
+    path: "/unmatched-credits", title: "واریزهای بدون سفارش همخوان", icon: "payments", group: "commerce", permissions: ["sms.read"], order: 73.5,
+    keywords: ["واریز", "بدون سفارش", "unmatched", "deposit", "کیف پول"],
+    help: { title: "واریزهای بدون سفارش همخوان", text: "واریزهای واقعی بانکی که هیچ سفارشی با همان مبلغ دقیق روی همان کارت ندارند. هیچ‌کدام خودکار به سفارش یا کیف پول وصل نمی‌شود؛ پس از بررسی حساب بانکی می‌توانید یک واریز را یک‌بار به کیف پول نقدی مشتری واریز کنید." },
+  },
   { path: "/wallets", title: "کیف پول کاربران", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
   {
     path: "/wallet-activity", title: "شارژ و انتقال کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74.5,

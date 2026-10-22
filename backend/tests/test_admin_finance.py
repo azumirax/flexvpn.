@@ -269,7 +269,15 @@ def test_bank_destination_and_policy_adapters_persist_without_exposing_numbers(
     assert row["destinations"][0]["number_masked"] == "•••• 4321"
     with Session(engine) as session:
         assert secret not in str(session.scalars(select(IdempotencyRecord.fingerprint)).all())
-    state = {"is_active": False, "payment_eligible": False, "priority": 1}
+    state = {
+        "is_active": False,
+        "payment_eligible": False,
+        "priority": 1,
+        # The state the admin's screen showed (#43): a concurrent edit would be refused.
+        "expected_is_active": True,
+        "expected_payment_eligible": True,
+        "expected_priority": 3,
+    }
     assert (
         client.post(
             f"/admin/payments/destinations/{made['id']}/state", headers=key(), json=state

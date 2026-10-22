@@ -23,7 +23,7 @@ from test_payment_decisions import accept, decide, review_for
 from test_payments import PDF, attempt, configure, data, expired, setup, submit  # noqa: F401
 from test_sms_settlement import body, deliver, new_attempt, sms_setup  # noqa: F401
 
-from flexvpn import customer_controls, orders, payments
+from flexvpn import customer_controls, orders, payments, sms_gateway
 from flexvpn.models import PaymentPolicyVersion
 from flexvpn.outbox import acknowledge, claim_events
 from flexvpn.payment_matching import maintenance, process_event, reevaluate_attempt
@@ -69,8 +69,8 @@ IMMUTABLE = (
     "journal_entries",
     "journal_lines",
 )
-# Columns 0028/0029 add; everything else must be byte-identical across a migration.
-ADDED = ("reason_seen_at", "stopped_at", "stopped_by_admin_id")
+# Columns 0028-0030 add; everything else must be byte-identical across a migration.
+ADDED = ("reason_seen_at", "stopped_at", "stopped_by_admin_id", "reconciliation_id")
 
 
 class Highest:
@@ -209,7 +209,9 @@ def test_upgrade_from_0027_keeps_in_flight_payments_and_history(
     assert over.uplift_rial > 15_000
     # Distinct receipt bytes: a reused receipt would rightly go to review instead.
     submit(engine, setup, data, over, key="over", content=PDF + b"\nover")
-    deliver(engine, setup, sms_setup, body=body(over.expected_amount_rial), process=False)
+    with monkeypatch.context() as patch:
+        patch.setattr(sms_gateway, "observe", lambda *args, **kwargs: None)  # no #44 at 0027
+        deliver(engine, setup, sms_setup, body=body(over.expected_amount_rial), process=False)
     with Session(engine) as session, session.begin():
         _, live = attempt(session, data)
     assert live.uplift_rial == 14_900
@@ -289,7 +291,7 @@ def test_upgrade_from_0027_keeps_in_flight_payments_and_history(
     kept = snapshot(engine, strip=())
     with pytest.raises(DBAPIError, match="Stopped broadcast history exists"):
         command.downgrade(CONFIG, "0028_payment_ownership")
-    assert version(engine) == "0029_broadcast_stop"
+    assert version(engine) == "0030_payment_sms_reliability"
     assert snapshot(engine, strip=()) == kept
 
 

@@ -152,7 +152,9 @@ def test_credit_that_reached_the_server_before_the_order_never_settles_it(
         result = session.get(SmsProcessing, event)
         assert session.get(SmsEvent, event).received_at < fresh.created_at <= result.bank_at
         assert session.scalar(select(func.count()).select_from(AcceptedPayment)) == 0
-        assert result.outcome == "REVIEW"
+        # Owner decision 2026-10-21 (#41): a credit provably older than the order is not its
+        # candidate at all; it stays an independent unmatched deposit, linked to no review.
+        assert result.outcome == "UNMATCHED" and result.candidate_ids == []
 
 
 @pytest.mark.parametrize(

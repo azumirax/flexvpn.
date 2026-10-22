@@ -86,6 +86,9 @@ class ReviewView(BaseModel):
     receipt_types: list[str] = []
     receipt_reused: list[UUID] = []
     receipt_exclusions: list[dict[str, object]] = []
+    # Read-only context, never selectable: bank credits of another amount on this card around
+    # this window (including any linked by the old any-amount rule).
+    other_credits: list[dict[str, object]] = []
     # Current facts, read now: SMS phone health for this card and unlinked same-amount credits.
     device_health: list[str] = []
     unlinked_credits: int = 0
@@ -112,27 +115,34 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         )
     )
     sms: list[dict[str, object]] = []
+    other: list[dict[str, object]] = []
+    linked: set[UUID] = set()
     for event, result in session.execute(
         select(SmsEvent, SmsProcessing)
         .join(ReviewSmsEvidence, ReviewSmsEvidence.event_id == SmsEvent.id)
         .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
         .where(ReviewSmsEvidence.review_id == review.id)
     ):
+        linked.add(event.id)
         consumed = session.get(SmsEvidenceConsumption, event.id) is not None
-        sms.append(
-            {
-                "event_id": str(event.id),
-                "sender": event.sender,
-                "device_received_at": event.device_received_at,
-                "ingested_at": event.received_at,
-                "bank_at": result.bank_at if result else None,
-                "is_test": event.is_test,
-                "parsed": result.interpretation if result else None,
-                "mode": event.mode_at_ingest,
-                "consumed": consumed,
-                "selectable": _selectable(event, result, consumed),
-            }
-        )
+        item = {
+            "event_id": str(event.id),
+            "sender": event.sender,
+            "device_received_at": event.device_received_at,
+            "ingested_at": event.received_at,
+            "bank_at": result.bank_at if result else None,
+            "is_test": event.is_test,
+            "parsed": result.interpretation if result else None,
+            "mode": event.mode_at_ingest,
+            "consumed": consumed,
+            "selectable": _selectable(event, result, consumed, attempt.expected_amount_rial),
+        }
+        if result is not None and result.amount_rial != attempt.expected_amount_rial:
+            # Linked by the pre-2026-10-21 any-amount fallback: history, never evidence (#41).
+            other.append({**item, "linked_by_old_rule": True, "amount_rial": result.amount_rial})
+        else:
+            sms.append(item)
+    other += _other_credits(session, attempt, linked)
     claim = session.scalar(
         select(LatePaymentClaim).where(LatePaymentClaim.attempt_id == attempt.id)
     )
@@ -163,6 +173,7 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
                 )
             )
         ],
+        other_credits=other,
         device_health=_device_health(session, attempt),
         unlinked_credits=0 if review.decision else _unlinked_credits(session, review, attempt),
         decision=review.decision,
@@ -173,18 +184,23 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
     )
 
 
-def _selectable(event: SmsEvent, result: SmsProcessing | None, consumed: bool) -> bool:
-    """Linked SMS an admin may spend on this decision: genuine, unconsumed bank credits."""
+def _selectable(
+    event: SmsEvent, result: SmsProcessing | None, consumed: bool, expected_rial: int
+) -> bool:
+    """Linked SMS an admin may spend on this decision: genuine, unconsumed bank credits of
+    exactly this attempt's amount. A credit of another amount is never this invoice's evidence;
+    if it is the customer's money, it is reconciled from «واریزهای بدون سفارش همخوان»."""
     return (
         not consumed
         and not event.is_test
         and event.event_type == "sms:received"
         and result is not None
         and result.category == "CREDIT"
+        and result.amount_rial == expected_rial
     )
 
 
-def _selectable_ids(session: Session, review_id: UUID) -> set[UUID]:
+def _selectable_ids(session: Session, review_id: UUID, expected_rial: int) -> set[UUID]:
     return {
         event.id
         for event, result in session.execute(
@@ -193,8 +209,53 @@ def _selectable_ids(session: Session, review_id: UUID) -> set[UUID]:
             .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
             .where(ReviewSmsEvidence.review_id == review_id)
         )
-        if _selectable(event, result, session.get(SmsEvidenceConsumption, event.id) is not None)
+        if _selectable(
+            event,
+            result,
+            session.get(SmsEvidenceConsumption, event.id) is not None,
+            expected_rial,
+        )
     }
+
+
+def _other_credits(
+    session: Session, attempt: PaymentAttempt, linked: set[UUID]
+) -> list[dict[str, object]]:
+    """Production credits of another amount on this card from the attempt's creation minute to
+    its late window: diagnostic only (bounded, indexed by destination and bank time)."""
+    from flexvpn.payment_matching import BANK_MINUTE
+
+    payment_policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+    assert payment_policy is not None
+    rows = session.execute(
+        select(SmsEvent, SmsProcessing)
+        .join(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
+        .where(
+            SmsProcessing.destination_id == attempt.destination_id,
+            SmsProcessing.category == "CREDIT",
+            SmsProcessing.amount_rial != attempt.expected_amount_rial,
+            SmsProcessing.bank_at >= attempt.created_at - BANK_MINUTE,
+            SmsProcessing.bank_at
+            < attempt.deadline + timedelta(seconds=payment_policy.late_window_seconds),
+            SmsEvent.is_test.is_(False),
+        )
+        .order_by(SmsProcessing.bank_at)
+        .limit(20)
+    ).tuples()
+    return [
+        {
+            "event_id": str(event.id),
+            "amount_rial": result.amount_rial,
+            "bank_at": result.bank_at,
+            "ingested_at": event.received_at,
+            "outcome": result.outcome,
+            "consumed": session.get(SmsEvidenceConsumption, event.id) is not None,
+            "selectable": False,
+            "linked_by_old_rule": False,
+        }
+        for event, result in rows
+        if event.id not in linked
+    ]
 
 
 def _device_health(session: Session, attempt: PaymentAttempt) -> list[str]:
@@ -295,7 +356,7 @@ def decide_review(
         ):
             raise DecisionConflict("bank_reference_conflict")
         excluded = _exclude_receipts(session, actor, review, attempt, data)
-        selectable = _selectable_ids(session, review.id)
+        selectable = _selectable_ids(session, review.id, attempt.expected_amount_rial)
         event_id = data.sms_event_id
         parsed_amount = None
         if event_id:
