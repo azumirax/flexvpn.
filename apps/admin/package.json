@@ -9,5 +9,9 @@
     "test": "node tests/admin-web.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
-  "dependencies": { "next": "16.3.7", "react": "19.3.0", "react-dom": "19.3.0" }
+  "dependencies": {
+    "next": "16.4.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
 }
