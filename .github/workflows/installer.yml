@@ -37,7 +37,7 @@ jobs:
     # A real installation on a throwaway GitHub runner: real image builds, Caddy from the
     # Ubuntu archive under systemd, synthetic owner/bot values and reserved example domains.
     # No Telegram, payment or provider service is contacted.
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: checks
     timeout-minutes: 60
     steps:
