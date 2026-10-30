@@ -3,6 +3,7 @@
 
 import asyncio
 import time
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -56,13 +57,18 @@ def test_expired_payment_window_gets_fresh_attempt_key(
 
 
 def test_attempt_with_submitted_receipt_is_not_replaced(
-    engine, setup, data, phase2_owner, bootstrap_config
+    engine, setup, data, bootstrap_config, monkeypatch
 ):
-    configure(engine, phase2_owner, window_seconds=1)
+    # Submit while the normal 15-minute window is open; a one-second window can
+    # expire during CI database operations before the receipt is recorded.
     with Session(engine) as session, session.begin():
         order, view = attempt(session, data)
     submit(engine, setup, data, view)
-    time.sleep(1.05)
+
+    # The attempt must keep its idempotency key *after* the deadline, without
+    # sleeping or relying on the runner's speed. Only the bot's read clock is
+    # controlled; payment submission still uses the real database clock.
+    monkeypatch.setattr(domain_module, "now", lambda _session: view.deadline + timedelta(seconds=1))
     domain = BotDomain(engine, bootstrap_config)
     assert domain._attempt_key(data.actor, order.id) == f"telegram-attempt:{order.id}"
 
