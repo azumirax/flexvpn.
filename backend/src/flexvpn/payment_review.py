@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
@@ -49,10 +49,19 @@ class DecisionConflict(ValueError):
         self.code = code
 
 
+# Neutral customer text for a rejection without an explanation (Stage 3A one-tap «رد واریزی»,
+# owner decision 2026-11-01): the internal note is never shown in its place.
+GENERIC_CUSTOMER_REASON = "پرداخت شما تأیید نشد. اگر مبلغی واریز کرده‌اید، از پشتیبانی پیگیری کنید."
+
+
 class DecisionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
     action: Literal["ACCEPT", "CASH_CREDIT", "REJECT"]
+    # Internal reviewer note, kept for audit.
     note: str = Field(min_length=1, max_length=2000)
+    # REJECT only: the text the customer sees. Omitted, the note is also the customer reason,
+    # which is how the existing Telegram wizard and Admin Web rejections have always worked.
+    customer_reason: str | None = Field(default=None, min_length=1, max_length=2000)
     actual_amount_toman: int | None = Field(default=None, strict=True, gt=0, le=(2**63 - 1) // 10)
     actual_amount_rial: int | None = Field(default=None, strict=True, gt=0, le=2**63 - 1)
     sms_event_id: UUID | None = None
@@ -62,6 +71,12 @@ class DecisionInput(BaseModel):
     # independently verifying a separate bank deposit (Admin Web only; never in AUTO).
     excluded_receipt_ids: tuple[UUID, ...] = Field(default=(), max_length=20)
     exclusion_reason: str | None = Field(default=None, min_length=10, max_length=2000)
+
+    @model_validator(mode="after")
+    def _customer_reason_only_rejects(self) -> "DecisionInput":
+        if self.customer_reason is not None and self.action != "REJECT":
+            raise ValueError("customer_reason applies to REJECT only")
+        return self
 
 
 class ReviewView(BaseModel):
@@ -383,6 +398,9 @@ def decide_review(
                 actor.admin_id,
                 now(session),
             )
+            review.customer_reason = (
+                data.customer_reason if data.customer_reason is not None else data.note
+            )
         elif data.action == "CASH_CREDIT":
             if data.actual_amount_toman is None or data.actual_amount_rial is not None:
                 raise DecisionConflict("cash_amount_invalid")
@@ -484,8 +502,11 @@ def decide_review(
         return Outcome("payment_review", review.id)
 
     request: dict[str, object] = data.model_dump(
-        mode="json", exclude={"excluded_receipt_ids", "exclusion_reason"}
+        mode="json", exclude={"excluded_receipt_ids", "exclusion_reason", "customer_reason"}
     )
+    if data.customer_reason is not None:
+        # Only present when supplied, so fingerprints of earlier requests stay unchanged.
+        request["customer_reason"] = data.customer_reason
     if data.excluded_receipt_ids:
         # Only present when used, so fingerprints of earlier requests stay unchanged.
         request["excluded_receipt_ids"] = sorted(str(x) for x in data.excluded_receipt_ids)

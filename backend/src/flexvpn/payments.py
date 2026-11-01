@@ -622,8 +622,8 @@ def read_checkout(
         status=status,
         purpose=purpose,
         title=title,
-        # The reviewer's rejection reason is written for the buyer (spec §4: visible reason).
-        rejection_reason=review.note if review and decision == "REJECT" else None,
+        # Spec §4 visible reason: the customer reason, never an internal-only note.
+        rejection_reason=review.customer_visible_reason() if review else None,
         late_claimed=session.scalar(
             select(LatePaymentClaim.id).where(LatePaymentClaim.attempt_id == attempt.id)
         )

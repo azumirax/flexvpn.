@@ -135,7 +135,8 @@ def legacy_inventory_schema(
     monkeypatch.setattr(catalog, "_configured_version", lambda: true())
 
     # Current payment queries name payment_attempts.topup_id and outer-join wallet_topups (0024),
-    # rank quotes by customer_payment_sessions (0024) and record review reason times (0028).
+    # rank quotes by customer_payment_sessions (0024), record review reason times (0028) and
+    # customer rejection reasons (0031).
     # The 0012 schema gets NULL/empty stand-ins, removed before the first real migration step.
     with engine.begin() as connection:
         connection.execute(text("ALTER TABLE payment_attempts ADD COLUMN topup_id uuid"))
@@ -148,6 +149,7 @@ def legacy_inventory_schema(
         connection.execute(
             text("ALTER TABLE payment_reviews ADD COLUMN reason_seen_at jsonb DEFAULT '{}'")
         )
+        connection.execute(text("ALTER TABLE payment_reviews ADD COLUMN customer_reason text"))
     shim = [True]
 
     def migrating(run):  # type: ignore[no-untyped-def]
@@ -160,6 +162,9 @@ def legacy_inventory_schema(
                     connection.execute(text("DROP TABLE customer_payment_sessions"))
                     connection.execute(
                         text("ALTER TABLE payment_reviews DROP COLUMN reason_seen_at")
+                    )
+                    connection.execute(
+                        text("ALTER TABLE payment_reviews DROP COLUMN customer_reason")
                     )
             return run(*args, **kwargs)
 
