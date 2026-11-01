@@ -1,5 +1,6 @@
 """Single-admin, durable review decisions using the shared settlement service."""
 
+import re
 from datetime import datetime, timedelta
 from typing import Literal
 from uuid import UUID
@@ -518,6 +519,127 @@ def decide_review(
         request={"review_id": str(review_id), **request},
         effect=effect,
     ).result_id
+
+
+# ------------------------------------------------------------------ one-tap decisions (Stage 3A)
+
+QuickAction = Literal["ACCEPT", "REJECT", "REJECT_WITH_REASON"]
+# Internal notes of one-tap decisions (audit only, never customer-visible).
+QUICK_ACCEPT_NOTE = "تأیید یک‌لمسی از اعلان؛ مدیر واریز را مستقیم در حساب بانکی بررسی کرد."
+QUICK_REJECT_NOTE = "رد یک‌لمسی از اعلان؛ متن عمومی برای مشتری."
+QUICK_REASON_NOTE = "رد با دلیل از اعلان؛ دلیل نوشته‌شدهٔ مدیر برای مشتری."
+QUICK_REASON_MIN, QUICK_REASON_MAX = 3, 500
+_CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f‎‏‪-‮⁦-⁩]")
+
+
+def quick_reason(text: str | None) -> str:
+    """The admin's customer-visible rejection reason: plain text, bounded, no control or
+    bidi-override characters (customer views render it as text, never as markup)."""
+    value = _CONTROL.sub("", (text or "").replace("\r\n", "\n").replace("\r", "\n"))
+    value = re.sub(r"\n{3,}", "\n\n", value).strip()
+    if not QUICK_REASON_MIN <= len(value) <= QUICK_REASON_MAX:
+        raise DecisionConflict("reason_invalid")
+    return value
+
+
+def quick_evidence(session: Session, review: PaymentReview, attempt: PaymentAttempt) -> UUID | None:
+    """SMS evidence a one-tap approval may spend, chosen inside the guarded transaction.
+
+    Only a linked, genuine, exact-amount bank credit counts. None linked: the admin's own bank
+    check decides, as in the wizard's documented no-SMS path. Exactly one, unconsumed and owned
+    by this attempt alone: it is spent by this decision (single-use, like the wizard's choice).
+    Anything else fails closed: a consumed credit may be the same transfer that already paid
+    someone else, and several credits or a credit shared with another open review need a
+    human choice in the guarded wizard or the Admin Web."""
+    credits = [
+        event.id
+        for event, result in session.execute(
+            select(SmsEvent, SmsProcessing)
+            .join(ReviewSmsEvidence, ReviewSmsEvidence.event_id == SmsEvent.id)
+            .join(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
+            .where(ReviewSmsEvidence.review_id == review.id)
+            .order_by(SmsEvent.id)
+        ).tuples()
+        if not event.is_test
+        and event.event_type == "sms:received"
+        and result.category == "CREDIT"
+        and result.amount_rial == attempt.expected_amount_rial
+    ]
+    if any(session.get(SmsEvidenceConsumption, event_id) is not None for event_id in credits):
+        raise DecisionConflict("quick_evidence_consumed")
+    if not credits:
+        return None
+    if len(credits) > 1:
+        raise DecisionConflict("quick_evidence_ambiguous")
+    (event_id,) = credits
+    result = session.get(SmsProcessing, event_id)
+    assert result is not None
+    shared = session.scalar(
+        select(ReviewSmsEvidence.review_id)
+        .join(PaymentReview, PaymentReview.id == ReviewSmsEvidence.review_id)
+        .where(
+            ReviewSmsEvidence.event_id == event_id,
+            ReviewSmsEvidence.review_id != review.id,
+            PaymentReview.decision.is_(None),
+        )
+        .limit(1)
+    )
+    if list(result.candidate_ids or []) != [str(attempt.id)] or shared is not None:
+        raise DecisionConflict("quick_evidence_ambiguous")
+    return event_id
+
+
+def quick_decide(
+    session: Session,
+    actor: AdminActor,
+    review_id: UUID,
+    action: QuickAction,
+    *,
+    reason: str | None = None,
+) -> UUID:
+    """One-tap «تأیید واریزی» / «رد واریزی» / «رد واریزی با دلیل» in either payment mode.
+
+    A thin layer over `decide_review`: the same permission, pipeline lock, row locks,
+    single-winner check, idempotency, single-use receipt and evidence rules apply. ACCEPT
+    settles the attempt's authoritative expected amount; it never asks for an amount or SMS.
+    A second tap, a stale button or a decision another admin or AUTO already made raises
+    ``already_decided`` before anything is written."""
+    if action not in ("ACCEPT", "REJECT", "REJECT_WITH_REASON"):
+        raise ValueError("Unknown quick decision")
+    authorize(
+        session,
+        actor,
+        PermissionCode.PAYMENT_ACCEPT if action == "ACCEPT" else PermissionCode.PAYMENT_REJECT,
+    )
+    text = quick_reason(reason) if action == "REJECT_WITH_REASON" else None
+    # Held to commit: AUTO matching and every other decision path take this fence first, so
+    # the decision and evidence read here cannot change before decide_review commits.
+    pipeline_lock(session)
+    review = session.get(PaymentReview, review_id, populate_existing=True)
+    if review is None:
+        raise LookupError("Review not found")
+    if review.decision is not None:
+        raise DecisionConflict("already_decided")
+    attempt = session.get(PaymentAttempt, review.attempt_id, populate_existing=True)
+    assert attempt is not None
+    if action == "ACCEPT":
+        if not session.scalar(
+            select(PaymentReceipt.id).where(PaymentReceipt.attempt_id == attempt.id).limit(1)
+        ):
+            raise DecisionConflict("quick_receipt_missing")
+        data = DecisionInput(
+            action="ACCEPT",
+            note=QUICK_ACCEPT_NOTE,
+            actual_amount_rial=attempt.expected_amount_rial,
+            sms_event_id=quick_evidence(session, review, attempt),
+        )
+    elif text is None:
+        data = DecisionInput(
+            action="REJECT", note=QUICK_REJECT_NOTE, customer_reason=GENERIC_CUSTOMER_REASON
+        )
+    else:
+        data = DecisionInput(action="REJECT", note=QUICK_REASON_NOTE, customer_reason=text)
+    return decide_review(session, actor, review_id, data, key=f"quick-decision:{review_id}")
 
 
 def _exclude_receipts(

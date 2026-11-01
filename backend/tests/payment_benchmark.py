@@ -1160,7 +1160,9 @@ class Runner:
             self.obs["receipts"][p["order"]] = "no_order"
             return
         self.at(offset)
-        content = b"%PDF-1.4\n" + p["file"].encode() + b"\n%%EOF"
+        # PNG since new receipts are images only (spec §4.5, 2026-11-01); equal `file` names
+        # still give byte-identical receipts, which is all the reuse scenarios depend on.
+        content = b"\x89PNG\r\n\x1a\n" + p["file"].encode()
         try:
             payments.submit_receipt(
                 self.engine,
@@ -1169,7 +1171,7 @@ class Runner:
                 live.token,
                 key=str(uuid4()),
                 source=io.BytesIO(content),
-                content_type="application/pdf",
+                content_type="image/png",
             )
             self.obs["receipts"][p["order"]] = "ok"
         except Exception as exc:  # noqa: BLE001

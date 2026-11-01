@@ -296,10 +296,13 @@ def test_bank_destination_and_policy_adapters_persist_without_exposing_numbers(
         "step_toman": 3,
         "max_uplift_toman": 9,
         "receipt_max_bytes": 4_000_000,
-        "receipt_content_types": ["image/jpeg", "application/pdf"],
+        "receipt_content_types": ["image/jpeg", "image/png"],
     }
     bad = {**policy, "max_uplift_toman": 1}
     assert client.post("/admin/payments/policy", headers=key(), json=bad).status_code == 422
+    # New policy versions may not accept PDF receipts any more (spec §4.5).
+    pdf = {**policy, "receipt_content_types": ["image/jpeg", "application/pdf"]}
+    assert client.post("/admin/payments/policy", headers=key(), json=pdf).status_code == 422
     published = client.post("/admin/payments/policy", headers=key(), json=policy).json()["id"]
     current = client.get("/admin/payments/policy").json()
     assert current["id"] == published and current["max_uplift_toman"] == 9

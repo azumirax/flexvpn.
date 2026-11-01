@@ -147,6 +147,9 @@ admin-quick|review_detail|qpr:|A:payment_review.read|read|-|alert|test_telegram_
 admin-quick|decision_start|qpd:|A:payment_review.accept/reject/cash_credit|state|nonce|alert|test_telegram_admin_quick,test_review_notice_actions
 admin-quick|decision_sms|qps:|A:payment_review.accept/reject/cash_credit|state|nonce|alert|test_telegram_admin_quick
 admin-quick|decision_skip_bank|qpb:|A:payment_review.accept/reject/cash_credit|state|nonce|alert|test_telegram_admin_quick
+admin-quick|quick_decision|qk:|A:payment_review.accept/reject|money|key|alert|test_quick_decisions
+admin-quick|quick_reason_cancel|qkc:|A:per draft|state|nonce|alert|test_quick_decisions
+admin-quick|quick_reason_text|AdminQuick.quick_reason|A:payment_review.reject|money|key|alert|test_quick_decisions
 admin-quick|create_start|qa:create|A:subscriptions.manual_free|state|-|rerender|test_telegram_admin_quick
 admin-quick|free_from_plan|qfp:|A:subscriptions.manual_free|state|-|alert|test_telegram_admin_quick
 admin-quick|free_self|qfw:|A:subscriptions.manual_free|state|nonce|alert|test_telegram_admin_quick

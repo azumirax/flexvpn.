@@ -25,7 +25,7 @@ from test_customer_payment_sessions import (  # noqa: F401
 )
 from test_orders_wallet import data  # noqa: F401
 from test_paid_checkout import configured  # noqa: F401
-from test_payments import PDF, configure, setup, submit  # noqa: F401
+from test_payments import RECEIPT, configure, setup, submit  # noqa: F401
 from test_phase4b_notifications import FakeSender
 from test_sms_settlement import KEY, body, deliver, raw_event, sms_setup  # noqa: F401
 
@@ -192,8 +192,8 @@ def test_bank_purchase_end_to_end_settles_delivers_and_notifies_exactly_once(
     assert shown["normal_receipt_allowed"] and shown["status"] == "awaiting_evidence"
     receipt = payment_browser.post(
         "/customer/payment/receipt",
-        content=PDF,
-        headers={**bearer, "Content-Type": "application/pdf", "Idempotency-Key": "e2e-receipt"},
+        content=RECEIPT,
+        headers={**bearer, "Content-Type": "image/png", "Idempotency-Key": "e2e-receipt"},
     )
     assert receipt.status_code == 200
 

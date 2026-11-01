@@ -10,6 +10,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from flexvpn.access import PermissionCode
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.payment_config import UPLOAD_RECEIPT_TYPES
 from flexvpn.renewal_codes import MESSAGES
 from flexvpn.support import sniff
 from flexvpn.telegram_bot import presentation as p
@@ -534,7 +535,7 @@ async def late_payment_start(
         callback,
         p.screen(
             p.Title("receipt", "واریز خارج از زمان"),
-            p.line("تصویر یا فایل PDF رسید واریز را بفرستید."),
+            p.line("تصویر رسید واریز (JPG یا PNG) را بفرستید."),
             p.note("این رسید به‌صورت دستی بررسی می‌شود و تا تأیید، سفارش پرداخت‌شده محسوب نمی‌شود."),
         ).html(),
         keyboard(add_navigation([], Navigation(2, cb("pay-status", order_id)))),
@@ -559,12 +560,12 @@ async def late_payment_receipt(
         downloaded = await incoming_attachment(bot, message, maximum=RECEIPT_MAX_BYTES)
         if downloaded is None:
             await routine(
-                message, "تصویر یا فایل PDF رسید را بفرستید.", reply_markup=_late_markup(order_id)
+                message, "تصویر رسید (JPG یا PNG) را بفرستید.", reply_markup=_late_markup(order_id)
             )
             return
         content = downloaded[0]
         kind = sniff(content)
-        if kind is None or kind[0] not in ("image/jpeg", "image/png", "application/pdf"):
+        if kind is None or kind[0] not in UPLOAD_RECEIPT_TYPES:
             raise AttachmentTooLarge("Unsupported receipt")
         await asyncio.to_thread(
             bot_domain.submit_late_receipt,
@@ -577,7 +578,7 @@ async def late_payment_receipt(
     except AttachmentTooLarge:
         await routine(
             message,
-            "رسید باید تصویر JPG/PNG یا فایل PDF با حجم مجاز باشد.",
+            "رسید باید تصویر JPG یا PNG با حجم مجاز باشد.",
             reply_markup=_late_markup(order_id),
         )
         return

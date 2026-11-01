@@ -12,7 +12,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data  # noqa: F401
-from test_payments import PDF, attempt, setup, submit  # noqa: F401
+from test_payments import RECEIPT, attempt, setup, submit  # noqa: F401
 from test_sms_settlement import body, deliver, sms_setup  # noqa: F401
 
 from flexvpn import checkout_experience, customer_wallet, payments

@@ -1,5 +1,6 @@
 # ruff: noqa: F811
-"""BUG-010/D5: review notices open the guarded wizard per admin and are disarmed afterwards."""
+"""Review notices carry the one-tap decisions per admin (OD-1; the guarded wizard stays behind
+«جزئیات») and are disarmed afterwards."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -55,10 +56,12 @@ def test_review_notice_buttons_follow_each_admins_permissions(
         ("🔎 جزئیات", callback("qpr", review_id, "n"), "callback"),
     )
     message = notice(engine, review_id, full.user_id)
+    # One-tap decisions (owner decision 2026-11-01, OD-1): approve alone on the first row.
     assert message.buttons == (
+        (("تأیید واریزی", callback("qk", review_id, "A", "n"), "callback", "success"),),
         (
-            ("✅ تأیید پرداخت", callback("qpd", review_id, "A", "n"), "callback", "success"),
-            ("❌ رد رسید", callback("qpd", review_id, "R", "n"), "callback", "danger"),
+            ("رد واریزی", callback("qk", review_id, "R", "n"), "callback", "danger"),
+            ("رد واریزی با دلیل", callback("qk", review_id, "W", "n"), "callback", "danger"),
         ),
         view,
     )

@@ -340,7 +340,12 @@ def test_referral_assignment_race(engine, data):
 
 def accept_bank(engine, data, setup, owner, view):
     submit(
-        engine, setup, data, view, key=str(uuid4()), content=b"%PDF-1.4\n" + str(uuid4()).encode()
+        engine,
+        setup,
+        data,
+        view,
+        key=str(uuid4()),
+        content=b"\x89PNG\r\n\x1a\n" + str(uuid4()).encode(),
     )
     with Session(engine) as s, s.begin():
         attempt = (

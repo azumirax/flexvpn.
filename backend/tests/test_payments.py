@@ -47,6 +47,9 @@ from flexvpn.payment_config import (
 )
 from flexvpn.storage import FileService, LocalPrivateStorage
 
+# New receipt uploads are JPEG/PNG only (owner decision 2026-11-01, spec §4.5). PDF bytes stay
+# for the refusal tests; receipts stored as PDF before that remain readable.
+RECEIPT = b"\x89PNG\r\n\x1a\nSynthetic receipt evidence, never payment proof"
 PDF = b"%PDF-1.4\nSynthetic receipt evidence, never payment proof\n%%EOF"
 LEGACY_POLICY = PaymentPolicyInput(initial_uplift_toman=5, step_toman=5, max_uplift_toman=15)
 
@@ -119,7 +122,7 @@ def expired(engine, data, phase2_owner, **policy):
     return order, view
 
 
-def submit(engine, setup, data, view, *, key="receipt", content=PDF, kind="normal", actor=None):
+def submit(engine, setup, data, view, *, key="receipt", content=RECEIPT, kind="normal", actor=None):
     return payments.submit_receipt(
         engine,
         setup.files,
@@ -127,7 +130,7 @@ def submit(engine, setup, data, view, *, key="receipt", content=PDF, kind="norma
         view.public_token,
         key=key,
         source=io.BytesIO(content),
-        content_type="application/pdf",
+        content_type="image/png",
         submission_type=kind,
     )
 
@@ -502,10 +505,10 @@ def test_multiple_private_receipts_retries_and_no_financial_effect(engine, setup
         order, view = attempt(session, data)
     first = submit(engine, setup, data, view)
     assert submit(engine, setup, data, view) == first
-    other = submit(engine, setup, data, view, key="other", content=PDF + b"\nsecond")
+    other = submit(engine, setup, data, view, key="other", content=RECEIPT + b"\nsecond")
     assert other.id != first.id
     with pytest.raises(IdempotencyConflict):
-        submit(engine, setup, data, view, content=PDF + b"changed")
+        submit(engine, setup, data, view, content=RECEIPT + b"changed")
     with Session(engine) as session:
         receipts = list(session.scalars(select(PaymentReceipt)))
         assert len(receipts) == 2
@@ -518,7 +521,7 @@ def test_multiple_private_receipts_retries_and_no_financial_effect(engine, setup
             assert metadata.checksum_sha256 == receipt.checksum_sha256
             assert metadata.byte_size == receipt.byte_size
             with setup.files.open(receipt.file_id) as stream:
-                assert stream.read().startswith(b"%PDF-")
+                assert stream.read().startswith(b"\x89PNG")
         assert session.scalar(select(PaymentAttempt.status)) == "evidence_submitted"
         assert session.get(ServiceOrder, order.id).status == "reserved"
         assert session.scalar(select(AmountReservation.status)) == "held"
@@ -534,6 +537,8 @@ def test_multiple_private_receipts_retries_and_no_financial_effect(engine, setup
         (b"<html>x</html>", "application/pdf"),
         (PDF, "text/html"),
         (b"\x89PNG\r\n\x1a\n", "application/pdf"),
+        # Genuine PDF bytes: no longer accepted for new uploads (spec §4.5).
+        (PDF, "application/pdf"),
     ],
 )
 def test_receipt_validation(engine, setup, data, content, content_type):  # noqa: F811
@@ -583,7 +588,7 @@ def test_expired_normal_rejected_late_claim_and_evidence_no_relock(
         assert claim.status == "manual_review"
     receipt = submit(engine, setup, data, old, key="late-receipt", kind="late")
     assert submit(engine, setup, data, old, key="late-receipt", kind="late") == receipt
-    submit(engine, setup, data, old, key="late-second", kind="late", content=PDF + b"\nother")
+    submit(engine, setup, data, old, key="late-second", kind="late", content=RECEIPT + b"\nother")
     with Session(engine) as session:
         oldrow = session.scalar(
             select(PaymentAttempt).where(PaymentAttempt.public_token == old.public_token)

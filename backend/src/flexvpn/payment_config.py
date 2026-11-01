@@ -21,7 +21,12 @@ from flexvpn.ledger import require_transaction
 from flexvpn.models import Bank, BankDestination, PaymentPolicyVersion
 from flexvpn.storage import FileService
 
+# Every type a stored receipt may have: historic policy versions and PDFs received before
+# 2026-11-01 stay valid and viewable (the database constraint keeps this set).
 SAFE_RECEIPT_TYPES = frozenset({"image/jpeg", "image/png", "application/pdf"})
+# New uploads accept common images only (owner decision 2026-11-01, spec §4.5), whatever an
+# older policy version lists; new policy versions may list only these.
+UPLOAD_RECEIPT_TYPES = frozenset({"image/jpeg", "image/png"})
 # Owner hard ceiling for the exact-amount matching uplift (never a product price cap). Also
 # enforced on insert by the database (0028) and at quote time for older stored policies.
 MAX_UPLIFT_TOMAN = 1_500
@@ -38,7 +43,7 @@ class PaymentPolicyInput(BaseModel):
     step_toman: int = Field(default=1, strict=True, gt=0, le=MAX_UPLIFT_TOMAN)
     max_uplift_toman: int = Field(default=MAX_UPLIFT_TOMAN, strict=True, ge=0, le=MAX_UPLIFT_TOMAN)
     receipt_max_bytes: int = Field(default=8 * 1024 * 1024, strict=True, gt=0, le=2**63 - 1)
-    receipt_content_types: tuple[str, ...] = ("image/jpeg", "image/png", "application/pdf")
+    receipt_content_types: tuple[str, ...] = ("image/jpeg", "image/png")
 
     @model_validator(mode="after")
     def valid_policy(self) -> "PaymentPolicyInput":
@@ -46,7 +51,7 @@ class PaymentPolicyInput(BaseModel):
             raise ValueError("Maximum uplift must cover initial uplift")
         if (
             not self.receipt_content_types
-            or not set(self.receipt_content_types) <= SAFE_RECEIPT_TYPES
+            or not set(self.receipt_content_types) <= UPLOAD_RECEIPT_TYPES
         ):
             raise ValueError("Unsupported receipt content types")
         return self

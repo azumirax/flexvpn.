@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stage 1 MERGED (1A PR #57, 1B PR-2); stage 2 IMPLEMENTED; stages 3–7 PLANNED
+## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3A IMPLEMENTED; 3B and 3D PLANNED; 3C CANCELLED; stages 4–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -29,7 +29,10 @@
 | 1A | Worker failure logging and batch resilience — MERGED (PR #57, `main` `a6dfadd`) | — |
 | 1B | Customer-visible rejection reason separated from the internal note — IMPLEMENTED (see below) | Q31 (partial) |
 | 2 | Order and payment history (#49) — IMPLEMENTED (see below) | Q07, Q23, Q31, Q35, F15 |
-| 3A–3D | One-tap manual decision; receipt notice with three buttons; #48; sales by purchase and renewal; rial payment page | Q26, Q31, Q32, Q49, F15, F18, F24 |
+| 3A | One-tap decisions in both payment modes; JPEG/PNG-only new receipts; prompt manual review on a mode switch — IMPLEMENTED (see below) | Q26, Q31, Q32, F15, F24 |
+| 3B | Receipt notice with three buttons and toman amounts; #48 | Q31, Q32, F24 |
+| 3C | Sales by purchase and renewal — CANCELLED by the owner (spec §4.6); existing statistics kept | — |
+| 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text | F18 |
 | 4A–4B | Shorter checkout (#51); chat hygiene (#50 A–C) | Q07, Q35, Q43, F12 |
 | 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
@@ -136,14 +139,64 @@ PR and merge; no deployment.
 - Q07, Q23, Q31, Q35 and F15 gain customer-visible history; they stay in progress for stages
   3–4. OD-2 stays open.
 
+**Stage 3 owner decisions (2026-11-01, recorded in spec §4.6 and roadmap §3.1).** OD-1
+approved for both payment modes with mandatory financial safety; OD-2 decided (Telegram admin
+review notices in toman only); Mini App amounts in rial with a smaller toman equivalent; OD-3
+decided (phone-health notices unchanged); sales statistics unchanged and Stage 3C cancelled.
+Authorized: 3A → 3B → 3D through implementation, PR, CI and merge; no deployment.
+
+**Stage 3A — one-tap payment decisions (2026-11-01, IMPLEMENTED; not deployed).**
+- Domain `payment_review.quick_decide` (ACCEPT, REJECT, REJECT_WITH_REASON) is a thin layer over
+  `decide_review`, in both payment modes and for purchases, renewals and top-ups. It authorizes
+  `payment_review.accept` / `payment_review.reject`, takes the payment pipeline lock, returns
+  `already_decided` for any decided review (double tap, stale button, other admin, AUTO) before
+  writing, and then calls `decide_review` with one idempotency key per review and admin.
+- ACCEPT settles the attempt's `expected_amount_rial` with a fixed internal note; quoting is not
+  touched. REJECT stores `GENERIC_CUSTOMER_REASON`; REJECT_WITH_REASON stores the admin's text
+  (`quick_reason`: 3–500 characters, control and bidi-override characters removed, plain text).
+  Internal notes are never customer-visible.
+- SMS evidence (`quick_evidence`): no linked exact-amount credit → decided on the admin's bank
+  check; exactly one linked, unconsumed credit whose candidates are only this attempt and that no
+  other open review shares → spent by the approval (single use, as in the wizard). Several
+  credits, a shared credit or a credit already consumed by another payment or reconciliation →
+  `quick_evidence_ambiguous` / `quick_evidence_consumed`, nothing written; the «جزئیات» wizard and
+  the Admin Web stay the guarded path. Reused receipt bytes, sold-out plans and paid orders keep
+  their existing conflicts.
+- Telegram: callbacks `qk:<review>:A|R|W[:n]` (`quick_decision`), the reason prompt state
+  `AdminQuick.quick_reason` (`quick_reason_text`) and its cancel `qkc:<nonce>`. The review notice
+  carries «تأیید واریزی», «رد واریزی», «رد واریزی با دلیل» per the recipient's permissions (plus the
+  existing receipt and details buttons until 3B); the review card shows the trio above the guarded
+  wizard. Callback matrix updated.
+- Mode switch: publishing an SMS policy that changes SMS_ASSISTED → MANUAL queues
+  `payment.reevaluate` for every live attempt with a receipt and no decision
+  (`sms_config._queue_manual_reviews`, deduplicated per policy and attempt); the worker turns them
+  into MANUAL_MODE reviews and notices under the pipeline lock. Switching back changes nothing.
+- Receipts: new uploads accept JPEG/PNG only (`payment_config.UPLOAD_RECEIPT_TYPES`, enforced in
+  `payments.submit_receipt` for the payment page, late receipts and the bot, whatever an older
+  policy version lists); new policy versions may list only these (Admin Web form too). Historical
+  policy versions and stored PDF receipts are untouched and still served to reviewers.
+- Unchanged: matching, quoting, attribution, settlement, AUTO approval, the database schema (no
+  migration) and the review notice's recipients and text (3B).
+- Evidence: `backend/tests/test_quick_decisions.py` (MANUAL approval with no phone at all;
+  rejections with generic and typed reasons on the payment page, never the note; reason bounds;
+  top-up and renewal; per-action permissions; double tap and stale buttons by the same and another
+  admin; two admins at once (accept/accept, accept/reject); reused receipt; one linked credit spent
+  in MANUAL and in SMS_ASSISTED, with no second effect after switching back; several credits, a
+  shared credit and an already reconciled credit fail closed; AUTO racing a tap; SMS_ASSISTED →
+  MANUAL prompt review with one notice, then AUTO after switching back and the tap reporting it;
+  PDF refused under an older PDF policy while a stored PDF stays readable; handlers, reason
+  prompt, a decision by another admin during the prompt and the review card). Shared receipt
+  fixtures moved from PDF to PNG bytes; the benchmark harness uploads PNG receipts.
+
 **Confirmed open gaps** (code evidence in the roadmap §2.3): the
-manual approval needs a multi-step wizard; PDF receipts
-are accepted; unrelated deposits notify admins one by one; the payment page shows toman and
-automatic-approval wording in manual mode; sales have no per-kind amounts; there is no order
+manual approval needs a multi-step wizard (closed by Stage 3A); PDF receipts
+are accepted (closed by Stage 3A); unrelated deposits notify admins one by one; the payment page shows toman and
+automatic-approval wording in manual mode; sales have no per-kind amounts (no change by owner
+decision, Stage 3C cancelled); there is no order
 history (closed by Stage 2); card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin
 gaps G1, G2, G4, G5, G8, G9, G12, G13 and G14.
 
-**Open owner decisions:** OD-1 to OD-5 in the roadmap §8. None blocks stage 1.
+**Open owner decisions:** OD-4 and OD-5 in the roadmap §8 (OD-1 to OD-3 decided on 2026-11-01).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)
 

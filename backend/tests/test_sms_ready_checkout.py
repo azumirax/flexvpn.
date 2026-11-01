@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
-from test_payments import PDF, attempt, configure, data, setup, submit  # noqa: F401
+from test_payments import RECEIPT, attempt, configure, data, setup, submit  # noqa: F401
 from test_sms_settlement import ACCOUNT, sms_setup  # noqa: F401
 
 from flexvpn import payments
@@ -172,7 +172,7 @@ def test_ready_card_out_of_amounts_falls_back_to_a_manual_card(
     assert manual(engine, setup, data, fallback_view) is True
     assert events(engine, "payment.no_sms_route") == 1
     # A receipt on the SMS-ready card waits for its SMS: no review notice before the deadline.
-    submit(engine, setup, data, ready_view, key="ready", content=PDF + b"\nready")
+    submit(engine, setup, data, ready_view, key="ready", content=RECEIPT + b"\nready")
     assert reviewed(engine, ready_view) == []
     assert events(engine, "payment.review_required") == 0
 
