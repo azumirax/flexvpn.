@@ -30,13 +30,6 @@ from flexvpn.telegram_bot.ui import (
 router = Router(name="wallet")
 
 DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-TOPUP_STATES = {
-    "pending": "در انتظار پرداخت",
-    "credited": "تأیید و واریز شد",
-    "cash_credited": "پس از بررسی به کیف پول واریز شد",
-    "cancelled": "لغو شد",
-    "expired": "منقضی شد",
-}
 
 
 class WalletInput(StatesGroup):
@@ -345,6 +338,7 @@ TOPUP_DETAIL = {
         "🧾 رسید شما در حال بررسی است. پس از تأیید، موجودی اضافه می‌شود.\n"
         "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا 24 ساعت طول بکشد."
     ),
+    "late_review": "🧾 رسید واریز خارج از زمان در حال بررسی است؛ پرداخت دوباره لازم نیست.",
     "expired": "مهلت پرداخت تمام شده است؛ برای پرداخت دوباره روی «پرداخت» بزنید.",
     "paid": "✅ شارژ تأیید و به کیف پول اضافه شد.",
     "cash_credited": "💰 مبلغ واریزی پس از بررسی به کیف پول نقدی اضافه شد.",
@@ -396,7 +390,7 @@ async def topup_status(
                 )
             ]
         )
-    if detail.state in {"rejected", "in_review", "lapsed"}:
+    if detail.state in {"rejected", "in_review", "late_review", "lapsed"}:
         rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")])
     rows.append([button("بررسی دوباره", callback_data=cb("tu-st", topup_id), icon="renew")])
     await edit_or_send(callback, content.html(), _wallet_nav(rows, 2, "wallet:topups"))
@@ -426,25 +420,10 @@ async def topup_cancel(
 async def topups_list(
     callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
 ) -> None:
-    items = await asyncio.to_thread(bot_domain.recent_topups, customer)
-    rows = [
-        [
-            button(
-                f"{money_toman(item.amount_rial)} تومان — {TOPUP_STATES.get(item.status, '')}",
-                callback_data=cb("tu-st", item.id),
-                # Requests still awaiting payment are the ones that need an action.
-                style="primary" if item.status == "pending" else None,
-            )
-        ]
-        for item in items
-    ]
-    text = p.screen(
-        p.Title("receipt", "درخواست‌های شارژ"),
-        p.line("برای دیدن وضعیت، یک درخواست را انتخاب کنید.")
-        if items
-        else p.line("هنوز درخواستی ثبت نکرده‌اید."),
-    ).html()
-    await edit_or_send(callback, text, _wallet_nav(rows))
+    """Every top-up request, paginated (Stage 2 #49: no five-item cap)."""
+    from flexvpn.telegram_bot.routers.history import render_list
+
+    await render_list(callback, customer, bot_domain, "t", 0)
 
 
 # ---------------------------------------------------------------- transfer

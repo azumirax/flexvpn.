@@ -48,6 +48,7 @@ ROUTER_MODULES = (
     "services",
     "support",
     "wallet",
+    "history",
     "customer",
     "admin_quick",
     "admin_panel",

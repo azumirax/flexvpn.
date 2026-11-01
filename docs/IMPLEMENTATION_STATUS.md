@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stage 1 MERGED (1A PR #57, 1B PR-2); stages 2–7 PLANNED
+## Roadmap of 2026-11-01 — stage 1 MERGED (1A PR #57, 1B PR-2); stage 2 IMPLEMENTED; stages 3–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -18,7 +18,7 @@
 | #46 | OPEN | Handoff superseded by the merge of #47; closing awaits the owner. |
 | PR #45 | Closed, not merged | Superseded handoff prompt. |
 | #48 | OPEN | Not implemented. Its 2026-10-22 plan is superseded by spec §4.5 (no Telegram notice for unrelated deposits). Roadmap stage 3B. |
-| #49 | OPEN | Not implemented. Roadmap stage 2. |
+| #49 | OPEN | Implemented in Stage 2 (see below); not deployed. Closing awaits the owner. |
 | #50 | OPEN | Not implemented. A, B and C in stage 4B; D is an owner BotFather action. |
 | #51 | OPEN | Not implemented. Roadmap stage 4A. |
 
@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 1A | Worker failure logging and batch resilience — MERGED (PR #57, `main` `a6dfadd`) | — |
 | 1B | Customer-visible rejection reason separated from the internal note — IMPLEMENTED (see below) | Q31 (partial) |
-| 2 | Order and payment history (#49) | Q07, Q23, Q31, Q35, F15 |
+| 2 | Order and payment history (#49) — IMPLEMENTED (see below) | Q07, Q23, Q31, Q35, F15 |
 | 3A–3D | One-tap manual decision; receipt notice with three buttons; #48; sales by purchase and renewal; rial payment page | Q26, Q31, Q32, Q49, F15, F18, F24 |
 | 4A–4B | Shorter checkout (#51); chat hygiene (#50 A–C) | Q07, Q35, Q43, F12 |
 | 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
@@ -84,11 +84,63 @@ Owner's message of 2026-11-01 authorized Stage 1 implementation, PRs and merge; 
   like `reason_seen_at`.
 - Q31 stays partial until Stage 3A adds one-tap rejection with and without a reason.
 
+**Stage 2 — order and payment history, #49 (2026-11-01, IMPLEMENTED; not deployed).**
+Owner's message of 2026-11-01 approved the Stage 2 design with corrections (full attempt
+history; OD-2 stays open; authoritative order classification) and authorized implementation,
+PR and merge; no deployment.
+- Main menu: a permanent full-width «سفارش‌ها و پرداخت‌های من» (`menu:history`, emoji key
+  `history`) in `telegram_bot/routers/common.py`. New router `telegram_bot/routers/history.py`:
+  `oh:<f>:<page>` list (all / orders / top-ups, 8 per page, newest first by
+  `(created_at, id)`, page ≤ 999), `oh-o:`/`oh-t:` detail, `oh-p:` every attempt (4 per page),
+  `oh-s:` payment support linked to the customer's own attempt (payer re-checked; ticket creation
+  re-checks it again). All callbacks ≤ 64 bytes; history callbacks pass maintenance like
+  `pay-status:`.
+- Read model `backend/src/flexvpn/customer_history.py` (no writes): orders by purchaser and
+  top-ups by owner in one `UNION ALL` on `ix_order_purchaser_time` / `ix_topup_user_time`; a
+  foreign or unknown id is a `LookupError` (one generic alert). Kind from `ServiceOrder.kind`,
+  purchaser ≠ beneficiary and `GiftConfirmation`: purchase, renewal, gift purchase, gift
+  renewal. Gift orders appear only in the purchaser's history, with no recipient details.
+- Every attempt of an order or top-up: number, time, amount, bank, state (awaiting, receipt in
+  review, late receipt in review, accepted, rejected, cash-credited, expired, cancelled), latest
+  receipt type and time, late claim, decision time, customer-visible reason
+  (`customer_visible_reason()`, never the note). Delivery `manual_review` has its own state.
+- One shared state function (`customer_history.target_state`) now backs `pay-status:`,
+  `tu-st:` and history (`wallet_domain.order_detail` / `topup_detail` / `_attempt_detail`).
+  New states: `late_review` and `manual_review`. `pay-status` no longer offers «پرداخت جدید»
+  while a late receipt is under review.
+- Reopen: only the latest attempt that is live, inside its window and without a receipt gets
+  «باز کردن صفحه پرداخت» (its existing `public_token`; no callback, no write). Under review:
+  no payment button. Expired: «این مبلغ دیگر قابل واریز نیست», the existing late claim while
+  its window is open and an explicit «پرداخت جدید (مبلغ تازه)» (`pay:`). The bot never shows
+  the exact payable amount (OD-2 open; amounts stay toman as before); past attempts keep theirs.
+- `wallet:topups` opens the paginated top-up history (no five-item cap); old `pay-status:`,
+  `tu-st:` and `wallet:topups` buttons keep working.
+- Root cause of "payment disappeared" (code reading, no live data): navigation loss, not
+  deletion — the only way back was a `pay-status:` button in a message the bot retires or
+  deletes; `/start` clears state; top-ups beyond the newest five were hidden; an expired Mini App
+  session had no way back; after expiry a new attempt replaced the old one on the payment page.
+  No application code deletes orders, top-ups, attempts or receipts (searched `src/flexvpn`), and
+  the database refuses deleting orders (`test_db_history_cannot_be_deleted`).
+- Unchanged: payment matching, quoting, attribution, settlement, the Mini App and the database
+  schema (no migration).
+- Evidence: `backend/tests/test_customer_history.py` (13 tests: the #49 scenario through
+  `/start` and a bot restart with unchanged order/attempt/reservation/hold/receipt/claim/
+  idempotency/ticket counts; live attempt reopens its own token with no write and no payment
+  session; expired amount never payable; two attempts listed with only the current one
+  reopening; customer reason without the internal note; foreign and malformed ids get one alert
+  and no state; own-attempt ticket link; gift classification and recipient privacy; bounded,
+  complete, newest-first pagination with more than five top-ups; old top-up buttons; a stale
+  payment tap on an order under review after its deadline replays the same attempt).
+  `tests/p5_callback_matrix.py` and `docs/P5_PART2_CALLBACK_MATRIX.md` list the six new
+  handlers; the matrix fuzz test covers them.
+- Q07, Q23, Q31, Q35 and F15 gain customer-visible history; they stay in progress for stages
+  3–4. OD-2 stays open.
+
 **Confirmed open gaps** (code evidence in the roadmap §2.3): the
 manual approval needs a multi-step wizard; PDF receipts
 are accepted; unrelated deposits notify admins one by one; the payment page shows toman and
 automatic-approval wording in manual mode; sales have no per-kind amounts; there is no order
-history; card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin
+history (closed by Stage 2); card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin
 gaps G1, G2, G4, G5, G8, G9, G12, G13 and G14.
 
 **Open owner decisions:** OD-1 to OD-5 in the roadmap §8. None blocks stage 1.
