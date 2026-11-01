@@ -1,7 +1,10 @@
 import contextlib
+import logging
 import threading
+import traceback
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from celery import Celery
 from celery.signals import task_postrun, worker_process_init, worker_ready
@@ -9,6 +12,10 @@ from sqlalchemy import Engine, create_engine, text
 
 from flexvpn.settings import Settings
 
+if TYPE_CHECKING:
+    from flexvpn.outbox import Claim
+
+logger = logging.getLogger(__name__)
 settings = Settings()
 app = Celery("flexvpn", broker=settings.redis_url.get_secret_value())
 app.conf.update(
@@ -48,8 +55,68 @@ def _engine() -> Engine:
     with _engines_lock:
         engine = _engines.get(url)
         if engine is None:
-            engine = _engines[url] = create_engine(url, pool_pre_ping=True, pool_size=2)
+            # Parameters can carry SMS text, receipt and customer data; keep them out of errors.
+            engine = _engines[url] = create_engine(
+                url, pool_pre_ping=True, pool_size=2, hide_parameters=True
+            )
         return engine
+
+
+def _class_name(error: BaseException) -> str:
+    return f"{type(error).__module__}.{type(error).__qualname__}"
+
+
+def _safe_trace(error: BaseException) -> str:
+    """Exception classes and frame locations only: messages, arguments and source lines can
+    embed SMS bodies, receipts, customer or bank data and SQL parameters, so none is kept."""
+    chain: list[str] = []
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen and len(chain) < 5:
+        seen.add(id(current))
+        frames = " <- ".join(
+            f"{Path(frame.f_code.co_filename).name}:{line}:{frame.f_code.co_name}"
+            for frame, line in reversed(list(traceback.walk_tb(current.__traceback__)))
+        )
+        name = _class_name(current)
+        chain.append(f"{name} at {frames}" if frames else name)
+        current = current.__cause__ or (
+            None if current.__suppress_context__ else current.__context__
+        )
+    return " | caused by ".join(chain)
+
+
+def _log_failure(task: str, claim: "Claim", error: Exception) -> None:
+    fields = {
+        "task": task,
+        "event_id": str(claim.event_id),
+        "event_type": claim.event_type,
+        "aggregate_id": str(claim.aggregate_id),
+        "attempt_count": claim.attempt_count,
+        "exception_class": _class_name(error),
+        "traceback": _safe_trace(error),
+    }
+    # No exc_info: the standard formatter would print the raw exception message.
+    logger.error(
+        "Worker event failed task=%(task)s event_id=%(event_id)s event_type=%(event_type)s "
+        "aggregate_id=%(aggregate_id)s attempt_count=%(attempt_count)d "
+        "exception_class=%(exception_class)s traceback=%(traceback)s",
+        fields,
+        extra={"flexvpn_event": fields},
+    )
+
+
+def _log_lost_claim(task: str, claim: "Claim") -> None:
+    # Not a completion: another run reclaims the event and its consumer deduplicates.
+    logger.warning(
+        "Worker claim expired before settlement; the event will be reclaimed "
+        "task=%s event_id=%s event_type=%s aggregate_id=%s attempt_count=%d",
+        task,
+        claim.event_id,
+        claim.event_type,
+        claim.aggregate_id,
+        claim.attempt_count,
+    )
 
 
 @worker_process_init.connect  # type: ignore[untyped-decorator]
@@ -130,7 +197,7 @@ def payment_operations() -> None:
 
     from sqlalchemy.orm import Session
 
-    from flexvpn.outbox import acknowledge, claim_events
+    from flexvpn.outbox import claim_events, settle
     from flexvpn.payment_matching import maintenance, process_event, reevaluate_attempt
     from flexvpn.storage import FileService, LocalPrivateStorage
 
@@ -154,15 +221,18 @@ def payment_operations() -> None:
                 else:
                     with Session(engine) as session, session.begin():
                         reevaluate_attempt(session, claim.aggregate_id)
-            except Exception:
-                acknowledge(
+            except Exception as error:
+                _log_failure("payment_operations", claim, error)
+                settled = settle(
                     engine,
                     claim,
                     failure="payment.processing_failed",
                     retry_at=datetime.now(UTC) + timedelta(seconds=60),
                 )
             else:
-                acknowledge(engine, claim)
+                settled = settle(engine, claim)
+            if not settled:
+                _log_lost_claim("payment_operations", claim)
 
 
 @app.task(name="flexvpn.customer_operations")  # type: ignore[untyped-decorator]
@@ -172,7 +242,7 @@ def customer_operations() -> None:
     from sqlalchemy.orm import Session
 
     from flexvpn.customer_controls import expand_broadcast
-    from flexvpn.outbox import acknowledge, claim_events
+    from flexvpn.outbox import claim_events, settle
     from flexvpn.promotions import expire_promotional_batch
 
     engine = _engine()
@@ -187,12 +257,15 @@ def customer_operations() -> None:
             try:
                 with Session(engine) as session, session.begin():
                     expand_broadcast(session, claim.aggregate_id)
-            except Exception:
-                acknowledge(
+            except Exception as error:
+                _log_failure("customer_operations", claim, error)
+                settled = settle(
                     engine,
                     claim,
                     failure="broadcast.expansion_failed",
                     retry_at=datetime.now(UTC) + timedelta(seconds=60),
                 )
             else:
-                acknowledge(engine, claim)
+                settled = settle(engine, claim)
+            if not settled:
+                _log_lost_claim("customer_operations", claim)
