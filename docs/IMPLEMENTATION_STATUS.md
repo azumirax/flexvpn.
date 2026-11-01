@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — PLANNED, documentation only (nothing below is implemented)
+## Roadmap of 2026-11-01 — stage 1A IMPLEMENTED; other stages PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -22,11 +22,11 @@
 | #50 | OPEN | Not implemented. A, B and C in stage 4B; D is an owner BotFather action. |
 | #51 | OPEN | Not implemented. Roadmap stage 4A. |
 
-**Planned stages (status: PLANNED for every row).**
+**Stages (PLANNED unless the row says otherwise).**
 
 | Stage | Content | Requirement IDs |
 | --- | --- | --- |
-| 1A | Worker failure logging and batch resilience | — |
+| 1A | Worker failure logging and batch resilience — IMPLEMENTED (see below) | — |
 | 1B | Customer-visible rejection reason separated from the internal note | Q31 |
 | 2 | Order and payment history (#49) | Q07, Q23, Q31, Q35, F15 |
 | 3A–3D | One-tap manual decision; receipt notice with three buttons; #48; sales by purchase and renewal; rial payment page | Q26, Q31, Q32, Q49, F15, F18, F24 |
@@ -35,7 +35,27 @@
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
 | 7 | Release validation | — |
 
-**Confirmed open gaps** (code evidence in the roadmap §2.3): worker failures are not logged; the
+**Stage 1A — worker failure logging and batch resilience (2026-11-01, IMPLEMENTED).**
+Owner's message of 2026-11-01 authorized Stage 1 implementation, PRs and merge; no deployment.
+- Reproduced first: on the previous code an expired claim made `acknowledge` raise
+  `Claim is stale or expired` and abort the rest of the payment and customer batches.
+- `worker.py` `payment_operations` and `customer_operations` now record results with
+  `outbox.settle`; `False` (lost claim ownership) is logged at WARNING and is not a completion:
+  the event stays claimable and the next run reclaims it.
+- Each handler failure is logged once at ERROR (`flexvpn.worker`) with task, event id, event
+  type, aggregate id, attempt count, exception class and a sanitized traceback (exception classes
+  and file:line:function only). Exception messages, arguments, source lines and `exc_info` are
+  never logged: PostgreSQL error text itself can quote values. The worker engine sets
+  `hide_parameters=True`.
+- Unchanged: retry 60 s, error codes, leases (5 and 2 min), batch sizes (50 and 20), beat
+  schedule, advisory locks and the success path. No attempt cap (owner decision, optional).
+- Evidence: `backend/tests/test_worker_failures.py` (6 tests: hidden parameters, sanitized
+  trace, safe failure log and retry, lost claim mid-batch with idempotent reclaim — one
+  settlement, one evidence consumption, unchanged journal and one fulfilment event — failure with
+  a lost claim, customer batch with failure, lost claim and reclaim without duplicate broadcast
+  deliveries).
+
+**Confirmed open gaps** (code evidence in the roadmap §2.3): the
 buyer sees the internal review note; the manual approval needs a multi-step wizard; PDF receipts
 are accepted; unrelated deposits notify admins one by one; the payment page shows toman and
 automatic-approval wording in manual mode; sales have no per-kind amounts; there is no order
