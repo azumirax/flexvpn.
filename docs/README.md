@@ -24,6 +24,8 @@
 | Product specification (authoritative) | [FLEXVPN_SPEC.md](../FLEXVPN_SPEC.md) |
 | Requirements register (Q01–Q64, F01–F25) | [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) |
 | Implementation status | [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) |
+| Current roadmap (2026-11-01): manual payments, history, chat, Admin, redesign | [ROADMAP_20261101.md](ROADMAP_20261101.md) |
+| UI redesign brief (Admin, payment Mini App, dynamic image) | [UI_REDESIGN_BRIEF_20261101.md](UI_REDESIGN_BRIEF_20261101.md) |
 | Architecture | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Development guide | [DEVELOPMENT.md](DEVELOPMENT.md) |
 | Flex OS plan | [FLEX_OS_MASTER_PLAN.md](FLEX_OS_MASTER_PLAN.md) |

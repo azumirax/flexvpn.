@@ -203,7 +203,9 @@ customer/provider intents remain independent of monetary commit and future Teleg
 The bot uses Unicode emoji by default with one semantic registry and optional globally enabled
 Premium mappings, message/button capability flags and fallback. The future admin editor manages
 mappings, previews and reset. All surfaces, rich formatting, native official button styles and
-the real-data London Blue/petroleum-blue RTL dashboard image remain required (§1.1).
+the real-data London Blue/petroleum-blue RTL dashboard image remain required (§1.1). The image's
+visual style is superseded by spec §1.2 (2026-11-01, redesign after owner approval); its card
+order and real data stay required.
 
 TestOffer, ProvisioningProfile and TestGrant are generic future concepts, not D.2 tables.
 There may be unlimited configurable offers and remappable generic provisioning profiles;

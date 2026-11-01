@@ -1,5 +1,22 @@
 # FlexVPN — Requirements Traceability Register
 
+## Owner decisions of 2026-11-01 — planned, not implemented
+
+Rules: `FLEXVPN_SPEC.md` §1.2, §4.5, §6.2. Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md).
+Design-only work does not satisfy any ID below.
+
+| Requirement | Change of 2026-11-01 | Roadmap stage |
+| --- | --- | --- |
+| Q02, F01, F02, F17 (London Blue, light glassmorphism, light London Blue payment page) | Superseded as the design basis by spec §1.2. The current implementation stays until a new direction is approved. | D1–D4, 6 |
+| F11 (no customer theme choice; fixed identity) | Unchanged: no theme picker. Whether the payment page follows Telegram's light/dark scheme is decided at D3. | D3, 6 |
+| Q05, F04, F05, F09, F14 (visuals, motion, icons, distinct Admin, responsive) | Redesign of Admin Web, payment Mini App and dynamic image after owner approval. | D1–D4, 6 |
+| Q26, Q31, Q32, F15, F24 (manual review, notices, reasons, two-admin safety) | MANUAL_REVIEW: one-tap approve and reject, reject with reason; receipt photo with three buttons; outcome on every copy; JPEG/PNG only for new receipts. | 1B, 3A, 3B |
+| F18 and the payment page | Amounts in rial; copy plain rial digits; no automatic-approval wording in manual mode. | 3D |
+| Q49 (today's sales) | Separate purchase and renewal totals; delivery state separate. | 3C |
+| Q07 (short, few messages) | #50A deletion after 60 min; in-place status message; temporary messages cleaned. | 4B |
+| Q35, Q43 (wallet funding, buy button) | #51 shorter checkout, card-to-card first, one-tap wallet payment. | 4A |
+| Q48, Q50, Q52, Q54 (Admin completeness, audit) | Every manageable item gets an Admin control (spec §6.2). | 5, 6 |
+
 ## Quality roadmap P4 — installer, Caddy, Admin Back — 2026-10-14
 
 Owner issues U01/U02/U03/U06 (`QUALITY_PERFORMANCE_PHASE_PLAN.md` §8 P4-E). P3 deferred by the
@@ -165,7 +182,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | ID | Confirmed intent or corrected clarification | Canonical spec | Implementation status |
 |---|---|---|---|
 | Q01 | برند ربات و کانال FlexVPN؛ نام کاربری ربات @FlexVP_Bot. | `FLEXVPN_SPEC.md` | Specified, not implemented P5 Part 3: the commercial brand is now per installation (default FlexVPN; Admin Brand page, installer `brand_name`); the bot display name changes only through the owner-confirmed Telegram profile sync — the @username is BotFather-only. Tested locally (`test_p5_part3_branding.py`). |
-| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | In progress — Admin: Flex OS light London Blue tokens implemented and browser-emulated (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`); customer bot/Mini App polish Phase 6 |
+| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | In progress — Admin: Flex OS light London Blue tokens implemented and browser-emulated (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`); customer bot/Mini App polish Phase 6. **Superseded as design basis 2026-11-01 (spec §1.2); redesign planned.** |
 | Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط مینی‌اپ پرداخت برای سفارش ساخته‌شده در ربات است (اصلاح پیش از فاز ۱). | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | In progress — P2 shared Persian RTL screen layout (RLM-anchored lines, isolated dates, escaped values) implemented and tested locally; real-device check pending |
 | Q05 | جلوه‌های بصری پیشرفته، بدون شلوغی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -233,8 +250,8 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 
 | ID | Confirmed intent | Canonical spec | Implementation status |
 |---|---|---|---|
-| F01 | رنگ London Blue؛ پالت مورد تأیید. | `FLEXVPN_SPEC.md` | In progress — Admin palette implemented (Flex OS TASK 1, browser-emulated); not deployed |
-| F02 | سبک Glassmorphism روشن. | `FLEXVPN_SPEC.md` | In progress — Admin: restrained glass bars + pearl surfaces (Flex OS TASK 1); real-device performance unverified |
+| F01 | رنگ London Blue؛ پالت مورد تأیید. | `FLEXVPN_SPEC.md` | In progress — Admin palette implemented (Flex OS TASK 1, browser-emulated); not deployed. **Superseded as design basis 2026-11-01 (spec §1.2).** |
+| F02 | سبک Glassmorphism روشن. | `FLEXVPN_SPEC.md` | In progress — Admin: restrained glass bars + pearl surfaces (Flex OS TASK 1); real-device performance unverified. **Superseded as design basis 2026-11-01 (spec §1.2).** |
 | F03 | خوشامدگویی فقط نخستین شروع ربات؛ دفعات بعد داشبورد. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F04 | انیمیشن‌های پیشرفته اما سریع و قابل کاهش برای دستگاه کند. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F05 | آیکون ترکیبی اختصاصی/خطی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -249,7 +266,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F14 | ریسپانسیو کامل موبایل و دسکتاپ. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | F15 | ارسال رسید پرداخت اجباری. | `FLEXVPN_SPEC.md` | In progress — receipt mandatory for bank acceptance, timely receipt mandatory for AUTO, private retained multiple receipts verified; UI deferred 2026-10-20: reused receipt bytes give `409 receipt_already_used`, never a raw 500 or AUTO (`test_payment_decisions.py`). |
 | F16 | شمار دفعات نمایش هشدار/انتظار پنج‌ثانیه‌ای از پنل مدیر قابل تنظیم. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — server-timed 5 s acknowledgement until 2 successful payments, both Admin-set; not a refund rule |
-| F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented |
+| F17 | ظاهر صفحه پرداخت روشن و هماهنگ با لندن بلو، ولی متفاوت از تصویر نمونه. | `FLEXVPN_SPEC.md` | Specified, not implemented. **Superseded 2026-11-01 (spec §1.2): new identity after owner approval; amounts in rial (§4.5).** |
 | F18 | گام افزایش مبلغ و سقف افزایشی توسط مدیر قابل تنظیم؛ رزرو دقیق اتمیک. | `FLEXVPN_SPEC.md` | In progress — Phase 3-B typed/versioned toman policy, integer-rial conversion and atomic exact reservations verified; Admin UI deferred |
 | F19 | بعد از انقضا مسیر جداگانه رسید دیرهنگام و بررسی دستی؛ SMS دیرهنگام تسویه خودکار نکند؛ شواهد حفظ شوند. | `FLEXVPN_SPEC.md` §4 | In progress — §4.1 timely-receipt SMS grace exception, manual-only one-hour late claim, retained evidence and immediate new purchase verified; a timely receipt past the deadline reports pending review, never expired/late (audit A2); UI deferred 2026-10-20: post-deadline transfers manual only; SMS grace measured from SMS arrival for in-window transfers (`test_sms_settlement.py`). |
 | F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |

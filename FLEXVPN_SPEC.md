@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.9 (Phase 3-E.1 provider reads and TestOffer foundation) | Updated: 2026-10-04
+Version: 1.10 (owner amendments of 2026-11-01: §1.2, §4.5, §6.2) | Updated: 2026-11-01
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -17,7 +17,7 @@ tracked in docs/IMPLEMENTATION_STATUS.md; section 4.1 governs Phase 3-C payment 
 - The **regular user interface lives in native Telegram messages/buttons**. The bot handles onboarding, customer dashboard, services/traffic/time, plan selection, purchase and renewal order creation, wallet, referrals, support and guides. A **payment-only Telegram Mini App** receives an existing bot-created order; the separate admin dashboard manages everything.
 - Persian (fa-IR), right-to-left, responsive language where relevant. Tone: concise, professional, slightly friendly; never clutter conversations.
 - Welcome/onboarding only on the first /start. On later starts, show the main menu/dashboard. Prefer editing/updating prior bot messages rather than adding redundant messages when Telegram permits. Always offer clear Back / Main menu navigation.
-- Branding: light **London Blue** palette approved by owner. Proposed starting colors: #164B69 (primary), #367FA7 (accent), #D7E9F4 (soft), #F5F9FC (background), #FFFFFF (cards). Glassmorphism with restrained shadows, generous whitespace and legible Persian typography.
+- Branding: light **London Blue** palette approved by owner. Proposed starting colors: #164B69 (primary), #367FA7 (accent), #D7E9F4 (soft), #F5F9FC (background), #FFFFFF (cards). Glassmorphism with restrained shadows, generous whitespace and legible Persian typography. *(Palette and glassmorphism superseded by §1.2, 2026-11-01.)*
 - Rich but fast motion and mixed iconography: bespoke prominent icons plus clean line icons. Use premium/custom emoji and Telegram button styles **only where supported** by current Telegram Bot API/client; maintain graceful fallback. Emojis, messages, banners and button-related configurable assets should be manageable by admin.
 - Images only when clearly useful. One essential **dynamic main dashboard image** with three RTL indicators, ordered: wallet balance on the RIGHT, number of **active** services in CENTER, referrals on LEFT. Use actual database counts, never hard-coded values. Distinguish active from expired/on-hold.
 - Main menu: separate/prominent top service option, "My services + renew", "Wallet + top-up", "Account", "Support", "Guides", referrals. Specific actions must conform to platform payment rules described in section 4.
@@ -56,9 +56,40 @@ expandable details and safe links where supported. Keep messages concise, easy t
 few-click. Preserve ONE dynamic main dashboard image with RTL wallet RIGHT, ACTIVE services
 CENTER, referrals LEFT from real database state, excluding expired/deleted/disabled and refund-suspended/terminated services.
 London Blue / deep petroleum/navy identity remains mandatory; final rendering is deferred.
+*(Superseded by §1.2, 2026-11-01.)*
 Native menu retains prominent buying, سرویس‌های من / تمدید, کیف پول / شارژ حساب,
 حساب کاربری, زیرمجموعه‌ها, آموزش اتصال و دانلود برنامه, ارتباط با پشتیبانی,
 required-channel gate, silent block, maintenance, support continuity and Back/Main navigation.
+
+### 1.2 Owner amendment 2026-11-01: visual identity redesign
+Approved by the owner on 2026-11-01. It supersedes, for these points only:
+- the §1 Branding bullet (London Blue palette and glassmorphism);
+- the §1.1 sentence «London Blue / deep petroleum/navy identity remains mandatory»;
+- «Use original responsive London Blue styling» in §4;
+- the §11 clause «owned web surfaces retain London Blue #164B69/#367FA7/#D7E9F4/#F5F9FC»;
+- the visual-identity clauses of `docs/FLEX_OS_MASTER_PLAN.md` §1–§2 (light London Blue, glass
+  surfaces, palette).
+
+Plan: `docs/UI_REDESIGN_BRIEF_20261101.md` and `docs/ROADMAP_20261101.md`.
+- London Blue, a forced light theme and glassmorphism are no longer the basis of the Admin Web,
+  the payment Mini App or the dynamic dashboard image. Until a new direction is approved, the
+  current implementation stays as it is; there is no interim restyle.
+- The new identity is chosen from real previews of several distinct directions, covering the
+  Admin Web, the payment Mini App and the dynamic image, with synthetic data. «Turquoise and stone»
+  is the owner's initial preference, not a decision. UI implementation starts only after the
+  owner's explicit approval; `DESIGN.md` then records the approved direction. `PRODUCT.md` is
+  written at the start of the design phase.
+- The Admin Web and the payment Mini App share one visual identity, with layouts specific to their
+  use.
+  - The Admin is professional, orderly, complete yet uncluttered, and suited to long sessions.
+  - The payment page is beautiful, fast, simple and mobile-first.
+  - The payment page may use light, low-cost animated abstract or floating background elements.
+    They never reduce the legibility of the rial amount or the card number and never slow a
+    phone.
+- Accessibility, Persian RTL, responsive layout and `prefers-reduced-motion` remain mandatory.
+  Native Telegram button colours remain limited to Telegram's supported styles.
+- The dynamic image keeps wallet RIGHT, active services CENTER, referrals LEFT from real data;
+  only its visual style changes.
 
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard master in v1. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
@@ -104,7 +135,7 @@ D.2 itself added no TestOffer schema, migration or claim/reset execution.
 ## 4. Payments: scope and platform boundary
 - Owner requests **NO Telegram Stars implementation** for this project. Do not add it or other unrequested payment gateways.
 - Latest owner clarification supersedes the independent-storefront design: **bot creates order → opens payment-only Mini App → backend confirms payment → bot receives the result**. Telegram platform compatibility remains an external prerequisite before enabling live digital-service checkout. Phase 1 implements foundation shells only, without payments or Stars.
-- Payment-only Mini App: display exact amount/destination for an existing order, accept receipt upload, show payment status, and communicate with backend/bot. No service dashboard, traffic, expiry, subscriptions, wallet, account management or VPN configuration. Use original responsive London Blue styling.
+- Payment-only Mini App: display exact amount/destination for an existing order, accept receipt upload, show payment status, and communicate with backend/bot. No service dashboard, traffic, expiry, subscriptions, wallet, account management or VPN configuration. Use original responsive London Blue styling. *(Styling superseded by §1.2; displayed amounts by §4.5, 2026-11-01.)*
 - Multiple Iranian bank/card destinations configurable by admin with editable bank catalog/accurate icons, card/account details, activation state and rotation. Never store the user's real bank/account numbers, example screenshots or private information in this document/repository.
 - Order has short opaque unpredictable checkout reference/token (not unprotected sequential identifiers), server-side expiry and a payment window currently 15 minutes (admin-configurable), state history, assigned card, quoted final exact amount and audit metadata.
 - Admin-configurable **minimum upward amount increment**, step, maximum uplift, per-card constraints and expiry/late-payment grace policy. Example: plan price 50,000 tomans; users may receive 50,010 and 50,015. **NEVER go below configured list price.** Concurrency-safe unique reservation at least by (destination account/card, quoted exact amount) across simultaneously matchable orders; consider late SMS delays so expired values are not irresponsibly recycled. At exhaustion do not silently reuse amount: offer another eligible card or safe pending/decline state.
@@ -115,7 +146,7 @@ D.2 itself added no TestOffer schema, migration or claim/reset execution.
 - Card-transfer modes in admin: (a) manual review for each receipt immediately; (b) bank SMS assisted matching with human review when uncertain. Mode switches must not orphan in-flight orders.
 - Android SMS forwarding app -> secure webhook; no bank API. Verify webhook identity/signature, defend against replay, store encrypted/restricted records, deduplicate messages, protect endpoint from exposure and never accept a buyer-provided screenshot alone as conclusive proof.
 - Parse bank-format messages robustly; **deposit "واریز"** only for credit matching. **Withdrawal "برداشت"**, card PURCHASE messages ("خرید"), OTP/verification messages ("رمز") and balance-only alerts must never create payment credit. Treat SMS lacking trustworthy sender/transaction IDs as insufficient for fully conclusive attribution; ambiguous collision, missing SMS, invalid amount or uncertain source => human review.
-- For manual mode, send pending receipt (image/media + amount + buyer + order link) promptly to authorized admins with approve/reject/reason. For SMS mode, match an unexpired attempt when sufficiently corroborated, otherwise queue for review; after the configured window alert relevant admins for an unconfirmed receipt, even if the phone is offline. Expired/late claims require manual review; timely-receipt delivery grace follows §4.1. Retain evidence and reservation history.
+- For manual mode, send pending receipt (image/media + amount + buyer + order link) promptly to authorized admins with approve/reject/reason *(notice content and its three buttons: §4.5)*. For SMS mode, match an unexpired attempt when sufficiently corroborated, otherwise queue for review; after the configured window alert relevant admins for an unconfirmed receipt, even if the phone is offline. Expired/late claims require manual review; timely-receipt delivery grace follows §4.1. Retain evidence and reservation history.
 - Atomic approve/reject transitions with database locking, idempotency and permission checks: **only ONE admin action can win**, only ONE wallet credit or VPN fulfillment. Other admins see reviewed status (who/when), related receipt and no active approve/reject buttons; stale Telegram callbacks must be rejected server-side.
 - Support clear rejections with admin-provided reason visible to buyer, plus payment dispute records and reconciliation histories. Do not handle automated outward bank transfers.
 
@@ -130,7 +161,7 @@ D.2 itself added no TestOffer schema, migration or claim/reset execution.
 - Normal window defaults to **15 minutes**. A normal receipt submitted **before its original deadline** allows up to **15 additional minutes** of configurable SMS delivery grace, retaining the exact reservation safely. AUTO still requires authentic verified CREDIT, exact destination/amount, one unambiguous candidate, safe unconsumed evidence, effective AUTO/healthy device, and bank transaction time **inside the original normal window**. After grace: manual review. No timely receipt means no automatic acceptance after the normal deadline, even if later SMS reports an earlier transfer.
 - A separate **واریز خارج از زمان** action is available for **one hour after the original normal deadline**, a typed policy default. One open late claim per attempt, repeated taps idempotent, multiple receipt files retained; manual-only, never reacquire the old amount. After this hour hide the late action while preserving history and support access.
 - **خرید جدید** is available immediately after the normal deadline, independently of an old late claim. It creates a distinct legitimate current-price order/payment attempt, fresh unique amount, current eligible destination and new window. Never repurpose the old attempt or mix their evidence; capacity exhaustion is explicit.
-- Unmatched/unresolved CREDIT always persists. Relevant active/recent/late cases surface regardless of amount. Only unrelated credits are subject to configurable notification amount bounds; alert dedup prevents spam. No unrelated order is settled.
+- Unmatched/unresolved CREDIT always persists. Relevant active/recent/late cases surface regardless of amount. Only unrelated credits are subject to configurable notification amount bounds; alert dedup prevents spam. No unrelated order is settled. *(Unrelated credits send no Telegram notice since §4.5, 2026-11-01.)*
 - One authorized financial admin is sufficient for **ACCEPT FOR ORDER**, **CREDIT ACTUAL AMOUNT TO CASH WALLET**, or **REJECT / UNRELATED**. Keep reason/actor/time and evidence, support independent bank verification without usable SMS, and prevent matcher/admin or multi-admin double effects. Stale actions reveal finalized status. Later SMS can join an existing accepted payment without paying twice.
 - Accepted payment, allocation, frozen wallet hold consumption, balanced ledger, attempt/order payment state, amount release and fulfillment outbox intent are atomic. Evidence is financially single-use, including repeated receipt bytes. Service base and matching uplift remain separate. Full-wallet payment can finalize without fake SMS/bank payment. PAID / AWAITING FULFILLMENT is separate from provider fulfillment; provider failure cannot reverse payment state or trigger repayment. Backend permissions/audit and database invariants cannot be disabled in settings.
 
@@ -149,7 +180,7 @@ secrets, unrelated SMS or another customer's information. Full support flow/UI i
 
 | Future checkout state | Required actions/presentation |
 | --- | --- |
-| Active | Destination, rial/toman exact amounts, one-tap copy, countdown, normal receipt upload, payment support |
+| Active | Destination, rial/toman exact amounts (rial only since §4.5), one-tap copy, countdown, normal receipt upload, payment support |
 | Normal deadline passed | Normal upload disabled; immediately show **واریز خارج از زمان** (one hour), **خرید جدید**, **ارتباط با پشتیبانی** |
 | Late window ended | Hide late action; keep new purchase and support |
 | Manual review pending | Clear pending-review state and support |
@@ -164,7 +195,7 @@ Approved in `docs/prompts/CLAUDE_LIVE_PAYMENT_AUTO_APPROVAL_AND_ADMIN_CRUD_EN.tx
 - **Bank minute is an interval** `[HH:MM:00, HH:MM+1)`: AUTO requires that interval inside `[created_at, deadline)`. A minute straddling creation is never AUTO from uniqueness alone (order 10:00:30, unrelated transfer 10:00:10, SMS 10:00:41 → review). A minute straddling the deadline is AUTO only if the SMS reached the server before the deadline. Example AUTO: order 10:00:20, transfer 10:01:10. An SMS never precedes its transfer: a credit that reached the server before the order existed is never that order's AUTO, and when the bank minute starts after the SMS arrived (bank clock ahead) it bounds the transfer only within the 120-second skew allowance (release gate 2026-10-21).
 - **Attribution:** a credit settles automatically only with exactly one attempt whose window overlaps the transfer minute and no unpaid engaged prior holder of the same amount on that card within 24 hours (engaged = opened the payment page, uploaded a receipt or filed a late claim; e.g. Ali sees the amount, pays late into Reza's window → review). A post-deadline transfer is manual only. Claim-only rules and blanket historical candidate counts are not used.
 - **Decisions are honest:** a second decision on a decided review returns `409 already_decided`; ACCEPT on a review whose order another attempt already paid returns `409 order_already_paid` (use cash credit or reject); rejecting or cash-crediting an older attempt never releases stock held by the same order's live attempt; reused receipt bytes return `409 receipt_already_used` (never a raw 500, never in AUTO); an admin may explicitly exclude already-used receipt bytes with a written reason after independently verifying a separate deposit (append-only audit, history kept). Only genuine, unconsumed linked CREDIT SMS can fund a decision or force its selection; a documented no-SMS decision remains possible. Sold-out stock returns `409 plan_sold_out` without any financial effect.
-- **Telegram review notices** offer approve/reject (opening the guarded wizard with its final confirmation, never a one-tap settlement), receipt and details buttons per the recipient's own permissions; after a final decision every sent copy is disarmed best-effort.
+- **Telegram review notices** offer approve/reject (opening the guarded wizard with its final confirmation, never a one-tap settlement), receipt and details buttons per the recipient's own permissions; after a final decision every sent copy is disarmed best-effort. *(For reviews in MANUAL_REVIEW mode superseded by §4.5, 2026-11-01.)*
 
 ### 4.4 Owner amendment 2026-10-21: Issues #40–#44 (bank SMS, attribution, cards, phone connectivity)
 Approved with four conditions in the owner's Stage 0 approval (branch `fix/payment-sms-40-44`). It supersedes the §4.1 health/failover sentence, and the §4.3 prior-holder clause, for these points only. Evidence: `docs/SMS_CONNECTIVITY_AND_PING_COST_20261021.md` and `docs/payment-auto-approval-benchmark/2026-10-21/`.
@@ -192,6 +223,105 @@ Approved with four conditions in the owner's Stage 0 approval (branch `fix/payme
   * A new message comes only after 60 minutes of contact without an offline-length gap.
   * `SUSPECT` and warn/fail Pings appear in the panel only.
   * Pings and app starts are stored as evidence of contact, without a processing job.
+
+### 4.5 Owner amendment 2026-11-01: manual verification, receipt notice, rial display, sales and chat hygiene
+Approved by the owner on 2026-11-01. It supersedes, for these points only:
+- the §4.3 Telegram-notice bullet, and BUG-010's «never a one-tap settlement», for reviews in
+  MANUAL_REVIEW mode;
+- the §4.1 notification bounds for unrelated credits (no Telegram notice any more);
+- «rial/toman exact amounts» in the §4.2 table;
+- PDF among the accepted receipt types for new uploads;
+- Issue #48's decision of 2026-10-22 (one aggregated message, deleted after 4 hours);
+- the P5 Part 3 rule that keeps payment rejections in chat, for the `payment_rejected` chat copy
+  only.
+
+Plan and stages: `docs/ROADMAP_20261101.md`.
+
+**Manual verification (global MANUAL_REVIEW mode, §14).**
+- Phone connection, SMS reception, Ping status and SMS matching are not prerequisites and play no
+  role in approving a payment. SMS ingestion may continue as evidence (§14) and never has a
+  financial effect in this mode.
+- The customer transfers the quoted exact amount and uploads a receipt image in the payment Mini
+  App. The bot sends that image with the order data to the owner and authorized admins. The admin
+  verifies the deposit personally in the bank account, outside the system, and is responsible for
+  that check.
+- **«تأیید واریزی»** settles in one tap, with no wizard, question or extra confirmation. It uses
+  the attempt's expected exact amount and starts the related fulfillment: new service, renewal or
+  wallet top-up credit.
+- **«رد واریزی»** rejects in one tap.
+- **«رد واریزی با دلیل»** asks only for the reason text, then rejects and shows that reason to the
+  customer.
+- A one-tap rejection shows a fixed neutral customer text. Internal notes are never shown to the
+  customer.
+- The decision, the admin's identity and the time are audited. These stay code and database
+  invariants:
+  - RBAC, idempotency and transactional locks;
+  - a single winning decision with no concurrent or repeated decision;
+  - single-use receipts, no double debit and no duplicate provisioning.
+- SMS-specific gates (choosing linked SMS evidence, typing the amount, SMS override reasons) are
+  not imposed on these decisions.
+- A wrong one-tap approval is corrected only through the refund and correction paths; the owner
+  accepted this risk.
+- SMS_ASSISTED mode and its automatic approval stay unchanged, without regression. Its guarded
+  review wizard stays for reviews that involve SMS evidence.
+- Switching the mode never orphans or double-settles an in-flight payment: at most one
+  settlement, whichever path wins.
+
+**Receipt notice.**
+- One Telegram message per review and recipient: the receipt photo above exactly three buttons,
+  «تأیید واریزی», «رد واریزی» and «رد واریزی با دلیل». There is no fourth button, no «مشاهده
+  رسید» and no wizard.
+- The caption shows:
+  - the customer's username, or numeric ID;
+  - the plan;
+  - the operation: purchase, renewal, or wallet top-up when relevant;
+  - the order amount and the exact transfer amount.
+- New uploads accept common image formats only (JPEG, PNG). Stored receipts in any earlier format
+  stay intact and viewable in the Admin Web.
+- After a decision, every recipient's copy shows the outcome and the deciding admin. Its buttons
+  are removed, and earlier buttons have no financial effect.
+- A later receipt for the same review updates the existing message instead of sending another.
+- Telegram errors never repeat a financial decision.
+- Wallet top-up reviews use the same structure, adapted to a top-up (no plan).
+
+**Unrelated deposits.** A credit with no matching valid order is recorded in the database and in
+the Admin «واریزهای بدون سفارش همخوان», without any Telegram notice. Order-related reviews keep
+their notices.
+
+**Payment Mini App amounts.**
+- Every displayed amount is in rial, with the word «ریال» and thousands separators: payable
+  amount, unique amount, details, statuses and amount messages.
+- «کپی مبلغ» copies exactly the rial amount (`rial_copy_value`) as plain digits, with no
+  separators, spaces or unit.
+- Displayed, copied, reserved and expected amounts are identical.
+- The unique-amount, uplift-ceiling (§4.3) and reservation rules are unchanged. Other bot and
+  Admin amounts change only where consistency requires it.
+- In manual verification the page never promises automatic approval. After a receipt it shows
+  «پرداخت شما ثبت شد», a short explanation and «برگشت به ربات».
+
+**Sales statistics.**
+- «خریدهای امروز» and «تمدیدهای امروز» are separate totals.
+- The sale amount is the final plan price after discount, excluding the matching uplift.
+- A sale is recognized at successful settlement (unchanged policy,
+  `docs/PHASE5B3_CHECKPOINT.md` §4), on Asia/Tehran days.
+- Rejected, failed and pending payments are excluded.
+- Payment and service delivery are separate states: a delivery problem is reported separately and
+  never reverses the sale.
+- Sale amount, wallet share, bank-received amount and uplift are reported separately; existing
+  accounting and financial history are unchanged.
+
+**Chat hygiene** (messages sent after the release that implements it).
+- Messages sent before that release are not cleaned.
+- Every new message type has a defined retention through the existing `chat_retention`; no second
+  cleanup system.
+- The `payment_rejected` chat copy is deleted 60 minutes after it was delivered (#50A). Its
+  delivery stays mandatory, and the reason stays visible in order history and on the payment page.
+- Purchase, payment and delivery status messages are edited in place where Telegram permits.
+- Temporary messages are deleted when their use ends. Important or action-required messages stay
+  until resolved.
+- Telegram's 48-hour delete limit applies: older messages are disarmed instead.
+- Cleanup never deletes database records, orders, receipts or financial history, and it is safe
+  across retries, restarts and failed edits or deletes.
 
 ## 5. Refunds
 - Defaults: customer self-service OFF, time limit **24 hours / 86,400 integer seconds**, traffic limit **200 MB decimal / 200,000,000 integer bytes**. Ordinary eligibility requires **BOTH <= limits**. Time starts at authoritative successful financial settlement of the target purchase/renewal, never order creation, registration, /start or first connection. Policies are admin-configurable/versioned; each request freezes its governing policy and evidence.
@@ -239,6 +369,26 @@ Do not expose “Reset User Test”, “Eligibility Reset” or “Provisioning 
 Admin login remains verified Telegram Mini App initData → authorized numeric identity →
 server session, with no username/password replacement. Admin is a separate Telegram Mini App;
 customer web remains payment-only, including no refund/account/wallet/service dashboard.
+
+### 6.2 Owner amendment 2026-11-01: complete administration
+Approved by the owner on 2026-11-01. Plan: `docs/ROADMAP_20261101.md` stage 5.
+- Every record or setting that can legitimately be changed has the matching Admin Web control:
+  - edit, for anything editable;
+  - delete, for anything that may be physically deleted;
+  - archive, disable or restore, for anything with history or dependencies.
+- Backend capabilities without an Admin control get one. A safe API is built where one is
+  missing.
+- Nothing manageable is left out only because it is hard to build. Each real security or
+  technical exception is documented with its reason.
+- Financial records, the ledger, receipts, payment evidence and audit records stay immutable.
+  Corrections use new balanced, audited entries (§3).
+- RBAC, validation, audit and stale-write protection apply to every control. Labels follow §6.1:
+  simple, clear Persian. The panel stays complete yet uncluttered.
+- G1, G2, G4, G5 and every other real gap in `docs/ADMIN_CRUD_AUDIT_20261020.md` are resolved
+  as the roadmap describes.
+- Scope: capabilities the backend supports. Features not yet built in the backend (Q46
+  campaigns/lotteries, Q51 segments, Q63 abuse rules) remain requirements outside this
+  amendment.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.
@@ -401,6 +551,7 @@ Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deploy
   Do not replace this with generic plain keyboards for convenience. Native colors are limited
   by Telegram capabilities, never arbitrary HEX; owned web surfaces retain London Blue
   #164B69/#367FA7/#D7E9F4/#F5F9FC. Final UI polish is deferred, these requirements are not.
+  *(The web-surface palette clause is superseded by §1.2, 2026-11-01.)*
 
 ## 12. Phase 3-D.3 gift decisions (2026-10-03)
 
@@ -538,7 +689,8 @@ MANUAL_REVIEW requires human review for every receipt and prohibits SMS automati
 or matcher financial side effects. Retain device/account/phone mappings; do not unmap or
 delete the phone. SMS ingestion may remain active as evidence. Switching back to SMS_ASSISTED
 reuses existing mappings without phone reconfiguration. Existing financial/idempotency and
-ambiguous-evidence safeguards continue to apply.
+ambiguous-evidence safeguards continue to apply. *(Manual decisions, the receipt notice and the
+role of SMS in MANUAL_REVIEW: §4.5, 2026-11-01.)*
 
 ### Ticket context, lifecycle templates and navigation
 
