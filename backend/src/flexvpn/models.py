@@ -1661,13 +1661,22 @@ class PaymentReview(Base):
             name="ck_review_decision",
         ),
         CheckConstraint("(decision IS NULL) = (decided_at IS NULL)", name="ck_review_final"),
+        CheckConstraint(
+            "customer_reason IS NULL OR "
+            "(coalesce(decision, '') = 'REJECT' AND length(btrim(customer_reason)) > 0)",
+            name="ck_review_customer_reason",
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     attempt_id: Mapped[UUID] = mapped_column(ForeignKey("payment_attempts.id"), unique=True)
     reasons: Mapped[list[str]] = mapped_column(JSONB)
     decision: Mapped[str | None] = mapped_column(String(16))
     actor_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    # Internal reviewer note (audit); never shown to the customer by itself.
     note: Mapped[str | None] = mapped_column(String(2000))
+    # Rejection text written for the customer (0031). NULL only on reviews rejected before
+    # 0031, whose note was then the customer-facing reason (see customer_visible_reason).
+    customer_reason: Mapped[str | None] = mapped_column(String(2000))
     actual_amount_rial: Mapped[int | None] = mapped_column(BigInteger)
     override_reason: Mapped[str | None] = mapped_column(String(2000))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -1676,6 +1685,16 @@ class PaymentReview(Base):
     reason_seen_at: Mapped[dict[str, str]] = mapped_column(
         JSONB, server_default=text("'{}'::jsonb")
     )
+
+    def customer_visible_reason(self) -> str | None:
+        """The only rejection text customer views may show; None unless rejected.
+
+        Every rejection since 0031 stores `customer_reason`. A rejected review without one
+        predates it: its note was the reason shown to the buyer then, so it stays visible
+        exactly as before (no backfill; finalized reviews are immutable)."""
+        if self.decision != "REJECT":
+            return None
+        return self.customer_reason if self.customer_reason is not None else self.note
 
 
 class ReviewSmsEvidence(Base):

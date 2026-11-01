@@ -373,7 +373,12 @@ def _review_completed(session: Session, claim: Claim) -> Resolved:
     from flexvpn.payment_review import payer
     from flexvpn.payments import attempt_purpose
 
-    context = Context({"title": attempt_purpose(session, attempt)[1], "reason": review.note or "—"})
+    context = Context(
+        {
+            "title": attempt_purpose(session, attempt)[1],
+            "reason": review.customer_visible_reason() or "—",
+        }
+    )
     context.buttons.append([("پشتیبانی", "menu:support", "callback")])
     return payer(session, attempt), "payment_rejected", context
 
