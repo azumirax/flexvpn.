@@ -1,6 +1,53 @@
 # Implementation status
 
-## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — IMPLEMENTED on branch, pending owner review
+## Roadmap of 2026-11-01 — PLANNED, documentation only (nothing below is implemented)
+
+**Authorization and scope.**
+- Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
+  documentation PR only, not feature code or deployment.
+- Rules: [FLEXVPN_SPEC §1.2, §4.5, §6.2](../FLEXVPN_SPEC.md); AGENTS.md rules 7 and 20 clarified.
+- Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md); design track:
+  [UI_REDESIGN_BRIEF_20261101.md](UI_REDESIGN_BRIEF_20261101.md).
+- Baseline: `main` `a19679d` (2026-10-30).
+
+**Issue and PR status verified 2026-11-01.**
+
+| Item | State on GitHub | Real state |
+| --- | --- | --- |
+| #40–#44 | OPEN | Implemented and merged in PR #47 (`main` `94c4b33`, 2026-10-22). Issue #48 reports production behavior after #47 was installed; this repository keeps no deployment record. Closing the issues awaits the owner. |
+| #46 | OPEN | Handoff superseded by the merge of #47; closing awaits the owner. |
+| PR #45 | Closed, not merged | Superseded handoff prompt. |
+| #48 | OPEN | Not implemented. Its 2026-10-22 plan is superseded by spec §4.5 (no Telegram notice for unrelated deposits). Roadmap stage 3B. |
+| #49 | OPEN | Not implemented. Roadmap stage 2. |
+| #50 | OPEN | Not implemented. A, B and C in stage 4B; D is an owner BotFather action. |
+| #51 | OPEN | Not implemented. Roadmap stage 4A. |
+
+**Planned stages (status: PLANNED for every row).**
+
+| Stage | Content | Requirement IDs |
+| --- | --- | --- |
+| 1A | Worker failure logging and batch resilience | — |
+| 1B | Customer-visible rejection reason separated from the internal note | Q31 |
+| 2 | Order and payment history (#49) | Q07, Q23, Q31, Q35, F15 |
+| 3A–3D | One-tap manual decision; receipt notice with three buttons; #48; sales by purchase and renewal; rial payment page | Q26, Q31, Q32, Q49, F15, F18, F24 |
+| 4A–4B | Shorter checkout (#51); chat hygiene (#50 A–C) | Q07, Q35, Q43, F12 |
+| 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
+| D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
+| 7 | Release validation | — |
+
+**Confirmed open gaps** (code evidence in the roadmap §2.3): worker failures are not logged; the
+buyer sees the internal review note; the manual approval needs a multi-step wizard; PDF receipts
+are accepted; unrelated deposits notify admins one by one; the payment page shows toman and
+automatic-approval wording in manual mode; sales have no per-kind amounts; there is no order
+history; card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin
+gaps G1, G2, G4, G5, G8, G9, G12, G13 and G14.
+
+**Open owner decisions:** OD-1 to OD-5 in the roadmap §8. None blocks stage 1.
+
+## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)
+
+*Heading updated 2026-11-01 from "IMPLEMENTED on branch, pending owner review" after verifying the
+merge in git history. The record below describes the branch work as it was written.*
 
 **Authorization and scope.**
 - Owner's Stage 0 approval of 2026-10-21, with four conditions.
@@ -44,7 +91,10 @@
 - Live latency for the 70/115 s thresholds.
 - Reducing Ping evidence storage needs an owner decision.
 
-## Live payment auto-approval recovery and Admin CRUD — 2026-10-20 — IMPLEMENTED on branch, pending owner review
+## Live payment auto-approval recovery and Admin CRUD — 2026-10-20 — MERGED (PR #39, `main` `0195cca`, 2026-10-21)
+
+*Heading updated 2026-11-01 from "IMPLEMENTED on branch, pending owner review" after verifying the
+merge in git history. The record below describes the branch work as it was written.*
 
 **Authorization and scope.**
 - Owner's final brief: `docs/prompts/CLAUDE_LIVE_PAYMENT_AUTO_APPROVAL_AND_ADMIN_CRUD_EN.txt`, plus the plan and backlog imported from `docs/live-bugfix-backlog-20261020` @ `fc047ad`.

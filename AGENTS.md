@@ -111,10 +111,12 @@ python3 -I scripts/docs/check_links.py
    row locks, database constraints). Prevent double approval, double spending, duplicate
    provisioning and lost updates; one SMS or receipt has at most one financial effect.
 7. Bank SMS and receipts are evidence, not proof. Only a verified credit from an enabled
-   sender, parser and mapping can settle a payment; anything else (debits, purchases, OTPs,
-   balance or unparsed messages) is recorded without financial effect and never settles. A
-   qualifying credit that fails any gate or has several candidates goes to manual review; one
-   with no exact-amount candidate stays an unmatched deposit for guarded admin reconciliation.
+   sender, parser and mapping can settle a payment automatically; anything else (debits,
+   purchases, OTPs, balance or unparsed messages) is recorded without financial effect and never
+   settles. A qualifying credit that fails any gate or has several candidates goes to manual
+   review; one with no exact-amount candidate stays an unmatched deposit for guarded admin
+   reconciliation. In MANUAL_REVIEW mode SMS plays no role: an authorized admin's audited
+   decision, after checking the bank, settles or rejects (spec §4.5).
 8. Never quote below the configured price. The uplift ceiling is 1,500 toman (spec §4.3);
    raising it is a policy change, not a code edit. `payment_config.MAX_UPLIFT_TOMAN` is
    authoritative (policy validation and the quote clamp in `payments.py`);
@@ -168,7 +170,9 @@ python3 -I scripts/docs/check_links.py
 19. The installer and manager stay English-only and never touch resources they did not create
     (no global Docker prune, no stopping other services, no edits to other proxy sites).
 20. Customer, payment and admin interfaces are Persian RTL. Customer service management lives
-    in native bot flows. Flex OS follows `docs/FLEX_OS_MASTER_PLAN.md`.
+    in native bot flows. Flex OS follows `docs/FLEX_OS_MASTER_PLAN.md`, except its visual
+    identity, which spec §1.2 supersedes; no restyle before the owner approves a direction
+    recorded in `DESIGN.md`.
 
 ## Validation
 - Integration fixtures migrate the target database, truncate every table and create and drop

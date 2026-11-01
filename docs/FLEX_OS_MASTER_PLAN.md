@@ -2,6 +2,13 @@
 
 Status: OWNER-APPROVED DESIGN AND IMPLEMENTATION CONTRACT — v1.0, 2026-10-11.
 
+> **Update 2026-11-01.** The visual-identity clauses of §1–§2 (light London Blue, palette, glass
+> surfaces) are superseded by
+> [FLEXVPN_SPEC §1.2](../FLEXVPN_SPEC.md#12-owner-amendment-2026-11-01-visual-identity-redesign).
+> The redesign follows [UI_REDESIGN_BRIEF_20261101.md](UI_REDESIGN_BRIEF_20261101.md) and, after
+> the owner approves a direction, `DESIGN.md`. Until then the current implementation stays. The
+> product, authority, security, mobile and verification rules in this plan are unchanged.
+
 This is the persistent cross-task contract for EXACTLY TWO implementation prompts. It records the approved requirements for the Admin UI transformation, Phase 5-B2B communications, non-negotiable prior FlexVPN decisions, deferred work, and verification. It does not override actual authoritative backend contracts or grant permission to invent product policy. Every Claude Code task MUST read this entire file BEFORE editing any code; cross-check it with AGENTS.md, FLEXVPN_SPEC.md, docs/ARCHITECTURE.md, docs/IMPLEMENTATION_STATUS.md, docs/REQUIREMENTS_TRACEABILITY.md, docs/PHASE4B_CHECKPOINT.md, docs/PHASE5B1_CHECKPOINT.md, docs/PHASE5B2A_CHECKPOINT.md and docs/ADMIN_SETTINGS_REGISTER.md. On conflicts or missing hard business decisions, preserve current behavior and report the question; do not guess.
 
 ## 0. Repository baseline, stages and handoff
