@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stage 1A IMPLEMENTED; other stages PLANNED
+## Roadmap of 2026-11-01 — stage 1 MERGED (1A PR #57, 1B PR-2); stages 2–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -26,8 +26,8 @@
 
 | Stage | Content | Requirement IDs |
 | --- | --- | --- |
-| 1A | Worker failure logging and batch resilience — IMPLEMENTED (see below) | — |
-| 1B | Customer-visible rejection reason separated from the internal note | Q31 |
+| 1A | Worker failure logging and batch resilience — MERGED (PR #57, `main` `a6dfadd`) | — |
+| 1B | Customer-visible rejection reason separated from the internal note — IMPLEMENTED (see below) | Q31 (partial) |
 | 2 | Order and payment history (#49) | Q07, Q23, Q31, Q35, F15 |
 | 3A–3D | One-tap manual decision; receipt notice with three buttons; #48; sales by purchase and renewal; rial payment page | Q26, Q31, Q32, Q49, F15, F18, F24 |
 | 4A–4B | Shorter checkout (#51); chat hygiene (#50 A–C) | Q07, Q35, Q43, F12 |
@@ -35,7 +35,8 @@
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
 | 7 | Release validation | — |
 
-**Stage 1A — worker failure logging and batch resilience (2026-11-01, IMPLEMENTED).**
+**Stage 1A — worker failure logging and batch resilience (2026-11-01, MERGED: PR #57, `main`
+`a6dfadd`; CI green on the PR head `4323e26`; not deployed).**
 Owner's message of 2026-11-01 authorized Stage 1 implementation, PRs and merge; no deployment.
 - Reproduced first: on the previous code an expired claim made `acknowledge` raise
   `Claim is stale or expired` and abort the rest of the payment and customer batches.
@@ -55,8 +56,36 @@ Owner's message of 2026-11-01 authorized Stage 1 implementation, PRs and merge; 
   a lost claim, customer batch with failure, lost claim and reclaim without duplicate broadcast
   deliveries).
 
+**Stage 1B — customer-visible rejection reason (2026-11-01, IMPLEMENTED in PR-2; not deployed).**
+- Migration `0031_review_customer_reason`: nullable `payment_reviews.customer_reason`
+  (`String(2000)`) and `ck_review_customer_reason` (only a REJECT carries one, never blank;
+  NULL-safe via `coalesce`). No backfill: finalized reviews stay untouched (they are immutable
+  by `protect_review_decision`). Downgrade refuses while any customer reason differs from its
+  note ("use forward recovery"); one equal to the note loses nothing and does not block.
+- `PaymentReview.customer_visible_reason()` is the single source for customer views:
+  `payments.read_checkout` (`rejection_reason`), the `payment_rejected` notice
+  (`notifications._review_completed`) and the bot payment detail
+  (`telegram_bot/wallet_domain.py` `_attempt_detail`). Only REJECT has a visible reason; a
+  rejection without `customer_reason` predates 0031 and shows its note exactly as before.
+- `DecisionInput.customer_reason` (optional, REJECT only, 1–2,000 characters). Omitted, the
+  note is stored as the customer reason too, so the Telegram wizard and Admin Web (which ask
+  for «دلیل رد») behave exactly as before. `payment_review.GENERIC_CUSTOMER_REASON` is the
+  neutral text Stage 3A's one-tap «رد واریزی» will pass; «رد واریزی با دلیل» will pass the
+  admin's reason. The internal note is never shown when a customer reason is given.
+- Idempotency: `customer_reason` enters the request fingerprint only when supplied, so stored
+  fingerprints of earlier requests are unchanged and their keys replay.
+- Unchanged: settlement, ledger, automatic SMS approval, stock rules and all UI flows.
+- Evidence: `backend/tests/test_review_customer_reason.py` (existing flows; explicit and generic
+  customer reasons in all three views with no internal note; legacy fallback; REJECT-only
+  validation; database constraint; immutability; historical fingerprint and replay) and
+  `test_review_customer_reason_migration.py` (0030 history across 0031 unchanged, no
+  backfill, legacy views after the round trip, guarded downgrade). Every migration test's pinned
+  head moved to 0031; the 0012 legacy-schema fixture gets a temporary `customer_reason` column
+  like `reason_seen_at`.
+- Q31 stays partial until Stage 3A adds one-tap rejection with and without a reason.
+
 **Confirmed open gaps** (code evidence in the roadmap §2.3): the
-buyer sees the internal review note; the manual approval needs a multi-step wizard; PDF receipts
+manual approval needs a multi-step wizard; PDF receipts
 are accepted; unrelated deposits notify admins one by one; the payment page shows toman and
 automatic-approval wording in manual mode; sales have no per-kind amounts; there is no order
 history; card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin

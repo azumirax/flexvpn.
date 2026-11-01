@@ -168,7 +168,7 @@ class WalletMixin:
             return PaymentDetail("unpaid")
         review = session.scalar(select(PaymentReview).where(PaymentReview.attempt_id == attempt.id))
         if review is not None and review.decision == "REJECT":
-            return PaymentDetail("rejected", review.note)
+            return PaymentDetail("rejected", review.customer_visible_reason())
         if review is not None and review.decision == "CASH_CREDIT":
             return PaymentDetail("cash_credited", None, review.actual_amount_rial)
         if attempt.evidence_submitted_at is not None:

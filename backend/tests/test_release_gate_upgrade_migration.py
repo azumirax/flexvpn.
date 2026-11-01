@@ -69,8 +69,14 @@ IMMUTABLE = (
     "journal_entries",
     "journal_lines",
 )
-# Columns 0028-0030 add; everything else must be byte-identical across a migration.
-ADDED = ("reason_seen_at", "stopped_at", "stopped_by_admin_id", "reconciliation_id")
+# Columns 0028-0031 add; everything else must be byte-identical across a migration.
+ADDED = (
+    "reason_seen_at",
+    "stopped_at",
+    "stopped_by_admin_id",
+    "reconciliation_id",
+    "customer_reason",
+)
 
 
 class Highest:
@@ -291,7 +297,7 @@ def test_upgrade_from_0027_keeps_in_flight_payments_and_history(
     kept = snapshot(engine, strip=())
     with pytest.raises(DBAPIError, match="Stopped broadcast history exists"):
         command.downgrade(CONFIG, "0028_payment_ownership")
-    assert version(engine) == "0030_payment_sms_reliability"
+    assert version(engine) == "0031_review_customer_reason"
     assert snapshot(engine, strip=()) == kept
 
 
