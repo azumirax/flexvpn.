@@ -84,7 +84,13 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | wallet | topup_pay | `tu-pay:` | M | money | key | alert | test_phase6_wallet |
 | wallet | topup_status | `tu-st:` | C | read | - | alert | test_phase6_wallet |
 | wallet | topup_cancel | `tu-x:` | C | write | once | alert | test_phase6_wallet |
-| wallet | topups_list | `wallet:topups` | C | read | - | rerender | test_phase6_wallet |
+| wallet | topups_list | `wallet:topups` | C | read | - | rerender | test_phase6_wallet,test_customer_history |
+| history | history_home | `menu:history` | C | read | - | rerender | test_customer_history |
+| history | history_page | `oh:` | C | read | - | alert | test_customer_history |
+| history | order_detail | `oh-o:` | C | read | - | alert | test_customer_history |
+| history | topup_detail | `oh-t:` | C | read | - | alert | test_customer_history |
+| history | attempts | `oh-p:` | C | read | - | alert | test_customer_history |
+| history | payment_support | `oh-s:` | C | state | - | alert | test_customer_history |
 | wallet | transfer_start | `wallet:transfer` | M | state | - | rerender | test_phase6_bot |
 | wallet | transfer_recipient | `WalletInput.transfer_recipient` | C | state | - | alert | test_phase6_bot |
 | wallet | transfer_amount | `WalletInput.transfer_amount` | C | state | nonce | alert | test_phase6_bot |

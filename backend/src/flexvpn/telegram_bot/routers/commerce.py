@@ -441,10 +441,11 @@ async def payment_status(
             0,
             [button("پرداخت", callback_data=cb("payf", order_id), style="primary", icon="payment")],
         )
-    if detail.state in {"rejected", "in_review", "cash_credited"}:
+    if detail.state in {"rejected", "in_review", "late_review", "cash_credited", "manual_review"}:
         rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")])
     late = await asyncio.to_thread(bot_domain.late_state, customer, order_id)
-    if late.available:
+    # A late receipt already under review never offers a new payment beside it.
+    if late.available and detail.state != "late_review":
         content.add(
             p.quote(
                 "مهلت پرداخت عادی تمام شده است. اگر پیش از این واریز کرده‌اید، "
@@ -479,8 +480,15 @@ PAYMENT_STATES = {
         "🧾 رسید شما دریافت شد و در حال بررسی است. نتیجه همین‌جا اطلاع داده می‌شود.\n"
         "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا 24 ساعت طول بکشد."
     ),
+    "late_review": (
+        "🧾 رسید واریز خارج از زمان دریافت شد و دستی بررسی می‌شود؛ پرداخت دوباره لازم نیست."
+    ),
     "expired": "مهلت پرداخت این سفارش تمام شده است.",
     "paid": "✅ پرداخت تأیید شده و سرویس در حال آماده‌سازی است.",
+    "manual_review": (
+        "✅ پرداخت تأیید شده است؛ آماده‌سازی سرویس به بررسی پشتیبانی نیاز دارد و "
+        "نتیجه همین‌جا اطلاع داده می‌شود."
+    ),
     "delivered": "✅ پرداخت تأیید شده و سرویس آماده است.",
     "closed": "این سفارش دیگر قابل پرداخت نیست.",
 }

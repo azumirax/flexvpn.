@@ -110,7 +110,18 @@ class NavigationStateMiddleware(BaseMiddleware):
 
 
 # During maintenance ordinary customers keep support and existing-payment status continuity.
-MAINTENANCE_CALLBACKS = ("menu:support", "tk", "pay-status:", "pay-late:")
+MAINTENANCE_CALLBACKS = (
+    "menu:support",
+    "tk",
+    "pay-status:",
+    "pay-late:",
+    "menu:history",
+    "oh:",
+    "oh-o:",
+    "oh-t:",
+    "oh-p:",
+    "oh-s:",
+)
 MAINTENANCE_STATES = ("SupportInput", "LateReceipt")
 
 

@@ -208,21 +208,6 @@ def read_topup(session: Session, actor: VerifiedCustomerPrincipal, topup_id: UUI
     return _topup_view(session, _owned_topup(session, require_customer(session, actor), topup_id))
 
 
-def recent_topups(
-    session: Session, actor: VerifiedCustomerPrincipal, *, limit: int = 5
-) -> list[TopupView]:
-    user_id = require_customer(session, actor)
-    return [
-        _topup_view(session, topup)
-        for topup in session.scalars(
-            select(WalletTopup)
-            .where(WalletTopup.user_id == user_id)
-            .order_by(WalletTopup.created_at.desc())
-            .limit(limit)
-        )
-    ]
-
-
 def topup_attempt_key(session: Session, actor: VerifiedCustomerPrincipal, topup_id: UUID) -> str:
     """One key per attempt generation: double taps replay, an expired window gets a new one."""
     user_id = require_customer(session, actor)

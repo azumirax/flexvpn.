@@ -13,16 +13,14 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn import customer_wallet, wallet
+from flexvpn import customer_history, customer_wallet, wallet
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.customer_controls import SupportConfiguration, customer_content
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     GiftConfirmation,
     OrderFunding,
-    PaidFulfillment,
     PaymentAttempt,
-    PaymentReview,
     ServiceOrder,
 )
 
@@ -57,7 +55,9 @@ class FundingOptions:
 class PaymentDetail:
     """Customer-facing payment state of one order or top-up, from authoritative rows."""
 
-    state: str  # unpaid | awaiting | in_review | rejected | expired | paid | delivered | closed
+    # unpaid | awaiting | in_review | late_review | rejected | cash_credited | expired | paid |
+    # delivered | manual_review | closed | lapsed — see `customer_history.target_state`.
+    state: str
     reason: str | None = None
     cash_credited_rial: int | None = None
 
@@ -112,10 +112,6 @@ class WalletMixin:
         with Session(self.engine) as session:
             return customer_wallet.read_topup(session, actor, topup_id)
 
-    def recent_topups(self, actor: VerifiedCustomerPrincipal) -> list[customer_wallet.TopupView]:
-        with Session(self.engine) as session:
-            return customer_wallet.recent_topups(session, actor)
-
     def cancel_topup(
         self, actor: VerifiedCustomerPrincipal, topup_id: UUID, *, key: str
     ) -> customer_wallet.TopupView:
@@ -143,58 +139,58 @@ class WalletMixin:
 
     def topup_detail(self, actor: VerifiedCustomerPrincipal, topup_id: UUID) -> PaymentDetail:
         with Session(self.engine) as session:
-            view = customer_wallet.read_topup(session, actor, topup_id)
-            if view.status == "credited":
-                return PaymentDetail("paid")
-            if view.status == "cash_credited":
-                return PaymentDetail("cash_credited")
-            if view.status == "cancelled":
-                return PaymentDetail("closed")
-            if view.status == "expired":
-                return PaymentDetail("lapsed")
-            return self._attempt_detail(
-                session, PaymentAttempt.topup_id == topup_id, view.payment_state
-            )
+            return payment_detail(customer_history.topup_detail(session, actor, topup_id))
 
     @staticmethod
     def _attempt_detail(session: Session, target: object, state: str | None) -> PaymentDetail:
-        attempt = session.scalar(
-            select(PaymentAttempt)
-            .where(target)  # type: ignore[arg-type]
-            .order_by(PaymentAttempt.created_at.desc())
-            .limit(1)
-        )
-        if attempt is None:
-            return PaymentDetail("unpaid")
-        review = session.scalar(select(PaymentReview).where(PaymentReview.attempt_id == attempt.id))
-        if review is not None and review.decision == "REJECT":
-            return PaymentDetail("rejected", review.customer_visible_reason())
-        if review is not None and review.decision == "CASH_CREDIT":
-            return PaymentDetail("cash_credited", None, review.actual_amount_rial)
-        if attempt.evidence_submitted_at is not None:
-            return PaymentDetail("in_review")
-        if attempt.status in {"expired", "cancelled"} or state == "expired":
-            return PaymentDetail("expired")
+        """Customer state of the latest attempt matching `target` (shared state rules)."""
         from flexvpn.sms_config import now
 
-        if attempt.deadline <= now(session):
-            return PaymentDetail("expired")
-        return PaymentDetail("awaiting")
+        attempts = customer_history._attempts_for(session, target)
+        records = customer_history._attempt_records(session, attempts[-1:], now(session))
+        if not records:
+            return PaymentDetail("unpaid")
+        latest = records[-1]
+        result = latest.state
+        if result in {"accepted", "late_review"}:
+            result = "in_review"
+        elif result == "cancelled" or (result == "awaiting" and state == "expired"):
+            result = "expired"
+        return PaymentDetail(result, latest.reason, latest.cash_credited_rial)
 
     def order_detail(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> PaymentDetail:
         with Session(self.engine) as session:
+            return payment_detail(customer_history.order_detail(session, actor, order_id))
+
+    def history_page(
+        self, actor: VerifiedCustomerPrincipal, kind_filter: str, page: int
+    ) -> tuple[list[customer_history.HistoryItem], bool]:
+        with Session(self.engine) as session:
+            return customer_history.history_page(session, actor, kind_filter=kind_filter, page=page)
+
+    def order_history(
+        self, actor: VerifiedCustomerPrincipal, order_id: UUID
+    ) -> customer_history.HistoryDetail:
+        with Session(self.engine) as session:
+            return customer_history.order_detail(session, actor, order_id)
+
+    def topup_history(
+        self, actor: VerifiedCustomerPrincipal, topup_id: UUID
+    ) -> customer_history.HistoryDetail:
+        with Session(self.engine) as session:
+            return customer_history.topup_detail(session, actor, topup_id)
+
+    def history_support(self, actor: VerifiedCustomerPrincipal, attempt_id: UUID) -> str:
+        """Short title of one of the customer's own attempts, for a linked payment ticket."""
+        from flexvpn.payment_review import payer
+        from flexvpn.payments import attempt_purpose
+
+        with Session(self.engine) as session:
             user_id = require_customer(session, actor)
-            order = session.get(ServiceOrder, order_id)
-            if order is None or order.purchaser_user_id != user_id:
-                raise LookupError("Order not found")
-            if order.status == "paid":
-                delivery = session.get(PaidFulfillment, order_id)
-                return PaymentDetail(
-                    "delivered" if delivery and delivery.state == "delivered" else "paid"
-                )
-            if order.status in {"cancelled", "invalidated"}:
-                return PaymentDetail("closed")
-            return self._attempt_detail(session, PaymentAttempt.order_id == order_id, None)
+            attempt = session.get(PaymentAttempt, attempt_id)
+            if attempt is None or payer(session, attempt) != user_id:
+                raise LookupError("Attempt not found")
+            return attempt_purpose(session, attempt)[1]
 
     def funding_options(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> FundingOptions:
         with Session(self.engine) as session:
@@ -252,6 +248,17 @@ class WalletMixin:
             attempt = session.get(PaymentAttempt, attempt_id)
             assert attempt is not None
             return attempt_id, attempt_purpose(session, attempt)[1]
+
+
+def payment_detail(detail: customer_history.HistoryDetail) -> PaymentDetail:
+    latest = detail.latest
+    if latest is None:
+        return PaymentDetail(detail.state)
+    return PaymentDetail(
+        detail.state,
+        latest.reason if detail.state == "rejected" else None,
+        latest.cash_credited_rial if detail.state == "cash_credited" else None,
+    )
 
 
 def joined_text(value: datetime) -> str:
