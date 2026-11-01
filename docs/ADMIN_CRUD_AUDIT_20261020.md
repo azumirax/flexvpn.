@@ -1,5 +1,12 @@
 # Admin Web CRUD / manageability audit (BUG-011) — 2026-10-20
 
+> **Update 2026-11-01.** The owner directed that every real gap be resolved (spec §6.2). G3, G6,
+> G7 and G10 were merged with PR #39 (`main` `0195cca`). G1, G2, G4, G5, G8, G9, G12, G13 and
+> G14 are planned in [roadmap stage 5](ROADMAP_20261101.md#stage-5--complete-admin-backend-api-and-bff),
+> using the proposed safe actions below; G1, G2 and G5 wait for the owner's confirmation of those
+> designs (roadmap OD-4). G11 stays intentional. The roadmap's capability matrix (stage 5A)
+> supersedes the open rows of this audit.
+
 ## 1. Scope, method and legend
 
 **Owner requirement BUG-011.** Configuration and operator-managed records that can reasonably be
