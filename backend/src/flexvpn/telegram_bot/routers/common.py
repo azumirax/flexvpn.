@@ -27,6 +27,7 @@ MAIN_MENU_EMOJI_KEYS = (
     "buy",
     "service",
     "wallet",
+    "history",
     "payment",
     "test",
     "account",
@@ -64,6 +65,8 @@ def main_menu_rows(
             item("wallet", "کیف پول", "menu:wallet"),
         ]
     )
+    # Stage 2 (#49): a permanent way back to every order, top-up and payment attempt.
+    rows.append([item("history", "سفارش‌ها و پرداخت‌های من", "menu:history")])
     optional = []
     if view.topup_enabled:
         optional.append(item("payment", "شارژ کیف پول", "wallet:topup"))
