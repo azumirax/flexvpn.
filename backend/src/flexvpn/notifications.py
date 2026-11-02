@@ -19,6 +19,7 @@ from flexvpn.models import (
     AutoRenewAttempt,
     GiftConfirmation,
     PaymentAttempt,
+    PaymentReceipt,
     PaymentReview,
     Product,
     ProductVersion,
@@ -37,7 +38,7 @@ from flexvpn.models import (
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
 from flexvpn.payment_reasons import reason_label
-from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, hours_text, toman
+from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, hours_text, jalali, toman
 
 GIFT_STATUS = {
     ("settled", "purchaser"): "پرداخت هدیه تأیید شد و سرویس گیرنده در حال آماده‌سازی است.",
@@ -77,7 +78,19 @@ class Copy:
     forward: bool = False
 
 
-Content = Message | Copy
+@dataclass(frozen=True)
+class Receipt:
+    """A payment receipt from private storage, sent as a photo (a document for a legacy PDF)
+    with a plain-text caption and its buttons (Stage 3B receipt notice)."""
+
+    file_id: UUID
+    content_type: str
+    caption: str
+    buttons: tuple[tuple[Button | StyledButton, ...], ...] = ()
+    key: str | None = None
+
+
+Content = Message | Copy | Receipt
 
 
 @dataclass
@@ -454,78 +467,213 @@ class AdminNotice:
     # Rendered per recipient admin (session, claim, admin_id): only actions it may open.
     buttons: Callable[[Session, Claim, UUID], Keyboard] = lambda s, c, a: []
     assignee_only: bool = False
+    # Every permission is needed (the receipt notice: read, accept and reject), not any one.
+    require_all: bool = False
+    # Full content per recipient (the receipt photo); default: text and buttons.
+    render: Callable[..., "Content | None"] | None = None
+
+    def allowed(self, session: Session, admin_id: UUID) -> bool:
+        check = all if self.require_all else any
+        return check(has_permission(session, admin_id, code) for code in self.permissions)
+
+
+REVIEW_NOTICE_PERMISSIONS = (
+    PermissionCode.PAYMENT_REVIEW_READ,
+    PermissionCode.PAYMENT_ACCEPT,
+    PermissionCode.PAYMENT_REJECT,
+)
+CAPTION_LIMIT = 1024
+OPERATION = {
+    "purchase": "خرید",
+    "renewal": "تمدید",
+    "gift": "خرید هدیه",
+    "topup": "شارژ کیف پول",
+}
+OUTCOME = {
+    "ACCEPT": "✅ واریزی تأیید شد",
+    "AUTO_ACCEPT": "✅ با پیامک بانکی خودکار تأیید شد",
+    "CASH_CREDIT": "💳 به کیف پول نقدی مشتری واریز شد",
+    "REJECT": "❌ واریزی رد شد",
+}
+
+
+def _short(text: str, limit: int = 64) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _who(session: Session, user_id: UUID) -> str:
+    identity = session.scalar(select(TelegramIdentity).where(TelegramIdentity.user_id == user_id))
+    if identity is None:
+        return "—"
+    if identity.username:
+        return f"@{_short(identity.username, 32)} · {identity.telegram_id}"
+    return str(identity.telegram_id)
+
+
+def admin_label(session: Session, admin_id: UUID | None) -> str:
+    admin = session.get(Admin, admin_id) if admin_id else None
+    if admin is None:
+        return "مدیر"
+    identity = session.scalar(
+        select(TelegramIdentity).where(TelegramIdentity.user_id == admin.user_id)
+    )
+    if identity is None:
+        return "مدیر"
+    return f"@{_short(identity.username, 32)}" if identity.username else str(identity.telegram_id)
+
+
+def latest_receipt(session: Session, attempt_id: UUID) -> PaymentReceipt | None:
+    return session.scalar(
+        select(PaymentReceipt)
+        .where(PaymentReceipt.attempt_id == attempt_id)
+        .order_by(PaymentReceipt.created_at.desc(), PaymentReceipt.id.desc())
+        .limit(1)
+    )
+
+
+def _card(files: object, attempt: PaymentAttempt, session: Session) -> str:
+    """Bank and the last four digits of the destination, read from private storage."""
+    from flexvpn.models import BankDestination
+    from flexvpn.payment_config import read_transfer_details
+
+    destination = session.get(BankDestination, attempt.destination_id)
+    if files is None or destination is None:
+        return attempt.bank_name
+    try:
+        number = read_transfer_details(files, destination.details_file_id).number  # type: ignore[arg-type]
+    except (LookupError, ValueError, OSError):
+        return attempt.bank_name
+    kind = "کارت" if destination.kind == "card" else "حساب"
+    return f"{attempt.bank_name} · {kind} ****{number.get_secret_value()[-4:]}"
+
+
+def review_caption(
+    session: Session, review: PaymentReview, *, files: object = None, outcome: bool = False
+) -> str:
+    """Receipt-notice caption: customer, operation, plan, bank and toman-only amounts
+    (owner decision 2026-11-01, OD-2: exact toman, a rial remainder kept as a decimal)."""
+    from flexvpn.payment_review import payer
+    from flexvpn.payments import attempt_purpose
+
+    attempt = session.get(PaymentAttempt, review.attempt_id)
+    assert attempt is not None
+    purpose, _ = attempt_purpose(session, attempt)
+    lines = [f"🧾 رسید واریز — {OPERATION.get(purpose, purpose)}"]
+    lines.append(f"مشتری: {_who(session, payer(session, attempt))}")
+    if attempt.order_id is not None:
+        order = session.get(ServiceOrder, attempt.order_id)
+        assert order is not None
+        if order.kind == "renewal" and order.target_subscription_id is not None:
+            label = session.scalar(
+                select(ServicePresentation.label).where(
+                    ServicePresentation.subscription_id == order.target_subscription_id
+                )
+            )
+            if label:
+                lines.append(f"سرویس: {_short(label)}")
+        lines.append(f"پلن: {_short(_order_plan(session, order))}")
+        lines.append(f"مبلغ سفارش: {toman(order.service_amount_rial)} تومان")
+    else:
+        topup = session.get(WalletTopup, attempt.topup_id)
+        assert topup is not None
+        lines.append(f"مبلغ شارژ: {toman(topup.amount_rial)} تومان")
+    lines.append(f"مبلغ دقیق واریز: {toman(attempt.expected_amount_rial)} تومان")
+    lines.append(f"بانک: {_card(files, attempt, session)}")
+    receipt = latest_receipt(session, attempt.id)
+    if receipt is not None:
+        lines.append(f"زمان رسید: {jalali(receipt.created_at)}")
+    reasons = [code for code in review.reasons if code != "MANUAL_MODE"]
+    if reasons:
+        lines.append(f"علت بررسی: {'، '.join(reason_label(code) for code in reasons)}")
+    if outcome and review.decision is not None:
+        by = (
+            "پیامک بانکی"
+            if review.decision == "AUTO_ACCEPT"
+            else admin_label(session, review.actor_admin_id)
+        )
+        when = jalali(review.decided_at) if review.decided_at else ""
+        lines.append("")
+        lines.append(f"{OUTCOME.get(review.decision, review.decision)} — {by} — {when}")
+    text = "\n".join(lines)
+    return text if len(text) <= CAPTION_LIMIT else text[: CAPTION_LIMIT - 1] + "…"
 
 
 def _review_text(session: Session, claim: Claim) -> str | None:
     review = session.get(PaymentReview, claim.aggregate_id)
-    attempt = session.get(PaymentAttempt, review.attempt_id) if review else None
-    if review is None or attempt is None or review.decision is not None:
+    if review is None or review.decision is not None:
         return None
-    from flexvpn.payment_review import payer
-    from flexvpn.payments import attempt_purpose
+    return review_caption(session, review)
 
-    order = session.get(ServiceOrder, attempt.order_id) if attempt.order_id else None
-    identity = session.scalar(
-        select(TelegramIdentity).where(TelegramIdentity.user_id == payer(session, attempt))
-    )
-    who = f"{identity.telegram_id}" if identity else "—"
-    if identity and identity.username:
-        who += f" (@{identity.username})"
-    return (
-        "🧾 رسید پرداخت نیازمند بررسی است\n"
-        f"کاربر: {who}\n"
-        + (
-            f"سفارش: {str(order.id)[:8]} — {_order_plan(session, order)}\n"
-            if order
-            else f"{attempt_purpose(session, attempt)[1]}\n"
-        )
-        + f"مبلغ مورد انتظار: {toman(attempt.expected_amount_rial)} تومان\n"
-        f"مقصد: {attempt.bank_name}\n"
-        f"علت: {'، '.join(reason_label(code) for code in review.reasons) or '—'}"
+
+def review_notice(
+    session: Session, claim: Claim, admin_id: UUID, files: object = None
+) -> Content | None:
+    """The receipt photo, its caption and exactly three decision buttons; None once decided
+    (an AUTO approval or another admin's decision never produces a late notice)."""
+    review = session.get(PaymentReview, claim.aggregate_id)
+    if review is None or review.decision is not None:
+        return None
+    receipt = latest_receipt(session, review.attempt_id)
+    if receipt is None:
+        return None
+    caption = review_caption(session, review, files=files)
+    rows = _review_buttons(session, claim, admin_id)
+    return Receipt(
+        receipt.file_id,
+        receipt.content_type,
+        caption,
+        tuple(tuple(row) for row in rows),
+        claim.event_type,
     )
 
 
 def _review_buttons(
     session: Session, claim: Claim, admin_id: UUID
 ) -> list[list[Button | StyledButton]]:
-    """One-tap «تأیید واریزی» / «رد واریزی» / «رد واریزی با دلیل» (owner decision 2026-11-01,
-    OD-1, both payment modes), each shown only to admins holding its permission; the domain
-    rechecks permission, decision state and evidence on every tap. ``n`` marks a notice."""
-    from flexvpn.access import Scope, effective_access
+    """Exactly three buttons (OD-1, both payment modes): «تأیید واریزی» alone on the first row,
+    «رد واریزی» and «رد واریزی با دلیل» below. When one tap cannot approve safely (ambiguous or
+    already spent bank SMS), the first button opens the guarded details instead. Recipients
+    hold all three review permissions; the domain still rechecks everything on every tap."""
+    from flexvpn.payment_review import quick_accept_ready
     from flexvpn.telegram_bot.callbacks import callback
 
     review = session.get(PaymentReview, claim.aggregate_id)
     if review is None or review.decision is not None:
         return []
-    scopes = effective_access(session, admin_id).scopes
-    allowed = {code for code, scope in scopes.items() if scope is Scope.GLOBAL}
     rid = claim.aggregate_id
-    rows: list[list[Button | StyledButton]] = []
-    if PermissionCode.PAYMENT_ACCEPT in allowed:
-        rows.append([("تأیید واریزی", callback("qk", rid, "A", "n"), "callback", "success")])
-    if PermissionCode.PAYMENT_REJECT in allowed:
-        rows.append(
-            [
-                ("رد واریزی", callback("qk", rid, "R", "n"), "callback", "danger"),
-                ("رد واریزی با دلیل", callback("qk", rid, "W", "n"), "callback", "danger"),
-            ]
-        )
-    view: list[Button | StyledButton] = [("🧾 مشاهده رسید", callback("adm-rc", rid), "callback")]
-    if PermissionCode.PAYMENT_REVIEW_READ in allowed:
-        # Details reach the guarded wizard (SMS choice, cash credit) for cases one tap refuses.
-        view.append(("🔎 جزئیات", callback("qpr", rid, "n"), "callback"))
-    return [*rows, view]
+    first: Button | StyledButton = (
+        ("تأیید واریزی", callback("qk", rid, "A", "n"), "callback", "success")
+        if quick_accept_ready(session, review)
+        else ("🔎 بررسی و تأیید با جزئیات", callback("qpr", rid, "n"), "callback", "primary")
+    )
+    return [
+        [first],
+        [
+            ("رد واریزی", callback("qk", rid, "R", "n"), "callback", "danger"),
+            ("رد واریزی با دلیل", callback("qk", rid, "W", "n"), "callback", "danger"),
+        ],
+    ]
 
 
 def _credit_text(session: Session, claim: Claim) -> str | None:
     """A bank credit without a definite owner; never names a customer or full account."""
     from flexvpn.models import Bank, SmsEvidenceConsumption, SmsProcessing
+    from flexvpn.payment_matching import has_receipt
+    from flexvpn.sms_config import policy
 
     result = session.get(SmsProcessing, claim.aggregate_id)
     if result is None or result.amount_rial is None:
         return None
     if session.get(SmsEvidenceConsumption, result.event_id) is not None:
         return None  # settled or reconciled before this notice went out
+    if not claim.payload.get("related") or policy(session).verification_mode != "SMS_ASSISTED":
+        # Spec §4.5/§4.6 (#48): an unrelated deposit stays in the Admin Web only, and in MANUAL
+        # mode SMS never notifies; notices queued before the upgrade are skipped here.
+        return None
+    candidates = [UUID(value) for value in result.candidate_ids or []]
+    if candidates and all(has_receipt(session, attempt_id) for attempt_id in candidates):
+        return None  # each candidate's receipt notice already covers this review
     bank = session.get(Bank, result.bank_id) if result.bank_id else None
     where = f" · {bank.name}" if bank else ""
     if claim.payload.get("related"):
@@ -566,7 +714,11 @@ def _fixed(text: str) -> Callable[[Session, Claim], str | None]:
 
 ADMIN_EVENTS: dict[str, AdminNotice] = {
     "payment.review_required": AdminNotice(
-        (PermissionCode.PAYMENT_REVIEW_READ,), _review_text, _review_buttons
+        REVIEW_NOTICE_PERMISSIONS,
+        _review_text,
+        _review_buttons,
+        require_all=True,
+        render=review_notice,
     ),
     "payment.amounts_exhausted": AdminNotice(
         (PermissionCode.PAYMENTS_MANAGE,),
@@ -653,15 +805,9 @@ def _admin_users(session: Session, notice: AdminNotice, claim: Claim) -> list[UU
         ticket = session.get(SupportTicket, claim.aggregate_id)
         if ticket is not None and ticket.assigned_admin_id is not None:
             assigned = [row for row in candidates if row[0] == ticket.assigned_admin_id]
-            if assigned and any(
-                has_permission(session, assigned[0][0], code) for code in notice.permissions
-            ):
+            if assigned and notice.allowed(session, assigned[0][0]):
                 candidates = assigned
-    return [
-        user_id
-        for admin_id, user_id in candidates
-        if any(has_permission(session, admin_id, code) for code in notice.permissions)
-    ]
+    return [user_id for admin_id, user_id in candidates if notice.allowed(session, admin_id)]
 
 
 def recipients(session: Session, claim: Claim) -> list[UUID]:
@@ -675,15 +821,17 @@ def recipients(session: Session, claim: Claim) -> list[UUID]:
     return [resolved[0]] if resolved else []
 
 
-def content(session: Session, claim: Claim, user_id: UUID) -> Content | None:
+def content(
+    session: Session, claim: Claim, user_id: UUID, *, files: object = None
+) -> Content | None:
     """Fresh authorization and rendering immediately before a send; None means skip."""
     if claim.event_type in ADMIN_EVENTS:
         notice = ADMIN_EVENTS[claim.event_type]
         admin_id = session.scalar(select(Admin.id).where(Admin.user_id == user_id))
-        if admin_id is None or not any(
-            has_permission(session, admin_id, code) for code in notice.permissions
-        ):
+        if admin_id is None or not notice.allowed(session, admin_id):
             return None
+        if notice.render is not None:
+            return notice.render(session, claim, admin_id, files)
         text = notice.text(session, claim)
         if text is None:
             return None

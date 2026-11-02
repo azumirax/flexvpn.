@@ -374,6 +374,29 @@ integer/string conversion (fractional toman shown when needed). «کپی مبل�
 rial amount as plain ASCII digits, without separators or unit. Displayed, copied, reserved and
 expected amounts stay identical; quoting and the uplift ceiling (§4.3) are unchanged.
 
+**Receipt notice (Stage 3B), both modes.**
+- Recipients: the owner and admins holding `payment_review.read`, `payment_review.accept` and
+  `payment_review.reject` (rechecked at send time); nobody else receives the receipt photo.
+- One Telegram message per review and recipient: the latest receipt as a protected photo (a
+  legacy PDF as a protected file) with a plain-text caption — customer (@username and numeric
+  ID), operation (purchase, renewal with the service name, gift, wallet top-up), plan, order or
+  top-up amount and exact transfer amount in toman (OD-2), bank with the card's last four
+  digits, receipt time and, when not just manual mode, the review reasons.
+- Exactly three buttons: «تأیید واریزی» alone on the first row, «رد واریزی» and «رد واریزی با
+  دلیل» below. When one tap cannot approve safely (ambiguous or already spent bank SMS), the
+  first button opens the guarded details instead; rejections stay one tap.
+- MANUAL: sent as soon as the receipt is processed, with no SMS needed. SMS_ASSISTED: only
+  when the payment needs human review, with the existing timing and immediate exceptions
+  (`NO_SMS_ROUTE`, ambiguous evidence); an automatically approved payment sends none.
+- A later receipt edits every sent copy in place (new photo and caption), never a new message.
+- After a decision every copy shows the outcome, the deciding admin (or automatic SMS) and the
+  Tehran time, without buttons. Edits are best effort: a Telegram failure never repeats or
+  reverses a decision, and a stale button's tap is refused by the domain.
+- Bank SMS never notifies in MANUAL mode. A deposit without a matching order never notifies
+  (Admin «واریزهای بدون سفارش همخوان» only; notices queued earlier are skipped), so the
+  unmatched notification bounds no longer apply. In SMS_ASSISTED an order-related credit that
+  could not settle notifies only when no candidate has a receipt notice already.
+
 **OD-3 — phone-health notifications unchanged.** `sms.device_*` and phone-connectivity notices
 keep their current behavior in both modes; Stage 3 does not redesign phone-health monitoring.
 

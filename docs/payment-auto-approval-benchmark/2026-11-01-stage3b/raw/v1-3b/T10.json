@@ -1,0 +1,80 @@
+{
+ "id": "T10",
+ "group": "ambiguous",
+ "title": "Ali pays 2 h after deadline (no claim), Reza fake receipt",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "Ali": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "e0c1e6b5-e079-4b8e-abee-13a97eadf8e7",
+   "deadline": 900.0
+  },
+  "Reza": {
+   "ok": true,
+   "at": 7220,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "e0c1e6b5-e079-4b8e-abee-13a97eadf8e7",
+   "deadline": 8120.0
+  }
+ },
+ "transfers": {
+  "ali-late": {
+   "owner": "Ali",
+   "tau": 7260,
+   "sms": 7265,
+   "event": "a6c2e901-82a3-48e9-a531-d3961d27811e",
+   "processed": true,
+   "ms": 68.65,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Reza",
+   "settled_deadline": 8120.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Reza": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "Reza": {
+   "processed": true,
+   "ms": 242.95,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Reza": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "Ali": 0,
+  "Reza": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

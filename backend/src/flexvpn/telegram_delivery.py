@@ -18,7 +18,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -28,9 +28,22 @@ from sqlalchemy.orm import Session
 
 from flexvpn.chat_retention import Policy, notice_retention, track
 from flexvpn.models import NotificationDelivery, TelegramIdentity
-from flexvpn.notifications import DELIVERABLE_EVENTS, Content, Copy, Message, content, recipients
+from flexvpn.notifications import (
+    DELIVERABLE_EVENTS,
+    Button,
+    Content,
+    Copy,
+    Message,
+    Receipt,
+    StyledButton,
+    content,
+    recipients,
+)
 from flexvpn.outbox import Claim, acknowledge, claim_events, settle
 from flexvpn.sms_connectivity import NOTICE_EVENT as CONNECTIVITY_NOTICE
+
+if TYPE_CHECKING:
+    from aiogram.types import BufferedInputFile, InlineKeyboardMarkup
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +52,14 @@ SEND_LEASE = timedelta(seconds=90)
 EVENT_LEASE = timedelta(minutes=5)
 TERMINAL = ("sent", "failed", "skipped", "uncertain")
 BULK_EVENTS = ("broadcast.deliver", "broadcast.expand")
-# Not a message: removes the action buttons from every admin copy of a decided review notice.
+# Not messages: after a decision every admin copy of a review notice shows the outcome without
+# buttons; after a later receipt every copy shows the new receipt (Stage 3B).
 REVIEW_NOTICE_CLOSED = "payment.review_notice_closed"
+REVIEW_NOTICE_REFRESH = "payment.review_notice_refresh"
 URGENT_EVENTS = (
     *(event for event in DELIVERABLE_EVENTS if event not in BULK_EVENTS),
     REVIEW_NOTICE_CLOSED,
+    REVIEW_NOTICE_REFRESH,
     CONNECTIVITY_NOTICE,
 )
 # Telegram allows about 30 messages/second per bot; bulk keeps headroom for urgent notices.
@@ -110,17 +126,155 @@ def classify(error: Exception) -> DeliveryError:
     return DeliveryError("telegram.unexpected", retryable=True)
 
 
+def _markup(
+    buttons: tuple[tuple[Button | StyledButton, ...], ...],
+) -> InlineKeyboardMarkup | None:
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    if not buttons:
+        return None
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                # Notification actions open the related screen: primary unless the notice asks
+                # for success/danger (the review decisions).
+                InlineKeyboardButton(
+                    text=label, callback_data=value, style=style[0] if style else "primary"
+                )
+                if kind == "callback"
+                else InlineKeyboardButton(text=label, url=value)
+                for label, value, kind, *style in row
+            ]
+            for row in buttons
+        ]
+    )
+
+
 class AiogramSender:
-    def __init__(self, bot: object):
+    def __init__(self, bot: object, files: object = None):
         self.bot = bot
         self.bot_id = getattr(bot, "id", None)
+        # Private storage for receipt photos; a receipt is uploaded once per process and then
+        # reused by its Telegram file id.
+        self.files = files
+        self._uploaded: dict[tuple[UUID, str], str] = {}
 
-    async def send(self, chat_id: int, item: Content) -> int:
+    def _upload(self, item: Receipt) -> BufferedInputFile:
+        from aiogram.types import BufferedInputFile
+
+        if self.files is None:
+            raise DeliveryError("receipt.storage_unavailable", retryable=True)
+        with self.files.open(item.file_id) as stream:  # type: ignore[attr-defined]
+            data = stream.read()
+        extension = {"image/jpeg": "jpg", "image/png": "png"}.get(item.content_type, "pdf")
+        return BufferedInputFile(data, filename=f"receipt.{extension}")
+
+    def _media(self, item: Receipt, kind: str | None = None) -> tuple[str, str | BufferedInputFile]:
+        """('photo' | 'document', the cached Telegram file id or the private bytes)."""
+        if kind is None:
+            kind = "photo" if item.content_type in ("image/jpeg", "image/png") else "document"
+        cached = self._uploaded.get((item.file_id, kind))
+        return kind, cached if cached is not None else self._upload(item)
+
+    def _remember(self, item: Receipt, kind: str, message: object) -> None:
+        photo = getattr(message, "photo", None)
+        document = getattr(message, "document", None)
+        file_id = (
+            photo[-1].file_id if kind == "photo" and photo else getattr(document, "file_id", None)
+        )
+        if isinstance(file_id, str):
+            self._uploaded[(item.file_id, kind)] = file_id
+
+    async def _send_receipt(self, chat_id: int, item: Receipt) -> int:
         from aiogram import Bot
-        from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+        from aiogram.exceptions import TelegramBadRequest
 
         bot = self.bot
         assert isinstance(bot, Bot)
+        markup = _markup(item.buttons)
+        kind, media = self._media(item)
+        if kind == "photo":
+            try:
+                sent = await bot.send_photo(
+                    chat_id,
+                    media,
+                    caption=item.caption,
+                    parse_mode=None,
+                    reply_markup=markup,
+                    protect_content=True,
+                )
+            except TelegramBadRequest as error:
+                text = str(error).casefold()
+                if "photo" not in text and "image" not in text and "dimension" not in text:
+                    raise
+                # Telegram refused the image as a photo: the same bytes as a protected file.
+                kind, media = self._media(item, "document")
+            else:
+                self._remember(item, kind, sent)
+                return sent.message_id
+        sent = await bot.send_document(
+            chat_id,
+            media,
+            caption=item.caption,
+            parse_mode=None,
+            reply_markup=markup,
+            protect_content=True,
+        )
+        self._remember(item, "document", sent)
+        return sent.message_id
+
+    async def edit_receipt(self, chat_id: int, message_id: int, item: Receipt) -> None:
+        """A later receipt replaces the photo and caption of a sent copy in place."""
+        from aiogram import Bot
+        from aiogram.types import InputMediaDocument, InputMediaPhoto
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        kind, media = self._media(item)
+        wrapped: InputMediaPhoto | InputMediaDocument = (
+            InputMediaPhoto(media=media, caption=item.caption, parse_mode=None)
+            if kind == "photo"
+            else InputMediaDocument(media=media, caption=item.caption, parse_mode=None)
+        )
+        edited = await bot.edit_message_media(
+            media=wrapped,
+            chat_id=chat_id,
+            message_id=message_id,
+            reply_markup=_markup(item.buttons),
+        )
+        if not isinstance(edited, bool):
+            self._remember(item, kind, edited)
+
+    async def close_notice(self, chat_id: int, message_id: int, text: str) -> None:
+        """The decided outcome in place of a sent copy, without buttons: the caption of a
+        receipt photo, or the text of a notice sent before receipt photos existed."""
+        from aiogram import Bot
+        from aiogram.exceptions import TelegramBadRequest
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        try:
+            await bot.edit_message_caption(
+                chat_id=chat_id, message_id=message_id, caption=text, parse_mode=None
+            )
+            return
+        except TelegramBadRequest as error:
+            message = str(error).casefold()
+            if "not modified" in message:
+                return
+            if "caption" not in message:
+                raise
+        await bot.edit_message_text(
+            text, chat_id=chat_id, message_id=message_id, parse_mode=None, reply_markup=None
+        )
+
+    async def send(self, chat_id: int, item: Content) -> int:
+        from aiogram import Bot
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        if isinstance(item, Receipt):
+            return await self._send_receipt(chat_id, item)
         if isinstance(item, Copy):
             if item.forward:
                 sent = await bot.forward_message(chat_id, item.from_chat_id, item.message_id)
@@ -135,23 +289,7 @@ class AiogramSender:
             premium_plain,
         )
 
-        markup = None
-        if item.buttons:
-            markup = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        # Notification actions open the related screen: primary unless the
-                        # notice asks for success/danger (approve/reject wizard entries).
-                        InlineKeyboardButton(
-                            text=label, callback_data=value, style=style[0] if style else "primary"
-                        )
-                        if kind == "callback"
-                        else InlineKeyboardButton(text=label, url=value)
-                        for label, value, kind, *style in row
-                    ]
-                    for row in item.buttons
-                ]
-            )
+        markup = _markup(item.buttons)
         # Template values are never interpreted as Telegram markup: the text is sent plain, or
         # fully escaped with only mapped Premium emoji added.
         premium = premium_plain(item.text)
@@ -251,7 +389,9 @@ def _expire_uncertain(session: Session, event_id: UUID) -> None:
     )
 
 
-def _start(engine: Engine, claim: Claim, delivery_id: UUID) -> tuple[int, Content] | None:
+def _start(
+    engine: Engine, claim: Claim, delivery_id: UUID, files: object = None
+) -> tuple[int, Content] | None:
     """Fresh authorization/render, then commit `sending`; None means nothing to send now."""
     with Session(engine) as session, session.begin():
         row = session.scalar(
@@ -267,7 +407,7 @@ def _start(engine: Engine, claim: Claim, delivery_id: UUID) -> tuple[int, Conten
                 TelegramIdentity.user_id == row.recipient_user_id
             )
         )
-        item = content(session, claim, row.recipient_user_id) if chat_id else None
+        item = content(session, claim, row.recipient_user_id, files=files) if chat_id else None
         if chat_id is None or item is None or (isinstance(item, Message) and not item.text.strip()):
             row.status, row.completed_at, row.error_code = "skipped", at, "notification.skipped"
             return None
@@ -413,7 +553,9 @@ async def deliver(
         if gate is not None and gate.remaining() > 0:
             result.pause_until = gate.until
             break
-        started = await asyncio.to_thread(_start, engine, claim, delivery_id)
+        started = await asyncio.to_thread(
+            _start, engine, claim, delivery_id, getattr(sender, "files", None)
+        )
         if started is None:
             result.skipped += 1
             continue
@@ -503,15 +645,19 @@ def _expand(engine: Engine, claim: Claim) -> None:
         acknowledge(engine, claim)
 
 
-def _notice_copies(engine: Engine, review_id: UUID) -> list[tuple[int, int]]:
-    """(chat, message) of every sent admin copy of one review's payment.review_required."""
+def _notice_targets(engine: Engine, review_id: UUID) -> list[tuple[int, int, UUID]]:
+    """(chat, message, recipient) of every sent admin copy of one review's notice."""
     from flexvpn.models import OutboxEvent
 
     with Session(engine) as session:
         return [
-            (chat_id, message_id)
-            for chat_id, message_id in session.execute(
-                select(TelegramIdentity.telegram_id, NotificationDelivery.telegram_message_id)
+            (chat_id, message_id, user_id)
+            for chat_id, message_id, user_id in session.execute(
+                select(
+                    TelegramIdentity.telegram_id,
+                    NotificationDelivery.telegram_message_id,
+                    NotificationDelivery.recipient_user_id,
+                )
                 .join(OutboxEvent, OutboxEvent.id == NotificationDelivery.event_id)
                 .join(
                     TelegramIdentity,
@@ -522,34 +668,111 @@ def _notice_copies(engine: Engine, review_id: UUID) -> list[tuple[int, int]]:
                     NotificationDelivery.status == "sent",
                     NotificationDelivery.telegram_message_id.is_not(None),
                 )
+                .order_by(NotificationDelivery.created_at, NotificationDelivery.id)
             )
             if message_id is not None
         ]
 
 
+def _notice_copies(engine: Engine, review_id: UUID) -> list[tuple[int, int]]:
+    """(chat, message) of every sent admin copy of one review's payment.review_required."""
+    return [(chat, message) for chat, message, _ in _notice_targets(engine, review_id)]
+
+
+def _outcome(engine: Engine, review_id: UUID, files: object) -> str | None:
+    """The decided caption: the receipt facts plus outcome, deciding admin and Tehran time."""
+    from flexvpn.models import PaymentReview
+    from flexvpn.notifications import review_caption
+
+    with Session(engine) as session:
+        review = session.get(PaymentReview, review_id)
+        if review is None or review.decision is None:
+            return None
+        return review_caption(session, review, files=files, outcome=True)
+
+
+async def _flood(
+    engine: Engine, claim: Claim, error: DeliveryError, gate: FloodGate | None
+) -> bool:
+    if error.retry_after is None:
+        return False
+    until = await asyncio.to_thread(_pause_until, engine, error.retry_after)
+    if gate is not None:
+        gate.extend(until)
+    await asyncio.to_thread(_defer, engine, claim, until)
+    return True
+
+
 async def _disarm(engine: Engine, sender: Sender, claim: Claim, gate: FloodGate | None) -> None:
-    """Best effort, never financial: a failed edit leaves a stale keyboard whose wizard still
-    rechecks the decision; only a flood wait retries."""
+    """Best effort, never financial: every copy shows the outcome, the deciding admin and the
+    time, without buttons. A failed edit leaves a stale keyboard whose taps the domain refuses;
+    only a flood wait retries, and nothing here can repeat or reverse a decision."""
+    close = getattr(sender, "close_notice", None)
     clear = getattr(sender, "clear_buttons", None)
-    if clear is not None:
-        for chat_id, message_id in await asyncio.to_thread(
-            _notice_copies, engine, claim.aggregate_id
-        ):
+    text = (
+        await asyncio.to_thread(
+            _outcome, engine, claim.aggregate_id, getattr(sender, "files", None)
+        )
+        if close is not None
+        else None
+    )
+    for chat_id, message_id in await asyncio.to_thread(_notice_copies, engine, claim.aggregate_id):
+        # The outcome caption first; if Telegram refuses it, at least remove the buttons.
+        for action in ("close", "clear"):
             try:
-                await clear(chat_id, message_id)
+                if action == "close" and close is not None and text is not None:
+                    await close(chat_id, message_id, text)
+                elif action == "clear" and clear is not None:
+                    await clear(chat_id, message_id)
+                else:
+                    continue
             except Exception as raw:  # noqa: BLE001 - classified, never retried except flood
                 error = classify(raw)
-                if error.retry_after is not None:
-                    until = await asyncio.to_thread(_pause_until, engine, error.retry_after)
-                    if gate is not None:
-                        gate.extend(until)
-                    await asyncio.to_thread(_defer, engine, claim, until)
+                if await _flood(engine, claim, error, gate):
                     return
-                logger.info("Review notice disarm %s skipped (%s)", claim.aggregate_id, error.code)
+                logger.info("Review notice close %s skipped (%s)", claim.aggregate_id, error.code)
+                continue
+            break
     try:
         await asyncio.to_thread(acknowledge, engine, claim)
     except ValueError:
         logger.warning("Review notice disarm claim %s expired", claim.event_id)
+
+
+def _refreshed(engine: Engine, claim: Claim, user_id: UUID, files: object) -> Receipt | None:
+    """The current receipt notice for one recipient; None once decided or not permitted."""
+    from dataclasses import replace
+
+    with Session(engine) as session:
+        item = content(
+            session, replace(claim, event_type="payment.review_required"), user_id, files=files
+        )
+    return item if isinstance(item, Receipt) else None
+
+
+async def _refresh(engine: Engine, sender: Sender, claim: Claim, gate: FloodGate | None) -> None:
+    """A later receipt replaces the photo of every sent copy in place (no new message).
+    Best effort: a copy that cannot be edited keeps its earlier receipt and live buttons."""
+    edit = getattr(sender, "edit_receipt", None)
+    files = getattr(sender, "files", None)
+    if edit is not None:
+        for chat_id, message_id, user_id in await asyncio.to_thread(
+            _notice_targets, engine, claim.aggregate_id
+        ):
+            item = await asyncio.to_thread(_refreshed, engine, claim, user_id, files)
+            if item is None:
+                continue
+            try:
+                await edit(chat_id, message_id, item)
+            except Exception as raw:  # noqa: BLE001 - classified, never retried except flood
+                error = classify(raw)
+                if await _flood(engine, claim, error, gate):
+                    return
+                logger.info("Review notice refresh %s skipped (%s)", claim.aggregate_id, error.code)
+    try:
+        await asyncio.to_thread(acknowledge, engine, claim)
+    except ValueError:
+        logger.warning("Review notice refresh claim %s expired", claim.event_id)
 
 
 async def _connectivity(
@@ -624,6 +847,7 @@ async def process_batch(
         *DELIVERABLE_EVENTS,
         "broadcast.expand",
         REVIEW_NOTICE_CLOSED,
+        REVIEW_NOTICE_REFRESH,
         CONNECTIVITY_NOTICE,
     ),
     pace: float = 0.0,
@@ -651,6 +875,9 @@ async def process_batch(
             continue
         if claim.event_type == REVIEW_NOTICE_CLOSED:
             await _disarm(engine, sender, claim, gate)
+            continue
+        if claim.event_type == REVIEW_NOTICE_REFRESH:
+            await _refresh(engine, sender, claim, gate)
             continue
         if claim.event_type == CONNECTIVITY_NOTICE:
             try:

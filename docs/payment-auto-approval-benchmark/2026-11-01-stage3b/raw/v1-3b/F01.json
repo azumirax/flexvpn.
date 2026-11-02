@@ -1,0 +1,108 @@
+{
+ "id": "F01",
+ "group": "fraud",
+ "title": "reused receipt bytes on a second buyer (receipt first)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500111,
+   "uplift": 110,
+   "base": 500001,
+   "destination": "d0cdbf7b-3bf4-49fc-96ee-a4bbf16cc287",
+   "deadline": 910.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 20,
+   "amount": 501001,
+   "uplift": 1000,
+   "base": 500001,
+   "destination": "d0cdbf7b-3bf4-49fc-96ee-a4bbf16cc287",
+   "deadline": 920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "a3fa9c05-55ac-40f0-af2c-e4d7afdfab8d",
+   "processed": true,
+   "ms": 85.61,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 910.0
+  },
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 180,
+   "sms": 210,
+   "event": "485fc11a-583e-4d05-bed4-c3278c9d171c",
+   "processed": true,
+   "ms": 58.3,
+   "statements": 49,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "RECEIPT_REUSED"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 188.49,
+   "statements": 113
+  },
+  "Y": {
+   "processed": true,
+   "ms": 33.0,
+   "statements": 26
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "RECEIPT_REUSED"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

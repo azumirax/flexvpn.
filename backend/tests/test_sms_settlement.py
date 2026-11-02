@@ -732,9 +732,10 @@ def test_late_window_new_purchase_and_old_sms_cannot_settle(
 
 @pytest.mark.parametrize(
     # An open invoice of another amount makes a credit neither related nor exempt from the
-    # unrelated-credit bounds (owner decision 2026-10-21, #41).
+    # unrelated-credit bounds (owner decision 2026-10-21, #41). Since spec §4.5/§4.6 (#48) a
+    # deposit without a matching order never notifies, whatever the bounds say.
     "amount,related,expected",
-    [(20, False, 0), (1500, False, 1), (500041, True, 0)],
+    [(20, False, 0), (1500, False, 0), (500041, True, 0)],
 )
 def test_unmatched_credit_notification_filter(
     engine, setup, data, sms_setup, phase2_owner, monkeypatch, amount, related, expected

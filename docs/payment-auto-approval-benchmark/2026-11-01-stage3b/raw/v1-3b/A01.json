@@ -1,0 +1,95 @@
+{
+ "id": "A01",
+ "group": "decision",
+ "title": "manual accept of a review holding reused receipt bytes",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500181,
+   "uplift": 180,
+   "base": 500001,
+   "destination": "90fbdf79-84a5-4c87-97b9-9baaa00d2957",
+   "deadline": 910.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 20,
+   "amount": 500161,
+   "uplift": 160,
+   "base": 500001,
+   "destination": "90fbdf79-84a5-4c87-97b9-9baaa00d2957",
+   "deadline": 920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "d985cc12-30a7-4a2d-a7b0-d33663ebe9b3",
+   "processed": true,
+   "ms": 78.47,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 910.0
+  }
+ },
+ "decisions": {
+  "accept-Y": "conflict:receipt_already_used"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 201.15,
+   "statements": 113
+  },
+  "Y": {
+   "processed": true,
+   "ms": 25.96,
+   "statements": 26
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}
