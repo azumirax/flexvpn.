@@ -282,7 +282,12 @@ def test_gift_buyer_and_recipient_each_have_their_own_message(engine, data, phas
 
     with Session(engine) as s, s.begin():
         order_id, _ = delivered(s, phase2_owner, data)
+    # The fixture writes «settled» and «delivered» in one transaction (equal created_at); in
+    # production they are separate steps. Deliver them in that order.
+    hold(engine, "gift.delivered")
     sender = EditingSender()
+    run(engine, sender)
+    release(engine, "gift.delivered")
     run(engine, sender)
     gift = [
         (chat, m, item.key)
