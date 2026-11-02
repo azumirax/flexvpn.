@@ -67,6 +67,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "admin.roles_changed",
   "role.created",
   "role.permissions_changed",
+  "role.archived",
+  "role.restored",
   "user.updated",
   "session.created",
   "session.logged_out",

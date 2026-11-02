@@ -239,7 +239,8 @@ Priority rules:
 - **Proposed safe action:** archive a role only when no admin has it assigned. Archived roles are
   hidden from the assignment picker and can be restored. Never hard-delete: audit rows reference
   roles. Exclude the owner role.
-- **Status: NOT implemented** (needs a migration for an archived flag; next CRUD batch).
+- **Status: IMPLEMENTED (Stage 5C, 2026-11-02)** — backend and BFF; the screen comes in stage 6.
+  See [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md) and `docs/IMPLEMENTATION_STATUS.md`.
 
 **G5 — Wallet manual adjustments (`/wallets/[id]`).**
 - **What is missing:** a targeted reversal of a mistaken `cash_grant` or `promotional_grant`, in

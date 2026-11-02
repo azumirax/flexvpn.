@@ -25,7 +25,7 @@ def test_disposable_empty_upgrade_roundtrip_and_drift(engine):
     command.upgrade(config(), "0012_gift_flows")
     assert "product_inventory" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
-    assert migration_heads() == frozenset({"0033_order_status_notices"})
+    assert migration_heads() == frozenset({"0034_role_archive"})
     command.check(config())
     command.downgrade(config(), "base")
     command.upgrade(config(), "head")
@@ -58,10 +58,11 @@ def test_upgrade_preserves_d3_financial_gift_audit_history(engine, data, legacy_
             ({k: v for k, v in row[0].items() if k != "traffic_unit_bytes"},)
             for row in after[table]
         ]
-    for table in ("roles", "role_permissions"):  # Phase 5-B1 adds defaulted scope/version
+    # Phase 5-B1 adds defaulted scope/version; 0034 (G4) adds nullable archive columns.
+    added = {"scope", "version", "archived_at", "archived_by_admin_id"}
+    for table in ("roles", "role_permissions"):
         after[table] = [
-            ({k: v for k, v in row[0].items() if k not in {"scope", "version"}},)
-            for row in after[table]
+            ({k: v for k, v in row[0].items() if k not in added},) for row in after[table]
         ]
     assert before == after
     with Session(engine) as s:

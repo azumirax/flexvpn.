@@ -75,10 +75,19 @@ class Admin(Base):
 
 class Role(Base):
     __tablename__ = "roles"
+    __table_args__ = (
+        CheckConstraint(
+            "(archived_at IS NULL) = (archived_by_admin_id IS NULL)", name="ck_role_archive"
+        ),
+    )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     # Optimistic-concurrency token: editors submit the version they read.
     version: Mapped[int] = mapped_column(Integer, server_default="1")
+    # G4 (spec §6.3): an archived role has no admins, cannot be assigned or edited, and can be
+    # restored. Roles are never deleted (0034 triggers).
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
 
 
 class Permission(Base):

@@ -28,7 +28,7 @@ def test_empty_roundtrip_head_and_drift(engine):
     assert "customer_assignments" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0033_order_status_notices"})
+    assert migration_heads() == frozenset({"0034_role_archive"})
     names = set(inspect(engine).get_table_names())
     assert {"customer_assignments", "admin_login_proofs"} <= names
 
@@ -98,5 +98,62 @@ def test_downgrade_refuses_to_discard_scope_history(engine):
     with engine.connect() as connection:
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0033_order_status_notices"
+            == "0034_role_archive"
         )
+
+
+def test_role_archive_rules_live_in_the_database_and_guard_downgrade(engine):
+    """0034 (G4): the database itself refuses archiving the owner role or an assigned role, and
+    assigning an archived role; the downgrade keeps recorded archives."""
+    ids = {
+        "user": "00000000-0000-0000-0000-000000000021",
+        "admin": "00000000-0000-0000-0000-000000000022",
+        "held": "00000000-0000-0000-0000-000000000023",
+        "spare": "00000000-0000-0000-0000-000000000024",
+        "owner": "00000000-0000-0000-0000-000000000025",
+    }
+    with engine.begin() as connection:
+        connection.execute(text(f"INSERT INTO users(id) VALUES ('{ids['user']}')"))
+        connection.execute(
+            text(f"INSERT INTO admins(id, user_id) VALUES ('{ids['admin']}', '{ids['user']}')")
+        )
+        connection.execute(
+            text(
+                f"INSERT INTO roles(id, name) VALUES ('{ids['held']}', 'held'), "
+                f"('{ids['spare']}', 'spare'), ('{ids['owner']}', 'owner')"
+            )
+        )
+        connection.execute(
+            text(
+                f"INSERT INTO admin_roles(admin_id, role_id) VALUES ('{ids['admin']}', '{ids['held']}')"
+            )
+        )
+    archive = "UPDATE roles SET archived_at = now(), archived_by_admin_id = '{a}' WHERE id = '{r}'"
+    for role, message in (("held", "assigned role"), ("owner", "owner role")):
+        with pytest.raises(DBAPIError, match=message), engine.begin() as connection:
+            connection.execute(text(archive.format(a=ids["admin"], r=ids[role])))
+    with pytest.raises(DBAPIError, match="ck_role_archive"), engine.begin() as connection:
+        connection.execute(
+            text(f"UPDATE roles SET archived_at = now() WHERE id = '{ids['spare']}'")
+        )
+    with engine.begin() as connection:
+        connection.execute(text(archive.format(a=ids["admin"], r=ids["spare"])))
+    with pytest.raises(DBAPIError, match="archived role"), engine.begin() as connection:
+        connection.execute(
+            text(
+                f"INSERT INTO admin_roles(admin_id, role_id) VALUES ('{ids['admin']}', '{ids['spare']}')"
+            )
+        )
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(config(), "0033_order_status_notices")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE roles SET archived_at = NULL, archived_by_admin_id = NULL "
+                f"WHERE id = '{ids['spare']}'"
+            )
+        )
+    command.downgrade(config(), "0033_order_status_notices")
+    assert "archived_at" not in {c["name"] for c in inspect(engine).get_columns("roles")}
+    command.upgrade(config(), "head")
+    command.check(config())
