@@ -307,7 +307,7 @@ deployed).**
   another is being sent; a message the customer deleted is replaced once, never twice; an
   unconfirmed first send is never resent. Gift buyer and recipient have separate messages;
   auto-renewal results, refunds and rejections stay independent notices.
-- Owner decision 2026-11-02 (spec §4.7): the final successful state is scheduled for deletion 3 h
+- Owner decision 2026-11-02 (spec §4.8): the final successful state is scheduled for deletion 3 h
   after it was confirmed (`completed_at`), never earlier; the 48-hour limit counts from the
   message's original send (`chat_retention.track(sent_at=)`). Payment accepted and follow-up
   states are never scheduled.

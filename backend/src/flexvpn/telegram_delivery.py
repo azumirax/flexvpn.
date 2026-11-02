@@ -622,7 +622,7 @@ def _settle_anchor(
         notice.completed_at = at
         cleanup = anchored.final_cleanup
         if cleanup is not None:
-            # Owner decision 2026-11-02 (spec §4.7): 3 hours after the confirmed final state;
+            # Owner decision 2026-11-02 (spec §4.8): 3 hours after the confirmed final state;
             # the 48-hour delete limit still counts from the message's original send time.
             track(
                 session,
