@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from test_payments import PDF, configure, data, setup, submit  # noqa: F401
+from test_payments import RECEIPT, configure, data, setup, submit  # noqa: F401
 from test_sms_settlement import (  # noqa: F401
     body,
     count,
@@ -117,7 +117,7 @@ def test_three_invoices_five_deposits_in_every_arrival_order(
             views[name],
             key=f"r-{name}",
             actor=actor,
-            content=PDF + name.encode(),  # each customer's own receipt file
+            content=RECEIPT + name.encode(),  # each customer's own receipt file
         )
     events = {
         name: deliver(engine, setup, sms_setup, body=body(DEPOSITS[name] * TOMAN))

@@ -488,8 +488,9 @@ def _review_text(session: Session, claim: Claim) -> str | None:
 def _review_buttons(
     session: Session, claim: Claim, admin_id: UUID
 ) -> list[list[Button | StyledButton]]:
-    """Approve/Reject open the guarded decision wizard (with its final confirmation) in a new
-    message; a tap never settles or rejects by itself. ``n`` marks a notice origin."""
+    """One-tap «تأیید واریزی» / «رد واریزی» / «رد واریزی با دلیل» (owner decision 2026-11-01,
+    OD-1, both payment modes), each shown only to admins holding its permission; the domain
+    rechecks permission, decision state and evidence on every tap. ``n`` marks a notice."""
     from flexvpn.access import Scope, effective_access
     from flexvpn.telegram_bot.callbacks import callback
 
@@ -499,15 +500,19 @@ def _review_buttons(
     scopes = effective_access(session, admin_id).scopes
     allowed = {code for code, scope in scopes.items() if scope is Scope.GLOBAL}
     rid = claim.aggregate_id
-    decide: list[Button | StyledButton] = []
+    rows: list[list[Button | StyledButton]] = []
     if PermissionCode.PAYMENT_ACCEPT in allowed:
-        decide.append(("✅ تأیید پرداخت", callback("qpd", rid, "A", "n"), "callback", "success"))
+        rows.append([("تأیید واریزی", callback("qk", rid, "A", "n"), "callback", "success")])
     if PermissionCode.PAYMENT_REJECT in allowed:
-        decide.append(("❌ رد رسید", callback("qpd", rid, "R", "n"), "callback", "danger"))
-    rows: list[list[Button | StyledButton]] = [decide] if decide else []
+        rows.append(
+            [
+                ("رد واریزی", callback("qk", rid, "R", "n"), "callback", "danger"),
+                ("رد واریزی با دلیل", callback("qk", rid, "W", "n"), "callback", "danger"),
+            ]
+        )
     view: list[Button | StyledButton] = [("🧾 مشاهده رسید", callback("adm-rc", rid), "callback")]
     if PermissionCode.PAYMENT_REVIEW_READ in allowed:
-        # Details also reach cash credit, for admins allowed to use it.
+        # Details reach the guarded wizard (SMS choice, cash credit) for cases one tap refuses.
         view.append(("🔎 جزئیات", callback("qpr", rid, "n"), "callback"))
     return [*rows, view]
 

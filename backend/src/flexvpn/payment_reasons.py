@@ -74,3 +74,16 @@ DECISION_ERRORS: dict[str, str] = {
     "پیدا و تأیید کنید.",
     "customer_not_found": "مشتری با این شناسه پیدا نشد یا غیرفعال است.",
 }
+
+# One-tap Telegram decisions only (payment_review.quick_decide, Stage 3A). A case one tap
+# cannot decide safely fails closed and names the guarded path that can.
+QUICK_DECISION_ERRORS: dict[str, str] = {
+    "quick_evidence_consumed": "پیامک بانکی هم‌مبلغ این پرداخت قبلاً برای پرداخت دیگری استفاده "
+    "شده است؛ ممکن است همان واریز باشد. تأیید یک‌لمسی ممکن نیست؛ از «جزئیات» یا پنل وب، "
+    "پس از بررسی مستقیم حساب بانکی تصمیم بگیرید.",
+    "quick_evidence_ambiguous": "چند پیامک بانکی هم‌مبلغ یا پیامکی مشترک با سفارش دیگری برای "
+    "این پرداخت هست. تأیید یک‌لمسی ممکن نیست؛ از «جزئیات» یا پنل وب پیامک درست را انتخاب کنید.",
+    "quick_receipt_missing": "برای این پرداخت رسیدی ثبت نشده است؛ تأیید یک‌لمسی ممکن نیست. از "
+    "«جزئیات» یا پنل وب بررسی کنید.",
+    "reason_invalid": "دلیل رد باید بین ۳ تا ۵۰۰ نویسه باشد؛ دوباره بنویسید.",
+}

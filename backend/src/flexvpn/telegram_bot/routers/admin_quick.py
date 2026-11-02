@@ -28,8 +28,8 @@ from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.inventory import SoldOut
-from flexvpn.payment_reasons import DECISION_ERRORS, REVIEW_REASON_LABELS
-from flexvpn.payment_review import DecisionInput
+from flexvpn.payment_reasons import DECISION_ERRORS, QUICK_DECISION_ERRORS, REVIEW_REASON_LABELS
+from flexvpn.payment_review import QUICK_REASON_MAX, DecisionInput, QuickAction
 from flexvpn.telegram_bot.admin_quick import (
     LOW_STOCK_UNITS,
     AdminService,
@@ -187,6 +187,10 @@ CONFLICTS = {
     "Only disabled services can be re-enabled": "فقط سرویس غیرفعال قابل فعال‌سازی است.",
     "Invalid subscription state transition": "در وضعیت فعلی سرویس این تغییر ممکن نیست.",
     "Customer unavailable": "این مشتری فعال نیست یا مسدود است.",
+    "Only reserved unpaid orders may settle": "این سفارش دیگر قابل تسویه نیست؛ از «جزئیات» یا "
+    "پنل وب (واریز به کیف پول نقدی) اقدام کنید.",
+    "Only a pending top-up may be credited": "این شارژ کیف پول دیگر باز نیست؛ از «جزئیات» یا "
+    "پنل وب اقدام کنید.",
     "No enabled provider mapping": "این پلن به سرویس‌دهنده متصل نیست.",
     "No selectable product version": "این پلن در حال حاضر قابل ارائه نیست.",
 }
@@ -197,6 +201,8 @@ class AdminQuick(StatesGroup):
     text = State()
     choose = State()
     confirm = State()
+    # «رد واریزی با دلیل»: waiting for the reason text of one review (Stage 3A).
+    quick_reason = State()
 
 
 class _Stop(Exception):
@@ -224,6 +230,8 @@ def _error_text(error: Exception) -> str:
     code = getattr(error, "code", None)
     if isinstance(code, str) and code in DECISION_ERRORS:
         return DECISION_ERRORS[code]
+    if isinstance(code, str) and code in QUICK_DECISION_ERRORS:
+        return QUICK_DECISION_ERRORS[code]
     if isinstance(error, IdempotencyConflict):
         return EXPIRED
     if isinstance(error, OperationInProgress):
@@ -1373,6 +1381,12 @@ async def show_review(
         rows.append(
             [button("🧾 مشاهدهٔ رسید (خصوصی)", callback_data=cb("adm-rc", card.id), style="primary")]
         )
+    if card.decision is None:
+        # One-tap decisions first (OD-1); the guarded wizard below stays for SMS choice,
+        # cash credit and every case a single tap refuses.
+        accept, reject = quick_buttons(card.id, notice=False)
+        rows += [accept] if "ACCEPT" in card.allowed else []
+        rows += [reject] if "REJECT" in card.allowed else []
     styles = {"ACCEPT": "success", "CASH_CREDIT": "primary", "REJECT": "danger"}
     for action in card.allowed:
         rows.append(
@@ -1627,6 +1641,148 @@ async def decision_skip_bank(
         return
     draft["bank"] = None
     await _pay_next(callback, state, card, draft)
+
+
+# ------------------------------------------------------------------ one-tap decisions (3A)
+
+# Owner decision 2026-11-01 (OD-1): «تأیید واریزی» and «رد واریزی» decide in one tap and
+# «رد واریزی با دلیل» asks only for the reason, in both payment modes. Every tap is
+# authorized, locked and idempotent in the domain (payment_review.quick_decide); a stale
+# button, a double tap or another admin's earlier decision changes nothing.
+QUICK_ACTIONS: dict[str, QuickAction] = {
+    "A": "ACCEPT",
+    "R": "REJECT",
+    "W": "REJECT_WITH_REASON",
+}
+QUICK_LABELS = {"A": "تأیید واریزی", "R": "رد واریزی", "W": "رد واریزی با دلیل"}
+QUICK_DONE = {
+    "ACCEPT": "✅ واریزی تأیید شد.",
+    "REJECT": "❌ واریزی رد شد.",
+    "REJECT_WITH_REASON": "❌ واریزی رد شد و دلیل برای مشتری ارسال می‌شود.",
+}
+QUICK_REASON_PROMPT = (
+    "<b>رد واریزی با دلیل</b>\n"
+    f"دلیل رد را در یک پیام بنویسید (حداکثر {QUICK_REASON_MAX} نویسه). همین متن به مشتری "
+    "نمایش داده می‌شود؛ اطلاعات داخلی ننویسید."
+)
+
+
+def quick_buttons(review_id: UUID, *, notice: bool = True) -> list[list[InlineKeyboardButton]]:
+    """Exactly the three one-tap decisions: approve on its own row, the two rejections below."""
+    suffix = ("n",) if notice else ()
+    return [
+        [
+            button(
+                QUICK_LABELS["A"], callback_data=cb("qk", review_id, "A", *suffix), style="success"
+            )
+        ],
+        [
+            button(
+                QUICK_LABELS["R"], callback_data=cb("qk", review_id, "R", *suffix), style="danger"
+            ),
+            button(
+                QUICK_LABELS["W"], callback_data=cb("qk", review_id, "W", *suffix), style="danger"
+            ),
+        ],
+    ]
+
+
+def _quick_error(error: Exception) -> str:
+    if isinstance(error, IdempotencyConflict):
+        # The same admin's earlier tap on this review already decided it differently.
+        return DECISION_ERRORS["already_decided"]
+    if isinstance(error, SoldOut):
+        return DECISION_ERRORS["plan_sold_out"]
+    return _error_text(error)
+
+
+async def _quick_run(
+    bot_domain: BotDomain,
+    customer: VerifiedCustomerPrincipal,
+    review_id: UUID,
+    action: QuickAction,
+    reason: str | None = None,
+) -> str | None:
+    """Run one decision; the Persian error text, or None on success."""
+    try:
+        await asyncio.to_thread(bot_domain.quick_decide, customer, review_id, action, reason)
+    except (*DENIED_ERRORS, LookupError, ValueError) as error:
+        return _quick_error(error)
+    return None
+
+
+@router.callback_query(F.data.startswith("qk:"))
+async def quick_decision(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        (packed, letter), notice = _notice_origin(callback, "qk", 2)
+        action = QUICK_ACTIONS[letter]
+        review_id = unpack_uuid(packed)
+    except (ValueError, KeyError):
+        await answer(callback, INVALID, show_alert=True)
+        return
+    if action == "REJECT_WITH_REASON":
+        try:
+            await asyncio.to_thread(bot_domain.quick_reason_open, customer, review_id)
+        except (*DENIED_ERRORS, LookupError, ValueError) as error:
+            await answer(callback, _quick_error(error), show_alert=True)
+            return
+        nonce = new_nonce()
+        await state.set_state(AdminQuick.quick_reason)
+        await state.update_data(qk={"review": str(review_id), "id": nonce})
+        # The notice stays untouched; the prompt is a new message below it.
+        target = await _from_notice(callback) if notice else callback
+        markup = keyboard([[button("انصراف", callback_data=f"qkc:{nonce}")]])
+        await _render(target, QUICK_REASON_PROMPT, markup)
+        return
+    failure = await _quick_run(bot_domain, customer, review_id, action)
+    await answer(callback, failure or QUICK_DONE[action], show_alert=failure is not None)
+
+
+@router.callback_query(F.data.startswith("qkc:"))
+async def quick_reason_cancel(callback: CallbackQuery, state: FSMContext) -> None:
+    try:
+        (nonce,) = _parts(callback, "qkc", 1)
+        valid_nonce(nonce)
+    except ValueError:
+        await answer(callback, INVALID, show_alert=True)
+        return
+    draft = (await state.get_data()).get("qk")
+    if not isinstance(draft, dict) or draft.get("id") != nonce:
+        await answer(callback, EXPIRED, show_alert=True)
+        return
+    await state.set_state(None)
+    await state.update_data(qk=None)
+    await answer(callback)
+    await edit_or_send(callback, "لغو شد؛ تصمیمی ثبت نشد.", None)
+
+
+@router.message(AdminQuick.quick_reason)
+async def quick_reason_text(
+    message: Message,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    draft = (await state.get_data()).get("qk")
+    if not isinstance(draft, dict) or not isinstance(draft.get("review"), str):
+        await state.set_state(None)
+        return
+    review_id = UUID(draft["review"])
+    failure = await _quick_run(
+        bot_domain, customer, review_id, "REJECT_WITH_REASON", message.text or ""
+    )
+    if failure == QUICK_DECISION_ERRORS["reason_invalid"]:
+        # Still waiting for a usable reason for the same review.
+        await message.answer(failure)
+        return
+    await state.set_state(None)
+    await state.update_data(qk=None)
+    await message.answer(failure or QUICK_DONE["REJECT_WITH_REASON"])
 
 
 # ------------------------------------------------------------------ free service creation

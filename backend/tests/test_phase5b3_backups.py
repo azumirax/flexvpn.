@@ -17,7 +17,7 @@ from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_orders_wallet import data, make_order  # noqa: F401
-from test_payments import PDF, setup, submit  # noqa: F401
+from test_payments import RECEIPT, setup, submit  # noqa: F401
 
 from flexvpn import backups, orders, payments
 from flexvpn.access import PermissionCode as P
@@ -93,7 +93,7 @@ def settled_bank_order(engine, setup, data, owner):
             s, data.actor, order.id, key=str(uuid4()), verification=availability(s, order.id)
         )
     # Receipt evidence is single-use by checksum, so each synthetic receipt is distinct.
-    submit(engine, setup, data, attempt, key=str(uuid4()), content=PDF + uuid4().bytes)
+    submit(engine, setup, data, attempt, key=str(uuid4()), content=RECEIPT + uuid4().bytes)
     with Session(engine) as s, s.begin():
         attempt_id = s.scalar(select(PaymentAttempt.id).where(PaymentAttempt.order_id == order.id))
         reevaluate_attempt(s, attempt_id)

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_customer_payment_sessions import exchange, payment_browser  # noqa: F401
-from test_payments import PDF, attempt, data, setup  # noqa: F401
+from test_payments import RECEIPT, attempt, data, setup  # noqa: F401
 from test_phase6_wallet import TOPUP, TRANSFER, configure_wallet, review_for, topup_attempt
 
 from flexvpn import customer_wallet
@@ -29,10 +29,10 @@ def _auth(credential: str) -> dict[str, str]:
 def _receipt(browser, credential, path="/customer/payment/receipt", idem=None):
     return browser.post(
         path,
-        content=PDF,
+        content=RECEIPT,
         headers={
             **_auth(credential),
-            "Content-Type": "application/pdf",
+            "Content-Type": "image/png",
             "Idempotency-Key": idem or str(uuid4()),
         },
     )

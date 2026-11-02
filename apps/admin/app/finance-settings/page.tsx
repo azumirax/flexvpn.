@@ -6,7 +6,7 @@ import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
-import { MAX_UPLIFT_TOMAN, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
+import { MAX_UPLIFT_TOMAN, RECEIPT_TYPES, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
 import { bpsToPercent, exactTomanToRials, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
@@ -128,9 +128,9 @@ function PaymentSettings() {
                 <Field label="حداکثر حجم رسید (مگابایت)"><input dir="ltr" inputMode="numeric" value={current.receiptMb} onChange={(e) => set({ receiptMb: e.target.value })} /></Field>
               </div>
               <div className="row">
-                {Object.entries(TYPE_LABELS).map(([type, text]) => (
+                {RECEIPT_TYPES.map((type) => (
                   <label key={type} className="check">
-                    <input type="checkbox" checked={current.types.includes(type)} onChange={(e) => set({ types: e.target.checked ? [...current.types, type] : current.types.filter((t) => t !== type) })} /> {text}
+                    <input type="checkbox" checked={current.types.includes(type)} onChange={(e) => set({ types: e.target.checked ? [...current.types, type] : current.types.filter((t) => t !== type) })} /> {TYPE_LABELS[type] ?? type}
                   </label>
                 ))}
               </div>

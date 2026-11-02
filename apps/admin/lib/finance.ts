@@ -170,7 +170,9 @@ export interface PaymentPolicyForm {
   types: string[];
 }
 
-const RECEIPT_TYPES = ["image/jpeg", "image/png", "application/pdf"];
+// New receipt uploads accept images only (owner decision 2026-11-01, spec §4.5); the backend
+// refuses PDF in new policy versions, while stored PDF receipts stay viewable.
+export const RECEIPT_TYPES = ["image/jpeg", "image/png"];
 
 export const MAX_UPLIFT_TOMAN = 1_500;
 

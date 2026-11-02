@@ -889,6 +889,31 @@ class AdminQuickMixin:
             admin = self._admin(session, actor)
             payment_review.decide_review(session, admin, review_id, data, key=key)
 
+    def quick_decide(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        review_id: UUID,
+        action: payment_review.QuickAction,
+        reason: str | None = None,
+    ) -> None:
+        """One-tap decision from a review notice (Stage 3A); the domain rechecks everything."""
+        with Session(self.engine) as session, session.begin():
+            admin = self._admin(session, actor)
+            payment_review.quick_decide(session, admin, review_id, action, reason=reason)
+
+    def quick_reason_open(self, actor: VerifiedCustomerPrincipal, review_id: UUID) -> None:
+        """Before asking for a rejection reason: the admin may reject and nobody decided yet."""
+        from flexvpn import sms_config
+
+        with Session(self.engine) as session, session.begin():
+            admin = self._admin(session, actor)
+            sms_config.authorize(session, admin, PermissionCode.PAYMENT_REJECT)
+            review = session.get(PaymentReview, review_id)
+            if review is None:
+                raise LookupError("Review not found")
+            if review.decision is not None:
+                raise payment_review.DecisionConflict("already_decided")
+
     # ------------------------------------------------------------------ wallets
 
     def wallet_card(self, actor: VerifiedCustomerPrincipal, user_id: UUID) -> WalletCard:
