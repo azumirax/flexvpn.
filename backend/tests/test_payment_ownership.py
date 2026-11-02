@@ -2,7 +2,6 @@
 """Owner rules 2026-10-20: 1,500-toman ceiling, fresh-first quotes, exact 15-minute ownership."""
 
 import random
-import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -67,13 +66,14 @@ def test_database_rejects_uplift_above_ceiling(engine, setup):
 
 
 def test_fresh_amount_preferred_and_engaged_prior_holder_ranked_last(
-    engine, setup, data, phase2_owner
+    engine, setup, data, phase2_owner, db_clock
 ):
     configure(engine, phase2_owner, window_seconds=1, max_uplift_toman=3)
+    db_clock.freeze()
     with Session(engine) as session, session.begin():
         engaged, abandoned = attempt(session, data)[1], attempt(session, data)[1]
     assert (engaged.uplift_rial, abandoned.uplift_rial) == (10, 20)
-    time.sleep(1.05)
+    db_clock.advance(1)  # exactly at both deadlines
     with Session(engine) as session, session.begin():
         payments.create_late_claim(session, data.actor, engaged.public_token, key="late")
     configure(engine, phase2_owner, max_uplift_toman=3)
@@ -81,13 +81,17 @@ def test_fresh_amount_preferred_and_engaged_prior_holder_ranked_last(
     assert uplifts(engine, data, 3) == [30, 20, 10]
 
 
-def test_amount_reusable_exactly_at_deadline_without_worker(engine, setup, data, phase2_owner):
+def test_amount_reusable_exactly_at_deadline_without_worker(
+    engine, setup, data, phase2_owner, db_clock
+):
     configure(engine, phase2_owner, window_seconds=1, max_uplift_toman=1)
+    db_clock.freeze()
     with Session(engine) as session, session.begin():
         _, first = attempt(session, data)
+    db_clock.advance(0.999)  # one millisecond before the deadline the amount is still held
     with Session(engine) as session, session.begin(), pytest.raises(payments.PaymentUnavailable):
         attempt(session, data)
-    time.sleep(1.05)
+    db_clock.advance(0.001)  # exactly at the deadline
     with Session(engine) as session, session.begin():
         _, second = attempt(session, data)
     assert second.expected_amount_rial == first.expected_amount_rial

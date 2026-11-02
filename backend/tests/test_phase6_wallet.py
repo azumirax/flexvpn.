@@ -1,7 +1,6 @@
 # ruff: noqa: F811
 """Phase 6: wallet top-up (+bonus), transfers, acknowledgment and payment-support handoff."""
 
-import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier
@@ -523,7 +522,9 @@ def _attempt_id(engine, view) -> UUID:
         )
 
 
-def test_acknowledgement_reading_time_threshold_and_settings(engine, setup, data, phase2_owner):
+def test_acknowledgement_reading_time_threshold_and_settings(
+    engine, setup, data, phase2_owner, db_clock
+):
     with Session(engine) as session, session.begin():
         save_configuration(
             session,
@@ -547,7 +548,7 @@ def test_acknowledgement_reading_time_threshold_and_settings(engine, setup, data
     with Session(engine) as session, session.begin():
         # Repeat visits keep the original start time instead of restarting the timer.
         checkout_experience.present_acknowledgement(session, data.actor, attempt_id)
-    time.sleep(1.1)
+    db_clock.advance(1.1)
     with Session(engine) as session, session.begin():
         assert checkout_experience.acknowledge(session, data.actor, attempt_id).acknowledged
         checkout_experience.require_acknowledged(session, data.actor.user_id, attempt_id)
