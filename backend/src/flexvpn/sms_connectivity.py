@@ -239,35 +239,29 @@ def refresh(session: Session) -> None:
 
 
 def render(session: Session, incident: SmsConnectivityIncident) -> str:
-    from flexvpn.telegram_bot.formatting import clock, jalali_date
+    """#50C: two or three short lines. Times are Tehran HH:MM from recorded server contacts;
+    the detection time is the server's inference, not the physical moment of the outage
+    (details stay in Admin). Episode rules and the one edited message are unchanged."""
+    from flexvpn.telegram_bot.formatting import hour_minute
 
     device = session.get(SmsDevice, incident.device_id)
     label = device.label if device else "—"
-    offline = policy(session).heartbeat_offline_seconds
+    count = incident.outage_count
     if incident.closed_reason == "STABLE":
-        head = f"✅ ارتباط گوشی پیامک «{label}» ۶۰ دقیقه پایدار ماند؛ این دوره بسته شد."
-    elif incident.closed_reason == "DISABLED":
-        head = f"⏹ گوشی پیامک «{label}» به دست مدیر غیرفعال شد؛ پایش این دوره پایان یافت."
-    elif incident.state == "OFFLINE":
-        head = f"📵 ارتباط گوشی پیامک «{label}» قطع است (استنباط سرور)."
-    else:
-        head = f"✅ ارتباط گوشی پیامک «{label}» دوباره برقرار شد."
-    lines = [head, f"تاریخ: {jalali_date(incident.opened_at)}"]
-    if incident.last_contact_before_at is not None:
-        lines.append(f"آخرین ارتباط پیش از قطع: {clock(incident.last_contact_before_at)}")
-    lines.append(
-        f"قطع استنباطی (بیش از {offline} ثانیه بی‌ارتباطی) از: {clock(incident.last_offline_at)}"
+        return f"✅ گوشی {label} — 60 دقیقه پایدار؛ دوره بسته شد\nقطعی‌های دوره: {count}"
+    if incident.closed_reason == "DISABLED":
+        return f"⏹ گوشی {label} — به دست مدیر غیرفعال شد\nقطعی‌های دوره: {count}"
+    if incident.state == "OFFLINE":
+        times = [f"تشخیص: {hour_minute(incident.last_offline_at)}"]
+        if incident.last_contact_before_at is not None:
+            times.insert(0, f"آخرین ارتباط: {hour_minute(incident.last_contact_before_at)}")
+        return f"📵 گوشی {label} — قطع احتمالی\n{' | '.join(times)}\nقطعی‌های این دوره: {count}"
+    resumed = (
+        f"وصل مجدد: {hour_minute(incident.last_resumed_at)} | "
+        if incident.last_resumed_at is not None
+        else ""
     )
-    if incident.state == "RESUMED" and incident.last_resumed_at is not None:
-        lines.append(f"ارتباط دوباره: {clock(incident.last_resumed_at)}")
-    lines.append(f"شمار قطع‌ها در این دوره: {incident.outage_count}")
-    lines.append(
-        "زمان دقیق قطع فیزیکی معلوم نیست؛ زمان‌ها از ارتباط‌های ثبت‌شده در سرور و به وقت تهران است."
-    )
-    if incident.closed_at is None:
-        lines.append("قطع و وصل‌های بعدی تا ۶۰ دقیقه ارتباط پایدار در همین پیام به‌روز می‌شود.")
-    lines.append("تأیید پرداخت‌ها به این وضعیت وابسته نیست.")
-    return "\n".join(lines)
+    return f"✅ گوشی {label} — متصل\n{resumed}قطعی‌های دوره: {count}"
 
 
 @dataclass(frozen=True)
