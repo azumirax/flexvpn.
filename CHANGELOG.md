@@ -8,6 +8,12 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Changed
+- Stage 4B (#50A, owner decision 2026-11-02, spec §4.8): status messages (trial/service ready,
+  first connection, link changed, Admin "resolved" follow-ups) leave the chat 3 hours after
+  delivery instead of 12 (`FLEXVPN_CHAT_STATUS_RETENTION_SECONDS` default 10800; an install that
+  sets the variable keeps its value). The payment-rejection notice is still always delivered;
+  its chat copy is removed 1 hour after delivery (`FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS`,
+  default 3600). Messages scheduled before the upgrade keep their time.
 - Stage 4B (#50C): phone connectivity notices are two or three short lines (device and state,
   last contact and detection time, outage count); episode logic is unchanged.
 - Stage 4A (#51): shorter checkout. «خرید سرویس» lists the categories; the plan screen and the

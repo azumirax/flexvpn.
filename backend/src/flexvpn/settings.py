@@ -48,9 +48,12 @@ class Settings(BaseSettings):
     # P5 chat hygiene: how long routine bot messages stay before deletion. "short" covers
     # acknowledgements of an action the customer is doing (service deleted, QR, input errors);
     # "status" covers outcomes also visible in Services (trial/service ready, first connection,
-    # link changed). Both stay below Telegram's 48-hour deletion window.
+    # link changed); default 3 hours (owner decision 2026-11-02, was 12). "rejection" is the
+    # chat copy of a rejected payment (#50A), 1 hour after delivery. All stay below Telegram's
+    # 48-hour deletion window.
     chat_short_retention_seconds: int = Field(default=600, ge=60, le=3600)
-    chat_status_retention_seconds: int = Field(default=43_200, ge=600, le=165_600)
+    chat_status_retention_seconds: int = Field(default=10_800, ge=600, le=165_600)
+    chat_rejection_retention_seconds: int = Field(default=3_600, ge=600, le=165_600)
 
     @field_validator("admin_session_origins")
     @classmethod
