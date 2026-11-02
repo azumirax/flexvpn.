@@ -98,11 +98,50 @@ def publish_sms_policy(session: Session, actor: AuthenticatedAdmin, data: SmsPol
     if current:
         current.is_current = False
         session.flush()
+    previous = SmsPolicyInput.model_validate(current.settings) if current else SmsPolicyInput()
     row = SmsPolicy(settings=data.model_dump())
     session.add(row)
     session.flush()
     audit(session, actor, AuditTarget.SMS_POLICY, row.id)
+    if previous.verification_mode == "SMS_ASSISTED" and data.verification_mode == "MANUAL":
+        _queue_manual_reviews(session, row.id)
     return row.id
+
+
+def _queue_manual_reviews(session: Session, policy_id: UUID) -> None:
+    """SMS_ASSISTED → MANUAL: a timely receipt that was waiting for its bank SMS becomes a
+    manual review now instead of at its deadline (owner decision 2026-11-01, Stage 3A).
+
+    Only durable re-evaluation intents are queued, in this transaction; the payment worker
+    applies them under the same pipeline lock as matching, where a decided review or a paid
+    attempt is never reopened, so nothing can settle twice. Switching back keeps every open
+    review and its evidence as they are."""
+    from flexvpn.models import PaymentAttempt, PaymentReceipt, PaymentReview
+    from flexvpn.outbox import enqueue
+
+    decided = (
+        select(PaymentReview.id)
+        .where(PaymentReview.attempt_id == PaymentAttempt.id, PaymentReview.decision.is_not(None))
+        .exists()
+    )
+    receipt = select(PaymentReceipt.id).where(PaymentReceipt.attempt_id == PaymentAttempt.id)
+    for attempt_id in session.scalars(
+        select(PaymentAttempt.id)
+        .where(
+            PaymentAttempt.status.in_(("awaiting_evidence", "evidence_submitted")),
+            receipt.exists(),
+            ~decided,
+        )
+        .order_by(PaymentAttempt.created_at, PaymentAttempt.id)
+    ):
+        enqueue(
+            session,
+            event_type="payment.reevaluate",
+            aggregate_type="payment_attempt",
+            aggregate_id=attempt_id,
+            payload={"attempt_id": str(attempt_id), "reason": "manual_mode"},
+            deduplication_key=f"mode.manual.{policy_id}.{attempt_id}",
+        )
 
 
 def store_signing_key(files: FileService, secret: SecretStr) -> UUID:

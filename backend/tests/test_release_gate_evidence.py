@@ -17,7 +17,7 @@ from test_inventory import configure as stock
 from test_inventory import sale
 from test_orders_wallet import credit
 from test_payment_decisions import accept, decide, review_for
-from test_payments import PDF, configure, data, expired, setup, submit  # noqa: F401
+from test_payments import RECEIPT, configure, data, expired, setup, submit  # noqa: F401
 from test_sms_settlement import (  # noqa: F401
     KEY,
     body,
@@ -115,7 +115,7 @@ def reopened_order(engine, setup, data, phase2_owner, monkeypatch):
                 verification=availability(session, order.id),
             )
     assert fresh.expected_amount_rial != old.expected_amount_rial
-    submit(engine, setup, data, fresh, key="fresh-receipt", content=PDF + b"\nfresh transfer")
+    submit(engine, setup, data, fresh, key="fresh-receipt", content=RECEIPT + b"\nfresh transfer")
     return order, old, old_review, fresh
 
 

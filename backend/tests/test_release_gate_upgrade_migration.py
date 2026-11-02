@@ -20,7 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_broadcast_stop import broadcast, stop
 from test_payment_decisions import accept, decide, review_for
-from test_payments import PDF, attempt, configure, data, expired, setup, submit  # noqa: F401
+from test_payments import RECEIPT, attempt, configure, data, expired, setup, submit  # noqa: F401
 from test_sms_settlement import body, deliver, new_attempt, sms_setup  # noqa: F401
 
 from flexvpn import customer_controls, orders, payments, sms_gateway
@@ -214,7 +214,7 @@ def test_upgrade_from_0027_keeps_in_flight_payments_and_history(
         _, over = new_attempt(engine, data, monkeypatch)
     assert over.uplift_rial > 15_000
     # Distinct receipt bytes: a reused receipt would rightly go to review instead.
-    submit(engine, setup, data, over, key="over", content=PDF + b"\nover")
+    submit(engine, setup, data, over, key="over", content=RECEIPT + b"\nover")
     with monkeypatch.context() as patch:
         patch.setattr(sms_gateway, "observe", lambda *args, **kwargs: None)  # no #44 at 0027
         deliver(engine, setup, sms_setup, body=body(over.expected_amount_rial), process=False)
@@ -241,7 +241,7 @@ def test_upgrade_from_0027_keeps_in_flight_payments_and_history(
     with Session(engine) as session, session.begin():
         _, waiting = attempt(session, data)  # timely receipt, then an SMS outage
         _, idle = attempt(session, data)  # no receipt; the worker is down at its deadline
-    submit(engine, setup, data, waiting, key="waiting", content=PDF + b"\nwaiting")
+    submit(engine, setup, data, waiting, key="waiting", content=RECEIPT + b"\nwaiting")
     pre_ceiling_policy(engine)  # the active policy at upgrade time is above the ceiling
     lapse(engine, waiting, idle)
     assert state(engine, waiting)[::2] == ("held", "evidence_submitted")
@@ -310,7 +310,7 @@ def test_receipt_exclusion_history_refuses_downgrade_below_0028(
     decide(engine, actor, review_for(engine, first), "first", **accept(first))
     _, second = new_attempt(engine, data, monkeypatch)
     reused = submit(engine, setup, data, second, key="second")
-    submit(engine, setup, data, second, key="fresh", content=PDF + b"\nseparate")
+    submit(engine, setup, data, second, key="fresh", content=RECEIPT + b"\nseparate")
     reason = "Bank statement shows a separate deposit"
     rid = review_for(engine, second)
     decide(

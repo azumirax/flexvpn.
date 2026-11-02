@@ -42,7 +42,7 @@ from flexvpn.models import (
     ServiceOrder,
     WalletTopup,
 )
-from flexvpn.payment_config import MAX_UPLIFT_RIAL, read_transfer_details
+from flexvpn.payment_config import MAX_UPLIFT_RIAL, UPLOAD_RECEIPT_TYPES, read_transfer_details
 from flexvpn.sms_readiness import destination_readiness, needs_manual_review
 from flexvpn.storage import FileService
 
@@ -765,10 +765,8 @@ def _receipt_context(
 
 
 def _content_matches(content: bytes, content_type: str) -> bool:
-    return (
-        (content_type == "image/png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
-        or (content_type == "image/jpeg" and content.startswith(b"\xff\xd8\xff"))
-        or (content_type == "application/pdf" and content.startswith(b"%PDF-"))
+    return (content_type == "image/png" and content.startswith(b"\x89PNG\r\n\x1a\n")) or (
+        content_type == "image/jpeg" and content.startswith(b"\xff\xd8\xff")
     )
 
 
@@ -796,7 +794,11 @@ def submit_receipt(
         policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
         assert policy is not None
         maximum = policy.receipt_max_bytes
-        allowed_types = tuple(policy.receipt_content_types)
+        # A policy version published before 2026-11-01 may still list PDF: new uploads are
+        # images only, for every entry point (payment page, late receipt, bot).
+        allowed_types = tuple(
+            kind for kind in policy.receipt_content_types if kind in UPLOAD_RECEIPT_TYPES
+        )
     content = source.read(maximum + 1)
     if not 0 < len(content) <= maximum or content_type not in allowed_types:
         raise ValueError("Receipt file size or type is not permitted")

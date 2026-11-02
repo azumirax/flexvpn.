@@ -115,8 +115,10 @@ python3 -I scripts/docs/check_links.py
    purchases, OTPs, balance or unparsed messages) is recorded without financial effect and never
    settles. A qualifying credit that fails any gate or has several candidates goes to manual
    review; one with no exact-amount candidate stays an unmatched deposit for guarded admin
-   reconciliation. In MANUAL_REVIEW mode SMS plays no role: an authorized admin's audited
-   decision, after checking the bank, settles or rejects (spec §4.5).
+   reconciliation. In MANUAL_REVIEW mode SMS never settles: an authorized admin's audited
+   decision, after checking the bank, settles or rejects (spec §4.5). One-tap decisions exist in
+   both modes; linked SMS stays single-use evidence, and ambiguous or already consumed evidence
+   fails closed to the guarded path (spec §4.6, `payment_review.quick_decide`).
 8. Never quote below the configured price. The uplift ceiling is 1,500 toman (spec §4.3);
    raising it is a policy change, not a code edit. `payment_config.MAX_UPLIFT_TOMAN` is
    authoritative (policy validation and the quote clamp in `payments.py`);

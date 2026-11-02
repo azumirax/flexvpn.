@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
-from test_payments import PDF, expired, setup  # noqa: F401
+from test_payments import PDF, RECEIPT, expired, setup  # noqa: F401
 from ui_helpers import plain
 
 from flexvpn.access import PermissionCode
@@ -287,7 +287,9 @@ def test_late_receipt_handler_rejects_untrusted_content(monkeypatch):
     domain = SimpleNamespace(submit_late_receipt=MagicMock())
     asyncio.run(commerce.late_payment_receipt(message, object(), ACTOR, domain, state))
     domain.submit_late_receipt.assert_not_called()
-    assert "PDF" in message.answer.await_args.args[0]
+    # New receipts are JPEG/PNG only (spec §4.5); the refusal says so.
+    assert "PNG" in message.answer.await_args.args[0]
+    assert "PDF" not in message.answer.await_args.args[0]
 
 
 def test_late_payment_claim_and_manual_receipt(
@@ -303,8 +305,11 @@ def test_late_payment_claim_and_manual_receipt(
     domain.create_late_claim(data.actor, order.id)
     domain.create_late_claim(data.actor, order.id)
     assert domain.late_state(data.actor, order.id) == LateState(True, True)
-    domain.submit_late_receipt(data.actor, order.id, PDF, "application/pdf", "tg-late:1:2")
-    domain.submit_late_receipt(data.actor, order.id, PDF, "application/pdf", "tg-late:1:2")
+    # A PDF late receipt is refused before anything is stored (spec §4.5).
+    with pytest.raises(ValueError):
+        domain.submit_late_receipt(data.actor, order.id, PDF, "application/pdf", "tg-late:1:1")
+    domain.submit_late_receipt(data.actor, order.id, RECEIPT, "image/png", "tg-late:1:2")
+    domain.submit_late_receipt(data.actor, order.id, RECEIPT, "image/png", "tg-late:1:2")
     with Session(engine) as session:
         assert len(list(session.scalars(select(LatePaymentClaim)))) == 1
         receipts = list(session.scalars(select(PaymentReceipt)))

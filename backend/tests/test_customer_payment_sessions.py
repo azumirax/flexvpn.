@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
-from test_payments import PDF, attempt, setup  # noqa: F401
+from test_payments import RECEIPT, attempt, setup  # noqa: F401
 
 from flexvpn.api import create_app
 from flexvpn.bootstrap import save_config
@@ -304,9 +304,9 @@ def test_payment_api_checkout_and_receipt_require_scoped_session(payment_browser
     assert (
         payment_browser.post(
             "/customer/payment/receipt",
-            content=PDF,
+            content=RECEIPT,
             headers={
-                "Content-Type": "application/pdf",
+                "Content-Type": "image/png",
                 "Idempotency-Key": "phase4-missing-session",
             },
         ).status_code
@@ -403,10 +403,10 @@ def test_receipt_api_uses_only_session_attempt_and_never_foreign_query_target(
     credential = session_response.json()["credential"]
     response = payment_browser.post(
         f"/customer/payment/receipt?checkout={foreign_payment.public_token}",
-        content=PDF,
+        content=RECEIPT,
         headers={
             "Authorization": f"Bearer {credential}",
-            "Content-Type": "application/pdf",
+            "Content-Type": "image/png",
             "Idempotency-Key": "phase4-owner-receipt",
         },
     )
@@ -447,10 +447,10 @@ def test_receipt_api_lookup_or_access_loss_is_unauthorized_not_server_error(
         monkeypatch.setattr(customer_payment_api, "submit_receipt", fail)
         response = payment_browser.post(
             "/customer/payment/receipt",
-            content=PDF,
+            content=RECEIPT,
             headers={
                 "Authorization": f"Bearer {credential}",
-                "Content-Type": "application/pdf",
+                "Content-Type": "image/png",
                 "Idempotency-Key": f"phase4-{type(failure).__name__}",
             },
         )

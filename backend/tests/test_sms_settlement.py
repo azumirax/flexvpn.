@@ -14,7 +14,7 @@ from paid_fixtures import availability
 from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from test_payments import attempt, data, setup, submit  # noqa: F401
+from test_payments import RECEIPT, attempt, data, setup, submit  # noqa: F401
 
 from flexvpn import payments, sms_gateway
 from flexvpn.models import (
@@ -707,7 +707,7 @@ def test_late_window_new_purchase_and_old_sms_cannot_settle(
         assert payments.new_purchase(session, data.actor, old.public_token, key="new") == fresh
     submit(engine, setup, data, old, kind="late")
     submit(
-        engine, setup, data, old, kind="late", key="more", content=b"%PDF-1.4 additional evidence"
+        engine, setup, data, old, kind="late", key="more", content=RECEIPT + b" additional evidence"
     )
     deliver(engine, setup, sms_setup, body=body(old.expected_amount_rial))
     with Session(engine) as session:
@@ -880,7 +880,9 @@ def test_late_sms_claims_existing_manual_payment_without_second_effect(
         assert claim and count(session, AcceptedPayment) == 1
         assert session.get(SmsProcessing, event).outcome == "ATTACHED_TO_PAYMENT"
     _, other = new_attempt(engine, data, monkeypatch)
-    submit(engine, setup, data, other, key="other-receipt", content=b"%PDF-1.4 different transfer")
+    submit(
+        engine, setup, data, other, key="other-receipt", content=RECEIPT + b" different transfer"
+    )
     with Session(engine) as session, session.begin():
         aid = session.scalar(
             select(PaymentAttempt.id).where(PaymentAttempt.public_token == other.public_token)
@@ -1095,7 +1097,7 @@ def test_protected_http_health_shadow_and_receipt(
         assert raw_response.json()["payload"]["sender"] == "+989000000000"
         assert raw_response.headers["cache-control"] == "no-store"
         response = client.get(f"/admin/payments/reviews/{rid}/receipts/{receipt.id}")
-        assert response.status_code == 200 and response.content.startswith(b"%PDF")
+        assert response.status_code == 200 and response.content.startswith(b"\x89PNG")
         assert client.get(f"/admin/payments/reviews/{rid}/receipts/{uuid4()}").status_code == 404
         assert client.post(f"/admin/payments/reviews/{rid}/decision", json={}).status_code == 403
         raw = raw_event(body=body(10000))

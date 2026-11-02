@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from test_payments import PDF, data, setup, submit  # noqa: F401
+from test_payments import RECEIPT, data, setup, submit  # noqa: F401
 from test_sms_settlement import body, count, deliver, new_attempt, sms_setup  # noqa: F401
 
 from flexvpn.models import (
@@ -93,7 +93,7 @@ def test_reused_receipt_is_excluded_only_explicitly_with_a_reason(
     reason = "Bank statement shows a separate deposit"
     only = accept(second, excluded_receipt_ids=(reused.id,), exclusion_reason=reason)
     assert conflict(engine, actor, rid, "only", **only) == "receipt_required"
-    fresh = submit(engine, setup, data, second, key="fresh", content=PDF + b"\nseparate")
+    fresh = submit(engine, setup, data, second, key="fresh", content=RECEIPT + b"\nseparate")
     with Session(engine) as session, session.begin():
         assert read_review(session, actor, rid).receipt_reused == [reused.id]
     cases = [
@@ -151,7 +151,7 @@ def test_other_amount_credit_is_never_review_evidence(
     _, x = new_attempt(engine, data, monkeypatch)
     _, y = new_attempt(engine, data, monkeypatch)
     submit(engine, setup, data, x)
-    submit(engine, setup, data, y, key="y", content=PDF + b"\ny")
+    submit(engine, setup, data, y, key="y", content=RECEIPT + b"\ny")
     amount = (x.expected_amount_rial // 10 + 2) * 10
     event = deliver(engine, setup, sms_setup, body=body(amount))
     with Session(engine) as session, session.begin():

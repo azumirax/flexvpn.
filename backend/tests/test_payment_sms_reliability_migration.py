@@ -10,7 +10,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_deposit_attribution import code, deliver_unmatched, reconcile
 from test_payment_decisions import accept, decide, review_for, stored_attempt
-from test_payments import PDF, data, setup, submit  # noqa: F401
+from test_payments import RECEIPT, data, setup, submit  # noqa: F401
 from test_release_gate_upgrade_migration import CONFIG, FINANCIAL, snapshot, version
 from test_sms_settlement import body, count, deliver, new_attempt, sms_setup  # noqa: F401
 
@@ -82,7 +82,7 @@ def test_every_consumption_path_spends_an_sms_exactly_once(
 
     # 2. Review ACCEPT with its exact-amount SMS (creation-minute credit: never AUTO).
     _, accepted = new_attempt(engine, data, monkeypatch)
-    submit(engine, setup, data, accepted, key="accepted", content=PDF + b"\naccepted")
+    submit(engine, setup, data, accepted, key="accepted", content=RECEIPT + b"\naccepted")
     created = stored_attempt(engine, accepted).created_at
     accept_event = deliver(
         engine, setup, sms_setup, body=body(accepted.expected_amount_rial, at=created)
@@ -93,7 +93,7 @@ def test_every_consumption_path_spends_an_sms_exactly_once(
 
     # 3. Review CASH_CREDIT with its exact-amount SMS.
     _, credited = new_attempt(engine, data, monkeypatch)
-    submit(engine, setup, data, credited, key="credited", content=PDF + b"\ncredited")
+    submit(engine, setup, data, credited, key="credited", content=RECEIPT + b"\ncredited")
     created = stored_attempt(engine, credited).created_at
     cash_event = deliver(
         engine, setup, sms_setup, body=body(credited.expected_amount_rial, at=created)

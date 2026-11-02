@@ -1,0 +1,95 @@
+{
+ "id": "W06",
+ "group": "attribution",
+ "title": "reused amount: Ali pays late, Reza holds it with a timely receipt (T08 shape)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "Ali": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "dc8cd76b-ec0e-4cb9-b0fd-161d8db45d7d",
+   "deadline": 900.0,
+   "manual": false
+  },
+  "Reza": {
+   "ok": true,
+   "at": 960,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "dc8cd76b-ec0e-4cb9-b0fd-161d8db45d7d",
+   "deadline": 1860.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "ali-late": {
+   "owner": "Ali",
+   "tau": 1020,
+   "sms": 1025,
+   "event": "b121aa8c-dd80-441f-8a27-f52a06745b14",
+   "processed": true,
+   "ms": 60.26,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:Reza"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Reza": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "cards": [
+  "dc8cd76b-ec0e-4cb9-b0fd-161d8db45d7d"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "Reza": {
+   "processed": true,
+   "ms": 225.83,
+   "statements": 111
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Reza": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "Reza": 0
+ },
+ "settlements": {
+  "Ali": 0,
+  "Reza": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "ali-late": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

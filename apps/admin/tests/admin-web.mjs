@@ -764,11 +764,13 @@ assert.equal(bpsToPercent(500), "5");
   assert.deepEqual(buildDecision({ ...excluded, action: "REJECT", exclusionReason: "Separate deposit" }, 1).payload, { action: "REJECT", note: "بررسی شد" });
 }
 {
-  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf", "evil/type"] });
+  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf", "image/png", "evil/type"] });
   assert.deepEqual(policy.payload, {
     window_seconds: 900, sms_grace_seconds: 0, late_window_seconds: 3600, initial_uplift_toman: 0, step_toman: 5,
-    max_uplift_toman: 15, receipt_max_bytes: 8_000_000, receipt_content_types: ["application/pdf"],
+    max_uplift_toman: 15, receipt_max_bytes: 8_000_000, receipt_content_types: ["image/png"],
   });
+  // New receipt uploads are images only (spec §4.5): a PDF-only policy is refused.
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf"] }).ok, false);
   assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
   assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
   // Owner ceiling: 1,500 toman is accepted, anything above is rejected (never clamped).

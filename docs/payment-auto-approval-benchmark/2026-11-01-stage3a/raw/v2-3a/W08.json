@@ -1,0 +1,118 @@
+{
+ "id": "W08",
+ "group": "attribution",
+ "title": "reused amount: both pay; only one SMS funds Reza (T09 shape)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "Ali": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "d68ab2d2-2a8b-4651-9386-19479c141451",
+   "deadline": 900.0,
+   "manual": false
+  },
+  "Reza": {
+   "ok": true,
+   "at": 960,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "d68ab2d2-2a8b-4651-9386-19479c141451",
+   "deadline": 1860.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "ali-late": {
+   "owner": "Ali",
+   "tau": 1020,
+   "sms": 1025,
+   "event": "e716d495-5a3e-4910-af5b-c27810f16dbe",
+   "processed": true,
+   "ms": 81.24,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:Reza"
+  },
+  "pay-Reza": {
+   "owner": "Reza",
+   "tau": 1030,
+   "sms": 1035,
+   "event": "a3d9d0f5-8d86-492b-8e33-a0916c75db43",
+   "processed": true,
+   "ms": 68.83,
+   "statements": 46,
+   "reasons": [
+    "BANK_TIME_OUTSIDE_WINDOW"
+   ],
+   "processing": "REVIEW",
+   "links": 2,
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Reza": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "cards": [
+  "d68ab2d2-2a8b-4651-9386-19479c141451"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "Reza": {
+   "processed": true,
+   "ms": 221.96,
+   "statements": 145
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Ali": {
+   "decision": null,
+   "reasons": [
+    "BANK_TIME_OUTSIDE_WINDOW"
+   ]
+  },
+  "Reza": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "Ali": 0,
+  "Reza": 0
+ },
+ "settlements": {
+  "Ali": 0,
+  "Reza": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "ali-late": 0,
+  "pay-Reza": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}
