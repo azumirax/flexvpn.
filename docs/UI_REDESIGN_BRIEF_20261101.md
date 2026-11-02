@@ -125,4 +125,6 @@ Never commit previews or real data; never present an unapproved direction as fin
 - Matches `DESIGN.md`; every screen built once.
 - AA contrast; RTL; 320–1440 px; light and dark host themes; reduced motion.
 - No loss of functions, permissions or Back behaviour; existing web tests and visual suites pass.
+- Every control in [ADMIN_STAGE6_CONTROLS.md](ADMIN_STAGE6_CONTROLS.md) (stage 5 backend without a
+  screen yet) is built and meets its acceptance criteria.
 - The owner accepts the result on real devices.
