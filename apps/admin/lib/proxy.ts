@@ -48,6 +48,8 @@ const READ = [
   // Stage 5 (spec §6.3): provider-operation history and refund receipt ids (G12), gift orders
   // (G13). Refund receipt files use the dedicated relay (app/api/refund-receipts).
   "providers/operations/{id}/history", "refunds/{id}/receipts", "gifts", "gifts/{id}",
+  // Stage 5E: chat retention in force, with the source of each value.
+  "customer-controls/chat-retention",
 ].map(re);
 
 const WRITE = [
@@ -99,6 +101,8 @@ const WRITE = [
   // Stage 5 (spec §6.3): correct or replace a card (G1); copy or move an SMS mapping (G2).
   "payments/destinations/{id}/details", "payments/destinations/{id}/replace",
   "payments/mappings/{id}/copy",
+  // Stage 5E: publish chat retention times.
+  "customer-controls/chat-retention",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

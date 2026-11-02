@@ -455,6 +455,17 @@ backend, API and BFF; screens in stage 6; not deployed).** Owner approval: spec 
   `test_sms_mappings_admin.py`, `test_deposit_attribution.py`, `test_release_gate_matching.py`,
   `test_sms_settlement.py`, `test_admin_finance.py` and every migration test pass.
 
+**Stage 5E — chat retention as a panel setting (2026-11-02; backend, API and BFF; screen in
+stage 6; not deployed).** Owner decision: spec §6.3.
+- `GET/POST /admin/customer-controls/chat-retention` (`notification_settings.read` / `.manage`):
+  the values in force, the source of each (environment, panel or default) and the published
+  values; saves are versioned `customer_configurations(kind=chat_retention)` rows with audit.
+  Migration `0037_chat_retention_settings` adds the kind.
+- Precedence per value: an explicitly set `FLEXVPN_CHAT_*_RETENTION_SECONDS`, then the panel
+  value, then the default (10 min / 3 h / 1 h). The bot refreshes the policy every minute without
+  a restart; messages already scheduled keep their time (spec §4.8).
+- Evidence: `test_chat_retention_settings.py`; `test_stage4b_retention.py` unchanged and passing.
+
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)

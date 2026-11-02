@@ -620,6 +620,19 @@ class CheckoutConfiguration(BaseModel):
     acknowledgement_success_threshold: int = Field(default=2, strict=True, ge=0, le=1000)
 
 
+class ChatRetentionConfiguration(BaseModel):
+    """How long routine bot messages stay in a chat (spec §4.8; panel setting, stage 5E).
+
+    Same bounds as the environment settings, all below Telegram's 48-hour deletion window. An
+    explicitly set environment value still wins (spec §6.3); the defaults equal `Settings`.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    short_seconds: int = Field(default=600, strict=True, ge=60, le=3600)
+    status_seconds: int = Field(default=10_800, strict=True, ge=600, le=165_600)
+    rejection_seconds: int = Field(default=3_600, strict=True, ge=600, le=165_600)
+
+
 Configuration = (
     ChannelConfiguration
     | GuideConfiguration
@@ -627,6 +640,7 @@ Configuration = (
     | NotificationConfiguration
     | WalletConfiguration
     | CheckoutConfiguration
+    | ChatRetentionConfiguration
 )
 CONFIG_TYPES: dict[str, type[BaseModel]] = {
     "channels": ChannelConfiguration,
@@ -635,6 +649,7 @@ CONFIG_TYPES: dict[str, type[BaseModel]] = {
     "notifications": NotificationConfiguration,
     "wallet": WalletConfiguration,
     "checkout": CheckoutConfiguration,
+    "chat_retention": ChatRetentionConfiguration,
 }
 CONFIG_PERMISSIONS = {
     "channels": PermissionCode.CHANNELS_MANAGE,
@@ -643,6 +658,7 @@ CONFIG_PERMISSIONS = {
     "notifications": PermissionCode.NOTIFICATION_SETTINGS_MANAGE,
     "wallet": PermissionCode.WALLET_SETTINGS_MANAGE,
     "checkout": PermissionCode.PAYMENTS_MANAGE,
+    "chat_retention": PermissionCode.NOTIFICATION_SETTINGS_MANAGE,
 }
 
 

@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -192,6 +192,36 @@ def guides(
 @router.post("/support", response_model=Reference)
 def support(
     data: controls.SupportConfiguration, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    return Reference(id=controls.save_configuration(session, actor, key=key, data=data))
+
+
+@router.get("/chat-retention")
+def chat_retention_settings(
+    request: Request, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    """Stage 5E: the retention in force, its source per value and the published panel values."""
+    from flexvpn.chat_retention import effective_policy
+
+    require_admin_permission(session, actor, PermissionCode.NOTIFICATION_SETTINGS_READ)
+    policy, sources = effective_policy(session, request.app.state.settings)
+    row = controls.latest_configuration(session, "chat_retention")
+    return {
+        "effective": {name: getattr(policy, name) for name in sources},
+        "sources": sources,
+        "panel": row.settings if row else None,
+        "revision": str(row.id) if row else None,
+        "limits": {
+            "short_seconds": [60, 3600],
+            "status_seconds": [600, 165_600],
+            "rejection_seconds": [600, 165_600],
+        },
+    }
+
+
+@router.post("/chat-retention", response_model=Reference)
+def save_chat_retention(
+    data: controls.ChatRetentionConfiguration, key: Key, session: Database, actor: CurrentAdmin
 ) -> Reference:
     return Reference(id=controls.save_configuration(session, actor, key=key, data=data))
 

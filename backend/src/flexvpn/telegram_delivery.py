@@ -26,7 +26,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn.chat_retention import Policy, Retention, notice_retention, track
+from flexvpn.chat_retention import (
+    Policy,
+    Retention,
+    RetentionPolicy,
+    notice_retention,
+    track,
+)
 from flexvpn.models import NotificationDelivery, OrderStatusNotice, TelegramIdentity
 from flexvpn.notifications import (
     DELIVERABLE_EVENTS,
@@ -521,7 +527,9 @@ class Cleanup:
     delay: timedelta
 
 
-def cleanup_for(sender: object, chat_id: int, item: Content, policy: Policy) -> Cleanup | None:
+def cleanup_for(
+    sender: object, chat_id: int, item: Content, policy: RetentionPolicy
+) -> Cleanup | None:
     bot_id = _bot_id(sender)
     if bot_id is None or not isinstance(item, Message):
         return None  # broadcasts (copies) and unknown bots are never tracked
@@ -687,7 +695,7 @@ async def deliver(
     *,
     pace: float = 0.0,
     gate: FloodGate | None = None,
-    policy: Policy | None = None,
+    policy: RetentionPolicy | None = None,
 ) -> None:
     await asyncio.to_thread(plan, engine, claim)
     policy = policy or Policy()
@@ -1031,7 +1039,7 @@ async def process_batch(
     ),
     pace: float = 0.0,
     gate: FloodGate | None = None,
-    policy: Policy | None = None,
+    policy: RetentionPolicy | None = None,
 ) -> BatchResult:
     result = BatchResult()
     claims = await asyncio.to_thread(
@@ -1099,7 +1107,7 @@ async def _lane(
     idle_seconds: float,
     limit: int,
     pace: float = 0.0,
-    policy: Policy | None = None,
+    policy: RetentionPolicy | None = None,
 ) -> None:
     from flexvpn.pg_wakeup import wait
 
@@ -1129,7 +1137,11 @@ async def _lane(
 
 
 async def run_forever(
-    engine: Engine, sender: Sender, *, idle_seconds: float = 5.0, policy: Policy | None = None
+    engine: Engine,
+    sender: Sender,
+    *,
+    idle_seconds: float = 5.0,
+    policy: RetentionPolicy | None = None,
 ) -> None:
     from flexvpn.pg_wakeup import listen_forever
 

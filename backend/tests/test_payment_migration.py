@@ -62,7 +62,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
         command.upgrade(config, "head")
         command.check(config)
         assert snapshot() == before
-        assert migration_heads() == frozenset({"0036_payment_route_changes"})
+        assert migration_heads() == frozenset({"0037_chat_retention_settings"})
         for table in new_tables:
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):

@@ -102,7 +102,7 @@ missing backend or BFF capability; "—" means none.
 | Bot appearance (Premium emoji) | A | `POST bot-appearance/master`, `/emoji/{key}`, `/emoji/{key}/reset` | ✓ | ✓ | — |
 | Maintenance switch and message | A | `POST maintenance`; owner CLI `enable-bot` | ✓ | ✓ | — |
 | Mandatory channels, connection guides | A | `POST customer-controls/channels`, `/guides` | ✓ | ✓ | — |
-| Chat retention times (short, status, rejection) | B (business setting) | environment only (`FLEXVPN_CHAT_*_RETENTION_SECONDS`) | — | 6 | **5E** (PR-15): versioned panel setting; explicit env > panel > default |
+| Chat retention times (short, status, rejection) | A (versioned) | `GET/POST customer-controls/chat-retention` (sources shown); environment `FLEXVPN_CHAT_*_RETENTION_SECONDS` | ✓ | 6 | 5E done (PR-15): explicit env > panel > default |
 | Whole-document `POST customer-controls/notifications` | A | API only; the panel saves one template at a time with a revision check (`notification-templates/{event}`) | — by design | — | — |
 
 ## 5. Access, audit, operations
