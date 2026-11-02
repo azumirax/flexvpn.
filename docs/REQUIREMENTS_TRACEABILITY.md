@@ -1,17 +1,18 @@
 # FlexVPN — Requirements Traceability Register
 
-## Owner decisions of 2026-11-01 — planned, not implemented
+## Owner decisions of 2026-11-01 — stage 3 implemented (not deployed); stages 4–6 planned
 
 Rules: `FLEXVPN_SPEC.md` §1.2, §4.5, §4.6 (final Stage 3 decisions), §6.2. Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md).
-Design-only work does not satisfy any ID below.
+Design-only work does not satisfy any ID below. Stage 3 evidence: `docs/IMPLEMENTATION_STATUS.md`
+(Stage 3A, 3B, 3D); merged is not deployed.
 
 | Requirement | Change of 2026-11-01 | Roadmap stage |
 | --- | --- | --- |
 | Q02, F01, F02, F17 (London Blue, light glassmorphism, light London Blue payment page) | Superseded as the design basis by spec §1.2. The current implementation stays until a new direction is approved. | D1–D4, 6 |
 | F11 (no customer theme choice; fixed identity) | Unchanged: no theme picker. Whether the payment page follows Telegram's light/dark scheme is decided at D3. | D3, 6 |
 | Q05, F04, F05, F09, F14 (visuals, motion, icons, distinct Admin, responsive) | Redesign of Admin Web, payment Mini App and dynamic image after owner approval. | D1–D4, 6 |
-| Q26, Q31, Q32, F15, F24 (manual review, notices, reasons, two-admin safety) | Both payment modes (§4.6): one-tap approve and reject, reject with reason, with mandatory financial safety (ambiguous or consumed SMS fail closed); receipt photo with three buttons and toman amounts; outcome on every copy; JPEG/PNG only for new receipts. | 1B, 3A, 3B |
-| F18 and the payment page | Rial amount large, smaller toman equivalent below (§4.6); copy plain rial digits; no automatic-approval wording in manual mode. | 3D |
+| Q26, Q31, Q32, F15, F24 (manual review, notices, reasons, two-admin safety) | Both payment modes (§4.6): one-tap approve and reject, reject with reason, with mandatory financial safety (ambiguous or consumed SMS fail closed); receipt photo with three buttons and toman amounts; outcome on every copy; JPEG/PNG only for new receipts. | 1B, 3A, 3B — implemented |
+| F18 and the payment page | Rial amount large, smaller toman equivalent below (§4.6); copy plain rial digits; no automatic-approval wording in manual mode. | 3D — implemented |
 | Q49 (today's sales) | **No change** (§4.6): Stage 3C cancelled by the owner; existing bot and Admin statistics are kept. | — |
 | Q07 (short, few messages) | #50A deletion after 60 min; in-place status message; temporary messages cleaned. | 4B |
 | Q35, Q43 (wallet funding, buy button) | #51 shorter checkout, card-to-card first, one-tap wallet payment. | 4A |
