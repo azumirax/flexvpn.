@@ -7,6 +7,7 @@ import re
 
 import pytest
 from bot_harness import Harness, detached_routers, fsm_storage  # noqa: F401
+from paid_fixtures import no_provider_io  # noqa: F401
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_gifts import delivered
@@ -71,7 +72,7 @@ def test_every_callback_flow_group_names_a_real_states_group():
 
 
 def test_gift_renewal_by_code_completes_once_and_survives_restart(
-    engine, data, phase2_owner, bootstrap_config, fsm_storage
+    engine, setup, data, phase2_owner, bootstrap_config, fsm_storage, no_provider_io
 ):
     raw, _ = _code(engine, phase2_owner, data)
     domain = BotDomain(engine, bootstrap_config)
@@ -92,7 +93,8 @@ def test_gift_renewal_by_code_completes_once_and_survives_restart(
         await h.press(PAYER, plan)
         buy = _button(h, "giftcode-buy:")
         await h.press(PAYER, buy)
-        assert "سفارش ساخته شد" in h.last_text()
+        # #51: no usable balance, so the order goes straight to card-to-card.
+        assert "پرداخت کارت‌به‌کارت" in h.last_text()
         assert _orders(engine, data) == 1
         await h.press(PAYER, buy)  # double tap / redelivery: the same intent, no new order
         assert _orders(engine, data) == 1

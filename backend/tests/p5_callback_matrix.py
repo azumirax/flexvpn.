@@ -34,7 +34,8 @@ commerce|purchase_categories|buy:self|C|read|-|rerender|test_phase4a_bot
 commerce|purchase_plans|cat:|C|read|-|alert|test_phase4a_bot
 commerce|purchase_confirmation|plan:|C|read|-|alert|test_paid_selection
 commerce|purchase_plans_from_product|plans:|C|read|-|alert|test_paid_selection
-commerce|create_purchase_order|order-new:|M|write|nonce|alert|test_phase4a_bot
+commerce|create_purchase_order|order-new:|C|nav|-|rerender|test_stage4a_checkout
+commerce|checkout_choice|co:|M|money|key|alert|test_stage4a_checkout
 commerce|funding_choice|payf:|C|read|-|alert|test_phase6_bot
 commerce|payment|pay:|M|money|key|alert|test_paid_checkout
 commerce|payment_status|pay-status:|C|read|-|alert|test_customer_payment_sessions
@@ -62,7 +63,7 @@ services|label_confirm|label-ok:|C|write|latest|alert|test_p5_bot_services
 services|renewal_durations|renew:|M|read|-|alert|test_phase4a_bot
 services|renewal_plans|renew-days:|C|read|-|alert|test_phase4a_bot
 services|renewal_confirmation|renew-plan:|C|read|-|alert|test_phase4a_bot
-services|renewal_create|renew-buy:|M|write|nonce|alert|test_phase4a_bot
+services|renewal_create|renew-buy:|C|nav|-|rerender|test_stage4a_checkout
 services|auto_page|auto:|C|read|-|alert|test_phase4b_bot
 services|auto_set|auto-set:|M|write|key|alert|test_phase4b_bot
 services|auto_recovery|auto-rc:|M|money|key|alert|test_auto_renew_alerts

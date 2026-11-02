@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -42,6 +42,8 @@ from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     Admin,
     AutoRenewPreference,
+    CheckoutOffer,
+    OrderFunding,
     PaidFulfillment,
     PaymentAttempt,
     Product,
@@ -193,6 +195,48 @@ class PaymentHandoff:
     url: str | None
     wallet_rial: int = 0
     bank_rial: int = 0
+
+
+@dataclass(frozen=True)
+class CheckoutOfferView:
+    """One rendered checkout screen: the amounts its buttons were drawn from (Stage 4A)."""
+
+    offer_id: UUID
+    order_id: UUID | None
+    amount_rial: int
+    cash_rial: int
+    promotional_rial: int
+    gift: bool
+
+
+class OfferExpired(LookupError):
+    """The checkout screen is too old, not this customer's, or already removed."""
+
+
+class CheckoutChanged(ValueError):
+    """The price, plan or a wallet part differs from the screen; nothing was held."""
+
+    def __init__(
+        self, order_id: UUID | None, product_id: UUID | None, subscription_id: UUID | None
+    ) -> None:
+        super().__init__("Checkout changed")
+        self.order_id = order_id
+        self.product_id = product_id
+        self.subscription_id = subscription_id
+
+
+class FundingAlreadyChosen(ValueError):
+    """The order's payment method is frozen and differs from the tapped one."""
+
+    def __init__(self, order_id: UUID, *, payable: bool) -> None:
+        super().__init__("Funding already chosen")
+        self.order_id = order_id
+        self.payable = payable
+
+
+# Owner decision 2026-11-02: a checkout screen's buttons work for 10 minutes (server time);
+# the amounts are re-validated on every tap anyway.
+OFFER_LIFETIME = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -573,6 +617,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         *,
         subscription_id: UUID | None = None,
         key: str | None = None,
+        expected: orders.ExpectedQuote | None = None,
     ) -> orders.OrderView:
         with Session(self.engine) as session, session.begin():
             user_id = require_customer(session, actor)
@@ -586,6 +631,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                     kind=orders.OrderKind.RENEWAL if subscription_id else orders.OrderKind.PURCHASE,
                     target_subscription_id=subscription_id,
                 ),
+                expected=expected,
             )
 
     def resolve_gift(
@@ -710,6 +756,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         mode: orders.FundingMode = orders.FundingMode.COMBINED,
         use_wallet: bool = True,
         bot_username: str | None = None,
+        expected: orders.ExpectedFunding | None = None,
     ) -> PaymentHandoff:
         def read() -> orders.OrderView:
             with Session(self.engine) as session:
@@ -725,6 +772,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 key=f"telegram-pay:{order_id}:{mode.value}:{int(use_wallet)}",
                 mode=mode,
                 use_wallet=use_wallet,
+                expected=expected,
             )
         else:
             view = await asyncio.to_thread(read)
@@ -748,6 +796,201 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             wallet_rial,
             funding.bank_base_remainder_rial if funding else 0,
         )
+
+    def _store_offer(self, session: Session, user_id: UUID, **target: object) -> CheckoutOfferView:
+        current = now(session)
+        # Bounded housekeeping: this customer's expired screens only.
+        session.execute(
+            delete(CheckoutOffer).where(
+                CheckoutOffer.user_id == user_id, CheckoutOffer.expires_at <= current
+            )
+        )
+        cash, promotional = orders.funding_balances(session, user_id)
+        offer = CheckoutOffer(
+            user_id=user_id,
+            cash_rial=cash,
+            promotional_rial=promotional,
+            expires_at=current + OFFER_LIFETIME,
+            **target,
+        )
+        session.add(offer)
+        session.flush()
+        return CheckoutOfferView(
+            offer.id, offer.order_id, offer.price_rial, cash, promotional, offer.gift
+        )
+
+    def purchase_offer(
+        self, actor: VerifiedCustomerPrincipal, product_id: UUID
+    ) -> tuple[PlanView, CheckoutOfferView]:
+        """The plan and the checkout drawn from the same quote; no order exists yet."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            product = session.get(Product, product_id)
+            version = resolve_current_version(session, product_id)
+            if product is None or version is None:
+                raise ValueError("Plan unavailable")
+            price = quote(session, user_id, version).price_rial
+            offer = self._store_offer(
+                session,
+                user_id,
+                product_id=product.id,
+                product_version_id=version.id,
+                price_rial=price,
+            )
+            plan = PlanView(
+                product.id, product.name, version.traffic_bytes, version.duration_days, price
+            )
+            return plan, offer
+
+    def renewal_offer(
+        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID, product_id: UUID
+    ) -> CheckoutOfferView:
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            self._service(session, actor, subscription_id)
+            version = resolve_current_version(session, product_id)
+            if version is None:
+                raise ValueError("Plan unavailable")
+            # A cross-Group renewal is refused here, before any order or wallet hold (rule 15).
+            orders.require_renewal_group(
+                session, version_id=version.id, subscription_id=subscription_id
+            )
+            return self._store_offer(
+                session,
+                user_id,
+                product_id=product_id,
+                product_version_id=version.id,
+                target_subscription_id=subscription_id,
+                price_rial=quote(session, user_id, version).price_rial,
+            )
+
+    def order_offer(
+        self, actor: VerifiedCustomerPrincipal, order_id: UUID
+    ) -> CheckoutOfferView | None:
+        """Checkout for an existing unfunded order, or None when there is nothing to choose
+        (funding already frozen, or no usable balance: straight to card-to-card)."""
+        with Session(self.engine) as session, session.begin():
+            user_id = require_customer(session, actor)
+            order = session.get(ServiceOrder, order_id)
+            if order is None or order.purchaser_user_id != user_id:
+                raise LookupError("Order not found")
+            if order.status not in {"pending", "reserved"}:
+                raise ValueError("Order is not payable")
+            if order.status != "pending" or session.get(OrderFunding, order_id) is not None:
+                return None
+            gift = order.purchaser_user_id != order.beneficiary_user_id
+            cash, promotional = orders.funding_balances(session, user_id)
+            if cash == 0 and (gift or promotional == 0):
+                return None
+            return self._store_offer(
+                session,
+                user_id,
+                order_id=order.id,
+                gift=gift,
+                price_rial=order.service_amount_rial,
+            )
+
+    async def accept_offer(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        offer_id: UUID,
+        *,
+        mode: orders.FundingMode,
+        use_wallet: bool,
+        bot_username: str | None = None,
+    ) -> tuple[orders.OrderView, PaymentHandoff]:
+        """One tap: create the order (if new) and fund it exactly as shown, or refuse.
+
+        A new order requires the shown plan version and price (`QuoteChanged`); funding
+        requires the shown price and each shown part (`FundingChanged`). Both are checked
+        inside the locked transactions before any hold or attempt; a double tap replays the
+        same order and the same frozen funding.
+        """
+
+        def load() -> CheckoutOffer:
+            with Session(self.engine, expire_on_commit=False) as session:
+                user_id = require_customer(session, actor)
+                offer = session.get(CheckoutOffer, offer_id)
+                if offer is None or offer.user_id != user_id or offer.expires_at <= now(session):
+                    raise OfferExpired("Checkout expired")
+                session.expunge(offer)
+                return offer
+
+        offer = await asyncio.to_thread(load)
+        if offer.gift and mode == orders.FundingMode.BONUS:
+            raise ValueError("Gifts require cash or bank funding")
+        order_id = offer.order_id
+        if order_id is None:
+            assert offer.product_id is not None and offer.product_version_id is not None
+            try:
+                created = await asyncio.to_thread(
+                    self.create_order,
+                    actor,
+                    offer.product_id,
+                    subscription_id=offer.target_subscription_id,
+                    key=f"telegram-offer:{offer.id}",
+                    expected=orders.ExpectedQuote(offer.product_version_id, offer.price_rial),
+                )
+            except orders.QuoteChanged:
+                raise CheckoutChanged(
+                    None, offer.product_id, offer.target_subscription_id
+                ) from None
+            order_id = created.id
+        plan = orders.plan_funding(
+            offer.price_rial,
+            cash_available_rial=offer.cash_rial,
+            promotional_available_rial=offer.promotional_rial,
+            mode=mode,
+            use_wallet=use_wallet,
+            gift=offer.gift,
+        )
+        # A frozen choice is never replaced silently: the same tap replays, another is refused.
+        await asyncio.to_thread(self._require_same_funding, actor, order_id, mode, plan)
+        try:
+            handoff = await self.payment_handoff(
+                actor,
+                order_id,
+                mode=mode,
+                use_wallet=use_wallet,
+                bot_username=bot_username,
+                expected=orders.ExpectedFunding(offer.price_rial, plan),
+            )
+        except orders.FundingChanged:
+            # The order exists (unfunded, nothing held); its own checkout is shown again.
+            raise CheckoutChanged(
+                order_id, offer.product_id, offer.target_subscription_id
+            ) from None
+        except ValueError:
+            # A concurrent tap froze another choice first.
+            await asyncio.to_thread(self._require_same_funding, actor, order_id, mode, plan)
+            raise
+
+        def read() -> orders.OrderView:
+            with Session(self.engine) as session:
+                return orders.read_order(session, actor, order_id)
+
+        return await asyncio.to_thread(read), handoff
+
+    def _require_same_funding(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        order_id: UUID,
+        mode: orders.FundingMode,
+        plan: orders.FundingPlan,
+    ) -> None:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            order = session.get(ServiceOrder, order_id)
+            funding = session.get(OrderFunding, order_id)
+            if order is None or order.purchaser_user_id != user_id or funding is None:
+                return
+            frozen = orders.FundingPlan(
+                funding.cash_contribution_rial,
+                funding.promotional_contribution_rial,
+                funding.bank_base_remainder_rial,
+            )
+            if funding.mode != mode.value or frozen != plan:
+                raise FundingAlreadyChosen(order_id, payable=order.status == "reserved")
 
     def payment_status(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
         with Session(self.engine) as session:

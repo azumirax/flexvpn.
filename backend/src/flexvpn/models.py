@@ -1098,6 +1098,45 @@ class OrderFunding(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class CheckoutOffer(Base):
+    """Server-side snapshot of one rendered checkout screen (Stage 4A, #51).
+
+    The buttons carry only this id and a funding choice. Accepting it re-validates, inside the
+    locked financial transactions, that the price, the plan version and each wallet
+    contribution still equal what the customer saw; any difference refuses the tap before a
+    hold or an attempt exists and asks for a fresh choice. Short-lived; never financial
+    evidence.
+    """
+
+    __tablename__ = "checkout_offers"
+    __table_args__ = (
+        CheckConstraint(
+            "price_rial > 0 AND cash_rial >= 0 AND promotional_rial >= 0",
+            name="ck_checkout_offer_amounts",
+        ),
+        CheckConstraint(
+            "order_id IS NOT NULL OR (product_id IS NOT NULL AND product_version_id IS NOT NULL)",
+            name="ck_checkout_offer_target",
+        ),
+        CheckConstraint("expires_at > created_at", name="ck_checkout_offer_expiry"),
+        Index("ix_checkout_offer_user_expiry", "user_id", "expires_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    order_id: Mapped[UUID | None] = mapped_column(ForeignKey("service_orders.id"))
+    product_id: Mapped[UUID | None] = mapped_column(ForeignKey("products.id"))
+    product_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("product_versions.id"))
+    target_subscription_id: Mapped[UUID | None] = mapped_column(ForeignKey("subscriptions.id"))
+    gift: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    price_rial: Mapped[int] = mapped_column(BigInteger)
+    cash_rial: Mapped[int] = mapped_column(BigInteger)
+    promotional_rial: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class WalletHold(Base):
     __tablename__ = "wallet_holds"
     __table_args__ = (

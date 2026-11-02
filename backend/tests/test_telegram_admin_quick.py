@@ -51,7 +51,7 @@ from flexvpn.payment_matching import reevaluate_attempt
 from flexvpn.payment_review import DecisionInput
 from flexvpn.telegram_bot.admin_quick import QuickAccess
 from flexvpn.telegram_bot.callbacks import pack_uuid
-from flexvpn.telegram_bot.domain import BotDomain
+from flexvpn.telegram_bot.domain import BotDomain, CheckoutOfferView
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
 from flexvpn.telegram_bot.routers import admin_quick as quick
 from flexvpn.telegram_bot.routers import commerce
@@ -547,15 +547,17 @@ def test_purchase_plan_screen_offers_free_creation_only_with_manual_free(monkeyp
         ({P.SUBSCRIPTIONS_MANUAL_FREE: Scope.OWN}, True),
         ({P.SUBSCRIPTIONS_MANAGE: Scope.GLOBAL}, False),
     ):
+        offer = CheckoutOfferView(uuid4(), None, 100, 0, 0, False)
         domain = SimpleNamespace(
-            plan=MagicMock(return_value=plan),
+            purchase_offer=MagicMock(return_value=(plan, offer)),
             quick_access=MagicMock(return_value=QuickAccess(False, scopes)),
         )
         query = SimpleNamespace(data=f"plan:{pack_uuid(product_id)}", answer=AsyncMock())
         asyncio.run(commerce.purchase_confirmation(query, SimpleNamespace(user_id=uuid4()), domain))
         markup = rendered.await_args.args[2]
         assert ("🎁 ساخت رایگان سرویس" in texts(markup)) is shown
-        assert f"order-new:{pack_uuid(product_id)}" in "".join(callbacks(markup))
+        # #51: the purchase button itself is on the plan screen (checkout offer).
+        assert f"co:{pack_uuid(offer.offer_id)}:n" in callbacks(markup)
 
 
 def test_confirm_intent_rejects_stale_and_forged_and_replays_double_taps(monkeypatch):
