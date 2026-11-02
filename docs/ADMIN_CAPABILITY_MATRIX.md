@@ -110,7 +110,7 @@ missing backend or BFF capability; "—" means none.
 | Entity or setting | Class | Controls | BFF | Web UI | Gap |
 | --- | --- | --- | --- | --- | --- |
 | Admin accounts | B | create, `POST admins/{id}/active`, `POST admins/{id}/roles`; owner protected | ✓ | ✓ | — |
-| Roles and permission grants | B | `POST roles`, `POST roles/{id}` (`expected_version`) | ✓ | ✓ | **G4** (PR-13): archive and restore of unassigned roles; owner role excluded; no delete |
+| Roles and permission grants | B | `POST roles`, `POST roles/{id}` (`expected_version`); `POST roles/{id}/archive`, `/restore` (G4); `GET roles?include_archived=true` | ✓ | edit ✓, archive 6 | G4 done (PR-13): only unassigned roles, never the owner role, never deleted |
 | Admin sessions | D | logout; deactivating an admin revokes its sessions; `DELETE session/{id}` stays unproxied | — by design | — | — (G14 dropped by the owner, spec §6.3) |
 | Audit log | C | read (relay) | ✓ | ✓ | — |
 | Backups and backup policy | B / A | create, verify, delete archive (tombstone), policy; restore CLI only | ✓ | ✓ | — (restore: class D) |

@@ -88,6 +88,8 @@ const WRITE = [
   "customer-controls/broadcasts/{id}/stop",
   // Issue #41: append-only notes and verified CASH-wallet reconciliation of an unmatched credit.
   "payments/unmatched-credits/{id}/notes", "payments/unmatched-credits/{id}/reconcile",
+  // Stage 5 (spec §6.3): archive and restore an unassigned role (G4).
+  "roles/{id}/archive", "roles/{id}/restore",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

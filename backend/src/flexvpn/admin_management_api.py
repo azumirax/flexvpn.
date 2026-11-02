@@ -140,8 +140,10 @@ def admin_roles(
 
 
 @router.get("/roles")
-def list_roles(session: Database, actor: CurrentAdmin) -> list[directory.RoleView]:
-    return directory.list_roles(session, actor)
+def list_roles(
+    session: Database, actor: CurrentAdmin, include_archived: bool = False
+) -> list[directory.RoleView]:
+    return directory.list_roles(session, actor, include_archived=include_archived)
 
 
 @router.post("/roles", status_code=201)
@@ -159,6 +161,20 @@ def update_role(
     role_id: UUID, data: directory.RoleUpdate, session: Database, actor: CurrentAdmin
 ) -> VersionOnly:
     return VersionOnly(version=directory.update_role(session, actor, role_id, data))
+
+
+@router.post("/roles/{role_id}/archive")
+def archive_role(
+    role_id: UUID, data: directory.RoleStateInput, session: Database, actor: CurrentAdmin
+) -> VersionOnly:
+    return VersionOnly(version=directory.archive_role(session, actor, role_id, data))
+
+
+@router.post("/roles/{role_id}/restore")
+def restore_role(
+    role_id: UUID, data: directory.RoleStateInput, session: Database, actor: CurrentAdmin
+) -> VersionOnly:
+    return VersionOnly(version=directory.restore_role(session, actor, role_id, data))
 
 
 # ------------------------------------------------------------ customers

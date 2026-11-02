@@ -368,6 +368,23 @@ backend control, BFF entry and Admin Web screen. It found no backend or BFF gap 
 G4, G5, G9, G12, G13 and the chat retention settings (5E); rows marked "6" are the stage 6
 screen list. The settings register now matches D-06 (new receipts JPEG/PNG only).
 
+**Stage 5C — G4 role archive and restore (2026-11-02; backend, API and BFF; screen in stage 6;
+not deployed).**
+- Migration `0034_role_archive`: `roles.archived_at/archived_by_admin_id` (both or neither),
+  audit actions `role.archived`/`role.restored`. Triggers refuse archiving the owner role or a
+  role any admin holds, and assigning an archived role (the role row is read `FOR SHARE`, so an
+  archive and an assignment serialize). Downgrade refuses once an archive is recorded.
+- `POST /admin/roles/{id}/archive` and `/restore` with `expected_version` (409 `stale`),
+  `roles.manage` and authority over the role's grants (409 `exceeds_authority`); 409
+  `role_assigned`, `already_archived`, `not_archived`, `owner_role_protected`. Archived roles are
+  hidden from `GET /admin/roles` unless `include_archived=true`, cannot be assigned
+  (`role_archived`) or edited, and keep their name and grants on restore. Roles are never deleted.
+- BFF: `roles/{id}/archive`, `roles/{id}/restore`; Admin audit viewer knows the two actions.
+- Evidence: `test_admin_core.py` (`test_role_archive_and_restore_rules`,
+  `test_role_archive_needs_authority_over_the_role`,
+  `test_role_archive_and_concurrent_assignment_have_one_winner`), `test_admin_core_migration.py`
+  (`test_role_archive_rules_live_in_the_database_and_guard_downgrade`), `admin-web.mjs`.
+
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)

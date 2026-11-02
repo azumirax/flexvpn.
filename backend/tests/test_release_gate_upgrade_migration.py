@@ -297,7 +297,7 @@ def test_upgrade_from_0027_keeps_in_flight_payments_and_history(
     kept = snapshot(engine, strip=())
     with pytest.raises(DBAPIError, match="Stopped broadcast history exists"):
         command.downgrade(CONFIG, "0028_payment_ownership")
-    assert version(engine) == "0033_order_status_notices"
+    assert version(engine) == "0034_role_archive"
     assert snapshot(engine, strip=()) == kept
 
 

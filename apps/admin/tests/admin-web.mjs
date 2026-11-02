@@ -485,6 +485,14 @@ for (const [method, path] of [
   ["POST", "payments/unmatched-credits"], ["GET", `payments/unmatched-credits/${uuid}/reconcile`],
   ["POST", "payments/unmatched-credits/not-a-uuid/reconcile"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+// Stage 5 (spec §6.3): new admin controls are ID-targeted POSTs; reads stay GET-only.
+for (const [method, path] of [
+  ["POST", `roles/${uuid}/archive`], ["POST", `roles/${uuid}/restore`],
+]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+for (const [method, path] of [
+  ["GET", `roles/${uuid}/archive`], ["POST", "roles/not-a-uuid/archive"], ["DELETE", `roles/${uuid}`],
+]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+assert.equal(safeQuery(new URLSearchParams("include_archived=true")), "include_archived=true");
 assert.equal(
   safeQuery(new URLSearchParams(`status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00:00:00.000Z`)),
   `status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00%3A00%3A00.000Z`,
