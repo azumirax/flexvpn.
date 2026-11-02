@@ -1,0 +1,175 @@
+{
+ "id": "H12",
+ "group": "eligible",
+ "title": "4 overlapping buyers all pay",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "A": {
+   "ok": true,
+   "at": 10,
+   "amount": 500231,
+   "uplift": 230,
+   "base": 500001,
+   "destination": "7aea11bd-ed11-4293-89a7-f1ae039e7937",
+   "deadline": 910.0
+  },
+  "B": {
+   "ok": true,
+   "at": 20,
+   "amount": 500901,
+   "uplift": 900,
+   "base": 500001,
+   "destination": "7aea11bd-ed11-4293-89a7-f1ae039e7937",
+   "deadline": 920.0
+  },
+  "C": {
+   "ok": true,
+   "at": 30,
+   "amount": 500741,
+   "uplift": 740,
+   "base": 500001,
+   "destination": "7aea11bd-ed11-4293-89a7-f1ae039e7937",
+   "deadline": 930.0
+  },
+  "D": {
+   "ok": true,
+   "at": 40,
+   "amount": 500301,
+   "uplift": 300,
+   "base": 500001,
+   "destination": "7aea11bd-ed11-4293-89a7-f1ae039e7937",
+   "deadline": 940.0
+  }
+ },
+ "transfers": {
+  "pay-A": {
+   "owner": "A",
+   "tau": 120,
+   "sms": 124,
+   "event": "660c055c-3bc8-4eca-ac40-161969bd8bc3",
+   "processed": true,
+   "ms": 60.72,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:A",
+   "settled_deadline": 910.0
+  },
+  "pay-B": {
+   "owner": "B",
+   "tau": 130,
+   "sms": 134,
+   "event": "5c0975ba-c5c2-4433-98a7-b0bd82440e81",
+   "processed": true,
+   "ms": 40.5,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:B",
+   "settled_deadline": 920.0
+  },
+  "pay-C": {
+   "owner": "C",
+   "tau": 140,
+   "sms": 144,
+   "event": "382e307f-63f2-4abe-8bee-c284315202c4",
+   "processed": true,
+   "ms": 35.75,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:C",
+   "settled_deadline": 930.0
+  },
+  "pay-D": {
+   "owner": "D",
+   "tau": 150,
+   "sms": 154,
+   "event": "0cda2385-409a-4c92-9a25-d01b031b3a11",
+   "processed": true,
+   "ms": 50.4,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:D",
+   "settled_deadline": 940.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "A": "ok",
+  "B": "ok",
+  "C": "ok",
+  "D": "ok"
+ },
+ "claims": {},
+ "ticks": 8,
+ "reevaluate": {
+  "A": {
+   "processed": true,
+   "ms": 197.06,
+   "statements": 156
+  },
+  "B": {
+   "processed": true,
+   "ms": 169.28,
+   "statements": 160
+  },
+  "C": {
+   "processed": true,
+   "ms": 153.44,
+   "statements": 142
+  },
+  "D": {
+   "processed": true,
+   "ms": 130.98,
+   "statements": 124
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "A": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "B": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "C": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "D": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "A": 1,
+  "B": 1,
+  "C": 1,
+  "D": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

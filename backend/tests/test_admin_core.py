@@ -843,3 +843,32 @@ def test_role_archive_and_concurrent_assignment_have_one_winner(
         # Exactly one side wins and the database never holds an archived, assigned role.
         assert results in ([200, 409], [204, 409])
         assert (archived is None) == (holders == 1)
+
+
+def test_archived_role_is_refused_when_creating_an_admin(
+    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
+) -> None:
+    """G4: an archived role cannot reach anyone through admin creation either."""
+    person = customer(engine, 760_000_101, "future_admin_g4")
+    owner = as_admin(phase2_browser, phase2_owner)
+    rid = owner.post(
+        "/admin/roles", headers=CSRF, json={"name": "retired", "permissions": []}
+    ).json()["id"]
+    assert (
+        owner.post(
+            f"/admin/roles/{rid}/archive", headers=CSRF, json={"expected_version": 1}
+        ).status_code
+        == 200
+    )
+    body = {"telegram_id": 760_000_101, "user_id": str(person), "role_ids": [rid]}
+    refused = owner.post("/admin/admins", headers=CSRF, json=body)
+    assert refused.status_code == 409 and refused.json()["detail"] == "role_archived"
+    with Session(engine) as session:
+        assert session.scalar(select(Admin.id).where(Admin.user_id == person)) is None
+    assert (
+        owner.post(
+            f"/admin/roles/{rid}/restore", headers=CSRF, json={"expected_version": 2}
+        ).status_code
+        == 200
+    )
+    assert owner.post("/admin/admins", headers=CSRF, json=body).status_code == 201

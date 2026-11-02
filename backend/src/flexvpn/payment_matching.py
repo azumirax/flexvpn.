@@ -388,24 +388,31 @@ def evaluate(
     reasons: list[str] = []
     if result.category != "CREDIT" or result.amount_rial is None:
         reasons.append("UNSUPPORTED_SMS_FORMAT")
-    mappings = (
-        list(
-            session.scalars(
-                select(SmsDestinationMapping)
-                .join(BankDestination)
-                .where(
-                    SmsDestinationMapping.device_id == event.device_id,
-                    SmsDestinationMapping.sim_number == event.sim_number,
-                    SmsDestinationMapping.account_hash == result.account_hash,
-                    SmsDestinationMapping.enabled,
-                    BankDestination.bank_id == event.bank_id,
+    if result.destination_id is not None:
+        # Spec §6.3 (G1/G2): an SMS keeps the card it was resolved to when it was first
+        # processed. A later mapping move or card replacement never re-attributes historical
+        # evidence on re-evaluation; only an SMS that never resolved (unmapped or ambiguous)
+        # is resolved again through the current mappings.
+        destinations = [result.destination_id]
+    else:
+        mappings = (
+            list(
+                session.scalars(
+                    select(SmsDestinationMapping)
+                    .join(BankDestination)
+                    .where(
+                        SmsDestinationMapping.device_id == event.device_id,
+                        SmsDestinationMapping.sim_number == event.sim_number,
+                        SmsDestinationMapping.account_hash == result.account_hash,
+                        SmsDestinationMapping.enabled,
+                        BankDestination.bank_id == event.bank_id,
+                    )
                 )
             )
+            if result.account_hash
+            else []
         )
-        if result.account_hash
-        else []
-    )
-    destinations = sorted({m.destination_id for m in mappings})
+        destinations = sorted({m.destination_id for m in mappings})
     result.destination_id = destinations[0] if len(destinations) == 1 else None
     if len(destinations) != 1:
         reasons.append("DESTINATION_AMBIGUOUS")
