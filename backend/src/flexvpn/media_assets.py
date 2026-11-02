@@ -210,6 +210,58 @@ def archive(session: Session, actor: AuthenticatedAdmin, asset_id: UUID) -> None
     )
 
 
+def _locked(session: Session, actor: AuthenticatedAdmin, asset_id: UUID) -> MediaAsset:
+    _any_asset_permission(session, actor)
+    asset = session.get(MediaAsset, asset_id, with_for_update=True, populate_existing=True)
+    if asset is None:
+        raise LookupError("Asset not found")
+    require_admin_permission(session, actor, PERMISSION[asset.purpose])
+    return asset
+
+
+def restore(session: Session, actor: AuthenticatedAdmin, asset_id: UUID) -> None:
+    """Bring an archived asset back to the pickers (G9); its file was never removed."""
+    asset = _locked(session, actor, asset_id)
+    if asset.archived_at is None:
+        return
+    asset.archived_at = None
+    asset.archived_by_admin_id = None
+    record_admin_action(
+        session,
+        actor_admin_id=actor.admin_id,
+        action=AuditAction.ASSET_RESTORED,
+        target_type=AuditTarget.MEDIA_ASSET,
+        target_id=asset.id,
+    )
+
+
+def rename(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    asset_id: UUID,
+    *,
+    label: str,
+    expected_label: str,
+) -> None:
+    """Change an asset's admin label (G9); a stale screen (different current label) is refused."""
+    label = label.strip()
+    if not 1 <= len(label) <= 200:
+        raise AssetRejected("asset_label_invalid")
+    asset = _locked(session, actor, asset_id)
+    if asset.label != expected_label:
+        raise AssetRejected("stale")
+    if asset.label == label:
+        return
+    asset.label = label
+    record_admin_action(
+        session,
+        actor_admin_id=actor.admin_id,
+        action=AuditAction.ASSET_UPDATED,
+        target_type=AuditTarget.MEDIA_ASSET,
+        target_id=asset.id,
+    )
+
+
 def readable(session: Session, actor: AuthenticatedAdmin, asset_id: UUID) -> MediaAsset:
     _any_asset_permission(session, actor)
     asset = session.get(MediaAsset, asset_id)

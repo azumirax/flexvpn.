@@ -30,7 +30,7 @@ def test_gift_disposable_roundtrip_and_drift(engine, monkeypatch):
         command.upgrade(config(), "0011_refunds_reversals")
         assert "gift_confirmations" not in inspect(migration).get_table_names()
         command.upgrade(config(), "head")
-        assert migration_heads() == frozenset({"0034_role_archive"})
+        assert migration_heads() == frozenset({"0035_asset_restore"})
         command.check(config())
         command.downgrade(config(), "0011_refunds_reversals")
         command.upgrade(config(), "head")

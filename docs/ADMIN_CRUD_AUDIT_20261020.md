@@ -280,7 +280,8 @@ Priority rules:
   tests tab.
 - **G9 — Media assets.** There is no unarchive and no label rename; archive is the only action.
   The backend endpoints are missing. Re-uploading is a full workaround. Proposed: an audited
-  `POST assets/{id}/restore`.
+  `POST assets/{id}/restore`. **IMPLEMENTED (Stage 5D, 2026-11-02):** restore and label rename
+  (backend and BFF); the screen comes in stage 6.
 - **G10 — SMS sender toggle.** Enable/disable runs immediately, without a confirmation dialog;
   on the same page, mapping toggles and parser saves ask for confirmation. **UI-only** gap.
   **IMPLEMENTED 2026-10-20:** confirmation dialog with the effect stated.
@@ -291,9 +292,11 @@ Priority rules:
   restore would need an owner decision and a trigger change.
 - **G12 — Refund receipts and provider-operation history.** `GET refunds/{id}/receipts` and
   `GET providers/operations/{id}/history` exist but are not proxied. This needs **BFF + UI** only.
-  Refund receipts were already deferred in the P4 audit.
+  Refund receipts were already deferred in the P4 audit. **IMPLEMENTED (Stage 5D, 2026-11-02):**
+  both allow-listed, plus a refund receipt file endpoint and relay; the screen comes in stage 6.
 - **G13 — Gift orders.** The read view (`GET gifts`) is not proxied. This needs **BFF + UI** only.
-  Gift orders already appear in Orders.
+  Gift orders already appear in Orders. **IMPLEMENTED (Stage 5D, 2026-11-02):** BFF and query
+  keys; the screen comes in stage 6.
 - **G14 — Admin sessions.** There is no list endpoint and no per-session revoke in the UI.
   `DELETE session/{id}` exists but the BFF has no DELETE. Deactivating an admin already revokes all
   of that admin's sessions, which covers emergencies.
