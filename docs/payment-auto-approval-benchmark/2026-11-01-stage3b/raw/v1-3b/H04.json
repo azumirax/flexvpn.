@@ -1,0 +1,68 @@
+{
+ "id": "H04",
+ "group": "eligible",
+ "title": "wallet top-up",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "T": {
+   "ok": true,
+   "at": 20,
+   "amount": 1000940,
+   "uplift": 940,
+   "base": 1000000,
+   "destination": "c93563ad-b816-4c66-9d04-7bcc6084cd01",
+   "deadline": 920.0
+  }
+ },
+ "transfers": {
+  "pay-T": {
+   "owner": "T",
+   "tau": 150,
+   "sms": 155,
+   "event": "37e8517e-0a8f-405c-a95d-ec849321b4f3",
+   "processed": true,
+   "ms": 74.58,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:T",
+   "settled_deadline": 920.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "T": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "T": {
+   "processed": true,
+   "ms": 135.66,
+   "statements": 87
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "T": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {},
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

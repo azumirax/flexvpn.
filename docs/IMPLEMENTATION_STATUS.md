@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3A IMPLEMENTED; 3B and 3D PLANNED; 3C CANCELLED; stages 4–7 PLANNED
+## Roadmap of 2026-11-01 — stages 1–2 MERGED; stages 3A and 3B IMPLEMENTED; 3D PLANNED; 3C CANCELLED; stages 4–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -17,7 +17,7 @@
 | #40–#44 | OPEN | Implemented and merged in PR #47 (`main` `94c4b33`, 2026-10-22). Issue #48 reports production behavior after #47 was installed; this repository keeps no deployment record. Closing the issues awaits the owner. |
 | #46 | OPEN | Handoff superseded by the merge of #47; closing awaits the owner. |
 | PR #45 | Closed, not merged | Superseded handoff prompt. |
-| #48 | OPEN | Not implemented. Its 2026-10-22 plan is superseded by spec §4.5 (no Telegram notice for unrelated deposits). Roadmap stage 3B. |
+| #48 | OPEN | Implemented in Stage 3B (no Telegram notice for unrelated deposits, spec §4.5/§4.6); not deployed. Closing awaits the owner. |
 | #49 | OPEN | Implemented in Stage 2 (see below); not deployed. Closing awaits the owner. |
 | #50 | OPEN | Not implemented. A, B and C in stage 4B; D is an owner BotFather action. |
 | #51 | OPEN | Not implemented. Roadmap stage 4A. |
@@ -30,7 +30,7 @@
 | 1B | Customer-visible rejection reason separated from the internal note — IMPLEMENTED (see below) | Q31 (partial) |
 | 2 | Order and payment history (#49) — IMPLEMENTED (see below) | Q07, Q23, Q31, Q35, F15 |
 | 3A | One-tap decisions in both payment modes; JPEG/PNG-only new receipts; prompt manual review on a mode switch — IMPLEMENTED (see below) | Q26, Q31, Q32, F15, F24 |
-| 3B | Receipt notice with three buttons and toman amounts; #48 | Q31, Q32, F24 |
+| 3B | Receipt notice with three buttons and toman amounts; #48 — IMPLEMENTED (see below) | Q31, Q32, F24 |
 | 3C | Sales by purchase and renewal — CANCELLED by the owner (spec §4.6); existing statistics kept | — |
 | 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text | F18 |
 | 4A–4B | Shorter checkout (#51); chat hygiene (#50 A–C) | Q07, Q35, Q43, F12 |
@@ -188,9 +188,44 @@ Authorized: 3A → 3B → 3D through implementation, PR, CI and merge; no deploy
   prompt, a decision by another admin during the prompt and the review card). Shared receipt
   fixtures moved from PDF to PNG bytes; the benchmark harness uploads PNG receipts.
 
+**Stage 3B — receipt notifications (2026-11-01, IMPLEMENTED; not deployed).**
+- `payment.review_required` now renders per recipient as `notifications.Receipt`: the latest
+  receipt from private storage, sent by `AiogramSender` as a protected photo (a legacy PDF, or
+  an image Telegram refuses as a photo, as a protected file), uploaded once per process and then
+  reused by its Telegram file id. Caption (`notifications.review_caption`, ≤ 1,024 characters):
+  customer, operation, service name for a renewal, plan, order or top-up amount and exact
+  transfer amount in toman only (`toman`: exact, a rial remainder as one decimal), bank and
+  card last four, receipt time and non-manual review reasons.
+- Recipients: owner and admins with review read, accept and reject (`AdminNotice.require_all`),
+  rechecked at send. Exactly three buttons; when `payment_review.quick_accept_ready` is false
+  (ambiguous or spent SMS) the first opens the guarded details (`qpr:`) instead of approving.
+- A later receipt: `ensure_review` compares the latest receipt with the notice's
+  `receipt_id` and queues `payment.review_notice_refresh` once per receipt; delivery edits every
+  sent copy in place (`edit_receipt`, editMessageMedia).
+- After a decision `payment.review_notice_closed` edits every copy to the outcome caption with
+  the deciding admin (or automatic SMS) and Tehran time, without buttons (`close_notice`;
+  pre-upgrade text notices are edited as text); a failed edit falls back to removing the
+  buttons; nothing in delivery touches payment state.
+- #48: `payment.unresolved_credit` is emitted only for an order-related credit in SMS_ASSISTED;
+  delivery skips unrelated or MANUAL-mode credit notices already queued and related ones whose
+  candidates all have receipt notices. Admin Web records and reconciliation are unchanged.
+  OD-3: `sms.device_*` and connectivity notices unchanged.
+- Unchanged: decisions, settlement, matching outcomes, AUTO approval, the database schema (no
+  migration), notification ledger and lanes (one more urgent event type).
+- Evidence: `backend/tests/test_receipt_notices.py` (MANUAL photo with caption and three
+  buttons to permitted admins only, no phone needed; fractional toman and no rial; top-up
+  caption; caption bound; second receipt edits every copy once; outcome, admin and time on
+  every copy and no repeat; failed edit falls back without touching the payment; decided before
+  delivery sends nothing; AUTO approval sends nothing; NO_SMS_ROUTE immediate trio; ambiguous
+  SMS shows the guarded details; unrelated deposits and MANUAL SMS never notify, old queued
+  ones skipped; sender uploads once, protected, reuses the file id and falls back to a file;
+  pre-upgrade text notice closed as text; urgent lane), plus updated
+  `test_review_notice_actions.py` and `test_sms_settlement.py` (unrelated credit within the old
+  bounds now 0 notices).
+
 **Confirmed open gaps** (code evidence in the roadmap §2.3): the
 manual approval needs a multi-step wizard (closed by Stage 3A); PDF receipts
-are accepted (closed by Stage 3A); unrelated deposits notify admins one by one; the payment page shows toman and
+are accepted (closed by Stage 3A); unrelated deposits notify admins one by one (closed by Stage 3B); the payment page shows toman and
 automatic-approval wording in manual mode; sales have no per-kind amounts (no change by owner
 decision, Stage 3C cancelled); there is no order
 history (closed by Stage 2); card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin

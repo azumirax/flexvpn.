@@ -101,6 +101,38 @@ def has_receipt(session: Session, attempt_id: UUID, *, timely: bool = False) -> 
     return session.scalar(query.limit(1)) is not None
 
 
+def latest_receipt_id(session: Session, attempt_id: UUID) -> UUID | None:
+    return session.scalar(
+        select(PaymentReceipt.id)
+        .where(PaymentReceipt.attempt_id == attempt_id)
+        .order_by(PaymentReceipt.created_at.desc(), PaymentReceipt.id.desc())
+        .limit(1)
+    )
+
+
+def refresh_receipt_notice(session: Session, review: PaymentReview) -> None:
+    """A later receipt replaces the photo in every sent copy of the review notice, never a new
+    message (Stage 3B): queued once per receipt, only while the review is open."""
+    if review.decision is not None:
+        return
+    notice = session.scalar(
+        select(OutboxEvent).where(OutboxEvent.deduplication_key == f"review.required.{review.id}")
+    )
+    receipt = latest_receipt_id(session, review.attempt_id)
+    if notice is None or receipt is None:
+        return
+    if notice.payload.get("receipt_id") in (None, str(receipt)):
+        return  # the first receipt, or a notice from before receipt photos
+    notify(
+        session,
+        "payment.review_notice_refresh",
+        review.id,
+        f"review.notice_refresh.{receipt}",
+        review_id=str(review.id),
+        receipt_id=str(receipt),
+    )
+
+
 def ensure_review(
     session: Session, attempt: PaymentAttempt, reasons: list[str], event_id: UUID | None = None
 ) -> PaymentReview:
@@ -126,15 +158,18 @@ def ensure_review(
         and session.get(ReviewSmsEvidence, (review.id, event_id)) is None
     ):
         session.add(ReviewSmsEvidence(review_id=review.id, event_id=event_id))
-    if reasons and has_receipt(session, attempt.id) and review.decision is None:
-        notify(
-            session,
-            "payment.review_required",
-            review.id,
-            f"review.required.{review.id}",
-            review_id=str(review.id),
-            attempt_id=str(attempt.id),
-        )
+    if reasons and review.decision is None:
+        receipt = latest_receipt_id(session, attempt.id)
+        if receipt is not None:
+            notify(
+                session,
+                "payment.review_required",
+                review.id,
+                f"review.required.{review.id}",
+                review_id=str(review.id),
+                attempt_id=str(attempt.id),
+                receipt_id=str(receipt),
+            )
     return review
 
 
@@ -495,13 +530,13 @@ def evaluate(
                 reevaluate_amount(session, eligible)
             return
     result.outcome = "REVIEW" if candidates else "UNMATCHED"
+    # Spec §4.5/§4.6 (#48): a deposit without a matching order stays in the Admin Web only,
+    # and in MANUAL mode bank SMS never notifies; an order-related credit in SMS_ASSISTED does.
     if (
         result.category == "CREDIT"
         and result.amount_rial is not None
-        and (
-            candidates
-            or settings.unmatched_min_rial <= result.amount_rial <= settings.unmatched_max_rial
-        )
+        and candidates
+        and settings.verification_mode == "SMS_ASSISTED"
     ):
         notify(
             session,
@@ -645,7 +680,7 @@ def reevaluate_attempt(session: Session, attempt_id: UUID) -> None:
         # Late means a late claim or late-receipt path, never merely a later expiry.
         if _late_evidence(session, attempt):
             reasons.append("RECEIPT_LATE")
-        ensure_review(session, attempt, reasons)
+        refresh_receipt_notice(session, ensure_review(session, attempt, reasons))
     # Credits that can involve this attempt: from its creation minute up to now (bounded).
     for result in session.scalars(
         select(SmsProcessing)

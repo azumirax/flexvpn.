@@ -1,0 +1,68 @@
+{
+ "id": "Q05",
+ "group": "quote",
+ "title": "different base prices and a top-up share one card",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "A": {
+   "ok": true,
+   "at": 10,
+   "amount": 500221,
+   "uplift": 220,
+   "base": 500001,
+   "destination": "c9b99116-7289-42c5-b809-4ba486e942ff",
+   "deadline": 910.0
+  },
+  "B": {
+   "ok": true,
+   "at": 20,
+   "amount": 500791,
+   "uplift": 800,
+   "base": 499991,
+   "destination": "c9b99116-7289-42c5-b809-4ba486e942ff",
+   "deadline": 920.0
+  },
+  "C": {
+   "ok": true,
+   "at": 30,
+   "amount": 500391,
+   "uplift": 410,
+   "base": 499981,
+   "destination": "c9b99116-7289-42c5-b809-4ba486e942ff",
+   "deadline": 930.0
+  },
+  "T": {
+   "ok": true,
+   "at": 40,
+   "amount": 1000020,
+   "uplift": 20,
+   "base": 1000000,
+   "destination": "c9b99116-7289-42c5-b809-4ba486e942ff",
+   "deadline": 940.0
+  }
+ },
+ "transfers": {},
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 8,
+ "stuck_jobs": 0,
+ "settlements": {
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

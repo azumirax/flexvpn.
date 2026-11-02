@@ -1,0 +1,98 @@
+{
+ "id": "W04",
+ "group": "attribution",
+ "title": "unrelated 210,000 arrives while the invoice waits with its receipt",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500201,
+   "uplift": 200,
+   "base": 500001,
+   "destination": "dd6d8ad1-5e51-451c-919e-e7f029799b3c",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "u210000": {
+   "owner": null,
+   "tau": 100,
+   "sms": 105,
+   "event": "aed1aa92-7de3-42d5-9b1a-a37efd5db565",
+   "processed": true,
+   "ms": 61.32,
+   "statements": 30,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  },
+  "pay-X": {
+   "owner": "X",
+   "tau": 180,
+   "sms": 185,
+   "event": "882e9316-cc8a-45dc-ae87-6d331958d1ad",
+   "processed": true,
+   "ms": 179.32,
+   "statements": 112,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "dd6d8ad1-5e51-451c-919e-e7f029799b3c"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 39.35,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "u210000": 0,
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}
