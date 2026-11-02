@@ -46,9 +46,25 @@ call `callback.answer` directly: every popup, toast and silent acknowledgement g
   recovery screen and is never acted on.
 - Processed temporary inputs (gift code, gift recipient, service name, amounts, a typed Admin
   lookup ID, `/cancel`) are deleted in the background with `ui.discard_input`. Receipts,
-  tickets, broadcast sources, forwarded customer messages and all notifications are never
-  deleted. Telegram may refuse deletion after 48 hours; such inputs simply stay (they have no
-  buttons). Old QR photos are deleted when a new QR is sent or the link is changed.
+  tickets, broadcast sources and forwarded customer messages are never deleted; notifications
+  follow the retention table below. Telegram may refuse deletion after 48 hours; such messages
+  are disarmed or left (never reported as deleted). Old QR photos are deleted when a new QR is
+  sent or the link is changed.
+
+### Message retention inventory (Stage 4B, spec §4.5 and §4.8)
+
+Every message the bot sends is classified in `chat_retention` (`NOTICE_RETENTION`,
+`CATEGORY_RETENTION`); anything not listed is KEEP. Only messages delivered after the release
+are tracked; nothing older is touched. Times count from successful delivery.
+
+| Class | Messages | Leaves the chat |
+| --- | --- | --- |
+| NOW | processed inputs (`ui.discard_input`) | at once |
+| REPLACED | navigation screens; input errors and transient Admin screens under them | when a newer screen appears |
+| SHORT | `service_deleted`, QR photos, input errors, transient Admin screens | 10 min (`FLEXVPN_CHAT_SHORT_RETENTION_SECONDS`) |
+| STATUS | `test_ready`, `service_ready`, `service_activated`, `link_rotated`; Admin `sms.device_recovered`, `provider.fulfillment_resolved`, `provider.presale_resolved` | 3 h (`FLEXVPN_CHAT_STATUS_RETENTION_SECONDS`) |
+| REJECTION | `payment_rejected` (delivery stays mandatory; reason in history and on the payment page) | 1 h (`FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS`) |
+| KEEP | payment confirmed, cash credited, top-up, transfer, refund, referral, support reply/closed, usage and time warnings, exhaustion and expiry, renewal and auto-renew results and prompts, gift purchaser/recipient, link rotation failed, fulfillment delayed; receipts, tickets, broadcasts; every Admin action-required or problem notice (`payment.review_required`, `payment.amounts_exhausted`, `payment.no_sms_route`, `payment.unresolved_credit`, `sms.device_unhealthy`, `sms.parser_suspended`, `provider.fulfillment_delayed`, `provider.fulfillment_manual_review`, `provider.reenable_manual_review`, `provider.presale_unavailable`, `membership.operational_error`), phone connectivity notices | never |
 - Every handler is listed in [P5_PART2_CALLBACK_MATRIX.md](P5_PART2_CALLBACK_MATRIX.md).
 
 ## Layout and Persian RTL (U07)
