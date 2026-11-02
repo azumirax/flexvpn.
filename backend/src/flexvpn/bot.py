@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 
 from flexvpn.api import dependency_probe
 from flexvpn.bootstrap import BootstrapConfig, load_config
-from flexvpn.chat_retention import Cleaner, Policy
+from flexvpn.chat_retention import Cleaner, LivePolicy
 from flexvpn.settings import Settings
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.fsm import redis_storage
@@ -82,7 +82,9 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
         engine, config, readiness=dependency_probe(engine, settings.redis_url.get_secret_value())
     )
     # P5 chat hygiene: routine messages are deleted durably by this process (it owns the token).
-    policy = Policy.from_settings(settings)
+    # Stage 5E: panel-managed retention (explicit environment value first), refreshed live.
+    policy = LivePolicy(engine, settings)
+    retention = asyncio.create_task(policy.run_forever(), name="chat-retention-policy")
     cleaner = Cleaner(engine, bot, policy=policy)
     configure_cleanup(cleaner)
     cleanup = asyncio.create_task(cleaner.run_forever(), name="chat-cleanup")
@@ -100,7 +102,7 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
             bot_domain=domain,
         )
     finally:
-        for task in (delivery, cleanup, alive):
+        for task in (delivery, cleanup, alive, retention):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task

@@ -137,3 +137,14 @@ lifetime, built-in guide app names (shown only for platforms the Admin has not c
 Deployment environment: `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` (60–900, default 600)
 is passed by the production compose example. Wallet and checkout settings follow the existing
 customer-settings model (new audited version per save, last write wins, no revision check).
+
+## Stage 5E (2026-11-02)
+
+Business settings that existed only in the environment (owner decision, spec §6.3). Precedence
+per value: an explicitly set environment variable, then the published panel value, then the
+default. Secrets and infrastructure values stay environment-only
+([capability matrix §6](ADMIN_CAPABILITY_MATRIX.md#6-environment-and-cli-only-class-d)).
+
+| Setting (key · Persian label) | Backend | Read path | Mutation path | Validation | Permission | Admin page · UI | Versioning · audit · effect | Tests |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `chat_retention.short_seconds / status_seconds / rejection_seconds` · ماندگاری پیام‌های ربات | RW | `GET /admin/customer-controls/chat-retention` (values in force, source of each, published values) | `POST /admin/customer-controls/chat-retention` (Idempotency-Key) | 60–3600 / 600–165600 / 600–165600 s (below Telegram's 48 h) | `notification_settings.read` / `.manage` | stage 6 | new `customer_configurations(kind=chat_retention)` row, `customer.configured`; the bot refreshes within a minute; messages already scheduled keep their time (spec §4.8) | `test_chat_retention_settings.py` |

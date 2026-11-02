@@ -24,7 +24,7 @@ def _keys(engine) -> dict[str, SemanticEmoji]:
 
 def test_presentation_preferences_and_new_emoji_roundtrip(engine):
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0036_payment_route_changes"})
+    assert migration_heads() == frozenset({"0037_chat_retention_settings"})
     assert len(NEW_KEYS) == 17
     command.downgrade(config(), "0024_phase6_customer_wallet")
     assert "telegram_presentation_preferences" not in inspect(engine).get_table_names()

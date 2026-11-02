@@ -23,7 +23,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from sqlalchemy import and_, case, delete, func, or_, select, update
@@ -117,6 +117,70 @@ class Policy:
         if retention is Retention.NOW:
             return timedelta(0)
         return None
+
+
+class RetentionPolicy(Protocol):
+    def delay(self, retention: Retention) -> timedelta | None: ...
+
+
+# Panel field -> environment setting (stage 5E, spec §6.3).
+SETTING_FIELDS = {
+    "short_seconds": "chat_short_retention_seconds",
+    "status_seconds": "chat_status_retention_seconds",
+    "rejection_seconds": "chat_rejection_retention_seconds",
+}
+
+
+def effective_policy(session: Session, settings: Any) -> tuple[Policy, dict[str, str]]:
+    """The retention in force and where each value comes from (spec §6.3).
+
+    Precedence per value: an explicitly set environment variable, then the latest published
+    panel configuration, then the default. Changes apply only to messages delivered afterwards.
+    """
+    from flexvpn.customer_controls import latest_configuration
+
+    row = latest_configuration(session, "chat_retention")
+    panel = row.settings if row else {}
+    default = Policy()
+    explicit: set[str] = set(getattr(settings, "model_fields_set", set()))
+    values: dict[str, int] = {}
+    sources: dict[str, str] = {}
+    for name, setting in SETTING_FIELDS.items():
+        if setting in explicit:
+            values[name], sources[name] = int(getattr(settings, setting)), "environment"
+        elif name in panel:
+            values[name], sources[name] = int(str(panel[name])), "panel"
+        else:
+            values[name], sources[name] = int(getattr(default, name)), "default"
+    return Policy(**values), sources
+
+
+class LivePolicy:
+    """The bot process's retention, refreshed from the database without a restart (5E).
+
+    `delay` never does I/O: it reads the last refreshed policy. Until the first refresh it uses
+    the environment and the defaults, as before.
+    """
+
+    def __init__(self, engine: Engine, settings: Any, *, interval: float = 60.0) -> None:
+        self.engine, self.settings, self.interval = engine, settings, interval
+        self.current = Policy.from_settings(settings)
+
+    def delay(self, retention: Retention) -> timedelta | None:
+        return self.current.delay(retention)
+
+    def refresh(self) -> Policy:
+        with Session(self.engine) as session:
+            self.current = effective_policy(session, self.settings)[0]
+        return self.current
+
+    async def run_forever(self) -> None:
+        while True:
+            try:
+                await asyncio.to_thread(self.refresh)
+            except Exception:  # noqa: BLE001 - keep the last known policy
+                logger.warning("Chat retention policy refresh failed", exc_info=True)
+            await asyncio.sleep(self.interval)
 
 
 def notice_retention(key: str | None) -> Retention:
@@ -412,7 +476,12 @@ class Cleaner:
     """Deletes due tracked messages for one bot; one instance runs in the bot process."""
 
     def __init__(
-        self, engine: Engine, bot: Any, *, policy: Policy | None = None, idle: float = 15.0
+        self,
+        engine: Engine,
+        bot: Any,
+        *,
+        policy: RetentionPolicy | None = None,
+        idle: float = 15.0,
     ) -> None:
         self.engine, self.bot = engine, bot
         self.bot_id = int(bot.id)

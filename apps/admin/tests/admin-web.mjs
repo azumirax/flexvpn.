@@ -493,6 +493,7 @@ for (const [method, path] of [
   ["GET", "gifts"], ["GET", `gifts/${uuid}`],
   ["POST", `payments/destinations/${uuid}/details`], ["POST", `payments/destinations/${uuid}/replace`],
   ["POST", `payments/mappings/${uuid}/copy`],
+  ["GET", "customer-controls/chat-retention"], ["POST", "customer-controls/chat-retention"],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 for (const [method, path] of [
   ["GET", `roles/${uuid}/archive`], ["POST", "roles/not-a-uuid/archive"], ["DELETE", `roles/${uuid}`],

@@ -2162,7 +2162,7 @@ class CustomerConfiguration(Base):
     __table_args__ = (
         CheckConstraint(
             "kind IN ('channels','guides','support','notifications','maintenance','content',"
-            "'wallet','checkout','brand')",
+            "'wallet','checkout','brand','chat_retention')",
             name="ck_customer_config_kind",
         ),
     )
