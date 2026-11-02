@@ -8,6 +8,12 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Changed
+- Stage 4A (#51): shorter checkout. «خرید سرویس» lists the categories; the plan screen and the
+  renewal preview carry the payment buttons (full card-to-card first, cash right below with the
+  card remainder when it is not enough, other sources after); one tap creates the order and
+  either completes a wallet purchase or shows the payment page button. Each screen's amounts are
+  stored server-side and re-validated before any hold: a changed price, plan or balance asks
+  for a fresh choice. Migration `0032_checkout_offers`.
 - P5 Part 3: a newly published plan or TestOffer "gig" is 1 GiB (1,073,741,824 bytes), what
   PasarGuard shows as 1 GB; existing versions, orders and services keep their bytes and their
   decimal cost basis. Traffic is shown in binary units everywhere (a legacy 30 GB plan reads

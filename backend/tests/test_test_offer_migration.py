@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0031_review_customer_reason"})
+    assert migration_heads() == frozenset({"0032_checkout_offers"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()

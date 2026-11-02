@@ -6,7 +6,9 @@ fixtures supply the trusted domain handoff, as existing provider-success fixture
 
 from datetime import UTC, datetime
 
+import pytest
 from sqlalchemy import func, inspect, select
+from sqlalchemy.orm import Session
 
 from flexvpn.models import (
     ProductProviderMapping,
@@ -103,3 +105,16 @@ def availability(session, order_id):
     return VerifiedAvailability(
         selected(session, order), session.scalar(select(func.clock_timestamp()))
     )
+
+
+@pytest.fixture
+def no_provider_io(monkeypatch):
+    """Bot payment flows without a panel: presale verification returns the order's frozen
+    selection at database time (the provider check itself is covered by test_paid_checkout)."""
+    from flexvpn import paid_checkout
+
+    async def verify(engine, actor, order_id, factory=None):
+        with Session(engine) as session:
+            return availability(session, order_id)
+
+    monkeypatch.setattr(paid_checkout, "verify", verify)

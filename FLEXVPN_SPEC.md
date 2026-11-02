@@ -404,6 +404,20 @@ keep their current behavior in both modes; Stage 3 does not redesign phone-healt
 statistics are sufficient: no new metrics, charts, APIs, dashboards or breakdowns. Existing
 statistics and reporting behavior are preserved.
 
+### 4.7 Owner amendment 2026-11-02 (Stage 4A): checkout sessions and price changes
+Approved by the owner on 2026-11-02 with the PR #64 corrections.
+- Purchase and payment-method buttons work for **10 minutes** after their screen was shown,
+  measured on server time (checkout snapshot, or the server-side conversation state of the gift
+  flows), never on data carried by the button. An expired button, or one from a keyboard without
+  a server-side session, creates and charges nothing and shows «نشست شما به پایان رسیده است.
+  لطفاً دوباره از منوی اصلی شروع کنید.» with «بازگشت به منوی اصلی». A new screen starts a new
+  session. Orders, payments in progress, receipts, history and services are unaffected.
+- Price changes: the owner disables the bot before changing prices. No extra mechanism exists
+  for it; the shown price, plan version and every wallet part are still re-validated before any
+  order or hold, and a renewal whose terms changed is shown again with the new terms.
+- A frozen payment method is never replaced: a button for another method shows that the method
+  is already chosen and offers to continue the payment or view the order.
+
 ## 5. Refunds
 - Defaults: customer self-service OFF, time limit **24 hours / 86,400 integer seconds**, traffic limit **200 MB decimal / 200,000,000 integer bytes**. Ordinary eligibility requires **BOTH <= limits**. Time starts at authoritative successful financial settlement of the target purchase/renewal, never order creation, registration, /start or first connection. Policies are admin-configurable/versioned; each request freezes its governing policy and evidence.
 - Measure traffic for the purchased entitlement; renewal calculations retain pre-renewal usage and measure only subsequent consumption. Stale, missing or contradictory evidence is unverifiable/manual operational status, never assumed zero. Free trials/test grants have no cash refund merely because they have a subscription record.

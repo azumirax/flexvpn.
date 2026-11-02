@@ -30,10 +30,10 @@ from flexvpn.telegram_bot.dashboard import (
     DashboardStats,
     render_png,
 )
-from flexvpn.telegram_bot.domain import BotDomain
+from flexvpn.telegram_bot.domain import BotDomain, CheckoutOfferView
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
 from flexvpn.telegram_bot.routers import commerce, services, start, wallet
-from flexvpn.telegram_bot.wallet_domain import FundingOptions, WalletOverview
+from flexvpn.telegram_bot.wallet_domain import WalletOverview
 
 ACTOR = SimpleNamespace(user_id=uuid4())
 
@@ -182,27 +182,37 @@ def test_funding_choice_offers_only_usable_sources(monkeypatch):
     rendered = AsyncMock()
     monkeypatch.setattr(commerce, "edit_or_send", rendered)
     order_id = uuid4()
-    options = FundingOptions(order_id, 500_000, 100_000, 50_000, False, None)
-    domain = SimpleNamespace(funding_options=MagicMock(return_value=options))
+    offer = CheckoutOfferView(uuid4(), order_id, 500_000, 100_000, 50_000, False)
+    domain = SimpleNamespace(order_offer=MagicMock(return_value=offer))
     callback = SimpleNamespace(data=f"payf:{pack_uuid(order_id)}", answer=AsyncMock())
     asyncio.run(commerce.funding_choice(callback, object(), ACTOR, domain))
     labels = _texts(rendered.await_args.args[2])
+    # #51: full card-to-card first, cash right below (stating the card remainder), then the
+    # other sources; every label states what its tap pays.
     assert labels[:4] == [
-        "ترکیبی: اعتبار هدیه + نقدی",
-        "استفاده از اعتبار هدیه",
-        "استفاده از موجودی نقدی",
-        "پرداخت کامل کارت‌به‌کارت",
+        "پرداخت کامل کارت‌به‌کارت — 50,000 تومان",
+        "موجودی نقدی + کارت‌به‌کارت 40,000 تومان",
+        "اعتبار هدیه + کارت‌به‌کارت 45,000 تومان",
+        "ترکیبی هدیه و نقدی + کارت‌به‌کارت 35,000 تومان",
     ]
     # Gifts never offer promotional credit (spec §12).
-    domain.funding_options.return_value = FundingOptions(
-        order_id, 500_000, 100_000, 50_000, True, None
+    domain.order_offer.return_value = CheckoutOfferView(
+        uuid4(), order_id, 500_000, 100_000, 50_000, True
     )
     asyncio.run(commerce.funding_choice(callback, object(), ACTOR, domain))
     labels = _texts(rendered.await_args.args[2])
-    assert "استفاده از اعتبار هدیه" not in labels and "استفاده از موجودی نقدی" in labels
+    assert not [label for label in labels if "اعتبار هدیه" in label or "ترکیبی" in label]
+    assert labels[:2] == [
+        "پرداخت کامل کارت‌به‌کارت — 50,000 تومان",
+        "موجودی نقدی + کارت‌به‌کارت 40,000 تومان",
+    ]
     for payload in ("pay:bad", f"pay:{pack_uuid(order_id)}:z"):
         callback = SimpleNamespace(data=payload, answer=AsyncMock())
         asyncio.run(commerce.payment(callback, object(), ACTOR, domain))
+        callback.answer.assert_awaited_with("این گزینه دیگر معتبر نیست.", show_alert=True)
+    for payload in ("co:bad:n", f"co:{pack_uuid(offer.offer_id)}:z", "co:x"):
+        callback = SimpleNamespace(data=payload, answer=AsyncMock())
+        asyncio.run(commerce.checkout_choice(callback, object(), ACTOR, domain))
         callback.answer.assert_awaited_with("این گزینه دیگر معتبر نیست.", show_alert=True)
 
 
