@@ -5,7 +5,7 @@ time. Payload values are references only; no secrets, links or payment credentia
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 from uuid import UUID
 
@@ -64,11 +64,49 @@ Keyboard = list[list[Button | StyledButton]]
 
 
 @dataclass(frozen=True)
+class OrderStage:
+    """#50B: this notice is one state of the order's single status message for its recipient.
+
+    `rank` orders the states (a lower one never replaces a higher one); `final` marks the
+    successful end state, after which the chat copy follows the status retention.
+    """
+
+    order_id: UUID
+    rank: int
+    final: bool
+
+
+# (event, template) → (rank, final success). Gift purchaser and recipient each have their own
+# message (separate recipients are never merged). Auto-renewal results stay independent
+# (the wallet was charged without a tap); refunds and rejections are separate notices.
+ORDER_STAGES: dict[tuple[str, str], tuple[int, bool]] = {
+    ("customer.order_paid", "payment_confirmed"): (1, False),
+    ("gift.settled", "gift_purchaser"): (1, False),
+    ("gift.settled", "gift_recipient"): (1, False),
+    ("customer.fulfillment_delayed", "fulfillment_delayed"): (2, False),
+    ("customer.service_ready", "service_ready"): (3, True),
+    ("customer.service_ready", "renewal_succeeded"): (3, True),
+    ("gift.delivered", "gift_purchaser"): (3, True),
+    ("gift.delivered", "gift_recipient"): (3, True),
+}
+
+
+def order_stage(claim: Claim, key: str) -> OrderStage | None:
+    stage = ORDER_STAGES.get((claim.event_type, key))
+    if stage is None:
+        return None
+    raw = claim.payload.get("order_id") if claim.event_type.startswith("gift.") else None
+    order_id = UUID(str(raw)) if raw else claim.aggregate_id
+    return OrderStage(order_id, *stage)
+
+
+@dataclass(frozen=True)
 class Message:
     text: str
     buttons: tuple[tuple[Button | StyledButton, ...], ...] = ()
     # Template key or Admin event: decides how long the chat copy stays (chat_retention).
     key: str | None = None
+    order_stage: OrderStage | None = None
 
 
 @dataclass(frozen=True)
@@ -855,4 +893,8 @@ def content(
         return None
     _, key, context = resolved
     context.values.setdefault("customer_name", _customer_name(session, user_id))
-    return render(session, key, context)
+    message = render(session, key, context)
+    stage = order_stage(claim, key)
+    if message is None or stage is None:
+        return message
+    return replace(message, order_stage=stage)

@@ -24,7 +24,7 @@ TEMPLATES: dict[str, Template] = {
         mandatory=True,
     ),
     "service_ready": Template(
-        "🛡️ سرویس «{service}» آماده است.\n"
+        "✅ سرویس «{service}» آماده شد.\n"
         "زمان سرویس از اولین اتصال شروع می‌شود. لینک اتصال در «سرویس‌های من» است.",
         frozenset({"customer_name", "service", "plan"}),
         mandatory=True,
@@ -46,8 +46,8 @@ TEMPLATES: dict[str, Template] = {
         mandatory=True,
     ),
     "fulfillment_delayed": Template(
-        "⏳ پرداخت شما ثبت شده، اما آماده‌سازی سرویس کمی بیشتر طول کشیده است.\n"
-        "نیازی به پرداخت دوباره نیست؛ موضوع در حال پیگیری است.",
+        "⚠️ پرداخت شما تأیید شده است؛ ساخت سرویس نیازمند پیگیری است.\n"
+        "نیازی به پرداخت دوباره نیست؛ نتیجه همین‌جا اطلاع داده می‌شود.",
         frozenset({"customer_name", "plan"}),
         mandatory=True,
     ),
