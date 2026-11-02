@@ -40,6 +40,7 @@ class Retention(StrEnum):
     KEEP = "keep"  # protected: never tracked, never deleted
     SHORT = "short"  # routine acknowledgement of something the customer just did
     STATUS = "status"  # outcome that remains visible in Services/orders
+    REJECTION = "rejection"  # #50A: payment rejection; reason stays in history and the page
     REPLACED = "replaced"  # a navigation screen: removed when a newer screen appears
     NOW = "now"  # a processed transient input
 
@@ -51,6 +52,9 @@ NOTICE_RETENTION: dict[str, Retention] = {
     "service_ready": Retention.STATUS,
     "service_activated": Retention.STATUS,
     "link_rotated": Retention.STATUS,
+    # #50A (owner D-09): the notice stays mandatory; only its chat copy goes, one hour after
+    # successful delivery. Reason and support stay in the order history and payment page.
+    "payment_rejected": Retention.REJECTION,
     # Admin "resolved/recovered" follow-ups; the original problem notices are kept.
     "sms.device_recovered": Retention.STATUS,
     "provider.fulfillment_resolved": Retention.STATUS,
@@ -84,12 +88,23 @@ TERMINAL = ("deleted", "disarmed", "expired", "failed")
 
 @dataclass(frozen=True)
 class Policy:
+    """Defaults equal `Settings` (owner decision 2026-11-02: STATUS 3 h, rejection 1 h).
+
+    A configured value always wins; rows already tracked keep the `delete_after` they were
+    given, so a changed setting applies only to messages delivered afterwards.
+    """
+
     short_seconds: int = 600
-    status_seconds: int = 43_200
+    status_seconds: int = 10_800
+    rejection_seconds: int = 3_600
 
     @classmethod
     def from_settings(cls, settings: Any) -> Policy:
-        return cls(settings.chat_short_retention_seconds, settings.chat_status_retention_seconds)
+        return cls(
+            settings.chat_short_retention_seconds,
+            settings.chat_status_retention_seconds,
+            settings.chat_rejection_retention_seconds,
+        )
 
     def delay(self, retention: Retention) -> timedelta | None:
         """Time before deletion; None = keep (KEEP) or until replaced (REPLACED)."""
@@ -97,6 +112,8 @@ class Policy:
             return timedelta(seconds=self.short_seconds)
         if retention is Retention.STATUS:
             return timedelta(seconds=self.status_seconds)
+        if retention is Retention.REJECTION:
+            return timedelta(seconds=self.rejection_seconds)
         if retention is Retention.NOW:
             return timedelta(0)
         return None

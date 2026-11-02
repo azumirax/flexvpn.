@@ -417,6 +417,24 @@ Approved by the owner on 2026-11-02 with the PR #64 corrections.
   order or hold, and a renewal whose terms changed is shown again with the new terms.
 - A frozen payment method is never replaced: a button for another method shows that the method
   is already chosen and offers to continue the payment or view the order.
+### 4.8 Owner amendment 2026-11-02 (Stage 4B): chat retention times
+Approved by the owner on 2026-11-02 with the Stage 4 implementation request. It supersedes the
+P5 Part 3 12-hour default for status messages and, for the unified order-status message only,
+the P5 Part 3 rule that keeps renewal and gift results in the chat; §4.5 chat hygiene otherwise
+stays as written.
+- Status messages (`chat_retention.Retention.STATUS`: trial or service ready, first connection,
+  link changed, and the Admin "resolved/recovered" follow-ups) leave the chat **3 hours** after
+  successful delivery (`FLEXVPN_CHAT_STATUS_RETENTION_SECONDS`, default 10800, was 43200).
+- The `payment_rejected` chat copy keeps its own setting
+  (`FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS`, default 3600): 1 hour after successful delivery.
+- The unified order-status message (#50B) leaves the chat 3 hours after it was successfully
+  edited or sent in its final successful state (purchase «سرویس آماده شد», renewal or gift
+  completed) — never earlier, and never while it shows a delayed or follow-up state.
+- Telegram's 48-hour limit is measured from the message's original send time; older messages
+  are disarmed, never reported as deleted.
+- Unresolved, action-required, receipt, support and independent financial messages stay.
+- An explicitly configured value wins over these defaults. Messages already scheduled before
+  the release keep their time.
 
 ## 5. Refunds
 - Defaults: customer self-service OFF, time limit **24 hours / 86,400 integer seconds**, traffic limit **200 MB decimal / 200,000,000 integer bytes**. Ordinary eligibility requires **BOTH <= limits**. Time starts at authoritative successful financial settlement of the target purchase/renewal, never order creation, registration, /start or first connection. Policies are admin-configurable/versioned; each request freezes its governing policy and evidence.

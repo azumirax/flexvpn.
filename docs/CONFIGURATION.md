@@ -102,7 +102,7 @@ Read by the backend containers (set by the generated override; useful for develo
 | `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` | payment session length (60–900) |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN`, `FLEXVPN_BACKUP_TELEGRAM_CHAT_ID` | backup delivery |
 | `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | provider changes on/off (ops) |
-| `FLEXVPN_CHAT_SHORT_RETENTION_SECONDS` (60-3600, default 600), `FLEXVPN_CHAT_STATUS_RETENTION_SECONDS` (600-165600, default 43200) | how long routine bot messages stay in customer chats before deletion (bot) |
+| `FLEXVPN_CHAT_SHORT_RETENTION_SECONDS` (60-3600, default 600), `FLEXVPN_CHAT_STATUS_RETENTION_SECONDS` (600-165600, default 10800 = 3 h; was 43200 before Stage 4), `FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS` (600-165600, default 3600) | how long routine bot messages, status messages and payment-rejection notices stay in customer chats after delivery (bot). An explicit value wins; messages already scheduled keep their time. |
 | `PASARGUARD_E2_TEST_PANEL_ORIGIN`, `PASARGUARD_E2_TEST_API_KEY` | provider credentials |
 | `FORWARDED_ALLOW_IPS` | Uvicorn: addresses trusted for `X-Forwarded-*` |
 | `FLEXVPN_API_INTERNAL_URL` | web apps → API (Compose sets `http://api:8000`) |

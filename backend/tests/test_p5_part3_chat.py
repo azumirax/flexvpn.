@@ -29,6 +29,8 @@ from flexvpn.outbox import enqueue
 
 BOT = 42
 EPHEMERAL = {"service_deleted", "test_ready", "service_ready", "service_activated", "link_rotated"}
+# #50A (owner D-09): the rejection notice is delivered as before; its chat copy goes after 1 h.
+EPHEMERAL |= {"payment_rejected"}
 METHOD = DeleteMessage(chat_id=1, message_id=1)
 
 
@@ -95,7 +97,6 @@ def test_policy_keeps_money_support_evidence_alerts_and_failures():
     )
     for key in (
         "payment_confirmed",
-        "payment_rejected",
         "payment_cash_credited",
         "topup_credited",
         "transfer_received",
