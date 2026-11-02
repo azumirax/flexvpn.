@@ -423,6 +423,38 @@ stage 6; not deployed).** Owner approval: spec §6.3.
   holds never touched, promotional grant closed alone, used/held/expired refused, permissions
   and targets, concurrent reversals and reversal against spending, API contract).
 
+**Stage 5B — G1 card correction and replacement, G2 SMS mapping copy or move (2026-11-02;
+backend, API and BFF; screens in stage 6; not deployed).** Owner approval: spec §6.3.
+- Migration `0036_payment_route_changes`: append-only `payment_route_changes` (corrections,
+  replacements, mapping copies and moves, with admin and reason); `bank_destinations.replaced_at`;
+  one live card per number (`uq_destination_transfer_live` replaces `uq_destination_transfer`);
+  the destination trigger accepts a details change only with a recorded correction, and keeps a
+  replaced card inactive and not payable for good. Downgrade refuses once history exists.
+- G1 holder-name correction: `POST /admin/payments/destinations/{id}/details`
+  (`expected_recipient_name`, reason, Idempotency-Key). The stored number is reused and never
+  sent again; the card keeps its identity, attempts and SMS route, so attribution cannot change;
+  the previous details file stays readable.
+- G1 replacement for a new number: `POST /admin/payments/destinations/{id}/replace` (new number
+  validated like a new card, optional holder name and bank, `move_mappings`, reason). The old card
+  is retired with its history; its open attempts keep matching on it. Moving its SMS route is
+  refused (`destination_receiving`) while any attempt on it is within its deadline plus its SMS
+  grace or late window, or waits for a receipt decision, so no current or late payment for the
+  old card is attributed to the new one. A mistaken replacement is undone with the earlier
+  number. The card list shows `replaces` / `replaced_by`.
+- G2: `POST /admin/payments/mappings/{id}/copy` (device, SIM, card, `move`, `expected_enabled`,
+  reason) reuses the stored account hash. Another card is reachable only by a move, and only
+  after the source card's windows end; a route that would leave two enabled cards for one
+  device, SIM and account is refused (`mapping_conflict`); conflicts are checked before
+  anything changes.
+- Matching and quoting code are unchanged (no benchmark rerun needed); attempt creation already
+  refuses inactive cards in the database.
+- Evidence: `test_payment_route_changes.py` (9 tests: route move and settlement without
+  ambiguity, late old credit unmatched, refusal while receiving, database guards and undo,
+  name correction keeps attribution, copy/move rules and conflicts, concurrent replacements and
+  quotes, API contract, permissions); existing `test_destination_restore.py`,
+  `test_sms_mappings_admin.py`, `test_deposit_attribution.py`, `test_release_gate_matching.py`,
+  `test_sms_settlement.py`, `test_admin_finance.py` and every migration test pass.
+
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)

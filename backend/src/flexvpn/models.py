@@ -1198,8 +1198,14 @@ class BankDestination(Base):
         CheckConstraint(
             "transfer_fingerprint ~ '^[0-9a-f]{64}$'", name="ck_destination_fingerprint"
         ),
-        # One durable identity per receiving address; edits/rotation create a new destination.
-        UniqueConstraint("transfer_fingerprint", name="uq_destination_transfer"),
+        # One live destination per receiving address; a replaced card (G1, 0036) keeps its row
+        # and history but no longer holds the number.
+        Index(
+            "uq_destination_transfer_live",
+            "transfer_fingerprint",
+            unique=True,
+            postgresql_where=text("replaced_at IS NULL"),
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     bank_id: Mapped[UUID] = mapped_column(ForeignKey("banks.id"))
@@ -1211,6 +1217,70 @@ class BankDestination(Base):
     priority: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Set once, with a recorded replacement (0036); the card then stays inactive and not
+    # payable. Deferred: quoting and matching never read it, so code paths that run during an
+    # upgrade from an older schema keep working.
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
+
+
+class PaymentRouteChange(Base):
+    """Append-only history of receiving-card corrections and SMS route moves (G1, G2, §6.3).
+
+    ``details_corrected``: a card's transfer details file was replaced by one with the same number
+    (for example a corrected holder name); the destination trigger accepts a details change only
+    with this row. ``destination_replaced``: the card was retired and ``replacement_destination_id``
+    took over; a replaced card can never be active or payable again. ``mapping_copied`` and
+    ``mapping_moved``: an SMS mapping was copied (or moved, disabling the source) with its stored
+    account hash.
+    """
+
+    __tablename__ = "payment_route_changes"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('details_corrected','destination_replaced','mapping_copied','mapping_moved')",
+            name="ck_route_change_kind",
+        ),
+        CheckConstraint(
+            "(kind = 'details_corrected') = (previous_details_file_id IS NOT NULL "
+            "AND details_file_id IS NOT NULL) AND "
+            "(kind = 'destination_replaced') = (replacement_destination_id IS NOT NULL) AND "
+            "(kind IN ('mapping_copied','mapping_moved')) = "
+            "(source_mapping_id IS NOT NULL AND mapping_id IS NOT NULL) AND "
+            "(kind IN ('mapping_copied','mapping_moved')) = (destination_id IS NULL)",
+            name="ck_route_change_shape",
+        ),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_route_change_reason"),
+        Index(
+            "uq_route_change_replaced",
+            "destination_id",
+            unique=True,
+            postgresql_where=text("kind = 'destination_replaced'"),
+        ),
+        Index(
+            "uq_route_change_replacement",
+            "replacement_destination_id",
+            unique=True,
+            postgresql_where=text("kind = 'destination_replaced'"),
+        ),
+        Index("ix_route_change_destination", "destination_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    kind: Mapped[str] = mapped_column(String(24))
+    destination_id: Mapped[UUID | None] = mapped_column(ForeignKey("bank_destinations.id"))
+    previous_details_file_id: Mapped[UUID | None] = mapped_column(ForeignKey("stored_files.id"))
+    details_file_id: Mapped[UUID | None] = mapped_column(ForeignKey("stored_files.id"))
+    replacement_destination_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("bank_destinations.id")
+    )
+    source_mapping_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("sms_destination_mappings.id")
+    )
+    mapping_id: Mapped[UUID | None] = mapped_column(ForeignKey("sms_destination_mappings.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
 
 
 class PaymentPolicyVersion(Base):

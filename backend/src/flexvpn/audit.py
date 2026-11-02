@@ -64,6 +64,8 @@ class AuditAction(StrEnum):
     PARSER_SUSPENDED = "parser.suspended"
     BANK_SAVED = "bank.saved"
     DESTINATION_SAVED = "destination.saved"
+    DESTINATION_CORRECTED = "destination.corrected"
+    DESTINATION_REPLACED = "destination.replaced"
     PAYMENT_POLICY_PUBLISHED = "payment_policy.published"
     ATTEMPT_CREATED = "attempt.created"
     ATTEMPT_EXPIRED = "attempt.expired"

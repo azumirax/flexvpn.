@@ -28,7 +28,7 @@ def test_empty_roundtrip_head_and_drift(engine):
     assert "customer_assignments" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0035_asset_restore"})
+    assert migration_heads() == frozenset({"0036_payment_route_changes"})
     names = set(inspect(engine).get_table_names())
     assert {"customer_assignments", "admin_login_proofs"} <= names
 
@@ -98,7 +98,7 @@ def test_downgrade_refuses_to_discard_scope_history(engine):
     with engine.connect() as connection:
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0035_asset_restore"
+            == "0036_payment_route_changes"
         )
 
 

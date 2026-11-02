@@ -20,7 +20,15 @@ from flexvpn.admin_sessions import (
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.bank_parsers import StructuredProfile, normalize, sender_identity
 from flexvpn.ledger import require_transaction
-from flexvpn.models import BankParser, SmsDestinationMapping, SmsDevice, SmsPolicy, SmsSender
+from flexvpn.models import (
+    BankDestination,
+    BankParser,
+    PaymentRouteChange,
+    SmsDestinationMapping,
+    SmsDevice,
+    SmsPolicy,
+    SmsSender,
+)
 from flexvpn.storage import FileService
 
 
@@ -332,3 +340,228 @@ def set_mapping_state(
     row.enabled = enabled
     session.flush()
     audit(session, actor, AuditTarget.SMS_MAPPING, row.id)
+
+
+# ----------------------------------------------------- G2: copy or move an SMS mapping (§6.3)
+
+
+def _check_route(
+    session: Session,
+    *,
+    destination_id: UUID,
+    device_id: UUID,
+    sim_number: int,
+    account_hash: str,
+    leaving: UUID | None,
+) -> None:
+    """Refuse a route while another enabled mapping (other than ``leaving``, about to be
+    disabled) sends the same device, SIM and account to a different card: every such credit
+    would become DESTINATION_AMBIGUOUS."""
+    from flexvpn.admin_directory import ManagementError
+
+    query = select(SmsDestinationMapping.id).where(
+        SmsDestinationMapping.device_id == device_id,
+        SmsDestinationMapping.sim_number == sim_number,
+        SmsDestinationMapping.account_hash == account_hash,
+        SmsDestinationMapping.enabled,
+        SmsDestinationMapping.destination_id != destination_id,
+    )
+    if leaving is not None:
+        query = query.where(SmsDestinationMapping.id != leaving)
+    if session.scalar(query.limit(1)) is not None:
+        raise ManagementError("mapping_conflict")
+
+
+def _enable_route(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    *,
+    destination_id: UUID,
+    device_id: UUID,
+    sim_number: int,
+    account_hash: str,
+) -> SmsDestinationMapping:
+    """Enable the mapping for this exact route, reusing an identical disabled row."""
+    from flexvpn.admin_directory import ManagementError
+
+    _check_route(
+        session,
+        destination_id=destination_id,
+        device_id=device_id,
+        sim_number=sim_number,
+        account_hash=account_hash,
+        leaving=None,
+    )
+    row = session.scalar(
+        select(SmsDestinationMapping)
+        .where(
+            SmsDestinationMapping.destination_id == destination_id,
+            SmsDestinationMapping.device_id == device_id,
+            SmsDestinationMapping.sim_number == sim_number,
+            SmsDestinationMapping.account_hash == account_hash,
+        )
+        .with_for_update()
+    )
+    if row is None:
+        row = SmsDestinationMapping(
+            destination_id=destination_id,
+            device_id=device_id,
+            sim_number=sim_number,
+            account_hash=account_hash,
+            enabled=True,
+        )
+        session.add(row)
+    elif row.enabled:
+        raise ManagementError("unchanged")
+    row.enabled = True
+    session.flush()
+    audit(session, actor, AuditTarget.SMS_MAPPING, row.id)
+    return row
+
+
+def move_destination_mappings(
+    session: Session, actor: AuthenticatedAdmin, old_id: UUID, new_id: UUID, *, reason: str
+) -> list[UUID]:
+    """Move every enabled mapping of a replaced card to its replacement (G1).
+
+    The caller holds the pipeline lock and has checked that the old card can no longer
+    receive a payment. Each source is disabled before its copy is enabled, so the account never
+    has two enabled cards.
+    """
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    sources = session.scalars(
+        select(SmsDestinationMapping)
+        .where(SmsDestinationMapping.destination_id == old_id, SmsDestinationMapping.enabled)
+        .order_by(SmsDestinationMapping.id)
+        .with_for_update()
+    ).all()
+    # Every route is checked before anything changes.
+    for source in sources:
+        _check_route(
+            session,
+            destination_id=new_id,
+            device_id=source.device_id,
+            sim_number=source.sim_number,
+            account_hash=source.account_hash,
+            leaving=source.id,
+        )
+    moved = []
+    for source in sources:
+        source.enabled = False
+        session.flush()
+        audit(session, actor, AuditTarget.SMS_MAPPING, source.id)
+        target = _enable_route(
+            session,
+            actor,
+            destination_id=new_id,
+            device_id=source.device_id,
+            sim_number=source.sim_number,
+            account_hash=source.account_hash,
+        )
+        session.add(
+            PaymentRouteChange(
+                kind="mapping_moved",
+                source_mapping_id=source.id,
+                mapping_id=target.id,
+                actor_admin_id=actor.admin_id,
+                reason=reason,
+            )
+        )
+        moved.append(target.id)
+    session.flush()
+    return moved
+
+
+def copy_mapping(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    mapping_id: UUID,
+    *,
+    device_id: UUID,
+    sim_number: int,
+    destination_id: UUID,
+    move: bool,
+    expected_enabled: bool,
+    reason: str,
+) -> UUID:
+    """Copy (or move) one mapping to another phone, SIM or card with its stored account hash.
+
+    The account digits are never asked again (owner decision, spec §6.3 G2). Existing rows are
+    never edited: a copy is a new or re-enabled row; a move also disables the source in the
+    same transaction. Another card is reachable only by a move, and only once the source card
+    can no longer receive a payment, so one account's credits never settle two cards.
+    """
+    from flexvpn.admin_directory import ManagementError, Stale
+    from flexvpn.payment_config import receiving_open
+
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    pipeline_lock(session)
+    if (
+        type(sim_number) is not int
+        or not 1 <= sim_number <= 16
+        or type(move) is not bool
+        or type(expected_enabled) is not bool
+    ):
+        raise ValueError("Invalid mapping copy")
+    reason = reason.strip()
+    if not 1 <= len(reason) <= 1000:
+        raise ValueError("Reason is required")
+    source = session.get(
+        SmsDestinationMapping, mapping_id, with_for_update=True, populate_existing=True
+    )
+    if source is None:
+        raise LookupError("Mapping not found")
+    if source.enabled != expected_enabled:
+        raise Stale()
+    if (device_id, sim_number, destination_id) == (
+        source.device_id,
+        source.sim_number,
+        source.destination_id,
+    ):
+        raise ManagementError("unchanged")
+    if session.get(SmsDevice, device_id) is None:
+        raise LookupError("Device not found")
+    origin = session.get(BankDestination, source.destination_id)
+    target = session.get(BankDestination, destination_id)
+    if origin is None or target is None:
+        raise LookupError("Destination not found")
+    if target.bank_id != origin.bank_id:
+        raise ManagementError("mapping_bank_mismatch")
+    if target.replaced_at is not None:
+        raise ManagementError("destination_replaced")
+    if target.id != origin.id:
+        if not move:
+            raise ManagementError("move_required")
+        if receiving_open(session, origin.id):
+            raise ManagementError("destination_receiving")
+    _check_route(
+        session,
+        destination_id=target.id,
+        device_id=device_id,
+        sim_number=sim_number,
+        account_hash=source.account_hash,
+        leaving=source.id if move else None,
+    )
+    if move and source.enabled:
+        source.enabled = False
+        session.flush()
+        audit(session, actor, AuditTarget.SMS_MAPPING, source.id)
+    row = _enable_route(
+        session,
+        actor,
+        destination_id=target.id,
+        device_id=device_id,
+        sim_number=sim_number,
+        account_hash=source.account_hash,
+    )
+    session.add(
+        PaymentRouteChange(
+            kind="mapping_moved" if move else "mapping_copied",
+            source_mapping_id=source.id,
+            mapping_id=row.id,
+            actor_admin_id=actor.admin_id,
+            reason=reason,
+        )
+    )
+    session.flush()
+    return row.id

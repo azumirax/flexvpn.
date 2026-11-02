@@ -523,6 +523,7 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
     # #42: SMS readiness from configuration only, shown apart from the card's own state.
     manual_mode = sms_config.policy(session).verification_mode != "SMS_ASSISTED"
     readiness = destination_readiness(session)
+    routes = payment_config.destination_routes(session)
     destinations: dict[UUID, list[dict[str, object]]] = {}
     for d in session.scalars(
         select(BankDestination).order_by(
@@ -541,6 +542,9 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
                 "sms_ready": ready.ready and not manual_mode,
                 "sms_reasons": (["MANUAL_MODE"] if manual_mode else []) + ready.reasons,
                 "sms_mappings": len(ready.mapping_ids),
+                # G1: a replaced card stays visible for history and links to its successor.
+                "replaced_by": routes.get(d.id, {}).get("replaced_by"),
+                "replaces": routes.get(d.id, {}).get("replaces"),
                 **_masked(files, d.details_file_id, d.kind),
             }
         )
@@ -729,6 +733,117 @@ def destination_state(
         payment_eligible=data.payment_eligible,
         priority=data.priority,
         expected=(data.expected_is_active, data.expected_payment_eligible, data.expected_priority),
+    )
+
+
+class DestinationDetailsInput(BaseModel):
+    """G1: correct the holder name; the stored number is reused and never sent again."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    recipient_name: str = Field(min_length=1, max_length=200)
+    expected_recipient_name: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/payments/destinations/{destination_id}/details", response_model=Reference)
+def correct_destination(
+    destination_id: UUID,
+    data: DestinationDetailsInput,
+    key: Key,
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    files = _files(request)
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "payment.destination.correct",
+            key,
+            {"destination_id": str(destination_id), **data.model_dump(mode="json")},
+            "payment_route_change",
+            lambda: payment_config.correct_destination_details(
+                session,
+                actor,
+                destination_id,
+                files=files,
+                recipient_name=data.recipient_name,
+                expected_recipient_name=data.expected_recipient_name,
+                reason=data.reason,
+            ),
+        )
+    )
+
+
+class DestinationReplaceInput(BaseModel):
+    """G1: replace a card whose number changed. The new number is validated like a new card."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    number: SecretStr
+    # None keeps the current holder name / bank.
+    recipient_name: str | None = Field(default=None, min_length=1, max_length=200)
+    bank_id: UUID | None = None
+    move_mappings: bool = Field(strict=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/payments/destinations/{destination_id}/replace", response_model=Reference)
+def replace_destination(
+    destination_id: UUID,
+    data: DestinationReplaceInput,
+    key: Key,
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    try:
+        number = payment_config.normalize_destination_number("card", data.number.get_secret_value())
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    files = _files(request)
+    digest = hashlib.sha256(number.encode()).hexdigest()
+
+    def effect() -> UUID:
+        old = session.get(BankDestination, destination_id)
+        if old is None:
+            raise LookupError("Destination not found")
+        name = data.recipient_name
+        if name is None:
+            name = payment_config.read_transfer_details(files, old.details_file_id).recipient_name
+        file_id = payment_config.store_transfer_details(
+            files, payment_config.TransferDetails(recipient_name=name, number=SecretStr(number))
+        )
+        return payment_config.replace_destination(
+            session,
+            actor,
+            destination_id,
+            files=files,
+            details_file_id=file_id,
+            bank_id=data.bank_id,
+            move_mappings=data.move_mappings,
+            reason=data.reason,
+        )
+
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "payment.destination.replace",
+            key,
+            {
+                "destination_id": str(destination_id),
+                "number": digest,
+                "recipient_name": data.recipient_name,
+                "bank_id": str(data.bank_id) if data.bank_id else None,
+                "move_mappings": data.move_mappings,
+                "reason": data.reason,
+            },
+            "destination",
+            effect,
+        )
     )
 
 
@@ -1015,6 +1130,36 @@ def mapping_state(
     mapping_id: UUID, data: MappingStateInput, session: Database, actor: CurrentAdmin
 ) -> None:
     sms_config.set_mapping_state(session, actor, mapping_id, **data.model_dump())
+
+
+class MappingCopyInput(BaseModel):
+    """G2: copy or move a mapping with its stored account hash (no account digits)."""
+
+    model_config = ConfigDict(extra="forbid")
+    device_id: UUID
+    sim_number: int = Field(strict=True, ge=1, le=16)
+    destination_id: UUID
+    move: bool = Field(strict=True)
+    expected_enabled: bool = Field(strict=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/payments/mappings/{mapping_id}/copy", response_model=Reference)
+def copy_mapping(
+    mapping_id: UUID, data: MappingCopyInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "sms.mapping.copy",
+            key,
+            {"mapping_id": str(mapping_id), **data.model_dump(mode="json")},
+            "sms_mapping",
+            lambda: sms_config.copy_mapping(session, actor, mapping_id, **data.model_dump()),
+        )
+    )
 
 
 class SmsSummary(BaseModel):

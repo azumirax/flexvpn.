@@ -491,11 +491,15 @@ for (const [method, path] of [
   ["POST", `assets/${uuid}/restore`], ["POST", `assets/${uuid}/label`],
   ["GET", `providers/operations/${uuid}/history`], ["GET", `refunds/${uuid}/receipts`],
   ["GET", "gifts"], ["GET", `gifts/${uuid}`],
+  ["POST", `payments/destinations/${uuid}/details`], ["POST", `payments/destinations/${uuid}/replace`],
+  ["POST", `payments/mappings/${uuid}/copy`],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 for (const [method, path] of [
   ["GET", `roles/${uuid}/archive`], ["POST", "roles/not-a-uuid/archive"], ["DELETE", `roles/${uuid}`],
   ["GET", `assets/${uuid}/restore`], ["POST", `gifts/${uuid}`], ["POST", "gifts"],
   ["GET", `refunds/${uuid}/receipts/${uuid}`], ["POST", `providers/operations/${uuid}/history`],
+  ["GET", `payments/destinations/${uuid}/details`], ["POST", "payments/destinations/x/replace"],
+  ["PUT", `payments/mappings/${uuid}/copy`],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("include_archived=true")), "include_archived=true");
 assert.equal(
