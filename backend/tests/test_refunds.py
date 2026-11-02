@@ -1037,3 +1037,64 @@ def test_refund_vs_promo_expiry(engine, data, phase2_owner, monkeypatch):
     with Session(engine) as s:
         assert all(w.posted_balance_rial >= 0 for w in read_wallets(s, data.actor))
         assert s.scalar(select(func.count()).select_from(RefundEffect)) == 1
+
+
+def test_refund_receipts_are_listed_and_served_only_for_the_refunded_order(
+    engine, setup, data, phase2_owner, monkeypatch
+):
+    """G12 (spec §6.3): refund receipt ids and files, with the review relay's protections."""
+    from fastapi.testclient import TestClient
+    from test_admin_core import as_admin, make_admin
+    from test_payments import RECEIPT
+    from test_subscriptions import CSRF
+
+    from flexvpn.access import PermissionCode as P
+    from flexvpn.api import create_app
+    from flexvpn.models import PaymentReceipt
+
+    oid = bank_order(engine, setup, data, phase2_owner)
+    # A second paid order with its own receipt (each receipt submission needs its own key).
+    original_submit = submit
+    monkeypatch.setitem(
+        globals(),
+        "submit",
+        lambda *args, **kw: original_submit(
+            *args, key="receipt-2", content=RECEIPT + b"second", **kw
+        ),
+    )
+    other = bank_order(engine, setup, data, phase2_owner)
+    monkeypatch.setenv("FLEXVPN_ADMIN_SESSION_ORIGINS", '["https://admin.example.test"]')
+    monkeypatch.setenv("FLEXVPN_PRIVATE_STORAGE_ROOT", str(setup.files.storage.root))
+    with TestClient(create_app(), base_url="https://api.example.test") as client:
+        as_admin(client, phase2_owner)
+        body = {
+            "order_id": str(oid),
+            "category": "SERVICE_NOT_DELIVERED",
+            "card": CARD.get_secret_value(),
+        }
+        rid = client.post(
+            "/admin/refunds", json=body, headers={**CSRF, "Idempotency-Key": "refund-g12"}
+        ).json()["id"]
+        with Session(engine) as s:
+            own = s.scalars(
+                select(PaymentReceipt.id)
+                .join(PaymentAttempt, PaymentAttempt.id == PaymentReceipt.attempt_id)
+                .where(PaymentAttempt.order_id == oid)
+            ).all()
+            foreign = s.scalar(
+                select(PaymentReceipt.id)
+                .join(PaymentAttempt, PaymentAttempt.id == PaymentReceipt.attempt_id)
+                .where(PaymentAttempt.order_id == other)
+            )
+        assert own and foreign
+        assert client.get(f"/admin/refunds/{rid}/receipts").json() == sorted(str(r) for r in own)
+        image = client.get(f"/admin/refunds/{rid}/receipts/{own[0]}")
+        assert image.status_code == 200
+        assert image.headers["cache-control"] == "no-store"
+        assert image.headers["x-content-type-options"] == "nosniff"
+        assert image.headers["content-type"] in {"image/jpeg", "image/png"}
+        assert client.get(f"/admin/refunds/{rid}/receipts/{foreign}").status_code == 404
+        assert client.get(f"/admin/refunds/{uuid4()}/receipts/{own[0]}").status_code == 404
+        refunds_only, _ = make_admin(engine, [(P.REFUNDS_READ, "global")])
+        as_admin(client, refunds_only)
+        assert client.get(f"/admin/refunds/{rid}/receipts/{own[0]}").status_code == 403

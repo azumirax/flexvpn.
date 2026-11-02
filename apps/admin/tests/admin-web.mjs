@@ -488,11 +488,20 @@ for (const [method, path] of [
 // Stage 5 (spec §6.3): new admin controls are ID-targeted POSTs; reads stay GET-only.
 for (const [method, path] of [
   ["POST", `roles/${uuid}/archive`], ["POST", `roles/${uuid}/restore`],
+  ["POST", `assets/${uuid}/restore`], ["POST", `assets/${uuid}/label`],
+  ["GET", `providers/operations/${uuid}/history`], ["GET", `refunds/${uuid}/receipts`],
+  ["GET", "gifts"], ["GET", `gifts/${uuid}`],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 for (const [method, path] of [
   ["GET", `roles/${uuid}/archive`], ["POST", "roles/not-a-uuid/archive"], ["DELETE", `roles/${uuid}`],
+  ["GET", `assets/${uuid}/restore`], ["POST", `gifts/${uuid}`], ["POST", "gifts"],
+  ["GET", `refunds/${uuid}/receipts/${uuid}`], ["POST", `providers/operations/${uuid}/history`],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("include_archived=true")), "include_archived=true");
+assert.equal(
+  safeQuery(new URLSearchParams(`purchaser_user_id=${uuid}&beneficiary_user_id=${uuid}&limit=50`)),
+  `purchaser_user_id=${uuid}&beneficiary_user_id=${uuid}&limit=50`,
+);
 assert.equal(
   safeQuery(new URLSearchParams(`status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00:00:00.000Z`)),
   `status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00%3A00%3A00.000Z`,
@@ -985,7 +994,7 @@ const backend = http.createServer(async (request, response) => {
     } else {
       response.writeHead(200, { "content-type": "application/json", "set-cookie": "leak=1" }).end('{"items":[],"total":0}');
     }
-  } else if (request.url.startsWith("/admin/payments/reviews/")) {
+  } else if (request.url.startsWith("/admin/payments/reviews/") || /^\/admin\/refunds\/[^/]+\/receipts\//.test(request.url)) {
     observed.proxy.push({ method: request.method, ...record });
     const kinds = {
       png: [200, { "content-type": "image/png" }, Buffer.from([0x89, 0x50, 0x4e, 0x47])],
@@ -1246,6 +1255,31 @@ try {
     const missing = await get(`${review}/${receipt}`);
     assert.equal(missing.status, 404);
     assert.equal((await missing.text()).includes("private"), false);
+    proxyMode = "ok";
+  }
+
+  // Refund receipt relay (Stage 5, G12): the same rules through the shared relay.
+  {
+    const refund = "00000000-0000-0000-0000-00000000000e";
+    const receipt = "00000000-0000-0000-0000-00000000000f";
+    const get = (path, headers = { Cookie: cookie }) => fetch(`${origin}/api/refund-receipts/${path}`, { headers });
+    proxyMode = "png";
+    const image = await get(`${refund}/${receipt}`);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.match(image.headers.get("cache-control") ?? "", /no-store/);
+    assert.equal(image.headers.get("set-cookie"), null);
+    assert.equal(observed.proxy.at(-1).url, `/admin/refunds/${refund}/receipts/${receipt}`);
+    const calls = observed.proxy.length;
+    for (const path of [`${refund}/..%2F..%2Faudit`, `x/${receipt}`, `${refund}/${receipt}?file=/etc/passwd`]) {
+      assert.equal((await get(path)).status, 404, path);
+    }
+    assert.equal((await get(`${refund}/${receipt}`, {})).status, 401);
+    assert.equal(observed.proxy.length, calls);
+    proxyMode = "html";
+    assert.equal((await get(`${refund}/${receipt}`)).status, 502);
+    proxyMode = "missing";
+    assert.equal((await get(`${refund}/${receipt}`)).status, 404);
     proxyMode = "ok";
   }
 

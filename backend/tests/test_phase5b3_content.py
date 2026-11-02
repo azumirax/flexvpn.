@@ -257,6 +257,50 @@ def test_banner_assets_bank_icons_and_permissions(engine, setup, client, bootstr
     assert client.get(f"/admin/assets/{banner}/content").status_code == 200
 
 
+def test_asset_restore_and_rename_are_audited_and_permission_bound(engine, setup, client):
+    """G9 (spec §6.3): an archived asset comes back with its file; labels are editable."""
+    from flexvpn.models import AdminAuditLog
+
+    banner = upload(client, "banner", png(960, 320), label="بنر قدیمی").json()["id"]
+    icon = upload(client, "bank_icon", png(64, 64), label="آیکون").json()["id"]
+    assert client.post(f"/admin/assets/{banner}/archive", headers=key()).status_code == 204
+    listed = client.get("/admin/assets", params={"purpose": "banner"}).json()
+    assert banner not in {a["id"] for a in listed}
+
+    assert client.post(f"/admin/assets/{banner}/restore", headers={}).status_code == 403
+    assert client.post(f"/admin/assets/{banner}/restore", headers=key()).status_code == 204
+    assert client.post(f"/admin/assets/{banner}/restore", headers=key()).status_code == 204
+    listed = client.get("/admin/assets", params={"purpose": "banner"}).json()
+    assert banner in {a["id"] for a in listed}
+    assert client.get(f"/admin/assets/{banner}/content").content[:4] == b"\x89PNG"
+
+    url = f"/admin/assets/{banner}/label"
+    stale = client.post(url, json={"label": "بنر تابستان", "expected_label": "x"}, headers=key())
+    assert stale.status_code == 409 and stale.json()["detail"] == "stale"
+    blank = client.post(url, json={"label": "   ", "expected_label": "بنر قدیمی"}, headers=key())
+    assert blank.json()["detail"] == "asset_label_invalid"
+    body = {"label": "  بنر تابستان ", "expected_label": "بنر قدیمی"}
+    assert client.post(url, json=body, headers=key()).status_code == 204
+    with Session(engine) as s:
+        assert s.get(MediaAsset, banner).label == "بنر تابستان"
+        actions = list(
+            s.scalars(
+                select(AdminAuditLog.action)
+                .where(AdminAuditLog.target_id == banner)
+                .order_by(AdminAuditLog.created_at)
+            )
+        )
+    assert actions == ["asset.uploaded", "asset.archived", "asset.restored", "asset.updated"]
+
+    # Each purpose keeps its own permission: content managers cannot touch bank icons.
+    issued, _ = make_admin(engine, [(P.CONTENT_MANAGE, "global")])
+    as_admin(client, issued)
+    assert client.post(f"/admin/assets/{icon}/restore", headers=key()).status_code == 403
+    rename = {"label": "x", "expected_label": "آیکون"}
+    assert client.post(f"/admin/assets/{icon}/label", json=rename, headers=key()).status_code == 403
+    assert client.post(f"/admin/assets/{uuid4()}/restore", headers=key()).status_code == 404
+
+
 def test_web_emoji_management_uses_registry(engine, client, phase2_owner):
     with Session(engine) as s, s.begin():
         s.add(

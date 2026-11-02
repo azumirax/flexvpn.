@@ -65,7 +65,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0034_role_archive"})
+        assert migration_heads() == frozenset({"0035_asset_restore"})
         assert snapshot() == before
         with engine.connect() as connection:
             assert set(

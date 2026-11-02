@@ -385,6 +385,24 @@ not deployed).**
   `test_role_archive_and_concurrent_assignment_have_one_winner`), `test_admin_core_migration.py`
   (`test_role_archive_rules_live_in_the_database_and_guard_downgrade`), `admin-web.mjs`.
 
+**Stage 5D — read views and small gaps G9, G12, G13 (2026-11-02; backend, API and BFF; screens
+in stage 6; not deployed).** G8 needed no backend work (API and BFF already existed).
+- G9: `POST /admin/assets/{id}/restore` (idempotent) and `POST /admin/assets/{id}/label`
+  (`expected_label`, 409 `stale`; 1–200 characters), each with the asset purpose's permission
+  (`content.manage` for banners, `payments.manage` for bank icons); the stored file is never
+  touched. Migration `0035_asset_restore` adds the audit actions `asset.restored` and
+  `asset.updated` (downgrade refuses once recorded).
+- G12: `GET /admin/refunds/{id}/receipts/{receipt}` serves one receipt of the refunded order
+  only (`refunds.read` + `payment_review.read`, no-store, nosniff); BFF relay
+  `app/api/refund-receipts/[refund]/[receipt]` shares the review relay's checks
+  (`app/api/_receipt.ts`). `providers/operations/{id}/history` and `refunds/{id}/receipts` are
+  allow-listed.
+- G13: `gifts` and `gifts/{id}` allow-listed, with the `purchaser_user_id` and
+  `beneficiary_user_id` filters.
+- Evidence: `test_phase5b3_content.py::test_asset_restore_and_rename_are_audited_and_permission_bound`,
+  `test_refunds.py::test_refund_receipts_are_listed_and_served_only_for_the_refunded_order`,
+  `admin-web.mjs` (allow-list and refund relay).
+
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)
