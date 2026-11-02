@@ -403,6 +403,26 @@ in stage 6; not deployed).** G8 needed no backend work (API and BFF already exis
   `test_refunds.py::test_refund_receipts_are_listed_and_served_only_for_the_refunded_order`,
   `admin-web.mjs` (allow-list and refund relay).
 
+**Stage 5B — G5 reversal of a mistaken manual credit (2026-11-02; backend, API and BFF; screen in
+stage 6; not deployed).** Owner approval: spec §6.3.
+- `POST /admin/customer-controls/wallet-adjustments/{event}/reverse` (reason, Idempotency-Key)
+  reverses one manual `cash_grant` or `promotional_grant` exactly and completely; other credits
+  are untouched. It needs the permission of the original grant (`wallet_admin.adjust` or
+  `promotional.grant`).
+- The original posted entry gets its balanced reversal through `ledger.reverse_entry`
+  (`correction_kind='reversal'`; the existing `uq_journal_reversal` index allows one). A
+  promotional grant is closed in the same transaction by a `promotional_adjustments` row of its
+  full amount (`admin_reversal`), so the database's grant/wallet conservation triggers hold.
+- Refused with nothing written (409): `already_reversed`, `grant_expired`, `grant_used` (spent or
+  held), `insufficient_balance` (the free balance no longer covers it; holds are never touched),
+  `adjustment_unavailable`. Pipeline and wallet locks serialize it with spending and expiry.
+- A `grant_reversal` control event and audit row are recorded; the wallet view links each
+  reversed grant to its reversal; the customer's wallet history labels it «اصلاح اعتبار توسط
+  پشتیبانی». No migration.
+- Evidence: `test_wallet_adjustment_reversal.py` (7 tests: exact balanced reversal and replay,
+  holds never touched, promotional grant closed alone, used/held/expired refused, permissions
+  and targets, concurrent reversals and reversal against spending, API contract).
+
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)

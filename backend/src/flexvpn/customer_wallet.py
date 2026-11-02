@@ -657,6 +657,7 @@ HISTORY_LABELS = (
     ("refund.payout.", "بازپرداخت بانکی"),
     ("refund.", "بازپرداخت"),
     ("transfer.reversal.", "برگشت انتقال توسط پشتیبانی"),
+    ("adjustment.reversal.", "اصلاح اعتبار توسط پشتیبانی"),
     ("transfer.", "انتقال کیف پول"),
 )
 DESCRIPTION_LABELS = {

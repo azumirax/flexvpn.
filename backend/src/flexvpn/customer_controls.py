@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model
 from sqlalchemy import exists, false, func, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Exists
 
@@ -23,16 +24,18 @@ from flexvpn.admin_sessions import (
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
-from flexvpn.ledger import LineInput, create_entry, post_entry
+from flexvpn.ledger import LineInput, create_entry, post_entry, read_entry, reverse_entry
 from flexvpn.models import (
     Admin,
     BroadcastJob,
     CustomerBlock,
     CustomerConfiguration,
     CustomerControlEvent,
+    JournalEntry,
     MembershipCheck,
     OrderSettlement,
     OutboxEvent,
+    PromotionalAdjustment,
     PromotionalGrant,
     ServiceOrder,
     TelegramIdentity,
@@ -42,8 +45,8 @@ from flexvpn.models import (
 from flexvpn.notification_templates import NotificationConfiguration
 from flexvpn.outbox import enqueue
 from flexvpn.payment_settlement import accounting_account
-from flexvpn.promotions import adjust_promotional, now, promotional_available
-from flexvpn.wallet import balance, lock_wallets
+from flexvpn.promotions import adjust_promotional, grant_remaining, now, promotional_available
+from flexvpn.wallet import balance, lock_wallets, spendable
 
 
 class WalletAdjustmentInput(BaseModel):
@@ -175,6 +178,163 @@ def adjust_wallet(
         request=data.model_dump(mode="json"),
         effect=effect,
     ).result_id
+
+
+class AdjustmentReversalInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ReversalRefused(ValueError):
+    """Stable machine code for a refused grant reversal (relayed as a 409 detail)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+# A reversible manual credit: the wallet source it credited and the permission that granted it.
+REVERSIBLE_GRANTS = {
+    "cash_grant": ("cash", PermissionCode.WALLET_ADMIN_ADJUST),
+    "promotional_grant": ("promotional", PermissionCode.PROMOTIONAL_GRANT),
+}
+REVERSAL_DESCRIPTION = "Reversal of an authorized wallet credit"
+
+
+def reverse_wallet_adjustment(
+    session: Session,
+    actor: AdminActor,
+    event_id: UUID,
+    *,
+    key: str,
+    data: AdjustmentReversalInput,
+) -> UUID:
+    """Reverse one mistaken manual cash or promotional grant exactly (G5, spec §6.3).
+
+    The original posted entry gets its one balanced reversal (`ledger.reverse_entry`; the
+    `uq_journal_reversal` index allows only one). A promotional grant is closed in the same
+    transaction by an adjustment of its full amount, so the grant buckets and the wallet stay
+    equal (`promo_*_conservation`). Refused, with nothing written, when the credit is already
+    reversed, the grant is expired or partly used or held, or the free balance no longer covers
+    it: no negative balance, no touched hold and no partial reversal.
+    """
+    data = AdjustmentReversalInput.model_validate(data)
+    reason = data.reason.strip()
+    if not reason:
+        raise ValueError("Reason is required")
+    # Authorize before revealing whether the event exists, then for its exact kind.
+    _require_any(session, actor, [p for _, p in REVERSIBLE_GRANTS.values()])
+    original = session.get(CustomerControlEvent, event_id)
+    if original is None or original.action not in REVERSIBLE_GRANTS:
+        raise LookupError("Adjustment not found")
+    source, permission = REVERSIBLE_GRANTS[original.action]
+    require_admin_permission(session, actor, permission)
+    user_id = original.user_id
+    entry_id = UUID(str(original.details["journal_entry_id"]))
+    amount = int(str(original.details["amount_rial"]))
+
+    def effect() -> Outcome:
+        from flexvpn.sms_config import pipeline_lock
+
+        pipeline_lock(session)
+        wallets = {w.source: w for w in lock_wallets(session, user_id)}
+        entry, lines = read_entry(session, entry_id)
+        credited = [
+            line
+            for line in lines
+            if line.account_id == wallets[source].account_id and line.side == "credit"
+        ]
+        if entry.status != "posted" or len(credited) != 1 or credited[0].amount_rials != amount:
+            raise ReversalRefused("adjustment_unavailable")
+        if session.scalar(
+            select(JournalEntry.id).where(
+                JournalEntry.corrects_entry_id == entry_id,
+                JournalEntry.correction_kind == "reversal",
+            )
+        ):
+            raise ReversalRefused("already_reversed")
+        grant = None
+        if source == "promotional":
+            grant = session.scalar(
+                select(PromotionalGrant)
+                .where(
+                    PromotionalGrant.user_id == user_id,
+                    PromotionalGrant.journal_entry_id == entry_id,
+                )
+                .with_for_update()
+            )
+            if grant is None or grant.amount_rial != amount:
+                raise ReversalRefused("adjustment_unavailable")
+            if grant.expires_at is not None and grant.expires_at <= now(session):
+                raise ReversalRefused("grant_expired")
+            if grant_remaining(session, grant) != amount:
+                raise ReversalRefused("grant_used")
+        if spendable(session, wallets[source]) < amount:
+            raise ReversalRefused("insufficient_balance")
+        try:
+            with session.begin_nested():
+                reversal = reverse_entry(
+                    session,
+                    entry_id,
+                    description=REVERSAL_DESCRIPTION,
+                    business_reference=f"adjustment.reversal.{original.id}",
+                )
+                if grant is not None:
+                    session.add(
+                        PromotionalAdjustment(
+                            grant_id=grant.id,
+                            amount_rial=amount,
+                            journal_entry_id=reversal.id,
+                            reason="admin_reversal",
+                        )
+                    )
+                    session.flush()
+        except DBAPIError:
+            # The posting guards and the unique reversal index are the last line of defence.
+            raise ReversalRefused("adjustment_unavailable") from None
+        event = CustomerControlEvent(
+            user_id=user_id,
+            actor_admin_id=actor.admin_id,
+            action="grant_reversal",
+            reason=reason,
+            details={
+                "reverses_event_id": str(original.id),
+                "source": source,
+                "amount_rial": amount,
+                "original_journal_entry_id": str(entry_id),
+                "journal_entry_id": str(reversal.id),
+            },
+        )
+        session.add(event)
+        session.flush()
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.CUSTOMER_CONTROLLED,
+            target_type=AuditTarget.CUSTOMER_CONTROL,
+            target_id=event.id,
+        )
+        return Outcome("customer_control", event.id)
+
+    return execute_once(
+        session,
+        scope=f"wallet.adjust.reverse.{actor.admin_id}",
+        key=key,
+        request={"event_id": str(event_id), "reason": reason},
+        effect=effect,
+    ).result_id
+
+
+def _require_any(session: Session, actor: AdminActor, permissions: list[PermissionCode]) -> None:
+    from flexvpn.access import PermissionDenied
+
+    for permission in permissions:
+        try:
+            require_admin_permission(session, actor, permission)
+        except PermissionDenied:
+            continue
+        return
+    raise PermissionDenied("Admin permission required")
 
 
 def set_block(

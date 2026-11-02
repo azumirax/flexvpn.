@@ -52,7 +52,7 @@ missing backend or BFF capability; "—" means none.
 
 | Entity or setting | Class | Controls | BFF | Web UI | Gap |
 | --- | --- | --- | --- | --- | --- |
-| Manual wallet adjustment (cash or promotional grant, zeroing) | C | `POST customer-controls/wallet-adjustments` | ✓ | ✓ | **G5** (PR-12a): reverse one mistaken grant exactly, as a new balanced entry |
+| Manual wallet adjustment (cash or promotional grant, zeroing) | C | `POST customer-controls/wallet-adjustments`; `POST customer-controls/wallet-adjustments/{event}/reverse` (G5) | ✓ | grant ✓, reversal 6 | G5 done (PR-12a): one grant reversed exactly as a new balanced entry |
 | Promotional grants | C | `GET customer-controls/promotional-grants/{id}` | ✓ | ✓ | covered by G5 |
 | Wallet settings (top-up, bonus, transfer) | A (versioned) | `POST customer-controls/wallet` | ✓ | ✓ | — |
 | Wallet transfers | C | `POST wallet-transfers/{id}/reverse` | ✓ | ✓ | — |

@@ -94,6 +94,8 @@ const WRITE = [
   // Stage 5 (spec §6.3): archive and restore an unassigned role (G4); restore and rename a
   // media asset (G9).
   "roles/{id}/archive", "roles/{id}/restore", "assets/{id}/restore", "assets/{id}/label",
+  // Stage 5 (spec §6.3, G5): reverse one mistaken manual cash or promotional grant exactly.
+  "customer-controls/wallet-adjustments/{id}/reverse",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

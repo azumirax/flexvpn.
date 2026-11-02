@@ -105,6 +105,7 @@ export const REFUND_REASONS: Record<string, string> = {
 export const WALLET_ACTIONS: Record<string, string> = {
   cash_grant: "افزایش اعتبار نقدی", promotional_grant: "اعطای اعتبار هدیه", zero_cash: "صفرکردن موجودی نقدی",
   zero_promotional: "صفرکردن اعتبار هدیه", zero_all: "صفرکردن هر دو",
+  grant_reversal: "برگشت اعتبار اشتباه",
 };
 export const PAYMENT_PURPOSE: Record<string, string> = { ORDER: "تسویهٔ سفارش", CASH_WALLET: "واریز به کیف پول" };
 export const PROVENANCE: Record<string, string> = { AUTO: "خودکار (پیامک)", MANUAL: "دستی (ادمین)" };
