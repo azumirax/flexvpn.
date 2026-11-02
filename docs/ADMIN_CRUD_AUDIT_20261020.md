@@ -251,8 +251,8 @@ Priority rules:
   control event / journal entry. It posts an equal and opposite balanced entry
   (`correction_kind='reversal'`), limited to the available balance and never touching holds.
   Reason and Idempotency-Key required; needs wallet_admin.adjust or promotional.grant.
-- **Status: NOT implemented — owner approval needed** (a new financial correction posting;
-  out of scope for this batch).
+- **Status: IMPLEMENTED (Stage 5B, PR-12a, 2026-11-02)** after the owner's approval
+  (spec §6.3) — backend and BFF; the screen comes in stage 6.
 
 **G6 — Inventory (`/inventory/[id]`).**
 - **What is missing:** a downward stock correction, in both the UI and the API.

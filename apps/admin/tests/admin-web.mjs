@@ -502,6 +502,10 @@ assert.equal(
   safeQuery(new URLSearchParams(`purchaser_user_id=${uuid}&beneficiary_user_id=${uuid}&limit=50`)),
   `purchaser_user_id=${uuid}&beneficiary_user_id=${uuid}&limit=50`,
 );
+// Stage 5 G5: a grant reversal is an ID-targeted POST only.
+assert.equal(isAllowedAdminCall("POST", `customer-controls/wallet-adjustments/${uuid}/reverse`), true);
+assert.equal(isAllowedAdminCall("GET", `customer-controls/wallet-adjustments/${uuid}/reverse`), false);
+assert.equal(isAllowedAdminCall("POST", "customer-controls/wallet-adjustments/x/reverse"), false);
 assert.equal(
   safeQuery(new URLSearchParams(`status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00:00:00.000Z`)),
   `status=open&amount_toman=4010&destination_id=${uuid}&date_from=2026-10-21T00%3A00%3A00.000Z`,
