@@ -26,14 +26,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn.chat_retention import Policy, notice_retention, track
-from flexvpn.models import NotificationDelivery, TelegramIdentity
+from flexvpn.chat_retention import Policy, Retention, notice_retention, track
+from flexvpn.models import NotificationDelivery, OrderStatusNotice, TelegramIdentity
 from flexvpn.notifications import (
     DELIVERABLE_EVENTS,
     Button,
     Content,
     Copy,
     Message,
+    OrderStage,
     Receipt,
     StyledButton,
     content,
@@ -64,6 +65,8 @@ URGENT_EVENTS = (
 )
 # Telegram allows about 30 messages/second per bot; bulk keeps headroom for urgent notices.
 BULK_PER_SECOND = 20
+# #50B: a state of an order's status message waits while another state is being sent.
+ANCHOR_WAIT = timedelta(seconds=5)
 
 
 class DeliveryError(Exception):
@@ -315,6 +318,36 @@ class AiogramSender:
         assert isinstance(bot, Bot)
         await bot.edit_message_text(text, chat_id=chat_id, message_id=message_id, parse_mode=None)
 
+    async def edit_notice(self, chat_id: int, message_id: int, item: Message) -> None:
+        """#50B: the next state of an order's status message, text and buttons, in place."""
+        from aiogram import Bot
+        from aiogram.exceptions import TelegramBadRequest
+
+        from flexvpn.telegram_bot.presentation import appearance, custom_emoji_error, premium_plain
+
+        bot = self.bot
+        assert isinstance(bot, Bot)
+        markup = _markup(item.buttons)
+        premium = premium_plain(item.text)
+        if premium is not None:
+            try:
+                await bot.edit_message_text(
+                    premium,
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    parse_mode="HTML",
+                    reply_markup=markup,
+                )
+                return
+            except TelegramBadRequest as error:
+                if custom_emoji_error(error):
+                    appearance.premium_rejected()
+                elif "can't parse entities" not in str(error).casefold():
+                    raise
+        await bot.edit_message_text(
+            item.text, chat_id=chat_id, message_id=message_id, parse_mode=None, reply_markup=markup
+        )
+
     async def clear_buttons(self, chat_id: int, message_id: int) -> None:
         from aiogram import Bot
         from aiogram.exceptions import TelegramBadRequest
@@ -389,9 +422,49 @@ def _expire_uncertain(session: Session, event_id: UUID) -> None:
     )
 
 
-def _start(
-    engine: Engine, claim: Claim, delivery_id: UUID, files: object = None
-) -> tuple[int, Content] | None:
+@dataclass(frozen=True)
+class Started:
+    chat_id: int
+    item: Content
+    # #50B: the order's status message to edit (None: send), and whether one replacement
+    # is still allowed when that message is gone.
+    edit_id: int | None = None
+    can_replace: bool = False
+
+
+def _claim_anchor(
+    session: Session, row: NotificationDelivery, chat_id: int, stage: OrderStage, at: datetime
+) -> Started | str:
+    """Lock the order's status message for this recipient: 'superseded', 'busy' or a plan."""
+    session.execute(
+        insert(OrderStatusNotice)
+        .values(order_id=stage.order_id, recipient_user_id=row.recipient_user_id)
+        .on_conflict_do_nothing(constraint="uq_order_status_notice")
+    )
+    anchor = session.scalar(
+        select(OrderStatusNotice)
+        .where(
+            OrderStatusNotice.order_id == stage.order_id,
+            OrderStatusNotice.recipient_user_id == row.recipient_user_id,
+        )
+        .with_for_update()
+    )
+    assert anchor is not None
+    if anchor.stage >= stage.rank:
+        return "superseded"  # an earlier state never overwrites a later one; no duplicate
+    if anchor.status == "sending":
+        if anchor.claim_until is not None and anchor.claim_until > at:
+            return "busy"
+        # A claim that outlived a crash: an edit is simply made again; an unconfirmed first
+        # send is never resent (the new state becomes its own message).
+        anchor.status = "sent" if anchor.telegram_message_id is not None else "idle"
+    edit_id = anchor.telegram_message_id if anchor.chat_id == chat_id else None
+    anchor.status, anchor.claim_token = "sending", row.id
+    anchor.claim_until, anchor.updated_at = at + SEND_LEASE, at
+    return Started(chat_id, Message(""), edit_id, anchor.replacements == 0)
+
+
+def _start(engine: Engine, claim: Claim, delivery_id: UUID, files: object = None) -> Started | None:
     """Fresh authorization/render, then commit `sending`; None means nothing to send now."""
     with Session(engine) as session, session.begin():
         row = session.scalar(
@@ -411,9 +484,21 @@ def _start(
         if chat_id is None or item is None or (isinstance(item, Message) and not item.text.strip()):
             row.status, row.completed_at, row.error_code = "skipped", at, "notification.skipped"
             return None
+        started = Started(chat_id, item)
+        if isinstance(item, Message) and item.order_stage is not None:
+            plan = _claim_anchor(session, row, chat_id, item.order_stage, at)
+            if plan == "superseded":
+                row.status, row.completed_at = "skipped", at
+                row.error_code = "notification.superseded"
+                return None
+            if plan == "busy":
+                row.next_attempt_at = at + ANCHOR_WAIT
+                return None
+            assert isinstance(plan, Started)
+            started = Started(chat_id, item, plan.edit_id, plan.can_replace)
         row.status, row.claim_until = "sending", at + SEND_LEASE
         row.attempt_count += 1
-        return chat_id, item
+        return started
 
 
 def _return_unsent(engine: Engine, delivery_id: UUID, retry_at: datetime) -> None:
@@ -453,6 +538,7 @@ def _finish(
     message_id: int | None,
     error: DeliveryError | None,
     cleanup: Cleanup | None = None,
+    anchor: Anchored | None = None,
 ) -> str:
     with Session(engine) as session, session.begin():
         row = session.scalar(
@@ -487,7 +573,86 @@ def _finish(
         else:
             code = error.code if not error.retryable else "telegram.retry_exhausted"
             row.status, row.completed_at, row.error_code = "failed", at, code
+        if anchor is not None:
+            session.flush()
+            _settle_anchor(session, row, anchor, message_id if error is None else None, at)
         return row.status
+
+
+@dataclass(frozen=True)
+class Anchored:
+    """What a status-message delivery did: its stage, a new message or an edit, and the
+    cleanup that starts once the final successful state is confirmed."""
+
+    stage: OrderStage
+    chat_id: int
+    new_message: bool
+    replaced: bool
+    final_cleanup: Cleanup | None
+
+
+def _settle_anchor(
+    session: Session,
+    row: NotificationDelivery,
+    anchored: Anchored,
+    message_id: int | None,
+    at: datetime,
+) -> None:
+    notice = session.scalar(
+        select(OrderStatusNotice)
+        .where(
+            OrderStatusNotice.order_id == anchored.stage.order_id,
+            OrderStatusNotice.recipient_user_id == row.recipient_user_id,
+        )
+        .with_for_update()
+    )
+    if notice is None or notice.claim_token != row.id:
+        return
+    notice.claim_token = notice.claim_until = None
+    notice.updated_at = at
+    if message_id is None:
+        notice.status = "sent" if notice.telegram_message_id is not None else "idle"
+        return
+    if anchored.new_message or notice.telegram_message_id != message_id:
+        notice.first_sent_at = at
+    notice.status, notice.chat_id, notice.telegram_message_id = "sent", anchored.chat_id, message_id
+    notice.stage = max(notice.stage, anchored.stage.rank)
+    notice.replacements += int(anchored.replaced)
+    if anchored.stage.final:
+        notice.completed_at = at
+        cleanup = anchored.final_cleanup
+        if cleanup is not None:
+            # Owner decision 2026-11-02 (spec §4.7): 3 hours after the confirmed final state;
+            # the 48-hour delete limit still counts from the message's original send time.
+            track(
+                session,
+                bot_id=cleanup.bot_id,
+                chat_id=cleanup.chat_id,
+                message_id=message_id,
+                category=cleanup.category,
+                delay=cleanup.delay,
+                delivery_id=row.id,
+                sent_at=notice.first_sent_at,
+            )
+
+
+async def _transmit(sender: Sender, started: Started) -> tuple[int, bool, bool]:
+    """(message id, a new message was sent, it replaced a missing status message)."""
+    editor = getattr(sender, "edit_notice", None)
+    item = started.item
+    if started.edit_id is None or editor is None or not isinstance(item, Message):
+        return await sender.send(started.chat_id, item), True, False
+    try:
+        await editor(started.chat_id, started.edit_id, item)
+        return started.edit_id, False, False
+    except Exception as raw:  # noqa: BLE001 - classified below
+        error = classify(raw)
+        if error.code == "telegram.not_modified":
+            return started.edit_id, False, False
+        if error.code != "telegram.edit_target_missing" or not started.can_replace:
+            raise error from None
+    # The customer deleted it (or it can no longer be edited): one replacement, never more.
+    return await sender.send(started.chat_id, item), True, True
 
 
 def _settle_event(engine: Engine, claim: Claim, pause_until: datetime | None) -> None:
@@ -566,9 +731,10 @@ async def deliver(
             await asyncio.to_thread(_return_unsent, engine, delivery_id, gate.until)
             result.pause_until = gate.until
             break
-        chat_id, item = started
+        chat_id, item = started.chat_id, started.item
+        stage = item.order_stage if isinstance(item, Message) else None
         try:
-            message_id = await sender.send(chat_id, item)
+            message_id, new_message, replaced = await _transmit(sender, started)
         except Exception as raw:  # noqa: BLE001 - classified and retained without content
             error = classify(raw)
             pause = (
@@ -579,8 +745,9 @@ async def deliver(
             if pause is not None and gate is not None:
                 # Close the shared gate immediately, before any database round trip.
                 gate.extend(datetime.now().astimezone() + timedelta(seconds=pause))
+            anchored = Anchored(stage, chat_id, False, False, None) if stage is not None else None
             status = await asyncio.to_thread(
-                _finish, engine, delivery_id, message_id=None, error=error
+                _finish, engine, delivery_id, message_id=None, error=error, anchor=anchored
             )
             logger.info("Telegram delivery %s: %s (%s)", delivery_id, status, error.code)
             result.failed += status == "failed"
@@ -589,13 +756,25 @@ async def deliver(
                 if gate is not None:
                     gate.extend(result.pause_until)
             continue
+        anchored = None
+        cleanup = cleanup_for(sender, chat_id, item, policy)
+        if stage is not None:
+            bot_id = _bot_id(sender)
+            final = None
+            if stage.final and bot_id is not None and isinstance(item, Message):
+                delay = policy.delay(Retention.STATUS)
+                assert delay is not None
+                final = Cleanup(bot_id, chat_id, f"notice.{item.key}", delay)
+            anchored = Anchored(stage, chat_id, new_message, replaced, final)
+            cleanup = None  # the status message is scheduled only from its final state
         await asyncio.to_thread(
             _finish,
             engine,
             delivery_id,
             message_id=message_id,
             error=None,
-            cleanup=cleanup_for(sender, chat_id, item, policy),
+            cleanup=cleanup,
+            anchor=anchored,
         )
         result.sent += 1
     await asyncio.to_thread(_settle_event, engine, claim, result.pause_until)

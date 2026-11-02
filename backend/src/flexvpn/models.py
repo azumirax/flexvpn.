@@ -1530,6 +1530,54 @@ class SmsConnectivityIncident(Base):
     )
 
 
+class OrderStatusNotice(Base):
+    """#50B: the one Telegram status message of an order for one recipient, edited in place.
+
+    It moves from payment accepted to a delayed/follow-up state and to the final result; a
+    lower stage never overwrites a higher one. A failed edit (deleted message) allows one
+    replacement. `first_sent_at` is when Telegram accepted the current message (the 48-hour
+    delete limit counts from it); `completed_at` is when its final successful state was
+    confirmed (the chat cleanup counts from it). Only ids and stages are stored, never text.
+    """
+
+    __tablename__ = "order_status_notices"
+    __table_args__ = (
+        UniqueConstraint("order_id", "recipient_user_id", name="uq_order_status_notice"),
+        CheckConstraint("status IN ('idle','sending','sent')", name="ck_order_notice_status"),
+        CheckConstraint(
+            "(status = 'sending') = (claim_until IS NOT NULL AND claim_token IS NOT NULL)",
+            name="ck_order_notice_claim",
+        ),
+        CheckConstraint(
+            "status <> 'sent' OR (telegram_message_id IS NOT NULL AND chat_id IS NOT NULL "
+            "AND first_sent_at IS NOT NULL)",
+            name="ck_order_notice_message",
+        ),
+        CheckConstraint(
+            "stage BETWEEN 0 AND 3 AND replacements BETWEEN 0 AND 1",
+            name="ck_order_notice_counters",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"))
+    recipient_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16), server_default="idle")
+    stage: Mapped[int] = mapped_column(Integer, server_default="0")
+    chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    replacements: Mapped[int] = mapped_column(Integer, server_default="0")
+    claim_token: Mapped[UUID | None] = mapped_column()
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class SmsIncidentNotice(Base):
     """Per-admin Telegram copy of one incident; edited to the incident's latest revision."""
 

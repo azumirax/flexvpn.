@@ -14,6 +14,11 @@ No release has been tagged yet.
   sets the variable keeps its value). The payment-rejection notice is still always delivered;
   its chat copy is removed 1 hour after delivery (`FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS`,
   default 3600). Messages scheduled before the upgrade keep their time.
+- Stage 4B (#50B): one status message per order and recipient. Payment accepted, a follow-up
+  («پرداخت شما تأیید شده است؛ ساخت سرویس نیازمند پیگیری است») and the final result («سرویس …
+  آماده شد», renewal or gift delivered) edit the same message; a message the customer deleted is
+  replaced once. Gift buyer and recipient keep separate messages. The final successful state
+  leaves the chat 3 hours after it was confirmed. Migration `0033_order_status_notices`.
 - Stage 4B (#50C): phone connectivity notices are two or three short lines (device and state,
   last contact and detection time, outage count); episode logic is unchanged.
 - Stage 4A (#51): shorter checkout. «خرید سرویس» lists the categories; the plan screen and the
