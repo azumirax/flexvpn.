@@ -344,8 +344,11 @@ def test_gift_order_belongs_to_the_purchaser_without_recipient_details(
     engine, setup, data, bootstrap_config, fsm_storage
 ):
     bot_domain = domain(engine, bootstrap_config, setup)
+    # Separate transactions: one transaction gives both orders the same created_at, and the
+    # newest-first tiebreak by random id would then make the expected order a coin flip.
     with Session(engine) as s, s.begin():
         gift = make_order(s, data, gift=True)
+    with Session(engine) as s, s.begin():
         own = make_order(s, data)
     items, more = bot_domain.history_page(data.actor, "a", 0)
     assert [(i.id, i.kind) for i in items] == [(own.id, "purchase"), (gift.id, "gift_purchase")]
