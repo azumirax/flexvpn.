@@ -3,14 +3,15 @@
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import or_, select
+from sqlalchemy import Select, or_, select
+from sqlalchemy.orm import Session
 
 from flexvpn import refunds
 from flexvpn.access import PermissionCode
 from flexvpn.admin_auth import CurrentAdmin
-from flexvpn.admin_sessions import require_admin_permission
+from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.customer_admin_api import Database, Key, Reference
 from flexvpn.models import (
     AdminAuditLog,
@@ -24,6 +25,7 @@ from flexvpn.models import (
     ServiceOrder,
     TelegramIdentity,
 )
+from flexvpn.storage import FileService, LocalPrivateStorage
 
 router = APIRouter(prefix="/admin/refunds", tags=["refund management"])
 
@@ -178,19 +180,51 @@ def detail(refund_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str,
     return result
 
 
-@router.get("/{refund_id}/receipts")
-def receipts(refund_id: UUID, session: Database, actor: CurrentAdmin) -> list[UUID]:
+def _order_receipts(
+    session: Session, actor: AuthenticatedAdmin, refund_id: UUID
+) -> Select[tuple[PaymentReceipt]]:
     require_admin_permission(session, actor, PermissionCode.REFUNDS_READ)
     require_admin_permission(session, actor, PermissionCode.PAYMENT_REVIEW_READ)
     case = session.get(RefundCase, refund_id)
     if case is None:
         raise LookupError("Refund not found")
-    return list(
-        session.scalars(
-            select(PaymentReceipt.id)
-            .join(PaymentAttempt, PaymentAttempt.id == PaymentReceipt.attempt_id)
-            .where(PaymentAttempt.order_id == case.order_id)
-        )
+    return (
+        select(PaymentReceipt)
+        .join(PaymentAttempt, PaymentAttempt.id == PaymentReceipt.attempt_id)
+        .where(PaymentAttempt.order_id == case.order_id)
+    )
+
+
+@router.get("/{refund_id}/receipts")
+def receipts(refund_id: UUID, session: Database, actor: CurrentAdmin) -> list[UUID]:
+    query = _order_receipts(session, actor, refund_id)
+    return [receipt.id for receipt in session.scalars(query.order_by(PaymentReceipt.id))]
+
+
+@router.get("/{refund_id}/receipts/{receipt_id}")
+def receipt_file(
+    refund_id: UUID, receipt_id: UUID, request: Request, session: Database, actor: CurrentAdmin
+) -> Response:
+    """G12: one receipt image of the refunded order, with the same rules as the review relay."""
+    receipt = session.scalar(
+        _order_receipts(session, actor, refund_id).where(PaymentReceipt.id == receipt_id)
+    )
+    if receipt is None:
+        raise LookupError("Receipt not found in this refund")
+    files = FileService(
+        request.app.state.database_engine,
+        LocalPrivateStorage(request.app.state.settings.private_storage_root),
+    )
+    with files.open(receipt.file_id) as stream:
+        content = stream.read()
+    return Response(
+        content,
+        media_type=receipt.content_type,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": "attachment",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

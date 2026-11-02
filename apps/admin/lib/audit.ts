@@ -13,6 +13,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "content.published",
   "asset.uploaded",
   "asset.archived",
+  "asset.restored",
+  "asset.updated",
   "customer.assigned",
   "reseller.changed",
   "reseller_price.set",

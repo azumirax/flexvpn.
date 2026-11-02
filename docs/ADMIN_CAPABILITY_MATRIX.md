@@ -62,8 +62,8 @@ missing backend or BFF capability; "—" means none.
 | Referral relationships and commissions | C | read only | ✓ | ✓ | — |
 | Refund policy | A (versioned) | `POST refunds/policy` | ✓ | ✓ | — |
 | Refund cases (review, payout, claimed card) | C | `POST refunds`, `/{id}/review`, `/payout-paid`, `/claimed-card` | ✓ | ✓ | — |
-| Refund receipts | C | `GET refunds/{id}/receipts` (ids only); images through the review receipt relay | — | 6 | **G12** (PR-14): BFF + receipt viewing path |
-| Gift orders | C | `GET gifts`, `GET gifts/{id}` | — | 6 | **G13** (PR-14): BFF + query keys |
+| Refund receipts | C | `GET refunds/{id}/receipts`, `GET refunds/{id}/receipts/{receipt}` (relay `app/api/refund-receipts`) | ✓ | 6 | G12 done (PR-14) |
+| Gift orders | C | `GET gifts`, `GET gifts/{id}` (`purchaser_user_id`, `beneficiary_user_id` filters) | ✓ | 6 | G13 done (PR-14) |
 | Reseller eligibility and special prices | B / A (revisions) | `POST resellers/{id}`, `POST reseller-prices/{id}` | ✓ | ✓ | — |
 
 ## 3. Catalog, inventory, providers, services
@@ -77,7 +77,7 @@ missing backend or BFF capability; "—" means none.
 | Provider connections | B | create, `/{id}/details` (name, origin, enabled); key rotation CLI | ✓ | ✓ | — (key: class D) |
 | Provider groups | D | mirrored from the panel, `/groups/refresh` | ✓ | ✓ | — |
 | Provisioning profiles | B | `POST provisioning-profiles`, `PUT provisioning-profiles/{id}` | ✓ | ✓ | — |
-| Provider operations | C | `GET providers/operations`, `GET providers/operations/{id}/history` | list ✓, history — | list ✓, history 6 | **G12** (PR-14): BFF for history |
+| Provider operations | C | `GET providers/operations`, `GET providers/operations/{id}/history` | ✓ | list ✓, history 6 | G12 done (PR-14) |
 | Legacy provider mappings, trial policies and grants | C (superseded by profiles and test offers) | API only | — by design | — | — (P4 audit §3) |
 | Services: disable / enable intent, manual service | B / C | `POST subscriptions/{id}/disable-intent`, `/enable-intent`, `POST subscriptions/manual` | ✓ | ✓ | — |
 | Per-service auto-renew pause; global auto-renew | A | `POST auto-renew/{id}/pause`, `POST auto-renew/settings` | ✓ | ✓ | — |
@@ -97,7 +97,7 @@ missing backend or BFF capability; "—" means none.
 | Notification templates | A | `POST customer-controls/notification-templates/{event}` (edit, disable, restore default) | ✓ | ✓ | — |
 | Usage and time alert thresholds | A | `POST notification-settings` | ✓ | ✓ | — |
 | Bot texts and banners | A (versioned) | `POST content/texts/{slot}`, `/banners/{slot}`, preview | ✓ | ✓ | — |
-| Media assets (banner, bank icon) | B | upload (relay), `POST assets/{id}/archive` | ✓ | ✓ | **G9** (PR-14): restore and label rename |
+| Media assets (banner, bank icon) | B | upload (relay), `POST assets/{id}/archive`, `/restore`, `/label` (`expected_label`) | ✓ | archive ✓, restore and rename 6 | G9 done (PR-14) |
 | Brand, literal-text fix, Telegram profile sync | A (versioned) / C (sync log) | `POST brand`, `/literal-texts`, `/telegram-profile` | ✓ | ✓ | — |
 | Bot appearance (Premium emoji) | A | `POST bot-appearance/master`, `/emoji/{key}`, `/emoji/{key}/reset` | ✓ | ✓ | — |
 | Maintenance switch and message | A | `POST maintenance`; owner CLI `enable-bot` | ✓ | ✓ | — |

@@ -24,6 +24,8 @@ class AuditAction(StrEnum):
     CONTENT_PUBLISHED = "content.published"
     ASSET_UPLOADED = "asset.uploaded"
     ASSET_ARCHIVED = "asset.archived"
+    ASSET_RESTORED = "asset.restored"
+    ASSET_UPDATED = "asset.updated"
     CUSTOMER_ASSIGNED = "customer.assigned"
     RESELLER_CHANGED = "reseller.changed"
     RESELLER_PRICE_SET = "reseller_price.set"

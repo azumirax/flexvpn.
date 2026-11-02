@@ -45,6 +45,9 @@ const READ = [
   "payments/mappings",
   // Issue #41: bank credits without a matching invoice, and the customer check before crediting.
   "payments/unmatched-credits", "payments/unmatched-credits/customer",
+  // Stage 5 (spec §6.3): provider-operation history and refund receipt ids (G12), gift orders
+  // (G13). Refund receipt files use the dedicated relay (app/api/refund-receipts).
+  "providers/operations/{id}/history", "refunds/{id}/receipts", "gifts", "gifts/{id}",
 ].map(re);
 
 const WRITE = [
@@ -88,8 +91,9 @@ const WRITE = [
   "customer-controls/broadcasts/{id}/stop",
   // Issue #41: append-only notes and verified CASH-wallet reconciliation of an unmatched credit.
   "payments/unmatched-credits/{id}/notes", "payments/unmatched-credits/{id}/reconcile",
-  // Stage 5 (spec §6.3): archive and restore an unassigned role (G4).
-  "roles/{id}/archive", "roles/{id}/restore",
+  // Stage 5 (spec §6.3): archive and restore an unassigned role (G4); restore and rename a
+  // media asset (G9).
+  "roles/{id}/archive", "roles/{id}/restore", "assets/{id}/restore", "assets/{id}/label",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
@@ -104,7 +108,7 @@ const QUERY_KEYS = new Set([
   "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
   "outcome", "fulfillment", "queue", "category", "priority", "before",
   "granularity", "length", "period", "date_from", "date_to", "purpose", "include_archived",
-  "bank_id", "destination_id", "amount_toman",
+  "bank_id", "destination_id", "amount_toman", "purchaser_user_id", "beneficiary_user_id",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 // Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.

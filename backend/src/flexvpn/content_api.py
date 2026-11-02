@@ -336,6 +336,26 @@ def archive_asset(asset_id: UUID, session: Database, actor: CurrentAdmin) -> Non
     media_assets.archive(session, actor, asset_id)
 
 
+@router.post("/assets/{asset_id}/restore", status_code=204)
+def restore_asset(asset_id: UUID, session: Database, actor: CurrentAdmin) -> None:
+    media_assets.restore(session, actor, asset_id)
+
+
+class AssetLabelInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    label: str = Field(min_length=1, max_length=200)
+    expected_label: str = Field(min_length=1, max_length=200)
+
+
+@router.post("/assets/{asset_id}/label", status_code=204)
+def rename_asset(
+    asset_id: UUID, data: AssetLabelInput, session: Database, actor: CurrentAdmin
+) -> None:
+    media_assets.rename(
+        session, actor, asset_id, label=data.label, expected_label=data.expected_label
+    )
+
+
 class BankIconInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     asset_id: UUID | None = None
