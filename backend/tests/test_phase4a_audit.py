@@ -25,7 +25,13 @@ from flexvpn.service_labels import ensure_label, propose_label
 from flexvpn.telegram_bot import domain as domain_module
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
-from flexvpn.telegram_bot.domain import BotDomain, DashboardView, PlanView, RenewalPreview
+from flexvpn.telegram_bot.domain import (
+    BotDomain,
+    CheckoutOfferView,
+    DashboardView,
+    PlanView,
+    RenewalPreview,
+)
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
 from flexvpn.telegram_bot.routers import build_router, commerce, fallback, services, start
 from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
@@ -209,11 +215,12 @@ def test_plan_lists_return_to_their_category_lists(monkeypatch):
     )
     callback = SimpleNamespace(data=f"cat:{pack_uuid(category_id)}", answer=AsyncMock())
     asyncio.run(commerce.purchase_plans(callback, actor, domain))
-    assert _keys(rendered.await_args.args[2])[-2:] == ["buy:self", "nav:home"]
+    # #51: «خرید سرویس» itself lists the categories.
+    assert _keys(rendered.await_args.args[2])[-2:] == ["menu:buy", "nav:home"]
 
     callback.data = f"plans:{pack_uuid(product_id)}"
     asyncio.run(commerce.purchase_plans_from_product(callback, actor, domain))
-    assert _keys(rendered.await_args.args[2])[-2:] == ["buy:self", "nav:home"]
+    assert _keys(rendered.await_args.args[2])[-2:] == ["menu:buy", "nav:home"]
 
     callback.data = f"gift-cat:{pack_uuid(category_id)}"
     state = AsyncMock()
@@ -242,7 +249,11 @@ def test_renewal_preview_reflects_service_state(monkeypatch):
             0,
             0,
         )
-        domain = SimpleNamespace(renewal_preview=MagicMock(return_value=preview))
+        offer = CheckoutOfferView(uuid4(), None, plan.price_rial, 0, 0, False)
+        domain = SimpleNamespace(
+            renewal_preview=MagicMock(return_value=preview),
+            renewal_offer=MagicMock(return_value=offer),
+        )
         callback = SimpleNamespace(
             data=f"renew-plan:{pack_uuid(service.id)}:{pack_uuid(plan.id)}", answer=AsyncMock()
         )
@@ -259,7 +270,11 @@ def test_order_screen_shows_backend_renewal_warning(monkeypatch):
     rendered = AsyncMock()
     monkeypatch.setattr(commerce, "edit_or_send", rendered)
     callback = SimpleNamespace(answer=AsyncMock())
-    asyncio.run(commerce._show_order(callback, uuid4(), 1000, "هشدار <تمدید>"))
+    order_id = uuid4()
+    offer = CheckoutOfferView(uuid4(), order_id, 1000, 500, 0, False)
+    domain = SimpleNamespace(order_offer=MagicMock(return_value=offer))
+    actor = VerifiedCustomerPrincipal(uuid4())
+    asyncio.run(commerce._show_order(callback, object(), actor, domain, order_id, "هشدار <تمدید>"))
     assert "هشدار &lt;تمدید&gt;" in rendered.await_args.args[1]
 
 

@@ -19,6 +19,7 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | commerce | purchase_confirmation | `plan:` | C | read | - | alert | test_paid_selection |
 | commerce | purchase_plans_from_product | `plans:` | C | read | - | alert | test_paid_selection |
 | commerce | create_purchase_order | `order-new:` | M | write | nonce | alert | test_phase4a_bot |
+| commerce | checkout_choice | `co:` | M | money | key | alert | test_stage4a_checkout |
 | commerce | funding_choice | `payf:` | C | read | - | alert | test_phase6_bot |
 | commerce | payment | `pay:` | M | money | key | alert | test_paid_checkout |
 | commerce | payment_status | `pay-status:` | C | read | - | alert | test_customer_payment_sessions |

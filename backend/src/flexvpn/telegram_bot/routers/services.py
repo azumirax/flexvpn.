@@ -31,7 +31,12 @@ from flexvpn.telegram_bot.guides import (
     guide_platforms,
 )
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.commerce import _show_order, split_intent
+from flexvpn.telegram_bot.routers.commerce import (
+    _show_order,
+    checkout_lines,
+    checkout_rows,
+    split_intent,
+)
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
 from flexvpn.telegram_bot.ui import (
     OLD_SCREEN,
@@ -673,6 +678,10 @@ async def renewal_confirmation(
         preview = await asyncio.to_thread(
             bot_domain.renewal_preview, customer, subscription_id, product_id
         )
+        # #51: the payment buttons are on the preview; a button creates the renewal order.
+        offer = await asyncio.to_thread(
+            bot_domain.renewal_offer, customer, subscription_id, product_id
+        )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این تمدید دیگر معتبر نیست.", show_alert=True)
         return
@@ -697,22 +706,10 @@ async def renewal_confirmation(
         p.Section("time", "زمان"),
         p.line(p.Html(_renewal_validity(preview.service.state, preview.plan.duration_days))),
         p.Section("payment", "پرداخت"),
-        p.fields(
-            p.Field("مبلغ", f"{money_toman(preview.plan.price_rial)} تومان"),
-            p.Field("کیف نقدی", f"{money_toman(preview.cash_available_rial)} تومان"),
-            p.Field("اعتبار هدیه‌ای", f"{money_toman(preview.promotional_available_rial)} تومان"),
-        ),
+        p.fields(p.Field("مبلغ", f"{money_toman(offer.amount_rial)} تومان")),
+        *checkout_lines(offer),
     )
-    rows = [
-        [
-            button(
-                "تأیید و ساخت سفارش",
-                callback_data=cb("renew-buy", subscription_id, product_id, new_nonce()),
-                style="success",
-                icon="success",
-            )
-        ]
-    ]
+    rows = checkout_rows(offer)
     await edit_or_send(
         callback,
         content.html(),
@@ -753,7 +750,7 @@ async def renewal_create(
             callback, "تمدید قابل ایجاد نیست؛ شرایط سرویس را دوباره بررسی کنید.", show_alert=True
         )
         return
-    await _show_order(callback, order.id, order.service_amount_rial, order.renewal_warning)
+    await _show_order(callback, bot, customer, bot_domain, order.id, order.renewal_warning)
 
 
 def _auto_view(view: AutoRenewView) -> p.Screen:

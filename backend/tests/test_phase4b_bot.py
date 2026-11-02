@@ -25,7 +25,7 @@ from flexvpn.service_lifecycle import DeletionPreview, ServiceBusy
 from flexvpn.support import MessageView, StaleTicket, TicketSummary, TicketView
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
-from flexvpn.telegram_bot.domain import BotDomain, DashboardView, ServiceView
+from flexvpn.telegram_bot.domain import BotDomain, CheckoutOfferView, DashboardView, ServiceView
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
 from flexvpn.telegram_bot.operations import LateState
 from flexvpn.telegram_bot.routers import admin_panel, build_router, commerce, services, support
@@ -337,20 +337,32 @@ def test_order_intents_use_per_render_nonce_and_reject_nonce_free_callbacks(monk
     keys = []
     created = SimpleNamespace(id=uuid4(), service_amount_rial=100)
     domain = SimpleNamespace(
-        plan=MagicMock(return_value=plan),
+        # #51: every render stores a new checkout snapshot; its id is the per-render intent.
+        purchase_offer=MagicMock(
+            side_effect=lambda actor, product: (
+                plan,
+                CheckoutOfferView(uuid4(), None, 100, 0, 0, False),
+            )
+        ),
         create_order=MagicMock(side_effect=lambda actor, product, key: keys.append(key) or created),
+        order_offer=MagicMock(
+            return_value=CheckoutOfferView(uuid4(), created.id, 100, 1, 0, False)
+        ),
         quick_access=MagicMock(return_value=None),  # an ordinary customer
     )
     query = SimpleNamespace(data=f"plan:{pack_uuid(product_id)}", answer=AsyncMock())
 
     async def exercise():
         await commerce.purchase_confirmation(query, ACTOR, domain)
-        first = _order_markup_callback(rendered, "order-new:")
+        first = _order_markup_callback(rendered, "co:")
         assert "🎁 ساخت رایگان سرویس" not in _texts(rendered.await_args.args[2])
         await commerce.purchase_confirmation(query, ACTOR, domain)
-        second = _order_markup_callback(rendered, "order-new:")
+        second = _order_markup_callback(rendered, "co:")
         assert first != second and len(first.encode()) <= 64
-        for tapped in (first, first, second):
+        # Keyboards rendered before #51 keep their per-render nonce semantics.
+        old_first = f"order-new:{pack_uuid(product_id)}:abcdef"
+        old_second = f"order-new:{pack_uuid(product_id)}:ghijkl"
+        for tapped in (old_first, old_first, old_second):
             await commerce.create_purchase_order(
                 SimpleNamespace(data=tapped, answer=AsyncMock()), object(), ACTOR, domain
             )

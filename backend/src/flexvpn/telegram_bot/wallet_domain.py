@@ -18,10 +18,7 @@ from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.customer_controls import SupportConfiguration, customer_content
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
-    GiftConfirmation,
-    OrderFunding,
     PaymentAttempt,
-    ServiceOrder,
 )
 
 
@@ -38,17 +35,6 @@ class WalletOverview:
     transfer_enabled: bool
     telegram_id: int
     support: SupportConfiguration
-
-
-@dataclass(frozen=True)
-class FundingOptions:
-    order_id: UUID
-    amount_rial: int
-    cash_rial: int
-    promotional_rial: int
-    gift: bool
-    # Set once the order already has a funding choice (it cannot change afterwards).
-    funded_mode: str | None
 
 
 @dataclass(frozen=True)
@@ -191,26 +177,6 @@ class WalletMixin:
             if attempt is None or payer(session, attempt) != user_id:
                 raise LookupError("Attempt not found")
             return attempt_purpose(session, attempt)[1]
-
-    def funding_options(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> FundingOptions:
-        with Session(self.engine) as session:
-            user_id = require_customer(session, actor)
-            order = session.get(ServiceOrder, order_id)
-            if order is None or order.purchaser_user_id != user_id:
-                raise LookupError("Order not found")
-            if order.status not in {"pending", "reserved"}:
-                raise ValueError("Order is not payable")
-            balances = {item.source.value: item for item in wallet.read_wallets(session, actor)}
-            funding = session.get(OrderFunding, order_id)
-            return FundingOptions(
-                order.id,
-                order.service_amount_rial,
-                balances["cash"].available_balance_rial,
-                balances["promotional"].available_balance_rial,
-                order.purchaser_user_id != order.beneficiary_user_id
-                or session.get(GiftConfirmation, order.id) is not None,
-                funding.mode if funding else None,
-            )
 
     def transfer_allowance(self, actor: VerifiedCustomerPrincipal) -> dict[str, int]:
         with Session(self.engine) as session:

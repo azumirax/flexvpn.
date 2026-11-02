@@ -33,7 +33,7 @@ from flexvpn.providers.base import ProviderError, ProviderErrorCode
 from flexvpn.provisioning import AdapterFactory, runtime_adapter
 
 if TYPE_CHECKING:
-    from flexvpn.orders import FundingMode, OrderView
+    from flexvpn.orders import ExpectedFunding, FundingMode, OrderView
     from flexvpn.payments import AttemptView
 
 
@@ -306,6 +306,7 @@ async def fund_order(
     key: str,
     mode: "FundingMode",
     use_wallet: bool = True,
+    expected: "ExpectedFunding | None" = None,
     factory: AdapterFactory = runtime_adapter,
 ) -> "OrderView":
     from flexvpn import orders
@@ -320,6 +321,7 @@ async def fund_order(
             mode=mode,
             use_wallet=use_wallet,
             verification=evidence,
+            expected=expected,
         )
         assert view.funding is not None
         if view.funding.bank_base_remainder_rial == 0:

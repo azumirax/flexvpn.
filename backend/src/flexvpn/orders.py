@@ -4,6 +4,7 @@ The principal must come from independently verified ingress. Return explicit saf
 never a beneficiary subscription, provider account, configuration or cost basis.
 """
 
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -34,6 +35,81 @@ class FundingMode(StrEnum):
     CASH = "cash"
     BONUS = "bonus"
     COMBINED = "combined"
+
+
+class QuoteChanged(ValueError):
+    """The price or plan version differs from the checkout the customer confirmed."""
+
+
+class FundingChanged(ValueError):
+    """A wallet contribution or the card remainder differs from what the customer saw."""
+
+
+@dataclass(frozen=True)
+class ExpectedQuote:
+    """What the confirmed checkout screen showed for a new order (Stage 4A)."""
+
+    product_version_id: UUID
+    price_rial: int
+
+
+@dataclass(frozen=True)
+class FundingPlan:
+    cash_rial: int
+    promotional_rial: int
+    bank_rial: int
+
+
+@dataclass(frozen=True)
+class ExpectedFunding:
+    """Each part the customer confirmed: price, cash, promotional and card remainder."""
+
+    price_rial: int
+    plan: FundingPlan
+
+
+def plan_funding(
+    amount_rial: int,
+    *,
+    cash_available_rial: int,
+    promotional_available_rial: int,
+    mode: "FundingMode",
+    use_wallet: bool,
+    gift: bool,
+) -> FundingPlan:
+    """The single allocation rule: promotional first (never for gifts), then cash, then card."""
+    remaining = amount_rial
+    promotional = cash = 0
+    if use_wallet and not gift and mode in (FundingMode.BONUS, FundingMode.COMBINED):
+        promotional = max(0, min(remaining, promotional_available_rial))
+        remaining -= promotional
+    if use_wallet and mode in (FundingMode.CASH, FundingMode.COMBINED):
+        cash = max(0, min(remaining, cash_available_rial))
+        remaining -= cash
+    return FundingPlan(cash, promotional, remaining)
+
+
+def funding_balances(session: Session, user_id: UUID) -> tuple[int, int]:
+    """(cash, promotional) a reservation could use right now; read-only, for display.
+
+    Mirrors `reserve_funding` (spendable balance of an enabled account; promotional also
+    bounded by unexpired grants). The reservation recomputes under locks and refuses if any
+    part differs from what was shown.
+    """
+    from flexvpn.models import WalletAccount
+    from flexvpn.promotions import promotional_available
+
+    wallets = {
+        w.source: w
+        for w in session.scalars(select(WalletAccount).where(WalletAccount.user_id == user_id))
+    }
+    cash = spendable(session, wallets["cash"]) if "cash" in wallets else 0
+    promotional = (
+        min(spendable(session, wallets["promotional"]), promotional_available(session, user_id))
+        if "promotional" in wallets
+        else 0
+    )
+    return cash, promotional
 
 
 class RenewalGroupUnavailable(ValueError):
@@ -181,6 +257,7 @@ def create_order(
     key: str,
     data: OrderInput,
     confirmation: "ConfirmedGift | None" = None,
+    expected: ExpectedQuote | None = None,
     _automatic: bool = False,
 ) -> OrderView:
     require_transaction(session)
@@ -234,6 +311,11 @@ def create_order(
 
         # Purchaser eligibility only; the frozen order price is never repriced afterwards.
         price = quote(session, user_id, version, lock=True)
+        if expected is not None and (
+            version.id != expected.product_version_id or price.price_rial != expected.price_rial
+        ):
+            # Before any row is written; the caller shows the current terms again.
+            raise QuoteChanged("The plan or its price changed")
         order = ServiceOrder(
             purchaser_user_id=user_id,
             beneficiary_user_id=data.beneficiary_user_id,
@@ -282,6 +364,14 @@ def create_order(
         request={
             **data.model_dump(mode="json"),
             **({"gift": confirmation.fingerprint()} if confirmation else {}),
+            **(
+                {
+                    "expected_version": str(expected.product_version_id),
+                    "expected_price": expected.price_rial,
+                }
+                if expected
+                else {}
+            ),
         },
         effect=effect,
     )
@@ -298,6 +388,7 @@ def reserve_funding(
     use_wallet: bool = True,
     _automatic: bool = False,
     verification: "VerifiedAvailability | None" = None,
+    expected: ExpectedFunding | None = None,
 ) -> OrderView:
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -335,18 +426,24 @@ def reserve_funding(
 
         reserve(session, order)
         wallets = {w.source: w for w in lock_wallets(session, user_id)}
-        remaining = order.service_amount_rial
-        promotional = cash = 0
-        if use_wallet and not is_gift and mode in (FundingMode.BONUS, FundingMode.COMBINED):
-            promotional = min(
-                remaining,
+        plan = plan_funding(
+            order.service_amount_rial,
+            cash_available_rial=spendable(session, wallets["cash"]),
+            promotional_available_rial=min(
                 spendable(session, wallets["promotional"]),
                 promotional_available(session, user_id),
-            )
-            remaining -= promotional
-        if use_wallet and mode in (FundingMode.CASH, FundingMode.COMBINED):
-            cash = min(remaining, spendable(session, wallets["cash"]))
-            remaining -= cash
+            ),
+            mode=mode,
+            use_wallet=use_wallet,
+            gift=is_gift,
+        )
+        cash, promotional, remaining = plan.cash_rial, plan.promotional_rial, plan.bank_rial
+        if expected is not None and (
+            order.service_amount_rial != expected.price_rial or plan != expected.plan
+        ):
+            # Every part separately (an expired promotion replaced by cash keeps the total but
+            # debits more cash): refuse before any hold; the customer chooses again.
+            raise FundingChanged("A wallet balance changed since the checkout was shown")
         funding = OrderFunding(
             order_id=order.id,
             mode=mode.value,
@@ -381,6 +478,18 @@ def reserve_funding(
             "order_id": str(order_id),
             "mode": mode.value,
             **({"use_wallet": False} if not use_wallet else {}),
+            **(
+                {
+                    "expected": [
+                        expected.price_rial,
+                        expected.plan.cash_rial,
+                        expected.plan.promotional_rial,
+                        expected.plan.bank_rial,
+                    ]
+                }
+                if expected
+                else {}
+            ),
         },
         effect=effect,
     )
