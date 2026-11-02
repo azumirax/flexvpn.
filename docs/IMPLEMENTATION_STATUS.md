@@ -488,6 +488,12 @@ requirements; not deployed).**
 - Payment benchmarks re-run (AGENTS.md rule 11):
   [2026-11-02-stage5](payment-auto-approval-benchmark/2026-11-02-stage5/README.md) — v1 54/61
   (AUTO 43/43) and v2 38/38 (AUTO 26/26), every scenario unchanged.
+- MERGED: PR #76. Documentation: the capability matrix now names the permission and audit
+  action of every row and the PR that closed each gap; [ADMIN_STAGE6_CONTROLS.md](ADMIN_STAGE6_CONTROLS.md)
+  lists every control left for stage 6 with its API path, permission, behavior, error codes and
+  acceptance criteria. **G11** (archived categories and plans cannot be restored) conflicts with
+  the archive/restore principle of spec §6.3; a safe restore (archived → disabled only, audited,
+  history untouched) is proposed there and waits for the owner's decision.
 
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
