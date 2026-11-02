@@ -2,7 +2,6 @@
 """Phase 4-A release-candidate audit regressions."""
 
 import asyncio
-import time
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -38,7 +37,7 @@ def _keys(markup):
 
 
 def test_expired_payment_window_gets_fresh_attempt_key(
-    engine, setup, data, phase2_owner, bootstrap_config
+    engine, setup, data, phase2_owner, bootstrap_config, db_clock
 ):
     domain = BotDomain(engine, bootstrap_config)
     order, view = expired(engine, data, phase2_owner)
@@ -48,10 +47,12 @@ def test_expired_payment_window_gets_fresh_attempt_key(
     assert domain._attempt_key(data.recipient, order.id) == base
 
     configure(engine, phase2_owner, window_seconds=1)
+
+    db_clock.freeze()
     with Session(engine) as session, session.begin():
         live_order, _ = attempt(session, data)
     assert domain._attempt_key(data.actor, live_order.id) == f"telegram-attempt:{live_order.id}"
-    time.sleep(1.05)
+    db_clock.advance(1.05)
     # A lapsed window is replaceable even before the backend closes it.
     assert domain._attempt_key(data.actor, live_order.id).endswith(":1")
 

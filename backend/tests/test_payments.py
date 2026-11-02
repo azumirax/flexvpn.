@@ -639,12 +639,15 @@ def test_deadline_without_worker_disables_normal_and_claim_expires_safely(
         assert session.scalar(select(AmountReservation.status)) == "released"
 
 
-def test_normal_retry_after_expiry_reuses_prior_receipt(engine, setup, data, phase2_owner):  # noqa: F811
+def test_normal_retry_after_expiry_reuses_prior_receipt(
+    engine, setup, data, phase2_owner, db_clock
+):  # noqa: F811
     configure(engine, phase2_owner, window_seconds=1)
+    db_clock.freeze()
     with Session(engine) as session, session.begin():
         _, view = attempt(session, data)
     first = submit(engine, setup, data, view)
-    time.sleep(1.05)
+    db_clock.advance(1.05)
     assert submit(engine, setup, data, view) == first
     with pytest.raises(payments.NormalWindowExpired):
         submit(engine, setup, data, view, key="new")
@@ -845,16 +848,17 @@ def test_checkout_example_has_two_exact_clean_units(engine, setup, data, phase2_
 
 
 def test_receipt_registration_rechecks_server_deadline_after_staging(
-    engine, setup, data, phase2_owner, monkeypatch
+    engine, setup, data, phase2_owner, monkeypatch, db_clock
 ):
     configure(engine, phase2_owner, window_seconds=1)
+    db_clock.freeze()
     with Session(engine) as session, session.begin():
         _, view = attempt(session, data)
     original = setup.files.store
 
     def slow_store(*args, **kwargs):
         identity = original(*args, **kwargs)
-        time.sleep(1.05)
+        db_clock.advance(1.05)
         return identity
 
     monkeypatch.setattr(setup.files, "store", slow_store)
@@ -892,13 +896,14 @@ def test_database_requires_reservation_at_commit(engine, setup, data):
         assert session.scalar(select(func.count()).select_from(AmountReservation)) == 1
 
 
-def test_timely_receipt_stays_in_review_after_deadline(engine, setup, data, phase2_owner):  # noqa: F811
+def test_timely_receipt_stays_in_review_after_deadline(engine, setup, data, phase2_owner, db_clock):  # noqa: F811
     """A receipt sent inside the window is never shown as "expired, pay again" or late."""
     configure(engine, phase2_owner, window_seconds=1)
+    db_clock.freeze()
     with Session(engine) as session, session.begin():
         _, view = attempt(session, data)
     submit(engine, setup, data, view)
-    time.sleep(1.05)
+    db_clock.advance(1.05)
     with Session(engine) as session:
         checkout = payments.read_checkout(session, data.actor, view.public_token, setup.files)
         assert checkout.status == "evidence_submitted"

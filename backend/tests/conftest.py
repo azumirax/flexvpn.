@@ -1,5 +1,6 @@
 import os
 from collections.abc import Iterator
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -7,7 +8,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from pydantic import SecretStr
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.engine import Engine, make_url
 
 from flexvpn.access import PermissionCode
@@ -81,6 +82,93 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
             with migration_admin.connect() as connection:
                 connection.exec_driver_sql(f"DROP DATABASE {migration_database} WITH (FORCE)")
             migration_admin.dispose()
+
+
+TEST_CLOCK_SCHEMA = "flexvpn_test_clock"
+TEST_CLOCK_SQL = f"""
+DROP SCHEMA IF EXISTS {TEST_CLOCK_SCHEMA} CASCADE;
+CREATE SCHEMA {TEST_CLOCK_SCHEMA};
+CREATE TABLE {TEST_CLOCK_SCHEMA}.state (id int PRIMARY KEY CHECK (id = 1), value timestamptz);
+INSERT INTO {TEST_CLOCK_SCHEMA}.state VALUES (1, NULL);
+CREATE FUNCTION {TEST_CLOCK_SCHEMA}.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE AS
+  $$ SELECT COALESCE((SELECT value FROM {TEST_CLOCK_SCHEMA}.state WHERE id = 1),
+                     pg_catalog.clock_timestamp()) $$;
+CREATE FUNCTION {TEST_CLOCK_SCHEMA}.statement_timestamp() RETURNS timestamptz LANGUAGE sql
+  VOLATILE AS
+  $$ SELECT COALESCE((SELECT value FROM {TEST_CLOCK_SCHEMA}.state WHERE id = 1),
+                     pg_catalog.statement_timestamp()) $$;
+CREATE FUNCTION {TEST_CLOCK_SCHEMA}.now() RETURNS timestamptz LANGUAGE sql VOLATILE AS
+  $$ SELECT COALESCE((SELECT value FROM {TEST_CLOCK_SCHEMA}.state WHERE id = 1),
+                     pg_catalog.now()) $$;
+"""
+
+
+FREEZE_AHEAD = timedelta(minutes=1)
+
+
+class DbClock:
+    """Frozen database time for payment-window tests (same idea as the benchmark ``Clock``).
+
+    Connections of this test's engine resolve ``clock_timestamp()``, ``statement_timestamp()``
+    and ``now()`` through a test-only schema placed before ``pg_catalog`` in their search_path,
+    so application queries and the payment triggers read the same virtual time and nothing in
+    the application is patched. Until the test calls ``freeze`` or ``advance`` the functions
+    pass real time through. Once frozen, time moves only through ``advance``/``set``, never by
+    itself: a slow runner cannot push a one-second window past its deadline. Use it for tests
+    whose steps must happen inside a short window, not with SMS fixtures that stamp bank time
+    from the wall clock.
+    """
+
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+        self.value: datetime | None = None
+
+    def freeze(self) -> datetime:
+        """Stop database time a minute ahead of real time.
+
+        Column defaults keep real time, so rows inserted while the clock is frozen must still
+        look older than it (``updated_at >= created_at``); a minute covers any test step.
+        """
+        with self.engine.connect() as connection:
+            current = connection.execute(text("SELECT pg_catalog.clock_timestamp()")).scalar_one()
+        return self.set(current + FREEZE_AHEAD)
+
+    def set(self, value: datetime) -> datetime:
+        if self.value is not None and value < self.value:
+            raise ValueError("The test clock only moves forward")
+        self.value = value
+        with self.engine.begin() as connection:
+            connection.execute(
+                text(f"UPDATE {TEST_CLOCK_SCHEMA}.state SET value = :value WHERE id = 1"),
+                {"value": value},
+            )
+        return value
+
+    def advance(self, seconds: float) -> datetime:
+        current = self.value if self.value is not None else self.freeze()
+        return self.set(current + timedelta(seconds=seconds))
+
+
+@pytest.fixture
+def db_clock(engine: Engine) -> Iterator[DbClock]:
+    with engine.begin() as connection:
+        connection.exec_driver_sql(TEST_CLOCK_SQL)
+
+    def shadow(dbapi_connection, _record):  # type: ignore[no-untyped-def]
+        cursor = dbapi_connection.cursor()
+        cursor.execute(f"SET search_path TO {TEST_CLOCK_SCHEMA}, public, pg_catalog")
+        cursor.close()
+        dbapi_connection.commit()
+
+    engine.dispose()
+    event.listen(engine, "connect", shadow)
+    try:
+        yield DbClock(engine)
+    finally:
+        event.remove(engine, "connect", shadow)
+        engine.dispose()
+        with engine.begin() as connection:
+            connection.exec_driver_sql(f"DROP SCHEMA IF EXISTS {TEST_CLOCK_SCHEMA} CASCADE")
 
 
 @pytest.fixture
