@@ -177,14 +177,15 @@ def test_different_base_prices_never_hold_the_same_total(
 
 
 def test_production_draw_is_fresh_first_and_recent_use_is_not_a_lock(
-    engine, setup, data, phase2_owner, monkeypatch
+    engine, setup, data, phase2_owner, monkeypatch, db_clock
 ):
     monkeypatch.setattr(payments, "QUOTE_RANDOM", random.SystemRandom())
     every = set(range(10, 210, 10))  # +1 … +20 toman
     configure(engine, phase2_owner, window_seconds=1, max_uplift_toman=20)
+    db_clock.freeze()
     first = set(uplifts(engine, data, 10))
     assert len(first) == 10 and first < every
-    time.sleep(1.05)
+    db_clock.advance(1.05)
     configure(engine, phase2_owner, max_uplift_toman=20)
     # Whatever the random draw, never-used amounts go first, then the expired ones.
     assert set(uplifts(engine, data, 10)) == every - first

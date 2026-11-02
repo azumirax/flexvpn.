@@ -6,7 +6,7 @@ fixtures supply the trusted domain handoff, as existing provider-success fixture
 
 from datetime import UTC, datetime
 
-from sqlalchemy import inspect, select
+from sqlalchemy import func, inspect, select
 
 from flexvpn.models import (
     ProductProviderMapping,
@@ -99,4 +99,7 @@ def availability(session, order_id):
         return None
     if "order_provider_selections" not in inspect(session.connection()).get_table_names():
         return None
-    return VerifiedAvailability(selected(session, order), datetime.now(UTC))
+    # Database time, like require_verification itself (and the db_clock fixture when used).
+    return VerifiedAvailability(
+        selected(session, order), session.scalar(select(func.clock_timestamp()))
+    )

@@ -8,7 +8,6 @@ data only.
 """
 
 import asyncio
-import time
 from uuid import uuid4
 
 import pytest
@@ -432,12 +431,13 @@ def test_top_up_history_detail_and_old_wallet_entry(
 
 
 def test_stale_payment_tap_on_an_order_under_review_replays_the_same_attempt(
-    engine, setup, data, phase2_owner, bootstrap_config
+    engine, setup, data, phase2_owner, bootstrap_config, db_clock
 ):
     """A receipt sent in time keeps its attempt after the deadline; an old «پرداخت» button
     replays it through the bot's per-generation key instead of quoting a new amount."""
     bot_domain = domain(engine, bootstrap_config, setup)
     configure(engine, phase2_owner, window_seconds=1)
+    db_clock.freeze()
     with Session(engine) as s, s.begin():
         order = make_order(s, data)
     key = bot_domain._attempt_key(data.actor, order.id)
@@ -456,7 +456,7 @@ def test_stale_payment_tap_on_an_order_under_review_replays_the_same_attempt(
             s, data.actor, order.id, key=key, verification=availability(s, order.id)
         )
     submit(engine, setup, data, view)
-    time.sleep(1.05)  # past the deadline, receipt still under review
+    db_clock.advance(1.05)  # past the deadline, receipt still under review
     assert bot_domain.order_history(data.actor, order.id).state == "in_review"
     assert bot_domain._attempt_key(data.actor, order.id) == key
     before = counts(engine)
