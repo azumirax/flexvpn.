@@ -2,6 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+  BACK_TO_BOT,
+  MANUAL_NOTE,
+  RECEIPT_ACCEPT,
+  RECEIPT_HINT,
+  safeAmountView,
+  exactAmountWarning,
+  submittedCopy,
+} from "./amounts";
 import { watchResume } from "./resume";
 
 type Acknowledgement = {
@@ -24,9 +33,8 @@ type Checkout = {
   destination_kind: string;
   recipient_name: string;
   destination_copy_value: string;
+  // The only amount the page uses: rial display, toman equivalent and the copied value.
   payable_amount_rial: number;
-  exact_amount_toman: string;
-  toman_copy_value: string;
   deadline: string;
   server_now: string;
   normal_receipt_allowed: boolean;
@@ -87,12 +95,6 @@ const STATUS: Record<string, { title: string; tone: Tone; note: string }> = {
 
 const persian = new Intl.NumberFormat("fa-IR");
 
-function toman(value: string): string {
-  const [whole, fraction] = value.split(".");
-  const grouped = persian.format(Number(whole));
-  return fraction ? `${grouped}٫${persian.format(Number(fraction))}` : grouped;
-}
-
 function groupDestination(value: string, kind: string): string {
   return kind === "card" && /^\d{16}$/.test(value) ? value.replace(/(\d{4})(?=\d)/g, "$1 ") : value;
 }
@@ -152,6 +154,8 @@ export default function Home() {
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [readLeft, setReadLeft] = useState(0);
+  // Set after this page sent a receipt (normal or late): «پرداخت شما ثبت شد».
+  const [submitted, setSubmitted] = useState(false);
   const botName = useRef<string | null>(null);
   // initData is single-use server-side; never exchange it twice (e.g. a re-run effect).
   const launched = useRef(false);
@@ -331,13 +335,24 @@ export default function Home() {
       });
       await ensureOk(response, "رسید ارسال نشد.");
       haptic("success");
-      flash("رسید دریافت شد");
+      setSubmitted(true);
+      flash("پرداخت شما ثبت شد");
       await refresh();
     });
 
   const backToBot = () => window.Telegram?.WebApp?.close?.();
 
-  const status = checkout ? (STATUS[checkout.status] ?? STATUS.evidence_submitted) : null;
+  const manual = Boolean(checkout?.manual_verification);
+  const base = checkout ? (STATUS[checkout.status] ?? STATUS.evidence_submitted) : null;
+  // After a receipt the customer always sees that the payment was recorded, with the status
+  // that fits the payment mode; the backend alone decides the outcome.
+  const recorded = Boolean(
+    checkout &&
+      (checkout.status === "evidence_submitted" ||
+        (submitted && checkout.status === "expired" && checkout.late_claimed)),
+  );
+  const status = base && recorded ? { ...base, ...submittedCopy(manual), tone: "wait" as Tone } : base;
+  const amount = checkout ? safeAmountView(checkout.payable_amount_rial) : null;
   const gate = Boolean(
     checkout?.normal_receipt_allowed &&
       checkout.acknowledgement.required &&
@@ -392,10 +407,9 @@ export default function Home() {
               <h1>{status.title}</h1>
             </div>
             <p className="title">{checkout.title}</p>
-            {checkout.manual_verification && (
+            {manual && !recorded && (
               <p className="manual" role="note">
-                این پرداخت نیازمند بررسی دستی است. پس از واریز مبلغ دقیق، رسید را همین‌جا بفرستید تا
-                مدیر آن را بررسی کند.
+                {MANUAL_NOTE}
               </p>
             )}
             {status.note && <p>{status.note}</p>}
@@ -404,6 +418,11 @@ export default function Home() {
             )}
             {checkout.status === "rejected" && checkout.rejection_reason && (
               <p className="reason">دلیل: {checkout.rejection_reason}</p>
+            )}
+            {recorded && (
+              <button className="primary" onClick={backToBot}>
+                {BACK_TO_BOT}
+              </button>
             )}
             {checkout.status === "awaiting_evidence" && remaining > 0 && (
               <div className="countdown" role="timer" aria-label="زمان باقی‌مانده">
@@ -419,14 +438,11 @@ export default function Home() {
             <section className="glass notice">
               <h2>پیش از پرداخت بخوانید</h2>
               <ul>
-                <li>
-                  فقط <b>مبلغ دقیق</b> نمایش‌داده‌شده را واریز کنید؛ حتی چند تومان اختلاف، تأیید را به
-                  بررسی دستی می‌برد.
-                </li>
+                <li>{exactAmountWarning(manual)}</li>
                 <li>
                   بررسی واریزهای غیردقیق ممکن است <b>تا ۲۴ ساعت</b> طول بکشد.
                 </li>
-                <li>پس از واریز، تصویر یا فایل رسید را در همین صفحه بفرستید. رسید به‌تنهایی تأیید پرداخت نیست.</li>
+                <li>پس از واریز، {RECEIPT_HINT} را در همین صفحه بفرستید. رسید به‌تنهایی تأیید پرداخت نیست.</li>
                 <li>پس از پایان مهلت، به این کارت واریز نکنید.</li>
               </ul>
               <button className="primary" disabled={readLeft > 0 || busy} onClick={() => void acknowledge()}>
@@ -435,14 +451,17 @@ export default function Home() {
             </section>
           )}
 
-          {showDetails && (
+          {showDetails && amount && (
             <section className="glass pay">
               <div className="amount">
                 <small>مبلغ دقیق قابل واریز</small>
                 <b>
-                  {toman(checkout.exact_amount_toman)} <span>تومان</span>
+                  <bdi>{amount.rial}</bdi> <span>ریال</span>
                 </b>
-                <button className="copy" onClick={() => void copy(checkout.toman_copy_value, "مبلغ")}>
+                <small className="equivalent">
+                  معادل <bdi>{amount.toman}</bdi> تومان
+                </small>
+                <button className="copy" onClick={() => void copy(amount.copy, "مبلغ")}>
                   کپی مبلغ
                 </button>
               </div>
@@ -495,7 +514,7 @@ export default function Home() {
 
           {(checkout.status === "accepted" || checkout.status === "cash_credited") && (
             <section className="glass">
-              <button className="primary" onClick={backToBot}>بازگشت به ربات</button>
+              <button className="primary" onClick={backToBot}>{BACK_TO_BOT}</button>
             </section>
           )}
 
@@ -519,7 +538,7 @@ export default function Home() {
               <input
                 ref={fileInput}
                 type="file"
-                accept="image/png,image/jpeg,application/pdf"
+                accept={RECEIPT_ACCEPT}
                 disabled={busy}
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -530,7 +549,7 @@ export default function Home() {
               <button className="primary" disabled={busy} onClick={() => fileInput.current?.click()}>
                 {busy ? "در حال ارسال…" : lateUpload && !canUpload ? "ارسال رسید برای بررسی دستی" : "ارسال رسید واریز"}
               </button>
-              <small>تصویر JPG/PNG یا فایل PDF رسید</small>
+              <small>{RECEIPT_HINT}</small>
             </footer>
           )}
         </>

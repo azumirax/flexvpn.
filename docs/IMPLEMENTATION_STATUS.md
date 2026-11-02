@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stages 1–2 MERGED; stages 3A and 3B IMPLEMENTED; 3D PLANNED; 3C CANCELLED; stages 4–7 PLANNED
+## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stages 4–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -29,10 +29,10 @@
 | 1A | Worker failure logging and batch resilience — MERGED (PR #57, `main` `a6dfadd`) | — |
 | 1B | Customer-visible rejection reason separated from the internal note — IMPLEMENTED (see below) | Q31 (partial) |
 | 2 | Order and payment history (#49) — IMPLEMENTED (see below) | Q07, Q23, Q31, Q35, F15 |
-| 3A | One-tap decisions in both payment modes; JPEG/PNG-only new receipts; prompt manual review on a mode switch — IMPLEMENTED (see below) | Q26, Q31, Q32, F15, F24 |
-| 3B | Receipt notice with three buttons and toman amounts; #48 — IMPLEMENTED (see below) | Q31, Q32, F24 |
+| 3A | One-tap decisions in both payment modes; JPEG/PNG-only new receipts; prompt manual review on a mode switch — MERGED (PR #60, `main` `3d3b832`) | Q26, Q31, Q32, F15, F24 |
+| 3B | Receipt notice with three buttons and toman amounts; #48 — MERGED (PR #61, `main` `0491ba5`) | Q31, Q32, F24 |
 | 3C | Sales by purchase and renewal — CANCELLED by the owner (spec §4.6); existing statistics kept | — |
-| 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text | F18 |
+| 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text — IMPLEMENTED (see below) | F18 |
 | 4A–4B | Shorter checkout (#51); chat hygiene (#50 A–C) | Q07, Q35, Q43, F12 |
 | 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
@@ -145,7 +145,8 @@ review notices in toman only); Mini App amounts in rial with a smaller toman equ
 decided (phone-health notices unchanged); sales statistics unchanged and Stage 3C cancelled.
 Authorized: 3A → 3B → 3D through implementation, PR, CI and merge; no deployment.
 
-**Stage 3A — one-tap payment decisions (2026-11-01, IMPLEMENTED; not deployed).**
+**Stage 3A — one-tap payment decisions (2026-11-01, MERGED: PR #60, `main` `3d3b832`, CI green
+on the PR head; not deployed).**
 - Domain `payment_review.quick_decide` (ACCEPT, REJECT, REJECT_WITH_REASON) is a thin layer over
   `decide_review`, in both payment modes and for purchases, renewals and top-ups. It authorizes
   `payment_review.accept` / `payment_review.reject`, takes the payment pipeline lock, returns
@@ -188,7 +189,8 @@ Authorized: 3A → 3B → 3D through implementation, PR, CI and merge; no deploy
   prompt, a decision by another admin during the prompt and the review card). Shared receipt
   fixtures moved from PDF to PNG bytes; the benchmark harness uploads PNG receipts.
 
-**Stage 3B — receipt notifications (2026-11-01, IMPLEMENTED; not deployed).**
+**Stage 3B — receipt notifications (2026-11-02, MERGED: PR #61, `main` `0491ba5`, CI green on the
+PR head after one re-run of two wall-clock tests; not deployed).**
 - `payment.review_required` now renders per recipient as `notifications.Receipt`: the latest
   receipt from private storage, sent by `AiogramSender` as a protected photo (a legacy PDF, or
   an image Telegram refuses as a photo, as a protected file), uploaded once per process and then
@@ -223,10 +225,30 @@ Authorized: 3A → 3B → 3D through implementation, PR, CI and merge; no deploy
   `test_review_notice_actions.py` and `test_sms_settlement.py` (unrelated credit within the old
   bounds now 0 notices).
 
+**Stage 3D — payment Mini App amounts and manual-mode text (2026-11-01, IMPLEMENTED; not
+deployed).**
+- New `apps/payment/app/amounts.ts` (logic and copy only; Stage 6 owns the design): from the one
+  `payable_amount_rial`, `rialText` (Persian digits, thousands separators), `tomanText` (exact
+  safe-integer division, a rial remainder as one decimal) and `rialCopyValue` (ASCII digits, no
+  separators or unit). Non-safe or non-positive amounts throw instead of rendering.
+- `app/page.tsx`: the large primary amount is rial with «ریال», a smaller subdued «معادل … تومان»
+  line directly below (one CSS rule), and «کپی مبلغ» copies only the rial digits. The page no
+  longer reads `exact_amount_toman` or `toman_copy_value` (still returned by the backend).
+- Manual verification: the exact-amount warning promises no automatic approval; after a receipt
+  (normal, or a late receipt sent from the page) the state reads «پرداخت شما ثبت شد» with the
+  mode's status line and a «برگشت به ربات» button. Uploads offer JPEG/PNG only.
+- Unchanged: backend, quoting, uplift ceiling, reservations, session recovery, BFF security and
+  the bot (OD-2 concerns admin notices only).
+- Evidence: `apps/payment/tests/amounts.test.mjs` (six uplifted amounts incl. a fractional toman
+  and the largest safe integer: displayed rial = copied = expected, toman = rial / 10 exactly;
+  invalid amounts refused; manual copy without automatic wording; «پرداخت شما ثبت شد» in both
+  modes; image-only accept; the page reads only `payable_amount_rial` and has no PDF option),
+  plus `npm run lint`, `typecheck`, `build` and `test:bff`.
+
 **Confirmed open gaps** (code evidence in the roadmap §2.3): the
 manual approval needs a multi-step wizard (closed by Stage 3A); PDF receipts
 are accepted (closed by Stage 3A); unrelated deposits notify admins one by one (closed by Stage 3B); the payment page shows toman and
-automatic-approval wording in manual mode; sales have no per-kind amounts (no change by owner
+automatic-approval wording in manual mode (closed by Stage 3D); sales have no per-kind amounts (no change by owner
 decision, Stage 3C cancelled); there is no order
 history (closed by Stage 2); card-to-card is listed last at checkout; rejections are never cleaned from chat; Admin
 gaps G1, G2, G4, G5, G8, G9, G12, G13 and G14.
