@@ -8,6 +8,8 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Changed
+- Stage 4B (#50C): phone connectivity notices are two or three short lines (device and state,
+  last contact and detection time, outage count); episode logic is unchanged.
 - Stage 4A (#51): shorter checkout. «خرید سرویس» lists the categories; the plan screen and the
   renewal preview carry the payment buttons (full card-to-card first, cash right below with the
   card remainder when it is not enough, other sources after); one tap creates the order and
