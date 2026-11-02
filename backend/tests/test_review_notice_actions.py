@@ -45,29 +45,28 @@ def notice(engine, review_id, user_id):
         return notifications.content(s, claim, user_id)
 
 
-def test_review_notice_buttons_follow_each_admins_permissions(
+def test_review_notice_goes_only_to_admins_who_can_decide_with_three_buttons(
     engine, setup, data, sms_setup, monkeypatch
 ):
     review_id = pending_review(engine, setup, data, monkeypatch)
     full, *_ = tg_admin(engine, 300_041, [(READ, "global"), (ACCEPT, "global"), (REJECT, "global")])
     viewer, *_ = tg_admin(engine, 300_042, [(READ, "global")])
-    view = (
-        ("🧾 مشاهده رسید", callback("adm-rc", review_id), "callback"),
-        ("🔎 جزئیات", callback("qpr", review_id, "n"), "callback"),
-    )
+    approver, *_ = tg_admin(engine, 300_046, [(READ, "global"), (ACCEPT, "global")])
     message = notice(engine, review_id, full.user_id)
-    # One-tap decisions (owner decision 2026-11-01, OD-1): approve alone on the first row.
+    # Stage 3B: the receipt photo with exactly the three one-tap decisions (OD-1).
+    assert isinstance(message, notifications.Receipt)
     assert message.buttons == (
         (("تأیید واریزی", callback("qk", review_id, "A", "n"), "callback", "success"),),
         (
             ("رد واریزی", callback("qk", review_id, "R", "n"), "callback", "danger"),
             ("رد واریزی با دلیل", callback("qk", review_id, "W", "n"), "callback", "danger"),
         ),
-        view,
     )
     # Persian reason label, never the raw code.
-    assert REVIEW_REASON_LABELS["NO_SMS"] in message.text and "NO_SMS" not in message.text
-    assert notice(engine, review_id, viewer.user_id).buttons == (view,)
+    assert REVIEW_REASON_LABELS["NO_SMS"] in message.caption and "NO_SMS" not in message.caption
+    # The private receipt photo never reaches an admin who cannot use all three buttons.
+    assert notice(engine, review_id, viewer.user_id) is None
+    assert notice(engine, review_id, approver.user_id) is None
 
 
 def test_notice_tap_opens_the_wizard_below_the_notice_without_deciding(
@@ -118,7 +117,7 @@ def test_decision_disarms_every_sent_review_notice(
 ):
     drain(engine)
     review_id = pending_review(engine, setup, data, monkeypatch)
-    tg_admin(engine, 300_044, [(READ, "global"), (REJECT, "global")])
+    tg_admin(engine, 300_044, [(READ, "global"), (ACCEPT, "global"), (REJECT, "global")])
     sender = Clearing()
     run(engine, sender)
     copies = delivery._notice_copies(engine, review_id)
@@ -138,7 +137,7 @@ def test_failed_disarm_is_best_effort_and_never_retried(
 ):
     drain(engine)
     review_id = pending_review(engine, setup, data, monkeypatch)
-    tg_admin(engine, 300_045, [(READ, "global"), (REJECT, "global")])
+    tg_admin(engine, 300_045, [(READ, "global"), (ACCEPT, "global"), (REJECT, "global")])
     run(engine, Clearing())
     with Session(engine) as s, s.begin():
         decide_review(

@@ -589,6 +589,21 @@ def quick_evidence(session: Session, review: PaymentReview, attempt: PaymentAtte
     return event_id
 
 
+def quick_accept_ready(session: Session, review: PaymentReview) -> bool:
+    """Whether a one-tap approval can apply now (presentation only; the tap rechecks under
+    the pipeline lock): a receipt exists and the linked SMS evidence is unambiguous."""
+    attempt = session.get(PaymentAttempt, review.attempt_id)
+    if attempt is None or not session.scalar(
+        select(PaymentReceipt.id).where(PaymentReceipt.attempt_id == attempt.id).limit(1)
+    ):
+        return False
+    try:
+        quick_evidence(session, review, attempt)
+    except DecisionConflict:
+        return False
+    return True
+
+
 def quick_decide(
     session: Session,
     actor: AdminActor,

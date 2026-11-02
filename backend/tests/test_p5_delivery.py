@@ -54,10 +54,11 @@ def sent_count(engine, event_id):
 
 
 def test_lanes_partition_every_deliverable_event():
-    # Plus the review-notice disarm, which edits sent notices and sends nothing new, and the
-    # phone-incident notices (#44), which keep their own per-admin ledger.
+    # Plus the review-notice close and refresh (Stage 3B), which edit sent notices and send
+    # nothing new, and the phone-incident notices (#44), which keep their own per-admin ledger.
     assert set(delivery.URGENT_EVENTS) | {"broadcast.deliver"} == set(DELIVERABLE_EVENTS) | {
         delivery.REVIEW_NOTICE_CLOSED,
+        delivery.REVIEW_NOTICE_REFRESH,
         delivery.CONNECTIVITY_NOTICE,
     }
     assert not set(delivery.URGENT_EVENTS) & set(delivery.BULK_EVENTS)

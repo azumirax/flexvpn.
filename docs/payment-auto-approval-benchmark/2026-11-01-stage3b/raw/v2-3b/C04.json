@@ -1,0 +1,123 @@
+{
+ "id": "C04",
+ "group": "card",
+ "title": "ready card exhausted: next ready card",
+ "fixture_version": "2026-10-21.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "235df793-aaf9-4069-af6b-5cbc6202aa16",
+   "deadline": 910.0,
+   "manual": false
+  },
+  "Y": {
+   "ok": true,
+   "at": 20,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "620d2dce-571f-4591-ae91-6541441470d3",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "b4d313a9-d5ae-4940-90c8-36d2f1ccccfd",
+   "processed": true,
+   "ms": 76.78,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  },
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 180,
+   "sms": 185,
+   "event": "1273f443-3f7e-4884-8723-b441b8783974",
+   "processed": true,
+   "ms": 59.67,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:Y"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "cards": [
+  "235df793-aaf9-4069-af6b-5cbc6202aa16",
+  "620d2dce-571f-4591-ae91-6541441470d3"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 178.19,
+   "statements": 113
+  },
+  "Y": {
+   "processed": true,
+   "ms": 133.48,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 0,
+  "Y": 0
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0,
+  "pay-Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

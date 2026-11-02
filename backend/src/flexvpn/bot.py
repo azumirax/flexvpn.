@@ -88,8 +88,10 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
     cleanup = asyncio.create_task(cleaner.run_forever(), name="chat-cleanup")
     alive = asyncio.create_task(heartbeat(bot), name="heartbeat")
     # Durable outbox delivery shares this process's token, session and Telegram rate budget.
+    # Receipt notices read the private receipt file through the same storage as the bot.
     delivery = asyncio.create_task(
-        run_forever(engine, AiogramSender(bot), policy=policy), name="delivery"
+        run_forever(engine, AiogramSender(bot, files=domain.files), policy=policy),
+        name="delivery",
     )
     try:
         await dispatcher.start_polling(
