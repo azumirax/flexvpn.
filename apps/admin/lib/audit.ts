@@ -122,7 +122,7 @@ const VERBS: Record<string, string> = {
   invalidated: "نامعتبر شد", issued: "صادر شد", logged_out: "خروج انجام شد",
   manual_created: "دستی ایجاد شد", paid: "پرداخت شد", permissions_changed: "دسترسی‌ها تغییر کرد",
   priority_changed: "اولویت تغییر کرد", published: "منتشر شد", reopened: "بازگشایی شد",
-  replied: "پاسخ داده شد", reset: "بازنشانی شد", reviewed: "بررسی شد",
+  replied: "پاسخ داده شد", reset: "بازنشانی شد", restored: "بازیابی شد", reviewed: "بررسی شد",
   revoked: "باطل شد", roles_changed: "نقش‌ها تغییر کرد", saved: "ذخیره شد",
   selected: "انتخاب شد", synced: "اعمال شد", submitted: "ثبت شد", suspended: "معلق شد",
   test_deleted: "سرویس تست حذف شد", test_on_hold: "سرویس تست ساخته شد", updated: "ویرایش شد",
