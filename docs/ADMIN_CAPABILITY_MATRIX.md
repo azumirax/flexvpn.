@@ -144,13 +144,31 @@ backend (spec §6.2, roadmap §9). Raw SMS browsing and manual SMS↔payment lin
 
 ## 9. Stage 5 work derived from this matrix
 
-| PR | Items |
-| --- | --- |
-| PR-11 | This matrix; owner decisions in spec §6.3 |
-| PR-13 | G4 |
-| PR-14 | G9, G12, G13 (G8 needs no backend work) |
-| PR-12a | G5 |
-| PR-12b | G1, G2 |
-| PR-15 | 5E chat retention settings |
+| PR | Items | Merged |
+| --- | --- | --- |
+| PR-11 | This matrix; owner decisions in spec §6.3 | #69 |
+| PR-13 | G4 | #70 |
+| PR-14 | G9, G12, G13 (G8 needs no backend work) | #71 |
+| PR-12a | G5 | #72 |
+| PR-12b | G1, G2 | #73 |
+| PR-15 | 5E chat retention settings | #74 |
 
-The matrix found no other backend or BFF gap. Rows marked "6" are the stage 6 screen list.
+The matrix found no other backend or BFF gap. **Status 2026-11-02: every row has its backend,
+API and BFF control or a documented reason.** Rows marked "6" are the stage 6 screen list:
+card holder-name correction and card replacement (G1), mapping copy or move (G2), role
+archive and restore (G4), wallet credit reversal (G5), test-grant and reset history (G8),
+media restore and rename (G9), refund receipts and provider-operation history (G12), gift
+orders (G13), chat retention (5E), and the bank key field.
+
+## 10. Admin routes outside the generic BFF allow-list (verified 2026-11-02)
+
+A check of all 234 `/admin` operations against `apps/admin/lib/proxy.ts` on the final Stage 5
+code found 199 on the generic allow-list. The rest are deliberate:
+
+| Kind | Routes | Reason |
+| --- | --- | --- |
+| Dedicated relays (`apps/admin/app/api/*`) | `auth/telegram`, `me`, `session/current`, `session/logout`, `audit`, `assets` upload and `assets/{id}/content`, `payments/reviews/{id}/receipts/{id}`, `refunds/{id}/receipts/{id}`, `reports/{key}/export`, `backups/{id}/download`, support attachment and attachment reply | Files, cookies or multipart bodies need their own checks (type, size, no-store) |
+| Allow-listed per value | `customer-controls/configuration/{kind}` | Only the kinds the panel reads are listed |
+| By design, never proxied | `payments/sms/{id}/raw`; `DELETE session/{id}`; whole-document `customer-controls/notifications`; legacy `providers/mappings*` and `trials/*`; `providers/connections/{id}/groups` (create) and `providers/groups/{id}/details` | Privacy (roadmap §9); G14 dropped (spec §6.3); per-template saves with revision checks; superseded by provisioning profiles and test offers (P4 audit §3); groups mirror the panel and are refreshed, the details route answers 410 |
+| Older read APIs with a proxied equivalent | `subscriptions`, `subscriptions/{id}`, `/terms`, `/usage` (→ `services`, `services/{id}`); `customer-controls/discounts` (→ `discount-codes`); `customer-controls/wallets` (→ `wallets`); `catalog/products/{id}/current`, `catalog/versions/{id}` (→ `catalog/products/{id}`, `/versions`); `auto-renew` list (→ `auto-renew/{id}`, `auto-renew/settings`) | Same data through the panel's endpoints; no management capability is missing |
+
