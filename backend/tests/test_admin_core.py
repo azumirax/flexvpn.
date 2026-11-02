@@ -702,3 +702,144 @@ def test_concurrent_replay_mints_one_session(
     assert codes == [204, 401, 401, 401]
     with Session(engine) as session:
         assert session.scalar(select(func.count()).select_from(AdminSession)) == 1
+
+
+# ------------------------------------------------------------ G4 role archive
+
+
+def test_role_archive_and_restore_rules(
+    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
+) -> None:
+    target, _ = make_admin(engine, [(P.AUDIT_READ, "global")])
+    owner = as_admin(phase2_browser, phase2_owner)
+    rid = owner.post(
+        "/admin/roles",
+        headers=CSRF,
+        json={"name": "seasonal", "permissions": [{"code": "audit.read", "scope": "global"}]},
+    ).json()["id"]
+    url = f"/admin/admins/{target.principal.admin_id}/roles"
+    detail = owner.get(f"/admin/admins/{target.principal.admin_id}").json()
+    current = [r["id"] for r in detail["roles"]]
+    assert (
+        owner.post(
+            url, headers=CSRF, json={"role_ids": [*current, rid], "expected_role_ids": current}
+        ).status_code
+        == 204
+    )
+
+    def state(action: str, version: int, client: TestClient = owner, headers=CSRF):
+        return client.post(
+            f"/admin/roles/{rid}/{action}", headers=headers, json={"expected_version": version}
+        )
+
+    # An assigned role cannot be archived; a stale screen is refused before anything else.
+    assert state("archive", 1).json()["detail"] == "role_assigned"
+    assert state("archive", 7).json()["detail"] == "stale"
+    assert (
+        owner.post(
+            url, headers=CSRF, json={"role_ids": current, "expected_role_ids": [*current, rid]}
+        ).status_code
+        == 204
+    )
+    assert state("archive", 1, headers={}).status_code == 403  # CSRF
+    archived = state("archive", 1)
+    assert archived.status_code == 200 and archived.json() == {"version": 2}
+    assert state("archive", 2).json()["detail"] == "already_archived"
+
+    # Hidden from pickers, visible on request, and frozen: no assignment, no edit.
+    assert rid not in {r["id"] for r in owner.get("/admin/roles").json()}
+    listed = {r["id"]: r for r in owner.get("/admin/roles?include_archived=true").json()}
+    assert listed[rid]["archived_at"] is not None and listed[rid]["admin_count"] == 0
+    assert owner.get(f"/admin/roles/{rid}").json()["archived_at"] is not None
+    refused = owner.post(
+        url, headers=CSRF, json={"role_ids": [*current, rid], "expected_role_ids": current}
+    )
+    assert refused.status_code == 409 and refused.json()["detail"] == "role_archived"
+    edit = owner.post(
+        f"/admin/roles/{rid}",
+        headers=CSRF,
+        json={"name": "seasonal", "permissions": [], "expected_version": 2},
+    )
+    assert edit.json()["detail"] == "role_archived"
+
+    # Restore brings the same name and grants back; the role is assignable again.
+    assert state("restore", 1).json()["detail"] == "stale"
+    restored = state("restore", 2)
+    assert restored.status_code == 200 and restored.json() == {"version": 3}
+    assert state("restore", 3).json()["detail"] == "not_archived"
+    detail = owner.get(f"/admin/roles/{rid}").json()
+    assert detail["archived_at"] is None and detail["name"] == "seasonal"
+    assert detail["permissions"] == [{"code": "audit.read", "scope": "global"}]
+    assert (
+        owner.post(
+            url, headers=CSRF, json={"role_ids": [*current, rid], "expected_role_ids": current}
+        ).status_code
+        == 204
+    )
+
+    # The owner role is never archived; roles are never deleted.
+    with Session(engine) as session:
+        owner_role = session.scalar(select(Role).where(Role.name == "owner"))
+        assert owner_role is not None
+        actions = set(
+            session.scalars(
+                select(AdminAuditLog.action).where(AdminAuditLog.target_id == UUID(rid))
+            )
+        )
+    owner_state = owner.post(
+        f"/admin/roles/{owner_role.id}/archive",
+        headers=CSRF,
+        json={"expected_version": owner_role.version},
+    )
+    assert owner_state.json()["detail"] == "owner_role_protected"
+    assert {"role.archived", "role.restored"} <= actions
+
+
+def test_role_archive_needs_authority_over_the_role(
+    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
+) -> None:
+    owner = as_admin(phase2_browser, phase2_owner)
+    rid = owner.post(
+        "/admin/roles",
+        headers=CSRF,
+        json={"name": "broad", "permissions": [{"code": "audit.read", "scope": "global"}]},
+    ).json()["id"]
+    reader, _ = make_admin(engine, [(P.ROLES_READ, "global")])
+    body = {"expected_version": 1}
+    client = as_admin(phase2_browser, reader)
+    assert client.post(f"/admin/roles/{rid}/archive", headers=CSRF, json=body).status_code == 403
+    manager, _ = make_admin(engine, [(P.ROLES_READ, "global"), (P.ROLES_MANAGE, "global")])
+    client = as_admin(phase2_browser, manager)
+    refused = client.post(f"/admin/roles/{rid}/archive", headers=CSRF, json=body)
+    assert refused.json()["detail"] == "exceeds_authority"
+    with Session(engine) as session:
+        assert session.scalar(select(Role.archived_at).where(Role.id == UUID(rid))) is None
+
+
+def test_role_archive_and_concurrent_assignment_have_one_winner(
+    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
+) -> None:
+    owner = as_admin(phase2_browser, phase2_owner)
+    for attempt in range(4):
+        target, base = make_admin(engine, [(P.AUDIT_READ, "global")])
+        rid = owner.post(
+            "/admin/roles", headers=CSRF, json={"name": f"race-{attempt}", "permissions": []}
+        ).json()["id"]
+        url = f"/admin/admins/{target.principal.admin_id}/roles"
+
+        archive = (f"/admin/roles/{rid}/archive", {"expected_version": 1})
+        assign_role = (url, {"role_ids": [str(base), rid], "expected_role_ids": [str(base)]})
+
+        def post(call: tuple[str, dict[str, object]]) -> int:
+            return owner.post(call[0], headers=CSRF, json=call[1]).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            results = sorted(pool.map(post, [archive, assign_role]))
+        with Session(engine) as session:
+            archived = session.scalar(select(Role.archived_at).where(Role.id == UUID(rid)))
+            holders = session.scalar(
+                select(func.count()).select_from(AdminRole).where(AdminRole.role_id == UUID(rid))
+            )
+        # Exactly one side wins and the database never holds an archived, assigned role.
+        assert results in ([200, 409], [204, 409])
+        assert (archived is None) == (holders == 1)

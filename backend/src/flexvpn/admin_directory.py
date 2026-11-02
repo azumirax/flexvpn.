@@ -79,6 +79,13 @@ class RoleUpdate(RoleInput):
     expected_version: int = Field(strict=True, ge=1)
 
 
+class RoleStateInput(BaseModel):
+    """Archive or restore a role (G4); the version the editor read guards against stale screens."""
+
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int = Field(strict=True, ge=1)
+
+
 class AdminCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     telegram_id: int = Field(strict=True, gt=0, le=2**63 - 1)
@@ -132,6 +139,7 @@ class RoleView(BaseModel):
     is_system: bool
     permission_count: int
     admin_count: int
+    archived_at: datetime | None
 
 
 class RoleDetail(RoleView):
@@ -320,11 +328,21 @@ def resolve_identity(session: Session, actor: AuthenticatedAdmin, telegram_id: i
 
 def _validated_roles(session: Session, role_ids: Sequence[UUID]) -> list[Role]:
     unique = list(dict.fromkeys(role_ids))
-    roles = list(session.scalars(select(Role).where(Role.id.in_(unique)).with_for_update()))
+    # The row lock serializes an assignment with a concurrent archive of the same role (G4).
+    roles = list(
+        session.scalars(
+            select(Role)
+            .where(Role.id.in_(unique))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
     if len(roles) != len(unique):
         raise LookupError("Role not found")
     if any(role.name == OWNER_ROLE for role in roles):
         raise ManagementError("owner_role_protected")
+    if any(role.archived_at is not None for role in roles):
+        raise ManagementError("role_archived")
     return roles
 
 
@@ -450,7 +468,9 @@ def set_admin_roles(
 # ----------------------------------------------------------------- roles
 
 
-def list_roles(session: Session, actor: AuthenticatedAdmin) -> list[RoleView]:
+def list_roles(
+    session: Session, actor: AuthenticatedAdmin, *, include_archived: bool = False
+) -> list[RoleView]:
     require_admin_permission(session, actor, PermissionCode.ROLES_READ)
     permission_counts = (
         select(RolePermission.role_id, func.count().label("n"))
@@ -460,12 +480,14 @@ def list_roles(session: Session, actor: AuthenticatedAdmin) -> list[RoleView]:
     admin_counts = (
         select(AdminRole.role_id, func.count().label("n")).group_by(AdminRole.role_id).subquery()
     )
-    rows = session.execute(
+    query = (
         select(Role, permission_counts.c.n, admin_counts.c.n)
         .outerjoin(permission_counts, permission_counts.c.role_id == Role.id)
         .outerjoin(admin_counts, admin_counts.c.role_id == Role.id)
         .order_by(Role.name)
     )
+    if not include_archived:
+        query = query.where(Role.archived_at.is_(None))
     return [
         RoleView(
             id=role.id,
@@ -474,8 +496,9 @@ def list_roles(session: Session, actor: AuthenticatedAdmin) -> list[RoleView]:
             is_system=role.name == OWNER_ROLE,
             permission_count=permissions or 0,
             admin_count=admins or 0,
+            archived_at=role.archived_at,
         )
-        for role, permissions, admins in rows
+        for role, permissions, admins in session.execute(query)
     ]
 
 
@@ -495,6 +518,7 @@ def role_detail(session: Session, actor: AuthenticatedAdmin, role_id: UUID) -> R
         is_system=role.name == OWNER_ROLE,
         permission_count=len(grants),
         admin_count=admins or 0,
+        archived_at=role.archived_at,
         permissions=[GrantView(code=code, scope=scope) for code, scope in grants],
     )
 
@@ -558,6 +582,8 @@ def update_role(
         raise ManagementError("owner_role_protected")
     if role.version != data.expected_version:
         raise Stale()
+    if role.archived_at is not None:
+        raise ManagementError("role_archived")
     grants = _normalized_grants(data)
     existing = _role_grants(session, [role.id])
     access = _actor_access(session, actor)
@@ -580,6 +606,76 @@ def update_role(
         session,
         actor_admin_id=actor.admin_id,
         action=AuditAction.ROLE_PERMISSIONS_CHANGED,
+        target_type=AuditTarget.ROLE,
+        target_id=role.id,
+    )
+    return role.version
+
+
+def _lock_role_for_state_change(
+    session: Session, actor: AuthenticatedAdmin, role_id: UUID, data: RoleStateInput
+) -> Role:
+    require_admin_permission(session, actor, PermissionCode.ROLES_MANAGE)
+    role = session.scalar(
+        select(Role)
+        .where(Role.id == role_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if role is None:
+        raise LookupError("Record not found")
+    if role.name == OWNER_ROLE:
+        raise ManagementError("owner_role_protected")
+    if role.version != data.expected_version:
+        raise Stale()
+    # Same authority rule as an edit: nobody archives or restores a role broader than their own.
+    if not _holds(_actor_access(session, actor), _role_grants(session, [role.id])):
+        raise ManagementError("exceeds_authority")
+    return role
+
+
+def archive_role(
+    session: Session, actor: AuthenticatedAdmin, role_id: UUID, data: RoleStateInput
+) -> int:
+    """Archive an unassigned role (G4). It is hidden from pickers and cannot be assigned."""
+    role = _lock_role_for_state_change(session, actor, role_id, data)
+    if role.archived_at is not None:
+        raise ManagementError("already_archived")
+    # The role lock is held: a concurrent assignment either committed before (counted here) or
+    # waits and then sees the archive (`_validated_roles`, trigger 0034).
+    if session.scalar(
+        select(func.count()).select_from(AdminRole).where(AdminRole.role_id == role.id)
+    ):
+        raise ManagementError("role_assigned")
+    role.archived_at = datetime.now(UTC)
+    role.archived_by_admin_id = actor.admin_id
+    role.version += 1
+    session.flush()
+    record_admin_action(
+        session,
+        actor_admin_id=actor.admin_id,
+        action=AuditAction.ROLE_ARCHIVED,
+        target_type=AuditTarget.ROLE,
+        target_id=role.id,
+    )
+    return role.version
+
+
+def restore_role(
+    session: Session, actor: AuthenticatedAdmin, role_id: UUID, data: RoleStateInput
+) -> int:
+    """Restore an archived role with its name and grants unchanged (G4)."""
+    role = _lock_role_for_state_change(session, actor, role_id, data)
+    if role.archived_at is None:
+        raise ManagementError("not_archived")
+    role.archived_at = None
+    role.archived_by_admin_id = None
+    role.version += 1
+    session.flush()
+    record_admin_action(
+        session,
+        actor_admin_id=actor.admin_id,
+        action=AuditAction.ROLE_RESTORED,
         target_type=AuditTarget.ROLE,
         target_id=role.id,
     )

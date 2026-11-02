@@ -78,6 +78,8 @@ class AuditAction(StrEnum):
     ADMIN_ROLES_CHANGED = "admin.roles_changed"
     ROLE_CREATED = "role.created"
     ROLE_PERMISSIONS_CHANGED = "role.permissions_changed"
+    ROLE_ARCHIVED = "role.archived"
+    ROLE_RESTORED = "role.restored"
     USER_UPDATED = "user.updated"
     SESSION_CREATED = "session.created"
     SESSION_LOGGED_OUT = "session.logged_out"
