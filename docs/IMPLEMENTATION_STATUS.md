@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stages 5–7 PLANNED
+## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 IN PROGRESS; stages 6–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -35,7 +35,7 @@
 | 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text — MERGED (PR #62, `main` `5cd0c31`) | F18 |
 | 4A | Shorter checkout (#51) — MERGED (PR #64, `main` `eed87b6`) | Q07, Q35, F12 |
 | 4B | Chat hygiene (#50 A–C) — #50C MERGED (PR #65, `main` `e023502`); #50A MERGED (PR #66, `main` `bfca43f`); #50B MERGED (PR #67, `main` `848389b`) — Stage 4 COMPLETED | Q43 |
-| 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
+| 5 | Complete Admin backend/API (G1, G2, G4, G5, G9, G12, G13, settings parity; G8 is UI-only; G14 dropped by the owner) — IN PROGRESS: 5A matrix written ([ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md)) | Q48, Q50, Q52, Q54 |
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
 | 7 | Release validation | — |
 
@@ -354,9 +354,21 @@ are accepted (closed by Stage 3A); unrelated deposits notify admins one by one (
 automatic-approval wording in manual mode (closed by Stage 3D); sales have no per-kind amounts (no change by owner
 decision, Stage 3C cancelled); there is no order
 history (closed by Stage 2); card-to-card is listed last at checkout (closed by Stage 4A); rejections are never cleaned from chat (closed by Stage 4B); Admin
-gaps G1, G2, G4, G5, G8, G9, G12, G13 and G14.
+gaps G1, G2, G4, G5, G8, G9, G12 and G13 (G14 dropped by the owner on 2026-11-02).
 
-**Open owner decisions:** OD-4 and OD-5 in the roadmap §8 (OD-1 to OD-3 decided on 2026-11-01).
+**Stage 5 owner decisions (2026-11-02, spec §6.3).** The owner's message of 2026-11-02 approved
+the Stage 5 plan and authorized implementation, commits, pushes, PRs and squash-merge of each PR
+after green CI; no deployment or production change. Complete administration of every logical
+item is a release requirement; OD-4 (G1, G2, G5) approved with conditions; G14 dropped; 5E
+precedence explicit environment value > published panel value > default.
+
+**Stage 5A — capability matrix (2026-11-02).** [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md)
+maps every admin entity, setting, bot quick operation and environment value to its class,
+backend control, BFF entry and Admin Web screen. It found no backend or BFF gap beyond G1, G2,
+G4, G5, G9, G12, G13 and the chat retention settings (5E); rows marked "6" are the stage 6
+screen list. The settings register now matches D-06 (new receipts JPEG/PNG only).
+
+**Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)
 
