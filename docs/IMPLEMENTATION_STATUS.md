@@ -19,7 +19,7 @@
 | PR #45 | Closed, not merged | Superseded handoff prompt. |
 | #48 | OPEN | Implemented in Stage 3B (no Telegram notice for unrelated deposits, spec §4.5/§4.6); not deployed. Closing awaits the owner. |
 | #49 | OPEN | Implemented in Stage 2 (see below); not deployed. Closing awaits the owner. |
-| #50 | OPEN | A implemented in Stage 4B (PR-9a, see below); C merged in Stage 4B (PR #65); B in stage 4B; D is an owner BotFather action. Not deployed. |
+| #50 | OPEN | A and C merged in Stage 4B (PR #66, PR #65); B implemented in Stage 4B (PR-9b, see below); D is an owner BotFather action (no code). Not deployed. Closing awaits the owner. |
 | #51 | OPEN | Merged in Stage 4A (PR #64); not deployed. Closing awaits the owner. |
 
 **Stages (PLANNED unless the row says otherwise).**
@@ -34,7 +34,7 @@
 | 3C | Sales by purchase and renewal — CANCELLED by the owner (spec §4.6); existing statistics kept | — |
 | 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text — MERGED (PR #62, `main` `5cd0c31`) | F18 |
 | 4A | Shorter checkout (#51) — MERGED (PR #64, `main` `eed87b6`) | Q07, Q35, F12 |
-| 4B | Chat hygiene (#50 A–C) — #50C MERGED (PR #65, `main` `e023502`); #50A IMPLEMENTED (see below) | Q43 |
+| 4B | Chat hygiene (#50 A–C) — #50C MERGED (PR #65, `main` `e023502`); #50A MERGED (PR #66, `main` `bfca43f`); #50B IMPLEMENTED (see below) | Q43 |
 | 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
 | 7 | Release validation | — |
@@ -297,7 +297,33 @@ deployed).**
   `test_phase6_bot.py`, `test_phase4b_bot.py`, `test_phase4a_audit.py`,
   `test_telegram_admin_quick.py`, `test_p5_bot_flows.py` and the callback matrix.
 
-**Stage 4B #50A and retention defaults (2026-11-02, IMPLEMENTED; not deployed).**
+**Stage 4B #50B — one status message per order (2026-11-02, IMPLEMENTED; not deployed).**
+- `notifications.ORDER_STAGES` marks the states of an order's status message per recipient:
+  payment accepted (`payment_confirmed`, gift `settled`) → follow-up (`fulfillment_delayed`) →
+  final success (`service_ready`, `renewal_succeeded`, gift `delivered`). Delivery anchors them in
+  `order_status_notices` (migration `0033_order_status_notices`; ids, stage and times only) and
+  edits the same message (`AiogramSender.edit_notice`).
+- A lower stage never overwrites a higher one (`notification.superseded`); a state waits while
+  another is being sent; a message the customer deleted is replaced once, never twice; an
+  unconfirmed first send is never resent. Gift buyer and recipient have separate messages;
+  auto-renewal results, refunds and rejections stay independent notices.
+- Owner decision 2026-11-02 (spec §4.8): the final successful state is scheduled for deletion 3 h
+  after it was confirmed (`completed_at`), never earlier; the 48-hour limit counts from the
+  message's original send (`chat_retention.track(sent_at=)`). Payment accepted and follow-up
+  states are never scheduled.
+- New default texts: «✅ سرویس … آماده شد» and «⚠️ پرداخت شما تأیید شده است؛ ساخت سرویس نیازمند
+  پیگیری است»; Admin template overrides are kept.
+- Evidence: `backend/tests/test_stage4b_order_status.py` (paid → ready is one message edited in
+  place and is not sent again on redelivery; ready 30 h after payment is kept 2 h 59 min after
+  completion and deleted at 3 h; first send ≥ 47.5 h before the due time is disarmed, not deleted;
+  the follow-up state edits the same message, never says the payment failed and is never
+  scheduled; an earlier state arriving late is superseded; one replacement for a deleted message
+  and none after it; two orders have independent messages; gift buyer and recipient separate;
+  senders without in-place edits keep sending messages; `AiogramSender.edit_notice` sends text
+  and buttons), plus the notification, delivery, receipt, chat, connectivity, gift, auto-renew
+  and release-gate e2e regressions.
+
+**Stage 4B #50A and retention defaults (2026-11-02, MERGED: PR #66, `main` `bfca43f`, CI green; not deployed).**
 - Owner decision 2026-11-02 (spec §4.8): `chat_status_retention_seconds` default 10,800 s (3 h,
   was 12 h) for every STATUS message; `chat_retention.Policy` defaults equal the settings, so the
   `deliver()` fallback agrees. `payment_rejected` has its own class (`Retention.REJECTION`) and
@@ -327,7 +353,7 @@ manual approval needs a multi-step wizard (closed by Stage 3A); PDF receipts
 are accepted (closed by Stage 3A); unrelated deposits notify admins one by one (closed by Stage 3B); the payment page shows toman and
 automatic-approval wording in manual mode (closed by Stage 3D); sales have no per-kind amounts (no change by owner
 decision, Stage 3C cancelled); there is no order
-history (closed by Stage 2); card-to-card is listed last at checkout (closed by Stage 4A); rejections are never cleaned from chat; Admin
+history (closed by Stage 2); card-to-card is listed last at checkout (closed by Stage 4A); rejections are never cleaned from chat (closed by Stage 4B); Admin
 gaps G1, G2, G4, G5, G8, G9, G12, G13 and G14.
 
 **Open owner decisions:** OD-4 and OD-5 in the roadmap §8 (OD-1 to OD-3 decided on 2026-11-01).

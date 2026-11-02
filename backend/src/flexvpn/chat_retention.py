@@ -139,8 +139,13 @@ def track(
     delay: timedelta | None,
     outgoing: bool = True,
     delivery_id: UUID | None = None,
+    sent_at: datetime | None = None,
 ) -> None:
-    """Record a removable message in the caller's transaction (idempotent per message)."""
+    """Record a removable message in the caller's transaction (idempotent per message).
+
+    `delay` counts from now; `sent_at` (default now) is when Telegram accepted the message,
+    which bounds the 48-hour delete limit — an edited message keeps its original time.
+    """
     at = _now(session)
     session.execute(
         insert(BotMessage)
@@ -150,7 +155,7 @@ def track(
             message_id=message_id,
             category=category,
             outgoing=outgoing,
-            sent_at=at,
+            sent_at=sent_at or at,
             delete_after=None if delay is None else at + delay,
             notification_delivery_id=delivery_id,
         )
