@@ -73,11 +73,11 @@ def cash(engine, data) -> int:
 
 
 async def to_plan(h: Harness, data) -> None:
-    """«خرید سرویس» → category → plan: the first three taps of every purchase."""
+    """«خرید سرویس» → plan. The fixture has exactly one category, so «خرید سرویس» lists its
+    plans directly (no category screen, no «خرید برای خودم» screen)."""
     await h.press(PAYER, "menu:buy")
-    category = next(d for _, d in rows(h) if d.startswith("cat:"))
-    assert "buy:self" not in [d for _, d in rows(h)]  # the extra screen is gone
-    await h.press(PAYER, category)
+    shown = [d for _, d in rows(h)]
+    assert "buy:self" not in shown and not [d for d in shown if d.startswith("cat:")]
     await h.press(PAYER, f"plan:{pack_uuid(data.product_id)}")
 
 
@@ -126,7 +126,10 @@ def test_sufficient_cash_card_first_cash_second_and_one_tap_completes(
         assert "پرداخت از کیف پول انجام شد" in h.last_text()
         for _ in range(2):  # double tap and redelivery
             await h.press(PAYER, buttons[1][1])
-        await h.press(PAYER, buttons[0][1])  # a different button of the same screen
+        # Another button of the same screen: the method is frozen, nothing runs silently.
+        await h.press(PAYER, buttons[0][1])
+        assert "روش پرداخت قبلاً انتخاب شده است" in h.last_text()
+        assert any(d.startswith("pay-status:") for _, d in rows(h))
 
     asyncio.run(scenario())
     assert counts(engine)["service_orders"] == 1
@@ -375,22 +378,77 @@ def test_gift_order_shows_no_promotional_source_and_card_comes_first(
     assert bot_domain.order_offer(data.actor, order.id) is None
 
 
-def test_old_order_new_callback_still_creates_one_order(
+def test_buttons_without_a_server_session_expire_safely(
     engine, setup, data, bootstrap_config, fsm_storage, no_provider_io
 ):
+    with Session(engine) as s, s.begin():
+        order = make_order(s, data)
     bot_domain = domain(engine, bootstrap_config, setup)
-    old = f"order-new:{pack_uuid(data.product_id)}:abcdef"
+    stale = [
+        f"order-new:{pack_uuid(data.product_id)}:abcdef",
+        f"renew-buy:{pack_uuid(order.id)}:{pack_uuid(data.product_id)}:abcdef",
+        f"pay:{pack_uuid(order.id)}:c",
+    ]
+    before = counts(engine)
 
     async def scenario() -> None:
         h = Harness(engine, bot_domain)
-        await h.press(PAYER, old)
-        assert "پرداخت کارت‌به‌کارت" in h.last_text()  # no balance: straight to the page
-        await h.press(PAYER, old)
-        await h.press(PAYER, "buy:self")  # an old keyboard still lists the categories
-        assert any(d.startswith("cat:") for _, d in rows(h))
+        for data_ in stale:
+            await h.press(PAYER, data_)
+            assert "نشست شما به پایان رسیده است" in h.last_text()
+            assert [d for _, d in rows(h)] == ["nav:home"]
+        await h.press(PAYER, "buy:self")  # a navigation button from an old keyboard still works
+        assert any(d.startswith("plan:") for _, d in rows(h))
 
     asyncio.run(scenario())
-    assert counts(engine)["service_orders"] == 1
+    assert counts(engine) == before  # nothing created, held or charged
+
+
+def test_checkout_session_ends_after_ten_minutes(
+    engine, setup, data, bootstrap_config, fsm_storage, no_provider_io, db_clock
+):
+    with Session(engine) as s, s.begin():
+        credit(s, data, cash=PRICE)
+    bot_domain = domain(engine, bootstrap_config, setup)
+    db_clock.freeze()
+
+    async def scenario() -> None:
+        h = Harness(engine, bot_domain)
+        await to_plan(h, data)
+        old = checkout(h)[1][1]
+        db_clock.advance(10 * 60)  # exactly ten minutes later (server time)
+        await h.press(PAYER, old)
+        assert "نشست شما به پایان رسیده است" in h.last_text()
+        assert [label for label, _ in rows(h)][-1].endswith("بازگشت به منوی اصلی")
+        # A fresh screen starts a new session.
+        await to_plan(h, data)
+        db_clock.advance(9 * 60 + 59)
+        await h.press(PAYER, checkout(h)[1][1])
+        assert "پرداخت از کیف پول انجام شد" in h.last_text()
+
+    asyncio.run(scenario())
+    assert counts(engine)["service_orders"] == 1 and cash(engine, data) == 0
+
+
+def test_expired_snapshots_are_pruned_by_payment_maintenance(engine, setup, data, bootstrap_config):
+    from flexvpn.payment_matching import maintenance
+
+    bot_domain = domain(engine, bootstrap_config, setup)
+    _, old = bot_domain.purchase_offer(data.actor, data.product_id)
+    _, live = bot_domain.purchase_offer(data.recipient, data.product_id)
+    with Session(engine) as s, s.begin():
+        order = make_order(s, data)
+        s.execute(
+            update(CheckoutOffer)
+            .where(CheckoutOffer.id == old.offer_id)
+            .values(expires_at=CheckoutOffer.created_at + timedelta(microseconds=1))
+        )
+    with Session(engine) as s, s.begin():
+        maintenance(s)  # the customer never came back
+    with Session(engine) as s:
+        assert s.get(CheckoutOffer, old.offer_id) is None
+        assert s.get(CheckoutOffer, live.offer_id) is not None
+        assert s.get(ServiceOrder, order.id) is not None  # orders are never touched
 
 
 def _other_group(session, phase2_owner, data):
@@ -466,3 +524,103 @@ def test_renewal_from_the_preview_and_cross_group_refused_before_money(
     assert not handoff.paid and handoff.url
     assert order.kind == "renewal" and order.target_subscription_id == sub_id
     assert counts(engine)["service_orders"] == 1 and counts(engine)["payment_attempts"] == 1
+
+
+def test_changed_renewal_terms_show_the_renewal_screen_again(monkeypatch):
+    """A renewal price or term change re-renders the preview with fresh buttons, no dead end."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from flexvpn.identity import VerifiedCustomerPrincipal
+    from flexvpn.telegram_bot.domain import CheckoutChanged, CheckoutOfferView, PlanView
+    from flexvpn.telegram_bot.routers import commerce, services
+
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(commerce, "ensure_current_membership", AsyncMock(return_value=True))
+    sub_id, product_id = uuid4(), uuid4()
+    plan = PlanView(product_id, "پلن", 10**9, 30, 600_000)
+    preview = SimpleNamespace(
+        service=SimpleNamespace(id=sub_id, label="سرویس", state="active"),
+        plan=plan,
+        remaining_bytes=None,
+        resulting_bytes=None,
+    )
+    fresh = CheckoutOfferView(uuid4(), None, 600_000, 0, 0, False)
+    domain = SimpleNamespace(
+        accept_offer=AsyncMock(side_effect=CheckoutChanged(None, product_id, sub_id)),
+        renewal_preview=MagicMock(return_value=preview),
+        renewal_offer=MagicMock(return_value=fresh),
+    )
+    bot = SimpleNamespace(me=AsyncMock(return_value=SimpleNamespace(username="bot")))
+    callback = SimpleNamespace(data=f"co:{pack_uuid(uuid4())}:n", answer=AsyncMock())
+    actor = VerifiedCustomerPrincipal(uuid4())
+    asyncio.run(commerce.checkout_choice(callback, bot, actor, domain))
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
+    assert "پیش‌نمایش تمدید" in text and "60,000" in text and "تغییر کرده" in text
+    assert f"co:{pack_uuid(fresh.offer_id)}:n" in [
+        b.callback_data for row in markup.inline_keyboard for b in row
+    ]
+
+
+def test_single_renewal_duration_skips_the_duration_screen(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+    from uuid import uuid4
+
+    from flexvpn.identity import VerifiedCustomerPrincipal
+    from flexvpn.telegram_bot.domain import PlanView
+    from flexvpn.telegram_bot.routers import services
+
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+    sub_id = uuid4()
+    plan = PlanView(uuid4(), "پلن", 10**9, 30, 1000)
+    domain = SimpleNamespace(
+        renewal_durations=MagicMock(return_value=[30]),
+        renewal_plans=MagicMock(return_value=[plan]),
+    )
+    actor = VerifiedCustomerPrincipal(uuid4())
+
+    def keys():
+        markup = rendered.await_args.args[2]
+        return [b.callback_data for row in markup.inline_keyboard for b in row]
+
+    callback = SimpleNamespace(data=f"renew:{pack_uuid(sub_id)}", answer=AsyncMock())
+    asyncio.run(services.renewal_durations(callback, object(), actor, domain))
+    assert keys()[0] == f"renew-plan:{pack_uuid(sub_id)}:{pack_uuid(plan.id)}"
+    assert f"svc:{pack_uuid(sub_id)}" in keys()  # back to the service, not to a loop
+    domain.renewal_durations.return_value = [30, 90]
+    asyncio.run(services.renewal_durations(callback, object(), actor, domain))
+    assert keys()[:2] == [
+        f"renew-days:{pack_uuid(sub_id)}:30",
+        f"renew-days:{pack_uuid(sub_id)}:90",
+    ]
+
+
+def test_gift_buttons_have_a_ten_minute_server_side_session(monkeypatch):
+    from aiogram.fsm.context import FSMContext
+    from aiogram.fsm.storage.base import StorageKey
+    from aiogram.fsm.storage.memory import MemoryStorage
+
+    from flexvpn.telegram_bot.routers import commerce
+
+    state = FSMContext(MemoryStorage(), StorageKey(bot_id=1, chat_id=2, user_id=2))
+    clock = [1_000_000.0]
+    monkeypatch.setattr(commerce.time, "time", lambda: clock[0])
+
+    async def exercise():
+        await commerce.open_session(state, "abcdef")
+        assert await commerce.session_valid(state, "abcdef")
+        assert not await commerce.session_valid(state, "zzzzzz")  # never rendered
+        clock[0] += 599
+        assert await commerce.session_valid(state, "abcdef")
+        clock[0] += 1
+        assert not await commerce.session_valid(state, "abcdef")
+        await commerce.open_session(state, "ghijkl")  # a new screen, a new session
+        assert await commerce.session_valid(state, "ghijkl")
+        assert "abcdef" not in (await state.get_data())["checkout_sessions"]  # bounded
+
+    asyncio.run(exercise())

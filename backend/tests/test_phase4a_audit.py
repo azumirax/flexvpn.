@@ -10,6 +10,7 @@ from uuid import uuid4
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
+from bot_harness import detached_routers  # noqa: F401 - autouse: no router state leaks
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
@@ -211,7 +212,9 @@ def test_plan_lists_return_to_their_category_lists(monkeypatch):
     rendered = AsyncMock()
     monkeypatch.setattr(commerce, "edit_or_send", rendered)
     domain = SimpleNamespace(
-        plans=MagicMock(return_value=[plan]), product_category=MagicMock(return_value=category_id)
+        plans=MagicMock(return_value=[plan]),
+        product_category=MagicMock(return_value=category_id),
+        categories=MagicMock(return_value=[object(), object()]),  # several: normal back path
     )
     callback = SimpleNamespace(data=f"cat:{pack_uuid(category_id)}", answer=AsyncMock())
     asyncio.run(commerce.purchase_plans(callback, actor, domain))

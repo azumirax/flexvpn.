@@ -11,6 +11,7 @@ import pytest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
+from bot_harness import detached_routers  # noqa: F401 - autouse: no router state leaks
 from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -359,20 +360,18 @@ def test_order_intents_use_per_render_nonce_and_reject_nonce_free_callbacks(monk
         await commerce.purchase_confirmation(query, ACTOR, domain)
         second = _order_markup_callback(rendered, "co:")
         assert first != second and len(first.encode()) <= 64
-        # Keyboards rendered before #51 keep their per-render nonce semantics.
-        old_first = f"order-new:{pack_uuid(product_id)}:abcdef"
-        old_second = f"order-new:{pack_uuid(product_id)}:ghijkl"
-        for tapped in (old_first, old_first, old_second):
-            await commerce.create_purchase_order(
-                SimpleNamespace(data=tapped, answer=AsyncMock()), object(), ACTOR, domain
-            )
-        stale = SimpleNamespace(data=f"order-new:{pack_uuid(product_id)}", answer=AsyncMock())
-        await commerce.create_purchase_order(stale, object(), ACTOR, domain)
-        stale.answer.assert_awaited_once()
+        # Keyboards rendered before the checkout sessions have no server-side session: they
+        # expire without creating anything (owner decision 2026-11-02).
+        for tapped in (
+            f"order-new:{pack_uuid(product_id)}:abcdef",
+            f"order-new:{pack_uuid(product_id)}",
+        ):
+            await commerce.create_purchase_order(SimpleNamespace(data=tapped, answer=AsyncMock()))
+            assert "نشست شما به پایان رسیده است" in rendered.await_args.args[1]
 
     asyncio.run(exercise())
-    assert keys[0] == keys[1] != keys[2]
-    assert len(keys) == 3
+    assert keys == []
+    domain.create_order.assert_not_called()
 
 
 def test_start_discards_stale_input_state(monkeypatch):

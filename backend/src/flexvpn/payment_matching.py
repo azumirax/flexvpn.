@@ -731,5 +731,7 @@ def maintenance(session: Session) -> None:
         _close(session, attempt, owner, "expired")
         reevaluate_attempt(session, attempt.id)
     from flexvpn.customer_wallet import expire_abandoned_topups
+    from flexvpn.orders import prune_checkout_offers
 
     expire_abandoned_topups(session)
+    prune_checkout_offers(session)

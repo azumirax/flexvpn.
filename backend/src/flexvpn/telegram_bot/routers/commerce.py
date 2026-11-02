@@ -1,6 +1,7 @@
 """Catalog, new purchase, new-gift purchase and payment handoff."""
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from flexvpn.telegram_bot.domain import (
     CategoryView,
     CheckoutChanged,
     CheckoutOfferView,
+    FundingAlreadyChosen,
     OfferExpired,
     PaymentHandoff,
     PlanView,
@@ -78,8 +80,8 @@ def _categories_markup(
     return keyboard(add_navigation(rows, Navigation(2, back)))
 
 
-def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboardMarkup:
-    rows = [
+def _plan_rows(plans: list[PlanView], prefix: str) -> list[list[InlineKeyboardButton]]:
+    return [
         [
             button(
                 f"{item.name} — {money_toman(item.price_rial)} تومان",
@@ -90,7 +92,10 @@ def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboa
         ]
         for item in plans
     ]
-    return keyboard(add_navigation(rows, Navigation(3, back)))
+
+
+def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboardMarkup:
+    return keyboard(add_navigation(_plan_rows(plans, prefix), Navigation(3, back)))
 
 
 def _retry_markup() -> InlineKeyboardMarkup:
@@ -117,6 +122,11 @@ async def buy_menu(
         [button(item.name, callback_data=cb("cat", item.id), style="primary", icon="service")]
         for item in categories
     ]
+    if len(categories) == 1:
+        # Exactly one category for this customer: its plans directly, no extra screen.
+        rows = _plan_rows(
+            await asyncio.to_thread(bot_domain.plans, customer, categories[0].id), "plan"
+        )
     rows += [
         [button("خرید هدیه جدید", callback_data="gift:start", icon="gift")],
         [button("تمدید هدیه با کد", callback_data="giftcode:start", icon="renew")],
@@ -127,7 +137,11 @@ async def buy_menu(
         p.screen(
             p.Title("buy", "خرید سرویس"),
             p.line(p.Html(intro)) if intro else None,
-            p.line("برای خرید برای خودتان یک دسته را انتخاب کنید.")
+            p.line(
+                "برای خرید برای خودتان یک پلن را انتخاب کنید."
+                if len(categories) == 1
+                else "برای خرید برای خودتان یک دسته را انتخاب کنید."
+            )
             if categories
             else p.line("در حال حاضر سرویس قابل خریدی وجود ندارد."),
         ).html(),
@@ -143,6 +157,14 @@ async def purchase_categories(  # older keyboards; «خرید سرویس» now l
     bot_domain: BotDomain,
 ) -> None:
     categories = await asyncio.to_thread(bot_domain.categories, customer)
+    if len(categories) == 1:
+        plans = await asyncio.to_thread(bot_domain.plans, customer, categories[0].id)
+        await edit_or_send(
+            callback,
+            _title("plan", "انتخاب پلن", "پلن مناسب را انتخاب کنید."),
+            _plans_markup(plans, "plan", "menu:buy"),
+        )
+        return
     text = _title("buy", "دسته‌بندی سرویس", "یک دسته را انتخاب کنید.")
     if not categories:
         text = _title("buy", "دسته‌بندی سرویس", "در حال حاضر سرویس قابل خریدی وجود ندارد.")
@@ -236,27 +258,48 @@ async def purchase_plans_from_product(
     )
 
 
+SESSION_EXPIRED = "نشست شما به پایان رسیده است. لطفاً دوباره از منوی اصلی شروع کنید."
+
+
+# Owner decision 2026-11-02: purchase and payment-choice buttons work for 10 minutes after
+# their screen was shown; the time is kept server-side (checkout offer row, or the Redis
+# conversation state for the gift flows), never taken from the button.
+SESSION_SECONDS = 600
+
+
+async def open_session(state: FSMContext, nonce: str) -> None:
+    data = await state.get_data()
+    now = time.time()
+    sessions = {
+        key: value
+        for key, value in dict(data.get("checkout_sessions") or {}).items()
+        if isinstance(value, int | float) and now - value < SESSION_SECONDS
+    }
+    sessions[nonce] = now
+    await state.update_data(checkout_sessions=sessions)
+
+
+async def session_valid(state: FSMContext, nonce: str) -> bool:
+    started = dict((await state.get_data()).get("checkout_sessions") or {}).get(nonce)
+    return isinstance(started, int | float) and 0 <= time.time() - started < SESSION_SECONDS
+
+
+async def session_expired(callback: CallbackQuery) -> None:
+    """A purchase or payment button whose 10-minute session ended, or one from a keyboard
+    without a server-side session: nothing is created or charged. Orders, payments in
+    progress, receipts, history and services are untouched."""
+    await answer(callback)
+    await edit_or_send(
+        callback,
+        p.screen(p.Title("warning", "نشست به پایان رسید"), p.line(SESSION_EXPIRED)).html(),
+        keyboard([[button("بازگشت به منوی اصلی", callback_data="nav:home", icon="home")]]),
+    )
+
+
 @router.callback_query(F.data.startswith("order-new:"))
-async def create_purchase_order(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
-        return
-    try:
-        (product_id,), nonce = split_intent(callback.data or "", "order-new")
-        order = await asyncio.to_thread(
-            bot_domain.create_order,
-            customer,
-            product_id,
-            key=f"telegram-order:{product_id}:{nonce}",
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این سفارش قابل ایجاد نیست؛ دوباره انتخاب کنید.", show_alert=True)
-        return
-    await _show_order(callback, bot, customer, bot_domain, order.id)
+async def create_purchase_order(callback: CallbackQuery) -> None:
+    """Keyboards from before the checkout sessions carry no server-side session: expired."""
+    await session_expired(callback)
 
 
 async def _show_order(
@@ -413,14 +456,23 @@ async def checkout_choice(
             bot_username=me.username,
         )
     except OfferExpired:
-        await answer(callback, "این صفحه قدیمی شده است؛ دوباره انتخاب کنید.", show_alert=True)
+        await session_expired(callback)
+        return
+    except FundingAlreadyChosen as chosen:
+        await _funding_locked(callback, chosen)
         return
     except CheckoutChanged as changed:
         # Nothing was held or debited; show the current amounts for a fresh choice.
         await answer(callback, CHANGED, show_alert=True)
         if changed.order_id is not None:
             await _show_order(callback, bot, customer, bot_domain, changed.order_id, CHANGED)
-        elif changed.product_id is not None and changed.subscription_id is None:
+        elif changed.product_id is not None and changed.subscription_id is not None:
+            from flexvpn.telegram_bot.routers.services import renewal_screen
+
+            await renewal_screen(
+                callback, customer, bot_domain, changed.subscription_id, changed.product_id, CHANGED
+            )
+        elif changed.product_id is not None:
             await _purchase_screen(callback, customer, bot_domain, changed.product_id, CHANGED)
         return
     except (ValueError, LookupError, PermissionError):
@@ -430,6 +482,43 @@ async def checkout_choice(
 
 
 CHANGED = "مبلغ یا موجودی تغییر کرده است؛ مبالغ به‌روز شد، دوباره انتخاب کنید."
+
+
+async def _funding_locked(callback: CallbackQuery, chosen: FundingAlreadyChosen) -> None:
+    """The order's payment method is already frozen: never run another one silently."""
+    await answer(callback)
+    rows = []
+    if chosen.payable:
+        rows.append(
+            [
+                button(
+                    "ادامه پرداخت",
+                    callback_data=cb("payf", chosen.order_id),
+                    style="primary",
+                    icon="payment",
+                )
+            ]
+        )
+    rows.append(
+        [
+            button(
+                "مشاهده وضعیت سفارش",
+                callback_data=cb("pay-status", chosen.order_id),
+                icon="receipt",
+            )
+        ]
+    )
+    await edit_or_send(
+        callback,
+        p.screen(
+            p.Title("payment", "روش پرداخت قبلاً انتخاب شده است"),
+            p.line(
+                "روش پرداخت این سفارش قبلاً ثبت شده و قابل تغییر نیست؛ "
+                "چیزی دوباره پرداخت یا برداشت نشد."
+            ),
+        ).html(),
+        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+    )
 
 
 @router.callback_query(F.data.startswith("payf:"))
@@ -456,15 +545,20 @@ async def payment(
     bot_domain: BotDomain,
 ) -> None:
     parts = (callback.data or "").split(":")
-    choice = parts[2] if len(parts) == 3 else "x"
     try:
         order_id = unpack_uuid(parts[1])
-        if len(parts) > 3 or choice not in FUNDING_CHOICES:
+        if len(parts) > 3 or (len(parts) == 3 and parts[2] not in FUNDING_CHOICES):
             raise ValueError("Malformed callback")
     except (ValueError, IndexError):
         await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
-    await _pay(callback, bot, customer, bot_domain, order_id, choice)
+    if len(parts) == 3:
+        # A funding choice from the old source screen: it had no server-side session.
+        await session_expired(callback)
+        return
+    # «پرداخت جدید»: the order's own screen decides (frozen funding → a fresh payment page;
+    # an unfunded order → its checkout with the amounts on every button).
+    await _show_order(callback, bot, customer, bot_domain, order_id)
 
 
 async def _pay(
@@ -789,10 +883,21 @@ async def gift_categories(
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    state: FSMContext,
 ) -> None:
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     categories = await asyncio.to_thread(bot_domain.categories, customer)
+    if len(categories) == 1:
+        # Exactly one category: its gift plans directly.
+        plans = await asyncio.to_thread(bot_domain.plans, customer, categories[0].id)
+        await state.update_data(gift_category=pack_uuid(categories[0].id))
+        await edit_or_send(
+            callback,
+            _title("gift", "پلن هدیه", "پلن هدیه را انتخاب کنید."),
+            _plans_markup(plans, "gift-plan", "menu:buy"),
+        )
+        return
     await edit_or_send(
         callback,
         _title("gift", "پلن هدیه", "دسته‌بندی را انتخاب کنید."),
@@ -814,10 +919,11 @@ async def gift_plans(
         await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await state.update_data(gift_category=pack_uuid(category_id))
+    single = len(await asyncio.to_thread(bot_domain.categories, customer)) == 1
     await edit_or_send(
         callback,
         _title("gift", "پلن هدیه", "پلن هدیه را انتخاب کنید."),
-        _plans_markup(plans, "gift-plan", "gift:categories"),
+        _plans_markup(plans, "gift-plan", "menu:buy" if single else "gift:categories"),
     )
 
 
@@ -836,11 +942,13 @@ async def gift_plan_confirmation(
         return
     data = await state.get_data()
     back = f"gift-cat:{data.get('gift_category', '')}"
+    nonce = new_nonce()
+    await open_session(state, nonce)
     rows = [
         [
             button(
                 "تأیید خرید هدیه",
-                callback_data=cb("gift-buy", product_id, new_nonce()),
+                callback_data=cb("gift-buy", product_id, nonce),
                 style="success",
                 icon="gift",
             )
@@ -873,6 +981,13 @@ async def gift_create(
         return
     try:
         (product_id,), nonce = split_intent(callback.data or "", "gift-buy")
+    except ValueError:
+        await session_expired(callback)
+        return
+    if not await session_valid(state, nonce):
+        await session_expired(callback)
+        return
+    try:
         gift = await asyncio.to_thread(
             bot_domain.create_gift_order,
             customer,
@@ -1011,11 +1126,13 @@ async def giftcode_confirmation(
         return
     from flexvpn.telegram_bot.routers.services import _renewal_validity
 
+    nonce = new_nonce()
+    await open_session(state, nonce)
     rows = [
         [
             button(
                 "تأیید و ساخت سفارش",
-                callback_data=cb("giftcode-buy", product_id, new_nonce()),
+                callback_data=cb("giftcode-buy", product_id, nonce),
                 style="success",
                 icon="success",
             )
@@ -1044,9 +1161,16 @@ async def giftcode_create(
         return
     code_id = await _code_id(callback, state)
     try:
+        (product_id,), nonce = split_intent(callback.data or "", "giftcode-buy")
+    except ValueError:
+        await session_expired(callback)
+        return
+    if not await session_valid(state, nonce):
+        await session_expired(callback)
+        return
+    try:
         if code_id is None:
             raise ValueError("expired")
-        (product_id,), nonce = split_intent(callback.data or "", "giftcode-buy")
         gift = await asyncio.to_thread(
             bot_domain.create_code_renewal_order,
             customer,

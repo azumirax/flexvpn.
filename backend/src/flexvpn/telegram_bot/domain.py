@@ -225,8 +225,18 @@ class CheckoutChanged(ValueError):
         self.subscription_id = subscription_id
 
 
-# A rendered checkout stays usable this long; the amounts are re-validated on every tap anyway.
-OFFER_LIFETIME = timedelta(hours=1)
+class FundingAlreadyChosen(ValueError):
+    """The order's payment method is frozen and differs from the tapped one."""
+
+    def __init__(self, order_id: UUID, *, payable: bool) -> None:
+        super().__init__("Funding already chosen")
+        self.order_id = order_id
+        self.payable = payable
+
+
+# Owner decision 2026-11-02: a checkout screen's buttons work for 10 minutes (server time);
+# the amounts are re-validated on every tap anyway.
+OFFER_LIFETIME = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -934,6 +944,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             use_wallet=use_wallet,
             gift=offer.gift,
         )
+        # A frozen choice is never replaced silently: the same tap replays, another is refused.
+        await asyncio.to_thread(self._require_same_funding, actor, order_id, mode, plan)
         try:
             handoff = await self.payment_handoff(
                 actor,
@@ -948,12 +960,37 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             raise CheckoutChanged(
                 order_id, offer.product_id, offer.target_subscription_id
             ) from None
+        except ValueError:
+            # A concurrent tap froze another choice first.
+            await asyncio.to_thread(self._require_same_funding, actor, order_id, mode, plan)
+            raise
 
         def read() -> orders.OrderView:
             with Session(self.engine) as session:
                 return orders.read_order(session, actor, order_id)
 
         return await asyncio.to_thread(read), handoff
+
+    def _require_same_funding(
+        self,
+        actor: VerifiedCustomerPrincipal,
+        order_id: UUID,
+        mode: orders.FundingMode,
+        plan: orders.FundingPlan,
+    ) -> None:
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            order = session.get(ServiceOrder, order_id)
+            funding = session.get(OrderFunding, order_id)
+            if order is None or order.purchaser_user_id != user_id or funding is None:
+                return
+            frozen = orders.FundingPlan(
+                funding.cash_contribution_rial,
+                funding.promotional_contribution_rial,
+                funding.bank_base_remainder_rial,
+            )
+            if funding.mode != mode.value or frozen != plan:
+                raise FundingAlreadyChosen(order_id, payable=order.status == "reserved")
 
     def payment_status(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
         with Session(self.engine) as session:

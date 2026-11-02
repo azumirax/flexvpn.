@@ -112,6 +112,29 @@ def funding_balances(session: Session, user_id: UUID) -> tuple[int, int]:
     return cash, promotional
 
 
+def prune_checkout_offers(session: Session, *, limit: int = 500) -> int:
+    """Delete expired checkout snapshots in bounded batches (periodic payment maintenance).
+
+    They are display snapshots only; orders, funding and payment history never reference them.
+    """
+    from sqlalchemy import delete
+
+    from flexvpn.models import CheckoutOffer
+
+    expired = (
+        select(CheckoutOffer.id)
+        .where(CheckoutOffer.expires_at <= func.clock_timestamp())
+        .order_by(CheckoutOffer.expires_at)
+        .limit(limit)
+    )
+    result = session.execute(
+        delete(CheckoutOffer)
+        .where(CheckoutOffer.id.in_(expired))
+        .execution_options(synchronize_session=False)
+    )
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 class RenewalGroupUnavailable(ValueError):
     code = "renewal_group_unavailable"
 

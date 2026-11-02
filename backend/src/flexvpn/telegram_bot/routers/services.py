@@ -13,6 +13,7 @@ from pydantic import SecretStr
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
+from flexvpn.orders import RenewalGroupUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
 from flexvpn.service_labels import LabelSuperseded
@@ -32,9 +33,9 @@ from flexvpn.telegram_bot.guides import (
 )
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.routers.commerce import (
-    _show_order,
     checkout_lines,
     checkout_rows,
+    session_expired,
     split_intent,
 )
 from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
@@ -575,6 +576,17 @@ async def renewal_durations(
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "تمدید این سرویس در دسترس نیست.", show_alert=True)
         return
+    if len(durations) == 1:
+        # Exactly one renewal duration for this service: its plans directly.
+        await _renewal_plans_screen(
+            callback,
+            customer,
+            bot_domain,
+            subscription_id,
+            durations[0],
+            cb("svc", subscription_id),
+        )
+        return
     rows = [
         [
             button(
@@ -634,6 +646,26 @@ async def renewal_plans(
 ) -> None:
     try:
         subscription_id, duration_days = _id_and_days(callback.data or "", "renew-days")
+        durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
+        return
+    # With a single duration there is no duration screen to go back to.
+    back = cb("svc", subscription_id) if len(durations) == 1 else cb("renew", subscription_id)
+    await _renewal_plans_screen(
+        callback, customer, bot_domain, subscription_id, duration_days, back
+    )
+
+
+async def _renewal_plans_screen(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    subscription_id: UUID,
+    duration_days: int,
+    back: str,
+) -> None:
+    try:
         plans = await asyncio.to_thread(
             bot_domain.renewal_plans,
             customer,
@@ -660,11 +692,7 @@ async def renewal_plans(
         if plans
         else p.line("در حال حاضر پلنی برای این مدت در دسترس نیست."),
     ).html()
-    await edit_or_send(
-        callback,
-        text,
-        keyboard(add_navigation(rows, Navigation(4, cb("renew", subscription_id)))),
-    )
+    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(4, back))))
 
 
 @router.callback_query(F.data.startswith("renew-plan:"))
@@ -675,6 +703,23 @@ async def renewal_confirmation(
 ) -> None:
     try:
         subscription_id, product_id = _two_ids(callback.data or "", "renew-plan")
+    except ValueError:
+        await answer(callback, "این تمدید دیگر معتبر نیست.", show_alert=True)
+        return
+    await renewal_screen(callback, customer, bot_domain, subscription_id, product_id)
+
+
+async def renewal_screen(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    subscription_id: UUID,
+    product_id: UUID,
+    warning: str | None = None,
+) -> None:
+    """Renewal preview with the payment buttons; shown again with fresh terms when they
+    changed after the customer saw them."""
+    try:
         preview = await asyncio.to_thread(
             bot_domain.renewal_preview, customer, subscription_id, product_id
         )
@@ -682,11 +727,15 @@ async def renewal_confirmation(
         offer = await asyncio.to_thread(
             bot_domain.renewal_offer, customer, subscription_id, product_id
         )
+    except RenewalGroupUnavailable as error:
+        await answer(callback, str(error), show_alert=True)
+        return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این تمدید دیگر معتبر نیست.", show_alert=True)
         return
     content = p.screen(
         p.Title("renew", f"پیش‌نمایش تمدید «{preview.service.label}»"),
+        p.line(p.Emoji("warning"), " ", warning) if warning else None,
         p.Section("traffic", "حجم"),
     )
     if preview.resulting_bytes is not None:
@@ -726,31 +775,9 @@ async def renewal_confirmation(
 
 
 @router.callback_query(F.data.startswith("renew-buy:"))
-async def renewal_create(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
-        return
-    try:
-        (subscription_id, product_id), nonce = split_intent(
-            callback.data or "", "renew-buy", identities=2
-        )
-        order = await asyncio.to_thread(
-            bot_domain.create_order,
-            customer,
-            product_id,
-            subscription_id=subscription_id,
-            key=f"telegram-renew:{subscription_id}:{product_id}:{nonce}",
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(
-            callback, "تمدید قابل ایجاد نیست؛ شرایط سرویس را دوباره بررسی کنید.", show_alert=True
-        )
-        return
-    await _show_order(callback, bot, customer, bot_domain, order.id, order.renewal_warning)
+async def renewal_create(callback: CallbackQuery) -> None:
+    """Keyboards from before the checkout sessions carry no server-side session: expired."""
+    await session_expired(callback)
 
 
 def _auto_view(view: AutoRenewView) -> p.Screen:

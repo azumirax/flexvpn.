@@ -257,8 +257,17 @@ deployed).**
   page. The `web_app` button appears on the screen right after the tap (Telegram cannot open a
   Mini App from a callback). The «سفارش ساخته شد» intermediate screen is gone.
 - Each rendered checkout stores a server-side snapshot (`checkout_offers`, migration
-  `0032_checkout_offers`: price, plan version, cash and promotional balances, one-hour
-  lifetime, expired rows removed on the customer's next render). Buttons carry only
+  `0032_checkout_offers`: price, plan version, cash and promotional balances). Spec §4.7: the
+  buttons work for 10 minutes of server time; after that, and for keyboards without a session
+  (`order-new:`, `renew-buy:`, `pay:<order>:<choice>`), the screen says «نشست شما به پایان رسیده
+  است…» with «بازگشت به منوی اصلی» and nothing is created or charged. The gift flows keep their
+  10-minute session in the server-side Redis conversation state. Expired snapshots are deleted
+  in bounded batches by the periodic payment maintenance (`orders.prune_checkout_offers`) and on
+  the customer's next render.
+- Exactly one category (purchase and gift) or one renewal duration for the customer skips that
+  selection screen; Back goes to the previous real screen. A renewal whose terms changed is shown
+  again with fresh buttons. A tap for another method on an order whose funding is frozen shows
+  «روش پرداخت قبلاً انتخاب شده است» with «ادامه پرداخت» / «مشاهده وضعیت سفارش». Buttons carry only
   `co:<offer>:<choice>`. One tap creates the order with key `telegram-offer:<offer>` and funds
   it: `orders.create_order(expected=ExpectedQuote)` refuses a changed version or price before
   any row (`QuoteChanged`); `orders.reserve_funding(expected=ExpectedFunding)` compares the
@@ -268,18 +277,23 @@ deployed).**
   displayed balances use the same spendable/grant rules (`orders.funding_balances`).
 - Unchanged: wallet-first allocation order inside combined funding, gift rules, reseller prices,
   cross-Group renewal refusal before any hold (now also at render), presale verification,
-  idempotent payment attempts, `pay:`/`payf:`/`order-new:`/`renew-buy:` callbacks.
+  idempotent payment attempts; `payf:` and «پرداخت جدید» (`pay:<order>`, now through the order's
+  own screen).
 - Taps before → after (to the Mini App, or to a completed wallet purchase): self purchase without
   balance 7 → 5; with enough cash 7 → 4; with partial cash 8 → 5; renewal without balance 6 → 5,
   with enough cash 6 → 4; gift purchase without balance 8 → 7 (plus typing the recipient), with
-  enough cash 8 → 7; gift-code renewal without balance 7 → 6.
+  enough cash 8 → 7; gift-code renewal without balance 7 → 6. With exactly one category, purchase
+  and gift each save one more tap; with one renewal duration, renewal saves one more.
 - Evidence: `backend/tests/test_stage4a_checkout.py` (button order and labels, browsing creates
   nothing, one card tap to the payment page, one cash tap completes with exactly one debit,
   partial cash states the remainder, a balance change or a price change after render refuses
   before any hold and re-renders, expired and foreign offers refused, two concurrent taps make
   one order and one debit, promotion replaced by cash refused although the total is equal,
   allocation rule, gift without promotional sources, renewal from the preview and cross-Group
-  refused before any order or hold, old `order-new:` and `buy:self` callbacks), plus updated
+  refused before any order or hold, session-less keyboards expire safely, a 10-minute session
+  with a frozen database clock, expired snapshots pruned by payment maintenance, a frozen method
+  never replaced, changed renewal terms re-rendered, single renewal duration, gift sessions),
+  plus updated
   `test_phase6_bot.py`, `test_phase4b_bot.py`, `test_phase4a_audit.py`,
   `test_telegram_admin_quick.py`, `test_p5_bot_flows.py` and the callback matrix.
 
