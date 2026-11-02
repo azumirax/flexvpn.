@@ -20,7 +20,7 @@
 | #48 | OPEN | Implemented in Stage 3B (no Telegram notice for unrelated deposits, spec §4.5/§4.6); not deployed. Closing awaits the owner. |
 | #49 | OPEN | Implemented in Stage 2 (see below); not deployed. Closing awaits the owner. |
 | #50 | OPEN | C implemented in Stage 4B (PR-10, see below); A and B in stage 4B; D is an owner BotFather action. Not deployed. |
-| #51 | OPEN | Implemented in Stage 4A (see below); not deployed. Closing awaits the owner. |
+| #51 | OPEN | Merged in Stage 4A (PR #64); not deployed. Closing awaits the owner. |
 
 **Stages (PLANNED unless the row says otherwise).**
 
@@ -33,7 +33,7 @@
 | 3B | Receipt notice with three buttons and toman amounts; #48 — MERGED (PR #61, `main` `0491ba5`) | Q31, Q32, F24 |
 | 3C | Sales by purchase and renewal — CANCELLED by the owner (spec §4.6); existing statistics kept | — |
 | 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text — MERGED (PR #62, `main` `5cd0c31`) | F18 |
-| 4A | Shorter checkout (#51) — IMPLEMENTED (see below) | Q07, Q35, F12 |
+| 4A | Shorter checkout (#51) — MERGED (PR #64, `main` `eed87b6`) | Q07, Q35, F12 |
 | 4B | Chat hygiene (#50 A–C) — #50C IMPLEMENTED (see below) | Q43 |
 | 5 | Complete Admin backend/API (G1, G2, G4, G5, G8, G9, G12, G13, G14, settings parity) | Q48, Q50, Q52, Q54 |
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
@@ -246,7 +246,7 @@ deployed).**
   modes; image-only accept; the page reads only `payable_amount_rial` and has no PDF option),
   plus `npm run lint`, `typecheck`, `build` and `test:bff`.
 
-**Stage 4A — shorter checkout (#51) (2026-11-02, IMPLEMENTED; not deployed).**
+**Stage 4A — shorter checkout (#51) (2026-11-02, MERGED: PR #64, `main` `eed87b6`, CI green; not deployed).**
 - «خرید سرویس» lists the categories itself (`buy:self` kept for old keyboards). The plan screen
   (`plan:`), the renewal preview (`renew-plan:`) and the screen of an existing unfunded order
   (`payf:`, and right after a gift, gift-code renewal or old `order-new:`/`renew-buy:` order is
