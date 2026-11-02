@@ -193,6 +193,10 @@ Priority rules:
   new card, then disable the old mapping by ID (BUG-001), without the account digits; only the
   new mapping needs them. Decide whether the replace flow is wanted, and accept the
   open-attempt trade-off if so.
+- **Status update: IMPLEMENTED (Stage 5B, PR-12b, 2026-11-02)** after the owner's approval
+  (spec §6.3): a holder-name correction keeps the card (recorded new details file, same
+  number); a new number replaces the card and retires the old one; SMS routes move only once the
+  old card can no longer be paid. Backend and BFF; the screen comes in stage 6.
 
 **G2 — Moving an SMS mapping to another device, SIM or card (`/sms`, `Mappings`).**
 - **What is missing:** a re-target action in both the UI and the API. Enable/disable by ID is now
@@ -206,8 +210,9 @@ Priority rules:
 - **Safeguards:** sms.manage, audited, and the ambiguity check is run again.
 - **Owner decision needed:** whether re-entering the digits is a deliberate proof step. If it is,
   keep the current behaviour and record that as the decision.
-- **Status: NOT implemented — owner decision** (as above). Disabling or re-enabling a mapping by
-  ID without the digits is implemented (BUG-001).
+- **Status: IMPLEMENTED (Stage 5B, PR-12b, 2026-11-02)** after the owner's approval (spec
+  §6.3; re-typing the digits is no longer a proof step). Disabling or re-enabling a mapping by
+  ID without the digits was implemented earlier (BUG-001).
 
 **G3 — Stopping a broadcast (`/broadcasts`).**
 - **What is missing:** a cancel/stop control in both the UI and the API. Once queued, a broadcast
