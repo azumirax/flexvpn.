@@ -156,8 +156,9 @@ def test_flapping_phone_is_one_message_per_admin_edited_in_place(
     assert {c.telegram_message_id for c in copies(engine)} == set(first.values())
     final = {chat: text for chat, _, text in telegram.edits}
     for chat in first:
-        assert "شمار قطع‌ها در این دوره: 10" in final[chat]
-        assert "دوباره برقرار" in final[chat]
+        # #50C: short text, the real count, one edited message per admin.
+        assert final[chat].endswith("قطعی‌های دوره: 10")
+        assert "— متصل" in final[chat] and len(final[chat].splitlines()) == 2
     assert {c.recipient_user_id for c in copies(engine)} == {
         phase2_owner_user(engine, phase2_owner),
         reader_user(engine, reader),
@@ -206,7 +207,7 @@ def test_sixty_minutes_of_steady_contact_end_the_episode(engine, setup, sms_setu
     send_notices(engine, telegram)
     (closed,) = incidents(engine)
     assert closed.closed_reason == "STABLE"
-    assert "۶۰ دقیقه پایدار ماند" in telegram.edits[-1][2]
+    assert "60 دقیقه پایدار؛ دوره بسته شد" in telegram.edits[-1][2]
     phone.tick(last + 120)
     send_notices(engine, telegram)
     assert len(incidents(engine)) == 2 and len(telegram.sent) == 2
@@ -224,7 +225,7 @@ def test_outage_ended_between_worker_cycles_still_counts(engine, setup, sms_setu
     assert (incident.state, incident.outage_count) == ("RESUMED", 1)
     assert incident.last_offline_at == phone.at(115)
     assert incident.last_contact_before_at == phone.at(0)
-    assert len(telegram.sent) == 1 and "دوباره برقرار" in telegram.sent[0][1].text
+    assert len(telegram.sent) == 1 and "— متصل" in telegram.sent[0][1].text
     phone.contact(170)
     phone.contact(300)  # a second missed gap restarts the 60-minute stability clock
     (incident,) = incidents(engine)
@@ -461,3 +462,39 @@ def test_devices_refresh_reads_a_server_snapshot_and_pings_nothing(
     assert (one["suspect_after_seconds"], one["offline_after_seconds"]) == (70, 115)
     assert one["last_ping_received_at"] is not None and one["contact_age_seconds"] >= 0
     assert counts() == before  # a refresh writes nothing and asks the phone for nothing
+
+
+def test_short_notice_texts_use_recorded_tehran_times():
+    """#50C texts: device, state, HH:MM (Tehran) from recorded contacts, real count."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from flexvpn.sms_connectivity import render
+    from flexvpn.telegram_bot.formatting import ltr
+
+    session = SimpleNamespace(get=lambda model, key: SimpleNamespace(label="رضا"))
+    incident = SimpleNamespace(
+        device_id=1,
+        closed_reason=None,
+        state="OFFLINE",
+        outage_count=1,
+        last_contact_before_at=datetime(2026, 11, 2, 11, 16, 5, tzinfo=UTC),  # 14:46 Tehran
+        last_offline_at=datetime(2026, 11, 2, 11, 32, 40, tzinfo=UTC),  # 15:02 Tehran
+        last_resumed_at=None,
+    )
+    assert render(session, incident) == (
+        f"📵 گوشی رضا — قطع احتمالی\nآخرین ارتباط: {ltr('14:46')} | تشخیص: {ltr('15:02')}\n"
+        "قطعی‌های این دوره: 1"
+    )
+    incident.state = "RESUMED"
+    incident.last_resumed_at = datetime(2026, 11, 2, 11, 44, tzinfo=UTC)  # 15:14 Tehran
+    assert render(session, incident) == (
+        f"✅ گوشی رضا — متصل\nوصل مجدد: {ltr('15:14')} | قطعی‌های دوره: 1"
+    )
+    incident.closed_reason = "STABLE"
+    assert render(session, incident).startswith("✅ گوشی رضا — 60 دقیقه پایدار")
+    incident.closed_reason = "DISABLED"
+    assert render(session, incident).startswith("⏹ گوشی رضا — به دست مدیر غیرفعال شد")
+    # No earlier contact recorded: only the server's detection time.
+    incident.closed_reason, incident.state, incident.last_contact_before_at = None, "OFFLINE", None
+    assert "آخرین ارتباط" not in render(session, incident)

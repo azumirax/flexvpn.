@@ -48,6 +48,11 @@ def clock(value: datetime) -> str:
     return ltr(_jalali(value, "%H:%M:%S"))
 
 
+def hour_minute(value: datetime) -> str:
+    """Tehran time as HH:MM (Latin digits), for short notices."""
+    return ltr(_jalali(value, "%H:%M"))
+
+
 def jalali_date(value: datetime) -> str:
     return ltr(_jalali(value, "%Y/%m/%d"))
 
