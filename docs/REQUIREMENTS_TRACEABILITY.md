@@ -16,7 +16,7 @@ Design-only work does not satisfy any ID below. Stage 3 evidence: `docs/IMPLEMEN
 | Q49 (today's sales) | **No change** (§4.6): Stage 3C cancelled by the owner; existing bot and Admin statistics are kept. | — |
 | Q07 (short, few messages) | #50A deletion after 60 min; in-place status message; temporary messages cleaned. | 4B |
 | Q35, Q43 (wallet funding, buy button) | #51 shorter checkout, card-to-card first, one-tap wallet payment. | 4A |
-| Q48, Q50, Q52, Q54 (Admin completeness, audit) | Every manageable item gets an Admin control (spec §6.2). | 5, 6 |
+| Q48, Q50, Q52, Q54 (Admin completeness, audit) | Every manageable item gets an Admin control (spec §6.2, §6.3). Stage 5 (merged 2026-11-02): backend, API and BFF for every row of `docs/ADMIN_CAPABILITY_MATRIX.md`; the screens are stage 6. | 5 (done), 6 |
 
 ## Quality roadmap P4 — installer, Caddy, Admin Back — 2026-10-14
 

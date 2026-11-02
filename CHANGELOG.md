@@ -7,6 +7,16 @@ No release has been tagged yet.
 
 ## [Unreleased]
 
+### Added
+- Stage 5 (owner decisions 2026-11-02, spec §6.3), backend, API and BFF; the Admin screens
+  come in stage 6: correct a card's holder name or replace a card whose number changed,
+  keeping the old card and its history (G1); copy or move an SMS mapping without re-typing
+  the account digits (G2); archive and restore unassigned roles (G4); reverse one mistaken
+  manual cash or promotional credit exactly (G5); restore and rename media (G9); refund
+  receipts, provider-operation history and gift orders through the Admin proxy (G12, G13);
+  chat retention times as an Admin setting, where an explicitly set environment variable
+  still wins (5E). Migrations 0034–0037; `docs/ADMIN_CAPABILITY_MATRIX.md`.
+
 ### Changed
 - Stage 4B (#50A, owner decision 2026-11-02, spec §4.8): status messages (trial/service ready,
   first connection, link changed, Admin "resolved" follow-ups) leave the chat 3 hours after

@@ -1,6 +1,6 @@
 # Implementation status
 
-## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 IN PROGRESS; stages 6–7 PLANNED
+## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 COMPLETED / MERGED (PRs #69–#74); stages 6–7 PLANNED
 
 **Authorization and scope.**
 - Owner's message of 2026-11-01 approved the plan and its decisions. It authorized this
@@ -35,7 +35,7 @@
 | 3D | Payment page: rial primary with a smaller toman equivalent; manual-mode text — MERGED (PR #62, `main` `5cd0c31`) | F18 |
 | 4A | Shorter checkout (#51) — MERGED (PR #64, `main` `eed87b6`) | Q07, Q35, F12 |
 | 4B | Chat hygiene (#50 A–C) — #50C MERGED (PR #65, `main` `e023502`); #50A MERGED (PR #66, `main` `bfca43f`); #50B MERGED (PR #67, `main` `848389b`) — Stage 4 COMPLETED | Q43 |
-| 5 | Complete Admin backend/API (G1, G2, G4, G5, G9, G12, G13, settings parity; G8 is UI-only; G14 dropped by the owner) — IN PROGRESS: 5A matrix written ([ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md)) | Q48, Q50, Q52, Q54 |
+| 5 | Complete Admin backend/API (G1, G2, G4, G5, G9, G12, G13, settings parity; G8 is UI-only; G14 dropped by the owner) — COMPLETED / MERGED: PRs #69 (5A), #70 (G4), #71 (G9, G12, G13), #72 (G5), #73 (G1, G2), #74 (5E); matrix [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md); screens in stage 6 | Q48, Q50, Q52, Q54 (backend; UI in stage 6) |
 | D1–D4, 6 | Design track and approved UI implementation | Q02, Q05, F01, F02, F04, F05, F09, F11, F14, F17 |
 | 7 | Release validation | — |
 
@@ -354,7 +354,8 @@ are accepted (closed by Stage 3A); unrelated deposits notify admins one by one (
 automatic-approval wording in manual mode (closed by Stage 3D); sales have no per-kind amounts (no change by owner
 decision, Stage 3C cancelled); there is no order
 history (closed by Stage 2); card-to-card is listed last at checkout (closed by Stage 4A); rejections are never cleaned from chat (closed by Stage 4B); Admin
-gaps G1, G2, G4, G5, G8, G9, G12 and G13 (G14 dropped by the owner on 2026-11-02).
+gaps G1, G2, G4, G5, G9, G12 and G13 (closed in the backend, API and BFF by Stage 5; the
+screens, and G8's, come in stage 6; G14 dropped by the owner on 2026-11-02).
 
 **Stage 5 owner decisions (2026-11-02, spec §6.3).** The owner's message of 2026-11-02 approved
 the Stage 5 plan and authorized implementation, commits, pushes, PRs and squash-merge of each PR
@@ -362,14 +363,19 @@ after green CI; no deployment or production change. Complete administration of e
 item is a release requirement; OD-4 (G1, G2, G5) approved with conditions; G14 dropped; 5E
 precedence explicit environment value > published panel value > default.
 
-**Stage 5A — capability matrix (2026-11-02).** [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md)
+**Stage 5 — COMPLETED / MERGED (2026-11-02): PRs #69 (5A), #70 (G4), #71 (G9, G12, G13), #72 (G5), #73 (G1, G2), #74 (5E); not deployed.** Every
+capability matrix row now has a backend, API and BFF control or a documented reason; the
+rows marked "6" are the stage 6 screen list. Q48, Q50, Q52 and Q54 stay open until
+stage 6 builds the screens (design-only or backend-only work does not satisfy an ID).
+
+**Stage 5A — capability matrix (2026-11-02, MERGED: PR #69).** [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md)
 maps every admin entity, setting, bot quick operation and environment value to its class,
 backend control, BFF entry and Admin Web screen. It found no backend or BFF gap beyond G1, G2,
 G4, G5, G9, G12, G13 and the chat retention settings (5E); rows marked "6" are the stage 6
 screen list. The settings register now matches D-06 (new receipts JPEG/PNG only).
 
-**Stage 5C — G4 role archive and restore (2026-11-02; backend, API and BFF; screen in stage 6;
-not deployed).**
+**Stage 5C — G4 role archive and restore (2026-11-02, MERGED: PR #70; backend, API and
+BFF; screen in stage 6; not deployed).**
 - Migration `0034_role_archive`: `roles.archived_at/archived_by_admin_id` (both or neither),
   audit actions `role.archived`/`role.restored`. Triggers refuse archiving the owner role or a
   role any admin holds, and assigning an archived role (the role row is read `FOR SHARE`, so an
@@ -385,8 +391,8 @@ not deployed).**
   `test_role_archive_and_concurrent_assignment_have_one_winner`), `test_admin_core_migration.py`
   (`test_role_archive_rules_live_in_the_database_and_guard_downgrade`), `admin-web.mjs`.
 
-**Stage 5D — read views and small gaps G9, G12, G13 (2026-11-02; backend, API and BFF; screens
-in stage 6; not deployed).** G8 needed no backend work (API and BFF already existed).
+**Stage 5D — read views and small gaps G9, G12, G13 (2026-11-02, MERGED: PR #71;
+backend, API and BFF; screens in stage 6; not deployed).** G8 needed no backend work (API and BFF already existed).
 - G9: `POST /admin/assets/{id}/restore` (idempotent) and `POST /admin/assets/{id}/label`
   (`expected_label`, 409 `stale`; 1–200 characters), each with the asset purpose's permission
   (`content.manage` for banners, `payments.manage` for bank icons); the stored file is never
@@ -403,8 +409,8 @@ in stage 6; not deployed).** G8 needed no backend work (API and BFF already exis
   `test_refunds.py::test_refund_receipts_are_listed_and_served_only_for_the_refunded_order`,
   `admin-web.mjs` (allow-list and refund relay).
 
-**Stage 5B — G5 reversal of a mistaken manual credit (2026-11-02; backend, API and BFF; screen in
-stage 6; not deployed).** Owner approval: spec §6.3.
+**Stage 5B — G5 reversal of a mistaken manual credit (2026-11-02, MERGED: PR #72;
+backend, API and BFF; screen in stage 6; not deployed).** Owner approval: spec §6.3.
 - `POST /admin/customer-controls/wallet-adjustments/{event}/reverse` (reason, Idempotency-Key)
   reverses one manual `cash_grant` or `promotional_grant` exactly and completely; other credits
   are untouched. It needs the permission of the original grant (`wallet_admin.adjust` or
@@ -423,8 +429,8 @@ stage 6; not deployed).** Owner approval: spec §6.3.
   holds never touched, promotional grant closed alone, used/held/expired refused, permissions
   and targets, concurrent reversals and reversal against spending, API contract).
 
-**Stage 5B — G1 card correction and replacement, G2 SMS mapping copy or move (2026-11-02;
-backend, API and BFF; screens in stage 6; not deployed).** Owner approval: spec §6.3.
+**Stage 5B — G1 card correction and replacement, G2 SMS mapping copy or move (2026-11-02,
+MERGED: PR #73; backend, API and BFF; screens in stage 6; not deployed).** Owner approval: spec §6.3.
 - Migration `0036_payment_route_changes`: append-only `payment_route_changes` (corrections,
   replacements, mapping copies and moves, with admin and reason); `bank_destinations.replaced_at`;
   one live card per number (`uq_destination_transfer_live` replaces `uq_destination_transfer`);
@@ -455,8 +461,8 @@ backend, API and BFF; screens in stage 6; not deployed).** Owner approval: spec 
   `test_sms_mappings_admin.py`, `test_deposit_attribution.py`, `test_release_gate_matching.py`,
   `test_sms_settlement.py`, `test_admin_finance.py` and every migration test pass.
 
-**Stage 5E — chat retention as a panel setting (2026-11-02; backend, API and BFF; screen in
-stage 6; not deployed).** Owner decision: spec §6.3.
+**Stage 5E — chat retention as a panel setting (2026-11-02, MERGED: PR #74; backend,
+API and BFF; screen in stage 6; not deployed).** Owner decision: spec §6.3.
 - `GET/POST /admin/customer-controls/chat-retention` (`notification_settings.read` / `.manage`):
   the values in force, the source of each (environment, panel or default) and the published
   values; saves are versioned `customer_configurations(kind=chat_retention)` rows with audit.
