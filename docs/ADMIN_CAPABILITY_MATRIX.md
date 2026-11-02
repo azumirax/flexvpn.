@@ -36,11 +36,11 @@ missing backend or BFF capability; "—" means none.
 | Banks (name, key, active) | B | `GET/POST payments/banks`, `POST payments/banks/{id}` (edit, disable, enable) | ✓ | ✓ (the key field is read-only in the UI; edit in 6) | — |
 | Bank icon link | A | `POST payments/banks/{id}/icon` (set or clear) | ✓ | ✓ | — |
 | Destination card: priority, eligibility, active | B | `POST payments/destinations`, `POST payments/destinations/{id}/state` | ✓ | ✓ | — |
-| Destination card: recipient name, card number, bank | B (identity immutable; versioned replacement) | none: `protect_payment_history` fixes the identity and `uq_destination_transfer` blocks a second row with the same number | — | 6 | **G1** (PR-12b): replace the card, reusing the stored number or taking a new validated one; old card and its history kept |
+| Destination card: holder name, card number, bank | B (number immutable; recorded correction or replacement) | `POST payments/destinations/{id}/details` (holder name, stored number reused); `POST payments/destinations/{id}/replace` (new validated number, optional bank, optional SMS route move) | ✓ | 6 | G1 done (PR-12b): old card and history kept; history in `payment_route_changes` |
 | SMS devices (label, enabled, signing key) | B | `POST payments/devices`, `POST payments/devices/{id}` | ✓ | ✓ | — |
 | SMS senders | B | `POST payments/senders` (create, enable, disable; bank and namespace fixed, replace by disable + create) | ✓ | ✓ | — |
 | SMS parser per bank | A (versioned) | `POST payments/banks/{id}/parser` (OFF/SHADOW/AUTO, recover) | ✓ | ✓ | — |
-| SMS mapping (device + SIM + account → card) | B | `POST payments/mappings`, `POST payments/mappings/{id}/state` (`expected_enabled`) | ✓ | ✓ | **G2** (PR-12b): copy or move to another device, SIM or card with the stored account hash |
+| SMS mapping (device + SIM + account → card) | B | `POST payments/mappings`, `POST payments/mappings/{id}/state` (`expected_enabled`), `POST payments/mappings/{id}/copy` (copy or move, stored account hash) | ✓ | create and toggle ✓, copy 6 | G2 done (PR-12b) |
 | Payment policy, SMS policy | A (versioned) | `POST payments/policy`, `POST payments/sms-policy` | ✓ | ✓ | — |
 | Checkout acknowledgement pause | A (versioned) | `POST customer-controls/checkout` | ✓ | ✓ | — |
 | Payment reviews and decisions, receipts, late claims | C | `POST payments/reviews/{id}/decision`; receipt relay | ✓ | ✓ | — |

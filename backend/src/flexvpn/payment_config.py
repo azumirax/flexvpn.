@@ -1,7 +1,10 @@
 """Internal administrative payment configuration. No public mutation routes.
 
-Transfer data lives in Phase 2 private storage. Receiving address identity is
-immutable: replace a card with a new destination, then archive the old one.
+Transfer data lives in Phase 2 private storage. Receiving address identity (the number and its
+fingerprint) is immutable. Its holder name is corrected with a new, recorded details file
+(`correct_destination_details`); a new number replaces the card with a new destination and
+retires the old one (`replace_destination`, spec §6.3 G1). Every change is in
+`payment_route_changes`.
 """
 
 import hashlib
@@ -11,14 +14,21 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import exists, func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.ledger import require_transaction
-from flexvpn.models import Bank, BankDestination, PaymentPolicyVersion
+from flexvpn.models import (
+    Bank,
+    BankDestination,
+    PaymentAttempt,
+    PaymentPolicyVersion,
+    PaymentRouteChange,
+)
 from flexvpn.storage import FileService
 
 # Every type a stored receipt may have: historic policy versions and PDFs received before
@@ -317,3 +327,209 @@ def set_destination_state(
     destination.updated_at = now
     session.flush()
     _event(session, actor, AuditAction.DESTINATION_SAVED, AuditTarget.DESTINATION, destination.id)
+
+
+# ------------------------------------------------------------- G1: correct or replace a card
+
+
+def _route_reason(reason: str) -> str:
+    reason = reason.strip()
+    if not 1 <= len(reason) <= 1000:
+        raise ValueError("Reason is required")
+    return reason
+
+
+def _clock(session: Session) -> datetime:
+    now = session.scalar(select(func.clock_timestamp()))
+    assert isinstance(now, datetime)
+    return now
+
+
+def _receiving_now(session: Session) -> datetime:
+    return _clock(session)
+
+
+def receiving_open(session: Session, destination_id: UUID) -> bool:
+    """True while the card can still be paid for an attempt quoted on it.
+
+    An attempt counts until its deadline plus the longer of its own policy's SMS grace and
+    late-claim windows, and while a submitted receipt still waits for its decision. Moving the
+    card's SMS route before then could hand that payment's SMS to another card.
+    """
+    horizon = func.greatest(
+        PaymentPolicyVersion.sms_grace_seconds, PaymentPolicyVersion.late_window_seconds
+    )
+    return bool(
+        session.scalar(
+            select(
+                exists().where(
+                    PaymentAttempt.destination_id == destination_id,
+                    PaymentPolicyVersion.id == PaymentAttempt.policy_version_id,
+                    or_(
+                        PaymentAttempt.status == "evidence_submitted",
+                        (PaymentAttempt.status != "accepted")
+                        & (
+                            PaymentAttempt.deadline + func.make_interval(0, 0, 0, 0, 0, 0, horizon)
+                            > _receiving_now(session)
+                        ),
+                    ),
+                )
+            )
+        )
+    )
+
+
+def _locked_destination(session: Session, destination_id: UUID) -> BankDestination:
+    # FOR UPDATE waits for quotes holding the card FOR SHARE, so no attempt is issued on it
+    # between the checks below and the commit.
+    destination = session.scalar(
+        select(BankDestination)
+        .where(BankDestination.id == destination_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if destination is None:
+        raise LookupError("Destination not found")
+    return destination
+
+
+def correct_destination_details(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    destination_id: UUID,
+    *,
+    files: FileService,
+    recipient_name: str,
+    expected_recipient_name: str,
+    reason: str,
+) -> UUID:
+    """Correct the holder name shown for a card; its number is reused, never asked again.
+
+    The card keeps its identity, attempts and SMS route, so attribution cannot change. The new
+    details file holds the stored number with the corrected name; the previous file stays in
+    private storage and both are recorded in `payment_route_changes`.
+    """
+    from flexvpn.admin_directory import ManagementError, Stale
+
+    _authorize(session, actor)
+    reason = _route_reason(reason)
+    destination = _locked_destination(session, destination_id)
+    current = read_transfer_details(files, destination.details_file_id)
+    if current.recipient_name != expected_recipient_name.strip():
+        raise Stale()
+    corrected = TransferDetails(recipient_name=recipient_name, number=current.number)
+    if corrected.recipient_name == current.recipient_name:
+        raise ManagementError("unchanged")
+    number = current.number.get_secret_value()
+    if hashlib.sha256(number.encode()).hexdigest() != destination.transfer_fingerprint:
+        raise ManagementError("details_unavailable")
+    file_id = store_transfer_details(files, corrected)
+    change = PaymentRouteChange(
+        kind="details_corrected",
+        destination_id=destination.id,
+        previous_details_file_id=destination.details_file_id,
+        details_file_id=file_id,
+        actor_admin_id=actor.admin_id,
+        reason=reason,
+    )
+    session.add(change)
+    session.flush()
+    destination.details_file_id = file_id
+    destination.updated_at = _clock(session)
+    session.flush()
+    _event(
+        session, actor, AuditAction.DESTINATION_CORRECTED, AuditTarget.DESTINATION, destination.id
+    )
+    return change.id
+
+
+def replace_destination(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    destination_id: UUID,
+    *,
+    files: FileService,
+    details_file_id: UUID,
+    bank_id: UUID | None,
+    move_mappings: bool,
+    reason: str,
+) -> UUID:
+    """Replace a card whose number changed with a new card; the old one is retired for good.
+
+    The old card row, its attempts and its history are untouched apart from being made
+    inactive and not payable; attempts already issued keep matching on it. With
+    ``move_mappings`` its enabled SMS mappings move to the new card with their stored account
+    hashes, allowed only once no payment can still arrive for the old card
+    (`receiving_open`), so no current or late payment is attributed to the new card. Without
+    it the old card keeps its SMS route for its own attempts and the new card needs its own.
+    """
+    from flexvpn.admin_directory import ManagementError
+    from flexvpn.sms_config import move_destination_mappings, pipeline_lock
+
+    _authorize(session, actor)
+    if type(move_mappings) is not bool:
+        raise ValueError("Typed mapping choice required")
+    if move_mappings:
+        require_admin_permission(session, actor, PermissionCode.SMS_MANAGE)
+    reason = _route_reason(reason)
+    pipeline_lock(session)
+    old = _locked_destination(session, destination_id)
+    if old.replaced_at is not None:
+        raise ManagementError("already_replaced")
+    new_bank = bank_id or old.bank_id
+    if move_mappings and new_bank != old.bank_id:
+        raise ManagementError("mapping_bank_mismatch")
+    details = read_transfer_details(files, details_file_id)
+    digest = hashlib.sha256(details.number.get_secret_value().encode()).hexdigest()
+    if digest == old.transfer_fingerprint:
+        # The same number is the same card: correct its details instead.
+        raise ManagementError("same_number")
+    if move_mappings and receiving_open(session, old.id):
+        raise ManagementError("destination_receiving")
+    try:
+        with session.begin_nested():
+            new_id = create_destination(
+                session,
+                actor,
+                bank_id=new_bank,
+                kind="card",
+                details_file_id=details_file_id,
+                files=files,
+                priority=old.priority,
+            )
+    except IntegrityError:
+        # Another live card already has this number (`uq_destination_transfer_live`).
+        raise ManagementError("destination_exists") from None
+    session.add(
+        PaymentRouteChange(
+            kind="destination_replaced",
+            destination_id=old.id,
+            replacement_destination_id=new_id,
+            actor_admin_id=actor.admin_id,
+            reason=reason,
+        )
+    )
+    session.flush()
+    now = _clock(session)
+    old.is_active, old.payment_eligible = False, False
+    old.updated_at, old.replaced_at = now, now
+    session.flush()
+    if move_mappings:
+        move_destination_mappings(session, actor, old.id, new_id, reason=reason)
+    _event(session, actor, AuditAction.DESTINATION_REPLACED, AuditTarget.DESTINATION, old.id)
+    return new_id
+
+
+def destination_routes(session: Session) -> dict[UUID, dict[str, UUID | None]]:
+    """Replacement links for the card list: what each card replaced and was replaced by."""
+    links: dict[UUID, dict[str, UUID | None]] = {}
+    for change in session.scalars(
+        select(PaymentRouteChange).where(PaymentRouteChange.kind == "destination_replaced")
+    ):
+        assert change.destination_id is not None
+        assert change.replacement_destination_id is not None
+        links.setdefault(change.destination_id, {})["replaced_by"] = (
+            change.replacement_destination_id
+        )
+        links.setdefault(change.replacement_destination_id, {})["replaces"] = change.destination_id
+    return links

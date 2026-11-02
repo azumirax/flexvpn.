@@ -96,6 +96,9 @@ const WRITE = [
   "roles/{id}/archive", "roles/{id}/restore", "assets/{id}/restore", "assets/{id}/label",
   // Stage 5 (spec §6.3, G5): reverse one mistaken manual cash or promotional grant exactly.
   "customer-controls/wallet-adjustments/{id}/reverse",
+  // Stage 5 (spec §6.3): correct or replace a card (G1); copy or move an SMS mapping (G2).
+  "payments/destinations/{id}/details", "payments/destinations/{id}/replace",
+  "payments/mappings/{id}/copy",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
