@@ -6,6 +6,9 @@
 > using the proposed safe actions below; G1, G2 and G5 wait for the owner's confirmation of those
 > designs (roadmap OD-4). G11 stays intentional. The roadmap's capability matrix (stage 5A)
 > supersedes the open rows of this audit.
+>
+> **Update 2026-11-02.** The owner approved G1, G2 and G5 and dropped G14 (spec §6.3). The open
+> rows are now tracked in [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md).
 
 ## 1. Scope, method and legend
 

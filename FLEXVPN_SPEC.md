@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.11 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2) | Updated: 2026-11-01
+Version: 1.12 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3) | Updated: 2026-11-02
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -502,6 +502,46 @@ Approved by the owner on 2026-11-01. Plan: `docs/ROADMAP_20261101.md` stage 5.
 - Scope: capabilities the backend supports. Features not yet built in the backend (Q46
   campaigns/lotteries, Q51 segments, Q63 abuse rules) remain requirements outside this
   amendment.
+
+### 6.3 Owner amendment 2026-11-02: Stage 5 decisions
+Approved by the owner on 2026-11-02 with the Stage 5 implementation request. It adds to §6.2.
+- **Complete administration is a release requirement.** Everything that can logically be
+  changed, removed, disabled, archived or restored from the panel gets that control. Examples:
+  bank cards (card number, bank, account holder name), SMS mappings and devices, payment
+  settings, products, plans, categories, stock and prices, roles and permissions, media, messages
+  and bot settings. A simple correction (for example a wrongly typed card holder name, or a card
+  whose number changed) must never need direct database or server work. The capability matrix
+  (`docs/ADMIN_CAPABILITY_MATRIX.md`) lists every row; the project is not declared complete while
+  a row has an open gap without a documented reason. Stage 5 builds the backend, API and BFF;
+  stage 6 builds the panel controls.
+- **Change follows the nature of the data.** Plain data without history may be edited or
+  physically deleted. Data with history is disabled, archived, restored or replaced by a new
+  version. Financial records, transactions, receipts, the ledger and audit records keep their
+  history and are corrected only by new, traceable operations, never by destructive deletion.
+- **G14 is dropped.** No admin session list or per-session revoke is built in stage 5 or 6.
+  Authentication, logout and the existing security behavior stay unchanged.
+- **G1 approved (card correction and replacement).** Card details are corrected from the panel by
+  replacing the card with a new version: the old card row and its payment history stay intact,
+  the stored card number is reused unless a new number is given, and a new number is validated
+  like a new card. The replacement is refused while the old card can still receive money for an
+  open attempt, so no current payment, bank SMS or earlier transaction is attributed to the new
+  card; anything ambiguous goes to safe manual review, never to a wrong automatic approval. The
+  database change is minimal: at most one live card per card number, enforced by the database.
+- **G2 approved (SMS mapping copy or move).** A mapping is copied or moved to another device, SIM
+  or card with the stored account hash, atomically, with audit and idempotency. Conflicting
+  enabled mappings are refused so they can never approve a payment wrongly. Re-typing the account
+  digits is no longer a proof step.
+- **G5 approved (reversal of a mistaken credit).** One selected cash or promotional grant is
+  reversed exactly and completely; other credits are untouched. The ledger and the grant state
+  change together in one transaction. Spent, held or expired credit is never reversed unsafely;
+  negative balances, double reversal and history changes are impossible. Existing ledger and
+  grant mechanisms are reused; no new financial engine.
+- **G4:** a role is archived only while no admin holds it, safe against a concurrent assignment;
+  the owner role is never archived; archived roles can be restored; roles are never deleted.
+- **Settings parity (stage 5E):** business settings that exist only in the environment become
+  versioned panel settings. Precedence: an explicitly set environment value, then the published
+  panel value, then the default. Secrets and sensitive infrastructure values never move to the
+  panel.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.
