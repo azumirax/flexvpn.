@@ -873,6 +873,7 @@ async def show_wallet(
         "zero_cash": "صفر کردن نقدی",
         "zero_promotional": "صفر کردن هدیه",
         "zero_all": "صفر کردن کامل",
+        "grant_reversal": "برگشت اعتبار اشتباه",
     }
     lines = [
         "<b>کیف پول مشتری</b>",

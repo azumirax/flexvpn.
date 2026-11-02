@@ -117,6 +117,20 @@ def adjust_wallet(
     return Reference(id=controls.adjust_wallet(session, actor, key=key, data=data))
 
 
+@router.post("/wallet-adjustments/{event_id}/reverse", response_model=Reference)
+def reverse_wallet_adjustment(
+    event_id: UUID,
+    data: controls.AdjustmentReversalInput,
+    key: Key,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    """G5: reverse one mistaken manual cash or promotional grant exactly (spec §6.3)."""
+    return Reference(
+        id=controls.reverse_wallet_adjustment(session, actor, event_id, key=key, data=data)
+    )
+
+
 @router.get("/promotional-grants/{user_id}")
 def grants(
     user_id: UUID, session: Database, actor: CurrentAdmin, limit: int = Query(100, ge=1, le=500)

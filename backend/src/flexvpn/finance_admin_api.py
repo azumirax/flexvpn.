@@ -1277,6 +1277,15 @@ def wallet_view(session: Session, actor: AdminActor, user_id: UUID) -> dict[str,
     sources["promotional"]["available_rial"] = min(
         sources["promotional"]["available_rial"], promotional_available(session, user_id)
     )
+    reversals = {
+        str(e.details.get("reverses_event_id")): e.id
+        for e in session.scalars(
+            select(CustomerControlEvent).where(
+                CustomerControlEvent.user_id == user_id,
+                CustomerControlEvent.action == "grant_reversal",
+            )
+        )
+    }
     return {
         "customer": _customers(session, [user_id])[user_id],
         "cash": sources["cash"],
@@ -1302,6 +1311,8 @@ def wallet_view(session: Session, actor: AdminActor, user_id: UUID) -> dict[str,
                 "details": e.details,
                 "actor_admin_id": e.actor_admin_id,
                 "created_at": e.created_at,
+                # G5: the reversal event of a manual grant, if it was reversed.
+                "reversed_by_event_id": reversals.get(str(e.id)),
             }
             for e in session.scalars(
                 select(CustomerControlEvent)
@@ -1314,6 +1325,7 @@ def wallet_view(session: Session, actor: AdminActor, user_id: UUID) -> dict[str,
                             "zero_cash",
                             "zero_promotional",
                             "zero_all",
+                            "grant_reversal",
                         )
                     ),
                 )
