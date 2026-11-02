@@ -82,6 +82,8 @@ p { margin: .3rem 0; color: #2e5368; }
 .amount small { color: var(--muted); }
 .amount b { font-size: 1.85rem; color: var(--primary); letter-spacing: .02em; }
 .amount b span { font-size: .95rem; color: var(--muted); font-weight: 600; }
+/* Stage 3D: the toman equivalent sits under the primary rial amount, smaller and subdued. */
+.amount .equivalent { font-size: .9rem; color: var(--muted); margin-top: -.1rem; }
 .destination { display: grid; gap: .6rem; }
 .bank { display: flex; align-items: center; gap: .7rem; }
 .bank img, .bank-fallback { width: 2.5rem; height: 2.5rem; border-radius: .75rem; object-fit: contain; background: #fff; border: 1px solid #e1eef6; }
