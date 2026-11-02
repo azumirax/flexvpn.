@@ -39,6 +39,7 @@ from flexvpn.models import (
     SmsDestinationMapping,
     SmsProcessing,
 )
+from flexvpn.payment_matching import reevaluate_attempt
 
 pytestmark = pytest.mark.integration
 
@@ -551,3 +552,147 @@ def test_route_changes_need_their_permissions(engine, setup, sms_setup, phase2_o
                 expected_enabled=True,
                 reason="x",
             )
+
+
+class Lowest:
+    """Deterministic quotes: the lowest free uplift, so two cards quote the same amount."""
+
+    def choice(self, values):
+        return min(values)
+
+
+def test_historical_sms_keeps_its_card_after_a_route_move(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    """Spec §6.3 (G1/G2): re-evaluation never re-attributes an SMS through the current mapping.
+
+    The credit reached card X while the account was mapped to X. After the route moves to Y,
+    a receipt for X's attempt re-evaluates that SMS: it must stay X's evidence and settle X's
+    attempt, never Y's attempt of the same amount.
+    """
+    owner = phase2_owner.principal
+    monkeypatch.setattr(payments, "QUOTE_RANDOM", Lowest())
+    with Session(engine) as s, s.begin():
+        y = payment_config.create_destination(
+            s,
+            owner,
+            bank_id=setup.bank,
+            kind="card",
+            details_file_id=stage(setup, OTHER_CARD),
+            files=setup.files,
+        )
+        payment_config.set_destination_state(
+            s,
+            owner,
+            setup.destination,
+            is_active=True,
+            payment_eligible=False,
+            expected=(True, True, 0),
+        )
+    _, on_y = new_attempt(engine, data, monkeypatch)
+    with Session(engine) as s, s.begin():
+        payment_config.set_destination_state(
+            s,
+            owner,
+            setup.destination,
+            is_active=True,
+            payment_eligible=True,
+            expected=(True, False, 0),
+        )
+    _, on_x = new_attempt(engine, data, monkeypatch)
+    with Session(engine) as s:
+        assert attempt_of(s, on_y).destination_id == y
+        assert attempt_of(s, on_x).destination_id == setup.destination
+    assert on_x.expected_amount_rial == on_y.expected_amount_rial
+    submit(engine, setup, data, on_y, key="receipt-y", content=RECEIPT + b"y")
+    event = deliver(engine, setup, sms_setup, raw=raw_event(body=body(on_x.expected_amount_rial)))
+    assert outcome(engine, event).destination_id == setup.destination
+    quiet(monkeypatch)
+    move = {
+        "device_id": sms_setup,
+        "sim_number": 1,
+        "destination_id": y,
+        "move": True,
+        "expected_enabled": True,
+        "reason": "Account now pays into card Y",
+    }
+    with Session(engine) as s, s.begin():
+        source = s.scalar(select(SmsDestinationMapping.id))
+        # The credit made X's attempt a review candidate: the undecided review keeps X receiving.
+        refused("destination_receiving", sms_config.copy_mapping, s, owner, source, **move)
+    # Defence in depth: even if a route moved anyway, re-evaluation keeps the SMS on X.
+    monkeypatch.setattr(payment_config, "receiving_open", lambda session, destination: False)
+    with Session(engine) as s, s.begin():
+        sms_config.copy_mapping(s, owner, source, **move)
+    submit(engine, setup, data, on_x, key="receipt-x", content=RECEIPT + b"x")
+    with Session(engine) as s, s.begin():
+        reevaluate_attempt(s, attempt_of(s, on_x).id)
+    result = outcome(engine, event)
+    assert result.destination_id == setup.destination
+    with Session(engine) as s:
+        assert attempt_of(s, on_x).status == "accepted"
+        assert attempt_of(s, on_y).status != "accepted"
+
+
+def test_an_undecided_review_keeps_the_card_receiving(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    """A late receipt waiting for its decision still blocks moving the card's SMS route."""
+    from test_payments import expired
+
+    owner = phase2_owner.principal
+    _, old = expired(engine, data, phase2_owner)
+    with Session(engine) as s, s.begin():
+        payments.create_late_claim(s, data.actor, old.public_token, key="late-claim")
+    submit(engine, setup, data, old, key="late-receipt", kind="late")
+    with Session(engine) as s, s.begin():
+        reevaluate_attempt(s, attempt_of(s, old).id)
+        assert attempt_of(s, old).status == "expired"
+    quiet(monkeypatch)
+    with Session(engine) as s, s.begin():
+        assert payment_config.receiving_open(s, setup.destination)
+        refused("destination_receiving", replace, s, setup, owner, setup.destination, move=True)
+
+
+def test_concurrent_mapping_moves_have_one_winner(engine, setup, data, sms_setup, phase2_owner):
+    """G2: two admins moving the same mapping at once: one move, one stale refusal."""
+    owner = phase2_owner.principal
+    key_file = sms_config.store_signing_key(
+        setup.files, SecretStr("concurrent-synthetic-signing-key-0123456789")
+    )
+    with Session(engine) as s, s.begin():
+        phones = [
+            sms_config.save_device(
+                s, owner, external_id=f"phone-{n}", label=f"Phone {n}", signing_key_file_id=key_file
+            )
+            for n in (1, 2)
+        ]
+        source = s.scalar(select(SmsDestinationMapping.id))
+    barrier = Barrier(2)
+
+    def run(phone):
+        barrier.wait()
+        try:
+            with Session(engine) as s, s.begin():
+                sms_config.copy_mapping(
+                    s,
+                    owner,
+                    source,
+                    device_id=phone,
+                    sim_number=1,
+                    destination_id=setup.destination,
+                    move=True,
+                    expected_enabled=True,
+                    reason="Phone replaced",
+                )
+            return "moved"
+        except Stale:
+            return "stale"
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(run, phones)) == ["moved", "stale"]
+    with Session(engine) as s:
+        enabled = [m for m in s.scalars(select(SmsDestinationMapping)) if m.enabled]
+        # Exactly one route stays enabled for the account: never two, never none.
+        assert len(enabled) == 1 and enabled[0].device_id in phones
+        assert s.scalar(select(func.count()).select_from(PaymentRouteChange)) == 1

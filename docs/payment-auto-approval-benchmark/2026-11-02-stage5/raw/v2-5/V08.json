@@ -1,0 +1,77 @@
+{
+ "id": "V08",
+ "group": "telemetry",
+ "title": "device disabled by an admin before the SMS",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500711,
+   "uplift": 710,
+   "base": 500001,
+   "destination": "bcd2f6d1-10ea-431e-aa0d-5ef8cbac4ec8",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "outcome": "INGEST_REJECTED:GatewayRejected"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "bcd2f6d1-10ea-431e-aa0d-5ef8cbac4ec8"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 28.77,
+   "statements": 25
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS",
+    "NO_SMS_ROUTE"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 1
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {},
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

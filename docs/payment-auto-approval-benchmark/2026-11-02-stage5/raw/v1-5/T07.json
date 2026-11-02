@@ -1,0 +1,88 @@
+{
+ "id": "T07",
+ "group": "ambiguous",
+ "title": "reuse at deadline: bank minute spans old and new owner",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "45eea1a1-7e8e-493b-b9a2-99ecfc73718e",
+   "deadline": 920.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 950,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "45eea1a1-7e8e-493b-b9a2-99ecfc73718e",
+   "deadline": 1850.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 955,
+   "sms": 958,
+   "event": "209ba464-005e-41bb-96c4-81f4c092951e",
+   "processed": true,
+   "ms": 69.79,
+   "statements": 47,
+   "reasons": [
+    "MULTIPLE_CANDIDATES"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "Y": {
+   "processed": true,
+   "ms": 52.67,
+   "statements": 43
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "MULTIPLE_CANDIDATES"
+   ]
+  },
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "MULTIPLE_CANDIDATES"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0,
+  "Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

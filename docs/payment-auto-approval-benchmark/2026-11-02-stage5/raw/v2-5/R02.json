@@ -1,0 +1,62 @@
+{
+ "id": "R02",
+ "group": "reconcile",
+ "title": "two admins reconcile the same credit at once",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {},
+ "transfers": {
+  "u4010": {
+   "owner": null,
+   "tau": 60,
+   "sms": 65,
+   "event": "628715ca-e1f7-466b-8f19-e02527eb6034",
+   "processed": true,
+   "ms": 41.08,
+   "statements": 30,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "RECONCILED",
+   "links": 0,
+   "outcome": "RECONCILED:U"
+  }
+ },
+ "decisions": {
+  "race": [
+   "conflict:evidence_consumed",
+   "ok"
+  ]
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 0,
+ "cards": [
+  "c6c304eb-a770-4c6c-a6d6-42331a97323f"
+ ],
+ "reconciliations": {},
+ "customers": {
+  "U": "f5e93f50-88d0-41df-958f-7bab3bc0f8c5"
+ },
+ "stuck_jobs": 0,
+ "settlements": {},
+ "wallet_cash": {
+  "U": 40100
+ },
+ "reconciled_counts": {
+  "u4010": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

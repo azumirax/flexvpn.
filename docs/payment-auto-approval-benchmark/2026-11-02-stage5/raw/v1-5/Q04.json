@@ -1,0 +1,69 @@
+{
+ "id": "Q04",
+ "group": "quote",
+ "title": "existing +5/+5/+15 policy: 3 amounts, 5 overlapping orders",
+ "fixture_version": "2026-10-20.1",
+ "policy": "old",
+ "quotes": {
+  "A": {
+   "ok": true,
+   "at": 10,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "c2ad99f7-3748-455e-b3b7-98c7c793a3d7",
+   "deadline": 910.0
+  },
+  "B": {
+   "ok": true,
+   "at": 20,
+   "amount": 500101,
+   "uplift": 100,
+   "base": 500001,
+   "destination": "c2ad99f7-3748-455e-b3b7-98c7c793a3d7",
+   "deadline": 920.0
+  },
+  "C": {
+   "ok": true,
+   "at": 30,
+   "amount": 500151,
+   "uplift": 150,
+   "base": 500001,
+   "destination": "c2ad99f7-3748-455e-b3b7-98c7c793a3d7",
+   "deadline": 930.0
+  },
+  "D": {
+   "ok": false,
+   "at": 40,
+   "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+  },
+  "E": {
+   "ok": false,
+   "at": 50,
+   "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+  }
+ },
+ "transfers": {},
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 6,
+ "stuck_jobs": 0,
+ "settlements": {
+  "A": 0,
+  "B": 0,
+  "C": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

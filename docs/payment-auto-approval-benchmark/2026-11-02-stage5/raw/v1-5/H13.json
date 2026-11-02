@@ -1,0 +1,385 @@
+{
+ "id": "H13",
+ "group": "eligible",
+ "title": "10 overlapping buyers all pay",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "N0": {
+   "ok": true,
+   "at": 5,
+   "amount": 500941,
+   "uplift": 940,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 905.0
+  },
+  "N1": {
+   "ok": true,
+   "at": 10,
+   "amount": 500261,
+   "uplift": 260,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 910.0
+  },
+  "N2": {
+   "ok": true,
+   "at": 15,
+   "amount": 500701,
+   "uplift": 700,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 915.0
+  },
+  "N3": {
+   "ok": true,
+   "at": 20,
+   "amount": 500131,
+   "uplift": 130,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 920.0
+  },
+  "N4": {
+   "ok": true,
+   "at": 25,
+   "amount": 500681,
+   "uplift": 680,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 925.0
+  },
+  "N5": {
+   "ok": true,
+   "at": 30,
+   "amount": 500091,
+   "uplift": 90,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 930.0
+  },
+  "N6": {
+   "ok": true,
+   "at": 35,
+   "amount": 500231,
+   "uplift": 230,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 935.0
+  },
+  "N7": {
+   "ok": true,
+   "at": 40,
+   "amount": 500811,
+   "uplift": 810,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 940.0
+  },
+  "N8": {
+   "ok": true,
+   "at": 45,
+   "amount": 500321,
+   "uplift": 320,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 945.0
+  },
+  "N9": {
+   "ok": true,
+   "at": 50,
+   "amount": 500921,
+   "uplift": 920,
+   "base": 500001,
+   "destination": "bf8e0d41-2f40-463d-a0b8-1a86e27e9a6b",
+   "deadline": 950.0
+  }
+ },
+ "transfers": {
+  "pay-N0": {
+   "owner": "N0",
+   "tau": 180,
+   "sms": 183,
+   "event": "a6d6f210-42cd-4daf-92c2-fcfca8cf99c6",
+   "processed": true,
+   "ms": 63.12,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N0",
+   "settled_deadline": 905.0
+  },
+  "pay-N1": {
+   "owner": "N1",
+   "tau": 186,
+   "sms": 189,
+   "event": "fdd8c4e8-eeb3-4bc3-ba5b-0678609f0618",
+   "processed": true,
+   "ms": 43.57,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N1",
+   "settled_deadline": 910.0
+  },
+  "pay-N2": {
+   "owner": "N2",
+   "tau": 192,
+   "sms": 195,
+   "event": "7fa07537-705b-4ae0-aed6-a7b6b308dcad",
+   "processed": true,
+   "ms": 46.81,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N2",
+   "settled_deadline": 915.0
+  },
+  "pay-N3": {
+   "owner": "N3",
+   "tau": 198,
+   "sms": 201,
+   "event": "c6301eea-5699-4047-8dff-90461d5b527a",
+   "processed": true,
+   "ms": 39.0,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N3",
+   "settled_deadline": 920.0
+  },
+  "pay-N4": {
+   "owner": "N4",
+   "tau": 204,
+   "sms": 207,
+   "event": "ce208be6-c53e-4256-92ec-42b3cd347e7c",
+   "processed": true,
+   "ms": 38.99,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N4",
+   "settled_deadline": 925.0
+  },
+  "pay-N5": {
+   "owner": "N5",
+   "tau": 210,
+   "sms": 213,
+   "event": "37e0e9b4-1e6f-47b1-a674-206563a82aea",
+   "processed": true,
+   "ms": 42.17,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N5",
+   "settled_deadline": 930.0
+  },
+  "pay-N6": {
+   "owner": "N6",
+   "tau": 216,
+   "sms": 219,
+   "event": "cc54950f-0351-4a0f-a49a-abcc4b188baa",
+   "processed": true,
+   "ms": 39.87,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N6",
+   "settled_deadline": 935.0
+  },
+  "pay-N7": {
+   "owner": "N7",
+   "tau": 222,
+   "sms": 225,
+   "event": "e3b47b44-89e4-4a68-8766-63c0c3bea8b5",
+   "processed": true,
+   "ms": 50.05,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N7",
+   "settled_deadline": 940.0
+  },
+  "pay-N8": {
+   "owner": "N8",
+   "tau": 228,
+   "sms": 231,
+   "event": "fac897fe-73f3-42f8-b353-cf85e9368729",
+   "processed": true,
+   "ms": 48.45,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N8",
+   "settled_deadline": 945.0
+  },
+  "pay-N9": {
+   "owner": "N9",
+   "tau": 234,
+   "sms": 237,
+   "event": "2349597a-6e18-4e5a-9ee8-ba0b3abe9bd9",
+   "processed": true,
+   "ms": 52.42,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:N9",
+   "settled_deadline": 950.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "N0": "ok",
+  "N1": "ok",
+  "N2": "ok",
+  "N3": "ok",
+  "N4": "ok",
+  "N5": "ok",
+  "N6": "ok",
+  "N7": "ok",
+  "N8": "ok",
+  "N9": "ok"
+ },
+ "claims": {},
+ "ticks": 20,
+ "reevaluate": {
+  "N0": {
+   "processed": true,
+   "ms": 320.38,
+   "statements": 310
+  },
+  "N1": {
+   "processed": true,
+   "ms": 285.07,
+   "statements": 292
+  },
+  "N2": {
+   "processed": true,
+   "ms": 229.93,
+   "statements": 274
+  },
+  "N3": {
+   "processed": true,
+   "ms": 189.13,
+   "statements": 256
+  },
+  "N4": {
+   "processed": true,
+   "ms": 198.7,
+   "statements": 238
+  },
+  "N5": {
+   "processed": true,
+   "ms": 152.52,
+   "statements": 220
+  },
+  "N6": {
+   "processed": true,
+   "ms": 171.98,
+   "statements": 202
+  },
+  "N7": {
+   "processed": true,
+   "ms": 147.14,
+   "statements": 184
+  },
+  "N8": {
+   "processed": true,
+   "ms": 149.67,
+   "statements": 166
+  },
+  "N9": {
+   "processed": true,
+   "ms": 126.28,
+   "statements": 148
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "N0": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N1": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N2": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N3": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N4": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N5": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N6": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N7": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N8": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "N9": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "N0": 1,
+  "N1": 1,
+  "N2": 1,
+  "N3": 1,
+  "N4": 1,
+  "N5": 1,
+  "N6": 1,
+  "N7": 1,
+  "N8": 1,
+  "N9": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}
