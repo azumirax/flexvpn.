@@ -527,6 +527,9 @@ Approved by the owner on 2026-11-02 with the Stage 5 implementation request. It 
   open attempt, so no current payment, bank SMS or earlier transaction is attributed to the new
   card; anything ambiguous goes to safe manual review, never to a wrong automatic approval. The
   database change is minimal: at most one live card per card number, enforced by the database.
+  A bank SMS keeps the card it was resolved to when it was received; a later mapping move or card
+  replacement never re-attributes historical SMS through the current mapping (owner, 2026-11-02),
+  and correcting card details never rewrites earlier payments.
 - **G2 approved (SMS mapping copy or move).** A mapping is copied or moved to another device, SIM
   or card with the stored account hash, atomically, with audit and idempotency. Conflicting
   enabled mappings are refused so they can never approve a payment wrongly. Re-typing the account

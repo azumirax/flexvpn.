@@ -472,6 +472,23 @@ API and BFF; screen in stage 6; not deployed).** Owner decision: spec §6.3.
   a restart; messages already scheduled keep their time (spec §4.8).
 - Evidence: `test_chat_retention_settings.py`; `test_stage4b_retention.py` unchanged and passing.
 
+**Stage 5 supplement — G1/G2 attribution hardening and coverage (2026-11-02; owner's supplementary
+requirements; not deployed).**
+- Historical SMS: `payment_matching.evaluate` keeps the card an SMS was resolved to when first
+  processed; only an SMS that never resolved (unmapped or ambiguous) is resolved again. Before,
+  re-evaluation (a receipt, the worker's `payment.reevaluate`, or an admin acceptance through
+  `reevaluate_amount`) recomputed the card from the current mappings, so after a mapping move an
+  older SMS could be re-attributed to another card. Regression test
+  `test_historical_sms_keeps_its_card_after_a_route_move` fails on the previous code.
+- `payment_config.receiving_open` also counts an undecided review on the card (a late receipt or
+  an SMS candidate on an expired attempt), so a route move waits for that decision
+  (`test_an_undecided_review_keeps_the_card_receiving`).
+- Coverage: concurrent moves of one mapping (one winner, one `stale`, never two routes) and an
+  archived role refused in admin creation (`test_admin_core.py`).
+- Payment benchmarks re-run (AGENTS.md rule 11):
+  [2026-11-02-stage5](payment-auto-approval-benchmark/2026-11-02-stage5/README.md) — v1 54/61
+  (AUTO 43/43) and v2 38/38 (AUTO 26/26), every scenario unchanged.
+
 **Open owner decisions:** OD-5 in the roadmap §8 (OD-1 to OD-4 decided).
 
 ## Bank SMS, attribution, cards and phone connectivity (Issues #40–#44) — 2026-10-21 — MERGED (PR #47, `main` `94c4b33`, 2026-10-22)

@@ -1,0 +1,73 @@
+{
+ "id": "T04",
+ "group": "ambiguous",
+ "title": "transfer 15 s after deadline in the deadline minute",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 30,
+   "amount": 500941,
+   "uplift": 940,
+   "base": 500001,
+   "destination": "6a0934f7-1323-4745-8777-3ab05d7e6762",
+   "deadline": 930.0
+  }
+ },
+ "transfers": {
+  "late": {
+   "owner": "X",
+   "tau": 945,
+   "sms": 950,
+   "event": "35b916f9-3909-484b-abff-fd2a8753eef6",
+   "processed": true,
+   "ms": 66.61,
+   "statements": 49,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "BANK_TIME_AT_DEADLINE"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 32.04,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "BANK_TIME_AT_DEADLINE"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

@@ -27,6 +27,7 @@ from flexvpn.models import (
     BankDestination,
     PaymentAttempt,
     PaymentPolicyVersion,
+    PaymentReview,
     PaymentRouteChange,
 )
 from flexvpn.storage import FileService
@@ -353,9 +354,18 @@ def receiving_open(session: Session, destination_id: UUID) -> bool:
     """True while the card can still be paid for an attempt quoted on it.
 
     An attempt counts until its deadline plus the longer of its own policy's SMS grace and
-    late-claim windows, and while a submitted receipt still waits for its decision. Moving the
-    card's SMS route before then could hand that payment's SMS to another card.
+    late-claim windows, and while a submitted receipt still waits for its decision (also after
+    the attempt expired). Moving the card's SMS route before then could hand that payment's SMS
+    to another card.
     """
+    pending_review = (
+        select(PaymentReview.id)
+        .join(PaymentAttempt, PaymentAttempt.id == PaymentReview.attempt_id)
+        .where(PaymentAttempt.destination_id == destination_id, PaymentReview.decision.is_(None))
+        .limit(1)
+    )
+    if session.scalar(pending_review) is not None:
+        return True
     horizon = func.greatest(
         PaymentPolicyVersion.sms_grace_seconds, PaymentPolicyVersion.late_window_seconds
     )
