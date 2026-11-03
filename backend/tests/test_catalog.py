@@ -269,9 +269,15 @@ def test_database_protects_all_snapshot_fields(
 
 @pytest.mark.parametrize("model", [ProductCategory, Product, ProductVersion])
 def test_no_catalog_hard_delete(engine: Engine, owner: IssuedAdminSession, model: type) -> None:
+    """Catalog rows with history are never deleted by the database (Issue #78, spec §6.4: only a
+    row without history is deleted, and the current version never)."""
     with Session(engine) as session, session.begin():
         seed(session, owner)
-    with Session(engine) as session, pytest.raises(DBAPIError, match="retained"), session.begin():
+    with (
+        Session(engine) as session,
+        pytest.raises(DBAPIError, match="foreign key|current product version"),
+        session.begin(),
+    ):
         session.execute(delete(model))
 
 
@@ -450,9 +456,10 @@ def test_admin_api_and_immutable_http_surface(
     assert browser.get(f"{base}/versions/{vid}").status_code == 200
     assert len(browser.get(f"{base}/products/{pid}/versions").json()) == 1
     assert browser.get(f"{base}/categories/{cid}/products").json() == []
-    assert (
-        len(browser.get(f"{base}/categories/{cid}/products?include_unavailable=true").json()) == 1
-    )
+    # Issue #78 (spec §6.4): archived rows appear only through the archive filter.
+    assert browser.get(f"{base}/categories/{cid}/products?include_unavailable=true").json() == []
+    archived = f"{base}/categories/{cid}/products?include_unavailable=true&include_archived=true"
+    assert len(browser.get(archived).json()) == 1
     assert browser.get(f"{base}/versions/{uuid4()}").status_code == 404
     assert browser.post(f"{base}/categories", json={"name": "csrf"}).status_code == 403
     browser.cookies.clear()

@@ -4,7 +4,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -12,6 +12,7 @@ from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.models import Product, ProductCategory, ProductVersion
+from flexvpn.removal import RemovalPlan, check_expected, count, guarded_delete, history_free
 from flexvpn.traffic_units import NEW_UNIT
 
 
@@ -541,3 +542,254 @@ def product_readiness(session: Session, actor: AuthenticatedAdmin) -> list[dict[
             }
         )
     return result
+
+
+# ------------------------------------------ Issue #78 R6–R8 (spec §6.4): remove, restore, move
+
+
+def _blocked(plan: RemovalPlan, archived: bool) -> RemovalPlan:
+    if plan.outcome == "archive" and archived:
+        return RemovalPlan(plan.outcome, plan.counts, plan.effects, "already_archived")
+    return plan
+
+
+def category_removal_plan(session: Session, category_id: UUID) -> RemovalPlan:
+    """R6: delete an empty category; archive one with products (never a cascade)."""
+    category = session.get(ProductCategory, category_id)
+    if category is None:
+        raise LookupError("Category not found")
+    counts = {"products": count(session, Product, Product.category_id == category_id)}
+    if history_free(counts, "products"):
+        return RemovalPlan("delete", counts)
+    plan = RemovalPlan("archive", counts, ("products_kept", "history_kept"))
+    return _blocked(plan, category.state == Availability.ARCHIVED)
+
+
+def remove_category(
+    session: Session, actor: AuthenticatedAdmin, category_id: UUID, *, expected_outcome: str
+) -> str:
+    _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
+    category = _category(session, category_id)
+    plan = category_removal_plan(session, category_id)
+    check_expected(plan, expected_outcome)
+    if plan.outcome == "archive":
+        category.state = Availability.ARCHIVED
+        session.flush()
+        _event(session, actor, AuditAction.CATEGORY_ARCHIVED, AuditTarget.CATEGORY, category.id)
+        return "archived"
+    guarded_delete(session, lambda: session.delete(category))
+    _event(session, actor, AuditAction.CATEGORY_DELETED, AuditTarget.CATEGORY, category_id)
+    return "deleted"
+
+
+def restore_category(
+    session: Session, actor: AuthenticatedAdmin, category_id: UUID
+) -> ProductCategory:
+    """G11 replaced: an archived category comes back disabled, never straight to sale."""
+    from flexvpn.admin_directory import ManagementError
+
+    _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
+    category = _category(session, category_id)
+    if category.state != Availability.ARCHIVED:
+        raise ManagementError("not_archived")
+    category.state = Availability.DISABLED
+    session.flush()
+    _event(session, actor, AuditAction.CATEGORY_RESTORED, AuditTarget.CATEGORY, category.id)
+    return category
+
+
+def product_removal_plan(session: Session, product_id: UUID) -> RemovalPlan:
+    """R7: delete a product with no version, order, offer, stock or sale history; else archive."""
+    from flexvpn.models import CheckoutOffer, ProductInventory, ProviderSaleHealth, ServiceOrder
+
+    product = session.get(Product, product_id)
+    if product is None:
+        raise LookupError("Product not found")
+    counts = {
+        "versions": count(session, ProductVersion, ProductVersion.product_id == product_id),
+        "orders": count(session, ServiceOrder, ServiceOrder.product_id == product_id),
+        "offers": count(session, CheckoutOffer, CheckoutOffer.product_id == product_id),
+        "inventory": count(session, ProductInventory, ProductInventory.product_id == product_id),
+        "sale_health": count(
+            session, ProviderSaleHealth, ProviderSaleHealth.product_id == product_id
+        ),
+    }
+    if history_free(counts, *counts):
+        return RemovalPlan("delete", counts)
+    plan = RemovalPlan("archive", counts, ("history_kept", "orders_kept"))
+    return _blocked(plan, product.state == Availability.ARCHIVED)
+
+
+def remove_product(
+    session: Session, actor: AuthenticatedAdmin, product_id: UUID, *, expected_outcome: str
+) -> str:
+    _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
+    product = _product(session, product_id)
+    plan = product_removal_plan(session, product_id)
+    check_expected(plan, expected_outcome)
+    if plan.outcome == "archive":
+        product.state = Availability.ARCHIVED
+        session.flush()
+        _event(session, actor, AuditAction.PRODUCT_ARCHIVED, AuditTarget.PRODUCT, product.id)
+        return "archived"
+    guarded_delete(session, lambda: session.delete(product))
+    _event(session, actor, AuditAction.PRODUCT_DELETED, AuditTarget.PRODUCT, product_id)
+    return "deleted"
+
+
+def product_restore_blocker(session: Session, product: Product) -> str | None:
+    category = session.get(ProductCategory, product.category_id)
+    if category is None or category.state == Availability.ARCHIVED:
+        return "category_archived"
+    return None
+
+
+def restore_product(session: Session, actor: AuthenticatedAdmin, product_id: UUID) -> Product:
+    """G11 replaced: an archived product comes back disabled, after its category."""
+    from flexvpn.admin_directory import ManagementError
+
+    _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
+    product = _product(session, product_id)
+    if product.state != Availability.ARCHIVED:
+        raise ManagementError("not_archived")
+    _category(session, product.category_id)
+    blocker = product_restore_blocker(session, product)
+    if blocker is not None:
+        raise ManagementError(blocker)
+    product.state = Availability.DISABLED
+    session.flush()
+    _event(session, actor, AuditAction.PRODUCT_RESTORED, AuditTarget.PRODUCT, product.id)
+    return product
+
+
+def move_product(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    product_id: UUID,
+    *,
+    category_id: UUID,
+    expected_category_id: UUID,
+) -> Product:
+    """R7: move a product to another category. Orders and versions reference the product or
+    version, never the category, so nothing sold changes; only shop navigation does."""
+    from flexvpn.admin_directory import ManagementError, Stale
+
+    _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
+    product = _product(session, product_id)
+    if product.category_id != expected_category_id:
+        raise Stale()
+    if product.category_id == category_id:
+        raise ManagementError("unchanged")
+    if product.state == Availability.ARCHIVED:
+        raise ManagementError("product_archived")
+    target = _category(session, category_id)
+    if target.state == Availability.ARCHIVED:
+        raise ManagementError("category_archived")
+    product.category_id = category_id
+    session.flush()
+    _event(session, actor, AuditAction.PRODUCT_MOVED, AuditTarget.PRODUCT, product.id)
+    return product
+
+
+def _version_mappings(session: Session, version_id: UUID) -> list[UUID]:
+    from flexvpn.models import ProductProviderMapping
+
+    return list(
+        session.scalars(
+            select(ProductProviderMapping.id).where(
+                ProductProviderMapping.product_version_id == version_id
+            )
+        )
+    )
+
+
+def version_removal_plan(session: Session, version_id: UUID) -> RemovalPlan:
+    """R8: delete a version nothing ever used (nor its provider mappings); archive any other.
+
+    Removing the current version first withdraws the selection, as `select_version(None)`
+    does: the product stays disabled until another version is selected."""
+    from flexvpn.models import (
+        CheckoutOffer,
+        OrderProviderSelection,
+        ResellerPrice,
+        ServiceOrder,
+        SubscriptionTerm,
+    )
+
+    version = session.get(ProductVersion, version_id)
+    if version is None:
+        raise LookupError("Product version not found")
+    mappings = _version_mappings(session, version_id)
+    counts = {
+        "orders": count(session, ServiceOrder, ServiceOrder.product_version_id == version_id),
+        "offers": count(session, CheckoutOffer, CheckoutOffer.product_version_id == version_id),
+        "subscriptions": count(
+            session,
+            SubscriptionTerm,
+            or_(
+                SubscriptionTerm.product_version_id == version_id,
+                SubscriptionTerm.mapping_id.in_(mappings),
+            ),
+        ),
+        "reseller_prices": count(
+            session, ResellerPrice, ResellerPrice.product_version_id == version_id
+        ),
+        "selections": count(
+            session,
+            OrderProviderSelection,
+            or_(
+                OrderProviderSelection.product_version_id == version_id,
+                OrderProviderSelection.mapping_id.in_(mappings),
+            ),
+        ),
+    }
+    effects = ["current_withdrawn"] if version.is_current else []
+    if history_free(counts, *counts):
+        if mappings:
+            effects.append("provider_mappings_deleted")
+        return RemovalPlan("delete", {**counts, "provider_mappings": len(mappings)}, tuple(effects))
+    effects += ["orders_kept", "history_kept"]
+    plan = RemovalPlan("archive", counts, tuple(effects))
+    return _blocked(plan, version.availability == Availability.ARCHIVED)
+
+
+def remove_version(
+    session: Session, actor: AuthenticatedAdmin, version_id: UUID, *, expected_outcome: str
+) -> str:
+    from flexvpn.models import ProductProviderMapping
+
+    _authorize(session, actor, PermissionCode.PRICING_MANAGE)
+    version = session.get(ProductVersion, version_id)
+    if version is None:
+        raise LookupError("Product version not found")
+    # The product row serializes numbering and selection with publish/select.
+    product = _product(session, version.product_id)
+    version = session.get(ProductVersion, version_id, with_for_update=True, populate_existing=True)
+    assert version is not None
+    plan = version_removal_plan(session, version_id)
+    check_expected(plan, expected_outcome)
+    if version.is_current:
+        version.is_current = False
+        if product.state != Availability.ARCHIVED:
+            product.state = Availability.DISABLED
+        session.flush()
+        _event(session, actor, AuditAction.VERSION_SELECTED, AuditTarget.PRODUCT, product.id)
+    if plan.outcome == "archive":
+        version.availability = Availability.ARCHIVED
+        session.flush()
+        _event(
+            session, actor, AuditAction.VERSION_ARCHIVED, AuditTarget.PRODUCT_VERSION, version.id
+        )
+        return "archived"
+
+    def drop() -> None:
+        session.execute(
+            delete(ProductProviderMapping).where(
+                ProductProviderMapping.product_version_id == version_id
+            )
+        )
+        session.delete(version)
+
+    guarded_delete(session, drop)
+    _event(session, actor, AuditAction.VERSION_DELETED, AuditTarget.PRODUCT_VERSION, version_id)
+    return "deleted"

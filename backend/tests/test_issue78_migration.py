@@ -51,3 +51,46 @@ def test_0038_payment_sms_removal_round_trip_and_guarded_downgrade(engine, setup
     command.downgrade(CONFIG, "0037_chat_retention_settings")
     command.upgrade(CONFIG, "head")
     command.check(CONFIG)
+
+
+def test_0039_catalog_removal_round_trip_and_guarded_downgrade(engine, phase2_owner):
+    from catalog_fixtures import publish_version
+    from sqlalchemy.orm import Session
+
+    from flexvpn import catalog
+
+    owner = phase2_owner.principal
+    with Session(engine) as s, s.begin():
+        category = catalog.create_category(s, owner, catalog.CategoryInput(name="c")).id
+        product = catalog.create_product(s, owner, category, catalog.ProductInput(name="p")).id
+        first = publish_version(
+            s,
+            owner,
+            product,
+            catalog.VersionInput(
+                duration_days=30, traffic_bytes=2**30, selling_price_rials=10, cost_per_gb_rials=0
+            ),
+        ).id
+        publish_version(
+            s,
+            owner,
+            product,
+            catalog.VersionInput(
+                duration_days=31, traffic_bytes=2**30, selling_price_rials=10, cost_per_gb_rials=0
+            ),
+        )
+    head = version(engine)
+    command.downgrade(CONFIG, "0038_payment_sms_removal")
+    # 0038 still retains every catalog row.
+    with pytest.raises(DBAPIError, match="retained"), engine.begin() as c:
+        c.execute(text("DELETE FROM product_categories"))
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    with engine.begin() as c:
+        c.execute(
+            text("UPDATE product_versions SET availability = 'archived' WHERE id = :id"),
+            {"id": first},
+        )
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(CONFIG, "0038_payment_sms_removal")
+    assert version(engine) == head

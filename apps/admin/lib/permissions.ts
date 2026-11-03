@@ -139,6 +139,8 @@ const MESSAGES: Record<string, string> = {
   removal_dependency: "این مورد سابقه‌ای دارد که حذفش را ناممکن می‌کند؛ صفحه را تازه کنید تا گزینهٔ بایگانی پیشنهاد شود.",
   already_archived: "این مورد از قبل بایگانی است.",
   not_archived: "این مورد در بایگانی نیست.",
+  category_archived: "دستهٔ این پلن بایگانی است؛ ابتدا دسته را بازیابی کنید یا دستهٔ دیگری انتخاب کنید.",
+  product_archived: "این پلن بایگانی است؛ ابتدا آن را بازیابی کنید.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {
