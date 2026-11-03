@@ -633,3 +633,85 @@ def test_provider_api_contract(engine, data, phase2_owner, monkeypatch):
         assert client.get("/admin/providers/cutover-holds").status_code == 403
         assert client.get("/admin/providers/secret-slots").status_code == 200
     assert SecretStr
+
+
+def test_every_new_provider_endpoint_refuses_an_admin_without_providers_manage(
+    engine, data, phase2_owner, monkeypatch
+):
+    """RBAC is enforced on the server for each Issue #78 endpoint (hiding a control is not
+    authorization): a provider reader is refused and changes nothing."""
+    from fastapi.testclient import TestClient
+    from test_admin_core import as_admin, make_admin
+
+    from flexvpn.access import PermissionCode as P
+    from flexvpn.api import create_app
+
+    monkeypatch.setenv("FLEXVPN_ADMIN_SESSION_ORIGINS", '["https://admin.example.test"]')
+    reader, _ = make_admin(engine, [(P.PROVIDERS_READ, "global")])
+
+    def snapshot():
+        with Session(engine) as s:
+            rows = s.execute(
+                select(
+                    ProviderConnection.id,
+                    ProviderConnection.endpoint,
+                    ProviderConnection.enabled,
+                    ProviderConnection.new_services,
+                    ProviderConnection.archived_at,
+                    ProviderConnection.updated_at,
+                ).order_by(ProviderConnection.id)
+            ).all()
+            counts = [
+                s.scalar(select(func.count()).select_from(model))
+                for model in (
+                    ProviderCutover,
+                    ProviderConnectionEndpoint,
+                    CutoverFulfillmentHold,
+                    Product,
+                    AdminAuditLog,
+                )
+            ]
+            return rows, counts
+
+    with Session(engine) as s:
+        connection = first_connection(s)
+        connection_id, endpoint = connection.id, connection.endpoint
+    other = str(uuid4())
+    base = f"/admin/providers/connections/{connection_id}"
+    calls = [
+        ("GET", f"{base}/cutover", None),
+        ("POST", f"{base}/primary", {"expected_primary_id": str(connection_id), "reason": "r"}),
+        (
+            "POST",
+            f"{base}/endpoint",
+            {"endpoint": MOVED, "expected_endpoint": endpoint, "reason": "r"},
+        ),
+        ("GET", f"{base}/removal", None),
+        ("POST", f"{base}/remove", {"expected_outcome": "archive", "reason": "r"}),
+        ("POST", f"{base}/restore", {"reason": "r"}),
+        ("GET", f"{base}/plan-copies", None),
+        (
+            "POST",
+            "/admin/providers/plan-copies",
+            {"items": [{"product_id": other, "profile_id": other}]},
+        ),
+        ("GET", "/admin/providers/cutover-holds", None),
+        (
+            "POST",
+            f"/admin/providers/cutover-holds/{other}/deliver",
+            {"product_id": other, "profile_id": other, "customer_confirmed": False, "reason": "r"},
+        ),
+        ("POST", f"/admin/providers/cutover-holds/{other}/release", {"reason": "r"}),
+    ]
+    before = snapshot()
+    with TestClient(create_app(), base_url="https://api.example.test") as client:
+        as_admin(client, reader)
+        for index, (method, path, body) in enumerate(calls):
+            headers = {
+                "Origin": "https://admin.example.test",
+                "X-FlexVPN-CSRF": "1",
+                "Idempotency-Key": f"reader-{index}",
+            }
+            response = client.request(method, path, json=body, headers=headers)
+            assert response.status_code == 403, (method, path, response.text)
+    assert snapshot() == before
