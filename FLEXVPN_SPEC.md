@@ -9,7 +9,7 @@ tracked in docs/IMPLEMENTATION_STATUS.md; section 4.1 governs Phase 3-C payment 
 - Brand: **FlexVPN**; Telegram bot: **@FlexVP_Bot**.
 - Deliver one integrated, fully tested release with all agreed modules. Internal development can be divided into reviewable tasks/PRs; do not launch incomplete features to customers.
 - Deploy on one of the owner's existing Ubuntu servers, but isolate this application and its data from existing VPN services. No access to production infrastructure or credentials until explicitly provided and approved.
-- Primary VPN provider: **one PasarGuard master** via its documented API. Design an adapter boundary for future optional x-ui; do **not** implement x-ui integration now.
+- Primary VPN provider: **PasarGuard, with one connection for new services (§6.4)** via its documented API. Design an adapter boundary for future optional x-ui; do **not** implement x-ui integration now.
 - Expected scale: at least 1,500 users in six months, with unpredictable traffic spikes from promotions; preserve concurrent correctness, performance and observability.
 - Do not develop an unrelated AI assistant, general external API product, or customer Mini App functionality beyond the payment-only interface described below.
 
@@ -92,7 +92,7 @@ Plan: `docs/UI_REDESIGN_BRIEF_20261101.md` and `docs/ROADMAP_20261101.md`.
   only its visual style changes.
 
 ## 2. Products, PasarGuard and lifecycle
-- Exactly one PasarGuard master in v1. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
+- Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
 - Test configurations follow the approved extensible Test Offer contract in §2.1: each verified customer may claim each individual offer once by default. This supersedes the former global one-trial-per-account rule. The existing Phase 2 lifetime allowance foundation remains historical evidence, not an implementation of TestOffer.
 - **On Hold**: purchased new subscription validity starts upon first successful connection, with state modeled and tested against actual PasarGuard API behavior. Do not guess provider endpoint names.
 - Renewal: purchaser chooses from the regular existing plans only. **New time validity is the new plan duration (e.g. 30 days), NOT current remaining days + 30**. **Unused traffic is carried forward and added to newly purchased traffic**. If the subscription is active, reset duration from renewal activation time; clearly model pending/on-hold edge cases and document any unresolved provider behavior.

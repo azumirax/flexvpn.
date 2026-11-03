@@ -239,6 +239,9 @@ EXPECTED_REFERENCES = {
         ("checkout_offers", "product_id"),
         ("product_inventory", "product_id"),
         ("provider_sale_health", "product_id"),
+        ("product_copies", "source_product_id"),
+        ("product_copies", "product_id"),
+        ("cutover_fulfillment_holds", "product_id"),
     },
     "product_versions": {
         ("product_provider_mappings", "product_version_id"),
@@ -247,6 +250,8 @@ EXPECTED_REFERENCES = {
         ("service_orders", "product_version_id"),
         ("checkout_offers", "product_version_id"),
         ("order_provider_selections", "product_version_id"),
+        ("product_copies", "source_version_id"),
+        ("product_copies", "version_id"),
     },
     "product_provider_mappings": {
         ("subscription_terms", "mapping_id,product_version_id"),

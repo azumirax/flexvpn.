@@ -77,18 +77,85 @@ def new_username() -> str:
     return "".join(secrets.choice(USERNAME_ALPHABET) for _ in range(8))
 
 
+# Issue #78 (spec §6.4): one fixed server secret slot per panel. The API key is set with
+# `sudo flexvpn config set-pasarguard [--slot N]` and never enters the database, the panel, logs
+# or audit; a connection names only its slot's reference. Slot 1 keeps the original names.
+SECRET_SLOTS: dict[str, tuple[str, str]] = {
+    "secret://pasarguard/e2-test": (
+        "PASARGUARD_E2_TEST_PANEL_ORIGIN",
+        "PASARGUARD_E2_TEST_API_KEY",
+    ),
+    "secret://pasarguard/panel-2": ("PASARGUARD_PANEL_2_ORIGIN", "PASARGUARD_PANEL_2_API_KEY"),
+    "secret://pasarguard/panel-3": ("PASARGUARD_PANEL_3_ORIGIN", "PASARGUARD_PANEL_3_API_KEY"),
+}
+
+
+def slot_origin(reference: str) -> str | None:
+    names = SECRET_SLOTS.get(reference)
+    return (os.environ.get(names[0]) or None) if names else None
+
+
+def slot_configured(reference: str) -> bool:
+    names = SECRET_SLOTS.get(reference)
+    return bool(names and os.environ.get(names[0]) and os.environ.get(names[1]))
+
+
+def slot_number(reference: str) -> int | None:
+    """The slot's number (1–3, as in `set-pasarguard --slot N`); responses name only this."""
+    return list(SECRET_SLOTS).index(reference) + 1 if reference in SECRET_SLOTS else None
+
+
+def secret_slots() -> list[dict[str, object]]:
+    """Each slot's number, whether the server configured it and its panel origin; never a key
+    or the internal secret reference."""
+    return [
+        {
+            "slot": index,
+            "configured": slot_configured(reference),
+            "origin": slot_origin(reference),
+        }
+        for index, reference in enumerate(SECRET_SLOTS, start=1)
+    ]
+
+
 def runtime_adapter(
     endpoint: str, secret_ref: str, client: httpx.AsyncClient | None = None
 ) -> PasarGuardAdapter:
     def resolve(reference: str) -> SecretStr:
-        # Explicit binding; DB configuration cannot select arbitrary environment secrets.
-        if reference != "secret://pasarguard/e2-test":
+        # Explicit binding; DB configuration cannot select arbitrary environment secrets, and a
+        # slot's key is used only for the panel origin saved with it on the server.
+        names = SECRET_SLOTS.get(reference)
+        if names is None or endpoint != os.environ.get(names[0]):
             raise ProviderError(Code.AUTH_CONFIGURATION)
-        if endpoint != os.environ.get("PASARGUARD_E2_TEST_PANEL_ORIGIN"):
+        key = os.environ.get(names[1])
+        if not key:
             raise ProviderError(Code.AUTH_CONFIGURATION)
-        return SecretStr(os.environ["PASARGUARD_E2_TEST_API_KEY"])
+        return SecretStr(key)
 
     return PasarGuardAdapter(endpoint, secret_ref, resolve, client=client)
+
+
+def same_panel(session: Session, connection: ProviderConnection | None, endpoint: str) -> bool:
+    """True when ``endpoint`` is the connection's address now or a verified earlier address of
+    the SAME panel (Issue #78 Operation A). Bindings and frozen selections keep the address they
+    were made with and are never rewritten; this is how they keep matching after a move."""
+    if connection is None:
+        return False
+    if endpoint == connection.endpoint:
+        return True
+    from flexvpn.models import ProviderConnectionEndpoint
+
+    return (
+        session.scalar(
+            select(ProviderConnectionEndpoint.id)
+            .where(
+                ProviderConnectionEndpoint.connection_id == connection.id,
+                ProviderConnectionEndpoint.endpoint == endpoint,
+            )
+            .limit(1)
+        )
+        is not None
+    )
 
 
 async def refresh_groups(
@@ -370,6 +437,10 @@ def create_manual_service(
             group.provider_connection_id,
         ):
             raise ValueError("Mapped Profile and Group must match")
+        from flexvpn.provider_config import require_new_services
+
+        # Issue #78: an admin-created service is a new service (also a cutover delivery).
+        require_new_services(session, profile.provider_connection_id)
         stock = inventory.locked_inventory(session, data.product_id)
         if stock.enabled and stock.available == 0:
             raise inventory.SoldOut("Plan stock is exhausted")
@@ -504,7 +575,11 @@ async def _execute_operation(
         else:
             assert binding is not None
             bound = session.get(ProviderConnection, binding.provider_connection_id)
-            if bound is None or not bound.enabled or bound.endpoint != binding.endpoint:
+            if (
+                bound is None
+                or not bound.enabled
+                or not same_panel(session, bound, binding.endpoint)
+            ):
                 raise ValueError("Provider configuration changed")
             connection = bound
         if op.operation_type in ("provision", "enable") and not recipient_available(
@@ -862,7 +937,9 @@ async def _poll_subscription(
         assert sub is not None and binding is not None
         connection = session.get(ProviderConnection, binding.provider_connection_id)
         changed = (
-            connection is None or not connection.enabled or connection.endpoint != binding.endpoint
+            connection is None
+            or not connection.enabled
+            or not same_panel(session, connection, binding.endpoint)
         )
         if changed:
             poll.next_poll_at = now + timedelta(minutes=10)

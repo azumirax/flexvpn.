@@ -518,6 +518,12 @@ def manual_options(session: Database, actor: CurrentAdmin) -> list[ManualOption]
             ProductVersion.is_current.is_(True),
             ProductVersion.availability == catalog.Availability.AVAILABLE,
             catalog._configured_version(),
+            # Issue #78: manual services only on the connection taking new services.
+            ProviderGroup.provider_connection_id.in_(
+                select(ProviderConnection.id).where(
+                    ProviderConnection.enabled.is_(True), ProviderConnection.new_services.is_(True)
+                )
+            ),
         )
         .order_by(ProductCategory.display_order, Product.name, Product.id)
         .limit(200)

@@ -363,6 +363,13 @@ def _evaluate(
         return pref
     try:
         orders.require_renewal_group(session, version_id=version.id, subscription_id=sub.id)
+    except orders.LegacyRenewalClosed:
+        # Issue #78: a service of a legacy connection is never renewed after a cutover; nothing
+        # is charged, the cycle stops here and the customer is told once to buy a new plan.
+        attempt.state = "stale"
+        _state(session, sub, pref, "PLAN_UNAVAILABLE", "legacy_connection", attempt)
+        _notify(session, sub, attempt, "legacy_renewal_closed")
+        return pref
     except orders.RenewalGroupUnavailable:
         attempt.state = "stale"
         _state(session, sub, pref, "PLAN_UNAVAILABLE", "incompatible_provider_group", attempt)

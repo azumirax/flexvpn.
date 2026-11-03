@@ -49,6 +49,9 @@ export const COUNT_LABELS: Record<string, string> = {
   customers: "مشتری ارجاع‌شده",
   open_tickets: "تیکت باز",
   sessions: "نشست فعال",
+  copies: "کپی روی پنل دیگر",
+  deliveries: "تحویل سفارش پس از تعویض پنل",
+  panel_history: "سابقهٔ تغییر آدرس یا تعویض پنل",
 };
 
 export const EFFECT_LABELS: Record<string, string> = {

@@ -145,12 +145,39 @@ class RenewalGroupUnavailable(ValueError):
         )
 
 
+LEGACY_RENEWAL_MESSAGE = "پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید."
+
+
+class LegacyRenewalClosed(RenewalGroupUnavailable):
+    """Issue #78 (spec §6.4): after a cutover to a NEW panel, a service of the previous (legacy)
+    connection is never renewed again — by the customer, a gift or code, or auto-renew. Its VPN,
+    link and usage are untouched; the customer buys a new plan on the new panel."""
+
+    code = "legacy_renewal_closed"
+
+    def __init__(self) -> None:
+        ValueError.__init__(self, LEGACY_RENEWAL_MESSAGE)
+
+
+def renewal_closed(session: Session, subscription_id: UUID) -> bool:
+    """True when the service belongs to a connection that no longer takes new services."""
+    from flexvpn.models import ProviderConnection
+
+    sub = session.get(Subscription, subscription_id)
+    if sub is None:
+        return False
+    connection = session.get(ProviderConnection, sub.provider_connection_id)
+    return connection is not None and not connection.new_services
+
+
 def require_renewal_group(
     session: Session, *, version_id: UUID, subscription_id: UUID | None
 ) -> None:
     """Check the quoted version before reserving money; never select a replacement Group."""
     if subscription_id is None:
         return
+    if renewal_closed(session, subscription_id):
+        raise LegacyRenewalClosed()
     from flexvpn.models import ProductProviderMapping
 
     target = session.get(Subscription, subscription_id, populate_existing=True)

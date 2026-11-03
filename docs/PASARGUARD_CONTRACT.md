@@ -158,3 +158,12 @@ The resolved link remains a redacted secret and is never used as account identit
 | Uncertain-operation reconciliation | UNKNOWN | Design lookup/create identity, no automatic mutation replay; controlled lost-response scenarios |
 
 No real mutation, final first-use workflow or E.2 provisioning is implemented here.
+
+## Several connections (Issue #78, spec §6.4)
+
+No new PasarGuard endpoint or field is used. Every connection talks to its own panel through the
+same v5.4.1 contract above, with its own server secret slot (`provisioning.SECRET_SLOTS`). The
+same-panel proof for an address change (Operation A) uses only documented reads: system health,
+the groups list and `GET /api/user/by-id/{id}` of up to three existing accounts, compared with the
+stored username, ownership marker (the `note` written at creation) and group. Copying plans to a
+new panel creates bot catalog rows only; it never creates, moves or edits a panel user.

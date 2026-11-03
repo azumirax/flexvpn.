@@ -115,6 +115,15 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "version.deleted",
   "admin.removed",
   "admin.restored",
+  "provider.endpoint_changed",
+  "provider.primary_changed",
+  "provider.archived",
+  "provider.restored",
+  "provider.deleted",
+  "product.copied",
+  "fulfillment.held",
+  "fulfillment.approved",
+  "fulfillment.released",
 ];
 
 const NOUNS: Record<string, string> = {
@@ -132,6 +141,7 @@ const NOUNS: Record<string, string> = {
   topup: "شارژ کیف پول", transfer: "انتقال موجودی",
   brand: "برند فروشگاه", bot_profile: "پروفایل تلگرام ربات",
   sms_credit: "واریز بدون سفارش همخوان",
+  fulfillment: "تحویل سفارش پس از تعویض پنل",
 };
 
 const VERBS: Record<string, string> = {
@@ -149,7 +159,8 @@ const VERBS: Record<string, string> = {
   priority_changed: "اولویت تغییر کرد", published: "منتشر شد", reopened: "بازگشایی شد",
   replied: "پاسخ داده شد", reset: "بازنشانی شد", restored: "بازیابی شد", reviewed: "بررسی شد", removed: "حذف شد",
   revoked: "باطل شد", roles_changed: "نقش‌ها تغییر کرد", saved: "ذخیره شد",
-  selected: "انتخاب شد", synced: "اعمال شد", submitted: "ثبت شد", suspended: "معلق شد",
+  selected: "انتخاب شد", endpoint_changed: "نشانی پنل تغییر کرد", primary_changed: "برای سرویس‌های جدید انتخاب شد",
+  copied: "به پنل جدید کپی شد", held: "منتظر تأیید مدیر ماند", approved: "تأیید و تحویل شد", released: "به مسیر بازپرداخت رفت", synced: "اعمال شد", submitted: "ثبت شد", suspended: "معلق شد",
   test_deleted: "سرویس تست حذف شد", test_on_hold: "سرویس تست ساخته شد", updated: "ویرایش شد",
 };
 

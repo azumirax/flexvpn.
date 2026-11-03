@@ -42,7 +42,7 @@ from flexvpn.models import (
 from flexvpn.outbox import Claim, claim_events, enqueue, settle
 from flexvpn.providers.base import ProviderError
 from flexvpn.providers.base import ProviderErrorCode as Code
-from flexvpn.provisioning import AdapterFactory, _owned, runtime_adapter
+from flexvpn.provisioning import AdapterFactory, _owned, runtime_adapter, same_panel
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,7 @@ def link_target(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
         or binding is None
         or connection is None
         or not connection.enabled
-        or connection.endpoint != binding.endpoint
+        or not same_panel(session, connection, binding.endpoint)
     ):
         raise LookupError("Access link unavailable")
     return LinkTarget(sub.id, sub.provider_account_id, connection.endpoint, connection.secret_ref)
@@ -353,7 +353,7 @@ async def revoke_provider(
                     _finish(session, row, _clock(session))
                     return row.status
                 connection = session.get(ProviderConnection, binding.provider_connection_id)
-                if connection is None or connection.endpoint != binding.endpoint:
+                if connection is None or not same_panel(session, connection, binding.endpoint):
                     _problem(session, row, "provider_configuration_changed", manual=True)
                     return row.status
                 session.expunge(binding)

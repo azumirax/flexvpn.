@@ -39,6 +39,7 @@ from flexvpn.provisioning import (
     _observation,
     _owned,
     runtime_adapter,
+    same_panel,
 )
 from flexvpn.sms_config import pipeline_lock
 
@@ -229,6 +230,51 @@ def _prepare_renewal(
     return operation
 
 
+def hold_for_cutover(
+    session: Session, order: ServiceOrder, selection: OrderProviderSelection, row: PaidFulfillment
+) -> bool:
+    """Issue #78 Operation B: a paid order frozen on a connection that no longer takes new
+    services (it predates the cutover) is never provisioned automatically — not on the old panel
+    and not silently on the new one. It joins the separate cutover review queue with one
+    actionable notice; payment, price and the frozen selection stay as they were.
+
+    A same-panel address change (Operation A) never changes `new_services`, so it never holds.
+    """
+    from flexvpn.models import CutoverFulfillmentHold, ProviderCutover
+
+    connection = session.get(ProviderConnection, selection.provider_connection_id)
+    if connection is None or connection.new_services:
+        return False
+    if session.get(CutoverFulfillmentHold, order.id) is None:
+        cutover = session.scalar(
+            select(ProviderCutover.id)
+            .where(
+                ProviderCutover.from_connection_id == connection.id,
+                ProviderCutover.created_at >= order.created_at,
+            )
+            .order_by(ProviderCutover.created_at)
+            .limit(1)
+        )
+        session.add(
+            CutoverFulfillmentHold(
+                order_id=order.id, cutover_id=cutover, connection_id=connection.id
+            )
+        )
+        session.flush()
+        # The existing "delayed, no need to pay again" notice, once per order.
+        notify(
+            session,
+            "customer.fulfillment_delayed",
+            order.id,
+            f"paid.provider:{order.id}:customer_delayed",
+            recipient_user_id=str(order.purchaser_user_id),
+            text=DELAYED_MESSAGE,
+        )
+    row.state = "manual_review"
+    _admin_notice(session, order.id, "cutover_review")
+    return True
+
+
 async def execute_paid_order(
     engine: Engine, order_id: UUID, factory: AdapterFactory = runtime_adapter
 ) -> None:
@@ -269,6 +315,8 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
         if selection is None:
             record_problem(session, order_id, definitive=True)
             return
+        if operation is None and hold_for_cutover(session, order, selection, row):
+            return
         from flexvpn.paid_checkout import SelectionChanged, selected
 
         try:
@@ -300,7 +348,7 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
             if (
                 connection is None
                 or not connection.enabled
-                or connection.endpoint != binding.endpoint
+                or not same_panel(session, connection, binding.endpoint)
             ):
                 raise ValueError("Provider configuration requires review")
             endpoint, secret_ref = connection.endpoint, connection.secret_ref

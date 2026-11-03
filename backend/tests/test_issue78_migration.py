@@ -120,3 +120,64 @@ def test_0040_admin_removal_round_trip_and_guarded_downgrade(engine, phase2_owne
     with pytest.raises(DBAPIError, match="forward recovery"):
         command.downgrade(CONFIG, "0039_catalog_removal")
     assert version(engine) == head
+
+
+def test_0041_provider_connections_backfill_round_trip_and_guarded_downgrade(engine, phase2_owner):
+    from sqlalchemy.orm import Session
+
+    from flexvpn import provider_config
+
+    with Session(engine) as s, s.begin():
+        primary = provider_config.create_connection(
+            s,
+            phase2_owner.principal,
+            provider_config.ConnectionInput(
+                name="A",
+                endpoint="https://a.example.test",
+                secret_ref="secret://pasarguard/e2-test",
+            ),
+        ).id
+    head = version(engine)
+    command.downgrade(CONFIG, "0040_admin_removal")
+    assert "new_services" not in columns(engine, "provider_connections")
+    stamp = "SELECT updated_at FROM provider_connections WHERE id = :id"
+    with engine.connect() as c:
+        stamped = c.scalar(text(stamp), {"id": primary})
+    assert "provider_cutovers" not in inspect(engine).get_table_names()
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    with engine.connect() as c:
+        # Backfill: the single enabled connection takes new services, without restamping it.
+        assert c.scalar(
+            text("SELECT new_services FROM provider_connections WHERE id = :id"), {"id": primary}
+        )
+        assert c.scalar(text(stamp), {"id": primary}) == stamped
+    # The database keeps one connection for new services and one enabled connection per slot.
+    with pytest.raises(DBAPIError, match="uq_provider_secret_slot"), engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO provider_connections (id, provider_type, name, endpoint, secret_ref, "
+                "enabled, new_services) VALUES (gen_random_uuid(), 'pasarguard', 'B', "
+                "'https://b.example.test', 'secret://pasarguard/e2-test', true, false)"
+            )
+        )
+    with pytest.raises(DBAPIError, match="uq_pasarguard_new_services"), engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO provider_connections (id, provider_type, name, endpoint, secret_ref, "
+                "enabled, new_services) VALUES (gen_random_uuid(), 'pasarguard', 'B', "
+                "'https://b.example.test', 'secret://pasarguard/panel-2', true, true)"
+            )
+        )
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO provider_connections (id, provider_type, name, endpoint, secret_ref, "
+                "enabled, new_services) VALUES (gen_random_uuid(), 'pasarguard', 'B', "
+                "'https://b.example.test', 'secret://pasarguard/panel-2', true, false)"
+            )
+        )
+    # Two enabled connections cannot go back to the single-master schema.
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(CONFIG, "0040_admin_removal")
+    assert version(engine) == head

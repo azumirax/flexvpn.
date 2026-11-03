@@ -97,20 +97,85 @@ def audit(
     )
 
 
+def _primary(session: Session, *, lock: bool = False) -> ProviderConnection | None:
+    query = select(ProviderConnection).where(
+        ProviderConnection.provider_type == "pasarguard", ProviderConnection.new_services.is_(True)
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return session.scalar(query)
+
+
+def _slot_taken(session: Session, secret_ref: str, connection_id: UUID | None) -> bool:
+    query = select(ProviderConnection.id).where(
+        ProviderConnection.secret_ref == secret_ref, ProviderConnection.enabled.is_(True)
+    )
+    if connection_id is not None:
+        query = query.where(ProviderConnection.id != connection_id)
+    return session.scalar(query.limit(1)) is not None
+
+
+def require_new_services(session: Session, connection_id: UUID) -> None:
+    """Issue #78: new services (sales, trials, gifts, admin-created) only on the primary."""
+    connection = session.get(ProviderConnection, connection_id)
+    if connection is None or not connection.enabled or not connection.new_services:
+        from flexvpn.admin_directory import ManagementError
+
+        raise ManagementError("connection_not_primary")
+
+
 def create_connection(
     session: Session, actor: AuthenticatedAdmin, data: ConnectionInput
 ) -> ProviderConnection:
+    """A new panel uses its own server secret slot. The first enabled connection takes new
+    services; any later one starts enabled but not taking new services until an explicit switch
+    (Issue #78 Operation B)."""
+    from flexvpn.admin_directory import ManagementError
+
     authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
-    connection = ProviderConnection(**data.model_dump())
+    # An unknown reference is refused at use (`auth_configuration`, provisioning.SECRET_SLOTS).
+    if data.enabled and _slot_taken(session, data.secret_ref, None):
+        raise ManagementError("secret_slot_in_use")
+    primary = data.enabled and _primary(session, lock=True) is None
+    connection = ProviderConnection(**data.model_dump(), new_services=primary)
     session.add(connection)
     session.flush()
     audit(session, actor, AuditAction.PROVIDER_CREATED, AuditTarget.PROVIDER, connection.id)
     return connection
 
 
+def connection_in_use(session: Session, connection_id: UUID) -> bool:
+    """Anything that froze this connection's address or identity: a group, profile, binding,
+    selection, service or test grant."""
+    from flexvpn.models import (
+        OrderProviderSelection,
+        ProviderBinding,
+        ProvisioningProfile,
+        Subscription,
+        TestGrant,
+    )
+
+    for column in (
+        ProviderGroup.provider_connection_id,
+        ProvisioningProfile.provider_connection_id,
+        ProviderBinding.provider_connection_id,
+        OrderProviderSelection.provider_connection_id,
+        Subscription.provider_connection_id,
+        TestGrant.provider_connection_id,
+    ):
+        if session.scalar(select(column).where(column == connection_id).limit(1)) is not None:
+            return True
+    return False
+
+
 def update_connection(
     session: Session, actor: AuthenticatedAdmin, connection_id: UUID, data: ConnectionInput
 ) -> ProviderConnection:
+    """Name and on/off. The address or secret slot changes here only while nothing uses the
+    connection (a typo fix); otherwise only the verified same-panel move (Operation A) changes
+    the address, and a different panel is a new connection (Operation B)."""
+    from flexvpn.admin_directory import ManagementError
+
     authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
     connection = session.scalar(
         select(ProviderConnection)
@@ -120,10 +185,23 @@ def update_connection(
     )
     if connection is None:
         raise LookupError("Provider connection not found")
+    if connection.archived_at is not None:
+        raise ManagementError("connection_archived")
     if data.provider_type != connection.provider_type:
         raise ValueError("Provider type is immutable")
+    if (data.endpoint, data.secret_ref) != (
+        connection.endpoint,
+        connection.secret_ref,
+    ) and connection_in_use(session, connection_id):
+        raise ManagementError("endpoint_change_requires_verification")
+    if data.enabled and _slot_taken(session, data.secret_ref, connection_id):
+        raise ManagementError("secret_slot_in_use")
     for key, value in data.model_dump().items():
         setattr(connection, key, value)
+    # Off (design §4.2) makes no calls and keeps its designation: turning the primary off
+    # stops new services until it is on again or another connection is chosen.
+    if data.enabled and not connection.new_services and _primary(session, lock=True) is None:
+        connection.new_services = True
     session.flush()
     audit(session, actor, AuditAction.PROVIDER_UPDATED, AuditTarget.PROVIDER, connection.id)
     return connection
