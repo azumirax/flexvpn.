@@ -715,3 +715,127 @@ def test_every_new_provider_endpoint_refuses_an_admin_without_providers_manage(
             response = client.request(method, path, json=body, headers=headers)
             assert response.status_code == 403, (method, path, response.text)
     assert snapshot() == before
+
+
+def test_an_order_paid_after_the_switch_is_held_and_the_old_panel_may_go_down(
+    engine, data, e3b_panel, phase2_owner, monkeypatch
+):
+    """Issue #78 R9: an order of the old panel whose payment was still pending at the switch
+    settles normally but is never provisioned automatically; the admin may release it to the
+    refund path. Afterwards the old panel's API may go down: its services keep their link,
+    and new purchases are delivered on the new panel."""
+    panel, owner = e3b_panel, phase2_owner.principal
+    legacy = buy(engine, data, panel, "c-first")
+    paid_fulfillment.maintenance(engine, panel.factory)
+    with Session(engine) as s, s.begin():
+        # Created (and frozen on the old panel) before the switch; payment still pending.
+        pending = orders.create_order(
+            s,
+            data.actor,
+            key="c-pending",
+            data=orders.OrderInput(
+                product_id=data.product_id, beneficiary_user_id=data.actor.user_id
+            ),
+        ).id
+    new_panel = Panel()
+    slot(monkeypatch, SLOT_2, NEW_PANEL, prefix="PASARGUARD_PANEL_2")
+    monkeypatch.setenv("PASARGUARD_PANEL_2_API_KEY", "k" * 40)
+    with Session(engine) as s, s.begin():
+        old_id = first_connection(s).id
+        legacy_service = service_of(s, legacy).id
+        new_id = provider_config.create_connection(
+            s,
+            owner,
+            provider_config.ConnectionInput(
+                name="New panel", endpoint=NEW_PANEL, secret_ref=SLOT_2
+            ),
+        ).id
+        asyncio.run(provisioning.refresh_groups(s, owner, new_id, new_panel.factory))
+        group = s.scalar(
+            select(ProviderGroup).where(ProviderGroup.provider_connection_id == new_id)
+        )
+        profile = ProvisioningProfile(
+            label="New panel profile", provider_connection_id=new_id, provider_group_id=group.id
+        )
+        s.add(profile)
+        s.flush()
+        copy_id = provider_cutover.copy_plan(
+            s, owner, product_id=data.product_id, profile_id=profile.id
+        )
+        catalog.set_product_state(s, owner, copy_id, catalog.Availability.AVAILABLE)
+        provider_cutover.set_primary(
+            s, owner, new_id, expected_primary_id=old_id, reason="New panel"
+        )
+
+    # The pending payment completes by its own rules after the switch ...
+    with Session(engine) as s, s.begin():
+        credit(s, data, cash=1_000_002)
+    asyncio.run(
+        paid_checkout.fund_order(
+            engine,
+            data.actor,
+            pending,
+            key="c-pending-fund",
+            mode=orders.FundingMode.CASH,
+            factory=panel.factory,
+        )
+    )
+    # ... but the order is never provisioned automatically, on either panel.
+    posts = panel.posts
+    paid_fulfillment.maintenance(engine, panel.factory)
+    paid_fulfillment.maintenance(engine, panel.factory)
+    with Session(engine) as s:
+        hold = s.get(CutoverFulfillmentHold, pending)
+        assert (hold.state, hold.connection_id) == ("held", old_id)
+        assert s.get(PaidFulfillment, pending).state == "manual_review"
+        assert service_of(s, pending) is None
+        assert panel.posts == posts and new_panel.posts == 0
+        assert (
+            s.scalar(
+                select(func.count())
+                .select_from(OrderSettlement)
+                .where(OrderSettlement.order_id == pending)
+            )
+            == 1
+        )
+    # Not deliverable: released to the existing refund/correction path, decided once.
+    with Session(engine) as s, s.begin():
+        provider_cutover.release_hold(s, owner, pending, reason="Refund instead")
+        refused("hold_decided", provider_cutover.release_hold, s, owner, pending, reason="Again")
+    with Session(engine) as s:
+        assert s.get(CutoverFulfillmentHold, pending).state == "released"
+        assert s.get(PaidFulfillment, pending).state == "manual_review"  # no auto refund
+        assert audited(s, "fulfillment.released", pending)
+    paid_fulfillment.maintenance(engine, panel.factory)
+    assert panel.posts == posts
+
+    # The old panel's API goes down: its service keeps its link (read from the bot's records).
+    panel.offline = True
+    with Session(engine) as s:
+        old_endpoint = s.get(ProviderConnection, old_id).endpoint
+        assert service_lifecycle.link_target(s, data.actor, legacy_service).endpoint == old_endpoint
+    # New purchases are delivered on the new panel, untouched by the outage.
+    with Session(engine) as s, s.begin():
+        fresh = orders.create_order(
+            s,
+            data.actor,
+            key="c-new",
+            data=orders.OrderInput(product_id=copy_id, beneficiary_user_id=data.actor.user_id),
+        ).id
+        credit(s, data, cash=1_000_002)
+    asyncio.run(
+        paid_checkout.fund_order(
+            engine,
+            data.actor,
+            fresh,
+            key="c-new-fund",
+            mode=orders.FundingMode.CASH,
+            factory=new_panel.factory,
+        )
+    )
+    paid_fulfillment.maintenance(engine, new_panel.factory)
+    with Session(engine) as s:
+        assert s.get(PaidFulfillment, fresh).state == "delivered"
+        assert service_of(s, fresh).provider_connection_id == new_id
+        assert s.get(CutoverFulfillmentHold, fresh) is None
+        assert new_panel.posts > 0 and panel.posts == posts
