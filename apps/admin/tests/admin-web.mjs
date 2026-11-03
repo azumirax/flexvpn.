@@ -873,6 +873,24 @@ assert.equal(bpsToPercent(500), "5");
     "card_checksum", "already_replaced", "destination_exists", "mapping_bank_mismatch", "details_unavailable",
     "move_required", "mapping_conflict", "destination_replaced",
   ]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+  // PR 2 (R6–R8, G11): catalog entries, codes and audit labels.
+  for (const [method, path] of [
+    ["GET", `catalog/categories/${uuid}/removal`], ["POST", `catalog/categories/${uuid}/remove`],
+    ["POST", `catalog/categories/${uuid}/restore`], ["GET", `catalog/products/${uuid}/removal`],
+    ["POST", `catalog/products/${uuid}/remove`], ["POST", `catalog/products/${uuid}/restore`],
+    ["POST", `catalog/products/${uuid}/category`], ["GET", `catalog/versions/${uuid}/removal`],
+    ["POST", `catalog/versions/${uuid}/remove`],
+  ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+  assert.equal(isAllowedAdminCall("DELETE", `catalog/versions/${uuid}`), false);
+  for (const code of ["products", "versions", "orders", "offers", "inventory", "sale_health", "subscriptions", "reseller_prices", "selections", "provider_mappings"]) {
+    assert.ok(COUNT_LABELS[code], code);
+  }
+  for (const code of ["products_kept", "orders_kept", "current_withdrawn", "provider_mappings_deleted"]) assert.ok(EFFECT_LABELS[code], code);
+  for (const code of ["category_archived", "product_archived"]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+  for (const action of ["category.archived", "category.restored", "category.deleted", "product.archived", "product.restored", "product.moved", "product.deleted", "version.archived", "version.deleted"]) {
+    assert.ok(AUDIT_ACTIONS.includes(action), action);
+    assert.notEqual(actionLabel(action), action, action);
+  }
   for (const action of ["destination.archived", "destination.restored", "destination.deleted", "sms.archived", "sms.restored", "sms.deleted", "parser.archived", "parser.restored", "parser.deleted"]) {
     assert.ok(AUDIT_ACTIONS.includes(action), action);
     assert.notEqual(actionLabel(action), action, action);

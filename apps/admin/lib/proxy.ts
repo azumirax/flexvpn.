@@ -53,6 +53,7 @@ const READ = [
   // Issue #78 (spec §6.4): what removing a row would do now (delete or archive).
   "payments/destinations/{id}/removal", "payments/devices/{id}/removal",
   "payments/banks/{id}/parser/removal", "payments/mappings/{id}/removal",
+  "catalog/categories/{id}/removal", "catalog/products/{id}/removal", "catalog/versions/{id}/removal",
 ].map(re);
 
 const WRITE = [
@@ -110,6 +111,9 @@ const WRITE = [
   "payments/destinations/{id}/remove", "payments/destinations/{id}/restore",
   "payments/devices/{id}/remove", "payments/devices/{id}/restore",
   "payments/banks/{id}/parser/remove", "payments/mappings/{id}/remove",
+  // Issue #78 R6–R8, G11: catalog delete/archive, restore to disabled, plan category change.
+  "catalog/categories/{id}/remove", "catalog/categories/{id}/restore", "catalog/products/{id}/remove",
+  "catalog/products/{id}/restore", "catalog/products/{id}/category", "catalog/versions/{id}/remove",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
