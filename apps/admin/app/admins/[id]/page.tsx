@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
+import { RemoveDialog } from "../../../components/remove-dialog";
 import { useUnsavedGuard } from "../../../components/studio";
 import { useAdmin } from "../../../components/session";
 import { Badge, ConfirmDialog, HelpTip, LoadGate, Notice } from "../../../components/ui";
@@ -20,6 +21,7 @@ interface Detail {
   roles: { id: string; name: string }[];
   permissions: { code: string; scope: string }[];
   assigned_customers: number;
+  removed_at?: string | null;
 }
 interface Role { id: string; name: string; is_system: boolean }
 
@@ -31,6 +33,8 @@ export default function AdminDetail() {
   const active = useAction();
   const assign = useAction();
   const [toggle, setToggle] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removedNow, setRemovedNow] = useState(false);
   const [draft, setDraft] = useState<string[] | null>(null);
   const [confirming, setConfirming] = useState(false);
   const canManage = profile.permissions.includes("admins.manage");
@@ -73,19 +77,25 @@ export default function AdminDetail() {
             <section className="card">
               <dl className="facts">
                 <dt>شناسهٔ تلگرام</dt><dd dir="ltr">{data.telegram_id}</dd>
-                <dt>وضعیت</dt><dd>{data.is_active ? <Badge tone="good">فعال</Badge> : <Badge tone="bad">غیرفعال</Badge>} {data.is_owner ? <Badge tone="warn">مالک سامانه</Badge> : null}</dd>
+                <dt>وضعیت</dt><dd>{data.removed_at ? <Badge>حذف‌شده</Badge> : data.is_active ? <Badge tone="good">فعال</Badge> : <Badge tone="bad">غیرفعال</Badge>} {data.is_owner ? <Badge tone="warn">مالک سامانه</Badge> : null}</dd>
                 <dt>کاربران ارجاع‌شده</dt><dd>{data.assigned_customers.toLocaleString("fa-IR")}</dd>
               </dl>
               {data.is_owner ? <Notice tone="warn">حساب مالک سامانه محافظت‌شده است و از اینجا قابل تغییر نیست.</Notice> : null}
-              {canManage && !data.is_owner ? (
-                <button type="button" className={`button small${data.is_active ? " danger" : ""}`} onClick={() => setToggle(true)}>
-                  {data.is_active ? "غیرفعال‌سازی ادمین" : "فعال‌سازی ادمین"}
-                </button>
+              {removedNow ? <Notice tone="good">ادمین حذف شد؛ دسترسی‌ها، نقش‌ها و نشست‌هایش باطل و مشتریان و تیکت‌هایش آزاد شدند.</Notice> : null}
+              {data.removed_at ? <Notice tone="warn">این ادمین حذف شده است. برای برگرداندن، او را از «افزودن ادمین» دوباره اضافه کنید؛ نقش‌های قبلی برنمی‌گردند.</Notice> : null}
+              {canManage && !data.is_owner && !data.removed_at ? (
+                <div className="row">
+                  <button type="button" className={`button small${data.is_active ? " danger" : ""}`} onClick={() => setToggle(true)}>
+                    {data.is_active ? "غیرفعال‌سازی ادمین" : "فعال‌سازی ادمین"}
+                  </button>
+                  {/* The backend blocks removing oneself, the owner or a stronger admin; the dialog says so. */}
+                  <button type="button" className="button ghost small danger" onClick={() => setRemoving(true)}>حذف ادمین</button>
+                </div>
               ) : null}
             </section>
             <section className="card stack">
               <h2>نقش‌ها</h2>
-              {roles.data && canManage && !data.is_owner ? (
+              {roles.data && canManage && !data.is_owner && !data.removed_at ? (
                 <>
                   {roles.data.filter((role) => !role.is_system).map((role) => (
                     <label key={role.id} className="check">
@@ -133,6 +143,16 @@ export default function AdminDetail() {
           error={active.error}
           onConfirm={() => void flip()}
           onCancel={() => { setToggle(false); active.clear(); }}
+        />
+      ) : null}
+      {removing && data ? (
+        <RemoveDialog
+          title="حذف ادمین"
+          subject={`${telegramLabel(data.username, data.telegram_id)} (${data.telegram_id})`}
+          planPath={`/api/admin/admins/${data.id}/removal`}
+          removePath={`/api/admin/admins/${data.id}/remove`}
+          onDone={() => { setRemoving(false); setRemovedNow(true); reload(); }}
+          onCancel={() => setRemoving(false)}
         />
       ) : null}
       {confirming && data ? (

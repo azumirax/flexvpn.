@@ -30,18 +30,12 @@ restore for cards, SMS phones, parsers and mappings (spec §6.4; design
 [ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md) §2). The numbering of the
 remaining items is kept so existing references stay valid.
 
-## 4. Roles: archive and restore (G4)
+## 4. Built in Issue #78 (no longer stage 6 work)
 
-- **API:** `POST roles/{id}/archive`, `POST roles/{id}/restore` `{expected_version}` →
-  `{version}`; `GET roles?include_archived=true` (rows carry `archived_at`).
-- **Permission:** `roles.manage` plus authority over the role's grants (read: `roles.read`).
-- **Behavior:** only unassigned roles; never the owner role; never deleted; archived roles are
-  hidden from pickers, cannot be assigned or edited, and keep name and grants on restore.
-- **409:** `stale`, `role_assigned` (say which admins to change first), `already_archived`,
-  `not_archived`, `owner_role_protected`, `exceeds_authority`, `role_archived` (in assignment and
-  admin creation).
-- **Accept when:** the roles page has «بایگانی» / «بازیابی» with confirmation and a filter for
-  archived roles; the admin role picker never offers an archived role.
+Item 4 (role archive and restore, G4) was built on the current roles page by Issue #78 PR 3, with
+the «بایگانی» filter, together with R10 (select all / clear all within the admin's authority)
+and R11 (logical admin removal). See
+[ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md) §5–§6.
 
 ## 5. Wallet credit reversal (G5)
 

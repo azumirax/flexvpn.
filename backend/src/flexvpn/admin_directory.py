@@ -105,6 +105,8 @@ class IdentityView(BaseModel):
     username: str | None
     admin_id: UUID | None
     admin_active: bool | None
+    # Issue #78 R11: a removed admin may be added again, with new roles only.
+    admin_removed: bool = False
 
 
 class RoleSummary(BaseModel):
@@ -119,6 +121,7 @@ class AdminSummary(BaseModel):
     is_active: bool
     is_owner: bool
     roles: list[RoleSummary]
+    removed_at: datetime | None = None
 
 
 class GrantView(BaseModel):
@@ -230,15 +233,25 @@ def list_admins(
     page: int,
     page_size: int,
     telegram_id: int | None = None,
+    state: str | None = None,
 ) -> Page[AdminSummary]:
     require_admin_permission(session, actor, PermissionCode.ADMINS_READ)
     page, page_size = _page_bounds(page, page_size)
     owner_id = _owner_admin_id(session)
-    where = []
+    # Issue #78 R11: removed admins appear only with `state=removed`.
+    where: list[ColumnElement[bool]] = [
+        Admin.removed_at.is_not(None) if state == "removed" else Admin.removed_at.is_(None)
+    ]
     if telegram_id is not None:
         where.append(TelegramIdentity.telegram_id == telegram_id)
     rows = session.execute(
-        select(Admin.id, TelegramIdentity.telegram_id, TelegramIdentity.username, Admin.is_active)
+        select(
+            Admin.id,
+            TelegramIdentity.telegram_id,
+            TelegramIdentity.username,
+            Admin.is_active,
+            Admin.removed_at,
+        )
         .join(TelegramIdentity, TelegramIdentity.user_id == Admin.user_id)
         .where(*where)
         .order_by(Admin.created_at, Admin.id)
@@ -261,8 +274,9 @@ def list_admins(
                 is_active=active,
                 is_owner=admin_id == owner_id,
                 roles=roles[admin_id],
+                removed_at=removed_at,
             )
-            for admin_id, tid, username, active in rows
+            for admin_id, tid, username, active, removed_at in rows
         ],
         page=page,
         page_size=page_size,
@@ -279,6 +293,7 @@ def admin_detail(session: Session, actor: AuthenticatedAdmin, admin_id: UUID) ->
             TelegramIdentity.username,
             Admin.is_active,
             Admin.created_at,
+            Admin.removed_at,
         )
         .join(TelegramIdentity, TelegramIdentity.user_id == Admin.user_id)
         .where(Admin.id == admin_id)
@@ -304,6 +319,7 @@ def admin_detail(session: Session, actor: AuthenticatedAdmin, admin_id: UUID) ->
             for code, scope in sorted(access.scopes.items(), key=lambda item: item[0].value)
         ],
         assigned_customers=assigned or 0,
+        removed_at=row[5],
     )
 
 
@@ -311,7 +327,13 @@ def resolve_identity(session: Session, actor: AuthenticatedAdmin, telegram_id: i
     """Existing verified FlexVPN Telegram identities only; one is never created here."""
     require_admin_permission(session, actor, PermissionCode.ADMINS_MANAGE)
     row = session.execute(
-        select(TelegramIdentity.user_id, TelegramIdentity.username, Admin.id, Admin.is_active)
+        select(
+            TelegramIdentity.user_id,
+            TelegramIdentity.username,
+            Admin.id,
+            Admin.is_active,
+            Admin.removed_at,
+        )
         .outerjoin(Admin, Admin.user_id == TelegramIdentity.user_id)
         .where(TelegramIdentity.telegram_id == telegram_id)
     ).one_or_none()
@@ -323,6 +345,7 @@ def resolve_identity(session: Session, actor: AuthenticatedAdmin, telegram_id: i
         username=row[1],
         admin_id=row[2],
         admin_active=row[3],
+        admin_removed=row[4] is not None,
     )
 
 
@@ -362,8 +385,22 @@ def create_admin(session: Session, actor: AuthenticatedAdmin, data: AdminCreate)
     roles = _validated_roles(session, data.role_ids)
     if not _holds(access, _role_grants(session, [role.id for role in roles])):
         raise ManagementError("exceeds_authority")
-    admin = Admin(user_id=data.user_id)
-    session.add(admin)
+    removed = session.scalar(
+        select(Admin)
+        .where(Admin.user_id == data.user_id, Admin.removed_at.is_not(None))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if removed is not None:
+        # Issue #78 R11: the removed row comes back with ONLY the roles chosen now; it held no
+        # role, assignment or live session since its removal.
+        removed.is_active, removed.removed_at = True, None
+        admin = removed
+        restored = True
+    else:
+        admin = Admin(user_id=data.user_id)
+        session.add(admin)
+        restored = False
     try:
         session.flush()
     except IntegrityError:
@@ -373,7 +410,7 @@ def create_admin(session: Session, actor: AuthenticatedAdmin, data: AdminCreate)
     record_admin_action(
         session,
         actor_admin_id=actor.admin_id,
-        action=AuditAction.ADMIN_CREATED,
+        action=AuditAction.ADMIN_RESTORED if restored else AuditAction.ADMIN_CREATED,
         target_type=AuditTarget.ADMIN,
         target_id=admin.id,
     )
@@ -414,6 +451,9 @@ def set_admin_active(
 ) -> None:
     require_admin_permission(session, actor, PermissionCode.ADMINS_MANAGE)
     target = _lock_manageable_admin(session, actor, admin_id)
+    if target.removed_at is not None:
+        # Re-adding through «افزودن ادمین» is the only way back, with new roles only.
+        raise ManagementError("admin_removed")
     if target.is_active is active:
         return
     target.is_active = active
@@ -440,6 +480,8 @@ def set_admin_roles(
 ) -> None:
     require_admin_permission(session, actor, PermissionCode.ADMINS_MANAGE)
     target = _lock_manageable_admin(session, actor, admin_id)
+    if target.removed_at is not None:
+        raise ManagementError("admin_removed")
     current = set(session.scalars(select(AdminRole.role_id).where(AdminRole.admin_id == target.id)))
     if current != set(data.expected_role_ids):
         raise Stale()
@@ -862,3 +904,120 @@ def assign_customer(
         target_type=AuditTarget.USER,
         target_id=user_id,
     )
+
+
+# ------------------------------------------------- Issue #78 R11: remove an admin (spec §6.4)
+
+
+def admin_removal_plan(session: Session, actor: AuthenticatedAdmin, admin_id: UUID) -> Any:
+    """Always an archive (logical removal); blocked for the owner, oneself or a stronger admin."""
+    from flexvpn.models import AdminSession, SupportTicket
+    from flexvpn.removal import RemovalPlan, count
+
+    require_admin_permission(session, actor, PermissionCode.ADMINS_MANAGE)
+    target = session.get(Admin, admin_id)
+    if target is None:
+        raise LookupError("Record not found")
+    now = session.scalar(select(func.clock_timestamp()))
+    counts = {
+        "roles": count(session, AdminRole, AdminRole.admin_id == admin_id),
+        "customers": count(session, CustomerAssignment, CustomerAssignment.admin_id == admin_id),
+        "open_tickets": count(
+            session,
+            SupportTicket,
+            SupportTicket.assigned_admin_id == admin_id,
+            SupportTicket.status == "open",
+        ),
+        "sessions": count(
+            session,
+            AdminSession,
+            AdminSession.admin_id == admin_id,
+            AdminSession.revoked_at.is_(None),
+            AdminSession.expires_at > now,
+        ),
+    }
+    blocker = None
+    if admin_id == _owner_admin_id(session):
+        blocker = "owner_protected"
+    elif admin_id == actor.admin_id:
+        blocker = "self_change"
+    elif not _holds(_actor_access(session, actor), _admin_grants(session, admin_id)):
+        blocker = "exceeds_authority"
+    elif target.removed_at is not None:
+        blocker = "already_archived"
+    effects = ["access_revoked"]
+    if counts["customers"]:
+        effects.append("customers_released")
+    if counts["open_tickets"]:
+        effects.append("tickets_released")
+    return RemovalPlan("archive", counts, tuple(effects), blocker)
+
+
+def remove_admin(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    admin_id: UUID,
+    *,
+    expected_outcome: str,
+    reason: str,
+) -> str:
+    """One transaction: deactivate, revoke every session, drop every role, release customers
+    (each audited as `customer.assigned`) and open tickets (an `unassigned` event), mark removed.
+    Nothing is physically deleted: sessions, proofs, audit and decisions reference the admin."""
+    from flexvpn.models import AdminSession, SupportTicket
+    from flexvpn.removal import check_expected, reason_text
+    from flexvpn.support import _audit as ticket_audit
+    from flexvpn.support import _event as ticket_event
+
+    require_admin_permission(session, actor, PermissionCode.ADMINS_MANAGE)
+    reason_text(reason)
+    target = _lock_manageable_admin(session, actor, admin_id)
+    if target.removed_at is not None:
+        raise ManagementError("already_archived")
+    check_expected(admin_removal_plan(session, actor, admin_id), expected_outcome)
+    now = session.scalar(select(func.clock_timestamp()))
+    assert isinstance(now, datetime)
+    target.is_active = False
+    session.execute(
+        update(AdminSession)
+        .where(AdminSession.admin_id == admin_id, AdminSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    session.execute(delete(AdminRole).where(AdminRole.admin_id == admin_id))
+    released = list(
+        session.scalars(
+            select(CustomerAssignment.user_id)
+            .where(CustomerAssignment.admin_id == admin_id)
+            .order_by(CustomerAssignment.user_id)
+            .with_for_update()
+        )
+    )
+    session.execute(delete(CustomerAssignment).where(CustomerAssignment.admin_id == admin_id))
+    for user_id in released:
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.CUSTOMER_ASSIGNED,
+            target_type=AuditTarget.USER,
+            target_id=user_id,
+        )
+    for ticket in session.scalars(
+        select(SupportTicket)
+        .where(SupportTicket.assigned_admin_id == admin_id, SupportTicket.status == "open")
+        .order_by(SupportTicket.id)
+        .with_for_update()
+    ):
+        ticket.assigned_admin_id, ticket.version = None, ticket.version + 1
+        ticket_event(session, ticket, "unassigned", admin_id=actor.admin_id)
+        ticket_audit(session, actor.admin_id, AuditAction.TICKET_ASSIGNED, ticket)
+    session.flush()
+    target.removed_at = now
+    session.flush()
+    record_admin_action(
+        session,
+        actor_admin_id=actor.admin_id,
+        action=AuditAction.ADMIN_REMOVED,
+        target_type=AuditTarget.ADMIN,
+        target_id=admin_id,
+    )
+    return "archived"

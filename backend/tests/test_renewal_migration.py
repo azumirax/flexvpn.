@@ -25,7 +25,7 @@ def test_disposable_empty_upgrade_roundtrip_and_drift(engine):
     command.upgrade(config(), "0012_gift_flows")
     assert "product_inventory" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
-    assert migration_heads() == frozenset({"0039_catalog_removal"})
+    assert migration_heads() == frozenset({"0040_admin_removal"})
     command.check(config())
     command.downgrade(config(), "base")
     command.upgrade(config(), "head")
@@ -64,6 +64,11 @@ def test_upgrade_preserves_d3_financial_gift_audit_history(engine, data, legacy_
         after[table] = [
             ({k: v for k, v in row[0].items() if k not in added},) for row in after[table]
         ]
+    # 0040 (R11) adds the nullable `admins.removed_at`; no earlier admin is removed.
+    assert all(row[0].get("removed_at") is None for row in after["admins"])
+    after["admins"] = [
+        ({k: v for k, v in row[0].items() if k != "removed_at"},) for row in after["admins"]
+    ]
     assert before == after
     with Session(engine) as s:
         assert s.get(GiftConfirmation, oid)

@@ -1,7 +1,7 @@
 # Issue #78: delete, replace and restore controls (technical design)
 
-**Status: approved design, implemented in four sequential PRs** (§8). PR 1 (R1–R5, `0038`) and PR 2
-(R6–R8, G11, `0039`) are implemented; see `docs/IMPLEMENTATION_STATUS.md` for the evidence of each PR. This is the execution
+**Status: approved design, implemented in four sequential PRs** (§8). PR 1 (R1–R5, `0038`), PR 2
+(R6–R8, G11, `0039`) and PR 3 (R10, R11, G4, `0040`) are implemented; see `docs/IMPLEMENTATION_STATUS.md` for the evidence of each PR. This is the execution
 reference for [Issue #78](https://github.com/azumirax/flexvpn./issues/78). It was written against
 `main` at `2772cca` (migrations up to `0037`); the owner approved the decisions in §0 on
 2026-11-03 and authorized execution and merge the same day. Paths are relative to

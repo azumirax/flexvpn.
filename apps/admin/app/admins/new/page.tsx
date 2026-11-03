@@ -12,7 +12,7 @@ import { telegramIdValue } from "../../../lib/customers";
 import { normalizeDigits } from "../../../lib/money";
 import { telegramLabel } from "../../../lib/format";
 
-interface Identity { user_id: string; telegram_id: number; username: string | null; admin_id: string | null; admin_active: boolean | null }
+interface Identity { user_id: string; telegram_id: number; username: string | null; admin_id: string | null; admin_active: boolean | null; admin_removed?: boolean }
 interface Role { id: string; name: string; is_system: boolean }
 
 export default function NewAdmin() {
@@ -66,12 +66,16 @@ export default function NewAdmin() {
             <div className="notice good">
               <strong dir="ltr">{telegramLabel(identity.username, identity.telegram_id)}</strong>{" "}
               <span className="muted" dir="ltr">{identity.telegram_id}</span>
-              <p>{identity.admin_id ? <Badge tone="warn">این کاربر قبلاً ادمین است</Badge> : "حساب تأییدشدهٔ تلگرام پیدا شد. شناسه را با فرد موردنظر تطبیق دهید."}</p>
-              {identity.admin_id ? <Link href={`/admins/${identity.admin_id}`}>مشاهدهٔ ادمین</Link> : null}
+              <p>
+                {identity.admin_removed
+                  ? <Badge tone="warn">این کاربر قبلاً ادمین بوده و حذف شده است؛ افزودن دوباره فقط نقش‌هایی را می‌دهد که اکنون انتخاب کنید.</Badge>
+                  : identity.admin_id ? <Badge tone="warn">این کاربر قبلاً ادمین است</Badge> : "حساب تأییدشدهٔ تلگرام پیدا شد. شناسه را با فرد موردنظر تطبیق دهید."}
+              </p>
+              {identity.admin_id && !identity.admin_removed ? <Link href={`/admins/${identity.admin_id}`}>مشاهدهٔ ادمین</Link> : null}
             </div>
           ) : null}
         </section>
-        {identity && !identity.admin_id ? (
+        {identity && (!identity.admin_id || identity.admin_removed) ? (
           <section className="card stack">
             <h2>۲. نقش‌ها</h2>
             {roles.status === "forbidden" ? <p className="muted">برای انتخاب نقش به دسترسی «مشاهدهٔ نقش‌ها» نیاز است؛ ادمین بدون نقش ساخته می‌شود.</p> : null}
