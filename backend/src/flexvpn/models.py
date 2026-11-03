@@ -1221,6 +1221,9 @@ class BankDestination(Base):
     # payable. Deferred: quoting and matching never read it, so code paths that run during an
     # upgrade from an older schema keep working.
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
+    # Issue #78 (0038): set when a card with payment history is removed; it then stays inactive
+    # and not payable, hidden from lists and pickers, with every attempt and SMS untouched.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
 
 
 class PaymentRouteChange(Base):
@@ -1548,6 +1551,9 @@ class SmsDevice(Base):
     outage_id: Mapped[UUID | None] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Issue #78 (0038): a removed phone with history; disabled for good until re-enrolled with a
+    # new signing key.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
 
 
 class SmsDevicePing(Base):
@@ -1725,6 +1731,9 @@ class BankParser(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Issue #78 (0038): a removed parser whose bank has SMS events; it stays OFF until saved
+    # again, and then starts in SHADOW like a new parser.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
 
 
 class SmsSender(Base):
@@ -1752,6 +1761,8 @@ class SmsDestinationMapping(Base):
     sim_number: Mapped[int] = mapped_column(Integer)
     account_hash: Mapped[str] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(server_default=text("true"))
+    # Issue #78 (0038): a removed mapping with history; always disabled while archived.
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
 
 
 class SmsEvent(Base):

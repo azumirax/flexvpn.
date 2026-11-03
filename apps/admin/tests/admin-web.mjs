@@ -16,6 +16,7 @@ import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.t
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
 import { bootTheme, contrast, parseMode, resolveTheme, THEME_BACKGROUND, THEME_BOOT_SCRIPT, THEME_STORAGE_KEY } from "../lib/theme.ts";
 import { cardNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
+import { archiveQuery, BLOCKER_TEXT, COUNT_LABELS, countLines, EFFECT_LABELS, effectLines, matchesArchiveFilter, reasonProblem } from "../lib/removal.ts";
 import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
@@ -824,6 +825,58 @@ assert.equal(bpsToPercent(500), "5");
   assert.equal(wallet({ action: "promotional_grant", amount: "1", expiresAt: "2000-01-01T00:00" }).ok, false);
   assert.equal(wallet({ action: "cash_grant", amount: "1", reason: " " }).ok, false);
   assert.equal(pageQuery(2, { state: "pending", kind: "" }), "page=2&page_size=25&state=pending");
+}
+
+// --- Issue #78 (spec §6.4): delete/archive dialog wording, archive filter, BFF entries.
+{
+  const uuid = "00000000-0000-0000-0000-000000000000";
+  for (const [method, path] of [
+    ["GET", `payments/destinations/${uuid}/removal`], ["POST", `payments/destinations/${uuid}/remove`],
+    ["POST", `payments/destinations/${uuid}/restore`], ["GET", `payments/devices/${uuid}/removal`],
+    ["POST", `payments/devices/${uuid}/remove`], ["POST", `payments/devices/${uuid}/restore`],
+    ["GET", `payments/banks/${uuid}/parser/removal`], ["POST", `payments/banks/${uuid}/parser/remove`],
+    ["GET", `payments/mappings/${uuid}/removal`], ["POST", `payments/mappings/${uuid}/remove`],
+    ["POST", `payments/destinations/${uuid}/details`], ["POST", `payments/destinations/${uuid}/replace`],
+    ["POST", `payments/mappings/${uuid}/copy`],
+  ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+  for (const [method, path] of [
+    ["POST", `payments/destinations/${uuid}/removal`], ["GET", `payments/destinations/${uuid}/remove`],
+    ["POST", "payments/destinations/x/remove"], ["POST", `payments/devices/${uuid}/restore/x`],
+  ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+  assert.equal(safeQuery(new URLSearchParams("include_archived=true")), "include_archived=true");
+  // Every count and effect the backend's R1–R5 plans return has Persian wording.
+  for (const code of ["attempts", "sms_results", "accepted_payments", "reconciliations", "route_changes", "mappings_with_history", "mappings", "enabled_mappings", "history", "events", "incidents", "senders", "cards"]) {
+    assert.ok(COUNT_LABELS[code], code);
+  }
+  for (const code of ["details_deleted", "mappings_deleted", "no_new_payments", "history_kept", "mappings_kept", "open_payments_keep_matching", "no_new_matches", "key_deleted", "webhook_refused", "mappings_disabled", "no_auto_approval", "senders_deleted", "mode_off", "senders_kept"]) {
+    assert.ok(EFFECT_LABELS[code], code);
+  }
+  assert.ok(BLOCKER_TEXT.already_archived);
+  const plan = { outcome: "archive", counts: { attempts: 2, mappings: 0 }, effects: ["no_new_payments"], blocker: null };
+  assert.deepEqual(countLines(plan), ["۲ تلاش پرداخت"]);
+  assert.match(effectLines(plan)[0], /غیرفعال/);
+  assert.equal(reasonProblem("  ", true), "دلیل را بنویسید.");
+  assert.equal(reasonProblem("", false), null);
+  assert.equal(reasonProblem("x".repeat(1001), false), "دلیل حداکثر ۱۰۰۰ نویسه است.");
+  // «فعال | غیرفعال | بایگانی»: archived rows only behind the archive filter.
+  const active = { archived: false, active: true };
+  const off = { archived: false, active: false };
+  const gone = { archived: true, active: false };
+  assert.deepEqual(["current", "active", "inactive", "archived"].map((f) => [matchesArchiveFilter(f, active), matchesArchiveFilter(f, off), matchesArchiveFilter(f, gone)]), [
+    [true, true, false], [true, false, false], [false, true, false], [false, false, true],
+  ]);
+  assert.equal(archiveQuery("archived"), "?include_archived=true");
+  assert.equal(archiveQuery("current"), "");
+  for (const code of [
+    "destination_archived", "device_archived", "mapping_archived", "parser_shadow_required", "signing_key_reused",
+    "removal_dependency", "already_archived", "not_archived", "destination_receiving", "same_number", "card_format",
+    "card_checksum", "already_replaced", "destination_exists", "mapping_bank_mismatch", "details_unavailable",
+    "move_required", "mapping_conflict", "destination_replaced",
+  ]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+  for (const action of ["destination.archived", "destination.restored", "destination.deleted", "sms.archived", "sms.restored", "sms.deleted", "parser.archived", "parser.restored", "parser.deleted"]) {
+    assert.ok(AUDIT_ACTIONS.includes(action), action);
+    assert.notEqual(actionLabel(action), action, action);
+  }
 }
 
 // --- Audit helpers: only validated values reach the query string.

@@ -22,46 +22,13 @@ Nothing here may be dropped in stage 6 without an owner decision.
   the UI shows masked digits only.
 - Design follows the approved `DESIGN.md` (D4); RTL, both Telegram themes, 320–1440 px.
 
-## 1. Cards: holder-name correction (G1)
+## 1–3. Built in Issue #78 (no longer stage 6 work)
 
-- **API:** `POST payments/destinations/{id}/details`
-  `{recipient_name, expected_recipient_name, reason}` + Idempotency-Key → `{id}` (route change).
-- **Permission:** `payments.manage`.
-- **Behavior:** the stored number is reused (never asked); the card keeps its attempts and SMS
-  route; the old details stay in history.
-- **409:** `stale` (name changed meanwhile), `unchanged`, `details_unavailable`.
-- **Accept when:** on the card list («بانک‌ها») an «اصلاح نام صاحب کارت» action prefilled with the
-  current name saves with a reason, shows the new name, and a stale screen reloads.
-
-## 2. Cards: replacement for a new number (G1)
-
-- **API:** `POST payments/destinations/{id}/replace`
-  `{number, recipient_name?, bank_id?, move_mappings, reason}` + Idempotency-Key → `{id}` of the
-  new card. Card list rows carry `replaces` / `replaced_by`.
-- **Permission:** `payments.manage`; with `move_mappings` also `sms.manage`.
-- **Behavior:** the new number is validated like a new card; the old card is retired for good
-  (inactive, not payable) with its history; its open attempts keep matching on it. With
-  `move_mappings` its enabled SMS mappings move to the new card — refused while the old card can
-  still be paid (open window, SMS grace, late window, or an undecided review).
-- **409:** `card_format`, `card_checksum`, `same_number` (offer the holder-name correction),
-  `already_replaced`, `destination_exists`, `destination_receiving` (say: stop new payments on the
-  old card, decide its open reviews, and retry after its payments end), `mapping_bank_mismatch`.
-- **Accept when:** the flow asks only for the new number (masked after entry), states whether
-  SMS routes move, explains `destination_receiving`, and the list shows the retired card linked
-  to its replacement.
-
-## 3. SMS mapping copy or move (G2)
-
-- **API:** `POST payments/mappings/{id}/copy`
-  `{device_id, sim_number, destination_id, move, expected_enabled, reason}` + Idempotency-Key →
-  `{id}` of the target mapping. Source list: `GET payments/mappings`.
-- **Permission:** `sms.manage` (read: `sms.read`).
-- **Behavior:** reuses the stored account hash (no digits). Same card on another phone or SIM:
-  copy or move. Another card: move only, and only after the source card's payments end.
-- **409:** `stale`, `unchanged`, `move_required`, `destination_receiving`, `mapping_conflict`,
-  `mapping_bank_mismatch`, `destination_replaced`; 404 for an unknown phone or card.
-- **Accept when:** «انتقال/کپی نگاشت» on a mapping row picks phone, SIM and card from lists,
-  defaults to «انتقال», and the list never shows two enabled routes for one phone, SIM and account.
+Items 1 (card holder-name correction, G1), 2 (card replacement, G1) and 3 (SMS mapping copy or
+move, G2) were built in the current Admin Web by Issue #78 PR 1, together with delete, archive and
+restore for cards, SMS phones, parsers and mappings (spec §6.4; design
+[ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md) §2). The numbering of the
+remaining items is kept so existing references stay valid.
 
 ## 4. Roles: archive and restore (G4)
 
