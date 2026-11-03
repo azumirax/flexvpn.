@@ -94,3 +94,29 @@ def test_0039_catalog_removal_round_trip_and_guarded_downgrade(engine, phase2_ow
     with pytest.raises(DBAPIError, match="forward recovery"):
         command.downgrade(CONFIG, "0038_payment_sms_removal")
     assert version(engine) == head
+
+
+def test_0040_admin_removal_round_trip_and_guarded_downgrade(engine, phase2_owner):
+    from test_admin_core import make_admin
+
+    from flexvpn.access import PermissionCode as P
+
+    staff, _ = make_admin(engine, [(P.USERS_READ, "global")])
+    head = version(engine)
+    command.downgrade(CONFIG, "0039_catalog_removal")
+    assert "removed_at" not in columns(engine, "admins")
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    with pytest.raises(DBAPIError, match="ck_admin_removed"), engine.begin() as c:
+        c.execute(
+            text("UPDATE admins SET removed_at = now() WHERE id = :id"),
+            {"id": staff.principal.admin_id},
+        )
+    with engine.begin() as c:
+        c.execute(
+            text("UPDATE admins SET is_active = false, removed_at = now() WHERE id = :id"),
+            {"id": staff.principal.admin_id},
+        )
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(CONFIG, "0039_catalog_removal")
+    assert version(engine) == head

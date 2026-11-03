@@ -119,8 +119,8 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 
 | Entity or setting | Class | Controls | BFF | Web UI | Gap | Permission · audit |
 | --- | --- | --- | --- | --- | --- | --- |
-| Admin accounts | B | create, `POST admins/{id}/active`, `POST admins/{id}/roles`; owner protected | ✓ | ✓ | — | R `admins.read` · W `admins.manage` · `admin.*` |
-| Roles and permission grants | B | `POST roles`, `POST roles/{id}` (`expected_version`); `POST roles/{id}/archive`, `/restore` (G4); `GET roles?include_archived=true` | ✓ | edit ✓, archive 6 | G4 done (PR-13): only unassigned roles, never the owner role, never deleted | R `roles.read` · W `roles.manage` + authority over the grants · `role.*` |
+| Admin accounts | B | create (re-adds a removed admin with new roles only), `POST admins/{id}/active`, `POST admins/{id}/roles`; `GET admins/{id}/removal`, `POST admins/{id}/remove` (logical removal, Issue #78 R11); `GET admins?state=removed`; owner, self and stronger admins protected | ✓ | ✓ | Issue #78 PR 3 (`0040`): removal revokes sessions and roles, releases customers and open tickets with audit; no physical delete | R `admins.read` · W `admins.manage`; reason + Idempotency-Key · `admin.*` |
+| Roles and permission grants | B | `POST roles`, `POST roles/{id}` (`expected_version`); `POST roles/{id}/archive`, `/restore` (G4); `GET roles?include_archived=true` | ✓ | ✓ (archive/restore and select all: Issue #78 PR 3) | G4 done (PR-13): only unassigned roles, never the owner role, never deleted | R `roles.read` · W `roles.manage` + authority over the grants · `role.*` |
 | Admin sessions | D | logout; deactivating an admin revokes its sessions; `DELETE session/{id}` stays unproxied | — by design | — | — (G14 dropped by the owner, spec §6.3) | own session · unchanged |
 | Audit log | C | read (relay) | ✓ | ✓ | — | R `audit.read` · append-only |
 | Backups and backup policy | B / A | create, verify, delete archive (tombstone), policy; restore CLI only | ✓ | ✓ | — (restore: class D) | R `backups.read` · W `backups.manage` · `backup.*` |

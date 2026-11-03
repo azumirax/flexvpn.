@@ -38,8 +38,9 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
                         text(
                             # 0027's unit column exists only at head; downgrades remove it and
                             # re-upgrades restore the historic decimal default (asserted below).
-                            f"SELECT (to_jsonb(t) - 'username_verified_at' - 'traffic_unit_bytes')"
-                            f"::text FROM {table} t"
+                            # 0040 (R11) adds the nullable `admins.removed_at`.
+                            f"SELECT (to_jsonb(t) - 'username_verified_at' - 'traffic_unit_bytes'"
+                            f" - 'removed_at')::text FROM {table} t"
                         )
                     )
                 )
@@ -65,7 +66,7 @@ def test_phase3a_roundtrip_retains_ledger_and_customer_audit(
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0039_catalog_removal"})
+        assert migration_heads() == frozenset({"0040_admin_removal"})
         assert snapshot() == before
         with engine.connect() as connection:
             assert set(

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, Select, and_, func, select
 from sqlalchemy.exc import IntegrityError
@@ -104,9 +104,10 @@ def list_admins(
     page: PageNumber = 1,
     page_size: PageSize = 25,
     telegram_id: TelegramId | None = None,
+    state: Literal["removed"] | None = None,
 ) -> directory.Page[directory.AdminSummary]:
     return directory.list_admins(
-        session, actor, page=page, page_size=page_size, telegram_id=telegram_id
+        session, actor, page=page, page_size=page_size, telegram_id=telegram_id, state=state
     )
 
 
@@ -130,6 +131,51 @@ def admin_detail(admin_id: UUID, session: Database, actor: CurrentAdmin) -> dire
 @router.post("/admins/{admin_id}/active", status_code=204)
 def admin_active(admin_id: UUID, data: ActiveInput, session: Database, actor: CurrentAdmin) -> None:
     directory.set_admin_active(session, actor, admin_id, active=data.active)
+
+
+class AdminRemoveInput(BaseModel):
+    """Issue #78 R11: an admin is always archived (logical removal), never deleted."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_outcome: Literal["archive"]
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.get("/admins/{admin_id}/removal")
+def admin_removal(admin_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    plan = directory.admin_removal_plan(session, actor, admin_id)
+    view: dict[str, object] = plan.view()
+    return view
+
+
+@router.post("/admins/{admin_id}/remove")
+def remove_admin(
+    admin_id: UUID,
+    data: AdminRemoveInput,
+    key: Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)],
+    session: Database,
+    actor: CurrentAdmin,
+) -> dict[str, object]:
+    from flexvpn.idempotency import Outcome, execute_once
+
+    outcome = execute_once(
+        session,
+        scope=f"admin.remove.{actor.admin_id}",
+        key=key,
+        request={"id": str(admin_id), **data.model_dump(mode="json")},
+        effect=lambda: Outcome(
+            "removal."
+            + directory.remove_admin(
+                session,
+                actor,
+                admin_id,
+                expected_outcome=data.expected_outcome,
+                reason=data.reason,
+            ),
+            admin_id,
+        ),
+    )
+    return {"id": admin_id, "outcome": outcome.result_type.removeprefix("removal.")}
 
 
 @router.post("/admins/{admin_id}/roles", status_code=204)

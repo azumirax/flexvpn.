@@ -1,6 +1,6 @@
 # Implementation status
 
-## Issue #78 — delete, replace and restore (spec §6.4) — PR 1 (R1–R5) and PR 2 (R6–R8, G11) IMPLEMENTED
+## Issue #78 — delete, replace and restore (spec §6.4) — PR 1 (R1–R5), PR 2 (R6–R8, G11) and PR 3 (R10, R11, G4) IMPLEMENTED
 
 Owner's execution message of 2026-11-03 authorized the four Issue #78 PRs, their merge after green
 CI, and closing the issue once every criterion holds; no deployment. Design:
@@ -52,6 +52,23 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
 - Evidence: `backend/tests/test_issue78_catalog.py`, `test_issue78_migration.py` (0039); catalog,
   checkout and selection regression tests; `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50.
   Not deployed.
+
+**PR 3 — admins and roles (R10, R11, G4 screen), migration `0040_admin_removal`.**
+- R10 (`components/role-editor.tsx`, `lib/permissions.ts`): «انتخاب همه» / «لغو همه» for the whole
+  list and per group pick only codes the admin holds, `global` when held globally, otherwise
+  `own` (scopable codes); a single tick follows the same rule (the old always-`global` bug);
+  counter «n مجوز از m انتخاب شده». The backend `_holds` check is unchanged.
+- G4: «بایگانی» / «بازیابی» with an archive filter on the roles page; an archived role is
+  read-only in the editor and absent from pickers.
+- R11: `admins.removed_at` (`ck_admin_removed`). `POST admins/{id}/remove` (owner, self and
+  stronger admins blocked) deactivates, revokes sessions, drops roles, releases the admin's
+  customers (`customer.assigned` per customer) and open tickets (`unassigned` event), then
+  records `admin.removed`. A removed admin is listed only with `state=removed`, cannot be
+  reactivated (`admin_removed`), and «افزودن ادمین» with the same Telegram ID reuses the row with
+  only the roles chosen then (`admin.restored`).
+- Evidence: `backend/tests/test_issue78_admins.py`, `test_issue78_migration.py` (0040); admin,
+  access, session and support regression tests; `apps/admin/tests/admin-web.mjs` (select-all,
+  own scope). IDs: Q47, Q48, Q53, Q54. Not deployed.
 
 ## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 COMPLETED / MERGED (PRs #69–#74); stages 6–7 PLANNED
 

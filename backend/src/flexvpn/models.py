@@ -67,10 +67,16 @@ class TelegramPresentationPreference(Base):
 
 class Admin(Base):
     __tablename__ = "admins"
+    __table_args__ = (
+        CheckConstraint("removed_at IS NULL OR NOT is_active", name="ck_admin_removed"),
+    )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Issue #78 R11 (0040): a removed admin keeps the row for history; re-adding the same
+    # Telegram account clears it and grants only the roles chosen then.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
 
 
 class Role(Base):

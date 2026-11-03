@@ -54,6 +54,7 @@ const READ = [
   "payments/destinations/{id}/removal", "payments/devices/{id}/removal",
   "payments/banks/{id}/parser/removal", "payments/mappings/{id}/removal",
   "catalog/categories/{id}/removal", "catalog/products/{id}/removal", "catalog/versions/{id}/removal",
+  "admins/{id}/removal",
 ].map(re);
 
 const WRITE = [
@@ -114,6 +115,8 @@ const WRITE = [
   // Issue #78 R6–R8, G11: catalog delete/archive, restore to disabled, plan category change.
   "catalog/categories/{id}/remove", "catalog/categories/{id}/restore", "catalog/products/{id}/remove",
   "catalog/products/{id}/restore", "catalog/products/{id}/category", "catalog/versions/{id}/remove",
+  // Issue #78 R11: logical removal of an admin (re-adding uses "admins").
+  "admins/{id}/remove",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);
