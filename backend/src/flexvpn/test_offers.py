@@ -221,6 +221,10 @@ def claim(
     if profile is None or not profile.enabled:
         raise ValueError("Profile unavailable")
     _target(session, profile.provider_connection_id, profile.provider_group_id)
+    from flexvpn.provider_config import require_new_services
+
+    # Issue #78: trials are new services, granted only on the connection taking them.
+    require_new_services(session, profile.provider_connection_id)
     policy = Policy.model_validate(terms.policy)
     user = session.get(User, user_id, populate_existing=True)
     assert user is not None

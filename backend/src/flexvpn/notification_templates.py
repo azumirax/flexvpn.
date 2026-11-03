@@ -93,6 +93,12 @@ TEMPLATES: dict[str, Template] = {
         "لطفاً یک پلن جدید انتخاب کنید.",
         frozenset({"customer_name", "service"}),
     ),
+    # Issue #78: the service's panel was replaced; renewal of the old plan is closed.
+    "auto_renew_legacy_closed": Template(
+        "⚠️ پلن فعلی سرویس «{service}» دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.\n"
+        "سرویس فعلی تا پایان اعتبارش مثل قبل کار می‌کند.",
+        frozenset({"customer_name", "service"}),
+    ),
     "auto_renew_sold_out": Template(
         "⚠️ ظرفیت پلن سرویس «{service}» فعلاً تمام شده و تمدید خودکار انجام نشد.",
         frozenset({"customer_name", "service"}),

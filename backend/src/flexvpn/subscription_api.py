@@ -74,6 +74,9 @@ class ConnectionView(View):
     enabled: bool
     created_at: datetime
     updated_at: datetime
+    # Issue #78: one connection takes new services; archived ones are listed on request.
+    new_services: bool = False
+    archived_at: datetime | None = None
 
 
 class GroupView(View):
@@ -228,16 +231,276 @@ class OperationInput(BaseModel):
     business_key: UUID
 
 
-@router.get("/providers/connections", response_model=list[ConnectionView])
+@router.get("/providers/connections")
 def connections(
-    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
-) -> list[ProviderConnection]:
+    session: Database,
+    actor: CurrentAdmin,
+    limit: Limit = 50,
+    offset: Offset = 0,
+    include_archived: bool = False,
+) -> list[dict[str, object]]:
+    """Each connection with its state (primary, legacy, off, archived) and server slot status;
+    a key is never returned."""
+    from flexvpn.provider_cutover import connection_view
+
     require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
-    return list(
-        session.scalars(
-            select(ProviderConnection).order_by(ProviderConnection.id).limit(limit).offset(offset)
+    query = select(ProviderConnection)
+    if not include_archived:
+        query = query.where(ProviderConnection.archived_at.is_(None))
+    return [
+        connection_view(session, connection)
+        for connection in session.scalars(
+            query.order_by(ProviderConnection.created_at, ProviderConnection.id)
+            .limit(limit)
+            .offset(offset)
         )
+    ]
+
+
+@router.get("/providers/secret-slots")
+def secret_slots(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    """Server secret slots (configured, panel origin, which connection uses each); never a key."""
+    from flexvpn.provisioning import secret_slots as slots
+    from flexvpn.provisioning import slot_number
+
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    used: dict[object, UUID] = {
+        slot_number(connection.secret_ref): connection.id
+        for connection in session.scalars(
+            select(ProviderConnection).where(ProviderConnection.enabled.is_(True))
+        )
+    }
+    return [{**slot, "connection_id": used.get(slot["slot"])} for slot in slots()]
+
+
+class EndpointInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    endpoint: str = Field(max_length=2048)
+    expected_endpoint: str = Field(max_length=2048)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/providers/connections/{connection_id}/endpoint", response_model=ConnectionView)
+async def change_endpoint(
+    connection_id: UUID,
+    data: EndpointInput,
+    session: Database,
+    actor: CurrentAdmin,
+    request: Request,
+) -> ProviderConnection:
+    """Issue #78 Operation A: the same panel at a new address, after proof."""
+    from flexvpn.provider_cutover import change_endpoint as change
+    from flexvpn.providers.base import ProviderError
+    from flexvpn.provisioning import runtime_adapter
+
+    try:
+        return await change(
+            session,
+            actor,
+            connection_id,
+            endpoint=data.endpoint,
+            expected_endpoint=data.expected_endpoint,
+            reason=data.reason,
+            factory=getattr(request.app.state, "provider_factory", runtime_adapter),
+        )
+    except ProviderError as error:
+        raise HTTPException(503, error.code.value) from None
+
+
+@router.get("/providers/connections/{connection_id}/cutover")
+def cutover_preview(
+    connection_id: UUID, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    from flexvpn.provider_cutover import cutover_preview as preview
+
+    return preview(session, actor, connection_id)
+
+
+class PrimaryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_primary_id: UUID | None
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/providers/connections/{connection_id}/primary")
+def set_primary(
+    connection_id: UUID, data: PrimaryInput, key: Key, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    """Issue #78 Operation B: this connection takes new services from now on."""
+    from flexvpn.idempotency import Outcome, execute_once
+    from flexvpn.provider_cutover import set_primary as switch
+
+    outcome = execute_once(
+        session,
+        scope=f"connection.primary.{actor.admin_id}",
+        key=key,
+        request={"id": str(connection_id), **data.model_dump(mode="json")},
+        effect=lambda: Outcome(
+            "provider_cutover",
+            switch(
+                session,
+                actor,
+                connection_id,
+                expected_primary_id=data.expected_primary_id,
+                reason=data.reason,
+            )
+            or connection_id,
+        ),
     )
+    return {"id": connection_id, "cutover_id": outcome.result_id}
+
+
+class ConnectionRemoveInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_outcome: Literal["delete", "archive"]
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class ReasonInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.get("/providers/connections/{connection_id}/removal")
+def connection_removal(
+    connection_id: UUID, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    from flexvpn.provider_cutover import connection_removal_plan
+
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    return connection_removal_plan(session, connection_id).view()
+
+
+@router.post("/providers/connections/{connection_id}/remove")
+def remove_connection(
+    connection_id: UUID,
+    data: ConnectionRemoveInput,
+    key: Key,
+    session: Database,
+    actor: CurrentAdmin,
+) -> dict[str, object]:
+    from flexvpn.idempotency import Outcome, execute_once
+    from flexvpn.provider_cutover import remove_connection as remove
+
+    outcome = execute_once(
+        session,
+        scope=f"connection.remove.{actor.admin_id}",
+        key=key,
+        request={"id": str(connection_id), **data.model_dump(mode="json")},
+        effect=lambda: Outcome(
+            "removal."
+            + remove(
+                session,
+                actor,
+                connection_id,
+                expected_outcome=data.expected_outcome,
+                reason=data.reason,
+            ),
+            connection_id,
+        ),
+    )
+    return {"id": connection_id, "outcome": outcome.result_type.removeprefix("removal.")}
+
+
+@router.post("/providers/connections/{connection_id}/restore", response_model=ConnectionView)
+def restore_connection(
+    connection_id: UUID, data: ReasonInput, session: Database, actor: CurrentAdmin
+) -> ProviderConnection:
+    from flexvpn.provider_cutover import restore_connection as restore
+
+    return restore(session, actor, connection_id, reason=data.reason)
+
+
+@router.get("/providers/cutover-holds")
+def cutover_holds(
+    session: Database,
+    actor: CurrentAdmin,
+    state: Literal["held", "delivered", "released"] = "held",
+) -> list[dict[str, object]]:
+    from flexvpn.provider_cutover import list_holds
+
+    return list_holds(session, actor, state=state)
+
+
+class HoldDeliveryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    product_id: UUID
+    profile_id: UUID
+    customer_confirmed: bool = Field(strict=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/providers/cutover-holds/{order_id}/deliver")
+def deliver_hold(
+    order_id: UUID, data: HoldDeliveryInput, key: Key, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    from flexvpn.provider_cutover import deliver_hold as deliver
+
+    subscription_id = deliver(
+        session,
+        actor,
+        order_id,
+        product_id=data.product_id,
+        profile_id=data.profile_id,
+        customer_confirmed=data.customer_confirmed,
+        reason=data.reason,
+        key=key,
+    )
+    return {"order_id": order_id, "subscription_id": subscription_id}
+
+
+@router.post("/providers/cutover-holds/{order_id}/release", status_code=204)
+def release_hold(order_id: UUID, data: ReasonInput, session: Database, actor: CurrentAdmin) -> None:
+    from flexvpn.provider_cutover import release_hold as release
+
+    release(session, actor, order_id, reason=data.reason)
+
+
+@router.get("/providers/connections/{connection_id}/plan-copies")
+def plan_copy_candidates(
+    connection_id: UUID, session: Database, actor: CurrentAdmin
+) -> list[dict[str, object]]:
+    from flexvpn.provider_cutover import copy_candidates
+
+    return copy_candidates(session, actor, connection_id)
+
+
+class PlanCopyItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    product_id: UUID
+    profile_id: UUID
+    category_id: UUID | None = None
+
+
+class PlanCopyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[PlanCopyItem] = Field(min_length=1, max_length=100)
+
+
+@router.post("/providers/plan-copies")
+def copy_plans(
+    data: PlanCopyInput, session: Database, actor: CurrentAdmin
+) -> list[dict[str, object]]:
+    """Copy bot plans to profiles of another panel. Each copy is independent: a plan already
+    copied to that profile is reported (`already_copied`), never duplicated."""
+    from flexvpn.admin_directory import ManagementError
+    from flexvpn.provider_cutover import copy_plan
+
+    results: list[dict[str, object]] = []
+    for item in data.items:
+        try:
+            with session.begin_nested():
+                copy_id = copy_plan(
+                    session,
+                    actor,
+                    product_id=item.product_id,
+                    profile_id=item.profile_id,
+                    category_id=item.category_id,
+                )
+            results.append({"source_product_id": item.product_id, "product_id": copy_id})
+        except ManagementError as error:
+            results.append({"source_product_id": item.product_id, "error": error.code})
+    return results
 
 
 @router.post("/providers/connections", response_model=ConnectionView, status_code=201)

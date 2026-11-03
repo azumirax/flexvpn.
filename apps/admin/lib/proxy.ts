@@ -55,6 +55,10 @@ const READ = [
   "payments/banks/{id}/parser/removal", "payments/mappings/{id}/removal",
   "catalog/categories/{id}/removal", "catalog/products/{id}/removal", "catalog/versions/{id}/removal",
   "admins/{id}/removal",
+  // Issue #78 R9: secret slots (never a key), Operation B preview, removal plan, plan-copy
+  // candidates and the cutover delivery queue.
+  "providers/secret-slots", "providers/connections/{id}/cutover", "providers/connections/{id}/removal",
+  "providers/connections/{id}/plan-copies", "providers/cutover-holds",
 ].map(re);
 
 const WRITE = [
@@ -117,6 +121,11 @@ const WRITE = [
   "catalog/products/{id}/restore", "catalog/products/{id}/category", "catalog/versions/{id}/remove",
   // Issue #78 R11: logical removal of an admin (re-adding uses "admins").
   "admins/{id}/remove",
+  // Issue #78 R9: same-panel move (A), new-services switch (B), connection removal/restore,
+  // plan copy and the cutover delivery decisions.
+  "providers/connections/{id}/endpoint", "providers/connections/{id}/primary",
+  "providers/connections/{id}/remove", "providers/connections/{id}/restore", "providers/plan-copies",
+  "providers/cutover-holds/{id}/deliver", "providers/cutover-holds/{id}/release",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

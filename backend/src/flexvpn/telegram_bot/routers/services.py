@@ -13,7 +13,7 @@ from pydantic import SecretStr
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
-from flexvpn.orders import RenewalGroupUnavailable
+from flexvpn.orders import LegacyRenewalClosed, RenewalGroupUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
 from flexvpn.service_labels import LabelSuperseded
@@ -573,6 +573,16 @@ async def renewal_durations(
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
+    except LegacyRenewalClosed as error:
+        # Issue #78: the service's panel was replaced; offer a new plan instead of a renewal.
+        text = p.screen(p.Title("renew", "تمدید"), p.line(str(error))).html()
+        rows = [[button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")]]
+        await edit_or_send(
+            callback,
+            text,
+            keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        )
+        return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "تمدید این سرویس در دسترس نیست.", show_alert=True)
         return

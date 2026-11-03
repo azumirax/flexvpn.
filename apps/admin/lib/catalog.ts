@@ -69,6 +69,7 @@ export const REASONS: Record<string, string> = {
   group_unverified: "گروه PasarGuard هنوز تأیید (بروزرسانی) نشده است",
   group_origin_mismatch: "گروه از آدرس دیگری از پنل تأیید شده؛ گروه‌ها را دوباره بروزرسانی کنید",
   connection_disabled: "اتصال PasarGuard غیرفعال است",
+  connection_not_primary: "پنل این پلن برای سرویس‌های جدید انتخاب نشده است (پنل قبلی یا پنلی که هنوز انتخاب نشده)",
   unknown: "شرط ناشناخته — گزارش دهید",
 };
 export const NOTES: Record<string, string> = {

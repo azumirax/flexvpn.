@@ -90,6 +90,27 @@ from flexvpn.telegram_bot.operations import OperationsMixin
 from flexvpn.telegram_bot.wallet_domain import WalletMixin
 
 
+def _sells_new_services(session: Session, version_id: UUID) -> bool:
+    """True when the version maps to a connection that takes new services (Issue #78)."""
+    from flexvpn.models import ProviderConnection, ProviderGroup
+
+    return (
+        session.scalar(
+            select(ProductProviderMapping.id)
+            .join(ProviderGroup, ProviderGroup.id == ProductProviderMapping.provider_group_id)
+            .join(ProviderConnection, ProviderConnection.id == ProviderGroup.provider_connection_id)
+            .where(
+                ProductProviderMapping.product_version_id == version_id,
+                ProductProviderMapping.enabled,
+                ProviderConnection.enabled.is_(True),
+                ProviderConnection.new_services.is_(True),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
 @dataclass(frozen=True)
 class DashboardView:
     stats: DashboardStats
@@ -508,6 +529,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             version = resolve_current_version(session, product.id)
             if version is None:
                 continue
+            if group_id is None and not _sells_new_services(session, version.id):
+                # Issue #78: new purchases only on the connection taking new services.
+                continue
             if group_id is not None:
                 mapped_group = session.scalar(
                     select(ProductProviderMapping.provider_group_id).where(
@@ -542,6 +566,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 sub = session.get(Subscription, subscription_id)
                 if sub is None or sub.user_id != user_id:
                     raise LookupError("Service not found")
+                if orders.renewal_closed(session, sub.id):
+                    raise orders.LegacyRenewalClosed()
                 group_id = sub.provider_group_id
             return self._plans(session, category_id, group_id, user_id)
 
@@ -553,6 +579,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             subscription = session.get(Subscription, subscription_id)
             if subscription is None or subscription.user_id != user_id:
                 raise LookupError("Service not found")
+            if orders.renewal_closed(session, subscription.id):
+                raise orders.LegacyRenewalClosed()
             return sorted(
                 {
                     plan.duration_days

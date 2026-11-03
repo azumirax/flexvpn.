@@ -97,6 +97,11 @@ services:
       FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"
       PASARGUARD_E2_TEST_PANEL_ORIGIN: "${PASARGUARD_E2_TEST_PANEL_ORIGIN:-}"
       PASARGUARD_E2_TEST_API_KEY: "${PASARGUARD_E2_TEST_API_KEY:-}"
+      # Issue #78: secret slots 2 and 3 for further PasarGuard panels (one per panel).
+      PASARGUARD_PANEL_2_ORIGIN: "${PASARGUARD_PANEL_2_ORIGIN:-}"
+      PASARGUARD_PANEL_2_API_KEY: "${PASARGUARD_PANEL_2_API_KEY:-}"
+      PASARGUARD_PANEL_3_ORIGIN: "${PASARGUARD_PANEL_3_ORIGIN:-}"
+      PASARGUARD_PANEL_3_API_KEY: "${PASARGUARD_PANEL_3_API_KEY:-}"
     restart: unless-stopped
     # Lets in-flight provider requests finish; an interrupted write is reconciled by read-back.
     stop_grace_period: 30s

@@ -774,17 +774,35 @@ def test_disabled_targets_cannot_be_selected(
 def test_one_active_master_database_constraint(
     engine: Engine, phase2_owner: IssuedAdminSession
 ) -> None:
+    """Issue #78 (spec §6.4) replaced "one enabled master": one connection takes new services
+    and each enabled connection has its own server secret slot."""
+    from flexvpn.admin_directory import ManagementError
+
     with Session(engine) as session, session.begin():
         data = seed(session, phase2_owner)
-    with Session(engine) as session, session.begin(), pytest.raises(IntegrityError):
+    with Session(engine) as session, session.begin(), pytest.raises(ManagementError):
         config.create_connection(
             session, phase2_owner.principal, config.ConnectionInput(**CONNECTION)
         )
+    # The database refuses a second enabled connection on the same slot, or a second primary.
+    with Session(engine) as session, session.begin(), pytest.raises(IntegrityError):
+        session.add(ProviderConnection(**{**CONNECTION, "provider_type": "pasarguard"}))
+        session.flush()
     with Session(engine) as session, session.begin():
         second = config.create_connection(
             session, phase2_owner.principal, config.ConnectionInput(**CONNECTION, enabled=False)
         )
         assert second.id != data.connection and not second.enabled
+        other = config.create_connection(
+            session,
+            phase2_owner.principal,
+            config.ConnectionInput(**{**CONNECTION, "secret_ref": "secret://pasarguard/panel-2"}),
+        )
+        assert other.enabled and not other.new_services
+        other_id = other.id
+    with Session(engine) as session, session.begin(), pytest.raises(IntegrityError):
+        session.get(ProviderConnection, other_id).new_services = True
+        session.flush()
 
 
 def test_mapping_changes_keep_entitlement_target_history(

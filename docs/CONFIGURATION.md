@@ -44,12 +44,15 @@ Only these keys are accepted (anything else is rejected when the file is read):
 | `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | `0` | `1` lets the `ops` service create, renew, disable and delete PasarGuard users (read-only status polls run either way) | `flexvpn config provider-mutations enable\|disable` |
 | `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` | `600` | payment Mini App session length, 60–900 | `flexvpn config set-session-lifetime N` |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN` / `_CHAT_ID` | empty | dedicated backup bot and chat | `flexvpn config set-backup-bot` / `clear-backup-bot` |
-| `PASARGUARD_E2_TEST_PANEL_ORIGIN` / `_API_KEY` | empty | PasarGuard panel URL and API key used by the provider adapter | `flexvpn config set-pasarguard` / `clear-pasarguard` |
+| `PASARGUARD_E2_TEST_PANEL_ORIGIN` / `_API_KEY` | empty | PasarGuard slot 1: panel URL and API key used by the provider adapter | `flexvpn config set-pasarguard` / `clear-pasarguard` |
+| `PASARGUARD_PANEL_2_ORIGIN` / `_API_KEY`, `PASARGUARD_PANEL_3_ORIGIN` / `_API_KEY` | empty | PasarGuard slots 2 and 3, one per further panel | `flexvpn config set-pasarguard --slot 2\|3` / `clear-pasarguard --slot 2\|3` |
 
-The provider adapter resolves credentials only for the secret reference
-`secret://pasarguard/e2-test` and only when the connection's endpoint equals
-`PASARGUARD_E2_TEST_PANEL_ORIGIN` exactly. Configure the Admin's provider connection with that
-reference and the identical URL. (The reference name comes from the current backend code.)
+Each PasarGuard panel has its own server secret slot (Issue #78, spec §6.4). The provider
+adapter resolves a key only for a slot's reference — slot 1 `secret://pasarguard/e2-test`, slot 2
+`secret://pasarguard/panel-2`, slot 3 `secret://pasarguard/panel-3` — and only when the
+connection's endpoint equals that slot's origin exactly. The Admin picks the slot; the key never
+enters the database or the panel. Slot 1 keeps its original variable names, so existing
+installations are unchanged. Clearing the last configured slot also disables provider mutations.
 
 ## Values fixed at installation
 
@@ -70,7 +73,7 @@ from the backup consistently.
 | Loopback ports (API, Admin, payment) | `flexvpn config set-ports --api N --admin N --payment N` | api, admin, payment; proxy routes re-applied |
 | Proxy routes | `flexvpn config proxy-apply` | proxy reload (after validation) |
 | Session lifetime | `flexvpn config set-session-lifetime N` | api |
-| PasarGuard credentials | `flexvpn config set-pasarguard` / `clear-pasarguard` | api, worker, ops, bot |
+| PasarGuard credentials (per slot) | `flexvpn config set-pasarguard [--slot N]` / `clear-pasarguard [--slot N]` | api, worker, ops, bot |
 | Provider mutations | `flexvpn config provider-mutations enable\|disable` | ops |
 | Backup bot | `flexvpn config set-backup-bot` / `clear-backup-bot` | api, worker |
 | Customer access (maintenance) | `flexvpn bot open` / `bot close` (or the Admin's bot settings) | none |

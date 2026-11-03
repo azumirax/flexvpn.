@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
-import { connectionProblem } from "../lib/providers.ts";
+import { archivePhrase, connectionPayload, connectionProblem, connectionState, cutoverLines, SECRET_SLOT_REFS, slotRef } from "../lib/providers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 import { bonusPreview, buildCheckout, buildWallet, walletForm } from "../lib/wallet.ts";
 import {
@@ -902,6 +902,42 @@ assert.equal(bpsToPercent(500), "5");
       assert.notEqual(actionLabel(action), action, action);
     }
   }
+  // PR 4 (R9): provider entries, codes, labels; keys never travel.
+  for (const [method, path] of [
+    ["GET", "providers/secret-slots"], ["GET", `providers/connections/${uuid}/cutover`],
+    ["GET", `providers/connections/${uuid}/removal`], ["GET", `providers/connections/${uuid}/plan-copies`],
+    ["GET", "providers/cutover-holds"], ["POST", `providers/connections/${uuid}/endpoint`],
+    ["POST", `providers/connections/${uuid}/primary`], ["POST", `providers/connections/${uuid}/remove`],
+    ["POST", `providers/connections/${uuid}/restore`], ["POST", "providers/plan-copies"],
+    ["POST", `providers/cutover-holds/${uuid}/deliver`], ["POST", `providers/cutover-holds/${uuid}/release`],
+  ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+  assert.equal(isAllowedAdminCall("POST", "providers/secret-slots"), false);
+  assert.equal(isAllowedAdminCall("GET", `providers/connections/${uuid}/primary`), false);
+  for (const code of [
+    "panel_identity_unproven", "slot_origin_mismatch", "endpoint_change_requires_verification", "secret_slot_in_use",
+    "secret_slot_unconfigured", "connection_not_primary", "connection_primary", "connection_unavailable", "connection_archived",
+    "already_primary", "no_sellable_plan", "hold_decided", "order_not_paid", "customer_confirmation_required",
+    "already_copied", "same_connection", "no_current_version", "legacy_renewal_closed",
+  ]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+  assert.match(errorMessage("legacy_renewal_closed"), /دیگر قابل تمدید نیست/);
+  for (const code of ["subscriptions", "bindings", "selections", "test_grants", "profiles", "provider_mappings", "groups", "manageable_services", "panel_history", "copies", "deliveries"]) {
+    assert.ok(COUNT_LABELS[code], code);
+  }
+  for (const code of ["groups_deleted", "management_unavailable", "no_panel_call"]) assert.ok(EFFECT_LABELS[code], code);
+  assert.ok(BLOCKER_TEXT.connection_primary);
+  for (const action of ["provider.endpoint_changed", "provider.primary_changed", "provider.archived", "provider.restored", "provider.deleted", "product.copied", "fulfillment.held", "fulfillment.approved", "fulfillment.released"]) {
+    assert.ok(AUDIT_ACTIONS.includes(action), action);
+    assert.notEqual(actionLabel(action), action, action);
+  }
+  assert.deepEqual(connectionPayload({ name: " B ", endpoint: "https://b.example.test", enabled: true, slot: 2 }).secret_ref, "secret://pasarguard/panel-2");
+  assert.equal(connectionPayload({ name: "A", endpoint: "https://a.example.test", enabled: true }).secret_ref, "secret://pasarguard/e2-test");
+  assert.deepEqual(SECRET_SLOT_REFS, ["secret://pasarguard/e2-test", "secret://pasarguard/panel-2", "secret://pasarguard/panel-3"]);
+  assert.equal(slotRef(3), "secret://pasarguard/panel-3");
+  assert.equal(archivePhrase("delete", 0), null);
+  assert.equal(archivePhrase("archive", 0), "بایگانی اتصال");
+  assert.match(archivePhrase("archive", 2) ?? "", /۲ سرویس/);
+  assert.equal(connectionState("legacy").tone, "warn");
+  assert.match(cutoverLines({ undelivered_orders: 2 })[0], /تحویل‌نشده/);
   // PR 2 (R6–R8, G11): catalog entries, codes and audit labels.
   for (const [method, path] of [
     ["GET", `catalog/categories/${uuid}/removal`], ["POST", `catalog/categories/${uuid}/remove`],

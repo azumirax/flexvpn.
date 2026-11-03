@@ -196,12 +196,15 @@ def _service(session: Session, sub: Subscription, context: Context) -> None:
     )
 
 
-def _service_buttons(sub_id: UUID, *, renew: bool) -> list[Button]:
+def _service_buttons(sub_id: UUID, *, renew: bool, buy: bool = False) -> list[Button]:
     from flexvpn.telegram_bot.callbacks import callback
 
     row: list[Button] = [("مشاهده سرویس", callback("svc", sub_id), "callback")]
     if renew:
         row.append(("تمدید", callback("renew", sub_id), "callback"))
+    if buy:
+        # Issue #78: a legacy service is not renewable; offer the new panel's plans instead.
+        row.append(("خرید پلن جدید", "menu:buy", "callback"))
     return row
 
 
@@ -213,7 +216,9 @@ def _order_plan(session: Session, order: ServiceOrder) -> str:
 Resolved = tuple[UUID, str, Context] | None
 
 
-def _subscription_event(session: Session, claim: Claim, key: str, *, renew: bool) -> Resolved:
+def _subscription_event(
+    session: Session, claim: Claim, key: str, *, renew: bool, buy: bool = False
+) -> Resolved:
     sub = session.get(Subscription, claim.aggregate_id)
     if sub is None or _restricted(session, sub.id):
         return None
@@ -229,7 +234,7 @@ def _subscription_event(session: Session, claim: Claim, key: str, *, renew: bool
 
     usage = latest_usage(session, sub.id)
     context.values["remaining"] = bytes_text(usage.remaining_bytes if usage else None)
-    context.buttons.append(_service_buttons(sub.id, renew=renew and sub.kind == "paid"))
+    context.buttons.append(_service_buttons(sub.id, renew=renew and sub.kind == "paid", buy=buy))
     return sub.user_id, key, context
 
 
@@ -482,6 +487,9 @@ CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     ),
     "auto_renew.sold_out": lambda s, c: _subscription_event(
         s, c, "auto_renew_sold_out", renew=False
+    ),
+    "auto_renew.legacy_renewal_closed": lambda s, c: _subscription_event(
+        s, c, "auto_renew_legacy_closed", renew=False, buy=True
     ),
     "auto_renew.admin_paused": lambda s, c: _subscription_event(
         s, c, "auto_renew_paused", renew=True
@@ -793,6 +801,14 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
     "provider.fulfillment_resolved": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.PROVIDERS_MANAGE),
         _fixed("✅ تحویل سفارش دارای تأخیر انجام شد."),
+    ),
+    "provider.fulfillment_cutover_review": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.PROVIDERS_MANAGE),
+        _fixed(
+            "🔴 یک سفارش پرداخت‌شدهٔ پنل قبلی پس از تعویض پنل تحویل نشده و منتظر تأیید و تحویل "
+            "مدیر است. در پنل مدیریت «سرویس‌دهنده ← سفارش‌های منتظر تحویل» آن را روی پنل جدید "
+            "تحویل دهید یا به بازپرداخت بفرستید."
+        ),
     ),
     "provider.fulfillment_manual_review": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE, PermissionCode.PROVIDERS_MANAGE),

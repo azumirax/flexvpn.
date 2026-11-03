@@ -188,6 +188,30 @@ def test_override_contains_no_secrets_and_scopes_ports(instance) -> None:
     assert "PASARGUARD_E2_TEST_API_KEY" not in text  # optional credentials only when configured
 
 
+def test_pasarguard_slots_keep_slot_one_names_and_pass_only_configured_slots(instance) -> None:
+    # Issue #78: one secret slot per panel; slot 1 keeps the original variable names.
+    assert config.PASARGUARD_SLOTS[1][:2] == ("PASARGUARD_E2_TEST_PANEL_ORIGIN", "PASARGUARD_E2_TEST_API_KEY")
+    for origin, key, _ in config.PASARGUARD_SLOTS.values():
+        assert origin in config.ENV_KEYS and key in config.ENV_KEYS and key in config.SECRET_KEYS
+        assert origin not in config.SECRET_KEYS
+    values = {
+        "FLEXVPN_DB_PASSWORD": "b" * 48,
+        "PASARGUARD_E2_TEST_PANEL_ORIGIN": "https://one.example.test",
+        "PASARGUARD_E2_TEST_API_KEY": "key-one-for-tests",
+        "PASARGUARD_PANEL_2_ORIGIN": "https://two.example.test",
+        "PASARGUARD_PANEL_2_API_KEY": "key-two-for-tests",
+        "PASARGUARD_PANEL_3_ORIGIN": "https://three.example.test",
+    }
+    assert config.configured_slots(values) == [1, 2]
+    text = config.render_override(instance, values)
+    assert "${PASARGUARD_PANEL_2_API_KEY}" in text and "${PASARGUARD_E2_TEST_API_KEY}" in text
+    assert "PASARGUARD_PANEL_3" not in text  # an incomplete slot is not passed
+    assert "key-two-for-tests" not in text and "key-one-for-tests" not in text
+    shown = config.redacted_env(config.parse_env(config.render_env(values, instance)))
+    assert shown["PASARGUARD_PANEL_2_API_KEY"] == "set (hidden)"
+    assert shown["PASARGUARD_PANEL_2_ORIGIN"] == "https://two.example.test"
+
+
 def test_override_trusts_forwarded_headers_only_from_loopback_and_the_instance_gateway(instance) -> None:
     # Proxied SMS webhooks need their HTTPS scheme; trusting any other address would let a
     # container on another network forge it.

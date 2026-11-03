@@ -4,10 +4,40 @@
 
 export const PASARGUARD_SECRET_REF = "secret://pasarguard/e2-test";
 
+// Issue #78: one server secret slot per panel (`sudo flexvpn config set-pasarguard --slot N`).
+// Responses name a slot by number only; the form posts that slot's fixed reference. Mirrors
+// backend `provisioning.SECRET_SLOTS` in order (pinned by test_issue78_providers.py).
+export const SECRET_SLOT_REFS = ["secret://pasarguard/e2-test", "secret://pasarguard/panel-2", "secret://pasarguard/panel-3"];
+
+export function slotRef(slot: number | null | undefined): string {
+  return SECRET_SLOT_REFS[(slot ?? 1) - 1] ?? PASARGUARD_SECRET_REF;
+}
+
+// Issue #78 R9: archiving a used connection always needs a typed confirmation; it names the
+// services the bot stops managing when there are any. Deleting an unused one needs none.
+export function archivePhrase(outcome: string, services: number): string | null {
+  if (outcome !== "archive") return null;
+  return services > 0 ? `${services.toLocaleString("fa-IR")} سرویس دیگر از ربات مدیریت نمی‌شود` : "بایگانی اتصال";
+}
+
+export interface SecretSlot { slot: number; configured: boolean; origin: string | null; connection_id: string | null }
+
+export const CONNECTION_STATE: Record<string, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
+  primary: { text: "فروش و سرویس‌های جدید", tone: "good" },
+  legacy: { text: "فقط مدیریت سرویس‌های قبلی (بدون تمدید)", tone: "warn" },
+  off: { text: "خاموش", tone: "bad" },
+  archived: { text: "بایگانی", tone: "neutral" },
+};
+
+export function connectionState(state: string | undefined) {
+  return CONNECTION_STATE[state ?? ""] ?? { text: state ?? "—", tone: "neutral" as const };
+}
+
 export interface ConnectionForm {
   name: string;
   endpoint: string;
   enabled: boolean;
+  slot?: number;
 }
 
 // Mirrors the backend ConnectionInput: the panel origin only (HTTPS, host, optional port), no path,
@@ -33,8 +63,25 @@ export function connectionProblem(form: ConnectionForm): string | null {
 }
 
 export function connectionPayload(form: ConnectionForm) {
-  return { provider_type: "pasarguard", name: form.name.trim(), endpoint: form.endpoint.trim(), secret_ref: PASARGUARD_SECRET_REF, enabled: form.enabled };
+  return { provider_type: "pasarguard", name: form.name.trim(), endpoint: form.endpoint.trim(), secret_ref: slotRef(form.slot), enabled: form.enabled };
 }
+
+// Cutover preview counts → Persian (Operation B).
+export const CUTOVER_COUNTS: Record<string, string> = {
+  sellable_plans: "پلن آمادهٔ فروش روی این پنل",
+  services: "سرویس فعلی پنل قبلی (VPN آن‌ها قطع نمی‌شود)",
+  unpaid_orders: "سفارش پرداخت‌نشدهٔ پنل قبلی",
+  undelivered_orders: "سفارش پرداخت‌شدهٔ تحویل‌نشده (به صف تأیید مدیر می‌رود)",
+  auto_renew: "تمدید خودکار فعال روی پنل قبلی (متوقف می‌شود)",
+  renewal_plans: "پلن پنل قبلی (دیگر فروخته یا تمدید نمی‌شود)",
+  test_offers: "تست رایگان روی پنل قبلی (دیگر داده نمی‌شود)",
+};
+
+export function cutoverLines(counts: Record<string, number>): string[] {
+  return Object.entries(counts).map(([key, value]) => `${CUTOVER_COUNTS[key] ?? key}: ${value.toLocaleString("fa-IR")}`);
+}
+
+export const HOLD_STATE: Record<string, string> = { held: "منتظر تصمیم مدیر", delivered: "روی پنل جدید تحویل شد", released: "به مسیر بازپرداخت رفت" };
 
 export interface SetupInput {
   connections: { id: string; enabled: boolean }[];

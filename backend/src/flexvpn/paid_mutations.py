@@ -13,6 +13,7 @@ from flexvpn.models import (
     PaidProviderIntent,
     PaidRenewalReplan,
     ProviderBinding,
+    ProviderConnection,
     ProviderObservation,
     ProviderOperation,
     ProviderPoll,
@@ -142,7 +143,7 @@ def _active_dispatch(
 ) -> RenewalIntent:
     from flexvpn import subscriptions
     from flexvpn.paid_checkout import selected
-    from flexvpn.provisioning import _observation, _owned
+    from flexvpn.provisioning import _observation, _owned, same_panel
 
     with Session(engine) as session, session.begin():
         sub, current = subscriptions._locked_operation(session, operation.id)
@@ -158,7 +159,11 @@ def _active_dispatch(
             selection = selected(session, order, lock=True)
             _owned(snapshot, binding, sub.provider_account_id)
             if (
-                selection.endpoint != binding.endpoint
+                not same_panel(
+                    session,
+                    session.get(ProviderConnection, selection.provider_connection_id),
+                    binding.endpoint,
+                )
                 or selection.provider_connection_id != binding.provider_connection_id
                 or selection.group_external_id != binding.group_external_id
                 or sub.state != "active"
