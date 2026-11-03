@@ -1,12 +1,12 @@
 """Minimal authenticated administration primitives, with existing cookie/CSRF ingress."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,7 @@ from flexvpn.admin_sessions import AuthenticationRequired, require_admin_permiss
 from flexvpn.models import Product, ProductCategory, ProductVersion
 
 router = APIRouter(prefix="/admin/catalog", tags=["catalog"])
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)]
 
 
 def catalog_database(session: AdminDatabase) -> Iterator[Session]:
@@ -100,14 +101,19 @@ class SelectionInput(BaseModel):
 
 @router.get("/categories", response_model=list[CategoryView])
 def categories(
-    session: CatalogDatabase, actor: CurrentAdmin, include_unavailable: bool = False
+    session: CatalogDatabase,
+    actor: CurrentAdmin,
+    include_unavailable: bool = False,
+    include_archived: bool = False,
 ) -> list[ProductCategory]:
     require_admin_permission(session, actor, PermissionCode.CATALOG_READ)
     if include_unavailable:
+        # Issue #78: archived categories appear only through the archive filter.
+        query = select(ProductCategory)
+        if not include_archived:
+            query = query.where(ProductCategory.state != catalog.Availability.ARCHIVED)
         return list(
-            session.scalars(
-                select(ProductCategory).order_by(ProductCategory.display_order, ProductCategory.id)
-            )
+            session.scalars(query.order_by(ProductCategory.display_order, ProductCategory.id))
         )
     return catalog.list_enabled_categories(session)
 
@@ -139,16 +145,14 @@ def products(
     session: CatalogDatabase,
     actor: CurrentAdmin,
     include_unavailable: bool = False,
+    include_archived: bool = False,
 ) -> list[Product]:
     require_admin_permission(session, actor, PermissionCode.CATALOG_READ)
     if include_unavailable:
-        return list(
-            session.scalars(
-                select(Product)
-                .where(Product.category_id == category_id)
-                .order_by(Product.name, Product.id)
-            )
-        )
+        query = select(Product).where(Product.category_id == category_id)
+        if not include_archived:
+            query = query.where(Product.state != catalog.Availability.ARCHIVED)
+        return list(session.scalars(query.order_by(Product.name, Product.id)))
     return catalog.list_selectable_products(session, category_id)
 
 
@@ -211,16 +215,13 @@ def current_version(
 
 @router.get("/products/{product_id}/versions", response_model=list[VersionView])
 def versions(
-    product_id: UUID, session: CatalogDatabase, actor: CurrentAdmin
+    product_id: UUID, session: CatalogDatabase, actor: CurrentAdmin, include_archived: bool = False
 ) -> list[ProductVersion]:
     require_admin_permission(session, actor, PermissionCode.PRICING_READ)
-    return list(
-        session.scalars(
-            select(ProductVersion)
-            .where(ProductVersion.product_id == product_id)
-            .order_by(ProductVersion.version_number)
-        )
-    )
+    query = select(ProductVersion).where(ProductVersion.product_id == product_id)
+    if not include_archived:
+        query = query.where(ProductVersion.availability != catalog.Availability.ARCHIVED)
+    return list(session.scalars(query.order_by(ProductVersion.version_number)))
 
 
 @router.get("/readiness", response_model=list[ReadinessView])
@@ -233,3 +234,172 @@ def historical_version(
     version_id: UUID, session: CatalogDatabase, actor: CurrentAdmin
 ) -> ProductVersion:
     return catalog.read_historical_version(session, actor, version_id)
+
+
+# ------------------------------------------- Issue #78 R6–R8 (spec §6.4): remove, restore, move
+
+
+class RemoveInput(BaseModel):
+    """The outcome the admin was shown; any other outcome now is refused as ``stale``."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_outcome: Literal["delete", "archive"]
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class RestoreInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class MoveInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category_id: UUID
+    expected_category_id: UUID
+
+
+def _once(
+    session: Session,
+    actor: CurrentAdmin,
+    scope: str,
+    key: str,
+    identity: UUID,
+    request: dict[str, object],
+    effect: Callable[[], str],
+) -> dict[str, object]:
+    from flexvpn.idempotency import Outcome, execute_once
+
+    outcome = execute_once(
+        session,
+        scope=f"{scope}.{actor.admin_id}",
+        key=key,
+        request={"id": str(identity), **request},
+        effect=lambda: Outcome(f"catalog.{effect()}", identity),
+    )
+    return {"id": identity, "outcome": outcome.result_type.removeprefix("catalog.")}
+
+
+@router.get("/categories/{category_id}/removal")
+def category_removal(
+    category_id: UUID, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.CATALOG_MANAGE)
+    return catalog.category_removal_plan(session, category_id).view()
+
+
+@router.post("/categories/{category_id}/remove")
+def remove_category(
+    category_id: UUID, data: RemoveInput, key: Key, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    return _once(
+        session,
+        actor,
+        "catalog.category.remove",
+        key,
+        category_id,
+        data.model_dump(mode="json"),
+        lambda: catalog.remove_category(
+            session, actor, category_id, expected_outcome=data.expected_outcome
+        ),
+    )
+
+
+@router.post("/categories/{category_id}/restore")
+def restore_category(
+    category_id: UUID, data: RestoreInput, key: Key, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    def effect() -> str:
+        catalog.restore_category(session, actor, category_id)
+        return "restored"
+
+    return _once(
+        session,
+        actor,
+        "catalog.category.restore",
+        key,
+        category_id,
+        data.model_dump(mode="json"),
+        effect,
+    )
+
+
+@router.get("/products/{product_id}/removal")
+def product_removal(
+    product_id: UUID, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.CATALOG_MANAGE)
+    return catalog.product_removal_plan(session, product_id).view()
+
+
+@router.post("/products/{product_id}/remove")
+def remove_product(
+    product_id: UUID, data: RemoveInput, key: Key, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    return _once(
+        session,
+        actor,
+        "catalog.product.remove",
+        key,
+        product_id,
+        data.model_dump(mode="json"),
+        lambda: catalog.remove_product(
+            session, actor, product_id, expected_outcome=data.expected_outcome
+        ),
+    )
+
+
+@router.post("/products/{product_id}/restore")
+def restore_product(
+    product_id: UUID, data: RestoreInput, key: Key, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    def effect() -> str:
+        catalog.restore_product(session, actor, product_id)
+        return "restored"
+
+    return _once(
+        session,
+        actor,
+        "catalog.product.restore",
+        key,
+        product_id,
+        data.model_dump(mode="json"),
+        effect,
+    )
+
+
+@router.post("/products/{product_id}/category", response_model=ProductView)
+def move_product(
+    product_id: UUID, data: MoveInput, session: CatalogDatabase, actor: CurrentAdmin
+) -> Product:
+    return catalog.move_product(
+        session,
+        actor,
+        product_id,
+        category_id=data.category_id,
+        expected_category_id=data.expected_category_id,
+    )
+
+
+@router.get("/versions/{version_id}/removal")
+def version_removal(
+    version_id: UUID, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.PRICING_MANAGE)
+    return catalog.version_removal_plan(session, version_id).view()
+
+
+@router.post("/versions/{version_id}/remove")
+def remove_version(
+    version_id: UUID, data: RemoveInput, key: Key, session: CatalogDatabase, actor: CurrentAdmin
+) -> dict[str, object]:
+    return _once(
+        session,
+        actor,
+        "catalog.version.remove",
+        key,
+        version_id,
+        data.model_dump(mode="json"),
+        lambda: catalog.remove_version(
+            session, actor, version_id, expected_outcome=data.expected_outcome
+        ),
+    )

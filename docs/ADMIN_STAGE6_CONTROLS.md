@@ -105,14 +105,11 @@ remaining items is kept so existing references stay valid.
 - **Permission:** `payments.manage`.
 - **Accept when:** the bank form lets the key be edited with its format hint.
 
-## Owner decision pending
+## G11 — decided and built (Issue #78)
 
-- **G11 — archived categories and plans.** Archiving is final today (roadmap §9). It conflicts
-  with the "archive and restore" principle of spec §6.3. Proposed safe solution, not built:
-  allow exactly one transition, archived → disabled (never straight to sellable), audited as an
-  update; a plan of an archived category is restored only after its category; versions, orders
-  and history stay untouched; a new migration relaxes `protect_catalog_record` for that
-  transition only. The screen would then add «بازیابی» to archived rows. A plan's category is
-  fixed by the same trigger; moving a plan between categories would only change shop navigation
-  (reports do not group by category) and can be decided together. Needs the owner's approval
-  because it changes an approved rule.
+The owner decided G11 on 2026-11-03 (spec §6.4): an archived category or plan is restored to
+«غیرفعال» (never straight to sale; a plan only after its category), and a plan may move to another
+category. Issue #78 PR 2 built it in the current catalog screen together with delete or archive of
+categories, plans and plan versions (design
+[ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md) §3). It is no longer stage 6
+work.

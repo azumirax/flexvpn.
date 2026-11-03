@@ -104,6 +104,15 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "parser.archived",
   "parser.restored",
   "parser.deleted",
+  "category.archived",
+  "category.restored",
+  "category.deleted",
+  "product.archived",
+  "product.restored",
+  "product.moved",
+  "product.deleted",
+  "version.archived",
+  "version.deleted",
 ];
 
 const NOUNS: Record<string, string> = {
@@ -134,7 +143,7 @@ const VERBS: Record<string, string> = {
   funded: "پرداخت شد", groups_refreshed: "گروه‌ها به‌روز شد", initialized: "راه‌اندازی شد",
   invalidated: "نامعتبر شد", issued: "صادر شد", logged_out: "خروج انجام شد",
   manual_created: "دستی ایجاد شد", paid: "پرداخت شد", permissions_changed: "دسترسی‌ها تغییر کرد",
-  corrected: "اصلاح شد", replaced: "جایگزین شد",
+  corrected: "اصلاح شد", replaced: "جایگزین شد", moved: "به دستهٔ دیگر منتقل شد",
   priority_changed: "اولویت تغییر کرد", published: "منتشر شد", reopened: "بازگشایی شد",
   replied: "پاسخ داده شد", reset: "بازنشانی شد", restored: "بازیابی شد", reviewed: "بررسی شد",
   revoked: "باطل شد", roles_changed: "نقش‌ها تغییر کرد", saved: "ذخیره شد",

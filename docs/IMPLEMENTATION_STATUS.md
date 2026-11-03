@@ -1,6 +1,6 @@
 # Implementation status
 
-## Issue #78 — delete, replace and restore (spec §6.4) — PR 1 (R1–R5) IMPLEMENTED
+## Issue #78 — delete, replace and restore (spec §6.4) — PR 1 (R1–R5) and PR 2 (R6–R8, G11) IMPLEMENTED
 
 Owner's execution message of 2026-11-03 authorized the four Issue #78 PRs, their merge after green
 CI, and closing the issue once every criterion holds; no deployment. Design:
@@ -31,6 +31,27 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   coverage check and the API contract), `backend/tests/test_issue78_migration.py`; payment/SMS
   regression set (353 passed locally); `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50, Q52, Q54
   (Admin completeness, audit). Not deployed.
+
+**PR 2 — catalog (R6–R8, G11), migration `0039_catalog_removal`.**
+- `protect_catalog_record` (full text): categories and products may be deleted (foreign keys refuse
+  history), a version only while not current; archived → disabled is the only change of an
+  archived category or product (a product only while its category is not archived); a product
+  moves category unless it or the target is archived; a non-current version may become
+  `archived` and is never selected again. `protect_phase2c_record` allows deleting a provider
+  mapping no subscription term names.
+- R6: an empty category is deleted, else archived (no cascade); restore → disabled.
+- R7: a product without versions, orders, offers, stock or sale health is deleted, else archived;
+  restore → disabled, refused (`category_archived`) while its category is archived; «تغییر دسته»
+  (`POST catalog/products/{id}/category`, `product.moved`) leaves orders and versions untouched.
+- R8: a never-used version (and its mappings) is deleted, else `availability=archived`; removing
+  the current version first withdraws it (product disabled until another is selected); no
+  version restore, «انتشار نسخهٔ جدید با همین مشخصات» pre-fills the form instead.
+- Lists hide archived rows unless `include_archived=true`; «بایگانی دائمی است» is gone from the
+  screen. `test_catalog.py::test_no_catalog_hard_delete` now asserts the new rule (rows with
+  history are refused by foreign keys; the current version by the trigger).
+- Evidence: `backend/tests/test_issue78_catalog.py`, `test_issue78_migration.py` (0039); catalog,
+  checkout and selection regression tests; `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50.
+  Not deployed.
 
 ## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 COMPLETED / MERGED (PRs #69–#74); stages 6–7 PLANNED
 
