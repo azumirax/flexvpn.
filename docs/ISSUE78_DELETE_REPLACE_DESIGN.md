@@ -591,7 +591,7 @@ The amendment below is added to `FLEXVPN_SPEC.md` as §6.4.
 > the final guard. Archived categories and products are restored as disabled (replaces the
 > archive-is-final rule of G11), and a product may change category. A plan version that was
 > ever used is never physically deleted. Exactly one PasarGuard connection accepts new
-> services; earlier connections may stay enabled to manage and renew their own services; no
+> services; earlier connections stay available only for existing link/usage and non-renewal management after a genuinely NEW panel cutover; legacy renewal and auto-renew charging stop; no
 > customer service is migrated between panels automatically. PasarGuard API keys stay in the
 > server configuration, one secret reference per panel. A removed admin loses access, roles and
 > assignments at once; re-adding grants only new roles.
