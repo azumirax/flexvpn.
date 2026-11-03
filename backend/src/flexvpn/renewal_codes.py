@@ -116,12 +116,22 @@ def _revoke_active(session: Session, subscription_id: UUID, at: datetime) -> boo
     return bool(result.rowcount)  # type: ignore[attr-defined]
 
 
+def _require_renewable(session: Session, subscription_id: UUID) -> None:
+    """Issue #78 (spec §6.4): a service of a legacy connection is never renewed, so no code is
+    issued for it and an earlier code no longer resolves (its order would be refused anyway)."""
+    from flexvpn.orders import LegacyRenewalClosed, renewal_closed
+
+    if renewal_closed(session, subscription_id):
+        raise LegacyRenewalClosed()
+
+
 def issue_code(
     session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
 ) -> IssuedRenewalCode:
     """Owner-only. Replaces (revokes) the previous unused code for the same service."""
     pipeline_lock(session)
     user = _owned_paid_service(session, actor, subscription_id)
+    _require_renewable(session, subscription_id)
     at = now(session)
     _revoke_active(session, subscription_id, at)
     raw24 = base64.b32encode(secrets.token_bytes(15)).decode("ascii")
@@ -218,6 +228,7 @@ def resolve_code(
     status = _status(code, now(session))
     if status != "active":
         raise RenewalCodeError(status)
+    _require_renewable(session, code.subscription_id)
     try:
         assert_service_available(session, code.subscription_id)
         preview = _preview(session, buyer, code.beneficiary_user_id, "current_link")

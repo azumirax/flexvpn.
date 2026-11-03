@@ -173,6 +173,32 @@ def test_conversation_state_is_isolated_per_user_and_expires(
     client.close()
 
 
+def test_gift_code_of_a_legacy_service_says_buy_a_new_plan(
+    engine, setup, data, phase2_owner, bootstrap_config, fsm_storage, no_provider_io, monkeypatch
+):
+    """Issue #78: once the service's panel was replaced, the payer of an earlier code gets the
+    legacy message with «خرید سرویس», not "invalid code" and never the old panel's plans.
+    (The real cutover is in `test_issue78_providers.py`.)"""
+    from flexvpn import orders
+
+    raw, _ = _code(engine, phase2_owner, data)
+    monkeypatch.setattr(orders, "renewal_closed", lambda session, subscription_id: True)
+    domain = BotDomain(engine, bootstrap_config)
+
+    async def scenario() -> None:
+        h = Harness(engine, domain)
+        await h.press(PAYER, "giftcode:start")
+        await h.text(PAYER, raw)
+        assert "پلن فعلی دیگر قابل تمدید نیست" in h.last_text()
+        assert "menu:buy" in h.buttons()
+        assert not any(value.startswith("giftcode") for value in h.buttons())
+        await h.press(PAYER, "giftcode:plans")  # the code was not taken: no plans step
+        assert "پلن تمدید هدیه" not in h.last_text()
+
+    asyncio.run(scenario())
+    assert _orders(engine, data) == 0
+
+
 def test_redis_outage_fails_safe(engine, data, phase2_owner, bootstrap_config, monkeypatch):
     """Unreachable Redis: navigation still works, starting a step gives a visible error."""
     from bot_harness import Harness as H

@@ -96,9 +96,11 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
 - Gates: new purchases (bot plan list, checkout selection, order creation), trials, gifts and admin
   manual services only on the primary; `orders.require_renewal_group` raises `LegacyRenewalClosed`
   («پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.») for any renewal, gift or code
-  renewal and auto-renew of a legacy service; the bot shows the message with «خرید سرویس»;
-  auto-renew stops before any charge with one `auto_renew.legacy_renewal_closed` notice (button
-  «خرید پلن جدید»). Readiness reason `connection_not_primary`.
+  renewal and auto-renew of a legacy service; `renewal_codes` issues no gift code for a legacy
+  service and an earlier code no longer resolves; the bot shows the message with «خرید سرویس» on
+  the renewal, gift-code issue and gift-code payer screens; auto-renew stops before any charge with
+  one `auto_renew.legacy_renewal_closed` notice (button «خرید پلن جدید»). Readiness reason
+  `connection_not_primary`.
 - Cutover review: `paid_fulfillment.hold_for_cutover` holds a paid order frozen on a non-primary
   connection with nothing sent to the panel (separate queue, one critical admin notice, the
   existing "no need to pay again" customer notice); `POST providers/cutover-holds/{order}/deliver`
@@ -116,8 +118,11 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   «بازیابی», slot picker, and «سفارش‌های منتظر تحویل پس از تعویض پنل».
 - `tests/test_subscriptions.py::test_one_active_master_database_constraint` asserts the new rule.
   Evidence: `backend/tests/test_issue78_providers.py` (Operation A with a pending order and renewal
-  after the move, Operation B copy/switch/legacy renewal/auto-renew/hold/delivery/removal, slots,
-  FK coverage, API), `test_issue78_migration.py` (0041); the AGENTS provider set
+  after the move, Operation B copy/switch/legacy renewal/auto-renew/hold/delivery/removal, an
+  order paid after the switch held and released, legacy gift codes, the old panel's API down,
+  slots, FK coverage, API, a provider reader refused on every new endpoint),
+  `test_phase4b_bot.py` and `test_p5_bot_flows.py` (legacy gift-code screens),
+  `test_issue78_migration.py` (0041); the AGENTS provider set
   (`test_pasarguard.py`, `test_live_provisioning.py`, `test_paid_provider_contract.py`,
   `test_subscriptions.py`, `test_paid_renewal_recovery.py`); every installer check. IDs: Q17, Q18,
   Q19, Q48, Q50. No real panel was used. Not deployed.

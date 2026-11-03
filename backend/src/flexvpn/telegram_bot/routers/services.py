@@ -561,6 +561,19 @@ async def label_confirm(
 RENAMED = "نام سرویس تغییر کرد."
 
 
+async def _legacy_renewal(
+    callback: CallbackQuery, subscription_id: UUID, error: LegacyRenewalClosed
+) -> None:
+    """Issue #78: the service's panel was replaced; offer a new plan instead of a renewal."""
+    text = p.screen(p.Title("renew", "تمدید"), p.line(str(error))).html()
+    rows = [[button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")]]
+    await edit_or_send(
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+    )
+
+
 @router.callback_query(F.data.startswith("renew:"))
 async def renewal_durations(
     callback: CallbackQuery,
@@ -574,14 +587,7 @@ async def renewal_durations(
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
     except LegacyRenewalClosed as error:
-        # Issue #78: the service's panel was replaced; offer a new plan instead of a renewal.
-        text = p.screen(p.Title("renew", "تمدید"), p.line(str(error))).html()
-        rows = [[button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")]]
-        await edit_or_send(
-            callback,
-            text,
-            keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
-        )
+        await _legacy_renewal(callback, subscription_id, error)
         return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "تمدید این سرویس در دسترس نیست.", show_alert=True)
@@ -1481,6 +1487,9 @@ async def gift_code_issue(
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         issued = await asyncio.to_thread(bot_domain.issue_renewal_code, customer, subscription_id)
+    except LegacyRenewalClosed as error:
+        await _legacy_renewal(callback, subscription_id, error)
+        return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
         return
