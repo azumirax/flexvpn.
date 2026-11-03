@@ -95,6 +95,15 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "subscription.disable_requested",
   "brand.changed",
   "bot_profile.synced",
+  "destination.archived",
+  "destination.restored",
+  "destination.deleted",
+  "sms.archived",
+  "sms.restored",
+  "sms.deleted",
+  "parser.archived",
+  "parser.restored",
+  "parser.deleted",
 ];
 
 const NOUNS: Record<string, string> = {

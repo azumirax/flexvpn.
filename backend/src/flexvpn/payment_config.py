@@ -14,7 +14,7 @@ from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
-from sqlalchemy import exists, func, or_, select, text
+from sqlalchemy import delete, exists, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,12 +23,25 @@ from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.ledger import require_transaction
 from flexvpn.models import (
+    AcceptedPayment,
     Bank,
     BankDestination,
     PaymentAttempt,
     PaymentPolicyVersion,
     PaymentReview,
     PaymentRouteChange,
+    SmsCreditReconciliation,
+    SmsDestinationMapping,
+    SmsProcessing,
+)
+from flexvpn.removal import (
+    RemovalPlan,
+    after_commit,
+    check_expected,
+    count,
+    guarded_delete,
+    history_free,
+    reason_text,
 )
 from flexvpn.storage import FileService
 
@@ -272,6 +285,16 @@ def create_destination(
         raise ValueError("destination_not_normalized")
     # Only a restricted fingerprint goes into the DB; never log bank numbers.
     digest = hashlib.sha256(details.number.get_secret_value().encode()).hexdigest()
+    holder = session.scalar(
+        select(BankDestination).where(
+            BankDestination.transfer_fingerprint == digest, BankDestination.replaced_at.is_(None)
+        )
+    )
+    if holder is not None and holder.archived_at is not None:
+        # Issue #78: an archived card still holds its number; restore it instead.
+        from flexvpn.admin_directory import ManagementError
+
+        raise ManagementError("destination_archived")
     destination = BankDestination(
         bank_id=bank_id,
         kind=kind,
@@ -313,6 +336,8 @@ def set_destination_state(
     destination = session.get(BankDestination, destination_id, with_for_update=True)
     if destination is None:
         raise LookupError("Destination not found")
+    if destination.archived_at is not None:
+        raise ManagementError("destination_archived")
     if expected is not None:
         if (destination.is_active, destination.payment_eligible, destination.priority) != expected:
             raise Stale()
@@ -424,6 +449,8 @@ def correct_destination_details(
     _authorize(session, actor)
     reason = _route_reason(reason)
     destination = _locked_destination(session, destination_id)
+    if destination.archived_at is not None:
+        raise ManagementError("destination_archived")
     current = read_transfer_details(files, destination.details_file_id)
     if current.recipient_name != expected_recipient_name.strip():
         raise Stale()
@@ -486,6 +513,8 @@ def replace_destination(
     old = _locked_destination(session, destination_id)
     if old.replaced_at is not None:
         raise ManagementError("already_replaced")
+    if old.archived_at is not None:
+        raise ManagementError("destination_archived")
     new_bank = bank_id or old.bank_id
     if move_mappings and new_bank != old.bank_id:
         raise ManagementError("mapping_bank_mismatch")
@@ -543,3 +572,193 @@ def destination_routes(session: Session) -> dict[UUID, dict[str, UUID | None]]:
         )
         links.setdefault(change.replacement_destination_id, {})["replaces"] = change.destination_id
     return links
+
+
+# --------------------------------------------- Issue #78 R1: delete, archive or restore a card
+
+
+def _mapping_history(session: Session, mapping: SmsDestinationMapping) -> int:
+    """Route changes naming the mapping plus SMS matched through it (R5)."""
+    from flexvpn.models import SmsEvent
+
+    changes = session.scalar(
+        select(func.count())
+        .select_from(PaymentRouteChange)
+        .where(
+            or_(
+                PaymentRouteChange.source_mapping_id == mapping.id,
+                PaymentRouteChange.mapping_id == mapping.id,
+            )
+        )
+    )
+    matched = session.scalar(
+        select(func.count())
+        .select_from(SmsProcessing)
+        .join(SmsEvent, SmsEvent.id == SmsProcessing.event_id)
+        .where(
+            SmsProcessing.destination_id == mapping.destination_id,
+            SmsProcessing.account_hash == mapping.account_hash,
+            SmsEvent.device_id == mapping.device_id,
+            SmsEvent.sim_number == mapping.sim_number,
+        )
+    )
+    return int(changes or 0) + int(matched or 0)
+
+
+def mapping_has_history(session: Session, mapping: SmsDestinationMapping) -> bool:
+    return _mapping_history(session, mapping) > 0
+
+
+def destination_removal_plan(session: Session, destination_id: UUID) -> RemovalPlan:
+    """R1: delete a card with no payment history; archive any other (spec §6.4).
+
+    History is an attempt (which covers its amount reservations), an SMS result, an accepted
+    payment, a reconciled deposit, a route change in either role, or a mapping with history.
+    """
+    destination = session.get(BankDestination, destination_id)
+    if destination is None:
+        raise LookupError("Destination not found")
+    mappings = list(
+        session.scalars(
+            select(SmsDestinationMapping).where(
+                SmsDestinationMapping.destination_id == destination_id
+            )
+        )
+    )
+    counts = {
+        "attempts": count(session, PaymentAttempt, PaymentAttempt.destination_id == destination_id),
+        "sms_results": count(
+            session, SmsProcessing, SmsProcessing.destination_id == destination_id
+        ),
+        "accepted_payments": count(
+            session, AcceptedPayment, AcceptedPayment.destination_id == destination_id
+        ),
+        "reconciliations": count(
+            session,
+            SmsCreditReconciliation,
+            SmsCreditReconciliation.destination_id == destination_id,
+        ),
+        "route_changes": count(
+            session,
+            PaymentRouteChange,
+            or_(
+                PaymentRouteChange.destination_id == destination_id,
+                PaymentRouteChange.replacement_destination_id == destination_id,
+            ),
+        ),
+        "mappings_with_history": sum(1 for m in mappings if mapping_has_history(session, m)),
+        "mappings": len(mappings),
+    }
+    deletable = history_free(
+        counts,
+        "attempts",
+        "sms_results",
+        "accepted_payments",
+        "reconciliations",
+        "route_changes",
+        "mappings_with_history",
+    )
+    if deletable:
+        effects = ["details_deleted"] + (["mappings_deleted"] if mappings else [])
+        return RemovalPlan("delete", counts, tuple(effects))
+    effects = ["no_new_payments", "history_kept", "mappings_kept"]
+    if receiving_open(session, destination_id):
+        effects.append("open_payments_keep_matching")
+    return RemovalPlan(
+        "archive",
+        counts,
+        tuple(effects),
+        "already_archived" if destination.archived_at is not None else None,
+    )
+
+
+def _drop_unused_details(files: FileService, file_id: UUID) -> None:
+    """Delete a removed card's private details file unless anything still names it."""
+    with Session(files.engine) as session:
+        used = session.scalar(
+            select(
+                exists().where(BankDestination.details_file_id == file_id)
+                | exists().where(
+                    or_(
+                        PaymentRouteChange.details_file_id == file_id,
+                        PaymentRouteChange.previous_details_file_id == file_id,
+                    )
+                )
+            )
+        )
+    if not used:
+        files.delete(file_id)
+
+
+def remove_destination(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    destination_id: UUID,
+    *,
+    expected_outcome: str,
+    reason: str,
+    files: FileService,
+) -> str:
+    """Delete or archive a card exactly as its removal plan says (R1).
+
+    Archiving makes the card inactive and not payable and touches nothing else: attempts
+    already issued keep matching on it through its unchanged mappings, and a late credit stays
+    an unmatched deposit of this card for guarded reconciliation.
+    """
+    from flexvpn.sms_config import pipeline_lock
+
+    _authorize(session, actor)
+    reason_text(reason)
+    pipeline_lock(session)
+    destination = _locked_destination(session, destination_id)
+    plan = destination_removal_plan(session, destination_id)
+    check_expected(plan, expected_outcome)
+    now = _clock(session)
+    if plan.outcome == "archive":
+        destination.is_active, destination.payment_eligible = False, False
+        destination.archived_at = destination.updated_at = now
+        session.flush()
+        _event(
+            session,
+            actor,
+            AuditAction.DESTINATION_ARCHIVED,
+            AuditTarget.DESTINATION,
+            destination.id,
+        )
+        return "archived"
+    details_file_id = destination.details_file_id
+
+    def drop() -> None:
+        destination.is_active, destination.payment_eligible = False, False
+        destination.updated_at = now
+        session.flush()
+        session.execute(
+            delete(SmsDestinationMapping).where(
+                SmsDestinationMapping.destination_id == destination_id
+            )
+        )
+        session.delete(destination)
+
+    guarded_delete(session, drop)
+    _event(session, actor, AuditAction.DESTINATION_DELETED, AuditTarget.DESTINATION, destination_id)
+    after_commit(session, lambda: _drop_unused_details(files, details_file_id))
+    return "deleted"
+
+
+def restore_destination(
+    session: Session, actor: AuthenticatedAdmin, destination_id: UUID, *, reason: str
+) -> None:
+    """Bring an archived card back to the list; it stays inactive and not payable (#43)."""
+    from flexvpn.admin_directory import ManagementError
+
+    _authorize(session, actor)
+    reason_text(reason)
+    destination = _locked_destination(session, destination_id)
+    if destination.archived_at is None:
+        raise ManagementError("not_archived")
+    destination.archived_at = None
+    destination.updated_at = _clock(session)
+    session.flush()
+    _event(
+        session, actor, AuditAction.DESTINATION_RESTORED, AuditTarget.DESTINATION, destination.id
+    )

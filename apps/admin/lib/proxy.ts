@@ -50,6 +50,9 @@ const READ = [
   "providers/operations/{id}/history", "refunds/{id}/receipts", "gifts", "gifts/{id}",
   // Stage 5E: chat retention in force, with the source of each value.
   "customer-controls/chat-retention",
+  // Issue #78 (spec §6.4): what removing a row would do now (delete or archive).
+  "payments/destinations/{id}/removal", "payments/devices/{id}/removal",
+  "payments/banks/{id}/parser/removal", "payments/mappings/{id}/removal",
 ].map(re);
 
 const WRITE = [
@@ -103,6 +106,10 @@ const WRITE = [
   "payments/mappings/{id}/copy",
   // Stage 5E: publish chat retention times.
   "customer-controls/chat-retention",
+  // Issue #78 (spec §6.4): delete or archive, and restore, cards, SMS phones, parsers, mappings.
+  "payments/destinations/{id}/remove", "payments/destinations/{id}/restore",
+  "payments/devices/{id}/remove", "payments/devices/{id}/restore",
+  "payments/banks/{id}/parser/remove", "payments/mappings/{id}/remove",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

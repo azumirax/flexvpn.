@@ -1,10 +1,11 @@
 # Issue #78: delete, replace and restore controls (technical design)
 
-**Status: design only, not implemented.** This is the execution reference for
-[Issue #78](https://github.com/azumirax/flexvpn./issues/78). It is based on `main` at `2772cca`
-(migrations up to `0037`). The owner approved the decisions in §0 on 2026-11-03. Implementing
-them needs a separate execution prompt from the owner, and that prompt also grants merge
-permission. Paths are relative to `backend/src/flexvpn/` and `apps/admin/` unless stated.
+**Status: approved design, implemented in four sequential PRs** (§8). PR 1 (R1–R5, `0038`) is
+implemented; see `docs/IMPLEMENTATION_STATUS.md` for the evidence of each PR. This is the execution
+reference for [Issue #78](https://github.com/azumirax/flexvpn./issues/78). It was written against
+`main` at `2772cca` (migrations up to `0037`); the owner approved the decisions in §0 on
+2026-11-03 and authorized execution and merge the same day. Paths are relative to
+`backend/src/flexvpn/` and `apps/admin/` unless stated.
 
 ## 0. Owner decisions implemented here (2026-11-03)
 

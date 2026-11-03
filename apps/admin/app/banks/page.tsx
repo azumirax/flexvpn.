@@ -5,12 +5,14 @@ import { useEffect, useState } from "react";
 
 import { useCan } from "../../components/finance";
 import { Panel } from "../../components/layers";
+import { ArchiveFilterSelect, RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useDirtyGuard } from "../../components/studio";
-import { useAction, useLoad } from "../../components/hooks";
+import { useAction, useLoad, usePersistedState } from "../../components/hooks";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
 import { cardNumber, DESTINATION_KIND, PARSER_KEYS, PARSER_MODE, SMS_READINESS } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
+import { archiveQuery, matchesArchiveFilter, reasonProblem, type ArchiveFilter } from "../../lib/removal";
 
 interface Destination {
   id: string;
@@ -27,6 +29,11 @@ interface Destination {
   sms_ready: boolean;
   sms_reasons: string[];
   sms_mappings: number;
+  // G1: a replaced card stays visible for history and links to its successor.
+  replaced_by?: string | null;
+  replaces?: string | null;
+  // Issue #78: set on an archived card (shown only through the archive filter).
+  archived_at?: string | null;
 }
 interface BankRow {
   id: string;
@@ -163,7 +170,7 @@ function DestinationState({ destination, onDone, onStale }: { destination: Desti
   };
   const outcome = draft
     ? !draft.active
-      ? "پس از ذخیره کارت بایگانی می‌ماند و برای هیچ پرداخت جدیدی انتخاب نمی‌شود."
+      ? "پس از ذخیره کارت غیرفعال می‌ماند و برای هیچ پرداخت جدیدی انتخاب نمی‌شود."
       : draft.eligible
         ? `پس از ذخیره کارت فعال است و با اولویت ${order === null ? "—" : order.toLocaleString("fa-IR")} برای پرداخت‌های جدید قابل انتخاب است.`
         : "پس از ذخیره کارت فعال است ولی برای پرداخت جدید انتخاب نمی‌شود."
@@ -171,20 +178,20 @@ function DestinationState({ destination, onDone, onStale }: { destination: Desti
   return (
     <>
       <button type="button" className={`button ${restore ? "" : "ghost "}small`} onClick={open}>
-        {restore ? "بازیابی کارت برای پرداخت‌های جدید" : "تغییر وضعیت"}
+        {restore ? "فعال‌سازی کارت برای پرداخت‌های جدید" : "تغییر وضعیت"}
       </button>
       {draft && seen ? (
         <ConfirmDialog
-          title={restore ? `بازیابی کارت ${destination.number_masked ?? ""}` : `وضعیت کارت ${destination.number_masked ?? ""}`}
+          title={restore ? `فعال‌سازی کارت ${destination.number_masked ?? ""}` : `وضعیت کارت ${destination.number_masked ?? ""}`}
           summary={`فقط پرداخت‌های جدید اثر می‌گیرند؛ پرداخت‌های در جریان، پیامک‌ها و سوابق همان کارت قبلی را نگه می‌دارند و اتصال‌های پیامک تغییر نمی‌کنند. ${outcome}`}
-          confirmLabel={restore ? "بازیابی" : "ذخیره"}
+          confirmLabel={restore ? "فعال شود" : "ذخیره"}
           danger={!draft.active || !draft.eligible}
           busy={action.busy || unchanged || order === null}
           error={action.error}
           onConfirm={() => void submit()}
           onCancel={close}
         >
-          <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> کارت فعال باشد (غیرفعال = بایگانی)</label>
+          <label className="check"><input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> کارت فعال باشد</label>
           <label className="check"><input type="checkbox" checked={draft.eligible} onChange={(e) => setDraft({ ...draft, eligible: e.target.checked })} /> قابل انتخاب برای پرداخت جدید</label>
           <Field label="اولویت (عدد کمتر زودتر)"><input dir="ltr" inputMode="numeric" value={draft.priority} onChange={(e) => setDraft({ ...draft, priority: e.target.value })} /></Field>
           {order === null ? <Notice tone="warn">اولویت باید عدد صفر یا مثبت باشد.</Notice> : null}
@@ -198,9 +205,137 @@ function DestinationState({ destination, onDone, onStale }: { destination: Desti
   );
 }
 
+// G1 (Stage 6 item 1): correct the holder name; the stored number is reused, never asked again.
+function CorrectName({ destination, onDone }: { destination: Destination; onDone: () => void }) {
+  const action = useAction();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(destination.recipient_name ?? "");
+  const [reason, setReason] = useState("");
+  const [changed, setChanged] = useState(false);
+  const problem = reasonProblem(reason, true);
+  const valid = Boolean(name.trim()) && name.trim() !== destination.recipient_name && problem === null;
+  const submit = async () => {
+    if (!valid || !destination.recipient_name) return;
+    const result = await action.run("POST", `/api/admin/payments/destinations/${destination.id}/details`, {
+      recipient_name: name.trim(), expected_recipient_name: destination.recipient_name, reason: reason.trim(),
+    });
+    if (result.ok) {
+      setOpen(false);
+      onDone();
+    } else if (result.reason === "conflict" && result.code === "stale") {
+      setChanged(true);
+      onDone();
+    }
+  };
+  return (
+    <>
+      <button type="button" className="button ghost small" disabled={!destination.recipient_name} onClick={() => { action.clear(); setName(destination.recipient_name ?? ""); setReason(""); setChanged(false); setOpen(true); }}>
+        اصلاح نام صاحب کارت
+      </button>
+      {open ? (
+        <ConfirmDialog
+          title={`اصلاح نام صاحب کارت ${destination.number_masked ?? ""}`}
+          summary="فقط نام نمایش‌داده‌شده به مشتری اصلاح می‌شود؛ شمارهٔ کارت، پرداخت‌ها و مسیر پیامک همان می‌ماند و نام قبلی در سوابق نگه داشته می‌شود."
+          confirmLabel="ذخیره"
+          busy={action.busy || !valid}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => setOpen(false)}
+        >
+          {changed ? <Notice tone="warn">نام کارت در این فاصله تغییر کرده بود؛ فهرست تازه شد. دوباره بررسی کنید.</Notice> : null}
+          <Field label="نام درست صاحب کارت"><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="دلیل (الزامی)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        </ConfirmDialog>
+      ) : null}
+    </>
+  );
+}
+
+// G1 (Stage 6 item 2): a new card for a new number; the old card is retired for good with its
+// history, and its SMS routes move only when asked and only after its payments end.
+function ReplaceCard({ bank, banks, destination, onDone, onCancel }: { bank: BankRow; banks: BankRow[]; destination: Destination; onDone: () => void; onCancel: () => void }) {
+  const can = useCan();
+  const action = useAction();
+  const [number, setNumber] = useState("");
+  const [recipient, setRecipient] = useState(destination.recipient_name ?? "");
+  const [bankId, setBankId] = useState(bank.id);
+  const [move, setMove] = useState(false);
+  const [reason, setReason] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  useDirtyGuard({ number, recipient, bankId, move, reason });
+  const [clean, numberProblem] = cardNumber(number);
+  const sameBank = bankId === bank.id;
+  const canMove = can("sms.manage") && sameBank;
+  const valid = numberProblem === null && Boolean(recipient.trim()) && reasonProblem(reason, true) === null;
+  const submit = async () => {
+    if (!valid) return;
+    const result = await action.run("POST", `/api/admin/payments/destinations/${destination.id}/replace`, {
+      number: clean,
+      recipient_name: recipient.trim() === destination.recipient_name ? null : recipient.trim(),
+      bank_id: sameBank ? null : bankId,
+      move_mappings: canMove && move,
+      reason: reason.trim(),
+    });
+    if (result.ok) {
+      setNumber("");
+      setConfirm(false);
+      onDone();
+    }
+  };
+  return (
+    <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (valid) setConfirm(true); }}>
+      <h2>جایگزینی کارت {destination.number_masked ?? ""}</h2>
+      <p className="muted">وقتی شمارهٔ کارت عوض شده است. برای اصلاح نام صاحب همین کارت از «اصلاح نام صاحب کارت» استفاده کنید.</p>
+      <div className="field-grid">
+        <Field label="شمارهٔ کارت جدید" hint={numberProblem === null && clean ? `پایان ${clean.slice(-4)}` : undefined}>
+          <input dir="ltr" type="password" inputMode="numeric" autoComplete="off" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} />
+        </Field>
+        <Field label="نام صاحب کارت"><input value={recipient} maxLength={200} onChange={(e) => setRecipient(e.target.value)} /></Field>
+        <Field label="بانک">
+          <select value={bankId} onChange={(e) => { setBankId(e.target.value); setMove(false); }}>
+            {banks.filter((item) => item.is_active || item.id === bank.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      {number && numberProblem ? <Notice tone="warn">{numberProblem}</Notice> : null}
+      {can("sms.manage") ? (
+        <label className="check">
+          <input type="checkbox" checked={canMove && move} disabled={!canMove} onChange={(e) => setMove(e.target.checked)} /> مسیرهای پیامک این کارت به کارت جدید منتقل شوند
+          <HelpTip title="انتقال مسیر پیامک" text="فقط وقتی کارت قبلی هیچ پرداخت باز، مهلت پیامک یا بررسی تصمیم‌نگرفته‌ای نداشته باشد ممکن است. در غیر این صورت ابتدا پرداخت جدید روی کارت قبلی را متوقف کنید و بعد از پایان پرداخت‌هایش دوباره تلاش کنید." />
+        </label>
+      ) : null}
+      {!sameBank ? <Notice tone="warn">با تغییر بانک، مسیر پیامک منتقل نمی‌شود؛ کارت جدید اتصال پیامک خودش را لازم دارد.</Notice> : null}
+      <Field label="دلیل (الزامی)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      {action.error && !confirm ? <Notice>{action.error}</Notice> : null}
+      <div className="row">
+        <button type="submit" className="button small" disabled={!valid || action.busy}>ادامه</button>
+        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+      </div>
+      {confirm ? (
+        <ConfirmDialog
+          title="جایگزینی کارت"
+          summary={`کارت جدید با پایان ${clean.slice(-4)} جایگزین کارت ${destination.number_masked ?? ""} می‌شود. کارت قبلی برای همیشه بازنشسته می‌شود (غیرفعال و غیرقابل پرداخت) و پرداخت‌های در جریانش همچنان روی همان کارت تطبیق می‌شوند. ${canMove && move ? "مسیرهای پیامک فعال آن به کارت جدید منتقل می‌شوند." : "مسیرهای پیامک منتقل نمی‌شوند؛ کارت جدید اتصال پیامک خودش را لازم دارد."}`}
+          confirmLabel="جایگزین شود"
+          danger
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setConfirm(false); action.clear(); }}
+        />
+      ) : null}
+    </form>
+  );
+}
+
 export default function Banks() {
   const can = useCan();
-  const { status, data, reload } = useLoad<BankRow[]>("/api/admin/payments/banks");
+  const [filter, setFilter] = usePersistedState<ArchiveFilter>("banks-archive", "current");
+  const { status, data, reload } = useLoad<BankRow[]>(`/api/admin/payments/banks${archiveQuery(filter)}`);
+  const [replacing, setReplacing] = useState<{ bank: BankRow; destination: Destination } | null>(null);
+  const [removing, setRemoving] = useState<Destination | null>(null);
+  const [restoring, setRestoring] = useState<Destination | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const masked = (id: string | null | undefined) => data?.flatMap((bank) => bank.destinations).find((d) => d.id === id)?.number_masked ?? "کارت دیگر";
   // Links from «پیامک بانکی» open the exact card: /banks#destination-<id>.
   useEffect(() => {
     if (!data || typeof window === "undefined" || !window.location.hash.startsWith("#destination-")) return;
@@ -211,6 +346,7 @@ export default function Banks() {
   const done = () => {
     setEditing(null);
     setAdding(null);
+    setReplacing(null);
     reload();
   };
   return (
@@ -235,6 +371,36 @@ export default function Banks() {
           <DestinationForm key={adding.id} bank={adding} onDone={done} onCancel={() => setAdding(null)} />
         </Panel>
       ) : null}
+      {replacing && data ? (
+        <Panel onClose={() => setReplacing(null)}>
+          <ReplaceCard key={replacing.destination.id} bank={replacing.bank} banks={data} destination={replacing.destination} onDone={done} onCancel={() => setReplacing(null)} />
+        </Panel>
+      ) : null}
+      {removing ? (
+        <RemoveDialog
+          title={`حذف کارت ${removing.number_masked ?? ""}`}
+          subject={`کارت ${removing.number_masked ?? ""} به نام «${removing.recipient_name ?? "—"}»`}
+          planPath={`/api/admin/payments/destinations/${removing.id}/removal`}
+          removePath={`/api/admin/payments/destinations/${removing.id}/remove`}
+          onDone={(outcome) => { setRemoving(null); setNotice(outcome === "deleted" ? "کارت حذف شد." : "کارت بایگانی شد؛ با فیلتر «بایگانی» دیده می‌شود."); reload(); }}
+          onCancel={() => setRemoving(null)}
+        />
+      ) : null}
+      {restoring ? (
+        <RestoreDialog
+          title={`بازیابی کارت ${restoring.number_masked ?? ""}`}
+          summary="کارت به فهرست برمی‌گردد ولی غیرفعال و غیرقابل پرداخت می‌ماند؛ برای پرداخت جدید آن را جداگانه با «فعال‌سازی» روشن کنید. کارت جایگزین‌شده هرگز دوباره فعال نمی‌شود."
+          path={`/api/admin/payments/destinations/${restoring.id}/restore`}
+          onDone={() => { setRestoring(null); setNotice("کارت از بایگانی برگشت و غیرفعال است."); reload(); }}
+          onCancel={() => setRestoring(null)}
+        />
+      ) : null}
+      <div className="card filters">
+        <div className="field-grid">
+          <ArchiveFilterSelect value={filter} onChange={setFilter} label="کارت‌ها" />
+        </div>
+      </div>
+      {notice ? <Notice tone="good">{notice}</Notice> : null}
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data && data.length === 0 ? (
           <StateCard title="بانکی ثبت نشده" text="برای دریافت پرداخت کارت‌به‌کارت، ابتدا بانک و مقصد واریز را اضافه کنید." />
@@ -257,15 +423,17 @@ export default function Banks() {
                 </div>
                 {bank.destinations.length === 0 ? <p className="muted">مقصد واریزی ندارد.</p> : null}
                 <ul className="list-plain">
-                  {bank.destinations.map((destination) => (
+                  {bank.destinations.filter((d) => matchesArchiveFilter(filter, { archived: Boolean(d.archived_at), active: d.is_active })).map((destination) => (
                     <li key={destination.id} id={`destination-${destination.id}`} className="row destination-row">
                       <strong>{label(DESTINATION_KIND, destination.kind)} <span dir="ltr">{destination.number_masked ?? "—"}</span></strong>
                       {destination.format_valid === false ? <Badge tone="warn">قالب شماره با نوع آن نمی‌خواند — بررسی کنید</Badge> : null}
                       {destination.kind !== "card" ? <Badge tone="warn">فقط برای سوابق؛ در پرداخت‌های جدید انتخاب نمی‌شود</Badge> : null}
                       <span>{destination.recipient_name ?? "—"}</span>
                       <Badge tone={destination.is_active && destination.payment_eligible ? "good" : "neutral"}>
-                        {!destination.is_active ? "بایگانی" : destination.payment_eligible ? "فعال برای پرداخت" : "غیرفعال برای پرداخت جدید"}
+                        {destination.archived_at ? "بایگانی" : destination.replaced_by ? "جایگزین‌شده" : !destination.is_active ? "غیرفعال" : destination.payment_eligible ? "فعال برای پرداخت" : "غیرفعال برای پرداخت جدید"}
                       </Badge>
+                      {destination.replaced_by ? <a className="muted" href={`#destination-${destination.replaced_by}`}>جایگزین با {masked(destination.replaced_by)}</a> : null}
+                      {destination.replaces ? <span className="muted">جایگزین {masked(destination.replaces)}</span> : null}
                       <span className="muted">اولویت {destination.priority.toLocaleString("fa-IR")} · {dateTime(destination.created_at)}</span>
                       {destination.kind === "card" ? (
                         <Badge tone={destination.sms_ready ? "good" : "warn"}>
@@ -275,7 +443,18 @@ export default function Banks() {
                       {destination.kind === "card" && !destination.sms_ready ? (
                         <span className="muted">{destination.sms_reasons.map((reason) => label(SMS_READINESS, reason)).join("، ")}</span>
                       ) : null}
-                      <DestinationState destination={destination} onDone={reload} onStale={reload} />
+                      {destination.archived_at ? (
+                        <button type="button" className="button ghost small" onClick={() => setRestoring(destination)}>بازیابی از بایگانی</button>
+                      ) : (
+                        <>
+                          {destination.replaced_by ? null : <DestinationState destination={destination} onDone={reload} onStale={reload} />}
+                          {destination.kind === "card" && !destination.replaced_by ? <CorrectName destination={destination} onDone={reload} /> : null}
+                          {destination.kind === "card" && !destination.replaced_by ? (
+                            <button type="button" className="button ghost small" onClick={() => setReplacing({ bank, destination })}>جایگزینی با کارت جدید</button>
+                          ) : null}
+                          <button type="button" className="button ghost small danger" onClick={() => { setNotice(null); setRemoving(destination); }}>حذف</button>
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>

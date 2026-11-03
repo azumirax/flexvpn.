@@ -1,0 +1,53 @@
+"""Issue #78 migrations (spec §6.4): forward-safe upgrades and guarded downgrades."""
+
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import DBAPIError
+from test_payments import setup  # noqa: F401
+
+pytestmark = pytest.mark.integration
+
+CONFIG = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+
+
+def version(engine):
+    with engine.connect() as connection:
+        return connection.scalar(text("SELECT version_num FROM alembic_version"))
+
+
+def columns(engine, table):
+    return {column["name"] for column in inspect(engine).get_columns(table)}
+
+
+def test_0038_payment_sms_removal_round_trip_and_guarded_downgrade(engine, setup):  # noqa: F811
+    head = version(engine)
+    command.downgrade(CONFIG, "0037_chat_retention_settings")
+    for table in ("bank_destinations", "sms_devices", "bank_parsers", "sms_destination_mappings"):
+        assert "archived_at" not in columns(engine, table)
+    # 0037 still refuses every card delete.
+    with pytest.raises(DBAPIError, match="cannot be deleted"), engine.begin() as c:
+        c.execute(text("UPDATE bank_destinations SET is_active = false, payment_eligible = false"))
+        c.execute(text("DELETE FROM bank_destinations"))
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "UPDATE bank_destinations SET is_active = false, payment_eligible = false, "
+                "archived_at = now()"
+            )
+        )
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(CONFIG, "0037_chat_retention_settings")
+    assert version(engine) == head
+    with engine.begin() as c:
+        c.execute(text("UPDATE bank_destinations SET archived_at = NULL"))
+        # A card without history is deleted by the database once inactive.
+        c.execute(text("DELETE FROM bank_destinations"))
+    command.downgrade(CONFIG, "0037_chat_retention_settings")
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
