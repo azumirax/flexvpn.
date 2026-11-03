@@ -1,12 +1,12 @@
 # Implementation status
 
-## Issue #78 — delete, replace and restore (spec §6.4) — PR 1–4 (R1–R11) IMPLEMENTED
+## Issue #78 — delete, replace and restore (spec §6.4) — PR 1–4 (R1–R11) MERGED (PRs #79–#82); not deployed
 
 Owner's execution message of 2026-11-03 authorized the four Issue #78 PRs, their merge after green
 CI, and closing the issue once every criterion holds; no deployment. Design:
 [ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md).
 
-**PR 1 — payments and SMS (R1–R5, G1 and G2 screens), migration `0038_payment_sms_removal`.**
+**PR 1 (#79, `main` `c08adef`) — payments and SMS (R1–R5, G1 and G2 screens), migration `0038_payment_sms_removal`.**
 - Shared pattern: `flexvpn/removal.py` (plan, `expected_outcome` check, SAVEPOINT delete reported as
   `removal_dependency`, post-commit file cleanup that re-checks references) and
   `apps/admin/components/remove-dialog.tsx` (plan, Persian outcome, reason, stale reload).
@@ -32,7 +32,7 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   regression set (353 passed locally); `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50, Q52, Q54
   (Admin completeness, audit). Not deployed.
 
-**PR 2 — catalog (R6–R8, G11), migration `0039_catalog_removal`.**
+**PR 2 (#80, `main` `055ba89`) — catalog (R6–R8, G11), migration `0039_catalog_removal`.**
 - `protect_catalog_record` (full text): categories and products may be deleted (foreign keys refuse
   history), a version only while not current; archived → disabled is the only change of an
   archived category or product (a product only while its category is not archived); a product
@@ -53,7 +53,7 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   checkout and selection regression tests; `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50.
   Not deployed.
 
-**PR 3 — admins and roles (R10, R11, G4 screen), migration `0040_admin_removal`.**
+**PR 3 (#81, `main` `a95feb5`) — admins and roles (R10, R11, G4 screen), migration `0040_admin_removal`.**
 - R10 (`components/role-editor.tsx`, `lib/permissions.ts`): «انتخاب همه» / «لغو همه» for the whole
   list and per group pick only codes the admin holds, `global` when held globally, otherwise
   `own` (scopable codes); a single tick follows the same rule (the old always-`global` bug);
@@ -70,7 +70,7 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   access, session and support regression tests; `apps/admin/tests/admin-web.mjs` (select-all,
   own scope). IDs: Q47, Q48, Q53, Q54. Not deployed.
 
-**PR 4 — PasarGuard (R9), migration `0041_provider_connections`.**
+**PR 4 (#82) — PasarGuard (R9), migration `0041_provider_connections`.**
 - Schema: `provider_connections.new_services` (backfilled from `enabled`) and `archived_at`;
   `uq_active_pasarguard_master` becomes `uq_pasarguard_new_services`; `uq_provider_secret_slot`;
   append-only `provider_connection_endpoints` and `provider_cutovers`; `cutover_fulfillment_holds`
