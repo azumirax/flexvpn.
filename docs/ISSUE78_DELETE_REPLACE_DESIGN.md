@@ -24,8 +24,7 @@ permission. Paths are relative to `backend/src/flexvpn/` and `apps/admin/` unles
   - A: same panel, new address or key;
   - B: a new panel.
 
-  One connection takes new services. Earlier connections stay enabled to manage and renew
-  their own existing services. Users are never migrated automatically. API keys stay on the
+  One connection takes new services. Earlier connections remain enabled for existing-account link/usage and permitted administration, but must NOT renew or auto-renew legacy subscriptions after a different-panel cutover. Instead the bot directs users to a fresh purchase on the new primary. The authenticated admin Mini App may copy bot catalog plans to new-provider mappings; the customer payment Mini App remains payment-only. Users are never migrated automatically. API keys stay on the
   server, one secret reference per panel.
 - **R10.** Select all / clear all, limited to permissions the admin may grant. Fix the
   own-scope bug.
@@ -84,8 +83,7 @@ Rules:
 - **Archive filter.** Each list gets the filter «فعال | غیرفعال | بایگانی». The default shows
   active and disabled rows only. Archived rows are searched with the list's existing search and
   pagination.
-- **Pickers.** Pickers (card, device, connection, profile, role, assignee) never offer archived
-  rows. The backend also refuses an archived target (`*_archived`), so hiding is never the only
+- **Pickers.** Ordinary target pickers never offer archived rows. Exception: a receiving card in the archive may be the SOURCE of a G2 route move after its receiving_open fence closes; it is never an archived TARGET. The backend also refuses an archived target (`*_archived`), so hiding is never the only
   guard.
 
 ### 1.3 UI and BFF
@@ -143,7 +141,7 @@ If execution finds it must change matching or quoting, it must stop and run the 
   Archiving is never blocked by open payments, because it changes nothing those payments rely
   on.
 - **After removal:**
-  - Hidden from the card list, quotes, and the mapping and G2 pickers.
+  - Hidden from normal card lists, quotes and G2 TARGET pickers. It can appear as the G2 SOURCE for moving its old SMS mapping to an active new card after receiving_open becomes false.
   - Mapping or copying to an archived card is refused with `destination_archived`.
   - The archived card's mappings appear only under the archive filter.
 - **Restore:** `POST payments/destinations/{id}/restore {reason}` clears `archived_at`. The card
@@ -320,7 +318,7 @@ rest.
 | State | `enabled` | `new_services` | `archived_at` | Does |
 |---|---|---|---|---|
 | Primary | true | true | null | new sales, trials, gifts, admin-created services; renewals; management |
-| Legacy | true | false | null | management and renewals of its own services only |
+| Legacy | true | false | null | existing-account link/QR, usage, disable/enable and other permitted management; no renewal, auto-renew charging or new services |
 | Off | false | – | null | no calls (existing toggle) |
 | Archived | false | false | set | hidden |
 
@@ -401,55 +399,37 @@ does not change. The existing group refresh («بررسی اتصال») confirms
    `provisioning.same_panel(session, connection, endpoint)`. It is true when the endpoint is the
    connection's current endpoint or is recorded in `provider_connection_endpoints` for that same
    connection. Bindings are never rewritten. `e2_live.py` (the live harness) is unchanged.
-4. **Work already queued.** Calls always use the connection's current endpoint. Frozen selections
-   and bindings that hold the old address pass `same_panel`, so queued orders and operations
-   continue. An operation cut off by the move ends `uncertain` and is resolved by the existing
-   uncertain path.
+4. **Work already queued (Operation A only).** A verified address/key change on the SAME panel must preserve authorized orders, renewals and queued operations. Do not rewrite immutable bindings or frozen selections; update all endpoint-sensitive comparisons, including paid_checkout.selected, paid_mutations, paid_fulfillment, provisioning and service_lifecycle, to verify stable panel identity rather than raw endpoint equality. Keep group, account, ownership and uncertain-operation safeguards. Operation A never triggers a new-panel manual-delivery hold.
 
 **Closing the unguarded edit:** `POST providers/connections/{id}/details` may change `endpoint`
 and `secret_ref` only while the connection has no group, profile, binding or selection (a typo
 fix). Otherwise it returns `409 endpoint_change_requires_verification`.
 
-### 4.5 Operation B: a new panel
+### 4.5 Operation B: genuinely new PasarGuard panel — final owner decision 2026-11-03
 
-1. **Server (owner).** `sudo flexvpn config set-pasarguard --slot 2`, or any free slot.
-2. **Panel (admin).** «افزودن پنل جدید»:
-   - pick the slot;
-   - the connection is created enabled. It gets `new_services=false` when a primary already
-     exists; the first connection ever becomes primary;
-   - refresh groups and create profiles;
-   - create the new panel's products, or versions mapped to its profiles (existing flows).
-3. **Switch.** «انتخاب برای سرویس‌های جدید» calls
-   `POST providers/connections/{id}/primary {expected_primary_id, reason}`.
-   - The preview shows:
-     - the current primary's products, which become renewal-only;
-     - the number of services on the current primary;
-     - test offers that stop granting;
-     - sellable products on the target. If there are none, it shows a strong warning.
-   - One transaction:
-     - lock both rows;
-     - set the old connection's `new_services=false`, then the new one's to true;
-     - audit `provider.primary_changed`.
-   - The target must be enabled, its groups verified at its current endpoint, and its slot
-     configured.
-4. **After the switch:**
-   - New purchases, trials, gifts and admin-created services go only to the new panel.
-   - Services on the old (now legacy) connection keep everything: link/QR, usage, renewal,
-     disable/enable and queued operations.
-   - Nothing is migrated, disabled or deleted on either panel.
+**Key rule.** The old VPN connections do not rely on the bot. A legacy connection may stay enabled for existing-account link, QR, usage and other non-renewal management, but after cutover it **must not renew, auto-renew, sell, grant a trial, provide a gift, or create a manual service**. This supersedes the earlier legacy-renewal policy. Operation A (same verified panel, updated URL/key) does not trigger this cutover.
 
-**Renewing old services:** the old products need no change. After the switch they disappear from
-new purchases and remain offered only for renewing their own group's services, as the existing
-group rule requires. Retiring them later is an ordinary product archive.
+**Preparation and catalog copying in the authenticated Admin Web (Telegram admin Mini App):**
+1. Configure a free PasarGuard secret slot on the server; preserve existing slot 1. Add panel B as enabled but not accepting new services, refresh verified groups and prepare B provisioning profiles.
+2. Add an actual admin control **«کپی پلن‌ها به پنل جدید»**: choose one/many existing A products, preview source and target, and create separate new bot catalog products/versions for B. Copy approved display name, duration, traffic, price and category, with a deliberate verified B group/profile choice per plan. Review stock, reseller-specific prices, limits, discounts and availability; do not duplicate consumed inventory/reservations or existing service identities. Start copies inactive until approved activation. Record source-to-copy audit and prevent duplicate copies on retry.
+3. These are bot catalog definitions mapped to PasarGuard groups/profiles. **Never migrate VPN users/accounts, never create provider accounts merely by copying plans, and do not invent a PasarGuard create-pricing-plan API.** Customer payment Mini App stays payment-only.
+4. Preview the cutover: B catalog readiness, active A subscriptions, existing unpaid and paid-but-unfulfilled A orders, queued/uncertain provider operations, auto-renew cycles, test offers and admin manual services. Block switch to an unverified B with no usable sellable plan.
+5. Change the primary in a serialized, audited transaction: A no longer takes NEW services; B takes new services. Record an immutable cutover time/ID for recognizing pre-cutover orders. No old account or binding is migrated, deleted or automatically modified.
 
-**New-service gates.** These are the only places that read `new_services`:
+**Customer behavior after B cutover:**
+- Normal NEW purchases and associated wallet/card checkout, gifts, trials and manual-new-service creation use only the sellable B plans.
+- For A subscriptions, renewal, gift/code renewal and **auto-renew charging** must be blocked in backend and bot, not merely hidden. The bot says **«پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.»** and offers a direct button to new purchase on B. This creates a fresh subscription; do not silently carry traffic/time or move the old subscription to B. No wallet charge, renewed status or repeated failed auto-renew cycles on A.
+- A subscriptions still exist and work at the VPN layer; link, usage and applicable existing-account management remain accessible through A when its API is available.
 
-- the bot's new-purchase plan list (`_plans` without a group);
-- `paid_checkout.selected()` for orders without a target subscription. This covers paid, gift
-  and admin-created orders; execution checks that each of those paths goes through it;
-- trial and test-offer grants;
-- the admin manual-service options (`admin_management_api.py`);
-- the catalog readiness reason «فقط تمدید (پنل قبلی)».
+**A orders placed BEFORE cutover but not yet fulfilled:**
+- An A order awaiting payment or settled but not definitively delivered must **never auto-provision on A after cutover**, and must NOT be silently reprovisioned on B. Already delivered A orders are unaffected. Outstanding irreversible/in-flight A provider operations must be reconciled via existing uncertain-operation rules to prevent duplicate account creation.
+- Keep existing SMS/receipt evidence, amount, frozen provider selection and original order. Payment can be reconciled/settled once, but **service delivery is held for a distinct, durable ADMIN FULFILLMENT REVIEW**, never conflated with approving the original bank transfer. Send one actionable critical notice to authorized admins.
+- The admin review shows the original order and paid state and allows explicit **approve delivery using a compatible, verified B product/profile** with one-time, idempotent provider execution and a separate audited linkage to original order, OR choose existing refund/corrective wallet-credit handling. Materially different purchased terms need customer confirmation; no second debit, no duplicate settlement, no rewriting immutable price/old provider selection or provider binding.
+- Do not blindly apply the new_services check when re-reading a historical frozen order; compare against the cutover identity/time to place unfinished older orders in the manual delivery queue. Gate all new checkout ingress and worker execution to B; old A renewals and auto-renew are prohibited regardless of lingering catalog versions.
+
+**Required regression tests:** Operation A keeps old pending orders and renewals; Operation B copies plans (not users), sells new B plans, rejects old A renewals and auto-renew charges with the stated message, holds unpaid/paid-unfulfilled A orders for admin approval, permits exactly one approved B fulfillment or guarded refund/credit, preserves payment evidence, and never double-provisions after an uncertain A operation. Include bot, backend, admin Mini App and installer coverage.
+
+The admin interface is the existing authenticated Admin Web, optionally opened via Telegram. Do not put admin controls in the customer's payment-only Mini App.
 
 ### 4.6 Removing a connection
 
@@ -475,7 +455,7 @@ group rule requires. Retiring them later is an ordinary product archive.
 This scenario is covered by mock tests:
 
 - subscription state and VPN are untouched;
-- link, usage, renewal and disable return clear provider errors;
+- link, usage and disable return clear provider errors; renewal is unavailable on legacy connections by policy regardless of connectivity;
 - nothing is disabled automatically, migrated, or retried as a new account;
 - the primary's operations are unaffected.
 
@@ -540,7 +520,7 @@ one Alembic head. A problem in R9 cannot hold back R1–R8.
 | `0038_payment_sms_removal` | 1 | Columns: `archived_at` on `bank_destinations`, `sms_devices`, `bank_parsers` and `sms_destination_mappings`. Trigger: the `bank_destinations` branch of `protect_payment_history` (§2 R1). Audit actions: `destination.archived/restored/deleted`, `sms.archived/restored/deleted`, `parser.archived/restored/deleted`. | refuses while any `archived_at` is set or a new action exists (forward recovery); otherwise restores the 0036 function and drops the columns |
 | `0039_catalog_removal` | 2 | Triggers: `protect_catalog_record` (full text, §3) and the mapping-delete rule in `protect_phase2c_record`. Audit actions: `category.restored/deleted`, `product.restored/moved/deleted`, `version.archived/deleted`. | refuses while archived versions or new actions exist; otherwise restores both functions |
 | `0040_admin_removal` | 3 | Column `admins.removed_at` with its CHECK. Audit actions: `admin.removed/restored`. | refuses while a removed admin exists |
-| `0041_provider_connections` | 4 | Columns `new_services` (backfill) and `archived_at`; the index swap; `uq_provider_secret_slot`; table `provider_connection_endpoints` (append-only trigger); `protect_phase2c_record` allows connection and group delete. Audit actions: `provider.endpoint_changed/primary_changed/archived/restored/deleted`. | refuses while endpoint history exists, more than one connection is enabled, or new actions exist |
+| `0041_provider_connections` | 4 | Columns `new_services` (backfill), `archived_at`, plus minimal durable cutover/review/provenance fields as needed; the index swap; `uq_provider_secret_slot`; table `provider_connection_endpoints` (append-only trigger); `protect_phase2c_record` allows connection and group delete. Audit actions: `provider.endpoint_changed/primary_changed/archived/restored/deleted`. | refuses while endpoint history exists, more than one connection is enabled, or new actions exist |
 
 **Rules:**
 
@@ -560,7 +540,7 @@ one Alembic head. A problem in R9 cannot hold back R1–R8.
 | 1. Payments and SMS | `removal.py`, `remove-dialog.tsx`; R1–R5 backend, API, BFF and UI; G1 and G2 screens; `0038`; spec §6.4 amendment (§9); docs | `test_payment_route_changes.py`, `test_bank_parsers.py`, `test_payments.py`, `test_deposit_attribution.py`, `test_destination_restore.py`, `test_p5_part3_bank_destinations.py`, new `test_issue78_payment_sms.py` and migration test; admin web tests |
 | 2. Catalog | R6–R8 and G11; `0039`; docs | `test_catalog.py`, `test_catalog_migration.py`, `test_catalog_provisioning.py`, `test_paid_checkout.py`, `test_paid_selection.py`, new `test_issue78_catalog.py`; admin web tests |
 | 3. Admins and roles | R10, R11, G4 screen; `0040`; docs | `test_admin_core.py`, `test_access.py`, `test_admin_sessions.py`, `test_phase4b_support.py`, new `test_issue78_admins.py`; admin web tests (select-all, own scope) |
-| 4. PasarGuard | R9 (Operations A and B, gates, removal), runtime slots, installer, compose; `0041`; spec §2 line; docs; close the issue | AGENTS provider set (`test_pasarguard.py`, `test_live_provisioning.py`, `test_paid_provider_contract.py`, `test_subscriptions.py`, `test_paid_renewal_recovery.py`), new `test_issue78_providers.py` (Operation A with mocked transport, Operation B gates, old panel down, renewal on legacy); every installer check under AGENTS "Commands" |
+| 4. PasarGuard | R9 (Operation A, B cutover, bot plan copy, legacy renewal stop and manual delivery review, gates, removal), runtime slots, installer, compose; `0041`; spec §2 line; docs; close the issue | AGENTS provider set (`test_pasarguard.py`, `test_live_provisioning.py`, `test_paid_provider_contract.py`, `test_subscriptions.py`, `test_paid_renewal_recovery.py`), new `test_issue78_providers.py` (Operation A with mocked transport, Operation B gates, old panel down, legacy renewal rejection, pending-order manual delivery); every installer check under AGENTS "Commands" |
 
 **Per-PR flow:**
 
@@ -575,7 +555,7 @@ one Alembic head. A problem in R9 cannot hold back R1–R8.
 
 **Test economy:**
 
-- No benchmarks, because matching and quoting do not change.
+- No repeat benchmark for unchanged payment matching/quoting, but R9 checkout/settlement, old-order admin fulfillment and legacy auto-renew regression tests are mandatory. Run benchmark if matching/quote changes.
 - No suite reruns on unchanged code.
 - No live PasarGuard, SMS or database access. Synthetic tests only.
 
@@ -619,6 +599,9 @@ The amendment below is added to `FLEXVPN_SPEC.md` as §6.4.
 In PR 4, spec lines 12 and 95 ("one PasarGuard master") are changed to "one PasarGuard
 connection for new services (§6.4)".
 
+
+**2026-11-03 cutover amendment (PR 4):** Operation A, verified same-panel URL/key change, retains normal authorized renewals and old pending orders without rewriting frozen identity. Operation B, different panel, ends legacy renewals/auto-renew charges and new-sales admission on A, while allowing old VPN subscriptions to remain connected and managed. Legacy users must purchase a NEW B plan. Admins may copy the bot catalog definitions to new verified B profiles in the Admin Web/Telegram admin Mini App (NOT the customer payment Mini App). Pre-cutover A orders awaiting payment/fulfillment go to distinct audited manual delivery approval on B or refund/credit; original payment/provider evidence is immutable. This overrides any older legacy-renewal statement.
+
 ## 10. Acceptance criteria (each needs the real UI and behavior)
 
 Each item below is accepted only when it holds in the real UI, not only in the API.
@@ -628,7 +611,7 @@ Each item below is accepted only when it holds in the real UI, not only in the A
   - A card with history is archived, cannot be quoted, and its open attempts still match.
   - Registering an archived card's number says «در بایگانی؛ بازیابی کنید». Restore leaves the
     card inactive.
-  - Pickers never show archived cards.
+  - Normal payment/target pickers never show archived cards; G2 can show an archived SOURCE under the receiving_open guard.
 - **R2:**
   - Holder-name correction and replacement (new number, optional bank, optional mapping move)
     work from the card list.
@@ -645,7 +628,7 @@ Each item below is accepted only when it holds in the real UI, not only in the A
 - **R5:**
   - An unused mapping is deleted; a used one is archived.
   - An archived mapping never matches.
-  - G2 copy/move works from the mapping list.
+  - G2 copy/move works from the mapping list, including archived card as SOURCE after receiving_open closes, never as archived TARGET.
 - **R6:**
   - An empty category is deleted; otherwise it is archived.
   - Restore sets it to disabled.
@@ -663,8 +646,10 @@ Each item below is accepted only when it holds in the real UI, not only in the A
 - **R9:**
   - Operation A moves the address after the same-panel proof, and existing services keep their
     link, usage, renewal and management. An unproven panel is refused.
-  - Operation B adds a panel and switches new services atomically; old services keep their
-    management and renewal on the old panel; nothing is migrated.
+  - Operation B switches new sales to B; A subscriptions keep their VPN and permitted management, but old plans are not renewable or auto-renewable. The bot directs them to NEW purchases on B.
+  - Admin can copy bot catalog plans to B via the authenticated admin Mini App, producing separate B products/versions mapped to verified B groups/profiles; VPN users are not migrated.
+  - A orders awaiting payment or paid but not fulfilled when cutover occurs are held for audited admin DELIVERY approval on B or refund/credit. No automatic old/new provider delivery, no duplicate charge, and no mutation of historical payment/provider evidence.
+  - Operation A preserves already-authorized pending orders and renewals on the same verified panel.
   - Removing a connection: the primary is blocked, an unused one is deleted, and a used one is
     archived with a typed confirmation.
   - Secret slots work through the installer, and the existing slot 1 setup is unchanged.
@@ -691,7 +676,7 @@ idempotent retry, an audit row, no raw FK error or 500, and a Persian message fo
 - Cascade delete.
 - Version restore (use a pre-filled republish instead).
 - Physical admin delete.
-- Automatic migration between panels.
+- Automatic migration of VPN users/subscriptions between panels (bot catalog plan copying is allowed).
 - Any change to users on a panel.
 - API-key entry in the panel.
 - A dynamic number of secret slots.
