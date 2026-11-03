@@ -12,6 +12,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from flexvpn.access import PermissionCode
 from flexvpn.identity import VerifiedCustomerPrincipal
+from flexvpn.orders import LegacyRenewalClosed
 from flexvpn.payment_config import UPLOAD_RECEIPT_TYPES
 from flexvpn.renewal_codes import MESSAGES
 from flexvpn.support import sniff
@@ -1027,6 +1028,12 @@ async def giftcode_resolve(
         )
     except PermissionError as error:
         await routine(message, str(error) or MESSAGES["invalid"], reply_markup=_retry_markup())
+        return
+    except LegacyRenewalClosed as error:
+        # Issue #78: the service's panel was replaced; it is not renewable by anyone.
+        await state.clear()
+        rows = [[button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")]]
+        await routine(message, str(error), reply_markup=keyboard(rows))
         return
     except (ValueError, LookupError):
         await routine(message, MESSAGES["invalid"], reply_markup=_retry_markup())

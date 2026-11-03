@@ -1,12 +1,12 @@
 # Implementation status
 
-## Issue #78 — delete, replace and restore (spec §6.4) — PR 1 (R1–R5), PR 2 (R6–R8, G11) and PR 3 (R10, R11, G4) IMPLEMENTED
+## Issue #78 — delete, replace and restore (spec §6.4) — PR 1–4 (R1–R11) MERGED (PRs #79–#82); not deployed
 
 Owner's execution message of 2026-11-03 authorized the four Issue #78 PRs, their merge after green
 CI, and closing the issue once every criterion holds; no deployment. Design:
 [ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md).
 
-**PR 1 — payments and SMS (R1–R5, G1 and G2 screens), migration `0038_payment_sms_removal`.**
+**PR 1 (#79, `main` `c08adef`) — payments and SMS (R1–R5, G1 and G2 screens), migration `0038_payment_sms_removal`.**
 - Shared pattern: `flexvpn/removal.py` (plan, `expected_outcome` check, SAVEPOINT delete reported as
   `removal_dependency`, post-commit file cleanup that re-checks references) and
   `apps/admin/components/remove-dialog.tsx` (plan, Persian outcome, reason, stale reload).
@@ -32,7 +32,7 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   regression set (353 passed locally); `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50, Q52, Q54
   (Admin completeness, audit). Not deployed.
 
-**PR 2 — catalog (R6–R8, G11), migration `0039_catalog_removal`.**
+**PR 2 (#80, `main` `055ba89`) — catalog (R6–R8, G11), migration `0039_catalog_removal`.**
 - `protect_catalog_record` (full text): categories and products may be deleted (foreign keys refuse
   history), a version only while not current; archived → disabled is the only change of an
   archived category or product (a product only while its category is not archived); a product
@@ -53,7 +53,7 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
   checkout and selection regression tests; `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50.
   Not deployed.
 
-**PR 3 — admins and roles (R10, R11, G4 screen), migration `0040_admin_removal`.**
+**PR 3 (#81, `main` `a95feb5`) — admins and roles (R10, R11, G4 screen), migration `0040_admin_removal`.**
 - R10 (`components/role-editor.tsx`, `lib/permissions.ts`): «انتخاب همه» / «لغو همه» for the whole
   list and per group pick only codes the admin holds, `global` when held globally, otherwise
   `own` (scopable codes); a single tick follows the same rule (the old always-`global` bug);
@@ -69,6 +69,63 @@ CI, and closing the issue once every criterion holds; no deployment. Design:
 - Evidence: `backend/tests/test_issue78_admins.py`, `test_issue78_migration.py` (0040); admin,
   access, session and support regression tests; `apps/admin/tests/admin-web.mjs` (select-all,
   own scope). IDs: Q47, Q48, Q53, Q54. Not deployed.
+
+**PR 4 (#82) — PasarGuard (R9), migration `0041_provider_connections`.**
+- Schema: `provider_connections.new_services` (backfilled from `enabled`) and `archived_at`;
+  `uq_active_pasarguard_master` becomes `uq_pasarguard_new_services`; `uq_provider_secret_slot`;
+  append-only `provider_connection_endpoints` and `provider_cutovers`; `cutover_fulfillment_holds`
+  (decided once); `product_copies` (one copy per source version and profile);
+  `protect_phase2c_record` allows deleting a connection or group (foreign keys guard history).
+- Secret slots: `provisioning.SECRET_SLOTS` (slot 1 `secret://pasarguard/e2-test` with the original
+  variables, slots 2 and 3 `secret://pasarguard/panel-N`); the key is used only for its slot's origin;
+  `GET providers/secret-slots` returns slot numbers, never a key or secret reference (the
+  connection view names only its slot number). Installer `config set-pasarguard|clear-pasarguard
+  --slot 1|2|3`, `config show`/`provider` list every slot, compose files carry the new variables.
+- Operation A: `POST providers/connections/{id}/endpoint` requires the slot to carry the new origin
+  and proves the same panel (health, every used group, up to three accounts' username, ownership
+  marker and group); the old address is recorded and `provisioning.same_panel` replaces raw
+  endpoint equality in provisioning, polling, links, paid fulfillment, paid mutations, deletion and
+  the frozen-selection check, so orders, renewals and queued work continue. The unguarded
+  details edit of a used connection returns `endpoint_change_requires_verification`.
+- Operation B: a new connection starts enabled but not taking new services; `GET …/cutover`
+  previews services, unpaid and undelivered orders, auto-renew, renewal plans and test offers and
+  blocks a target without a sellable plan or slot; `POST …/primary` switches in one serialized
+  transaction with a `provider_cutovers` row. «کپی پلن‌ها به این پنل» creates separate disabled
+  products/versions mapped to the new profile (no PasarGuard user, stock or reseller price copied;
+  duplicates refused).
+- Gates: new purchases (bot plan list, checkout selection, order creation), trials, gifts and admin
+  manual services only on the primary; `orders.require_renewal_group` raises `LegacyRenewalClosed`
+  («پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.») for any renewal, gift or code
+  renewal and auto-renew of a legacy service; `renewal_codes` issues no gift code for a legacy
+  service and an earlier code no longer resolves; the bot shows the message with «خرید سرویس» on
+  the renewal, gift-code issue and gift-code payer screens; auto-renew stops before any charge with
+  one `auto_renew.legacy_renewal_closed` notice (button «خرید پلن جدید»). Readiness reason
+  `connection_not_primary`.
+- Cutover review: `paid_fulfillment.hold_for_cutover` holds a paid order frozen on a non-primary
+  connection with nothing sent to the panel (separate queue, one critical admin notice, the
+  existing "no need to pay again" customer notice); `POST providers/cutover-holds/{order}/deliver`
+  creates one manual service on the new panel for the beneficiary (customer confirmation for
+  weaker terms or a renewal), `…/release` sends it to the refund path. The original order, payment,
+  evidence and frozen selection are never rewritten.
+- Connection states follow design §4.2: Off makes no calls and keeps the new-services
+  designation, so turning the primary off and on again restores sales and no other connection
+  takes over without a recorded cutover.
+- Connection removal: the connection holding the designation is blocked, also while Off; an
+  unused connection is deleted with its groups; any other is archived with typed confirmation;
+  restore brings it back as legacy.
+- Admin Web providers page: state and slot badges, slot-origin mismatch notice, «تغییر آدرس پنل»,
+  «انتخاب برای سرویس‌های جدید» (preview, typed confirmation), «کپی پلن‌ها به این پنل», «حذف»,
+  «بازیابی», slot picker, and «سفارش‌های منتظر تحویل پس از تعویض پنل».
+- `tests/test_subscriptions.py::test_one_active_master_database_constraint` asserts the new rule.
+  Evidence: `backend/tests/test_issue78_providers.py` (Operation A with a pending order and renewal
+  after the move, Operation B copy/switch/legacy renewal/auto-renew/hold/delivery/removal, an
+  order paid after the switch held and released, legacy gift codes, the old panel's API down,
+  slots, FK coverage, API, a provider reader refused on every new endpoint),
+  `test_phase4b_bot.py` and `test_p5_bot_flows.py` (legacy gift-code screens),
+  `test_issue78_migration.py` (0041); the AGENTS provider set
+  (`test_pasarguard.py`, `test_live_provisioning.py`, `test_paid_provider_contract.py`,
+  `test_subscriptions.py`, `test_paid_renewal_recovery.py`); every installer check. IDs: Q17, Q18,
+  Q19, Q48, Q50. No real panel was used. Not deployed.
 
 ## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 COMPLETED / MERGED (PRs #69–#74); stages 6–7 PLANNED
 

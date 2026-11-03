@@ -119,6 +119,17 @@ class AuditAction(StrEnum):
     VERSION_DELETED = "version.deleted"
     PROVIDER_CREATED = "provider.created"
     PROVIDER_UPDATED = "provider.updated"
+    # Issue #78 R9 (spec §6.4): same-panel address change, new-service switch, removal,
+    # plan copy and the cutover delivery review.
+    PROVIDER_ENDPOINT_CHANGED = "provider.endpoint_changed"
+    PROVIDER_PRIMARY_CHANGED = "provider.primary_changed"
+    PROVIDER_ARCHIVED = "provider.archived"
+    PROVIDER_RESTORED = "provider.restored"
+    PROVIDER_DELETED = "provider.deleted"
+    PRODUCT_COPIED = "product.copied"
+    FULFILLMENT_HELD = "fulfillment.held"
+    FULFILLMENT_APPROVED = "fulfillment.approved"
+    FULFILLMENT_RELEASED = "fulfillment.released"
     GROUP_CREATED = "group.created"
     GROUP_UPDATED = "group.updated"
     MAPPING_CREATED = "mapping.created"

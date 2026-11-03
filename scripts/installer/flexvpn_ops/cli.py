@@ -483,18 +483,22 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             if not restart:
                 return 1
         elif action == "set-pasarguard":
+            origin_name, key_name, reference = config.PASARGUARD_SLOTS[args.slot]
             origin = args.origin or ui.ask("PasarGuard panel URL (https://...)", validate=config.https_origin)
             origin = config.https_origin(origin)
             key = ui.ask_secret("PasarGuard API key", validate=config.api_key)
-            values.update(PASARGUARD_E2_TEST_PANEL_ORIGIN=origin, PASARGUARD_E2_TEST_API_KEY=key)
+            values.update({origin_name: origin, key_name: key})
             restart = ("api", "worker", "ops", "bot")
-            ui.info("In the Admin, the provider connection must use this exact URL and secret://pasarguard/e2-test.")
-        elif action == "clear-pasarguard":
-            values.update(
-                PASARGUARD_E2_TEST_PANEL_ORIGIN="",
-                PASARGUARD_E2_TEST_API_KEY="",
-                FLEXVPN_PROVIDER_MUTATIONS_ENABLED="0",
+            ui.info(
+                f"In the Admin, the provider connection must use this exact URL and {reference} (slot {args.slot})."
             )
+            if args.slot != 1:
+                ui.info("A new panel takes new services only after it is chosen for new services in the Admin.")
+        elif action == "clear-pasarguard":
+            origin_name, key_name, _ = config.PASARGUARD_SLOTS[args.slot]
+            values.update({origin_name: "", key_name: ""})
+            if not config.configured_slots(values):
+                values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "0"
             restart = ("api", "worker", "ops", "bot")
         elif action == "set-backup-bot":
             token = ui.ask_secret("Backup bot token", validate=config.bot_token)
@@ -511,7 +515,7 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             restart = ("api",)
         elif action == "provider-mutations":
             if args.state == "enable":
-                if not values.get("PASARGUARD_E2_TEST_API_KEY"):
+                if not config.configured_slots(values):
                     ui.fail("Configure the PasarGuard credentials first: sudo flexvpn config set-pasarguard")
                     return 1
                 ui.warn("Enabling provider mutations lets the ops service create, renew, disable and delete")
@@ -697,10 +701,19 @@ def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Ins
     values = secrets_of(instance, ui)
     ui.header("Provider connections (read-only)")
     origin = values.get("PASARGUARD_E2_TEST_PANEL_ORIGIN", "")
+    origins = {}
+    slots = []
+    for slot, (origin_name, key_name, reference) in config.PASARGUARD_SLOTS.items():
+        slot_origin = values.get(origin_name, "")
+        if slot_origin:
+            origins[reference] = slot_origin
+        slots += [
+            (f"PasarGuard slot {slot} panel URL ({reference})", slot_origin or "not set"),
+            (f"PasarGuard slot {slot} API key", "set (hidden)" if values.get(key_name) else "not set"),
+        ]
     ui.table(
         [
-            ("PasarGuard panel URL (server setting)", origin or "not set"),
-            ("PasarGuard API key", "set (hidden)" if values.get("PASARGUARD_E2_TEST_API_KEY") else "not set"),
+            *slots,
             (
                 "Provider mutations",
                 "ENABLED" if values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1" else "disabled",
@@ -716,7 +729,8 @@ def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Ins
             else [("none configured",)]
         )
         for row in rows:
-            if origin and row[1] != origin and row[2] == "t":
+            expected = origins.get(row[3])
+            if expected and row[1] != expected and row[2] == "t":
                 ui.warn(
                     f"'{row[0]}' uses {row[1]}, which differs from the server setting; provider calls will be refused."
                 )
@@ -1455,7 +1469,10 @@ def build_parser() -> argparse.ArgumentParser:
         ports_parser.add_argument(f"--{service}", type=int)
     pasarguard = config_sub.add_parser("set-pasarguard")
     pasarguard.add_argument("--origin")
-    config_sub.add_parser("clear-pasarguard")
+    # One secret slot per PasarGuard panel (Issue #78); slot 1 is the original setting.
+    pasarguard.add_argument("--slot", type=int, choices=(1, 2, 3), default=1)
+    clear_pasarguard = config_sub.add_parser("clear-pasarguard")
+    clear_pasarguard.add_argument("--slot", type=int, choices=(1, 2, 3), default=1)
     backup_bot = config_sub.add_parser("set-backup-bot")
     backup_bot.add_argument("--chat-id")
     config_sub.add_parser("clear-backup-bot")

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -345,6 +346,13 @@ class ProductVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+def _new_services_default(context: Any) -> bool:
+    """Unless told otherwise, an enabled connection takes new services (as the single master
+    did before Issue #78); `provider_config.create_connection` always decides explicitly."""
+    enabled = context.get_current_parameters().get("enabled")
+    return True if enabled is None else bool(enabled)
+
+
 class ProviderConnection(Base):
     __tablename__ = "provider_connections"
     __table_args__ = (
@@ -354,11 +362,20 @@ class ProviderConnection(Base):
             "endpoint ~ '^https://[^/@?#]+(:[0-9]+)?(/[^?#]*)?$'", name="ck_provider_endpoint"
         ),
         CheckConstraint("secret_ref ~ '^secret://[A-Za-z0-9_/-]+$'", name="ck_provider_secret_ref"),
+        CheckConstraint(
+            "archived_at IS NULL OR (NOT enabled AND NOT new_services)",
+            name="ck_connection_archived",
+        ),
+        # Issue #78 (0041): one connection takes new services; earlier ones may stay enabled
+        # (legacy) for their own services. One enabled connection per server secret slot.
         Index(
-            "uq_active_pasarguard_master",
+            "uq_pasarguard_new_services",
             "provider_type",
             unique=True,
-            postgresql_where=text("enabled AND provider_type = 'pasarguard'"),
+            postgresql_where=text("new_services AND provider_type = 'pasarguard'"),
+        ),
+        Index(
+            "uq_provider_secret_slot", "secret_ref", unique=True, postgresql_where=text("enabled")
         ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -370,6 +387,103 @@ class ProviderConnection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    # Takes new purchases, trials, gifts and admin-created services (the primary). An enabled
+    # connection without it is legacy: link, usage and permitted management only, no renewal.
+    new_services: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), default=_new_services_default, deferred=True
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
+
+
+class ProviderConnectionEndpoint(Base):
+    """Verified earlier address of the SAME panel (Issue #78 Operation A); append-only."""
+
+    __tablename__ = "provider_connection_endpoints"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "endpoint", name="uq_connection_endpoint"),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_connection_endpoint_reason"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProviderCutover(Base):
+    """Every change of the connection taking new services (Issue #78 Operation B)."""
+
+    __tablename__ = "provider_cutovers"
+    __table_args__ = (
+        CheckConstraint("from_connection_id <> to_connection_id", name="ck_cutover_target"),
+        CheckConstraint("length(trim(reason)) > 0", name="ck_cutover_reason"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    from_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    to_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    reason: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class CutoverFulfillmentHold(Base):
+    """A paid order of the previous connection not delivered at cutover: never provisioned
+    automatically; an admin approves one delivery on the new panel or releases it to refund."""
+
+    __tablename__ = "cutover_fulfillment_holds"
+    __table_args__ = (
+        CheckConstraint("state IN ('held','delivered','released')", name="ck_hold_state"),
+        CheckConstraint(
+            "(state = 'held') = (decided_at IS NULL) AND "
+            "(state = 'held') = (decided_by_admin_id IS NULL) AND "
+            "(state = 'delivered') = (subscription_id IS NOT NULL AND product_id IS NOT NULL) AND "
+            "(state = 'held' OR length(trim(coalesce(reason, ''))) > 0)",
+            name="ck_hold_decision",
+        ),
+        Index("ix_cutover_hold_state", "state", "created_at"),
+    )
+    order_id: Mapped[UUID] = mapped_column(ForeignKey("service_orders.id"), primary_key=True)
+    cutover_id: Mapped[UUID | None] = mapped_column(ForeignKey("provider_cutovers.id"))
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
+    state: Mapped[str] = mapped_column(String(16), server_default="held")
+    subscription_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("subscriptions.id"), unique=True
+    )
+    product_id: Mapped[UUID | None] = mapped_column(ForeignKey("products.id"))
+    customer_confirmed: Mapped[bool | None] = mapped_column(Boolean)
+    decided_by_admin_id: Mapped[UUID | None] = mapped_column(ForeignKey("admins.id"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str | None] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ProductCopy(Base):
+    """A bot plan copied to a new panel's profile (Issue #78); one copy per source version and
+    target profile. It goes with a deleted, never-used copy."""
+
+    __tablename__ = "product_copies"
+    __table_args__ = (
+        UniqueConstraint("source_version_id", "profile_id", name="uq_product_copy_target"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    source_product_id: Mapped[UUID] = mapped_column(ForeignKey("products.id"))
+    source_version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id"))
+    product_id: Mapped[UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), unique=True
+    )
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("product_versions.id", ondelete="CASCADE"))
+    profile_id: Mapped[UUID] = mapped_column(ForeignKey("provisioning_profiles.id"))
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
     )
 
 

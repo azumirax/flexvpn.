@@ -95,7 +95,9 @@ def test_phase2c_seeded_upgrade_retains_catalog_identity_sessions_grants_audit(
             "trial_grants",
         }
         assert expected <= set(db.get_table_names())
-        assert "uq_active_pasarguard_master" in {
+        # Issue #78 R9 (0041, spec §6.4): one connection holds new services and one enabled
+        # connection uses each secret slot; this replaces the single enabled master.
+        assert {"uq_pasarguard_new_services", "uq_provider_secret_slot"} <= {
             i["name"] for i in db.get_indexes("provider_connections")
         }
         assert "uq_unresolved_subscription_operation" in {

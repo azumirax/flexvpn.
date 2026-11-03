@@ -51,10 +51,18 @@ FORBIDDEN_PREFIXES = ("/proc/", "/sys/", "/dev/", "/run/", "/tmp/", "/boot/", "/
 # Ports the installer never proposes for FlexVPN's loopback services.
 WELL_KNOWN_PORTS = {22, 25, 53, 80, 443, 3306, 5432, 6379, 8000, 8080, 8443, 2053, 2083, 2087, 2096, 54321, 62789}
 DEFAULT_PORTS = {"api": 18000, "admin": 13001, "payment": 13002}
+# One server secret slot per PasarGuard panel (slot -> origin variable, key variable, the
+# secret reference an Admin connection names). Slot 1 keeps the original variable names, so
+# existing installations keep working unchanged.
+PASARGUARD_SLOTS = {
+    1: ("PASARGUARD_E2_TEST_PANEL_ORIGIN", "PASARGUARD_E2_TEST_API_KEY", "secret://pasarguard/e2-test"),
+    2: ("PASARGUARD_PANEL_2_ORIGIN", "PASARGUARD_PANEL_2_API_KEY", "secret://pasarguard/panel-2"),
+    3: ("PASARGUARD_PANEL_3_ORIGIN", "PASARGUARD_PANEL_3_API_KEY", "secret://pasarguard/panel-3"),
+}
 SECRET_KEYS = (
     "FLEXVPN_DB_PASSWORD",
     "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN",
-    "PASARGUARD_E2_TEST_API_KEY",
+    *(key for _, key, _ in PASARGUARD_SLOTS.values()),
 )
 # Values the environment file may hold; anything else is rejected when it is read back.
 ENV_KEYS = (
@@ -63,9 +71,17 @@ ENV_KEYS = (
     "FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS",
     "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN",
     "FLEXVPN_BACKUP_TELEGRAM_CHAT_ID",
-    "PASARGUARD_E2_TEST_PANEL_ORIGIN",
-    "PASARGUARD_E2_TEST_API_KEY",
+    *(name for origin, key, _ in PASARGUARD_SLOTS.values() for name in (origin, key)),
 )
+
+
+def configured_slots(env_values: dict[str, str]) -> list[int]:
+    """PasarGuard slots with both a panel origin and an API key."""
+    return [
+        slot for slot, (origin, key, _) in PASARGUARD_SLOTS.items() if env_values.get(origin) and env_values.get(key)
+    ]
+
+
 ENV_VALUE = re.compile(r"^[A-Za-z0-9._~+/=:@%,-]*$")
 
 
@@ -394,11 +410,9 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
             "FLEXVPN_BACKUP_TELEGRAM_CHAT_ID": "${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID}",
         }
     provider_env: dict[str, str] = {}
-    if env_values.get("PASARGUARD_E2_TEST_PANEL_ORIGIN") and env_values.get("PASARGUARD_E2_TEST_API_KEY"):
-        provider_env = {
-            "PASARGUARD_E2_TEST_PANEL_ORIGIN": "${PASARGUARD_E2_TEST_PANEL_ORIGIN}",
-            "PASARGUARD_E2_TEST_API_KEY": "${PASARGUARD_E2_TEST_API_KEY}",
-        }
+    for slot in configured_slots(env_values):
+        origin, key, _ = PASARGUARD_SLOTS[slot]
+        provider_env |= {origin: "${" + origin + "}", key: "${" + key + "}"}
     has_ops = compose_defines(instance.app_dir, "ops")
     mutations = {"FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"}
     lifetime = env_values.get("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS") or "600"

@@ -5,14 +5,16 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useAction, useLoad } from "../../components/hooks";
 import { Panel } from "../../components/layers";
+import { CutoverHolds, EndpointDialog, PlanCopyDialog, PrimaryDialog, type CutoverConnection } from "../../components/provider-cutover";
+import { RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useAdmin } from "../../components/session";
 import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
 import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
-import { connectionPayload, connectionProblem, PASARGUARD_SECRET_REF, setupSteps, type ConnectionForm } from "../../lib/providers";
+import { archivePhrase, connectionPayload, connectionProblem, connectionState, setupSteps, type ConnectionForm, type SecretSlot } from "../../lib/providers";
 
-interface Connection { id: string; name: string; endpoint: string; enabled: boolean }
+type Connection = CutoverConnection;
 interface Operation { id: string; subscription_id: string; operation_type: string; status: string; created_at: string; error_code: string | null }
 
 const OPERATION_TYPES: Record<string, string> = { provision: "ساخت سرویس", renew: "تمدید", disable: "غیرفعال‌سازی", enable: "فعال‌سازی", rotate_link: "تعویض لینک" };
@@ -27,7 +29,9 @@ function host(endpoint: string): string {
   }
 }
 
-function GroupsBlock({ connection, groups, canManage, onRefreshed, onEdit }: { connection: Connection; groups: Group[]; canManage: boolean; onRefreshed: () => void; onEdit: () => void }) {
+type ConnectionAction = "endpoint" | "primary" | "copy" | "remove" | "restore";
+
+function GroupsBlock({ connection, groups, canManage, onRefreshed, onEdit, onAction }: { connection: Connection; groups: Group[]; canManage: boolean; onRefreshed: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
   const action = useAction();
   const latest = groups.map((group) => group.verified_at).filter(Boolean).sort().at(-1) ?? null;
   const refresh = async () => {
@@ -39,11 +43,31 @@ function GroupsBlock({ connection, groups, canManage, onRefreshed, onEdit }: { c
       <div className="section-head">
         <h2>{connection.name}</h2>
         <span className="row">
-          <Badge tone={connection.enabled ? "good" : "bad"}>{connection.enabled ? "فعال" : "غیرفعال"}</Badge>
-          {canManage ? <button type="button" className="button ghost small" onClick={onEdit}>ویرایش اتصال</button> : null}
+          <Badge tone={connectionState(connection.state).tone}>{connectionState(connection.state).text}</Badge>
+          {connection.slot ? <Badge>اسلات کلید {connection.slot.toLocaleString("fa-IR")}{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Badge> : null}
+          {canManage && !connection.archived_at ? <button type="button" className="button ghost small" onClick={onEdit}>ویرایش اتصال</button> : null}
         </span>
       </div>
       <p className="muted" dir="ltr">{host(connection.endpoint)}</p>
+      {connection.services ? <p className="muted">{connection.services.toLocaleString("fa-IR")} سرویس مشتری روی این پنل</p> : null}
+      {connection.state === "legacy" ? <Notice tone="warn">این پنل دیگر سرویس جدید نمی‌گیرد و سرویس‌هایش تمدید نمی‌شوند؛ لینک، مصرف و مدیریت مجاز سرویس‌های فعلی‌اش از ربات ادامه دارد.</Notice> : null}
+      {connection.slot_origin_mismatch ? (
+        <Notice tone="warn">آدرس پنل در تنظیمات سرور با این اتصال یکی نیست؛ تا «تغییر آدرس پنل» انجام نشود مدیریت سرویس‌ها از ربات خطا می‌دهد (VPN مشتریان قطع نمی‌شود).</Notice>
+      ) : null}
+      {canManage ? (
+        <div className="row">
+          {connection.archived_at ? (
+            <button type="button" className="button ghost small" onClick={() => onAction("restore")}>بازیابی</button>
+          ) : (
+            <>
+              {connection.enabled ? <button type="button" className="button ghost small" onClick={() => onAction("endpoint")}>تغییر آدرس پنل</button> : null}
+              {connection.enabled && !connection.new_services ? <button type="button" className="button small" onClick={() => onAction("primary")}>انتخاب برای سرویس‌های جدید</button> : null}
+              {connection.enabled ? <button type="button" className="button ghost small" onClick={() => onAction("copy")}>کپی پلن‌ها به این پنل</button> : null}
+              <button type="button" className="button ghost small danger" onClick={() => onAction("remove")}>حذف</button>
+            </>
+          )}
+        </div>
+      ) : null}
       <div className="row">
         <span className="muted">آخرین به‌روزرسانی گروه‌ها: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
         {canManage && connection.enabled ? (
@@ -69,14 +93,21 @@ function GroupsBlock({ connection, groups, canManage, onRefreshed, onEdit }: { c
   );
 }
 
-function ConnectionEditor({ initial, others, onSaved, onCancel }: { initial?: Connection; others: Connection[]; onSaved: () => void; onCancel: () => void }) {
+function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initial?: Connection; others: Connection[]; slots: SecretSlot[]; onSaved: () => void; onCancel: () => void }) {
   const action = useAction();
-  const [form, setForm] = useState<ConnectionForm>({ name: initial?.name ?? "PasarGuard", endpoint: initial?.endpoint ?? "", enabled: initial?.enabled ?? true });
+  const free = slots.find((slot) => slot.configured && !slot.connection_id) ?? slots[0];
+  const [form, setForm] = useState<ConnectionForm>({
+    name: initial?.name ?? "PasarGuard",
+    endpoint: initial?.endpoint ?? free?.origin ?? "",
+    enabled: initial?.enabled ?? true,
+    slot: initial?.slot ?? free?.slot ?? 1,
+  });
   const [confirming, setConfirming] = useState(false);
   useDirtyGuard(form);
   const problem = connectionProblem(form);
-  // The database allows one enabled PasarGuard connection (one master panel).
-  const blocking = form.enabled ? others.find((item) => item.enabled) : undefined;
+  // Issue #78: one enabled connection per server secret slot (one slot per panel).
+  const blocking = form.enabled ? others.find((item) => item.enabled && (item.slot ?? 1) === form.slot) : undefined;
+  const chosen = slots.find((slot) => slot.slot === form.slot);
   const changesTarget = Boolean(initial) && (initial?.endpoint !== form.endpoint.trim() || initial?.enabled !== form.enabled);
   const submit = async () => {
     if (problem || blocking) return;
@@ -87,10 +118,22 @@ function ConnectionEditor({ initial, others, onSaved, onCancel }: { initial?: Co
     <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (!problem && !blocking) setConfirming(true); }}>
       <h2>{initial ? `ویرایش اتصال «${initial.name}»` : "اتصال پنل پاسارگارد"}</h2>
       <p className="muted">
-        کلید API در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد. روی سرور با <code dir="ltr">sudo flexvpn config set-pasarguard</code> تنظیم می‌شود
-        و این اتصال از مرجع امن <code dir="ltr">{PASARGUARD_SECRET_REF}</code> استفاده می‌کند. نشانی پنل باید دقیقاً همان نشانی ثبت‌شده در سرور باشد.
+        کلید API در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد. هر پنل یک اسلات کلید روی سرور دارد که با <code dir="ltr">sudo flexvpn config set-pasarguard --slot N</code> تنظیم می‌شود
+        و این اتصال فقط مرجع امن همان اسلات را نگه می‌دارد. نشانی پنل باید دقیقاً همان نشانی ثبت‌شده در سرور باشد. پنل تازه تا «انتخاب برای سرویس‌های جدید» فقط آماده می‌شود و سرویس جدیدی نمی‌سازد.
       </p>
       <div className="field-grid">
+        <Field label="اسلات کلید روی سرور">
+          <select value={form.slot} disabled={Boolean(initial)} onChange={(e) => {
+            const slot = slots.find((item) => item.slot === Number(e.target.value));
+            setForm({ ...form, slot: Number(e.target.value), endpoint: slot?.origin ?? form.endpoint });
+          }}>
+            {slots.map((slot) => (
+              <option key={slot.slot} value={slot.slot}>
+                اسلات {slot.slot.toLocaleString("fa-IR")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
+              </option>
+            ))}
+          </select>
+        </Field>
         <Field label="نام اتصال"><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
         <Field label="نشانی پنل (HTTPS)" help={{ title: "نشانی پنل", text: "نشانی کامل پنل پاسارگارد، مثلاً https://panel.example.com:8443 — بدون نام کاربری، رمز یا پارامتر." }}>
           <input dir="ltr" inputMode="url" autoComplete="off" placeholder="https://panel.example.com:8443" value={form.endpoint} maxLength={2048} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} />
@@ -98,7 +141,9 @@ function ConnectionEditor({ initial, others, onSaved, onCancel }: { initial?: Co
       </div>
       <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> فعال</label>
       {form.endpoint && problem ? <Notice tone="warn">{problem}</Notice> : null}
-      {blocking ? <Notice tone="warn">فقط یک اتصال فعال پاسارگارد مجاز است؛ ابتدا «{blocking.name}» را غیرفعال کنید یا این اتصال را غیرفعال ذخیره کنید.</Notice> : null}
+      {blocking ? <Notice tone="warn">اسلات این کلید را اتصال فعال «{blocking.name}» استفاده می‌کند؛ برای پنل دیگر اسلات دیگری روی سرور تنظیم و انتخاب کنید.</Notice> : null}
+      {chosen && !chosen.configured ? <Notice tone="warn">این اسلات روی سرور تنظیم نشده است؛ پیش از استفاده با <code dir="ltr">sudo flexvpn config set-pasarguard --slot {chosen.slot}</code> آن را تنظیم کنید.</Notice> : null}
+      {initial ? <p className="muted">نشانی اتصالی که سرویس یا گروه دارد از اینجا تغییر نمی‌کند؛ از «تغییر آدرس پنل» استفاده کنید.</p> : null}
       <div className="row">
         <button type="submit" className="button small" disabled={action.busy || Boolean(problem) || Boolean(blocking)}>ذخیره</button>
         <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
@@ -238,7 +283,10 @@ function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { init
 
 export default function Providers() {
   const { api, profile } = useAdmin();
-  const connections = useLoad<Connection[]>("/api/admin/providers/connections");
+  const [showArchived, setShowArchived] = useState(false);
+  const connections = useLoad<Connection[]>(`/api/admin/providers/connections${showArchived ? "?include_archived=true" : ""}`);
+  const slots = useLoad<SecretSlot[]>("/api/admin/providers/secret-slots");
+  const [acting, setActing] = useState<{ connection: Connection; action: ConnectionAction } | null>(null);
   const profiles = useLoad<Profile[]>("/api/admin/provisioning-profiles");
   const [groups, setGroups] = useState<Group[]>([]);
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
@@ -269,13 +317,46 @@ export default function Providers() {
                 key={connectionEditing === "new" ? "new" : connectionEditing.id}
                 initial={connectionEditing === "new" ? undefined : connectionEditing}
                 others={(connections.data ?? []).filter((item) => connectionEditing === "new" || item.id !== connectionEditing.id)}
+                slots={slots.data ?? []}
                 onSaved={() => { setConnectionEditing(null); connections.reload(); }}
                 onCancel={() => setConnectionEditing(null)}
               />
             </Panel>
           ) : null}
           {canManage && connectionEditing === null && connections.data?.length ? (
-            <div className="row"><button type="button" className="button ghost small" onClick={() => setConnectionEditing("new")}>افزودن اتصال دیگر</button></div>
+            <div className="row">
+              <button type="button" className="button ghost small" onClick={() => setConnectionEditing("new")}>افزودن اتصال دیگر (پنل جدید)</button>
+              <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> نمایش اتصال‌های بایگانی</label>
+            </div>
+          ) : null}
+          {acting?.action === "endpoint" ? (
+            <EndpointDialog connection={acting.connection} slots={slots.data ?? []} onDone={() => { setActing(null); connections.reload(); }} onCancel={() => setActing(null)} />
+          ) : null}
+          {acting?.action === "primary" ? (
+            <PrimaryDialog connection={acting.connection} onDone={() => { setActing(null); connections.reload(); }} onCancel={() => setActing(null)} />
+          ) : null}
+          {acting?.action === "copy" && profiles.data ? (
+            <PlanCopyDialog connection={acting.connection} profiles={profiles.data} onCancel={() => setActing(null)} />
+          ) : null}
+          {acting?.action === "remove" ? (
+            <RemoveDialog
+              title={`حذف اتصال «${acting.connection.name}»`}
+              subject="حذف هیچ تغییری روی پنل یا کاربران آن نمی‌دهد و کلید روی سرور می‌ماند. اتصال بدون سابقه حذف و اتصال دارای سرویس بایگانی می‌شود."
+              planPath={`/api/admin/providers/connections/${acting.connection.id}/removal`}
+              removePath={`/api/admin/providers/connections/${acting.connection.id}/remove`}
+              confirmText={(plan) => archivePhrase(plan.outcome, plan.counts.manageable_services ?? 0)}
+              onDone={() => { setActing(null); connections.reload(); }}
+              onCancel={() => setActing(null)}
+            />
+          ) : null}
+          {acting?.action === "restore" ? (
+            <RestoreDialog
+              title={`بازیابی اتصال «${acting.connection.name}»`}
+              summary="اتصال روشن و فقط برای مدیریت سرویس‌های قبلی خودش برمی‌گردد (بدون فروش یا تمدید)."
+              path={`/api/admin/providers/connections/${acting.connection.id}/restore`}
+              onDone={() => { setActing(null); connections.reload(); }}
+              onCancel={() => setActing(null)}
+            />
           ) : null}
           {connections.data?.map((connection) => (
             <GroupsBlock
@@ -285,8 +366,10 @@ export default function Providers() {
               canManage={canManage}
               onRefreshed={() => connections.data && void loadGroups(connections.data)}
               onEdit={() => setConnectionEditing(connection)}
+              onAction={(action) => setActing({ connection, action })}
             />
           ))}
+          {canManage ? <CutoverHolds canDecide={profile.permissions.includes("subscriptions.manage")} /> : null}
           <section className="card stack">
             <div className="section-head">
               <h2>پروفایل‌های ساخت سرویس</h2>

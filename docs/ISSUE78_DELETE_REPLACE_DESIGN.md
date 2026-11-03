@@ -1,7 +1,7 @@
 # Issue #78: delete, replace and restore controls (technical design)
 
 **Status: approved design, implemented in four sequential PRs** (§8). PR 1 (R1–R5, `0038`), PR 2
-(R6–R8, G11, `0039`) and PR 3 (R10, R11, G4, `0040`) are implemented; see `docs/IMPLEMENTATION_STATUS.md` for the evidence of each PR. This is the execution
+(R6–R8, G11, `0039`), PR 3 (R10, R11, G4, `0040`) and PR 4 (R9, `0041`) are implemented; see `docs/IMPLEMENTATION_STATUS.md` for the evidence of each PR. This is the execution
 reference for [Issue #78](https://github.com/azumirax/flexvpn./issues/78). It was written against
 `main` at `2772cca` (migrations up to `0037`); the owner approved the decisions in §0 on
 2026-11-03 and authorized execution and merge the same day. Paths are relative to
@@ -327,7 +327,8 @@ rest.
   - `provider_connections.new_services` (backfilled from `enabled`);
   - `provider_connections.archived_at`;
   - drop `uq_active_pasarguard_master`;
-  - add `uq_pasarguard_new_services (provider_type) WHERE enabled AND new_services`;
+  - add `uq_pasarguard_new_services (provider_type) WHERE new_services` (as implemented: one
+    connection holds the designation, also while Off; turning it off and on again keeps it);
   - add `uq_provider_secret_slot (secret_ref) WHERE enabled`.
 
   Both new indexes are safe on existing data, which has at most one enabled connection.
@@ -358,8 +359,10 @@ rest.
   - Existing installs and their variable names keep working unchanged.
 - **Compose files.** `compose.yaml` and `docs/deploy/compose.production.example.yaml` add the
   four variables with empty defaults.
-- **API.** `GET providers/secret-slots` returns `[{secret_ref, label, configured, origin}]`.
-  The origin is the panel URL the admin page already shows; a key is never returned.
+- **API.** `GET providers/secret-slots` returns `[{slot, configured, origin, connection_id}]`
+  (as implemented: no response carries a secret reference, as the connection view never did;
+  the admin form posts the chosen slot's fixed reference). The origin is the panel URL the admin
+  page already shows; a key is never returned.
 - **Panel.** The admin picks a slot from a list, and the endpoint is pre-filled from the slot's
   origin.
 - **Where keys may appear.** Keys never enter the database, the panel, logs or audit.
@@ -434,7 +437,9 @@ The admin interface is the existing authenticated Admin Web, optionally opened v
 
 ### 4.6 Removing a connection
 
-- **Primary:** blocked with `connection_primary`. Choose another primary first.
+- **Primary:** blocked with `connection_primary`. Choose another primary first. (As
+  implemented, this also applies while the holder is Off, so the designation moves only through
+  Operation B.)
 - **Physically deleted** only when there are no `subscriptions`, `provider_bindings`,
   `order_provider_selections`, `test_grants` or `provisioning_profiles`, and its groups have no
   mappings. Its groups are deleted with it.

@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -30,7 +30,7 @@ from flexvpn.models import (
     Subscription,
 )
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
-from flexvpn.provisioning import AdapterFactory, runtime_adapter
+from flexvpn.provisioning import AdapterFactory, runtime_adapter, same_panel
 
 if TYPE_CHECKING:
     from flexvpn.orders import ExpectedFunding, FundingMode, OrderView
@@ -111,8 +111,22 @@ def selected(session: Session, order: ServiceOrder, *, lock: bool = False) -> Se
     )
     frozen = session.get(OrderProviderSelection, order.id)
     if frozen is not None and any(
-        getattr(frozen, field) != value for field, value in asdict(result).items()
+        # Issue #78 Operation A: a frozen selection keeps the address it was made with; it still
+        # matches when that address is a verified earlier address of the SAME panel.
+        not same_panel(session, connection, frozen.endpoint)
+        if field == "endpoint"
+        else getattr(frozen, field) != value
+        for field, value in asdict(result).items()
     ):
+        raise SelectionChanged()
+    if frozen is None and _connections_schema(session) and not connection.new_services:
+        # Issue #78 Operation B: new checkouts (purchases, gifts) only on the connection taking
+        # new services; a legacy service is never renewed. Already frozen orders are decided by
+        # paid fulfillment (cutover review), never silently moved.
+        if order.target_subscription_id is not None:
+            from flexvpn.orders import LegacyRenewalClosed
+
+            raise LegacyRenewalClosed()
         raise SelectionChanged()
     if order.target_subscription_id is not None:
         target = session.get(Subscription, order.target_subscription_id, populate_existing=True)
@@ -121,6 +135,21 @@ def selected(session: Session, order: ServiceOrder, *, lock: bool = False) -> Se
 
             raise RenewalGroupUnavailable()
     return result
+
+
+def _connections_schema(session: Session) -> bool:
+    """True once 0041 (Issue #78) is applied. Checkout also runs on a database still at an older
+    revision while it is upgraded (release gate); such a schema has one enabled master and no
+    legacy connection, so there is nothing to refuse. Never cached: it must see the upgrade."""
+    return bool(
+        session.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = "
+                "to_regclass('provider_connections') AND attname = 'new_services' "
+                "AND NOT attisdropped)"
+            )
+        )
+    )
 
 
 def require_verification(

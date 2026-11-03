@@ -11,7 +11,13 @@ from sqlalchemy.sql.elements import ColumnElement
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
-from flexvpn.models import Product, ProductCategory, ProductVersion
+from flexvpn.models import (
+    CutoverFulfillmentHold,
+    Product,
+    ProductCategory,
+    ProductCopy,
+    ProductVersion,
+)
 from flexvpn.removal import RemovalPlan, check_expected, count, guarded_delete, history_free
 from flexvpn.traffic_units import NEW_UNIT
 
@@ -507,6 +513,10 @@ def product_readiness(session: Session, actor: AuthenticatedAdmin) -> list[dict[
                     reasons.append("group_unverified")
                 if connection is None or not connection.enabled:
                     reasons.append("connection_disabled")
+                elif not connection.new_services:
+                    # Issue #78: a legacy (previous) or not-yet-switched panel takes no new
+                    # purchases; its services keep their link and usage, never renewal.
+                    reasons.append("connection_not_primary")
                 elif (
                     group is not None
                     and group.verified_at is not None
@@ -612,6 +622,12 @@ def product_removal_plan(session: Session, product_id: UUID) -> RemovalPlan:
         "inventory": count(session, ProductInventory, ProductInventory.product_id == product_id),
         "sale_health": count(
             session, ProviderSaleHealth, ProviderSaleHealth.product_id == product_id
+        ),
+        # A plan copied to another panel keeps its source (Issue #78 R9); a copy's own
+        # provenance goes with it.
+        "copies": count(session, ProductCopy, ProductCopy.source_product_id == product_id),
+        "deliveries": count(
+            session, CutoverFulfillmentHold, CutoverFulfillmentHold.product_id == product_id
         ),
     }
     if history_free(counts, *counts):
@@ -742,6 +758,7 @@ def version_removal_plan(session: Session, version_id: UUID) -> RemovalPlan:
                 OrderProviderSelection.mapping_id.in_(mappings),
             ),
         ),
+        "copies": count(session, ProductCopy, ProductCopy.source_version_id == version_id),
     }
     effects = ["current_withdrawn"] if version.is_current else []
     if history_free(counts, *counts):

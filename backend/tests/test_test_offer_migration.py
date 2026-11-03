@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0040_admin_removal"})
+    assert migration_heads() == frozenset({"0041_provider_connections"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -156,6 +156,10 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
                     if table == "admins":
                         # 0040 (R11), nullable; no earlier admin is removed.
                         assert row.pop("removed_at", None) is None
+                    if table == "provider_connections":
+                        # 0041 (R9) backfills new_services from enabled; archived_at is nullable.
+                        assert row.pop("new_services", row["enabled"]) == row["enabled"]
+                        assert row.pop("archived_at", None) is None
                 result[table] = rows
             return result
 

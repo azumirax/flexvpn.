@@ -332,6 +332,14 @@ automatically. Then press *بررسی اتصال و به‌روزرسانی گر
 Groups) — a wrong URL or key is explained there — and create a provisioning profile on a Group.
 Verify on a test node first, then enable provider changes:
 
+- **Same panel, new URL or key:** save it on the server for the same slot
+  (`sudo flexvpn config set-pasarguard`), then use *تغییر آدرس پنل* in the Admin; the server first
+  proves it is the same panel. Existing services, orders and renewals continue.
+- **A new panel:** store it in a free slot (`sudo flexvpn config set-pasarguard --slot 2`), add it in
+  the Admin with that slot, copy plans to it (*کپی پلن‌ها به این پنل*), and switch with
+  *انتخاب برای سرویس‌های جدید*. The previous panel then keeps link, usage and management of its own
+  services, without renewal; nothing is migrated (spec §6.4).
+
 ```sh
 sudo flexvpn provider --check-connection
 sudo flexvpn config provider-mutations enable    # asks you to type "enable"

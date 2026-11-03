@@ -152,6 +152,7 @@ export const TEMPLATE_INFO: Record<string, { group: string; title: string; help:
   auto_renew_waiting_balance: { group: "renewals", title: "کمبود موجودی تمدید خودکار", help: "تمدید خودکار به دلیل موجودی ناکافی انجام نشد." },
   auto_renew_confirmation: { group: "renewals", title: "نیاز به تأیید تمدید خودکار", help: "پس از شارژ، تمدید خودکار منتظر تأیید مشتری است." },
   auto_renew_plan_unavailable: { group: "renewals", title: "پلن تمدید خودکار در دسترس نیست", help: "پلن قبلی دیگر قابل فروش نیست." },
+  auto_renew_legacy_closed: { group: "renewals", title: "تمدید پلن پنل قبلی بسته شد", help: "پس از تعویض پنل، سرویس پنل قبلی تمدید نمی‌شود و مشتری به خرید پلن جدید هدایت می‌شود." },
   auto_renew_sold_out: { group: "renewals", title: "ظرفیت پلن تمدید خودکار تمام شده", help: "موجودی پلن برای تمدید خودکار کافی نبود." },
   auto_renew_paused: { group: "renewals", title: "توقف تمدید خودکار توسط مدیریت", help: "وقتی مدیریت تمدید خودکار را موقتاً متوقف کرده است." },
   test_ready: { group: "trials", title: "آماده شدن سرویس تست", help: "پس از ساخت سرویس تست رایگان." },
