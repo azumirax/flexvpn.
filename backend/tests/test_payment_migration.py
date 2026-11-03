@@ -26,7 +26,9 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
                         text(
                             f"SELECT (to_jsonb(t) - ARRAY['discount_amount_rial', "
                             "'discount_snapshot_id', 'cash_real_money_rial', "
-                            "'username_verified_at', 'traffic_unit_bytes'])::text "
+                            "'username_verified_at', 'traffic_unit_bytes', "
+                            # 0040 (R11) adds the nullable `admins.removed_at`.
+                            "'removed_at'])::text "
                             f"FROM {table} t"
                         )
                     )
@@ -62,7 +64,7 @@ def test_phase3b_checkpoint_roundtrip_retains_order_storage_and_audit(
         command.upgrade(config, "head")
         command.check(config)
         assert snapshot() == before
-        assert migration_heads() == frozenset({"0039_catalog_removal"})
+        assert migration_heads() == frozenset({"0040_admin_removal"})
         for table in new_tables:
             for column in inspect(engine).get_columns(table):
                 if column["name"].endswith("_rial"):

@@ -90,6 +90,9 @@ class AuditAction(StrEnum):
     ADMIN_CREATED = "admin.created"
     ADMIN_UPDATED = "admin.updated"
     ADMIN_ROLES_CHANGED = "admin.roles_changed"
+    # Issue #78 R11: logical removal and re-adding with new roles only.
+    ADMIN_REMOVED = "admin.removed"
+    ADMIN_RESTORED = "admin.restored"
     ROLE_CREATED = "role.created"
     ROLE_PERMISSIONS_CHANGED = "role.permissions_changed"
     ROLE_ARCHIVED = "role.archived"

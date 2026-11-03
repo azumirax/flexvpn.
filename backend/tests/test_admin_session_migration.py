@@ -24,10 +24,13 @@ def test_upgrade_from_merged_main_and_preserve_audit_on_downgrade(engine: Engine
             user = User()
             session.add(user)
             session.flush()
-            admin = Admin(user_id=user.id)
-            session.add(admin)
-            session.flush()
-            admin_id = admin.id
+            # Written with the 0002 columns: the current model also maps later ones
+            # (`removed_at`, 0040), which this revision does not have.
+            admin_id = uuid4()
+            session.execute(
+                text("INSERT INTO admins (id, user_id) VALUES (:id, :user_id)"),
+                {"id": admin_id, "user_id": user.id},
+            )
             old_event = AdminAuditLog(
                 actor_admin_id=admin_id,
                 action="admin.created",

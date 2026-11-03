@@ -78,6 +78,9 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
                 row.pop("version", None)
             # P5 Part 3 (0027) adds the traffic unit; this history predates it.
             row.pop("traffic_unit_bytes", None)
+            if table == "admins":
+                # 0040 (R11) adds the nullable removal marker; no earlier admin is removed.
+                assert row.pop("removed_at", None) is None
             if table == "subscription_terms" and "duration_days" in row:
                 row["duration_seconds"] = row.pop("duration_days") * 86400
             if table == "subscription_terms":
@@ -113,7 +116,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0039_catalog_removal"})
+        assert migration_heads() == frozenset({"0040_admin_removal"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)

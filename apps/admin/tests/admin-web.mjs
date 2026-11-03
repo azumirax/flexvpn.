@@ -8,7 +8,7 @@ import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/c
 import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
-import { errorMessage, permissionLabel, PERMISSION_LABELS } from "../lib/permissions.ts";
+import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
 import { ADMIN_ROUTES, backStep, canAccess, canOpen, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
@@ -873,6 +873,35 @@ assert.equal(bpsToPercent(500), "5");
     "card_checksum", "already_replaced", "destination_exists", "mapping_bank_mismatch", "details_unavailable",
     "move_required", "mapping_conflict", "destination_replaced",
   ]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+  // PR 3 (R10, R11, G4): select all within authority; own scope where held only own.
+  {
+    const items = [{ code: "users.read", scopable: true }, { code: "users.manage", scopable: true }, { code: "audit.read", scopable: false }, { code: "admins.manage", scopable: false }];
+    const scoped = { is_owner: false, permissions: ["users.read", "users.manage", "audit.read"], scopes: { "users.read": "global", "users.manage": "own", "audit.read": "global" } };
+    assert.equal(grantableScope(scoped, items[0]), "global");
+    assert.equal(grantableScope(scoped, items[1]), "own");
+    assert.equal(grantableScope(scoped, items[3]), null);
+    assert.equal(grantableScope({ is_owner: true, permissions: [] }, items[3]), "global");
+    // Older backends without scopes: a held scopable code is granted narrowly (own).
+    assert.equal(grantableScope({ is_owner: false, permissions: ["users.manage"] }, items[1]), "own");
+    const all = selectAllGrants(scoped, items, {});
+    assert.deepEqual(all, { "users.read": "global", "users.manage": "own", "audit.read": "global" });
+    // A code already picked keeps its scope; clearing a group removes only that group.
+    assert.deepEqual(selectAllGrants(scoped, items, { "users.read": "own" })["users.read"], "own");
+    assert.deepEqual(clearGrants(items.slice(0, 2), all), { "audit.read": "global" });
+    assert.equal(selectedCount(all, items), "۳ مجوز از ۴ انتخاب شده");
+    for (const [method, path] of [["GET", `admins/${uuid}/removal`], ["POST", `admins/${uuid}/remove`], ["POST", `roles/${uuid}/archive`], ["POST", `roles/${uuid}/restore`]]) {
+      assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+    }
+    assert.equal(safeQuery(new URLSearchParams("page=1&state=removed")), "page=1&state=removed");
+    for (const code of ["roles", "customers", "open_tickets", "sessions"]) assert.ok(COUNT_LABELS[code], code);
+    for (const code of ["access_revoked", "customers_released", "tickets_released"]) assert.ok(EFFECT_LABELS[code], code);
+    for (const code of ["owner_protected", "self_change", "exceeds_authority"]) assert.ok(BLOCKER_TEXT[code], code);
+    for (const code of ["admin_removed", "role_assigned", "role_archived"]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+    for (const action of ["admin.removed", "admin.restored"]) {
+      assert.ok(AUDIT_ACTIONS.includes(action), action);
+      assert.notEqual(actionLabel(action), action, action);
+    }
+  }
   // PR 2 (R6–R8, G11): catalog entries, codes and audit labels.
   for (const [method, path] of [
     ["GET", `catalog/categories/${uuid}/removal`], ["POST", `catalog/categories/${uuid}/remove`],

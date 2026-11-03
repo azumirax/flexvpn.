@@ -43,6 +43,45 @@ export function permissionLabel(code: string): string {
 
 export type Scope = "global" | "own";
 
+export interface RegistryItem { code: string; scopable: boolean }
+export interface GrantHolder { is_owner: boolean; permissions: string[]; scopes?: Record<string, string> }
+
+// R10 (Issue #78): the widest scope this admin may grant for a code, or null when the code is
+// not theirs to grant. A code held only for "own" customers is granted as "own" (scopable codes
+// only). The backend (`_holds`) still refuses any escalation; this only picks what is allowed.
+export function grantableScope(holder: GrantHolder, item: RegistryItem): Scope | null {
+  if (holder.is_owner) return "global";
+  const held = holder.scopes?.[item.code];
+  if (held === "global") return "global";
+  if (held === "own") return item.scopable ? "own" : null;
+  if (!holder.permissions.includes(item.code)) return null;
+  return item.scopable ? "own" : "global";
+}
+
+// «انتخاب همه»: adds every grantable code of `items` with its grantable scope; codes already
+// picked keep the scope chosen for them.
+export function selectAllGrants(holder: GrantHolder, items: RegistryItem[], picked: Record<string, string>): Record<string, string> {
+  const next = { ...picked };
+  for (const item of items) {
+    const scope = grantableScope(holder, item);
+    if (scope !== null && !(item.code in next)) next[item.code] = scope;
+  }
+  return next;
+}
+
+// «لغو همه»: removes every code of `items` from the selection.
+export function clearGrants(items: RegistryItem[], picked: Record<string, string>): Record<string, string> {
+  const next = { ...picked };
+  for (const item of items) delete next[item.code];
+  return next;
+}
+
+export function selectedCount(picked: Record<string, string>, items: RegistryItem[]): string {
+  const total = items.length;
+  const chosen = items.filter((item) => item.code in picked).length;
+  return `${chosen.toLocaleString("fa-IR")} مجوز از ${total.toLocaleString("fa-IR")} انتخاب شده`;
+}
+
 export function scopeLabel(scope: string): string {
   return scope === "own" ? "فقط کاربران من" : "همهٔ کاربران";
 }
@@ -139,6 +178,10 @@ const MESSAGES: Record<string, string> = {
   removal_dependency: "این مورد سابقه‌ای دارد که حذفش را ناممکن می‌کند؛ صفحه را تازه کنید تا گزینهٔ بایگانی پیشنهاد شود.",
   already_archived: "این مورد از قبل بایگانی است.",
   not_archived: "این مورد در بایگانی نیست.",
+  // G4 roles and R11 admins (Issue #78).
+  role_assigned: "این نقش هنوز به ادمینی داده شده است؛ ابتدا نقش را از آن ادمین‌ها بگیرید.",
+  role_archived: "این نقش بایگانی است و قابل انتخاب نیست.",
+  admin_removed: "این ادمین حذف شده است؛ برای برگرداندن، او را از «افزودن ادمین» دوباره با نقش‌های جدید اضافه کنید.",
   category_archived: "دستهٔ این پلن بایگانی است؛ ابتدا دسته را بازیابی کنید یا دستهٔ دیگری انتخاب کنید.",
   product_archived: "این پلن بایگانی است؛ ابتدا آن را بازیابی کنید.",
 };

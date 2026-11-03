@@ -25,7 +25,7 @@ def test_refund_disposable_roundtrip_and_metadata(engine):
     assert "refund_cases" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0039_catalog_removal"})
+    assert migration_heads() == frozenset({"0040_admin_removal"})
     command.downgrade(config(), "0010_promotions_controls")
     command.upgrade(config(), "head")
     command.check(config())
@@ -43,7 +43,7 @@ def test_refund_history_cannot_downgrade_or_mutate(engine, data, phase2_owner):
         command.downgrade(config(), "0010_promotions_controls")
     with engine.connect() as c:
         version = c.scalar(text("SELECT version_num FROM alembic_version"))
-        assert version == "0039_catalog_removal"
+        assert version == "0040_admin_removal"
     for statement in [
         "DELETE FROM refund_cases",
         "UPDATE refund_cases SET state='PENDING_REVIEW'",
