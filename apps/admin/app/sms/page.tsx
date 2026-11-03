@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Money, Tabs, useCan, type Paged } from "../../components/finance";
 import { useAction, useLoad, usePersistedState } from "../../components/hooks";
 import { Panel } from "../../components/layers";
+import { ArchiveFilterSelect, RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, Pager, StateCard } from "../../components/ui";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../../lib/finance";
 import { dateTime, label, tehranTime } from "../../lib/format";
 import { normalizeDigits, positiveInt } from "../../lib/money";
+import { archiveQuery, matchesArchiveFilter, reasonProblem, type ArchiveFilter } from "../../lib/removal";
 
 interface SmsRow {
   id: string;
@@ -32,6 +34,8 @@ interface Device {
   label: string;
   external_id: string;
   enabled: boolean;
+  // Issue #78: set on an archived phone (shown only through the archive filter).
+  archived_at?: string | null;
   // A server snapshot at observed_at (#44): refreshing re-reads it and never pings the phone.
   observed_at: string;
   connectivity: string;
@@ -70,7 +74,7 @@ interface ParserBank {
   id: string;
   name: string;
   is_active: boolean;
-  parser: { parser_key: string; mode: string; suspended: boolean; profile: { template: string; unit: string } | null; activated_at: string } | null;
+  parser: { parser_key: string; mode: string; suspended: boolean; profile: { template: string; unit: string } | null; activated_at: string; archived_at?: string | null } | null;
   destinations: { id: string; kind: string; is_active: boolean; created_at: string }[];
 }
 interface Sender { id: string; identity: string; bank_id: string; is_test: boolean; enabled: boolean }
@@ -87,6 +91,12 @@ interface Mapping {
   payment_eligible: boolean;
   ambiguous: boolean;
   effective_mode: string;
+  device_id: string;
+  bank_id: string;
+  // Issue #78: the mapping, its card or its phone is archived (archive filter only).
+  archived_at?: string | null;
+  destination_archived?: boolean;
+  device_id_archived?: boolean;
 }
 type Tab = "events" | "devices" | "parsers";
 
@@ -244,12 +254,73 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
   );
 }
 
+// G2 (Stage 6 item 3): copy or move one mapping with its stored account hash (no digits). Another
+// card is reachable only by a move, and only once the source card's payments have ended.
+function CopyMapping({ item, devices, banks, onDone, onCancel }: { item: Mapping; devices: Device[]; banks: ParserBank[]; onDone: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const cards = banks.find((bank) => bank.id === item.bank_id)?.destinations ?? [];
+  const phones = devices.filter((device) => !device.archived_at);
+  const [device, setDevice] = useState(phones.some((d) => d.id === item.device_id) ? item.device_id : phones[0]?.id ?? "");
+  const [sim, setSim] = useState(String(item.sim_number));
+  const [card, setCard] = useState(cards.some((c) => c.id === item.destination_id) ? item.destination_id : cards[0]?.id ?? "");
+  const [move, setMove] = useState(true);
+  const [reason, setReason] = useState("");
+  const simNumber = positiveInt(sim, 16);
+  const otherCard = card !== item.destination_id;
+  const moving = move || otherCard;
+  const unchanged = device === item.device_id && simNumber === item.sim_number && card === item.destination_id;
+  const valid = Boolean(device && card) && simNumber !== null && !unchanged && reasonProblem(reason, true) === null;
+  const submit = async () => {
+    if (!valid) return;
+    const result = await action.run("POST", `/api/admin/payments/mappings/${item.id}/copy`, {
+      device_id: device, sim_number: simNumber, destination_id: card, move: moving, expected_enabled: item.enabled, reason: reason.trim(),
+    });
+    if (result.ok || (result.reason === "conflict" && result.code === "stale")) onDone();
+  };
+  return (
+    <ConfirmDialog
+      title="انتقال/کپی نگاشت"
+      summary={`${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR")} · ${item.bank_name} ${item.number_masked ?? ""}. حساب ذخیره‌شده دوباره پرسیده نمی‌شود. ${moving ? "با انتقال، نگاشت مبدأ در همین لحظه غیرفعال می‌شود." : "با کپی، نگاشت مبدأ فعال می‌ماند."}${otherCard ? " انتقال به کارت دیگر فقط وقتی ممکن است که پرداخت‌های کارت مبدأ تمام شده باشد." : ""}`}
+      confirmLabel={moving ? "منتقل شود" : "کپی شود"}
+      busy={action.busy || !valid}
+      error={action.error}
+      onConfirm={() => void submit()}
+      onCancel={onCancel}
+    >
+      <Field label="گوشی">
+        <select value={device} onChange={(e) => setDevice(e.target.value)}>
+          {phones.map((phone) => <option key={phone.id} value={phone.id}>{phone.label}</option>)}
+        </select>
+      </Field>
+      <Field label="شمارهٔ سیم‌کارت (از ۱)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
+      <Field label="کارت مقصد">
+        <select value={card} onChange={(e) => setCard(e.target.value)}>
+          {cards.map((option) => <option key={option.id} value={option.id}>{item.bank_name} · {label(DESTINATION_KIND, option.kind)} · {dateTime(option.created_at)}{option.is_active ? "" : " (غیرفعال)"}</option>)}
+        </select>
+      </Field>
+      <label className="check"><input type="checkbox" checked={moving} disabled={otherCard} onChange={(e) => setMove(e.target.checked)} /> انتقال (نگاشت مبدأ غیرفعال شود)</label>
+      {cards.length === 0 ? <Notice tone="warn">کارت فعالی از همین بانک برای مقصد وجود ندارد.</Notice> : null}
+      {unchanged ? <Notice tone="warn">گوشی، سیم یا کارت دیگری انتخاب کنید.</Notice> : null}
+      <Field label="دلیل (الزامی)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+    </ConfirmDialog>
+  );
+}
+
 // Every mapping, enabled or not, targeted by its own ID; the account is never asked again.
-function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => void }) {
+function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devices: Device[]; banks: ParserBank[]; onChanged: () => void }) {
   const can = useCan();
-  const mappings = useLoad<Mapping[]>("/api/admin/payments/mappings");
+  const [filter, setFilter] = usePersistedState<ArchiveFilter>("sms-mappings-archive", "current");
+  const mappings = useLoad<Mapping[]>(`/api/admin/payments/mappings${archiveQuery(filter)}`);
   const action = useAction();
   const [target, setTarget] = useState<Mapping | null>(null);
+  const [copying, setCopying] = useState<Mapping | null>(null);
+  const [removing, setRemoving] = useState<Mapping | null>(null);
+  const archived = (item: Mapping) => Boolean(item.archived_at || item.destination_archived || item.device_id_archived);
+  const rows = mappings.data?.filter((item) => matchesArchiveFilter(filter, { archived: archived(item), active: item.enabled })) ?? null;
+  const changed = () => {
+    mappings.reload();
+    onChanged();
+  };
   const toggle = async () => {
     if (!target) return;
     const result = await action.run("POST", `/api/admin/payments/mappings/${target.id}/state`, {
@@ -257,36 +328,48 @@ function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => voi
     });
     if (result.ok || result.reason === "conflict") {
       setTarget(null);
-      mappings.reload();
-      onChanged();
+      changed();
     }
   };
+  const subject = (item: Mapping) => `${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR")} · ${item.bank_name} ${item.number_masked ?? ""}`;
   return (
     <section className="card stack">
-      <h2>
-        اتصال‌های پیامک <HelpTip title="اتصال‌ها" text="هر ردیف یک اتصال «گوشی + سیم‌کارت + حساب» به یک کارت است. اتصال غیرفعال هیچ پیامکی را به آن کارت وصل نمی‌کند؛ سابقه حذف نمی‌شود." />
-      </h2>
+      <div className="section-head">
+        <h2>
+          اتصال‌های پیامک <HelpTip title="اتصال‌ها" text="هر ردیف یک اتصال «گوشی + سیم‌کارت + حساب» به یک کارت است. اتصال غیرفعال هیچ پیامکی را به آن کارت وصل نمی‌کند؛ سابقه حذف نمی‌شود. اتصال‌های کارت یا گوشی بایگانی‌شده فقط با فیلتر «بایگانی» دیده می‌شوند." />
+        </h2>
+        <ArchiveFilterSelect value={filter} onChange={setFilter} label="اتصال‌ها" />
+      </div>
       <LoadGate status={mappings.status === "ready" && !mappings.data ? "loading" : mappings.status} onRetry={mappings.reload}>
-        {mappings.data?.length === 0 ? <p className="muted">اتصالی ثبت نشده است.</p> : null}
+        {rows?.length === 0 ? <p className="muted">اتصالی در این فیلتر نیست.</p> : null}
         <ul className="list-plain">
-          {mappings.data?.map((item) => (
+          {rows?.map((item) => (
             <li key={item.id} className="row">
               <span>{item.device_label} · سیم {item.sim_number.toLocaleString("fa-IR")} · {item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <span dir="ltr">{item.number_masked ?? "—"}</span></span>
-              <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "اتصال پیامک فعال" : "اتصال پیامک غیرفعال"}</Badge>
+              {item.archived_at ? <Badge>بایگانی</Badge> : <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "اتصال پیامک فعال" : "اتصال پیامک غیرفعال"}</Badge>}
               {item.enabled ? <Badge tone={item.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, item.effective_mode)}</Badge> : null}
+              {item.destination_archived ? <Badge tone="warn">کارت بایگانی شده است</Badge> : null}
+              {item.device_id_archived ? <Badge tone="warn">گوشی بایگانی شده است</Badge> : null}
               {/* #43: the card's own state, never merged with the mapping's. */}
-              {!item.destination_active || !item.payment_eligible ? (
-                <Badge tone="warn">{item.destination_active ? "کارت برای پرداخت جدید غیرفعال است" : "کارت برای پرداخت جدید بایگانی شده است"}</Badge>
+              {!item.destination_archived && (!item.destination_active || !item.payment_eligible) ? (
+                <Badge tone="warn">{item.destination_active ? "کارت برای پرداخت جدید غیرفعال است" : "کارت برای پرداخت جدید غیرفعال شده است"}</Badge>
               ) : null}
-              {(!item.destination_active || !item.payment_eligible) && can("payments.manage") ? (
-                <Link className="button ghost small" href={`/banks#destination-${item.destination_id}`}>بازیابی همین کارت</Link>
+              {!item.destination_archived && (!item.destination_active || !item.payment_eligible) && can("payments.manage") ? (
+                <Link className="button ghost small" href={`/banks#destination-${item.destination_id}`}>فعال‌سازی همین کارت</Link>
               ) : null}
               {item.ambiguous ? <Badge tone="bad">چند اتصال فعال برای یک حساب و سیم‌کارت</Badge> : null}
-              {manage ? (
-                <button type="button" className={`button ghost small${item.enabled ? " danger" : ""}`} onClick={() => { action.clear(); setTarget(item); }}>
-                  {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
-                </button>
+              {manage && !item.archived_at ? (
+                <>
+                  {!item.destination_archived && !item.device_id_archived ? (
+                    <button type="button" className={`button ghost small${item.enabled ? " danger" : ""}`} onClick={() => { action.clear(); setTarget(item); }}>
+                      {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
+                    </button>
+                  ) : null}
+                  <button type="button" className="button ghost small" onClick={() => setCopying(item)}>انتقال/کپی نگاشت</button>
+                  <button type="button" className="button ghost small danger" onClick={() => setRemoving(item)}>حذف</button>
+                </>
               ) : null}
+              {manage && item.archived_at ? <span className="muted">برای بازیابی، همین کارت، گوشی، سیم و حساب را دوباره از «اتصال مقصد به گوشی» ثبت کنید.</span> : null}
             </li>
           ))}
         </ul>
@@ -294,7 +377,7 @@ function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => voi
       {target ? (
         <ConfirmDialog
           title={target.enabled ? "غیرفعال‌سازی اتصال پیامک" : "فعال‌سازی دوبارهٔ اتصال پیامک"}
-          summary={`${target.device_label} · سیم ${target.sim_number.toLocaleString("fa-IR")} · ${target.bank_name} ${target.number_masked ?? ""}: ${target.enabled ? "پیامک‌های این حساب دیگر به این کارت وصل نمی‌شوند و پرداخت‌های آن به بررسی دستی می‌روند." : "پیامک‌های این حساب دوباره برای تطبیق خودکار این کارت استفاده می‌شوند."}${!target.enabled && !target.destination_active ? " کارت همچنان بایگانی می‌ماند؛ برای پرداخت جدید باید جداگانه در «بانک‌ها و کارت‌ها» بازیابی شود." : ""}`}
+          summary={`${subject(target)}: ${target.enabled ? "پیامک‌های این حساب دیگر به این کارت وصل نمی‌شوند و پرداخت‌های آن به بررسی دستی می‌روند." : "پیامک‌های این حساب دوباره برای تطبیق خودکار این کارت استفاده می‌شوند."}${!target.enabled && !target.destination_active ? " کارت همچنان غیرفعال می‌ماند؛ برای پرداخت جدید باید جداگانه در «بانک‌ها و کارت‌ها» فعال شود." : ""}`}
           confirmLabel={target.enabled ? "غیرفعال شود" : "فعال شود"}
           danger={target.enabled}
           busy={action.busy}
@@ -303,14 +386,32 @@ function Mappings({ manage, onChanged }: { manage: boolean; onChanged: () => voi
           onCancel={() => setTarget(null)}
         />
       ) : null}
+      {copying ? <CopyMapping item={copying} devices={devices} banks={banks} onDone={() => { setCopying(null); changed(); }} onCancel={() => setCopying(null)} /> : null}
+      {removing ? (
+        <RemoveDialog
+          title="حذف اتصال پیامک"
+          subject={subject(removing)}
+          planPath={`/api/admin/payments/mappings/${removing.id}/removal`}
+          removePath={`/api/admin/payments/mappings/${removing.id}/remove`}
+          onDone={() => { setRemoving(null); changed(); }}
+          onCancel={() => setRemoving(null)}
+        />
+      ) : null}
     </section>
   );
 }
 
 function Devices() {
   const can = useCan();
-  const devices = useLoad<Device[]>("/api/admin/payments/devices");
+  const [filter, setFilter] = usePersistedState<ArchiveFilter>("sms-devices-archive", "current");
+  const devices = useLoad<Device[]>(`/api/admin/payments/devices${archiveQuery(filter)}`);
   const banks = useLoad<ParserBank[]>("/api/admin/payments/parsers");
+  const [removing, setRemoving] = useState<Device | null>(null);
+  const [restoring, setRestoring] = useState<Device | null>(null);
+  const [newKey, setNewKey] = useState("");
+  const [newLabel, setNewLabel] = useState("");
+  const live = devices.data?.filter((device) => !device.archived_at) ?? [];
+  const shown = devices.data?.filter((device) => matchesArchiveFilter(filter, { archived: Boolean(device.archived_at), active: device.enabled })) ?? null;
   const [editing, setEditing] = useState<Device | "new" | null>(null);
   const [mapping, setMapping] = useState(false);
   const [refreshed, setRefreshed] = useState<string | null>(null);
@@ -324,6 +425,38 @@ function Devices() {
   const observed = devices.data?.[0]?.observed_at ?? null;
   return (
     <>
+      <div className="card filters">
+        <div className="field-grid"><ArchiveFilterSelect value={filter} onChange={setFilter} label="گوشی‌ها" /></div>
+      </div>
+      {removing ? (
+        <RemoveDialog
+          title={`حذف گوشی ${removing.label}`}
+          subject={`گوشی «${removing.label}» (${removing.external_id})`}
+          planPath={`/api/admin/payments/devices/${removing.id}/removal`}
+          removePath={`/api/admin/payments/devices/${removing.id}/remove`}
+          onDone={() => { setRemoving(null); devices.reload(); }}
+          onCancel={() => setRemoving(null)}
+        />
+      ) : null}
+      {restoring ? (
+        <RestoreDialog
+          title={`ثبت دوبارهٔ گوشی ${restoring.label}`}
+          summary="گوشی با کلید امضای جدید دوباره فعال می‌شود و تا اتصال بعدی آفلاین نشان داده می‌شود. اتصال‌های پیامک آن خاموش می‌مانند تا یکی‌یکی فعالشان کنید."
+          path={`/api/admin/payments/devices/${restoring.id}/restore`}
+          body={{ signing_key: newKey, label: newLabel.trim() || null }}
+          valid={newKey.length >= 32}
+          extra={
+            <>
+              <Field label="کلید امضای جدید (الزامی، دست‌کم ۳۲ نویسه)" help={{ title: "کلید جدید", text: "کلید باید با کلید قبلی فرق داشته باشد و همان کلیدی باشد که در برنامهٔ گوشی وارد می‌کنید. پس از ذخیره هرگز نمایش داده نمی‌شود." }}>
+                <input dir="ltr" type="password" autoComplete="new-password" value={newKey} maxLength={512} onChange={(e) => setNewKey(e.target.value)} />
+              </Field>
+              <Field label="نام گوشی (اختیاری)"><input value={newLabel} maxLength={200} onChange={(e) => setNewLabel(e.target.value)} /></Field>
+            </>
+          }
+          onDone={() => { setRestoring(null); setNewKey(""); devices.reload(); }}
+          onCancel={() => { setRestoring(null); setNewKey(""); }}
+        />
+      ) : null}
       <div className="card row">
         <button type="button" className="button ghost small" disabled={devices.status === "loading"} onClick={() => { devices.reload(); setRefreshed(new Date().toISOString()); }}>
           تازه‌سازی وضعیت اتصال
@@ -335,7 +468,7 @@ function Devices() {
       {manage && editing === null && !mapping ? (
         <div className="row">
           <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن گوشی</button>
-          {devices.data?.length && banks.data?.some((bank) => bank.destinations.length) ? (
+          {live.length && banks.data?.some((bank) => bank.destinations.length) ? (
             <button type="button" className="button ghost small" onClick={() => setMapping(true)}>اتصال مقصد به گوشی</button>
           ) : null}
         </div>
@@ -347,19 +480,19 @@ function Devices() {
       ) : null}
       {mapping && devices.data && banks.data ? (
         <Panel onClose={() => setMapping(false)}>
-          <MappingForm devices={devices.data} banks={banks.data} onDone={done} onCancel={() => setMapping(false)} />
+          <MappingForm devices={live} banks={banks.data} onDone={done} onCancel={() => setMapping(false)} />
         </Panel>
       ) : null}
       <LoadGate status={devices.status === "ready" && !devices.data ? "loading" : devices.status} onRetry={devices.reload}>
-        {devices.data && devices.data.length === 0 ? (
-          <StateCard title="گوشی پیامکی ثبت نشده" text="بدون گوشی متصل، همهٔ پرداخت‌ها به بررسی دستی می‌روند." />
+        {shown && shown.length === 0 ? (
+          filter === "archived" ? <StateCard title="گوشی بایگانی‌شده‌ای نیست" /> : <StateCard title="گوشی پیامکی ثبت نشده" text="بدون گوشی متصل، همهٔ پرداخت‌ها به بررسی دستی می‌روند." />
         ) : (
           <div className="stack">
-            {devices.data?.map((device) => (
+            {shown?.map((device) => (
               <section key={device.id} className="card stack">
                 <div className="section-head">
                   <h2>{device.label}</h2>
-                  <Badge tone={connectivityTone(device.connectivity)}>{label(CONNECTIVITY, device.connectivity)}</Badge>
+                  {device.archived_at ? <Badge>بایگانی</Badge> : <Badge tone={connectivityTone(device.connectivity)}>{label(CONNECTIVITY, device.connectivity)}</Badge>}
                 </div>
                 <dl className="facts">
                   <dt>آخرین ارتباط احرازشده</dt>
@@ -402,13 +535,24 @@ function Devices() {
                     ))}
                   </ul>
                 ) : <p className="muted">به هیچ مقصد واریزی وصل نیست.</p>}
-                {manage ? <div className="row"><button type="button" className="button ghost small" onClick={() => setEditing(device)}>ویرایش</button></div> : null}
+                {manage ? (
+                  <div className="row">
+                    {device.archived_at ? (
+                      <button type="button" className="button ghost small" onClick={() => { setNewKey(""); setNewLabel(device.label); setRestoring(device); }}>ثبت دوباره با کلید جدید</button>
+                    ) : (
+                      <>
+                        <button type="button" className="button ghost small" onClick={() => setEditing(device)}>ویرایش</button>
+                        <button type="button" className="button ghost small danger" onClick={() => setRemoving(device)}>حذف</button>
+                      </>
+                    )}
+                  </div>
+                ) : null}
               </section>
             ))}
           </div>
         )}
       </LoadGate>
-      <Mappings key={mapping ? "editing" : "list"} manage={manage} onChanged={devices.reload} />
+      <Mappings key={mapping ? "editing" : "list"} manage={manage} devices={live} banks={banks.data ?? []} onChanged={devices.reload} />
     </>
   );
 }
@@ -418,13 +562,14 @@ function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) 
   const current = bank.parser;
   const [draft, setDraft] = useState({
     parser_key: current?.parser_key ?? "mellat",
-    mode: current?.mode ?? "SHADOW",
+    mode: current && !current.archived_at ? current.mode : "SHADOW",
     template: current?.profile?.template ?? "",
     unit: current?.profile?.unit ?? "RIAL",
     recover: false,
   });
   const [confirm, setConfirm] = useState(false);
-  const changed = !current || current.parser_key !== draft.parser_key || (draft.parser_key === "structured" && current.profile?.template !== draft.template);
+  const archived = Boolean(current?.archived_at);
+  const changed = !current || archived || current.parser_key !== draft.parser_key || (draft.parser_key === "structured" && current.profile?.template !== draft.template);
   const autoBlocked = draft.mode === "AUTO" && changed;
   const submit = async () => {
     const result = await action.run("POST", `/api/admin/payments/banks/${bank.id}/parser`, {
@@ -451,7 +596,7 @@ function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) 
           help={{ title: "حالت تحلیل‌گر", text: "خاموش: پیامک نادیده گرفته می‌شود. آزمایشی: فقط نتیجه ثبت می‌شود و هیچ اثر مالی ندارد. خودکار: واریز دقیق و بدون ابهام، سفارش را تسویه می‌کند.", warning: "قالب جدید یا تغییرکرده ابتدا باید در حالت آزمایشی اجرا شود." }}
         >
           <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value })}>
-            {["OFF", "SHADOW", "AUTO"].map((mode) => <option key={mode} value={mode}>{label(PARSER_MODE, mode)}</option>)}
+            {(archived ? ["OFF", "SHADOW"] : ["OFF", "SHADOW", "AUTO"]).map((mode) => <option key={mode} value={mode}>{label(PARSER_MODE, mode)}</option>)}
           </select>
         </Field>
       </div>
@@ -471,7 +616,8 @@ function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) 
       {current?.suspended ? (
         <label className="check"><input type="checkbox" checked={draft.recover} onChange={(e) => setDraft({ ...draft, recover: e.target.checked })} /> بازیابی تحلیل‌گر معلق (پس از بررسی پیامک‌های ناشناخته)</label>
       ) : null}
-      {autoBlocked ? <Notice tone="warn">قالب جدید یا تغییرکرده را ابتدا در حالت «آزمایشی» ذخیره کنید.</Notice> : null}
+      {archived ? <Notice tone="warn">این تحلیل‌گر بایگانی است؛ ذخیرهٔ دوباره آن را برمی‌گرداند، ولی فقط در حالت «آزمایشی» یا «خاموش».</Notice> : null}
+      {autoBlocked ? <Notice tone="warn">قالب جدید، تغییرکرده یا بایگانی‌شده را ابتدا در حالت «آزمایشی» ذخیره کنید.</Notice> : null}
       {action.error && !confirm ? <Notice>{action.error}</Notice> : null}
       <div className="row">
         <button type="button" className="button small" disabled={autoBlocked || action.busy || (draft.parser_key === "structured" && !draft.template.trim())} onClick={() => setConfirm(true)}>
@@ -567,6 +713,7 @@ function Parsers() {
   const senders = useLoad<Sender[]>("/api/admin/payments/senders");
   const manage = can("parsers.manage");
   const [open, setOpen] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ParserBank | null>(null);
   const bankName = (id: string) => banks.data?.find((bank) => bank.id === id)?.name ?? "—";
   return (
     <LoadGate status={banks.status === "ready" && !banks.data ? "loading" : banks.status} onRetry={banks.reload}>
@@ -576,7 +723,9 @@ function Parsers() {
           <section key={bank.id} className="card stack">
             <div className="section-head">
               <h2>{bank.name}</h2>
-              {bank.parser ? (
+              {bank.parser?.archived_at ? (
+                <Badge>تحلیل‌گر بایگانی‌شده (خاموش)</Badge>
+              ) : bank.parser ? (
                 <Badge tone={bank.parser.suspended ? "bad" : bank.parser.mode === "AUTO" ? "good" : "neutral"}>
                   {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق به‌دلیل پیامک‌های ناشناخته" : label(PARSER_MODE, bank.parser.mode)}
                 </Badge>
@@ -584,12 +733,27 @@ function Parsers() {
             </div>
             {manage ? (
               open === bank.id ? <ParserForm bank={bank} onDone={() => { setOpen(null); banks.reload(); }} /> : (
-                <div className="row"><button type="button" className="button ghost small" onClick={() => setOpen(bank.id)}>تنظیم تحلیل‌گر</button></div>
+                <div className="row">
+                  <button type="button" className="button ghost small" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی تحلیل‌گر" : "تنظیم تحلیل‌گر"}</button>
+                  {bank.parser && !bank.parser.archived_at ? (
+                    <button type="button" className="button ghost small danger" onClick={() => setRemoving(bank)}>حذف تحلیل‌گر</button>
+                  ) : null}
+                </div>
               )
             ) : null}
           </section>
         ))}
-        {manage && banks.data?.length ? <SenderForm banks={banks.data} onDone={senders.reload} /> : null}
+        {removing ? (
+          <RemoveDialog
+            title={`حذف تحلیل‌گر پیامک ${removing.name}`}
+            subject={`تحلیل‌گر پیامک بانک ${removing.name}`}
+            planPath={`/api/admin/payments/banks/${removing.id}/parser/removal`}
+            removePath={`/api/admin/payments/banks/${removing.id}/parser/remove`}
+            onDone={() => { setRemoving(null); banks.reload(); senders.reload(); }}
+            onCancel={() => setRemoving(null)}
+          />
+        ) : null}
+        {manage && banks.data?.length ? <SenderForm banks={banks.data.filter((bank) => bank.parser)} onDone={senders.reload} /> : null}
         <section className="card list">
           <h2>فرستنده‌های مجاز</h2>
           {senders.status === "error" ? <Notice>دریافت فرستنده‌ها ممکن نبود.</Notice> : null}

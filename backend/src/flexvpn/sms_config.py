@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
@@ -28,6 +28,15 @@ from flexvpn.models import (
     SmsDevice,
     SmsPolicy,
     SmsSender,
+)
+from flexvpn.removal import (
+    RemovalPlan,
+    after_commit,
+    check_expected,
+    count,
+    guarded_delete,
+    history_free,
+    reason_text,
 )
 from flexvpn.storage import FileService
 
@@ -183,9 +192,18 @@ def save_device(
         or key.content_type != "application/vnd.flexvpn.sms-key"
     ):
         raise ValueError("Private signing-key reference required")
+    from flexvpn.admin_directory import ManagementError
+
+    if device_id is None:
+        existing = session.scalar(select(SmsDevice).where(SmsDevice.external_id == external_id))
+        if existing is not None and existing.archived_at is not None:
+            # Issue #78: re-enroll the archived phone with a new key instead.
+            raise ManagementError("device_archived")
     row = session.get(SmsDevice, device_id) if device_id else SmsDevice(external_id=external_id)
     if row is None or row.external_id != external_id:
         raise ValueError("Device identity cannot change")
+    if row.archived_at is not None:
+        raise ManagementError("device_archived")
     row.label, row.signing_key_file_id, row.enabled = label, signing_key_file_id, enabled
     row.updated_at = now(session)
     if not enabled:
@@ -220,6 +238,15 @@ def configure_parser(
     if (parser_key == "structured") != (profile is not None):
         raise ValueError("Structured parser requires a validated profile")
     row = session.get(BankParser, bank_id)
+    restored = False
+    if row is not None and row.archived_at is not None:
+        # Issue #78 R4: saving an archived parser restores it, always through SHADOW (or OFF).
+        if mode == "AUTO":
+            from flexvpn.admin_directory import ManagementError
+
+            raise ManagementError("parser_shadow_required")
+        row.archived_at, restored = None, True
+        row.suspended, row.incident_id, row.activated_at = False, None, now(session)
     if row is None:
         if mode == "AUTO":
             raise ValueError("New parsers must first enter SHADOW")
@@ -236,7 +263,12 @@ def configure_parser(
     row.updated_at = now(session)
     session.add(row)
     session.flush()
-    audit(session, actor, AuditTarget.BANK_PARSER, bank_id)
+    if restored:
+        _removal_event(
+            session, actor, AuditAction.PARSER_RESTORED, AuditTarget.BANK_PARSER, bank_id
+        )
+    else:
+        audit(session, actor, AuditTarget.BANK_PARSER, bank_id)
 
 
 def configure_sender(
@@ -288,6 +320,7 @@ def map_destination(
     pipeline_lock(session)
     if type(sim_number) is not int or not 1 <= sim_number <= 16 or type(enabled) is not bool:
         raise ValueError("SIM number is one-based")
+    _require_live_target(session, destination_id=destination_id, device_id=device_id)
     digest = account_hash(account.get_secret_value())
     row = session.scalar(
         select(SmsDestinationMapping).where(
@@ -304,11 +337,35 @@ def map_destination(
             sim_number=sim_number,
             account_hash=digest,
         )
-    row.enabled = enabled
+    restored = row.archived_at is not None
+    # Issue #78 R5: saving the same card, phone, SIM and account again restores the row.
+    row.enabled, row.archived_at = enabled, None
     session.add(row)
     session.flush()
-    audit(session, actor, AuditTarget.SMS_MAPPING, row.id)
+    if restored:
+        _removal_event(session, actor, AuditAction.SMS_RESTORED, AuditTarget.SMS_MAPPING, row.id)
+    else:
+        audit(session, actor, AuditTarget.SMS_MAPPING, row.id)
     return row.id
+
+
+def _require_live_target(
+    session: Session, *, destination_id: UUID, device_id: UUID | None = None
+) -> None:
+    """An archived card or phone is never a mapping target (`*_archived`)."""
+    from flexvpn.admin_directory import ManagementError
+
+    destination = session.get(BankDestination, destination_id)
+    if destination is None:
+        raise LookupError("Destination not found")
+    if destination.archived_at is not None:
+        raise ManagementError("destination_archived")
+    if device_id is not None:
+        device = session.get(SmsDevice, device_id)
+        if device is None:
+            raise LookupError("Device not found")
+        if device.archived_at is not None:
+            raise ManagementError("device_archived")
 
 
 def set_mapping_state(
@@ -335,8 +392,12 @@ def set_mapping_state(
     row = session.get(SmsDestinationMapping, mapping_id, with_for_update=True)
     if row is None:
         raise LookupError("Mapping not found")
+    if row.archived_at is not None:
+        raise ManagementError("mapping_archived")
     if row.enabled != expected_enabled:
         raise Stale()
+    if enabled:
+        _require_live_target(session, destination_id=row.destination_id, device_id=row.device_id)
     row.enabled = enabled
     session.flush()
     audit(session, actor, AuditTarget.SMS_MAPPING, row.id)
@@ -511,6 +572,8 @@ def copy_mapping(
     )
     if source is None:
         raise LookupError("Mapping not found")
+    if source.archived_at is not None:
+        raise ManagementError("mapping_archived")
     if source.enabled != expected_enabled:
         raise Stale()
     if (device_id, sim_number, destination_id) == (
@@ -529,6 +592,9 @@ def copy_mapping(
         raise ManagementError("mapping_bank_mismatch")
     if target.replaced_at is not None:
         raise ManagementError("destination_replaced")
+    # Issue #78: an archived card may be the SOURCE of a move (once it can no longer be paid,
+    # below), never a target; an archived phone is never a target either.
+    _require_live_target(session, destination_id=target.id, device_id=device_id)
     if target.id != origin.id:
         if not move:
             raise ManagementError("move_required")
@@ -565,3 +631,277 @@ def copy_mapping(
     )
     session.flush()
     return row.id
+
+
+# ------------------------------------------ Issue #78 R3–R5: delete, archive or restore (§6.4)
+
+
+def _removal_event(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    action: AuditAction,
+    target: AuditTarget,
+    identity: UUID,
+) -> None:
+    record_admin_action(
+        session,
+        actor_admin_id=actor.admin_id,
+        action=action,
+        target_type=target,
+        target_id=identity,
+    )
+
+
+def mapping_removal_plan(session: Session, mapping_id: UUID) -> RemovalPlan:
+    """R5: delete a mapping that never routed an SMS and has no route change; else archive."""
+    from flexvpn.payment_config import _mapping_history
+
+    row = session.get(SmsDestinationMapping, mapping_id)
+    if row is None:
+        raise LookupError("Mapping not found")
+    counts = {"history": _mapping_history(session, row)}
+    if history_free(counts, "history"):
+        return RemovalPlan("delete", counts, ("no_new_matches",))
+    effects = ("no_new_matches", "history_kept")
+    return RemovalPlan(
+        "archive", counts, effects, "already_archived" if row.archived_at is not None else None
+    )
+
+
+def remove_mapping(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    mapping_id: UUID,
+    *,
+    expected_outcome: str,
+    reason: str,
+) -> str:
+    """An archived mapping is disabled: it never matches and never conflicts (`_check_route`)."""
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    reason_text(reason)
+    pipeline_lock(session)
+    row = session.get(SmsDestinationMapping, mapping_id, with_for_update=True)
+    if row is None:
+        raise LookupError("Mapping not found")
+    plan = mapping_removal_plan(session, mapping_id)
+    check_expected(plan, expected_outcome)
+    if plan.outcome == "archive":
+        row.enabled, row.archived_at = False, now(session)
+        session.flush()
+        _removal_event(session, actor, AuditAction.SMS_ARCHIVED, AuditTarget.SMS_MAPPING, row.id)
+        return "archived"
+    guarded_delete(session, lambda: session.delete(row))
+    _removal_event(session, actor, AuditAction.SMS_DELETED, AuditTarget.SMS_MAPPING, mapping_id)
+    return "deleted"
+
+
+def device_removal_plan(session: Session, device_id: UUID) -> RemovalPlan:
+    """R3: delete a phone that never connected (no event, ping included; no incident; no
+    mapping with history); archive any other."""
+    from flexvpn.models import SmsConnectivityIncident, SmsEvent
+    from flexvpn.payment_config import mapping_has_history
+
+    device = session.get(SmsDevice, device_id)
+    if device is None:
+        raise LookupError("Device not found")
+    mappings = list(
+        session.scalars(
+            select(SmsDestinationMapping).where(SmsDestinationMapping.device_id == device_id)
+        )
+    )
+    counts = {
+        "events": count(session, SmsEvent, SmsEvent.device_id == device_id),
+        "incidents": count(
+            session, SmsConnectivityIncident, SmsConnectivityIncident.device_id == device_id
+        ),
+        "mappings_with_history": sum(1 for m in mappings if mapping_has_history(session, m)),
+        "mappings": len(mappings),
+        "enabled_mappings": sum(1 for m in mappings if m.enabled),
+    }
+    if history_free(counts, "events", "incidents", "mappings_with_history"):
+        effects = ["key_deleted"] + (["mappings_deleted"] if mappings else [])
+        return RemovalPlan("delete", counts, tuple(effects))
+    effects = ["webhook_refused", "history_kept"]
+    if counts["enabled_mappings"]:
+        effects.append("mappings_disabled")
+    return RemovalPlan(
+        "archive",
+        counts,
+        tuple(effects),
+        "already_archived" if device.archived_at is not None else None,
+    )
+
+
+def _drop_unused_key(files: FileService, file_id: UUID) -> None:
+    with Session(files.engine) as session:
+        used = session.scalar(
+            select(SmsDevice.id).where(SmsDevice.signing_key_file_id == file_id).limit(1)
+        )
+    if used is None:
+        files.delete(file_id)
+
+
+def remove_device(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    device_id: UUID,
+    *,
+    expected_outcome: str,
+    reason: str,
+    files: FileService,
+) -> str:
+    """Archive disables the phone and its enabled mappings (each audited); the webhook then
+    refuses it and the connectivity pulse ignores it, as for any disabled phone."""
+    from flexvpn.models import SmsDevicePing
+
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    reason_text(reason)
+    pipeline_lock(session)
+    device = session.get(SmsDevice, device_id, with_for_update=True, populate_existing=True)
+    if device is None:
+        raise LookupError("Device not found")
+    plan = device_removal_plan(session, device_id)
+    check_expected(plan, expected_outcome)
+    if plan.outcome == "archive":
+        device.enabled, device.health = False, "DISABLED"
+        device.archived_at = device.updated_at = now(session)
+        for mapping in session.scalars(
+            select(SmsDestinationMapping)
+            .where(SmsDestinationMapping.device_id == device_id, SmsDestinationMapping.enabled)
+            .order_by(SmsDestinationMapping.id)
+            .with_for_update()
+        ):
+            mapping.enabled = False
+            session.flush()
+            audit(session, actor, AuditTarget.SMS_MAPPING, mapping.id)
+        session.flush()
+        _removal_event(session, actor, AuditAction.SMS_ARCHIVED, AuditTarget.SMS_DEVICE, device.id)
+        return "archived"
+    key_file_id = device.signing_key_file_id
+
+    def drop() -> None:
+        session.execute(
+            delete(SmsDestinationMapping).where(SmsDestinationMapping.device_id == device_id)
+        )
+        session.execute(delete(SmsDevicePing).where(SmsDevicePing.device_id == device_id))
+        session.delete(device)
+
+    guarded_delete(session, drop)
+    _removal_event(session, actor, AuditAction.SMS_DELETED, AuditTarget.SMS_DEVICE, device_id)
+    after_commit(session, lambda: _drop_unused_key(files, key_file_id))
+    return "deleted"
+
+
+def restore_device(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    device_id: UUID,
+    *,
+    signing_key_file_id: UUID,
+    label: str | None,
+    reason: str,
+    files: FileService,
+) -> None:
+    """Re-enroll an archived phone with a NEW signing key; its mappings stay disabled until an
+    admin enables them one by one."""
+    from flexvpn.admin_directory import ManagementError
+    from flexvpn.models import StoredFile
+
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    reason_text(reason)
+    pipeline_lock(session)
+    device = session.get(SmsDevice, device_id, with_for_update=True, populate_existing=True)
+    if device is None:
+        raise LookupError("Device not found")
+    if device.archived_at is None:
+        raise ManagementError("not_archived")
+    key = session.get(StoredFile, signing_key_file_id)
+    if (
+        key is None
+        or key.status != "stored"
+        or key.content_type != "application/vnd.flexvpn.sms-key"
+    ):
+        raise ValueError("Private signing-key reference required")
+    with files.open(signing_key_file_id) as new, files.open(device.signing_key_file_id) as old:
+        if new.read() == old.read():
+            raise ManagementError("signing_key_reused")
+    if label is not None:
+        label = label.strip()
+        if not 1 <= len(label) <= 200:
+            raise ValueError("Invalid device label")
+        device.label = label
+    device.signing_key_file_id = signing_key_file_id
+    device.enabled, device.health = True, "OFFLINE"
+    device.last_heartbeat_at, device.ping_status = None, None
+    device.archived_at = None
+    device.updated_at = now(session)
+    session.flush()
+    _removal_event(session, actor, AuditAction.SMS_RESTORED, AuditTarget.SMS_DEVICE, device.id)
+
+
+def parser_removal_plan(session: Session, bank_id: UUID) -> RemovalPlan:
+    """R4: delete a parser no stored SMS names (its senders go with it); archive any other."""
+    from flexvpn.models import SmsEvent
+
+    parser = session.get(BankParser, bank_id)
+    if parser is None:
+        raise LookupError("Parser not found")
+    counts = {
+        "events": count(session, SmsEvent, SmsEvent.bank_id == bank_id),
+        "senders": count(session, SmsSender, SmsSender.bank_id == bank_id),
+        "cards": count(
+            session,
+            BankDestination,
+            BankDestination.bank_id == bank_id,
+            BankDestination.is_active.is_(True),
+            BankDestination.payment_eligible.is_(True),
+        ),
+    }
+    # Either way this bank's SMS stop approving payments automatically.
+    effects = ["no_auto_approval"]
+    if history_free(counts, "events"):
+        if counts["senders"]:
+            effects.append("senders_deleted")
+        return RemovalPlan("delete", counts, tuple(effects))
+    effects += ["mode_off", "history_kept", "senders_kept"]
+    return RemovalPlan(
+        "archive",
+        counts,
+        tuple(effects),
+        "already_archived" if parser.archived_at is not None else None,
+    )
+
+
+def remove_parser(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    bank_id: UUID,
+    *,
+    expected_outcome: str,
+    reason: str,
+) -> str:
+    """Archive turns the parser OFF (no financial effect); stored events keep their snapshot."""
+    authorize(session, actor, PermissionCode.PARSERS_MANAGE)
+    reason_text(reason)
+    pipeline_lock(session)
+    parser = session.get(BankParser, bank_id, with_for_update=True, populate_existing=True)
+    if parser is None:
+        raise LookupError("Parser not found")
+    plan = parser_removal_plan(session, bank_id)
+    check_expected(plan, expected_outcome)
+    if plan.outcome == "archive":
+        parser.mode = "OFF"
+        parser.archived_at = parser.updated_at = now(session)
+        session.flush()
+        _removal_event(
+            session, actor, AuditAction.PARSER_ARCHIVED, AuditTarget.BANK_PARSER, bank_id
+        )
+        return "archived"
+
+    def drop() -> None:
+        session.execute(delete(SmsSender).where(SmsSender.bank_id == bank_id))
+        session.delete(parser)
+
+    guarded_delete(session, drop)
+    _removal_event(session, actor, AuditAction.PARSER_DELETED, AuditTarget.BANK_PARSER, bank_id)
+    return "deleted"

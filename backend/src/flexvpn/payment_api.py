@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy import select
+from sqlalchemy.orm import undefer
 
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
@@ -93,7 +94,9 @@ def review_decision(
 
 
 @router.get("/admin/payments/devices")
-def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, object]]:
+def devices(
+    session: AdminDatabase, actor: CurrentAdmin, include_archived: bool = False
+) -> list[dict[str, object]]:
     """A server snapshot at ``observed_at``: refreshing re-reads it, it never pings a phone."""
     from flexvpn.models import SmsConnectivityIncident, SmsDevicePing
     from flexvpn.payment_matching import device_health
@@ -106,7 +109,11 @@ def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, objec
         raise HTTPException(403, "SMS read permission required") from None
     settings, current = policy(session), now(session)
     result: list[dict[str, object]] = []
-    for device in session.scalars(select(SmsDevice).order_by(SmsDevice.id)):
+    # Issue #78: an archived phone appears only through the archive filter.
+    query = select(SmsDevice).options(undefer(SmsDevice.archived_at)).order_by(SmsDevice.id)
+    if not include_archived:
+        query = query.where(SmsDevice.archived_at.is_(None))
+    for device in session.scalars(query):
         mappings = []
         for mapping, parser in session.execute(
             select(SmsDestinationMapping, BankParser)
@@ -140,6 +147,7 @@ def devices(session: AdminDatabase, actor: CurrentAdmin) -> list[dict[str, objec
                 "label": device.label,
                 "external_id": device.external_id,
                 "enabled": device.enabled,
+                "archived_at": device.archived_at,
                 "observed_at": current,
                 "connectivity": connectivity(device, current, settings),
                 "health": device_health(device, current, settings),

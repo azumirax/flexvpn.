@@ -15,7 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import ColumnElement, and_, func, select, true
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from flexvpn import payment_config, sms_config
 from flexvpn.access import PermissionCode
@@ -516,7 +516,12 @@ def _masked(files: FileService, file_id: UUID, kind: str) -> dict[str, object]:
 
 
 @router.get("/payments/banks")
-def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+def banks(
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+    include_archived: bool = False,
+) -> list[dict[str, object]]:
     require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
     files = _files(request)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
@@ -525,10 +530,12 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
     readiness = destination_readiness(session)
     routes = payment_config.destination_routes(session)
     destinations: dict[UUID, list[dict[str, object]]] = {}
+    # Issue #78: archived cards appear only through the archive filter.
+    query = select(BankDestination).options(undefer(BankDestination.archived_at))
+    if not include_archived:
+        query = query.where(BankDestination.archived_at.is_(None))
     for d in session.scalars(
-        select(BankDestination).order_by(
-            BankDestination.priority, BankDestination.created_at, BankDestination.id
-        )
+        query.order_by(BankDestination.priority, BankDestination.created_at, BankDestination.id)
     ):
         ready = readiness[d.id]
         destinations.setdefault(d.bank_id, []).append(
@@ -545,6 +552,7 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
                 # G1: a replaced card stays visible for history and links to its successor.
                 "replaced_by": routes.get(d.id, {}).get("replaced_by"),
                 "replaces": routes.get(d.id, {}).get("replaces"),
+                "archived_at": d.archived_at,
                 **_masked(files, d.details_file_id, d.kind),
             }
         )
@@ -565,6 +573,7 @@ def banks(request: Request, session: Database, actor: CurrentAdmin) -> list[dict
                     "suspended": parser.suspended,
                     "profile": parser.profile,
                     "activated_at": parser.activated_at,
+                    "archived_at": parser.archived_at,
                 }
                 if parser
                 else None,
@@ -580,8 +589,11 @@ def parsers(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
     sms_config.authorize(session, actor, PermissionCode.SMS_READ)
     parsers = {p.bank_id: p for p in session.scalars(select(BankParser))}
     destinations: dict[UUID, list[dict[str, object]]] = {}
+    # A mapping picker: archived and replaced cards are never offered as a target.
     for d in session.scalars(
-        select(BankDestination).order_by(BankDestination.priority, BankDestination.created_at)
+        select(BankDestination)
+        .where(BankDestination.archived_at.is_(None), BankDestination.replaced_at.is_(None))
+        .order_by(BankDestination.priority, BankDestination.created_at)
     ):
         destinations.setdefault(d.bank_id, []).append(
             {"id": d.id, "kind": d.kind, "is_active": d.is_active, "created_at": d.created_at}
@@ -597,6 +609,7 @@ def parsers(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
                 "suspended": p.suspended,
                 "profile": p.profile,
                 "activated_at": p.activated_at,
+                "archived_at": p.archived_at,
             }
             if (p := parsers.get(bank.id))
             else None,
@@ -1066,18 +1079,34 @@ def save_mapping(data: MappingInput, session: Database, actor: CurrentAdmin) -> 
 
 @router.get("/payments/mappings")
 def list_mappings(
-    request: Request, session: Database, actor: CurrentAdmin
+    request: Request, session: Database, actor: CurrentAdmin, include_archived: bool = False
 ) -> list[dict[str, object]]:
-    """Every SMS mapping, enabled or not, identified by masked card digits; never a hash."""
+    """Every SMS mapping, enabled or not, identified by masked card digits; never a hash.
+
+    Issue #78: a mapping that is archived, or whose card or phone is archived, appears only
+    through the archive filter (`include_archived`), e.g. to move it off an archived card."""
     sms_config.authorize(session, actor, PermissionCode.SMS_READ)
     files = _files(request)
-    rows = session.execute(
+    query = (
         select(SmsDestinationMapping, SmsDevice, BankDestination, Bank)
+        .options(
+            undefer(SmsDestinationMapping.archived_at),
+            undefer(SmsDevice.archived_at),
+            undefer(BankDestination.archived_at),
+            undefer(BankDestination.replaced_at),
+        )
         .join(SmsDevice, SmsDevice.id == SmsDestinationMapping.device_id)
         .join(BankDestination, BankDestination.id == SmsDestinationMapping.destination_id)
         .join(Bank, Bank.id == BankDestination.bank_id)
         .order_by(SmsDevice.label, SmsDestinationMapping.sim_number, SmsDestinationMapping.id)
-    ).all()
+    )
+    if not include_archived:
+        query = query.where(
+            SmsDestinationMapping.archived_at.is_(None),
+            SmsDevice.archived_at.is_(None),
+            BankDestination.archived_at.is_(None),
+        )
+    rows = session.execute(query).all()
     # Two enabled mappings receiving the same account on one SIM make credits ambiguous.
     shared: dict[tuple[UUID, int, str], int] = {}
     for mapping, *_ in rows:
@@ -1114,6 +1143,11 @@ def list_mappings(
                 "payment_eligible": destination.payment_eligible,
                 "ambiguous": mapping.enabled and shared.get(slot, 0) > 1,
                 "effective_mode": effective,
+                "device_id_archived": device.archived_at is not None,
+                "destination_archived": destination.archived_at is not None,
+                "destination_replaced": destination.replaced_at is not None,
+                "bank_id": bank.id,
+                "archived_at": mapping.archived_at,
             }
         )
     return result
@@ -1159,6 +1193,231 @@ def copy_mapping(
             "sms_mapping",
             lambda: sms_config.copy_mapping(session, actor, mapping_id, **data.model_dump()),
         )
+    )
+
+
+# ------------------------------------------- Issue #78 (spec §6.4): delete, archive, restore
+
+
+class RemoveInput(BaseModel):
+    """The outcome the admin was shown; any other outcome now is refused as ``stale``."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    expected_outcome: Literal["delete", "archive"]
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class RestoreInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class DeviceRestoreInput(BaseModel):
+    """R3: an archived phone comes back only with a new signing key (never shown again)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    signing_key: SecretStr
+    label: str | None = Field(default=None, min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+def _removed(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    scope: str,
+    key: str,
+    identity: UUID,
+    data: RemoveInput,
+    remove: Callable[[], str],
+) -> dict[str, object]:
+    outcome = execute_once(
+        session,
+        scope=f"{scope}.{actor.admin_id}",
+        key=key,
+        request={"id": str(identity), **data.model_dump(mode="json")},
+        effect=lambda: Outcome(f"removal.{remove()}", identity),
+    )
+    return {"id": identity, "outcome": outcome.result_type.removeprefix("removal.")}
+
+
+@router.get("/payments/destinations/{destination_id}/removal")
+def destination_removal(
+    destination_id: UUID, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    return payment_config.destination_removal_plan(session, destination_id).view()
+
+
+@router.post("/payments/destinations/{destination_id}/remove")
+def remove_destination(
+    destination_id: UUID,
+    data: RemoveInput,
+    key: Key,
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.PAYMENTS_MANAGE)
+    files = _files(request)
+    return _removed(
+        session,
+        actor,
+        "payment.destination.remove",
+        key,
+        destination_id,
+        data,
+        lambda: payment_config.remove_destination(
+            session,
+            actor,
+            destination_id,
+            expected_outcome=data.expected_outcome,
+            reason=data.reason,
+            files=files,
+        ),
+    )
+
+
+@router.post("/payments/destinations/{destination_id}/restore", response_model=Reference)
+def restore_destination(
+    destination_id: UUID, data: RestoreInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    def effect() -> UUID:
+        payment_config.restore_destination(session, actor, destination_id, reason=data.reason)
+        return destination_id
+
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "payment.destination.restore",
+            key,
+            {"id": str(destination_id), **data.model_dump(mode="json")},
+            "destination",
+            effect,
+        )
+    )
+
+
+@router.get("/payments/devices/{device_id}/removal")
+def device_removal(device_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    return sms_config.device_removal_plan(session, device_id).view()
+
+
+@router.post("/payments/devices/{device_id}/remove")
+def remove_device(
+    device_id: UUID,
+    data: RemoveInput,
+    key: Key,
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    files = _files(request)
+    return _removed(
+        session,
+        actor,
+        "sms.device.remove",
+        key,
+        device_id,
+        data,
+        lambda: sms_config.remove_device(
+            session,
+            actor,
+            device_id,
+            expected_outcome=data.expected_outcome,
+            reason=data.reason,
+            files=files,
+        ),
+    )
+
+
+@router.post("/payments/devices/{device_id}/restore", response_model=Reference)
+def restore_device(
+    device_id: UUID,
+    data: DeviceRestoreInput,
+    key: Key,
+    request: Request,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    files = _files(request)
+    # The key never enters the request fingerprint, logs or responses; only its digest.
+    digest = hashlib.sha256(data.signing_key.get_secret_value().encode()).hexdigest()
+
+    def effect() -> UUID:
+        file_id = sms_config.store_signing_key(files, data.signing_key)
+        sms_config.restore_device(
+            session,
+            actor,
+            device_id,
+            signing_key_file_id=file_id,
+            label=data.label,
+            reason=data.reason,
+            files=files,
+        )
+        return device_id
+
+    return Reference(
+        id=_once(
+            session,
+            actor,
+            "sms.device.restore",
+            key,
+            {"id": str(device_id), "key": digest, "label": data.label, "reason": data.reason},
+            "sms_device",
+            effect,
+        )
+    )
+
+
+@router.get("/payments/banks/{bank_id}/parser/removal")
+def parser_removal(bank_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.PARSERS_MANAGE)
+    return sms_config.parser_removal_plan(session, bank_id).view()
+
+
+@router.post("/payments/banks/{bank_id}/parser/remove")
+def remove_parser(
+    bank_id: UUID, data: RemoveInput, key: Key, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.PARSERS_MANAGE)
+    return _removed(
+        session,
+        actor,
+        "sms.parser.remove",
+        key,
+        bank_id,
+        data,
+        lambda: sms_config.remove_parser(
+            session, actor, bank_id, expected_outcome=data.expected_outcome, reason=data.reason
+        ),
+    )
+
+
+@router.get("/payments/mappings/{mapping_id}/removal")
+def mapping_removal(mapping_id: UUID, session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    return sms_config.mapping_removal_plan(session, mapping_id).view()
+
+
+@router.post("/payments/mappings/{mapping_id}/remove")
+def remove_mapping(
+    mapping_id: UUID, data: RemoveInput, key: Key, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    sms_config.authorize(session, actor, PermissionCode.SMS_MANAGE)
+    return _removed(
+        session,
+        actor,
+        "sms.mapping.remove",
+        key,
+        mapping_id,
+        data,
+        lambda: sms_config.remove_mapping(
+            session, actor, mapping_id, expected_outcome=data.expected_outcome, reason=data.reason
+        ),
     )
 
 

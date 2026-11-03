@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.12 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3) | Updated: 2026-11-02
+Version: 1.13 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3; 2026-11-03: §6.4) | Updated: 2026-11-03
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -545,6 +545,33 @@ Approved by the owner on 2026-11-02 with the Stage 5 implementation request. It 
   versioned panel settings. Precedence: an explicitly set environment value, then the published
   panel value, then the default. Secrets and sensitive infrastructure values never move to the
   panel.
+
+### 6.4 Owner amendment 2026-11-03: delete, replace and restore (Issue #78)
+Approved by the owner on 2026-11-03 (Issue #78; design `docs/ISSUE78_DELETE_REPLACE_DESIGN.md`).
+It adds to §6.2 and §6.3.
+- Every card, SMS phone, parser, mapping, category, product, plan version, PasarGuard connection
+  and admin has a «حذف» control in the Admin Web. A record without protected history is
+  physically deleted; otherwise it is archived: hidden from lists and pickers, history intact,
+  visible through an archive filter. The backend decides by explicit dependency checks; database
+  constraints are the final guard.
+- Archived categories and products are restored as disabled (replaces the archive-is-final rule
+  of G11), and a product may change category. A plan version that was ever used is never
+  physically deleted.
+- Exactly one PasarGuard connection accepts new services. After a genuinely NEW panel cutover,
+  earlier connections stay available only for existing link/usage and non-renewal management;
+  legacy renewal and auto-renew charging stop. No customer service is migrated between panels
+  automatically. PasarGuard API keys stay in the server configuration, one secret reference per
+  panel.
+- A removed admin loses access, roles and assignments at once; re-adding grants only new roles.
+- **Cutover (PasarGuard).** Operation A, a verified same-panel URL/key change, retains normal
+  authorized renewals and old pending orders without rewriting frozen identity. Operation B, a
+  different panel, ends legacy renewals, auto-renew charges and new-sales admission on the old
+  connection, while old VPN subscriptions stay connected and managed. Legacy users buy a NEW plan
+  on the new panel. Admins may copy the bot catalog definitions to new verified profiles in the
+  Admin Web (not the customer payment Mini App). Orders placed before the cutover that await
+  payment or fulfillment go to a separate, audited manual delivery approval on the new panel or
+  to refund/credit; original payment and provider evidence is immutable. This overrides any older
+  legacy-renewal statement.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.

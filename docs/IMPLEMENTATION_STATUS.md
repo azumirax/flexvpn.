@@ -1,5 +1,37 @@
 # Implementation status
 
+## Issue #78 — delete, replace and restore (spec §6.4) — PR 1 (R1–R5) IMPLEMENTED
+
+Owner's execution message of 2026-11-03 authorized the four Issue #78 PRs, their merge after green
+CI, and closing the issue once every criterion holds; no deployment. Design:
+[ISSUE78_DELETE_REPLACE_DESIGN.md](ISSUE78_DELETE_REPLACE_DESIGN.md).
+
+**PR 1 — payments and SMS (R1–R5, G1 and G2 screens), migration `0038_payment_sms_removal`.**
+- Shared pattern: `flexvpn/removal.py` (plan, `expected_outcome` check, SAVEPOINT delete reported as
+  `removal_dependency`, post-commit file cleanup that re-checks references) and
+  `apps/admin/components/remove-dialog.tsx` (plan, Persian outcome, reason, stale reload).
+- R1 cards: deleted only without attempts, SMS results, accepted payments, reconciliations, route
+  changes or a mapping with history (details file deleted after commit); otherwise archived:
+  inactive, not payable, mappings untouched so issued attempts keep matching. The trigger keeps an
+  archived card inactive and allows DELETE only of an inactive, not payable, never replaced card.
+  Restore leaves it inactive; re-registering an archived number returns `destination_archived`.
+- R2: «اصلاح نام صاحب کارت» and «جایگزینی با کارت جدید» on the card list (G1 backend unchanged).
+- R3 phones: deleted only if never connected (no event, ping, incident or mapping with history),
+  with the signing key; otherwise archived (disabled, its enabled mappings disabled, webhook
+  refused); re-enrolled only with a different key, mappings staying off.
+- R4 parsers: deleted with senders only without SMS events; otherwise OFF and archived; saving again
+  restores it in SHADOW or OFF only (`parser_shadow_required`).
+- R5 mappings: deleted only without route change or matched SMS; otherwise disabled and archived
+  (never matches); saving the same route restores it. «انتقال/کپی نگاشت» (G2) on the mapping list,
+  including an archived card as the source once `receiving_open` is false, never as the target.
+- Lists exclude archived rows unless `include_archived=true` (filter «فعال | غیرفعال | بایگانی»);
+  pickers never offer archived or replaced cards or archived phones.
+- `payment_matching.py` and the quote path are unchanged (no benchmark needed).
+- Evidence: `backend/tests/test_issue78_payment_sms.py` (12 tests, including the foreign-key
+  coverage check and the API contract), `backend/tests/test_issue78_migration.py`; payment/SMS
+  regression set (353 passed locally); `apps/admin/tests/admin-web.mjs`. IDs: Q48, Q50, Q52, Q54
+  (Admin completeness, audit). Not deployed.
+
 ## Roadmap of 2026-11-01 — stages 1–2 MERGED; stage 3: 3A and 3B MERGED, 3D IMPLEMENTED, 3C CANCELLED; stage 4 COMPLETED / MERGED (PRs #63–#67); stage 5 COMPLETED / MERGED (PRs #69–#74); stages 6–7 PLANNED
 
 **Authorization and scope.**
