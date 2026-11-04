@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import DBAPIError
 from test_payments import setup  # noqa: F401
 
@@ -212,6 +212,17 @@ def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, ph
             trigger="auto",
         )
         connection_id = connection.id
+    import asyncio
+
+    import httpx
+    from test_live_provisioning import Panel
+
+    from flexvpn.models import ProviderGroup
+    from flexvpn.provisioning import refresh_groups
+
+    panel = Panel()
+    with Session(engine) as s, s.begin():
+        asyncio.run(refresh_groups(s, phase2_owner.principal, connection_id, panel.factory))
     head = version(engine)
     command.downgrade(CONFIG, "0041_provider_connections")
     assert "provider_compatibility" not in inspect(engine).get_table_names()
@@ -220,6 +231,20 @@ def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, ph
     with Session(engine) as s:
         # The checkout/executor paths record nothing on an older schema (upgrade window).
         assert not provider_compatibility.schema_ready(s)
+    # A group sync during the upgrade window works without the removal marker: a group the
+    # panel no longer lists is only disabled, as before 0042.
+    with Session(engine) as s:
+        assert s.scalar(select(ProviderGroup.enabled)) is True
+    original = panel.handle
+    panel.handle = lambda request: (
+        httpx.Response(200, json={"groups": [], "total": 0})
+        if request.url.path == "/api/groups"
+        else original(request)
+    )
+    with Session(engine) as s, s.begin():
+        asyncio.run(refresh_groups(s, phase2_owner.principal, connection_id, panel.factory))
+    with Session(engine) as s:
+        assert s.scalar(select(ProviderGroup.enabled)) is False
     command.upgrade(CONFIG, "head")
     command.check(CONFIG)
     with pytest.raises(DBAPIError, match="ck_capability_"), engine.begin() as c:
@@ -253,7 +278,7 @@ def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, ph
         c.execute(
             text(
                 "INSERT INTO provider_groups (id, provider_connection_id, external_id, name, "
-                "enabled, removed_at) VALUES (gen_random_uuid(), :id, '9', 'Gone', false, now())"
+                "enabled, removed_at) VALUES (gen_random_uuid(), :id, '99', 'Gone', false, now())"
             ),
             {"id": connection_id},
         )

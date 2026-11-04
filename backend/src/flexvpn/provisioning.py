@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from flexvpn import inventory, subscriptions
 from flexvpn.access import PermissionCode
@@ -218,15 +218,17 @@ async def refresh_groups(
         or (connection.endpoint, connection.secret_ref) != (origin, secret_ref)
     ):
         raise ValueError("Provider configuration changed during discovery")
-    rows = {
-        g.external_id: g
-        for g in session.scalars(
-            select(ProviderGroup)
-            .where(ProviderGroup.provider_connection_id == connection_id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    }
+    # Before 0042 (upgrade window) there is no removal marker: groups are only disabled.
+    tracked = compat.schema_ready(session)
+    query = (
+        select(ProviderGroup)
+        .where(ProviderGroup.provider_connection_id == connection_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if tracked:
+        query = query.options(undefer(ProviderGroup.removed_at))
+    rows = {g.external_id: g for g in session.scalars(query)}
     now = datetime.now(UTC)
     removed: list[ProviderGroup] = []
     restored: list[tuple[ProviderGroup, datetime]] = []
@@ -236,7 +238,7 @@ async def refresh_groups(
             row = ProviderGroup(provider_connection_id=connection_id, external_id=external_id)
             rows[external_id] = row
             session.add(row)
-        elif row.removed_at is not None:
+        elif tracked and row.removed_at is not None:
             # Listed again: its state is the panel's now; plans an admin disabled stay disabled.
             restored.append((row, row.removed_at))
             row.removed_at = None
@@ -248,7 +250,7 @@ async def refresh_groups(
             # row stays (bindings, orders, history) and only its own plans stop selling.
             row.enabled = False
             row.verified_at, row.verified_origin = now, origin
-            if row.removed_at is None:
+            if tracked and row.removed_at is None:
                 row.removed_at = now
                 removed.append(row)
     session.flush()
@@ -260,7 +262,8 @@ async def refresh_groups(
         version=version,
         key_revision=compat._key_revision(adapter),
     )
-    compat.group_changes(session, connection, removed, restored)
+    if tracked:
+        compat.group_changes(session, connection, removed, restored)
     record_admin_action(
         session,
         actor_admin_id=actor.admin_id,

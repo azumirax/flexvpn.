@@ -31,7 +31,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
@@ -803,7 +803,7 @@ async def run_check(
                     .where(
                         ProviderGroup.provider_connection_id == connection_id,
                         ProviderGroup.verified_origin == endpoint,
-                        ProviderGroup.removed_at.is_(None),
+                        ProviderGroup.enabled.is_(True),
                     )
                     .order_by(
                         ProviderGroup.enabled.desc(), ProviderGroup.verified_at.desc().nulls_last()
@@ -934,7 +934,8 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
     A result observed with another origin/slot, older than STALE_AFTER, or before a newly
     reported version is `stale`; never another connection's result."""
     now = datetime.now(UTC)
-    row = session.get(ProviderCompatibility, connection.id) if schema_ready(session) else None
+    ready = schema_ready(session)
+    row = session.get(ProviderCompatibility, connection.id) if ready else None
     current = row is not None and (row.endpoint, row.secret_ref) == (
         connection.endpoint,
         connection.secret_ref,
@@ -1025,16 +1026,21 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
                 "blocked_plans": sorted(set(blocked)),
             }
         )
-    removed = list(
-        session.scalars(
-            select(ProviderGroup)
-            .where(
-                ProviderGroup.provider_connection_id == connection.id,
-                ProviderGroup.removed_at.is_not(None),
+    removed = (
+        list(
+            session.scalars(
+                select(ProviderGroup)
+                .where(
+                    ProviderGroup.provider_connection_id == connection.id,
+                    ProviderGroup.removed_at.is_not(None),
+                )
+                .options(undefer(ProviderGroup.removed_at))
+                .order_by(ProviderGroup.removed_at.desc())
+                .limit(200)
             )
-            .order_by(ProviderGroup.removed_at.desc())
-            .limit(20)
         )
+        if ready
+        else []
     )
     normalized = normalize_version(version)
     sync_current = row is not None and current

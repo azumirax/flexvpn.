@@ -18,7 +18,7 @@ type Connection = CutoverConnection;
 interface Operation { id: string; subscription_id: string; operation_type: string; status: string; created_at: string; error_code: string | null }
 
 const OPERATION_TYPES: Record<string, string> = { provision: "ساخت سرویس", renew: "تمدید", disable: "غیرفعال‌سازی", enable: "فعال‌سازی", rotate_link: "تعویض لینک" };
-interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null; removed_at?: string | null }
+interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null }
 interface Profile { id: string; label: string; enabled: boolean; provider_connection_id: string; provider_group_id: string | null; display_order: number }
 
 function host(endpoint: string): string {
@@ -120,8 +120,9 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
 function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdit, onAction }: { connection: Connection; groups: Group[]; compat: Compatibility | undefined; canManage: boolean; onRefreshed: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
   const action = useAction();
   const snapshot = groupsSnapshot(compat);
-  const active = groups.filter((group) => !group.removed_at);
   const removed = compat?.removed_groups ?? [];
+  const removedIds = new Set(removed.map((group) => group.id));
+  const active = groups.filter((group) => !removedIds.has(group.id));
   // Before the first recorded sync (older data), fall back to the newest stored verification.
   const latest = snapshot.refreshedAt ?? active.map((group) => group.verified_at).filter(Boolean).sort().at(-1) ?? null;
   const syncError = compat?.sync.error_code ?? null;
@@ -350,8 +351,8 @@ function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { init
   });
   const [confirming, setConfirming] = useState(false);
   useDirtyGuard(form);
-  // Removed (Issue #83) and panel-disabled groups are never offered.
-  const available = groups.filter((group) => group.provider_connection_id === form.connection && group.enabled && !group.removed_at);
+  // Removed (Issue #83: disabled by the sync) and panel-disabled groups are never offered.
+  const available = groups.filter((group) => group.provider_connection_id === form.connection && group.enabled);
   const order = nonNegativeInt(form.order, 1_000_000);
   const chosen = groups.find((group) => group.id === form.group);
   const submit = async () => {
@@ -410,6 +411,7 @@ export default function Providers() {
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
   const [connectionEditing, setConnectionEditing] = useState<Connection | "new" | null>(null);
   const canManage = profile.permissions.includes("providers.manage");
+  const removedGroups = new Set((compatibility.data ?? []).flatMap((item) => item.removed_groups.map((group) => group.id)));
 
   const loadGroups = useCallback(async (items: Connection[]) => {
     const lists = await Promise.all(items.map((item) => api<Group[]>(`/api/admin/providers/connections/${item.id}/groups?limit=200`)));
@@ -502,7 +504,7 @@ export default function Providers() {
                     <li key={item.id} className="row">
                       <strong>{item.label}</strong>
                       <span className="muted">{group ? group.name : "بدون گروه"}</span>
-                      {group?.removed_at ? <Badge tone="warn">گروه در پنل حذف شده</Badge> : null}
+                      {group && removedGroups.has(group.id) ? <Badge tone="warn">گروه در پنل حذف شده</Badge> : null}
                       <Badge tone={item.enabled ? "good" : "warn"}>{item.enabled ? "فعال" : "غیرفعال"}</Badge>
                       {canManage ? <button type="button" className="button ghost small" onClick={() => setEditing(item)}>ویرایش</button> : null}
                     </li>

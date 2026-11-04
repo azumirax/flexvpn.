@@ -87,7 +87,6 @@ class GroupView(View):
     enabled: bool
     verified_at: datetime | None
     verified_origin: str | None
-    removed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

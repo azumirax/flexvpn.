@@ -617,8 +617,10 @@ class ProviderGroup(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verified_origin: Mapped[str | None] = mapped_column(String(2048))
     # Issue #83: when a complete, validated sync no longer listed this group. The row stays for
-    # history (bindings, orders, plans); it is hidden from selectors and never sold.
-    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # history (bindings, orders, plans); it is hidden from selectors and never sold. Deferred:
+    # reading and updating groups also works on a database still at an older revision while it
+    # is upgraded (a group first created in that window waits for the migration, fail-closed).
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

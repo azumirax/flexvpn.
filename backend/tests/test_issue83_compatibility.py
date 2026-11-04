@@ -1353,7 +1353,7 @@ def test_compatibility_api_permissions_and_sanitized_output(
         failed = client.post(f"/admin/providers/connections/{cid}/groups/refresh", headers=headers)
         assert failed.status_code == 503 and failed.json()["detail"] == "missing_scope"
         groups_view = client.get(f"/admin/providers/connections/{cid}/groups")
-        assert groups_view.status_code == 200 and "removed_at" in groups_view.json()[0]
+        assert groups_view.status_code == 200 and groups_view.json()[0]["enabled"] is True
         reader, _ = make_admin(engine, [(P.PROVIDERS_READ, "global")])
         as_admin(client, reader)
         assert client.get("/admin/providers/compatibility").status_code == 200

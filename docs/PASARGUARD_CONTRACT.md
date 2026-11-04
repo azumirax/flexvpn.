@@ -262,7 +262,9 @@ version). Results of one connection never apply to another.
   orders, existing services) and one when it comes back (`provider.group_restored`); repeated syncs
   notify nothing. A returning group is selectable again with its panel state; an admin's own
   disable of a plan, mapping or profile is never changed. Paid orders frozen to the removed group
-  go to the existing manual review; customer money is not touched.
+  go to the existing manual review; customer money is not touched. While the database is still
+  below 0042 (upgrade window) a sync only disables missing groups, and a group first seen in that
+  window is stored after the migration (the sync fails closed and changes nothing).
 - Key rotation in the same slot: a 48-bit HMAC-SHA256 key revision (keyed by the slot name; not
   reversible, never the key) is stored. The ops sweep compares it locally (no request) and checks a
   connection with a rotated key first; its earlier API results and restrictions are dropped.
