@@ -414,6 +414,90 @@ class ProviderConnectionEndpoint(Base):
     )
 
 
+class ProviderCompatibility(Base):
+    """Latest compatibility check of one connection (Issue #83): diagnostics only, never a
+    credential, link or account field. Results are bound to the origin and secret slot they
+    were observed with; a changed connection makes them stale, never another connection's."""
+
+    __tablename__ = "provider_compatibility"
+    __table_args__ = (
+        CheckConstraint("failure_count >= 0", name="ck_compat_failures"),
+        CheckConstraint(
+            "observed_version IS NULL OR observed_version ~ '^[!-~]{1,64}$'",
+            name="ck_compat_version",
+        ),
+        CheckConstraint(
+            "previous_version IS NULL OR previous_version ~ '^[!-~]{1,64}$'",
+            name="ck_compat_previous_version",
+        ),
+        CheckConstraint(
+            "last_error_code IS NULL OR last_error_code ~ '^[a-z_]{1,64}$'",
+            name="ck_compat_error",
+        ),
+        CheckConstraint(
+            "check_trigger IS NULL OR check_trigger IN "
+            "('manual', 'auto', 'version_changed', 'refresh')",
+            name="ck_compat_trigger",
+        ),
+    )
+    connection_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_connections.id", ondelete="CASCADE"), primary_key=True
+    )
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    observed_version: Mapped[str | None] = mapped_column(String(64))
+    version_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    previous_version: Mapped[str | None] = mapped_column(String(64))
+    version_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    check_trigger: Mapped[str | None] = mapped_column(String(16))
+    failure_count: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    next_check_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ProviderCapabilityResult(Base):
+    """One READ capability's latest probe on one connection (Issue #83)."""
+
+    __tablename__ = "provider_capability_results"
+    __table_args__ = (
+        CheckConstraint(
+            "capability IN ('system', 'groups', 'group', 'account', 'account_lookup')",
+            name="ck_capability_name",
+        ),
+        CheckConstraint(
+            "status IN ('compatible', 'incompatible', 'permission_denied', 'unavailable', "
+            "'not_tested')",
+            name="ck_capability_status",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z_]{1,64}$'", name="ck_capability_error"
+        ),
+        CheckConstraint(
+            "observed_version IS NULL OR observed_version ~ '^[!-~]{1,64}$'",
+            name="ck_capability_version",
+        ),
+        CheckConstraint(
+            "(status = 'compatible') = (error_code IS NULL) OR status = 'not_tested'",
+            name="ck_capability_error_status",
+        ),
+    )
+    connection_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_connections.id", ondelete="CASCADE"), primary_key=True
+    )
+    capability: Mapped[str] = mapped_column(String(32), primary_key=True)
+    status: Mapped[str] = mapped_column(String(24))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    observed_version: Mapped[str | None] = mapped_column(String(64))
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ProviderCutover(Base):
     """Every change of the connection taking new services (Issue #78 Operation B)."""
 

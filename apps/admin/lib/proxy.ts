@@ -59,6 +59,8 @@ const READ = [
   // candidates and the cutover delivery queue.
   "providers/secret-slots", "providers/connections/{id}/cutover", "providers/connections/{id}/removal",
   "providers/connections/{id}/plan-copies", "providers/cutover-holds",
+  // Issue #83: per-connection compatibility (version metadata, READ results, WRITE trust).
+  "providers/compatibility",
 ].map(re);
 
 const WRITE = [
@@ -68,7 +70,8 @@ const WRITE = [
   "catalog/categories", "catalog/categories/{id}/details", "catalog/categories/{id}/state",
   "catalog/categories/{id}/products", "catalog/products/{id}/details",
   "catalog/products/{id}/state", "catalog/products/{id}/versions", "inventory/{id}",
-  "providers/connections/{id}/groups/refresh", "provisioning-profiles", "test-offers",
+  "providers/connections/{id}/groups/refresh", "providers/connections/{id}/compatibility/check",
+  "provisioning-profiles", "test-offers",
   "test-offers/{id}/versions", "test-offers/{id}/users/{id2}/reset",
   "test-offers/users/{id}/reset-all", "customer-controls/users/{id}/block",
   "payments/reviews/{id}/decision", "payments/banks", "payments/banks/{id}",

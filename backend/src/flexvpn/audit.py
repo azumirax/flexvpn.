@@ -126,6 +126,7 @@ class AuditAction(StrEnum):
     PROVIDER_ARCHIVED = "provider.archived"
     PROVIDER_RESTORED = "provider.restored"
     PROVIDER_DELETED = "provider.deleted"
+    PROVIDER_COMPATIBILITY_CHECKED = "provider.compatibility_checked"
     PRODUCT_COPIED = "product.copied"
     FULFILLMENT_HELD = "fulfillment.held"
     FULFILLMENT_APPROVED = "fulfillment.approved"

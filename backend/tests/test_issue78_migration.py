@@ -181,3 +181,61 @@ def test_0041_provider_connections_backfill_round_trip_and_guarded_downgrade(eng
     with pytest.raises(DBAPIError, match="forward recovery"):
         command.downgrade(CONFIG, "0040_admin_removal")
     assert version(engine) == head
+
+
+def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, phase2_owner):
+    """Issue #83: diagnostics tables only; dropped on downgrade unless the action was audited."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy.orm import Session
+
+    from flexvpn import provider_compatibility, provider_config
+    from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
+
+    with Session(engine) as s, s.begin():
+        connection = provider_config.create_connection(
+            s,
+            phase2_owner.principal,
+            provider_config.ConnectionInput(
+                name="A",
+                endpoint="https://a.example.test",
+                secret_ref="secret://pasarguard/e2-test",
+            ),
+        )
+        provider_compatibility.record(
+            s,
+            connection,
+            {"system": ("compatible", None)},
+            version="5.6.0",
+            at=datetime.now(UTC),
+            trigger="auto",
+        )
+        connection_id = connection.id
+    head = version(engine)
+    command.downgrade(CONFIG, "0041_provider_connections")
+    assert "provider_compatibility" not in inspect(engine).get_table_names()
+    assert "provider_capability_results" not in inspect(engine).get_table_names()
+    with Session(engine) as s:
+        # The checkout/executor paths record nothing on an older schema (upgrade window).
+        assert not provider_compatibility.schema_ready(s)
+    command.upgrade(CONFIG, "head")
+    command.check(CONFIG)
+    with pytest.raises(DBAPIError, match="ck_capability_"), engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO provider_capability_results (connection_id, capability, status, "
+                "endpoint, secret_ref, checked_at) VALUES (:id, 'groups', 'green', 'x', 'y', now())"
+            ),
+            {"id": connection_id},
+        )
+    with Session(engine) as s, s.begin():
+        record_admin_action(
+            s,
+            actor_admin_id=phase2_owner.principal.admin_id,
+            action=AuditAction.PROVIDER_COMPATIBILITY_CHECKED,
+            target_type=AuditTarget.PROVIDER,
+            target_id=connection_id,
+        )
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(CONFIG, "0041_provider_connections")
+    assert version(engine) == head

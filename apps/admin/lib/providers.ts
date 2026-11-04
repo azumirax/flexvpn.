@@ -102,3 +102,110 @@ export function setupSteps({ connections, groups, profiles }: SetupInput): Setup
     { key: "profile", done: profiles.some((profile) => profile.enabled && profile.provider_group_id) },
   ];
 }
+
+// Issue #83: per-connection compatibility. The reported panel version is metadata; each READ is
+// judged by its own validated response, and WRITE trust comes only from the reviewed contract
+// registry on the server (enforced again before every write). Mirrors `provider_compatibility.view`.
+export type CapabilityStatus = "compatible" | "incompatible" | "permission_denied" | "unavailable" | "not_tested" | "stale";
+export interface CapabilityResult { capability: string; status: CapabilityStatus; error_code: string | null; checked_at?: string | null; last_success_at?: string | null; stale?: boolean }
+export interface Compatibility {
+  connection_id: string;
+  observed_version: string | null;
+  normalized_version: string | null;
+  read_contract_reviewed: boolean;
+  write_basis: string | null;
+  version_observed_at: string | null;
+  previous_version: string | null;
+  version_changed_at: string | null;
+  checked_at: string | null;
+  completed_at: string | null;
+  last_error_code: string | null;
+  next_check_at: string | null;
+  stale: boolean;
+  reads: CapabilityResult[];
+  writes: CapabilityResult[];
+}
+
+export const CAPABILITY_LABELS: Record<string, string> = {
+  system: "نسخه و سلامت API",
+  groups: "فهرست گروه‌ها",
+  group: "جزئیات گروه",
+  account: "حساب، مصرف و لینک سرویس",
+  account_lookup: "جست‌وجوی حساب برای تطبیق",
+  create: "ساخت سرویس",
+  modify: "تمدید و تغییر حجم/زمان",
+  next_plan: "آماده‌سازی تمدید سرویس غیرفعال",
+  activate_next: "فعال‌سازی تمدید سرویس غیرفعال",
+  disable: "غیرفعال/فعال‌سازی",
+  revoke_sub: "تعویض لینک",
+  delete: "حذف سرویس",
+};
+
+export const READ_STATUS: Record<CapabilityStatus, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
+  compatible: { text: "سازگار", tone: "good" },
+  incompatible: { text: "ناسازگار", tone: "bad" },
+  permission_denied: { text: "بدون مجوز کلید", tone: "bad" },
+  unavailable: { text: "نامشخص (در دسترس نبود)", tone: "warn" },
+  not_tested: { text: "آزمایش‌نشده", tone: "neutral" },
+  stale: { text: "قدیمی؛ دوباره بررسی شود", tone: "warn" },
+};
+
+export const WRITE_STATUS: Record<string, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
+  compatible: { text: "مجاز (قرارداد تأییدشده)", tone: "good" },
+  not_tested: { text: "تأییدنشده؛ ارسال نمی‌شود", tone: "warn" },
+  stale: { text: "قدیمی؛ پیش از ارسال دوباره بررسی می‌شود", tone: "warn" },
+};
+
+export const COMPAT_DETAIL: Record<string, string> = {
+  no_sample: "نمونه‌ای برای آزمایش وجود ندارد.",
+  sample_missing: "حساب نمونه در پنل پیدا نشد.",
+  unknown_write_capability: "قرارداد نوشتن برای این نسخه تأیید نشده است.",
+  missing_scope: "کلید API این مجوز را ندارد.",
+  auth_configuration: "کلید یا تنظیم سرور پذیرفته نشد.",
+  schema_incompatible: "ساختار پاسخ با قرارداد یکی نیست.",
+  unexpected_status: "پاسخ غیرمنتظره.",
+  endpoint_not_found: "این بخش API پیدا نشد.",
+  identity_mismatch: "حساب نمونه با سابقهٔ FlexVPN یکی نیست.",
+  rate_limited: "محدودیت تعداد درخواست.",
+  panel_unreachable: "پنل در دسترس نبود.",
+};
+
+export function capabilityLabel(capability: string): string {
+  return CAPABILITY_LABELS[capability] ?? capability;
+}
+
+export function readStatus(status: string) {
+  return READ_STATUS[status as CapabilityStatus] ?? READ_STATUS.not_tested;
+}
+
+export function writeStatus(status: string) {
+  return WRITE_STATUS[status] ?? WRITE_STATUS.not_tested;
+}
+
+export function compatDetail(code: string | null | undefined): string | null {
+  return code ? (COMPAT_DETAIL[code] ?? null) : null;
+}
+
+// The groups list shown is the last stored snapshot. It is "confirmed" only when the latest groups
+// read succeeded and is current; otherwise it is labeled as stored and unconfirmed (never shown as
+// verified after a failed refresh or a panel update).
+export function groupsSnapshot(view: Compatibility | undefined): { confirmed: boolean; refreshedAt: string | null; note: string | null } {
+  const groups = view?.reads.find((item) => item.capability === "groups");
+  const refreshedAt = groups?.last_success_at ?? null;
+  if (!groups || groups.status === "not_tested") return { confirmed: false, refreshedAt, note: null };
+  if (groups.status === "compatible") return { confirmed: true, refreshedAt, note: null };
+  if (groups.status === "stale") return { confirmed: false, refreshedAt, note: view?.version_changed_at ? "وضعیت ذخیره‌شده؛ پس از تغییر نسخهٔ پنل تأیید نشده است." : "وضعیت ذخیره‌شده؛ به‌تازگی تأیید نشده است." };
+  return { confirmed: false, refreshedAt, note: "وضعیت ذخیره‌شده؛ آخرین تلاش برای به‌روزرسانی ناموفق بود و تأیید نشده است." };
+}
+
+// One short headline for the connection, most critical first; nothing sensitive.
+export function compatibilityHeadline(view: Compatibility | undefined): { text: string; tone: "good" | "warn" | "neutral" | "bad" } {
+  if (!view || !view.checked_at && view.reads.every((item) => item.status === "not_tested")) return { text: "هنوز بررسی نشده", tone: "neutral" };
+  const reads = view.reads.filter((item) => item.status !== "not_tested");
+  if (reads.some((item) => item.status === "incompatible")) return { text: "بخشی از API ناسازگار است", tone: "bad" };
+  if (reads.some((item) => item.status === "permission_denied")) return { text: "کلید API برای بخشی مجوز ندارد", tone: "bad" };
+  if (view.observed_version && view.writes.some((item) => item.status === "not_tested")) return { text: "خواندن مجاز؛ نوشتن برای این نسخه تأییدنشده", tone: "warn" };
+  if (view.stale || reads.some((item) => item.status === "stale")) return { text: "نتیجهٔ قدیمی؛ دوباره بررسی شود", tone: "warn" };
+  if (reads.some((item) => item.status === "unavailable")) return { text: "پنل موقتاً در دسترس نبود", tone: "warn" };
+  return { text: "سازگار", tone: "good" };
+}

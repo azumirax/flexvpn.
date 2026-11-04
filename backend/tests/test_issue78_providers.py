@@ -556,6 +556,9 @@ EXPECTED_REFERENCES = {
         ("provider_cutovers", "from_connection_id"),
         ("provider_cutovers", "to_connection_id"),
         ("cutover_fulfillment_holds", "connection_id"),
+        # Issue #83 diagnostics: no history, deleted with the connection (ON DELETE CASCADE).
+        ("provider_compatibility", "connection_id"),
+        ("provider_capability_results", "connection_id"),
     },
     "provider_groups": {
         ("product_provider_mappings", "provider_group_id"),

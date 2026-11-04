@@ -85,11 +85,31 @@ class ProviderErrorCode(StrEnum):
     REENABLE_MANUAL_REVIEW = "reenable_manual_review"
     RENEWAL_MANUAL_REVIEW = "renewal_manual_review"
     ROTATION_NOT_APPLIED = "rotation_not_applied"
+    # Issue #83: 403 (missing API-key scope) is distinct from 401/configuration, 429 from other
+    # transient failures, and a write whose contract is not verified for the observed panel
+    # version is refused before any request is sent.
+    PERMISSION_DENIED = "permission_denied"
+    RATE_LIMITED = "rate_limited"
+    WRITE_UNVERIFIED = "write_unverified"
 
 
 class ProviderError(Exception):
-    def __init__(self, code: ProviderErrorCode) -> None:
+    """`retry_after` (seconds) is a hint from a 429; `reason` is the underlying read failure of a
+    refused write precondition and `observed_version` the reported version metadata it was
+    refused for. None of them carries panel text, keys or account data."""
+
+    def __init__(
+        self,
+        code: ProviderErrorCode,
+        *,
+        retry_after: float | None = None,
+        reason: "ProviderErrorCode | None" = None,
+        observed_version: str | None = None,
+    ) -> None:
         self.code = code
+        self.retry_after = retry_after
+        self.reason = reason
+        self.observed_version = observed_version
         super().__init__(code.value)
 
 

@@ -168,24 +168,49 @@ async def refresh_groups(
     connection = session.get(ProviderConnection, connection_id)
     if connection is None or not connection.enabled:
         raise ValueError("Provider unavailable")
+    from flexvpn import provider_compatibility as compat
+
     origin, secret_ref = connection.endpoint, connection.secret_ref
     adapter = factory(origin, secret_ref)
-    await adapter.health()
+    # Issue #83: the reported version is recorded as metadata and never refuses the refresh;
+    # `system.read` is a separate capability, so its absence does not block `groups.read`.
+    results: dict[str, compat.Result] = {}
+    version: str | None = None
+    try:
+        version = (await adapter.health()).version
+        results["system"] = ("compatible", None)
+    except ProviderError as error:
+        results["system"] = compat.failure(error)
+        if results["system"][1] in compat.TRANSIENT:
+            # Unreachable or rate limited: no further burst; stored groups stay unchanged.
+            compat.record_detached(session, connection_id, origin, secret_ref, results, None)
+            raise
     found = {}
     offset = 0
-    for _ in range(100):
-        page = await adapter.list_groups(offset=offset)
-        for group in page.groups:
-            if group.external_id in found:
+    total: int | None = None
+    try:
+        for _ in range(100):
+            page = await adapter.list_groups(offset=offset)
+            if total is not None and page.total != total:
+                # The list changed between pages: no partial snapshot is committed.
                 raise ProviderError(Code.MALFORMED_RESPONSE)
-            found[group.external_id] = group
-        offset += len(page.groups)
-        if offset == page.total:
-            break
-        if not page.groups or offset > page.total:
+            total = page.total
+            for group in page.groups:
+                if group.external_id in found:
+                    raise ProviderError(Code.MALFORMED_RESPONSE)
+                found[group.external_id] = group
+            offset += len(page.groups)
+            if offset == page.total:
+                break
+            if not page.groups or offset > page.total:
+                raise ProviderError(Code.MALFORMED_RESPONSE)
+        else:
             raise ProviderError(Code.MALFORMED_RESPONSE)
-    else:
-        raise ProviderError(Code.MALFORMED_RESPONSE)
+    except ProviderError as error:
+        results["groups"] = compat.failure(error)
+        compat.record_detached(session, connection_id, origin, secret_ref, results, version)
+        raise
+    results["groups"] = ("compatible", None)
     connection = session.get(ProviderConnection, connection_id, populate_existing=True)
     if (
         connection is None
@@ -215,6 +240,7 @@ async def refresh_groups(
             row.enabled = False
             row.verified_at, row.verified_origin = now, origin
     session.flush()
+    compat.record(session, connection, results, version=version, at=now)
     record_admin_action(
         session,
         actor_admin_id=actor.admin_id,
@@ -303,9 +329,10 @@ async def _allocate_binding(
     """Pick a free 8-character name while nothing was sent, then bind and start atomically.
 
     A name in use locally or at the panel is simply skipped: no create was ever sent with it.
-    Exhaustion or an unreachable panel leaves the operation pending (fail-closed).
+    Exhaustion, an unreachable panel or an unverified create contract for the version the
+    panel reports now leaves the operation pending (fail-closed, nothing sent).
     """
-    await adapter.health()
+    await adapter.require_write("create")
     group = await adapter.read_group(group_external_id)
     if not group.enabled or group.external_id != group_external_id:
         raise ProviderError(Code.INVALID_REQUEST)
@@ -588,8 +615,6 @@ async def _execute_operation(
             raise ValueError("Customer unavailable")
         term = session.get(SubscriptionTerm, op.term_id) if op.term_id else None
         previous = op.status
-        if previous == "pending" and not allocate:
-            subscriptions.start_operation(session, op.id)
         endpoint, secret_ref = connection.endpoint, connection.secret_ref
         connection_id = connection.id
         pending_renewal = op.operation_type == "enable" and paid_mutations.pending_reenable(
@@ -601,6 +626,24 @@ async def _execute_operation(
             and paid_mutations.affected_later_reenable(session, sub)
         )
     adapter = factory(endpoint, secret_ref)
+    if previous == "pending":
+        # Issue #83: before a new intent starts, the version this connection reports now must be
+        # trusted for the write it needs. Otherwise the operation stays pending (queued, retried
+        # with backoff; paid orders reach manual review): nothing sent, nothing charged again.
+        await _write_preflight(
+            engine,
+            adapter,
+            connection_id,
+            endpoint,
+            secret_ref,
+            write_capabilities(op.operation_type, pending_renewal=pending_renewal),
+        )
+        if not allocate:
+            with Session(engine) as session, session.begin():
+                _, current = subscriptions._locked_operation(session, operation_id)
+                if current.status != "pending":
+                    raise OperationBusy("Provider operation changed before it started")
+                subscriptions.start_operation(session, operation_id)
     if allocate:
         # Errors here leave the operation pending; nothing was sent to the panel yet.
         binding = await _allocate_binding(
@@ -634,10 +677,7 @@ async def _execute_operation(
                         ownership_marker=binding.ownership_marker,
                     )
                 except ProviderError as error:
-                    if (
-                        error.code in (Code.INVALID_REQUEST, Code.AUTH_CONFIGURATION)
-                        and previous == "pending"
-                    ):
+                    if error.code in NOTHING_SENT and previous == "pending":
                         mutation_possible = False
                     if error.code != Code.CONFLICT:
                         raise
@@ -688,7 +728,7 @@ async def _execute_operation(
                 try:
                     await adapter.revoke_subscription(snapshot.external_id)
                 except ProviderError as error:
-                    if error.code in (Code.INVALID_REQUEST, Code.AUTH_CONFIGURATION):
+                    if error.code in NOTHING_SENT:
                         mutation_possible = False
                     raise
             snapshot = await adapter.read_account(sub.provider_account_id)
@@ -732,10 +772,7 @@ async def _execute_operation(
                 try:
                     await adapter.set_disabled(snapshot.external_id, disabled=disabled)
                 except ProviderError as error:
-                    if (
-                        error.code in (Code.INVALID_REQUEST, Code.AUTH_CONFIGURATION)
-                        and previous == "pending"
-                    ):
+                    if error.code in NOTHING_SENT and previous == "pending":
                         mutation_possible = False
                     raise
             snapshot = await adapter.read_account(snapshot.external_id)
@@ -774,6 +811,7 @@ async def _execute_operation(
                 in (
                     Code.INVALID_REQUEST,
                     Code.AUTH_CONFIGURATION,
+                    Code.PERMISSION_DENIED,
                     Code.UNSUPPORTED,
                     Code.REENABLE_MANUAL_REVIEW,
                 )
@@ -839,6 +877,49 @@ async def _execute_operation(
         elif poll.next_poll_at > soon:
             # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
             poll.next_poll_at = soon
+
+
+# A write request that was refused this way was never applied by the panel.
+NOTHING_SENT = (
+    Code.INVALID_REQUEST,
+    Code.AUTH_CONFIGURATION,
+    Code.PERMISSION_DENIED,
+    Code.WRITE_UNVERIFIED,
+)
+
+
+def write_capabilities(operation_type: str, *, pending_renewal: bool = False) -> tuple[str, ...]:
+    """The write contracts (providers.compatibility) an operation may send."""
+    if operation_type == "enable" and pending_renewal:
+        return ("next_plan", "activate_next")
+    return {
+        "provision": ("create",),
+        "renew": ("modify",),
+        "rotate_link": ("revoke_sub",),
+        "disable": ("disable",),
+        "enable": ("disable",),
+    }.get(operation_type, ())
+
+
+async def _write_preflight(
+    engine: Engine,
+    adapter: PasarGuardAdapter,
+    connection_id: UUID,
+    endpoint: str,
+    secret_ref: str,
+    capabilities: tuple[str, ...],
+) -> None:
+    from flexvpn.provider_compatibility import note_version
+
+    if not capabilities:
+        return
+    try:
+        version = await adapter.require_write(*capabilities)
+    except ProviderError as error:
+        if error.code == Code.WRITE_UNVERIFIED and error.observed_version is not None:
+            note_version(engine, connection_id, endpoint, secret_ref, error.observed_version)
+        raise
+    note_version(engine, connection_id, endpoint, secret_ref, version)
 
 
 def _paid_selection_safe(engine: Engine, operation_id: UUID) -> bool:

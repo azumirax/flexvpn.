@@ -8,6 +8,13 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Added
+- Issue #83: PasarGuard compatibility per connection and capability. A panel update no longer
+  blocks group refresh or reads because of its version number; each read is schema-validated and
+  recorded (version, last attempt, last success, sanitized cause, stale). Writes are sent only for
+  versions with a verified contract (5.4.1); otherwise they wait without any request, sales close
+  before payment and paid orders reach manual review. Admin «سازگاری پنل» with a read-only
+  «بررسی سازگاری»; bounded automatic checks; 403/429 handled distinctly (`Retry-After`).
+  Migration 0042.
 - Stage 5 (owner decisions 2026-11-02, spec §6.3), backend, API and BFF; the Admin screens
   come in stage 6: correct a card's holder name or replace a card whose number changed,
   keeping the old card and its history (G1); copy or move an SMS mapping without re-typing

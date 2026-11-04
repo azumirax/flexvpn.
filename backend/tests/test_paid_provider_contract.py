@@ -143,6 +143,8 @@ def test_reenable_divergence_never_confirms_success(problem):
 
 def test_exact_next_plan_staging_has_no_enable_or_absolute_expiry():
     def handler(request):
+        if request.url.path == "/api/system/resources":  # Issue #83 write precondition
+            return httpx.Response(200, json={"version": "5.4.1", "uptime_seconds": 1})
         assert request.method == "PUT" and request.url.path == "/api/user/by-id/12"
         assert json.loads(request.content) == {
             "next_plan": {
@@ -167,11 +169,13 @@ def test_next_plan_activation_never_retries_or_leaks_raw_error(status):
 
     def handler(request):
         calls.append((request.method, request.url.path))
+        if request.url.path == "/api/system/resources":  # Issue #83 write precondition
+            return httpx.Response(200, json={"version": "5.4.1", "uptime_seconds": 1})
         return httpx.Response(status, text="private upstream response")
 
     with pytest.raises(ProviderError) as error:
         asyncio.run(adapter(handler).activate_disabled_renewal("12"))
-    assert calls == [("POST", "/api/user/by-id/12/active_next")]
+    assert calls == [("GET", "/api/system/resources"), ("POST", "/api/user/by-id/12/active_next")]
     assert "private" not in str(error.value)
 
 

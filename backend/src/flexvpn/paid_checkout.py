@@ -186,13 +186,13 @@ async def verify(
 ) -> VerifiedAvailability:
     started_at = datetime.now(UTC)
 
-    def owned_product() -> UUID:
+    def owned_product() -> tuple[UUID, bool]:
         with Session(engine) as session, session.begin():
             user_id = require_customer(session, actor)
             order = session.get(ServiceOrder, order_id)
             if order is None or order.purchaser_user_id != user_id:
                 raise LookupError("Order not found")
-            return order.product_id
+            return order.product_id, order.target_subscription_id is not None
 
     def current_selection() -> Selection:
         with Session(engine) as session, session.begin():
@@ -207,7 +207,7 @@ async def verify(
             if selected(session, order, lock=True) != selection:
                 raise SelectionChanged()
 
-    product_id = await asyncio.to_thread(owned_product)
+    product_id, renewal = await asyncio.to_thread(owned_product)
     try:
         selection = await asyncio.to_thread(current_selection)
     except SelectionChanged:
@@ -216,7 +216,9 @@ async def verify(
     # The read transaction and its connection are closed before any provider I/O.
     adapter = factory(selection.endpoint, selection.secret_ref)
     try:
-        await adapter.health()
+        # Issue #83: before any payment, the version this panel reports now must be trusted for
+        # the write this order needs; otherwise the sale stays closed (nothing charged).
+        await adapter.require_write("modify" if renewal else "create")
         group = await adapter.read_group(selection.group_external_id)
         if group.external_id != selection.group_external_id or not group.enabled:
             raise ProviderError(ProviderErrorCode.CONFLICT)

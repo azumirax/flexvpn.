@@ -218,6 +218,30 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
   reference is not `secret://pasarguard/e2-test`.
 - **Remedy:** make both URLs identical: `sudo flexvpn config set-pasarguard --origin <url>`.
 
+### PasarGuard was updated: compatibility, groups refresh or "write not verified"
+- **Check:** Admin → سرویس‌دهنده → «سازگاری پنل» of that connection → «بررسی سازگاری» (read-only:
+  version, groups, one group, one FlexVPN-owned account; no user is created or changed). It shows the
+  reported version, the last attempt and last success, and each READ/WRITE capability.
+- **Version is only metadata.** A new version never blocks reads on its own; each read is judged by
+  its validated response. Writes (create, renew, quota/expiry, disable/enable, link rotation,
+  delete) are sent only for versions listed as write-trusted (`docs/PASARGUARD_CONTRACT.md`,
+  "Version compatibility"); otherwise they wait with `write_unverified` and nothing is sent: new
+  sales are closed before payment, accepted paid orders keep their payment and reach manual review,
+  existing services and customers' VPN keep working.
+- **Codes:** `missing_scope` — the API key lacks a scope (`system.read`, `groups.read`, `users.read`
+  …); grant it in PasarGuard, FlexVPN never bypasses it. A missing `system.read` alone does not
+  block the groups refresh but leaves writes unverified (the version is unknown).
+  `auth_configuration` — key rejected or server slot/URL mismatch (see above); on PasarGuard 5.6+
+  also check the key's `max_requests` limit. `schema_incompatible` / `endpoint_not_found` /
+  `unexpected_status` — the response does not match the verified contract (or a proxy answers
+  instead of the panel); stored data stays unchanged. `rate_limited` — the panel or its proxy
+  throttled; FlexVPN backs off (honoring `Retry-After`). `panel_unreachable` — timeout, network,
+  TLS/DNS or 5xx: unknown, not incompatible; retry later.
+- **Groups shown «ذخیره‌شده، تأییدنشده»:** the last refresh failed or predates the new version;
+  the list is the last stored snapshot. Fix the cause, then «به‌روزرسانی گروه‌ها».
+- **Trusting writes for a new version** is a reviewed code change after an approved isolated
+  (non-production) test of that exact version — never a setting, and never tested on production.
+
 ## Updates, backups and removal
 
 ### Update failed

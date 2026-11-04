@@ -355,7 +355,8 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
     if operation_id is None:
         assert sub is not None and sub.provider_account_id is not None and binding is not None
         adapter = factory(endpoint, secret_ref)
-        await adapter.health()
+        # Issue #83: no renewal operation is prepared for an unverified write contract.
+        await adapter.require_write("modify")
         snapshot = await adapter.read_account(sub.provider_account_id)
         _owned(snapshot, binding, sub.provider_account_id)
         with Session(engine) as session, session.begin():

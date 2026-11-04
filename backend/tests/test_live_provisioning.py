@@ -59,6 +59,10 @@ class Panel:
         self.reject = None
         self.offline = False
         self.group_id = 9
+        # Issue #83: the reported version (metadata) and per-path HTTP status overrides.
+        self.version = "5.4.1"
+        self.status: dict[str, int] = {}
+        self.requests: list[tuple[str, str]] = []
 
     def factory(self, endpoint, secret_ref):
         return PasarGuardAdapter(
@@ -74,8 +78,11 @@ class Panel:
             path = request.url.path
             if self.offline:
                 raise httpx.ConnectError("offline")
+            self.requests.append((request.method, path))
+            if path in self.status:
+                return httpx.Response(self.status[path])
             if path == "/api/system/resources":
-                return httpx.Response(200, json={"version": "5.4.1", "uptime_seconds": 1})
+                return httpx.Response(200, json={"version": self.version, "uptime_seconds": 1})
             group = {"id": self.group_id, "name": "Test", "is_disabled": self.disabled}
             if path == "/api/groups":
                 return httpx.Response(200, json={"groups": [group], "total": 1})

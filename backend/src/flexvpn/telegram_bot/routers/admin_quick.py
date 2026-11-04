@@ -105,6 +105,10 @@ PROVIDER_ERROR = {
     "reenable_manual_review": "فعال‌سازی نیازمند بررسی دستی",
     "renewal_manual_review": "تمدید نیازمند بررسی دستی",
     "rotation_not_applied": "تغییر لینک اعمال نشد",
+    # Issue #83
+    "permission_denied": "کلید API مجوز این کار را ندارد",
+    "rate_limited": "محدودیت تعداد درخواست پنل",
+    "write_unverified": "قرارداد نوشتن برای نسخهٔ فعلی پنل تأیید نشده (چیزی ارسال نشد)",
 }
 RESTRICTION = {
     "REFUND_PENDING": "در انتظار بازپرداخت",

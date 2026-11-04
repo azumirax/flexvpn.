@@ -242,6 +242,8 @@ async def renew(
         return snapshot
     if intent.state == "active":
         await _fresh_group(adapter, binding)
+        # Issue #83: verified write contract first, so a refused write never records a dispatch.
+        await adapter.require_write("modify")
         intent = _active_dispatch(engine, operation, binding, snapshot)
         await adapter.renew_account(
             snapshot.external_id,
@@ -270,6 +272,7 @@ async def renew(
     ):
         raise ProviderError(Code.CONFLICT)
     await _fresh_group(adapter, binding)
+    await adapter.require_write("modify")
     _dispatch(engine, operation, "renew")
     await adapter.renew_account(
         snapshot.external_id,
@@ -324,6 +327,7 @@ async def reenable(
         return snapshot
     if not staged:
         await _fresh_group(adapter, binding)
+        await adapter.require_write("next_plan", "activate_next")
         _dispatch(engine, operation, "stage")
         await adapter.stage_disabled_renewal_activation(
             snapshot.external_id,
@@ -335,6 +339,7 @@ async def reenable(
     if not staged_reenable_matches(intent, snapshot):
         raise ProviderError(Code.UNCERTAIN_MUTATION)
     await _fresh_group(adapter, binding)
+    await adapter.require_write("activate_next")
     dispatched_at = _dispatch(engine, operation, "activate")
     await adapter.activate_disabled_renewal(snapshot.external_id)
     result = await adapter.read_account(snapshot.external_id)

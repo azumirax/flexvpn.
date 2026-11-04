@@ -167,3 +167,89 @@ same-panel proof for an address change (Operation A) uses only documented reads:
 the groups list and `GET /api/user/by-id/{id}` of up to three existing accounts, compared with the
 stored username, ownership marker (the `note` written at creation) and group. Copying plans to a
 new panel creates bot catalog rows only; it never creates, moves or edits a panel user.
+
+## Version compatibility (Issue #83)
+
+The panel's reported version is **metadata, never a reason to refuse a connection or a read**.
+Compatibility is decided per connection and per capability, inside FlexVPN only (no GitHub
+monitoring, release polling or workflow). Policy: `backend/src/flexvpn/providers/compatibility.py`;
+status: `backend/src/flexvpn/provider_compatibility.py` (migration `0042_provider_compatibility`).
+
+### Three different kinds of evidence
+
+| Term | Meaning | Where it comes from | What it authorizes |
+| --- | --- | --- | --- |
+| **Contract verified on fixture/source** | The upstream source models/routers of an exact tag were read and reproduced as synthetic fixtures. No panel was contacted. | This document, `backend/tests/pasarguard_contract_fixtures.py`, `READ_SOURCE_REVIEWED` | Nothing by itself; documentation and tests only |
+| **Read live observed** | A READ endpoint of *this* connection returned a response that passed the adapter's strict schema validation, at a recorded time, with this origin and secret slot. | `provider_capability_results` (Admin «سازگاری پنل») | That READ only (groups refresh, usage/link reads), until stale |
+| **Write trusted** | The exact normalized version is listed in `WRITE_TRUSTED` for that write capability, by a reviewed code change backed by the version's source contract **and** an approved isolated (non-production) test. | `providers/compatibility.py:WRITE_TRUSTED` | Sending that write, after the version is re-observed on the same connection (≤ 30 s) |
+
+A successful read, a similar version number or an automatic probe never makes a write trusted.
+FlexVPN never creates, edits or deletes a test user on a production panel to find out.
+
+### Capabilities
+
+READ (each probed and stored separately; `GET` only):
+`system` `/api/system/resources` (system.read), `groups` `/api/groups`, `group` `/api/group/{id}`
+(groups.read), `account` `/api/user/by-id/{id}` (users.read: state, counters, link) and
+`account_lookup` `/api/user/by-username/{name}` (users.read: create reconciliation). The account
+reads use one existing FlexVPN-owned account of that connection and check ownership (username,
+marker, group); with no such account the result stays `not_tested`, never green.
+
+WRITE (each a distinct request contract): `create` (POST `/api/user`), `modify` (PUT
+`/api/user/by-id/{id}`: quota, expiry, renewal state), `next_plan` (PUT `{next_plan}`), `activate_next`,
+`disable` (PUT `.../disabled`, both directions), `revoke_sub` (link rotation) and `delete`.
+
+Statuses: `compatible`, `incompatible` (schema/endpoint/identity), `permission_denied` (401/403),
+`unavailable` (timeout, network, TLS/DNS, 5xx, 429 — *unknown*, never incompatible), `not_tested`
+and `stale` (older than 24 h, observed with another origin/secret slot, or before a newly reported
+version). Results of one connection never apply to another.
+
+### Enforcement
+
+- `PasarGuardAdapter.health()` records the version; it no longer raises `unsupported` for a
+  different version. A missing, non-string, spaced, control-character or over-64-character
+  version is still `malformed_response`.
+- Every write method of the adapter first calls `require_write(capability)`: the version observed
+  by the same adapter (one origin + secret slot) within 30 s, otherwise read again, must be trusted.
+  Failure — untrusted version, or `system.read` missing/unreachable — is `write_unverified`, raised
+  **before** any write request exists.
+- The executor checks this before a pending operation starts (it stays `pending`, queued with the
+  outbox backoff; nothing sent). Recovery of `running/uncertain` work still reconciles by reading
+  (an already created account is found and verified without resending) and is never resent
+  unverified. Paid renewals/re-enables check before recording a dispatch. Checkout verifies before
+  any money moves (`ProviderUnavailable`, sale-health incident for admins). An accepted paid order
+  whose delivery is blocked keeps its payment, is reported delayed and reaches manual review after
+  the existing hour; voluntary deletions stay pending. Idempotency, ownership and read-back are
+  unchanged.
+- Issue #78 rules are unchanged: one `new_services` connection, legacy renewal block, same-panel
+  identity, cutover holds and one secret slot per panel.
+
+### Discovery and errors
+
+- «به‌روزرسانی گروه‌ها» reads `system` and `groups` independently: a missing `system.read` never
+  blocks `groups.read`; all pages must validate (duplicate IDs, page larger than requested, total
+  smaller than the items or changing between pages are `schema_incompatible`) before anything is
+  committed. A failed refresh records its cause and leaves the stored groups unchanged; the Admin
+  labels them «ذخیره‌شده، تأییدنشده».
+- «بررسی سازگاری» (providers.manage, audited `provider.compatibility_checked`) and the ops service
+  run the same read-only check: at most five GETs, serialized per connection, a manual check at
+  most every 30 s, automatic checks every 6 h (+ jitter), promptly after a newly reported version
+  (at most once per 10 min), with exponential backoff after transient failures, stopping at the
+  first one. 429: a `Retry-After` (seconds or HTTP-date) up to 5 s is waited inside the read,
+  longer ends it and delays the next automatic check; without it, bounded jittered backoff.
+  401/403 are never retried.
+- API/UI codes are sanitized: `missing_scope`, `auth_configuration`, `schema_incompatible`,
+  `unexpected_status`, `endpoint_not_found`, `identity_mismatch`, `rate_limited`,
+  `panel_unreachable`, `unknown_write_capability`. No key, link, credential or account data.
+
+### Upstream source review (no live panel)
+
+| Tag (commit) | Read contract used by FlexVPN | Write side |
+| --- | --- | --- |
+| v5.4.1 (`b56ffe3`) | verified (above) | trusted: source + approved isolated E.2 test panel |
+| v5.5.0 (`5eb8628`), v5.5.1 (`eba70d6`) | `SystemResourceStats`, groups routes/models and the `UserResponse` fields read are unchanged | **not trusted**: `ProxyTable` gains `masque` credentials, input validation of WireGuard keys and of `next_plan.expire`, reworked user CRUD/operations |
+| v5.6.0 (`2b75db1`) | unchanged from v5.5.1 (system model adds no required field) | **not trusted**: further user CRUD/operation changes; API keys gain an optional lifetime `max_requests` limit that can delete the key at the limit (`delete_on_limit`) — keep FlexVPN's key unlimited or generous |
+
+Upstream itself sends no 429 in these tags; one would come from a reverse proxy. Adding a version
+to `WRITE_TRUSTED` needs an approved isolated test of every listed write on a non-production
+panel of that exact version, then an owner-approved PR updating this table and its tests.

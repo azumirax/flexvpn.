@@ -191,7 +191,8 @@ python3 -I scripts/docs/check_links.py
   lifecycle tests in `backend/tests/`: `test_pasarguard.py` (v5.4.1 contract fixtures, no panel
   access), `test_live_provisioning.py` (deterministic transport, no duplicate accounts),
   `test_paid_provider_contract.py` (renewal states), `test_subscriptions.py` (On Hold and first
-  use) and `test_paid_renewal_recovery.py`. Installer or manager changes run every server-tool
+  use), `test_paid_renewal_recovery.py` and `test_issue83_compatibility.py` (version metadata,
+  per-capability reads, write gate). Installer or manager changes run every server-tool
   check listed under Commands.
 - Every bug fix gets a regression test where feasible. Never edit unrelated tests or expected
   outputs to get green.

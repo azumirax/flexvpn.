@@ -12,7 +12,7 @@ import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
 import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
-import { archivePhrase, connectionPayload, connectionProblem, connectionState, setupSteps, type ConnectionForm, type SecretSlot } from "../../lib/providers";
+import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, readStatus, setupSteps, writeStatus, type Compatibility, type ConnectionForm, type SecretSlot } from "../../lib/providers";
 
 type Connection = CutoverConnection;
 interface Operation { id: string; subscription_id: string; operation_type: string; status: string; created_at: string; error_code: string | null }
@@ -31,12 +31,75 @@ function host(endpoint: string): string {
 
 type ConnectionAction = "endpoint" | "primary" | "copy" | "remove" | "restore";
 
-function GroupsBlock({ connection, groups, canManage, onRefreshed, onEdit, onAction }: { connection: Connection; groups: Group[]; canManage: boolean; onRefreshed: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
+// Issue #83: what this connection's panel was last observed to support. The version is metadata;
+// each read is judged by its own validated response, writes only by the reviewed contract.
+function CompatibilityPanel({ connection, view, canManage, onChecked }: { connection: Connection; view: Compatibility | undefined; canManage: boolean; onChecked: () => void }) {
   const action = useAction();
-  const latest = groups.map((group) => group.verified_at).filter(Boolean).sort().at(-1) ?? null;
+  const headline = compatibilityHeadline(view);
+  const check = async () => {
+    const result = await action.run("POST", `/api/admin/providers/connections/${connection.id}/compatibility/check`, {});
+    if (result.ok) onChecked();
+  };
+  return (
+    <details className="stack">
+      <summary className="row">
+        <strong>سازگاری پنل</strong>
+        <Badge tone={headline.tone}>{headline.text}</Badge>
+        {view?.observed_version ? <span className="muted">نسخهٔ گزارش‌شده: <bdi dir="ltr">{view.observed_version}</bdi></span> : null}
+      </summary>
+      <div className="row">
+        <span className="muted">آخرین تلاش: {dateTime(view?.checked_at)}</span>
+        <span className="muted">آخرین بررسی بدون خطا: {dateTime(view?.completed_at)}</span>
+        {view?.stale ? <Badge tone="warn">قدیمی</Badge> : null}
+        {canManage && connection.enabled ? (
+          <button type="button" className="button ghost small" onClick={() => void check()} disabled={action.busy} aria-busy={action.busy || undefined}>
+            {action.busy ? "در حال بررسی سازگاری…" : "بررسی سازگاری"}
+          </button>
+        ) : null}
+        <HelpTip title="بررسی سازگاری" text="فقط درخواست‌های خواندنی (نسخه، گروه‌ها، یک گروه و در صورت وجود یک حساب ساخته‌شده توسط FlexVPN) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود. بررسی خودکار هم با فاصله و جداگانه برای هر اتصال انجام می‌شود." />
+      </div>
+      {view?.version_changed_at ? (
+        <Notice tone="warn">نسخهٔ پنل از <bdi dir="ltr">{view.previous_version ?? "—"}</bdi> به <bdi dir="ltr">{view.observed_version ?? "—"}</bdi> تغییر کرد ({dateTime(view.version_changed_at)}). نتایج قبل از این زمان قدیمی حساب می‌شوند.</Notice>
+      ) : null}
+      {view?.observed_version && !view.write_basis ? (
+        <Notice tone="warn">این نسخه برای عملیات نوشتنی (ساخت، تمدید، تغییر، تعویض لینک و حذف) تأیید نشده است؛ این عملیات‌ها بدون ارسال درخواست متوقف می‌مانند و سفارش‌های پرداخت‌شده به بررسی مدیر می‌روند. پول دوباره کسر نمی‌شود و سرویس‌های فعلی و VPN مشتریان تغییری نمی‌کنند.</Notice>
+      ) : null}
+      {action.error ? <Notice>{action.error}</Notice> : null}
+      <h3>خواندن</h3>
+      <ul className="list-plain">
+        {(view?.reads ?? []).map((item) => (
+          <li key={item.capability} className="row">
+            <span>{capabilityLabel(item.capability)}</span>
+            <Badge tone={readStatus(item.status).tone}>{readStatus(item.status).text}</Badge>
+            {compatDetail(item.error_code) ? <span className="muted">{compatDetail(item.error_code)}</span> : null}
+            {item.checked_at ? <span className="muted">تلاش: {dateTime(item.checked_at)}</span> : null}
+            {item.last_success_at ? <span className="muted">موفق: {dateTime(item.last_success_at)}</span> : null}
+          </li>
+        ))}
+      </ul>
+      <h3>نوشتن</h3>
+      <ul className="list-plain">
+        {(view?.writes ?? []).map((item) => (
+          <li key={item.capability} className="row">
+            <span>{capabilityLabel(item.capability)}</span>
+            <Badge tone={writeStatus(item.status).tone}>{writeStatus(item.status).text}</Badge>
+          </li>
+        ))}
+      </ul>
+      <p className="muted">تصمیم نهایی هر عملیات نوشتنی لحظهٔ اجرا با نسخهٔ تازه‌خوانده‌شدهٔ همین اتصال گرفته می‌شود؛ موفقیت خواندن به‌تنهایی نوشتن را مجاز نمی‌کند.</p>
+    </details>
+  );
+}
+
+function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdit, onAction }: { connection: Connection; groups: Group[]; compat: Compatibility | undefined; canManage: boolean; onRefreshed: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
+  const action = useAction();
+  const snapshot = groupsSnapshot(compat);
+  // Before the first recorded refresh (older data), fall back to the newest stored verification.
+  const latest = snapshot.refreshedAt ?? groups.map((group) => group.verified_at).filter(Boolean).sort().at(-1) ?? null;
   const refresh = async () => {
-    const result = await action.run("POST", `/api/admin/providers/connections/${connection.id}/groups/refresh`, {});
-    if (result.ok) onRefreshed();
+    await action.run("POST", `/api/admin/providers/connections/${connection.id}/groups/refresh`, {});
+    // A failed refresh is also recorded per capability; reload either way so the stored state is labeled.
+    onRefreshed();
   };
   return (
     <section className="card stack">
@@ -68,27 +131,29 @@ function GroupsBlock({ connection, groups, canManage, onRefreshed, onEdit, onAct
           )}
         </div>
       ) : null}
+      {connection.enabled && !connection.archived_at ? <CompatibilityPanel connection={connection} view={compat} canManage={canManage} onChecked={onRefreshed} /> : null}
       <div className="row">
-        <span className="muted">آخرین به‌روزرسانی گروه‌ها: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
+        <span className="muted">آخرین به‌روزرسانی موفق گروه‌ها: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
         {canManage && connection.enabled ? (
           <button type="button" className="button ghost small" onClick={() => void refresh()} disabled={action.busy} aria-busy={action.busy || undefined}>
-            {action.busy ? "در حال بررسی اتصال…" : "بررسی اتصال و به‌روزرسانی گروه‌ها"}
+            {action.busy ? "در حال دریافت گروه‌ها…" : "به‌روزرسانی گروه‌ها"}
           </button>
         ) : null}
-        <HelpTip title="به‌روزرسانی گروه‌ها" text="فهرست گروه‌ها مستقیم از پنل سرویس‌دهنده گرفته می‌شود. داده‌های قدیمی فقط نمایش داده می‌شوند و پیش از هر ساخت سرویس دوباره تأیید می‌شوند." />
+        <HelpTip title="به‌روزرسانی گروه‌ها" text="فهرست گروه‌ها مستقیم از پنل گرفته و فقط پس از دریافت و اعتبارسنجی همهٔ صفحه‌ها ذخیره می‌شود. نسخهٔ پنل فقط ثبت می‌شود و دلیل رد کردن نیست. داده‌های قدیمی فقط نمایش داده می‌شوند و پیش از هر ساخت سرویس دوباره تأیید می‌شوند." />
       </div>
       {action.error ? <Notice>{action.error} داده‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
+      {snapshot.note && groups.length ? <Notice tone="warn">{snapshot.note}</Notice> : null}
       {!connection.enabled ? <p className="muted">اتصال غیرفعال است؛ برای دریافت گروه‌ها و ساخت سرویس ابتدا آن را فعال کنید.</p> : null}
       <ul className="list-plain">
         {groups.map((group) => (
           <li key={group.id} className="row">
             <strong>{group.name}</strong>
             <span className="muted" dir="ltr">#{group.external_id}</span>
-            <Badge tone={group.enabled ? "good" : "warn"}>{group.enabled ? "فعال" : "غیرفعال در پنل"}</Badge>
+            <Badge tone={group.enabled ? (snapshot.confirmed ? "good" : "neutral") : "warn"}>{group.enabled ? (snapshot.confirmed ? "فعال" : "فعال (ذخیره‌شده، تأییدنشده)") : "غیرفعال در پنل"}</Badge>
           </li>
         ))}
       </ul>
-      {groups.length === 0 ? <p className="muted">هنوز گروهی دریافت نشده است. «به‌روزرسانی گروه‌ها» را بزنید.</p> : null}
+      {groups.length === 0 ? <p className="muted">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «به‌روزرسانی گروه‌ها» را بزنید."}</p> : null}
     </section>
   );
 }
@@ -288,6 +353,7 @@ export default function Providers() {
   const slots = useLoad<SecretSlot[]>("/api/admin/providers/secret-slots");
   const [acting, setActing] = useState<{ connection: Connection; action: ConnectionAction } | null>(null);
   const profiles = useLoad<Profile[]>("/api/admin/provisioning-profiles");
+  const compatibility = useLoad<Compatibility[]>("/api/admin/providers/compatibility");
   const [groups, setGroups] = useState<Group[]>([]);
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
   const [connectionEditing, setConnectionEditing] = useState<Connection | "new" | null>(null);
@@ -363,8 +429,9 @@ export default function Providers() {
               key={connection.id}
               connection={connection}
               groups={groups.filter((group) => group.provider_connection_id === connection.id)}
+              compat={compatibility.data?.find((item) => item.connection_id === connection.id)}
               canManage={canManage}
-              onRefreshed={() => connections.data && void loadGroups(connections.data)}
+              onRefreshed={() => { if (connections.data) void loadGroups(connections.data); compatibility.reload(); }}
               onEdit={() => setConnectionEditing(connection)}
               onAction={(action) => setActing({ connection, action })}
             />

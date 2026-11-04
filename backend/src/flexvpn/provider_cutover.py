@@ -208,6 +208,8 @@ async def change_endpoint(
     except ProviderError as error:
         if error.code in (
             ProviderErrorCode.AUTH_CONFIGURATION,
+            ProviderErrorCode.PERMISSION_DENIED,
+            ProviderErrorCode.RATE_LIMITED,
             ProviderErrorCode.TIMEOUT,
             ProviderErrorCode.NETWORK,
             ProviderErrorCode.PROVIDER_UNAVAILABLE,
