@@ -19,7 +19,8 @@ Q17/Q18 (provider boundary, several connections), F22 (renewal writes stay contr
 - Admin «سازگاری پنل» panel, stored-snapshot labels on groups, specific Persian errors.
 - Evidence (local, synthetic transports, loopback PostgreSQL): `backend/tests/test_issue83_compatibility.py`,
   updated `test_pasarguard.py`, `test_phase4b_rotation.py`, `test_paid_provider_contract.py`,
-  `test_issue78_providers.py`, `test_issue78_migration.py` (0042 round trip), `apps/admin/tests/admin-web.mjs`.
+  `test_provider_mutations.py`, `test_issue78_providers.py`, `test_issue78_migration.py` (0042 round
+  trip), `apps/admin/tests/admin-web.mjs`.
 - Open: no live panel was tested (by design); writes on 5.5.x/5.6.0 stay unverified until an
   approved isolated test and an owner decision add them to `WRITE_TRUSTED`.
 
