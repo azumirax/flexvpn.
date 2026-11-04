@@ -168,88 +168,128 @@ the groups list and `GET /api/user/by-id/{id}` of up to three existing accounts,
 stored username, ownership marker (the `note` written at creation) and group. Copying plans to a
 new panel creates bot catalog rows only; it never creates, moves or edits a panel user.
 
-## Version compatibility (Issue #83)
+## Version compatibility (Issue #83, owner revision 2026-11-04)
 
-The panel's reported version is **metadata, never a reason to refuse a connection or a read**.
-Compatibility is decided per connection and per capability, inside FlexVPN only (no GitHub
-monitoring, release polling or workflow). Policy: `backend/src/flexvpn/providers/compatibility.py`;
-status: `backend/src/flexvpn/provider_compatibility.py` (migration `0042_provider_compatibility`).
+The panel's reported version is **metadata only**. It never refuses a connection, a read, a
+sale, a renewal, a test grant, a manual service or any other write. Compatibility is decided per
+connection and per capability, inside the backend only (no GitHub monitoring, release polling
+or workflow; the upstream review below is done by hand when the adapter is changed). Policy:
+`backend/src/flexvpn/providers/compatibility.py`; state: `backend/src/flexvpn/provider_compatibility.py`
+(migration `0042_provider_compatibility`).
 
-### Three different kinds of evidence
+### Evidence
 
-| Term | Meaning | Where it comes from | What it authorizes |
+| Term | Meaning | Where it comes from | Effect |
 | --- | --- | --- | --- |
-| **Contract verified on fixture/source** | The upstream source models/routers of an exact tag were read and reproduced as synthetic fixtures. No panel was contacted. | This document, `backend/tests/pasarguard_contract_fixtures.py`, `READ_SOURCE_REVIEWED` | Nothing by itself; documentation and tests only |
-| **Read live observed** | A READ endpoint of *this* connection returned a response that passed the adapter's strict schema validation, at a recorded time, with this origin and secret slot. | `provider_capability_results` (Admin «سازگاری پنل») | That READ only (groups refresh, usage/link reads), until stale |
-| **Write trusted** | The exact normalized version is listed in `WRITE_TRUSTED` for that write capability, by a reviewed code change backed by the version's source contract **and** an approved isolated (non-production) test. | `providers/compatibility.py:WRITE_TRUSTED` | Sending that write, after the version is re-observed on the same connection (≤ 30 s) |
+| **Contract reviewed on source** | The upstream routers/models of an exact tag were compared with the adapter and reproduced as synthetic fixtures. No panel was contacted. | This document, `backend/tests/pasarguard_contract_fixtures.py`, `SOURCE_REVIEWED` | Documentation and tests only; nothing is allowed or refused by it |
+| **Read observed** | A READ endpoint of *this* connection returned a response that passed strict schema validation, at a recorded time, with this origin, slot and key. | `provider_capability_results` (Admin «بررسی سازگاری API») | Display; reads are always validated per response anyway |
+| **Write outcome** | A real write on *this* connection succeeded, or the panel itself proved it cannot be done: 400/422 (request rejected), 403 (missing scope) or a response that does not match the contract. | `provider_capability_results` (write capabilities) | A real failure restricts **only that capability on that connection**; a create the panel rejected (400/422) only for that group, so only that group's plans stop selling |
 
-A successful read, a similar version number or an automatic probe never makes a write trusted.
-FlexVPN never creates, edits or deletes a test user on a production panel to find out.
+Timeouts, DNS/TLS/network errors, 5xx, 429, 401 (key/configuration), 404 for a missing account or
+group, 409 and lost responses are never evidence of an incompatible API and never restrict.
+Nothing creates, edits or deletes a test user on a production panel to find out.
 
 ### Capabilities
 
 READ (each probed and stored separately; `GET` only):
 `system` `/api/system/resources` (system.read), `groups` `/api/groups`, `group` `/api/group/{id}`
 (groups.read), `account` `/api/user/by-id/{id}` (users.read: state, counters, link) and
-`account_lookup` `/api/user/by-username/{name}` (users.read: create reconciliation). The account
-reads use one existing FlexVPN-owned account of that connection and check ownership (username,
-marker, group); with no such account the result stays `not_tested`, never green.
+`account_lookup` `/api/user/by-username/{name}` (users.read: create reconciliation). The sample
+group comes from the fresh first page (a group the panel no longer lists is never probed; a 404
+there is `not_tested`/`missing_group`, not an incompatible API). The account reads use one
+existing account this service created on that connection and check ownership; without one the
+result stays `not_tested`.
 
 WRITE (each a distinct request contract): `create` (POST `/api/user`), `modify` (PUT
-`/api/user/by-id/{id}`: quota, expiry, renewal state), `next_plan` (PUT `{next_plan}`), `activate_next`,
-`disable` (PUT `.../disabled`, both directions), `revoke_sub` (link rotation) and `delete`.
+`/api/user/by-id/{id}`: quota, expiry, renewal state), `next_plan` (PUT `{next_plan}`),
+`activate_next`, `disable` (PUT `.../disabled`, both directions), `revoke_sub` (link rotation) and
+`delete`. Write states: `allowed` (no evidence yet: sent normally), `working` (last outcome
+succeeded) and `restricted` (a current real failure).
 
-Statuses: `compatible`, `incompatible` (schema/endpoint/identity), `permission_denied` (401/403),
-`unavailable` (timeout, network, TLS/DNS, 5xx, 429 — *unknown*, never incompatible), `not_tested`
-and `stale` (older than 24 h, observed with another origin/secret slot, or before a newly reported
+READ statuses: `compatible`, `incompatible` (schema/endpoint/identity), `permission_denied`
+(401/403), `unavailable` (timeout, network, TLS/DNS, 5xx, 429 — unknown, never incompatible),
+`not_tested` and `stale` (older than 6 h, another origin/slot/key, or before a newly reported
 version). Results of one connection never apply to another.
 
-### Enforcement
+### Enforcement and safeguards
 
-- `PasarGuardAdapter.health()` records the version; it no longer raises `unsupported` for a
-  different version. A missing, non-string, spaced, control-character or over-64-character
-  version is still `malformed_response`.
-- Every write method of the adapter first calls `require_write(capability)`: the version observed
-  by the same adapter (one origin + secret slot) within 30 s, otherwise read again, must be trusted.
-  Failure — untrusted version, or `system.read` missing/unreachable — is `write_unverified`, raised
-  **before** any write request exists.
-- The executor checks this before a pending operation starts (it stays `pending`, queued with the
-  outbox backoff; nothing sent). Recovery of `running/uncertain` work still reconciles by reading
-  (an already created account is found and verified without resending) and is never resent
-  unverified. Paid renewals/re-enables check before recording a dispatch. Checkout verifies before
-  any money moves (`ProviderUnavailable`, sale-health incident for admins). An accepted paid order
-  whose delivery is blocked keeps its payment, is reported delayed and reaches manual review after
-  the existing hour; voluntary deletions stay pending. Idempotency, ownership and read-back are
-  unchanged.
+- `PasarGuardAdapter.health()` records the version and never refuses a different one; a missing,
+  non-string, spaced, control-character or over-64-character version is `malformed_response`.
+- No write reads the version first. Each write's outcome is appended to the adapter's
+  `write_events`; the executor (and service deletion) stores them after the operation
+  (`record_writes`). A new restriction sends one deduplicated admin notice
+  (`provider.capability_restricted`, with the plans that stop selling for `create`) and brings the
+  read check forward.
+- `scope` (part of the key) is the group's external ID for a create the panel rejected, otherwise
+  empty (panel-wide: missing scope, contract-mismatched response, every other capability). A
+  success clears the panel-wide entry and, for a create, that group's entry.
+- A restriction applies while it is current: same origin, slot, key revision, reported version and
+  `ADAPTER_CONTRACT`. It lapses when the panel reports another version, the adapter's write
+  contract revision changes, the origin/slot/key changes or a later write succeeds; an admin with
+  providers.manage can clear it (audited `provider.capability_restriction_cleared`; nothing is
+  sent then, the next real attempt is).
+- Checked before any request: the executor before a pending operation starts (it stays `pending`,
+  queued with the outbox backoff), paid renewals/re-enables before recording a dispatch, service
+  deletion before DELETE, checkout before any money (`ProviderUnavailable` for that plan only,
+  with the sale-health incident). An accepted paid order whose delivery is held keeps its payment,
+  is reported delayed and reaches manual review after the existing hour; it is never charged again.
+- Unchanged safeguards: the stable 8-character identity and ownership marker, row locks, advisory
+  mutexes, idempotency, read-back verification after success and uncertain-mutation recovery. A lost
+  response is reconciled by reading; only proven absence lets the same frozen identity be sent
+  again, which the panel refuses to duplicate (409). A definitive rejection fails the operation as
+  before and is never retried automatically.
 - Issue #78 rules are unchanged: one `new_services` connection, legacy renewal block, same-panel
-  identity, cutover holds and one secret slot per panel.
+  identity, immutable bindings, cutover holds and one secret slot per panel.
 
-### Discovery and errors
+### API check and group synchronization are separate
 
-- «به‌روزرسانی گروه‌ها» reads `system` and `groups` independently: a missing `system.read` never
-  blocks `groups.read`; all pages must validate (duplicate IDs, page larger than requested, total
-  smaller than the items or changing between pages are `schema_incompatible`) before anything is
-  committed. A failed refresh records its cause and leaves the stored groups unchanged; the Admin
-  labels them «ذخیره‌شده، تأییدنشده».
-- «بررسی سازگاری» (providers.manage, audited `provider.compatibility_checked`) and the ops service
-  run the same read-only check: at most five GETs, serialized per connection, a manual check at
-  most every 30 s, automatic checks every 6 h (+ jitter), promptly after a newly reported version
-  (at most once per 10 min), with exponential backoff after transient failures, stopping at the
-  first one. 429: a `Retry-After` (seconds or HTTP-date) up to 5 s is waited inside the read,
-  longer ends it and delays the next automatic check; without it, bounded jittered backoff.
-  401/403 are never retried.
-- API/UI codes are sanitized: `missing_scope`, `auth_configuration`, `schema_incompatible`,
-  `unexpected_status`, `endpoint_not_found`, `identity_mismatch`, `rate_limited`,
-  `panel_unreachable`, `unknown_write_capability`. No key, link, credential or account data.
+- «بررسی سازگاری API» (providers.manage, audited `provider.compatibility_checked`) and the ops
+  service run the read-only check: at most five GETs (first groups page only), serialized per
+  connection, a manual check at most every 30 s, automatic checks every hour (+ up to 10 min
+  jitter), a short guard (2 min, never sooner than 10 min after the previous check) after a newly
+  reported version, a rotated key or a real write failure, exponential backoff after transient
+  failures, stopping at the first one. It never changes stored groups or the sync times.
+- «همگام‌سازی گروه‌ها» reads every page and validates it (duplicate IDs, page larger than
+  requested, total smaller than the items or changing between pages are `schema_incompatible`)
+  before anything is committed, in one transaction. It has its own last attempt, last success,
+  error and group count. A failed sync leaves the stored groups unchanged and the Admin labels them
+  «ذخیره‌شده، تأییدنشده». An empty list is a valid complete result. A missing `system.read` never
+  blocks it.
+- Group removal: after a complete, successful sync, a group the panel no longer lists gets
+  `provider_groups.removed_at` (the row stays for bindings, orders and history) and is hidden from
+  selectors and the bot's plan list; only plans mapped to that group on that connection stop
+  selling. One admin notice per removal episode (`provider.group_removed`: group, plans, open paid
+  orders, existing services) and one when it comes back (`provider.group_restored`); repeated syncs
+  notify nothing. A returning group is selectable again with its panel state; an admin's own
+  disable of a plan, mapping or profile is never changed. Paid orders frozen to the removed group
+  go to the existing manual review; customer money is not touched.
+- Key rotation in the same slot: a 48-bit HMAC-SHA256 key revision (keyed by the slot name; not
+  reversible, never the key) is stored. The ops sweep compares it locally (no request) and checks a
+  connection with a rotated key first; its earlier API results and restrictions are dropped.
+- 429: a `Retry-After` (seconds or HTTP-date) up to 5 s is waited inside the read, longer ends it
+  and delays the next automatic check; without it, bounded jittered backoff. 401/403 are never
+  retried. API/UI codes are sanitized: `missing_scope`, `auth_configuration`,
+  `schema_incompatible`, `unexpected_status`, `endpoint_not_found`, `identity_mismatch`,
+  `rate_limited`, `panel_unreachable`, `capability_restricted`, `request_rejected`,
+  `missing_group`. No key, link, credential or account data.
 
-### Upstream source review (no live panel)
+### Upstream source review (manual, 2026-11-04; no live panel)
 
-| Tag (commit) | Read contract used by FlexVPN | Write side |
+Latest release: v5.6.0 (`2b75db1`, 2026-11-03), also the `main` branch head. Compared with v5.4.1
+for every endpoint the adapter uses:
+
+| Area | v5.4.1 → v5.5.0/v5.5.1 → v5.6.0 | Adapter change |
 | --- | --- | --- |
-| v5.4.1 (`b56ffe3`) | verified (above) | trusted: source + approved isolated E.2 test panel |
-| v5.5.0 (`5eb8628`), v5.5.1 (`eba70d6`) | `SystemResourceStats`, groups routes/models and the `UserResponse` fields read are unchanged | **not trusted**: `ProxyTable` gains `masque` credentials, input validation of WireGuard keys and of `next_plan.expire`, reworked user CRUD/operations |
-| v5.6.0 (`2b75db1`) | unchanged from v5.5.1 (system model adds no required field) | **not trusted**: further user CRUD/operation changes; API keys gain an optional lifetime `max_requests` limit that can delete the key at the limit (`delete_on_limit`) — keep FlexVPN's key unlimited or generous |
+| Routes, methods, permission names, status codes, response models of system, groups, group, user by id/username, create (201), modify, disabled, revoke_sub, active_next, delete (204) | identical | none |
+| `UserResponse` | unchanged for every field read; `proxy_settings` adds `masque` (v5.6.0) | none (extra fields ignored; credential digests still cover vmess/vless/trojan/shadowsocks/hysteria, which `revoke_sub` still regenerates) |
+| `UserCreate`/`UserModify` | new input validators only for WireGuard keys (never sent) and `next_plan.expire` 0..2**31-1 (= the adapter's own bound); integer `on_hold_timeout` bounded (the adapter sends `None`/0) | none |
+| Partial PUT without `next_plan` | v5.4.1 deleted a staged next plan, v5.5.0+ keeps it (#998) | none: renewals require an observed empty `next_plan` first, and staging is followed directly by activation |
+| `active_next` | v5.5.0+ also clears on-hold fields and sets `edit_at`; for a template-less next plan the result (active, new limit, expiry now + duration, usage reset, next plan deleted) is the same | none |
+| Scoped admin permissions | v5.6.0 checks the dedicated `activate_next_plan` scope (was `update`) for `active_next` by id, and a custom key's permissions are capped by its admin's role | none: a refusal is a real 403 (`missing_scope`) for that capability only; owner keys with full permissions are unaffected |
+| API keys | v5.6.0 optional `max_requests` (default `None`, unlimited) and `delete_on_limit` (default false); an exhausted key gets 401 | none: no sale depends on it; 401 is `auth_configuration` |
+| Responses | v5.6.0 gzips when the client accepts it | none: the adapter sends `Accept-Encoding: identity` |
 
-Upstream itself sends no 429 in these tags; one would come from a reverse proxy. Adding a version
-to `WRITE_TRUSTED` needs an approved isolated test of every listed write on a non-production
-panel of that exact version, then an owner-approved PR updating this table and its tests.
+Upstream itself sends no 429 in these tags; one would come from a reverse proxy. When a future
+release changes a request or response contract, the adapter is corrected from that source with
+fixtures and regression tests, and `ADAPTER_CONTRACT` is bumped so restrictions recorded by the
+older adapter lapse.

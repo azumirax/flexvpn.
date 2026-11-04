@@ -2,27 +2,39 @@
 
 ## Issue #83 — PasarGuard compatibility without a version lock — IMPLEMENTED on branch; not merged, not deployed
 
-Owner request of 2026-11-04 (implementation + PR; no merge, deploy or production panel action).
-Q17/Q18 (provider boundary, several connections), F22 (renewal writes stay contract-gated).
+Owner requests of 2026-11-04 (implementation + PR, then the owner revision of the issue that
+replaces the version allowlist; no merge, deploy, production setting or production panel action).
+Q17/Q18 (provider boundary, several connections), F22 (renewal writes keep every safeguard).
 - Root cause fixed: `PasarGuardAdapter.health()` accepted only `5.4.1`, so a panel update made
   «بررسی اتصال و به‌روزرسانی گروه‌ها», checkout verification and every write fail with
-  `unsupported`. The version is now metadata; reads are judged by strict schema validation.
-- Writes are gated at the adapter boundary (`require_write`, registry
-  `providers/compatibility.py:WRITE_TRUSTED` = 5.4.1 only) and again before an operation starts,
-  before paid dispatch records and in checkout; untrusted → `write_unverified`, nothing sent,
-  pending/queued, paid orders to the existing manual review, no recharge or duplicate.
-- Per-connection, per-capability status (`0042_provider_compatibility`): version, previous version,
-  attempt vs. last success, sanitized codes, stale/invalidation by origin/slot/version; manual
-  «بررسی سازگاری» (audited) and bounded automatic checks in `flexvpn.ops` (TTL, backoff, jitter,
-  one connection at a time). 403 → `permission_denied`/`missing_scope` separate from 401;
-  429 honors `Retry-After` (capped) with jittered backoff.
-- Admin «سازگاری پنل» panel, stored-snapshot labels on groups, specific Persian errors.
-- Evidence (local, synthetic transports, loopback PostgreSQL): `backend/tests/test_issue83_compatibility.py`,
-  updated `test_pasarguard.py`, `test_phase4b_rotation.py`, `test_paid_provider_contract.py`,
-  `test_provider_mutations.py`, `test_issue78_providers.py`, `test_issue78_migration.py` (0042 round
-  trip), `apps/admin/tests/admin-web.mjs`.
-- Open: no live panel was tested (by design); writes on 5.5.x/5.6.0 stay unverified until an
-  approved isolated test and an owner decision add them to `WRITE_TRUSTED`.
+  `unsupported`. The version is now metadata only; reads are judged by strict schema validation.
+- No version gate (owner revision): the `WRITE_TRUSTED` allowlist, `require_write` and
+  `write_unverified` are removed. Writes run normally on any version; only a real outcome on one
+  connection (400/422 rejection, 403 scope, contract-mismatched write response) restricts that one
+  capability there (a create the panel rejected: only that group's plans;
+  `provider_compatibility.restricted`), checked before a pending operation
+  starts, before paid dispatch records, before service deletion and in checkout (that plan only).
+  It lapses on another reported version, a new `ADAPTER_CONTRACT`, another origin/slot/key or a
+  later success; an admin can clear it (audited). One deduplicated admin notice per restriction.
+- Group sync is separate from the API check (own attempt/success/error/count). After a complete,
+  successful sync a missing group gets `removed_at` (row kept), leaves selectors and the bot's plan
+  list, and stops only its own plans; one notice per removal and per return; admin plan/mapping
+  disables are never changed; history, services and orders are kept.
+- Per-connection status (`0042_provider_compatibility`, unreleased, corrected on this branch):
+  version and previous version, attempt vs. last success, sanitized codes, stale/invalidation by
+  origin/slot/key revision (48-bit HMAC, never the key)/version; automatic checks hourly with
+  jitter, a short guard after a new version/rotated key/real write failure, backoff, one
+  connection at a time. 403 → `missing_scope` separate from 401; 429 honors `Retry-After`.
+- Upstream review by hand (v5.4.1 → v5.5.0/v5.5.1 → v5.6.0, latest release): no adapter change
+  needed for the endpoints used (`docs/PASARGUARD_CONTRACT.md`, "Upstream source review").
+- Evidence (local, synthetic transports, loopback PostgreSQL): `backend/tests/test_issue83_compatibility.py`
+  (5.4.1, 5.5.0, 5.5.1, 5.6.0 shapes; write success, rejection, uncertain; group removal across two
+  panels with the same group ID; key rotation; money paths), `test_pasarguard.py`,
+  `test_provider_mutations.py` (403 code), `test_issue78_providers.py`, `test_issue78_migration.py`
+  (0042 round trip and guarded downgrade), `apps/admin/tests/admin-web.mjs`,
+  `scripts/installer/flexvpn_ops/notification_metrics.py` (new notice types).
+- Open: no live panel was tested (by design: no write test on production); the 5.5.x/5.6.0 write
+  contract is source-reviewed and fixture-tested, not tested on a real panel of those versions.
 
 ## Issue #78 — delete, replace and restore (spec §6.4) — PR 1–4 (R1–R11) MERGED (PRs #79–#82); not deployed
 

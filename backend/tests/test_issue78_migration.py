@@ -184,7 +184,8 @@ def test_0041_provider_connections_backfill_round_trip_and_guarded_downgrade(eng
 
 
 def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, phase2_owner):
-    """Issue #83: diagnostics tables only; dropped on downgrade unless the action was audited."""
+    """Issue #83: diagnostics tables and the group removal marker; dropped on downgrade unless
+    a new audit action or a removed group was recorded (history is never dropped)."""
     from datetime import UTC, datetime
 
     from sqlalchemy.orm import Session
@@ -215,6 +216,7 @@ def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, ph
     command.downgrade(CONFIG, "0041_provider_connections")
     assert "provider_compatibility" not in inspect(engine).get_table_names()
     assert "provider_capability_results" not in inspect(engine).get_table_names()
+    assert "removed_at" not in {c["name"] for c in inspect(engine).get_columns("provider_groups")}
     with Session(engine) as s:
         # The checkout/executor paths record nothing on an older schema (upgrade window).
         assert not provider_compatibility.schema_ready(s)
@@ -228,6 +230,38 @@ def test_0042_provider_compatibility_round_trip_and_guarded_downgrade(engine, ph
             ),
             {"id": connection_id},
         )
+    with pytest.raises(DBAPIError, match="ck_capability_scope"), engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO provider_capability_results (connection_id, capability, scope, "
+                "status, endpoint, secret_ref, checked_at) "
+                "VALUES (:id, 'modify', '9', 'compatible', 'x', 'y', now())"
+            ),
+            {"id": connection_id},
+        )
+    with engine.begin() as c:
+        # A WRITE capability result from a real outcome (no version gate is stored).
+        c.execute(
+            text(
+                "INSERT INTO provider_capability_results (connection_id, capability, status, "
+                "error_code, endpoint, secret_ref, checked_at, adapter_contract, restricted_at) "
+                "VALUES (:id, 'create', 'incompatible', 'request_rejected', 'x', 'y', now(), "
+                "'2026-11-04', now())"
+            ),
+            {"id": connection_id},
+        )
+        c.execute(
+            text(
+                "INSERT INTO provider_groups (id, provider_connection_id, external_id, name, "
+                "enabled, removed_at) VALUES (gen_random_uuid(), :id, '9', 'Gone', false, now())"
+            ),
+            {"id": connection_id},
+        )
+    with pytest.raises(DBAPIError, match="forward recovery"):
+        command.downgrade(CONFIG, "0041_provider_connections")
+    assert version(engine) == head
+    with engine.begin() as c:
+        c.execute(text("UPDATE provider_groups SET removed_at = NULL"))
     with Session(engine) as s, s.begin():
         record_admin_action(
             s,

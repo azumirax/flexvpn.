@@ -172,18 +172,18 @@ async def refresh_groups(
 
     origin, secret_ref = connection.endpoint, connection.secret_ref
     adapter = factory(origin, secret_ref)
-    # Issue #83: the reported version is recorded as metadata and never refuses the refresh;
-    # `system.read` is a separate capability, so its absence does not block `groups.read`.
-    results: dict[str, compat.Result] = {}
+    # Issue #83: group synchronization is separate from the API compatibility check (its own
+    # attempt/success times and error). The reported version is recorded as metadata and never
+    # refuses the sync; a missing `system.read` scope does not block `groups.read`.
     version: str | None = None
     try:
         version = (await adapter.health()).version
-        results["system"] = ("compatible", None)
     except ProviderError as error:
-        results["system"] = compat.failure(error)
-        if results["system"][1] in compat.TRANSIENT:
+        if compat.sanitized(error) in compat.TRANSIENT:
             # Unreachable or rate limited: no further burst; stored groups stay unchanged.
-            compat.record_detached(session, connection_id, origin, secret_ref, results, None)
+            compat.record_sync_failure(
+                session, connection_id, origin, secret_ref, compat.sanitized(error), None
+            )
             raise
     found = {}
     offset = 0
@@ -207,10 +207,10 @@ async def refresh_groups(
         else:
             raise ProviderError(Code.MALFORMED_RESPONSE)
     except ProviderError as error:
-        results["groups"] = compat.failure(error)
-        compat.record_detached(session, connection_id, origin, secret_ref, results, version)
+        compat.record_sync_failure(
+            session, connection_id, origin, secret_ref, compat.sanitized(error), version
+        )
         raise
-    results["groups"] = ("compatible", None)
     connection = session.get(ProviderConnection, connection_id, populate_existing=True)
     if (
         connection is None
@@ -224,23 +224,43 @@ async def refresh_groups(
             select(ProviderGroup)
             .where(ProviderGroup.provider_connection_id == connection_id)
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     }
     now = datetime.now(UTC)
+    removed: list[ProviderGroup] = []
+    restored: list[tuple[ProviderGroup, datetime]] = []
     for external_id, descriptor in found.items():
         row = rows.get(external_id)
         if row is None:
             row = ProviderGroup(provider_connection_id=connection_id, external_id=external_id)
             rows[external_id] = row
             session.add(row)
+        elif row.removed_at is not None:
+            # Listed again: its state is the panel's now; plans an admin disabled stay disabled.
+            restored.append((row, row.removed_at))
+            row.removed_at = None
         row.name, row.enabled = descriptor.label, descriptor.enabled
         row.verified_at, row.verified_origin = now, origin
     for external_id, row in rows.items():
         if external_id not in found:
+            # Only a complete, validated snapshot of this connection marks a group removed; the
+            # row stays (bindings, orders, history) and only its own plans stop selling.
             row.enabled = False
             row.verified_at, row.verified_origin = now, origin
+            if row.removed_at is None:
+                row.removed_at = now
+                removed.append(row)
     session.flush()
-    compat.record(session, connection, results, version=version, at=now)
+    compat.record_sync(
+        session,
+        connection,
+        at=now,
+        count=len(found),
+        version=version,
+        key_revision=compat._key_revision(adapter),
+    )
+    compat.group_changes(session, connection, removed, restored)
     record_admin_action(
         session,
         actor_admin_id=actor.admin_id,
@@ -329,10 +349,9 @@ async def _allocate_binding(
     """Pick a free 8-character name while nothing was sent, then bind and start atomically.
 
     A name in use locally or at the panel is simply skipped: no create was ever sent with it.
-    Exhaustion, an unreachable panel or an unverified create contract for the version the
-    panel reports now leaves the operation pending (fail-closed, nothing sent).
+    Exhaustion or an unreachable panel leaves the operation pending (fail-closed).
     """
-    await adapter.require_write("create")
+    await adapter.health()
     group = await adapter.read_group(group_external_id)
     if not group.enabled or group.external_id != group_external_id:
         raise ProviderError(Code.INVALID_REQUEST)
@@ -599,8 +618,10 @@ async def _execute_operation(
             if op.operation_type != "provision" or op.status != "pending":
                 raise ValueError("Controlled provider binding required")
             connection, group_external_id = _bindable(session, sub)
+            create_group = group_external_id
         else:
             assert binding is not None
+            create_group = binding.group_external_id
             bound = session.get(ProviderConnection, binding.provider_connection_id)
             if (
                 bound is None
@@ -626,257 +647,259 @@ async def _execute_operation(
             and paid_mutations.affected_later_reenable(session, sub)
         )
     adapter = factory(endpoint, secret_ref)
-    if previous == "pending":
-        # Issue #83: before a new intent starts, the version this connection reports now must be
-        # trusted for the write it needs. Otherwise the operation stays pending (queued, retried
-        # with backoff; paid orders reach manual review): nothing sent, nothing charged again.
-        await _write_preflight(
-            engine,
-            adapter,
-            connection_id,
-            endpoint,
-            secret_ref,
-            write_capabilities(op.operation_type, pending_renewal=pending_renewal),
-        )
-        if not allocate:
-            with Session(engine) as session, session.begin():
-                _, current = subscriptions._locked_operation(session, operation_id)
-                if current.status != "pending":
-                    raise OperationBusy("Provider operation changed before it started")
-                subscriptions.start_operation(session, operation_id)
-    if allocate:
-        # Errors here leave the operation pending; nothing was sent to the panel yet.
-        binding = await _allocate_binding(
-            engine, operation_id, adapter, connection_id, group_external_id
-        )
-    assert binding is not None
-    mutation_possible = previous != "pending"
     try:
+        if previous == "pending":
+            # Issue #83: the panel version never gates a write. Only a capability with a current
+            # recorded real failure on this connection keeps a new intent pending (queued, retried
+            # with backoff; paid orders reach manual review): nothing sent, nothing charged again.
+            _write_preflight(
+                engine,
+                connection_id,
+                write_capabilities(op.operation_type, pending_renewal=pending_renewal),
+                create_group,
+            )
+            if not allocate:
+                with Session(engine) as session, session.begin():
+                    _, current = subscriptions._locked_operation(session, operation_id)
+                    if current.status != "pending":
+                        raise OperationBusy("Provider operation changed before it started")
+                    subscriptions.start_operation(session, operation_id)
         if allocate:
-            # Allocation just read health, the Group and the (absent) account by this name.
-            snapshot = None
-        else:
-            await adapter.health()
-            await _fresh_group(adapter, binding)
-            snapshot = await adapter.find_account(binding.username)
-        if op.operation_type == "provision":
-            mutation_possible = mutation_possible or snapshot is not None
-            assert term is not None
-            if snapshot is None:
-                # The same unique username is used even after a lost response: never a new identity.
+            # Errors here leave the operation pending; nothing was sent to the panel yet.
+            binding = await _allocate_binding(
+                engine, operation_id, adapter, connection_id, group_external_id
+            )
+        assert binding is not None
+        mutation_possible = previous != "pending"
+        try:
+            if allocate:
+                # Allocation just read health, the Group and the (absent) account by this name.
+                snapshot = None
+            else:
+                await adapter.health()
                 await _fresh_group(adapter, binding)
+                snapshot = await adapter.find_account(binding.username)
+            if op.operation_type == "provision":
+                mutation_possible = mutation_possible or snapshot is not None
+                assert term is not None
+                if snapshot is None:
+                    # The same unique username is used even after a lost response: never a new
+                    # identity.
+                    await _fresh_group(adapter, binding)
+                    if not _paid_selection_safe(engine, operation_id):
+                        return
+                    try:
+                        mutation_possible = True
+                        snapshot = await adapter.create_account(
+                            username=binding.username,
+                            group_id=binding.group_external_id,
+                            traffic_bytes=term.resulting_bytes,
+                            duration_seconds=term.duration_seconds,
+                            ownership_marker=binding.ownership_marker,
+                        )
+                    except ProviderError as error:
+                        if error.code in NOTHING_SENT and previous == "pending":
+                            mutation_possible = False
+                        if error.code != Code.CONFLICT:
+                            raise
+                        snapshot = await adapter.find_account(binding.username)
+                        if snapshot is None:
+                            raise ProviderError(Code.UNCERTAIN_MUTATION) from None
+                _owned(snapshot, binding)
+                snapshot = await adapter.read_account(snapshot.external_id)
+                _owned(snapshot, binding)
+                if (
+                    snapshot.usage.limit_bytes != term.resulting_bytes
+                    or snapshot.on_hold_timeout is not None
+                    or snapshot.state != "on_hold"
+                    or snapshot.expires_at is not None
+                    or snapshot.on_hold_duration_seconds != term.duration_seconds
+                    or snapshot.usage.used_bytes != 0
+                    or snapshot.connection.latest_traffic_at is not None
+                ):
+                    raise ProviderError(Code.UNCERTAIN_MUTATION)
+            elif op.operation_type == "renew" or pending_renewal:
+                if snapshot is None or sub.provider_account_id is None:
+                    raise ProviderError(Code.NOT_FOUND)
+                _owned(snapshot, binding, sub.provider_account_id)
                 if not _paid_selection_safe(engine, operation_id):
                     return
-                try:
+                mutation_possible = True
+                snapshot = await (
+                    paid_mutations.reenable(engine, op, binding, adapter, snapshot)
+                    if pending_renewal
+                    else paid_mutations.renew(engine, op, binding, adapter, snapshot)
+                )
+            elif op.operation_type == "rotate_link":
+                from flexvpn import link_rotation
+
+                if snapshot is None or sub.provider_account_id is None:
+                    raise ProviderError(Code.NOT_FOUND)
+                _owned(snapshot, binding, sub.provider_account_id)
+                if not snapshot.credentials:
+                    raise ProviderError(Code.UNSUPPORTED)
+                with Session(engine) as session, session.begin():
+                    dispatch, baseline = link_rotation.record_baseline(
+                        session, operation_id, snapshot, datetime.now(UTC)
+                    )
+                if dispatch:
+                    # The baseline commit above precedes the only revoke_sub call for this intent.
+                    await _fresh_group(adapter, binding)
                     mutation_possible = True
-                    snapshot = await adapter.create_account(
-                        username=binding.username,
-                        group_id=binding.group_external_id,
-                        traffic_bytes=term.resulting_bytes,
-                        duration_seconds=term.duration_seconds,
-                        ownership_marker=binding.ownership_marker,
-                    )
-                except ProviderError as error:
-                    if error.code in NOTHING_SENT and previous == "pending":
-                        mutation_possible = False
-                    if error.code != Code.CONFLICT:
+                    try:
+                        await adapter.revoke_subscription(snapshot.external_id)
+                    except ProviderError as error:
+                        if error.code in NOTHING_SENT:
+                            mutation_possible = False
                         raise
-                    snapshot = await adapter.find_account(binding.username)
-                    if snapshot is None:
-                        raise ProviderError(Code.UNCERTAIN_MUTATION) from None
-            _owned(snapshot, binding)
-            snapshot = await adapter.read_account(snapshot.external_id)
-            _owned(snapshot, binding)
-            if (
-                snapshot.usage.limit_bytes != term.resulting_bytes
-                or snapshot.on_hold_timeout is not None
-                or snapshot.state != "on_hold"
-                or snapshot.expires_at is not None
-                or snapshot.on_hold_duration_seconds != term.duration_seconds
-                or snapshot.usage.used_bytes != 0
-                or snapshot.connection.latest_traffic_at is not None
-            ):
-                raise ProviderError(Code.UNCERTAIN_MUTATION)
-        elif op.operation_type == "renew" or pending_renewal:
-            if snapshot is None or sub.provider_account_id is None:
-                raise ProviderError(Code.NOT_FOUND)
-            _owned(snapshot, binding, sub.provider_account_id)
-            if not _paid_selection_safe(engine, operation_id):
-                return
-            mutation_possible = True
-            snapshot = await (
-                paid_mutations.reenable(engine, op, binding, adapter, snapshot)
-                if pending_renewal
-                else paid_mutations.renew(engine, op, binding, adapter, snapshot)
-            )
-        elif op.operation_type == "rotate_link":
-            from flexvpn import link_rotation
+                snapshot = await adapter.read_account(sub.provider_account_id)
+                _owned(snapshot, binding, sub.provider_account_id)
+                outcome = link_rotation.verdict(*baseline, snapshot)
+                if outcome == "unchanged" and not dispatch:
+                    raise ProviderError(Code.ROTATION_NOT_APPLIED)
+                if outcome != "rotated":
+                    with Session(engine) as session, session.begin():
+                        link_rotation.note_ambiguous(session, operation_id)
+                    raise ProviderError(Code.UNCERTAIN_MUTATION)
+            elif op.operation_type in ("disable", "enable"):
+                if snapshot is None or sub.provider_account_id is None:
+                    raise ProviderError(Code.NOT_FOUND)
+                _owned(snapshot, binding, sub.provider_account_id)
+                if affected_reenable:
+                    # v5.4.1 cannot clear the retained duration without changing validity.
+                    with Session(engine) as session, session.begin():
+                        from flexvpn.payment_matching import notify
 
-            if snapshot is None or sub.provider_account_id is None:
-                raise ProviderError(Code.NOT_FOUND)
-            _owned(snapshot, binding, sub.provider_account_id)
-            if not snapshot.credentials:
-                raise ProviderError(Code.UNSUPPORTED)
-            with Session(engine) as session, session.begin():
-                dispatch, baseline = link_rotation.record_baseline(
-                    session, operation_id, snapshot, datetime.now(UTC)
-                )
-            if dispatch:
-                # The baseline commit above precedes the only revoke_sub call for this intent.
-                await _fresh_group(adapter, binding)
-                mutation_possible = True
-                try:
-                    await adapter.revoke_subscription(snapshot.external_id)
-                except ProviderError as error:
-                    if error.code in NOTHING_SENT:
-                        mutation_possible = False
-                    raise
-            snapshot = await adapter.read_account(sub.provider_account_id)
-            _owned(snapshot, binding, sub.provider_account_id)
-            outcome = link_rotation.verdict(*baseline, snapshot)
-            if outcome == "unchanged" and not dispatch:
-                raise ProviderError(Code.ROTATION_NOT_APPLIED)
-            if outcome != "rotated":
-                with Session(engine) as session, session.begin():
-                    link_rotation.note_ambiguous(session, operation_id)
-                raise ProviderError(Code.UNCERTAIN_MUTATION)
-        elif op.operation_type in ("disable", "enable"):
-            if snapshot is None or sub.provider_account_id is None:
-                raise ProviderError(Code.NOT_FOUND)
-            _owned(snapshot, binding, sub.provider_account_id)
-            if affected_reenable:
-                # v5.4.1 cannot clear the retained duration without changing validity.
-                with Session(engine) as session, session.begin():
-                    from flexvpn.payment_matching import notify
-
-                    current_sub, _ = subscriptions._locked_operation(session, operation_id)
-                    _observation(session, current_sub, snapshot)
-                    notify(
-                        session,
-                        "provider.reenable_manual_review",
-                        sub.id,
-                        f"provider.reenable_manual_review:{sub.id}",
-                        subscription_id=str(sub.id),
-                        reason="retained_on_hold_duration",
+                        current_sub, _ = subscriptions._locked_operation(session, operation_id)
+                        _observation(session, current_sub, snapshot)
+                        notify(
+                            session,
+                            "provider.reenable_manual_review",
+                            sub.id,
+                            f"provider.reenable_manual_review:{sub.id}",
+                            subscription_id=str(sub.id),
+                            reason="retained_on_hold_duration",
+                        )
+                    raise ProviderError(Code.REENABLE_MANUAL_REVIEW)
+                before = snapshot
+                disabled = op.operation_type == "disable"
+                if not disabled and snapshot.usage.remaining_bytes == 0:
+                    raise ProviderError(Code.INVALID_REQUEST)
+                if (disabled and snapshot.state != "disabled") or (
+                    not disabled and snapshot.state == "disabled"
+                ):
+                    await _fresh_group(adapter, binding)
+                    mutation_possible = True
+                    try:
+                        await adapter.set_disabled(snapshot.external_id, disabled=disabled)
+                    except ProviderError as error:
+                        if error.code in NOTHING_SENT and previous == "pending":
+                            mutation_possible = False
+                        raise
+                snapshot = await adapter.read_account(snapshot.external_id)
+                _owned(snapshot, binding, sub.provider_account_id)
+                expected = (
+                    "disabled"
+                    if disabled
+                    else (
+                        "on_hold"
+                        if sub.activation_at is None
+                        else "expired"
+                        if sub.expiry_at and sub.expiry_at <= snapshot.observed_at
+                        else "active"
                     )
-                raise ProviderError(Code.REENABLE_MANUAL_REVIEW)
-            before = snapshot
-            disabled = op.operation_type == "disable"
-            if not disabled and snapshot.usage.remaining_bytes == 0:
-                raise ProviderError(Code.INVALID_REQUEST)
-            if (disabled and snapshot.state != "disabled") or (
-                not disabled and snapshot.state == "disabled"
-            ):
-                await _fresh_group(adapter, binding)
-                mutation_possible = True
-                try:
-                    await adapter.set_disabled(snapshot.external_id, disabled=disabled)
-                except ProviderError as error:
-                    if error.code in NOTHING_SENT and previous == "pending":
-                        mutation_possible = False
-                    raise
-            snapshot = await adapter.read_account(snapshot.external_id)
-            _owned(snapshot, binding, sub.provider_account_id)
-            expected = (
-                "disabled"
-                if disabled
-                else (
-                    "on_hold"
-                    if sub.activation_at is None
-                    else "expired"
-                    if sub.expiry_at and sub.expiry_at <= snapshot.observed_at
-                    else "active"
                 )
-            )
-            if (
-                snapshot.state != expected
-                or snapshot.expires_at != before.expires_at
-                or snapshot.usage.limit_bytes != before.usage.limit_bytes
-            ):
-                raise ProviderError(Code.UNCERTAIN_MUTATION)
-        else:
-            raise ProviderError(Code.UNSUPPORTED)
-    except ProviderError as error:
+                if (
+                    snapshot.state != expected
+                    or snapshot.expires_at != before.expires_at
+                    or snapshot.usage.limit_bytes != before.usage.limit_bytes
+                ):
+                    raise ProviderError(Code.UNCERTAIN_MUTATION)
+            else:
+                raise ProviderError(Code.UNSUPPORTED)
+        except ProviderError as error:
+            with Session(engine) as session, session.begin():
+                _, current = subscriptions._locked_operation(
+                    session, operation_id, check_beneficiary=False
+                )
+                if current.status not in ("running", "uncertain"):
+                    return
+                # Reads and lost-response conflicts cannot prove an earlier write did not happen.
+                definitive = (
+                    not mutation_possible
+                    and previous == "pending"
+                    and error.code
+                    in (
+                        Code.INVALID_REQUEST,
+                        Code.AUTH_CONFIGURATION,
+                        Code.PERMISSION_DENIED,
+                        Code.UNSUPPORTED,
+                        Code.REENABLE_MANUAL_REVIEW,
+                    )
+                )
+                if error.code == Code.REENABLE_MANUAL_REVIEW and affected_reenable:
+                    # This proven lifecycle never dispatches a write, including on recovery.
+                    definitive = True
+                if error.code == Code.ROTATION_NOT_APPLIED:
+                    # Read-back after a lost response proves no credential changed.
+                    definitive = True
+                if error.code == Code.RENEWAL_MANUAL_REVIEW:
+                    from flexvpn.models import PaidMutationDispatch
+
+                    definitive = session.get(PaidMutationDispatch, (operation_id, "renew")) is None
+                status = (
+                    subscriptions.OperationStatus.FAILED
+                    if definitive
+                    else subscriptions.OperationStatus.UNCERTAIN
+                )
+                if current.status == "running" or status == subscriptions.OperationStatus.FAILED:
+                    subscriptions.record_operation_problem(
+                        session,
+                        operation_id,
+                        status=status,
+                        evidence_ref=f"provider:{operation_id}",
+                        error_code=error.code.value,
+                        reconciled=current.status == "uncertain",
+                    )
+                if definitive:
+                    inventory.finish_manual(session, current.subscription_id, success=False)
+                    if current.operation_type == "rotate_link":
+                        from flexvpn import link_rotation
+
+                        link_rotation.notify(session, current, succeeded=False)
+            raise
         with Session(engine) as session, session.begin():
-            _, current = subscriptions._locked_operation(
-                session, operation_id, check_beneficiary=False
-            )
-            if current.status not in ("running", "uncertain"):
+            current_sub, current_op = subscriptions._locked_operation(session, operation_id)
+            if current_op.status == "succeeded":
                 return
-            # Reads and lost-response conflicts cannot prove an earlier write did not happen.
-            definitive = (
-                not mutation_possible
-                and previous == "pending"
-                and error.code
-                in (
-                    Code.INVALID_REQUEST,
-                    Code.AUTH_CONFIGURATION,
-                    Code.PERMISSION_DENIED,
-                    Code.UNSUPPORTED,
-                    Code.REENABLE_MANUAL_REVIEW,
-                )
-            )
-            if error.code == Code.REENABLE_MANUAL_REVIEW and affected_reenable:
-                # This proven lifecycle never dispatches a write, including on recovery.
-                definitive = True
-            if error.code == Code.ROTATION_NOT_APPLIED:
-                # Read-back after a lost response proves no credential changed.
-                definitive = True
-            if error.code == Code.RENEWAL_MANUAL_REVIEW:
-                from flexvpn.models import PaidMutationDispatch
-
-                definitive = session.get(PaidMutationDispatch, (operation_id, "renew")) is None
-            status = (
-                subscriptions.OperationStatus.FAILED
-                if definitive
-                else subscriptions.OperationStatus.UNCERTAIN
-            )
-            if current.status == "running" or status == subscriptions.OperationStatus.FAILED:
-                subscriptions.record_operation_problem(
-                    session,
+            observation = _observation(session, current_sub, snapshot)
+            paid_mutations.retain_result(session, current_sub, current_op, snapshot, observation)
+            subscriptions.apply_verified_operation_success(
+                session,
+                VerifiedOperationSuccess(
                     operation_id,
-                    status=status,
-                    evidence_ref=f"provider:{operation_id}",
-                    error_code=error.code.value,
-                    reconciled=current.status == "uncertain",
-                )
-            if definitive:
-                inventory.finish_manual(session, current.subscription_id, success=False)
-                if current.operation_type == "rotate_link":
-                    from flexvpn import link_rotation
+                    binding.provider_connection_id,
+                    snapshot.external_id,
+                    snapshot.observed_at,
+                    str(observation.id),
+                    reconciled=current_op.status == "uncertain",
+                ),
+            )
+            if current_op.operation_type == "rotate_link":
+                from flexvpn import link_rotation
 
-                    link_rotation.notify(session, current, succeeded=False)
-        raise
-    with Session(engine) as session, session.begin():
-        current_sub, current_op = subscriptions._locked_operation(session, operation_id)
-        if current_op.status == "succeeded":
-            return
-        observation = _observation(session, current_sub, snapshot)
-        paid_mutations.retain_result(session, current_sub, current_op, snapshot, observation)
-        subscriptions.apply_verified_operation_success(
-            session,
-            VerifiedOperationSuccess(
-                operation_id,
-                binding.provider_connection_id,
-                snapshot.external_id,
-                snapshot.observed_at,
-                str(observation.id),
-                reconciled=current_op.status == "uncertain",
-            ),
-        )
-        if current_op.operation_type == "rotate_link":
-            from flexvpn import link_rotation
-
-            link_rotation.notify(session, current_op, succeeded=True)
-        else:
-            inventory.finish_manual(session, current_sub.id, success=True)
-        soon = datetime.now(UTC) + timedelta(seconds=60)
-        poll = session.get(ProviderPoll, current_sub.id, with_for_update=True)
-        if poll is None:
-            session.add(ProviderPoll(subscription_id=current_sub.id, next_poll_at=soon))
-        elif poll.next_poll_at > soon:
-            # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
-            poll.next_poll_at = soon
+                link_rotation.notify(session, current_op, succeeded=True)
+            else:
+                inventory.finish_manual(session, current_sub.id, success=True)
+            soon = datetime.now(UTC) + timedelta(seconds=60)
+            poll = session.get(ProviderPoll, current_sub.id, with_for_update=True)
+            if poll is None:
+                session.add(ProviderPoll(subscription_id=current_sub.id, next_poll_at=soon))
+            elif poll.next_poll_at > soon:
+                # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
+                poll.next_poll_at = soon
+    finally:
+        _record_outcomes(engine, adapter, connection_id, endpoint, secret_ref)
 
 
 # A write request that was refused this way was never applied by the panel.
@@ -884,7 +907,7 @@ NOTHING_SENT = (
     Code.INVALID_REQUEST,
     Code.AUTH_CONFIGURATION,
     Code.PERMISSION_DENIED,
-    Code.WRITE_UNVERIFIED,
+    Code.CAPABILITY_RESTRICTED,
 )
 
 
@@ -901,25 +924,35 @@ def write_capabilities(operation_type: str, *, pending_renewal: bool = False) ->
     }.get(operation_type, ())
 
 
-async def _write_preflight(
+def _write_preflight(
+    engine: Engine, connection_id: UUID, capabilities: tuple[str, ...], group: str | None
+) -> None:
+    from flexvpn.provider_compatibility import require_writable
+
+    if capabilities:
+        require_writable(engine, connection_id, *capabilities, group=group)
+
+
+def _record_outcomes(
     engine: Engine,
     adapter: PasarGuardAdapter,
     connection_id: UUID,
     endpoint: str,
     secret_ref: str,
-    capabilities: tuple[str, ...],
 ) -> None:
-    from flexvpn.provider_compatibility import note_version
+    """Keep what this operation proved about the panel: the version it reported (metadata)
+    and each write's real outcome. Never fails the operation itself."""
+    from flexvpn import provider_compatibility as compat
 
-    if not capabilities:
-        return
     try:
-        version = await adapter.require_write(*capabilities)
-    except ProviderError as error:
-        if error.code == Code.WRITE_UNVERIFIED and error.observed_version is not None:
-            note_version(engine, connection_id, endpoint, secret_ref, error.observed_version)
-        raise
-    note_version(engine, connection_id, endpoint, secret_ref, version)
+        version = getattr(adapter, "observed_version", None)
+        if isinstance(version, str):
+            compat.note_version(engine, connection_id, endpoint, secret_ref, version)
+        events = getattr(adapter, "write_events", None)
+        if isinstance(events, list) and events:
+            compat.record_writes(engine, connection_id, endpoint, secret_ref, events)
+    except Exception:  # noqa: BLE001 - diagnostics must never change the operation's outcome
+        logger.warning("Provider compatibility outcome not recorded", exc_info=True)
 
 
 def _paid_selection_safe(engine: Engine, operation_id: UUID) -> bool:

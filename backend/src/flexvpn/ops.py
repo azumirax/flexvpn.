@@ -239,7 +239,10 @@ class Executor:
         ):
             # Read-only, one connection at a time; due rows carry their own TTL and backoff.
             self._compat_due_at = time.monotonic() + COMPAT_SWEEP
-            due = await asyncio.to_thread(provider_compatibility.due_connections, self.engine)
+            # A key rotated in the same slot (local keyed digest, no request) is checked first.
+            due = await asyncio.to_thread(
+                provider_compatibility.due_connections, self.engine, 1, self.factory
+            )
             if due and active():
                 self._compat = self._spawn(f"compat:{due[0]}", self._check(due[0]))
                 started += 1

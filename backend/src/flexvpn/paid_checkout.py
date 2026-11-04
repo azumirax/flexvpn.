@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -29,6 +30,7 @@ from flexvpn.models import (
     ServiceOrder,
     Subscription,
 )
+from flexvpn.provider_compatibility import require_writable
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
 from flexvpn.provisioning import AdapterFactory, runtime_adapter, same_panel
 
@@ -216,9 +218,20 @@ async def verify(
     # The read transaction and its connection are closed before any provider I/O.
     adapter = factory(selection.endpoint, selection.secret_ref)
     try:
-        # Issue #83: before any payment, the version this panel reports now must be trusted for
-        # the write this order needs; otherwise the sale stays closed (nothing charged).
-        await adapter.require_write("modify" if renewal else "create")
+        # Issue #83: the reported version is metadata and never closes a sale; a missing
+        # `system.read` scope neither. Only a real recorded failure of the write this order
+        # needs, on this connection, closes this plan's sale before any money is taken.
+        try:
+            await adapter.health()
+        except ProviderError as error:
+            if error.code != ProviderErrorCode.PERMISSION_DENIED:
+                raise
+        await asyncio.to_thread(
+            partial(require_writable, group=selection.group_external_id),
+            engine,
+            selection.provider_connection_id,
+            "modify" if renewal else "create",
+        )
         group = await adapter.read_group(selection.group_external_id)
         if group.external_id != selection.group_external_id or not group.enabled:
             raise ProviderError(ProviderErrorCode.CONFLICT)

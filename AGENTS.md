@@ -192,8 +192,8 @@ python3 -I scripts/docs/check_links.py
   access), `test_live_provisioning.py` (deterministic transport, no duplicate accounts),
   `test_paid_provider_contract.py` (renewal states), `test_subscriptions.py` (On Hold and first
   use), `test_paid_renewal_recovery.py` and `test_issue83_compatibility.py` (version metadata,
-  per-capability reads, write gate). Installer or manager changes run every server-tool
-  check listed under Commands.
+  per-capability reads and write restrictions, group sync and removal). Installer or manager
+  changes run every server-tool check listed under Commands.
 - Every bug fix gets a regression test where feasible. Never edit unrelated tests or expected
   outputs to get green.
 - CI evidence counts for the exact commit it ran on. A green run on an identical tree is

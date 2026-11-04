@@ -59,7 +59,8 @@ const READ = [
   // candidates and the cutover delivery queue.
   "providers/secret-slots", "providers/connections/{id}/cutover", "providers/connections/{id}/removal",
   "providers/connections/{id}/plan-copies", "providers/cutover-holds",
-  // Issue #83: per-connection compatibility (version metadata, READ results, WRITE trust).
+  // Issue #83: per-connection compatibility (version metadata, READ results, WRITE state from real
+  // outcomes, group sync).
   "providers/compatibility",
 ].map(re);
 
@@ -71,6 +72,7 @@ const WRITE = [
   "catalog/categories/{id}/products", "catalog/products/{id}/details",
   "catalog/products/{id}/state", "catalog/products/{id}/versions", "inventory/{id}",
   "providers/connections/{id}/groups/refresh", "providers/connections/{id}/compatibility/check",
+  "providers/connections/{id}/compatibility/{event}/clear",
   "provisioning-profiles", "test-offers",
   "test-offers/{id}/versions", "test-offers/{id}/users/{id2}/reset",
   "test-offers/users/{id}/reset-all", "customer-controls/users/{id}/block",

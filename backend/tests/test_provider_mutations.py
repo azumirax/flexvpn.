@@ -9,25 +9,13 @@ from test_pasarguard import USER, adapter
 
 from flexvpn.providers.base import ProviderError
 
-SYSTEM = "/api/system/resources"
-
-
-def writer(handler, **kwargs):
-    """A v5.4.1 panel: every write first re-reads the version (Issue #83 write gate)."""
-
-    def serve(request):
-        if request.method == "GET" and request.url.path == SYSTEM:
-            return httpx.Response(200, json={"version": "5.4.1", "uptime_seconds": 42})
-        return handler(request)
-
-    return adapter(serve, **kwargs)
-
 
 @pytest.mark.parametrize(
     "status,code",
     [
         (400, "invalid_request"),
         (401, "auth_configuration"),
+        # Issue #83: a missing API-key scope is distinct from a rejected key; neither retries.
         (403, "permission_denied"),
         (404, "not_found"),
         (409, "conflict"),
@@ -45,7 +33,7 @@ def test_writes_never_retry_or_disclose_provider_errors(status, code):
         return httpx.Response(status, text="private upstream error")
 
     with pytest.raises(ProviderError, match=code) as error:
-        asyncio.run(writer(handler).set_disabled("12", disabled=True))
+        asyncio.run(adapter(handler).set_disabled("12", disabled=True))
     assert len(requests) == 1
     assert "private" not in str(error.value)
 
@@ -63,7 +51,7 @@ def test_ambiguous_write_requires_reconciliation(failure):
         return httpx.Response(200, content=b"x" * (2048 if failure == "oversized" else 1))
 
     with pytest.raises(ProviderError, match="uncertain_mutation"):
-        asyncio.run(writer(handler, max_response_bytes=1024).set_disabled("12", disabled=True))
+        asyncio.run(adapter(handler, max_response_bytes=1024).set_disabled("12", disabled=True))
     assert len(requests) == 1
 
 
@@ -80,7 +68,7 @@ def test_exact_create_request_seconds_no_reset_and_ownership():
         return httpx.Response(201, json={**USER, "username": body["username"], "note": marker})
 
     snapshot = asyncio.run(
-        writer(handler).create_account(
+        adapter(handler).create_account(
             username="fx_test",
             group_id="7",
             traffic_bytes=1000,
@@ -135,7 +123,7 @@ def test_exact_by_id_transitions_terms_and_cleanup():
         )
         return httpx.Response(204) if request.method == "DELETE" else httpx.Response(200, json=USER)
 
-    client = writer(handler)
+    client = adapter(handler)
     asyncio.run(client.set_disabled("12", disabled=False))
     asyncio.run(client.set_on_hold_for_test("12", duration_seconds=3600))
     when = datetime(2027, 1, 1, tzinfo=UTC)

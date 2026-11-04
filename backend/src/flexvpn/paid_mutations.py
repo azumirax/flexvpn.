@@ -31,6 +31,7 @@ from flexvpn.paid_provider_contract import (
     verify_reenable,
     verify_renewal,
 )
+from flexvpn.provider_compatibility import require_writable
 from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError, VerifiedUsageObservation
 from flexvpn.providers.base import ProviderErrorCode as Code
 from flexvpn.providers.pasarguard import PasarGuardAdapter
@@ -242,8 +243,9 @@ async def renew(
         return snapshot
     if intent.state == "active":
         await _fresh_group(adapter, binding)
-        # Issue #83: verified write contract first, so a refused write never records a dispatch.
-        await adapter.require_write("modify")
+        # Issue #83: only a capability with a recorded real failure on this connection is
+        # refused, before any dispatch is recorded (nothing sent).
+        require_writable(engine, binding.provider_connection_id, "modify")
         intent = _active_dispatch(engine, operation, binding, snapshot)
         await adapter.renew_account(
             snapshot.external_id,
@@ -272,7 +274,7 @@ async def renew(
     ):
         raise ProviderError(Code.CONFLICT)
     await _fresh_group(adapter, binding)
-    await adapter.require_write("modify")
+    require_writable(engine, binding.provider_connection_id, "modify")
     _dispatch(engine, operation, "renew")
     await adapter.renew_account(
         snapshot.external_id,
@@ -327,7 +329,7 @@ async def reenable(
         return snapshot
     if not staged:
         await _fresh_group(adapter, binding)
-        await adapter.require_write("next_plan", "activate_next")
+        require_writable(engine, binding.provider_connection_id, "next_plan", "activate_next")
         _dispatch(engine, operation, "stage")
         await adapter.stage_disabled_renewal_activation(
             snapshot.external_id,
@@ -339,7 +341,7 @@ async def reenable(
     if not staged_reenable_matches(intent, snapshot):
         raise ProviderError(Code.UNCERTAIN_MUTATION)
     await _fresh_group(adapter, binding)
-    await adapter.require_write("activate_next")
+    require_writable(engine, binding.provider_connection_id, "activate_next")
     dispatched_at = _dispatch(engine, operation, "activate")
     await adapter.activate_disabled_renewal(snapshot.external_id)
     result = await adapter.read_account(snapshot.external_id)

@@ -85,13 +85,6 @@ class Panel:
     async def health(self):
         return ProviderHealth("5.4.1", 1)
 
-    async def require_write(self, *capabilities):
-        # Issue #83: the real adapter checks the observed version against the contract registry.
-        from flexvpn.providers.compatibility import check_write
-
-        check_write("5.4.1", *capabilities)
-        return "5.4.1"
-
     async def read_group(self, external_id):
         return ProviderGroupDescriptor(external_id, "g", True)
 
@@ -338,8 +331,6 @@ def test_adapter_calls_by_id_revoke_sub_once_and_parses_credential_digests():
 
     def handler(request):
         calls.append((request.method, request.url.path))
-        if request.url.path == "/api/system/resources":
-            return httpx.Response(200, json={"version": "5.4.1", "uptime_seconds": 1})
         payload = {
             **USER,
             "proxy_settings": {
@@ -352,15 +343,12 @@ def test_adapter_calls_by_id_revoke_sub_once_and_parses_credential_digests():
         return httpx.Response(200, json=payload)
 
     snapshot = asyncio.run(adapter(handler).revoke_subscription("12"))
-    # Issue #83: one version read (write precondition), then exactly one revoke_sub.
-    assert calls == [("GET", "/api/system/resources"), ("POST", "/api/user/by-id/12/revoke_sub")]
+    assert calls == [("POST", "/api/user/by-id/12/revoke_sub")]
     names = [name for name, _ in snapshot.credentials]
     assert names == ["vmess", "vless", "trojan", "shadowsocks"]
     assert "t-secret" not in repr(snapshot) and "t-secret" not in str(snapshot.credentials)
 
     def timeout(request):
-        if request.url.path == "/api/system/resources":
-            return httpx.Response(200, json={"version": "5.4.1", "uptime_seconds": 1})
         raise httpx.ReadTimeout("slow", request=request)
 
     with pytest.raises(ProviderError) as error:

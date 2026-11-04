@@ -103,17 +103,22 @@ export function setupSteps({ connections, groups, profiles }: SetupInput): Setup
   ];
 }
 
-// Issue #83: per-connection compatibility. The reported panel version is metadata; each READ is
-// judged by its own validated response, and WRITE trust comes only from the reviewed contract
-// registry on the server (enforced again before every write). Mirrors `provider_compatibility.view`.
+// Issue #83: per-connection compatibility. The reported panel version is metadata only and never
+// gates anything; each READ is judged by its own validated response, and a WRITE is sent normally
+// unless a real failure was recorded for that capability on that connection. The API check and the
+// group synchronization are separate, each with its own times and error. Mirrors
+// `provider_compatibility.view`.
 export type CapabilityStatus = "compatible" | "incompatible" | "permission_denied" | "unavailable" | "not_tested" | "stale";
+export type WriteState = "allowed" | "working" | "restricted";
 export interface CapabilityResult { capability: string; status: CapabilityStatus; error_code: string | null; checked_at?: string | null; last_success_at?: string | null; stale?: boolean }
+export interface WriteResult { capability: string; status: WriteState; error_code: string | null; restricted_at: string | null; restricted_groups: string[]; last_success_at: string | null; blocked_plans: string[] }
+export interface GroupSync { attempt_at: string | null; success_at: string | null; error_code: string | null; count: number | null }
+export interface RemovedGroup { id: string; name: string; external_id: string; removed_at: string; plans: string[] }
 export interface Compatibility {
   connection_id: string;
   observed_version: string | null;
   normalized_version: string | null;
-  read_contract_reviewed: boolean;
-  write_basis: string | null;
+  source_reviewed: boolean;
   version_observed_at: string | null;
   previous_version: string | null;
   version_changed_at: string | null;
@@ -123,7 +128,9 @@ export interface Compatibility {
   next_check_at: string | null;
   stale: boolean;
   reads: CapabilityResult[];
-  writes: CapabilityResult[];
+  writes: WriteResult[];
+  sync: GroupSync;
+  removed_groups: RemovedGroup[];
 }
 
 export const CAPABILITY_LABELS: Record<string, string> = {
@@ -150,22 +157,24 @@ export const READ_STATUS: Record<CapabilityStatus, { text: string; tone: "good" 
   stale: { text: "قدیمی؛ دوباره بررسی شود", tone: "warn" },
 };
 
-export const WRITE_STATUS: Record<string, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
-  compatible: { text: "مجاز (قرارداد تأییدشده)", tone: "good" },
-  not_tested: { text: "تأییدنشده؛ ارسال نمی‌شود", tone: "warn" },
-  stale: { text: "قدیمی؛ پیش از ارسال دوباره بررسی می‌شود", tone: "warn" },
+export const WRITE_STATUS: Record<WriteState, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
+  allowed: { text: "فعال (عادی)", tone: "good" },
+  working: { text: "فعال؛ آخرین بار موفق", tone: "good" },
+  restricted: { text: "متوقف پس از خطای واقعی", tone: "bad" },
 };
 
 export const COMPAT_DETAIL: Record<string, string> = {
   no_sample: "نمونه‌ای برای آزمایش وجود ندارد.",
   sample_missing: "حساب نمونه در پنل پیدا نشد.",
-  unknown_write_capability: "قرارداد نوشتن برای این نسخه تأیید نشده است.",
+  missing_group: "گروه نمونه در پنل وجود ندارد (حذف گروه، نه ناسازگاری API).",
+  request_rejected: "پنل درخواست را رد کرد (۴۰۰/۴۲۲)؛ چیزی ساخته یا تغییر داده نشد.",
+  capability_restricted: "این عملیات روی این پنل موقتاً متوقف است.",
   missing_scope: "کلید API این مجوز را ندارد.",
   auth_configuration: "کلید یا تنظیم سرور پذیرفته نشد.",
   schema_incompatible: "ساختار پاسخ با قرارداد یکی نیست.",
   unexpected_status: "پاسخ غیرمنتظره.",
   endpoint_not_found: "این بخش API پیدا نشد.",
-  identity_mismatch: "حساب نمونه با سابقهٔ FlexVPN یکی نیست.",
+  identity_mismatch: "حساب نمونه با سابقهٔ ربات یکی نیست.",
   rate_limited: "محدودیت تعداد درخواست.",
   panel_unreachable: "پنل در دسترس نبود.",
 };
@@ -179,32 +188,33 @@ export function readStatus(status: string) {
 }
 
 export function writeStatus(status: string) {
-  return WRITE_STATUS[status] ?? WRITE_STATUS.not_tested;
+  return WRITE_STATUS[status as WriteState] ?? WRITE_STATUS.allowed;
 }
 
 export function compatDetail(code: string | null | undefined): string | null {
   return code ? (COMPAT_DETAIL[code] ?? null) : null;
 }
 
-// The groups list shown is the last stored snapshot. It is "confirmed" only when the latest groups
-// read succeeded and is current; otherwise it is labeled as stored and unconfirmed (never shown as
-// verified after a failed refresh or a panel update).
-export function groupsSnapshot(view: Compatibility | undefined): { confirmed: boolean; refreshedAt: string | null; note: string | null } {
-  const groups = view?.reads.find((item) => item.capability === "groups");
-  const refreshedAt = groups?.last_success_at ?? null;
-  if (!groups || groups.status === "not_tested") return { confirmed: false, refreshedAt, note: null };
-  if (groups.status === "compatible") return { confirmed: true, refreshedAt, note: null };
-  if (groups.status === "stale") return { confirmed: false, refreshedAt, note: view?.version_changed_at ? "وضعیت ذخیره‌شده؛ پس از تغییر نسخهٔ پنل تأیید نشده است." : "وضعیت ذخیره‌شده؛ به‌تازگی تأیید نشده است." };
-  return { confirmed: false, refreshedAt, note: "وضعیت ذخیره‌شده؛ آخرین تلاش برای به‌روزرسانی ناموفق بود و تأیید نشده است." };
+// The groups list shown is the last stored snapshot of a COMPLETE synchronization. It is "confirmed"
+// only when the latest sync attempt succeeded; the API check (first page only) never confirms it.
+// After a failed sync the stored groups stay and are labeled as stored and unconfirmed.
+export function groupsSnapshot(view: Compatibility | undefined): { confirmed: boolean; refreshedAt: string | null; attemptAt: string | null; note: string | null } {
+  const sync = view?.sync;
+  const refreshedAt = sync?.success_at ?? null;
+  const attemptAt = sync?.attempt_at ?? null;
+  if (!sync || !attemptAt) return { confirmed: false, refreshedAt, attemptAt, note: null };
+  if (sync.error_code) return { confirmed: false, refreshedAt, attemptAt, note: "وضعیت ذخیره‌شده؛ آخرین همگام‌سازی ناموفق بود و گروه‌ها تغییری نکردند." };
+  if (view?.version_changed_at && refreshedAt && refreshedAt < view.version_changed_at) return { confirmed: false, refreshedAt, attemptAt, note: "وضعیت ذخیره‌شده؛ پس از تغییر نسخهٔ پنل هنوز همگام‌سازی نشده است." };
+  return { confirmed: true, refreshedAt, attemptAt, note: null };
 }
 
-// One short headline for the connection, most critical first; nothing sensitive.
+// One short headline for the API check of one connection, most critical first; nothing sensitive.
 export function compatibilityHeadline(view: Compatibility | undefined): { text: string; tone: "good" | "warn" | "neutral" | "bad" } {
+  if (view?.writes.some((item) => item.status === "restricted")) return { text: "یک عملیات روی این پنل متوقف است", tone: "bad" };
   if (!view || !view.checked_at && view.reads.every((item) => item.status === "not_tested")) return { text: "هنوز بررسی نشده", tone: "neutral" };
   const reads = view.reads.filter((item) => item.status !== "not_tested");
   if (reads.some((item) => item.status === "incompatible")) return { text: "بخشی از API ناسازگار است", tone: "bad" };
   if (reads.some((item) => item.status === "permission_denied")) return { text: "کلید API برای بخشی مجوز ندارد", tone: "bad" };
-  if (view.observed_version && view.writes.some((item) => item.status === "not_tested")) return { text: "خواندن مجاز؛ نوشتن برای این نسخه تأییدنشده", tone: "warn" };
   if (view.stale || reads.some((item) => item.status === "stale")) return { text: "نتیجهٔ قدیمی؛ دوباره بررسی شود", tone: "warn" };
   if (reads.some((item) => item.status === "unavailable")) return { text: "پنل موقتاً در دسترس نبود", tone: "warn" };
   return { text: "سازگار", tone: "good" };

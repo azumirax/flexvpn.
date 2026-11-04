@@ -108,7 +108,7 @@ PROVIDER_ERROR = {
     # Issue #83
     "permission_denied": "کلید API مجوز این کار را ندارد",
     "rate_limited": "محدودیت تعداد درخواست پنل",
-    "write_unverified": "قرارداد نوشتن برای نسخهٔ فعلی پنل تأیید نشده (چیزی ارسال نشد)",
+    "capability_restricted": "پس از خطای واقعی پنل موقتاً متوقف است (چیزی ارسال نشد)",
 }
 RESTRICTION = {
     "REFUND_PENDING": "در انتظار بازپرداخت",

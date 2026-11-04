@@ -1,14 +1,16 @@
 """PasarGuard panel adapter (v5.4.1 contract). See docs/PASARGUARD_CONTRACT.md.
 
-Issue #83: the reported version is metadata, never a reason to refuse a read; every response is
-schema-validated. Each write first requires the version observed on this same adapter (one
-connection origin and secret slot) within WRITE_VERSION_TTL to be trusted for that capability
-(`providers.compatibility`), so no caller can send an unverified write.
+Issue #83: the reported version is metadata, never a reason to refuse a read or a write; every
+response is schema-validated. Each write's outcome is appended to `write_events` (capability,
+evidence, the group of a create) so the caller can record real failures for that capability on
+this connection only (`providers.compatibility.write_evidence`); nothing here reads the version
+before a write.
 """
 
 import asyncio
 import contextlib
 import hashlib
+import hmac
 import ipaddress
 import random
 import re
@@ -39,7 +41,7 @@ from flexvpn.providers.base import (
 from flexvpn.providers.base import (
     ProviderErrorCode as Code,
 )
-from flexvpn.providers.compatibility import check_write, valid_version_text
+from flexvpn.providers.compatibility import valid_version_text, write_evidence
 
 Count = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
 ID = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
@@ -194,9 +196,6 @@ WRITE_TIMEOUT = httpx.Timeout(10, connect=3)
 # (RATE_LIMITED with the hint) so the caller's own backoff schedules the next attempt.
 RETRY_AFTER_CAP = 5.0
 RETRY_AFTER_MAX_HINT = 3600.0
-# A write reuses the version this adapter observed at most this long ago; otherwise it reads
-# /api/system/resources again first.
-WRITE_VERSION_TTL = 30.0
 
 
 def retry_after_seconds(value: str | None, now: datetime | None = None) -> float | None:
@@ -277,10 +276,25 @@ class PasarGuardAdapter:
         self._shared = client
         # (raw reported version, monotonic time) of this adapter's latest health read.
         self._observed: tuple[str, float] | None = None
+        # (capability, status, sanitized code, group of a create) of each write that proved
+        # something; the group lets a rejected create stop only that group's plans.
+        self.write_events: list[tuple[str, str, str | None, str | None]] = []
 
     @property
     def observed_version(self) -> str | None:
         return self._observed[0] if self._observed else None
+
+    @property
+    def key_revision(self) -> str | None:
+        """A short keyed digest identifying which key this slot holds now, so a rotated key in
+        the same slot makes earlier results stale. Not reversible and never the key: 48 bits of
+        HMAC-SHA256 keyed by the slot name. None when the slot is not configured."""
+        try:
+            raw = self._credential()
+        except ProviderError:
+            return None
+        key = f"flexvpn-key-revision:{self._secret_ref}".encode()
+        return hmac.new(key, raw.encode(), hashlib.sha256).hexdigest()[:12]
 
     @contextlib.asynccontextmanager
     async def _client(self, timeout: httpx.Timeout) -> AsyncIterator[httpx.AsyncClient]:
@@ -383,23 +397,6 @@ class PasarGuardAdapter:
             raise ProviderError(Code.MALFORMED_RESPONSE)
         self._observed = (result.version, time.monotonic())
         return ProviderHealth(result.version, result.uptime_seconds)
-
-    async def require_write(self, *capabilities: str) -> str:
-        """Precondition of every write: the version this adapter observed within
-        WRITE_VERSION_TTL (read again otherwise) is trusted for each capability. Any failure
-        is WRITE_UNVERIFIED, raised before a write request exists."""
-        observed = self._observed
-        if observed is None or time.monotonic() - observed[1] > WRITE_VERSION_TTL:
-            try:
-                await self.health()
-            except ProviderError as error:
-                raise ProviderError(
-                    Code.WRITE_UNVERIFIED, reason=error.code, retry_after=error.retry_after
-                ) from None
-            observed = self._observed
-        assert observed is not None
-        check_write(observed[0], *capabilities)
-        return observed[0]
 
     async def list_groups(self, *, offset: int = 0, limit: int = 100) -> ProviderGroupPage:
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
@@ -519,8 +516,31 @@ class PasarGuardAdapter:
         expected: int,
         *,
         capability: str,
+        group: str | None = None,
     ) -> _User | None:
-        await self.require_write(capability)
+        try:
+            result = await self._send(method, path, payload, expected)
+        except ProviderError as error:
+            self._evidence(capability, error, group)
+            raise
+        self._evidence(capability, None, group)
+        return result
+
+    def _evidence(
+        self, capability: str, error: ProviderError | None, group: str | None = None
+    ) -> None:
+        """Keep the latest outcome per capability (and create group) that proves something."""
+        evidence = write_evidence(error)
+        if evidence is None:
+            return
+        self.write_events = [
+            event for event in self.write_events if (event[0], event[3]) != (capability, group)
+        ]
+        self.write_events.append((capability, *evidence, group))
+
+    async def _send(
+        self, method: str, path: str, payload: dict[str, object] | None, expected: int
+    ) -> _User | None:
         raw = self._credential()
         try:
             async with asyncio.timeout(20), self._client(WRITE_TIMEOUT) as client:
@@ -545,7 +565,8 @@ class PasarGuardAdapter:
                     if status == 409:
                         raise ProviderError(Code.CONFLICT)
                     if status in (400, 422):
-                        raise ProviderError(Code.INVALID_REQUEST)
+                        # The panel itself refused this request; nothing was applied.
+                        raise ProviderError(Code.INVALID_REQUEST, reason="panel")
                     if status != expected:
                         raise ProviderError(Code.UNCERTAIN_MUTATION)
                     if expected == 204:
@@ -557,7 +578,13 @@ class PasarGuardAdapter:
                         data.extend(chunk)
                         if len(data) > self._max_bytes:
                             raise ProviderError(Code.UNCERTAIN_MUTATION)
-                    return _User.model_validate_json(data)
+                    try:
+                        return _User.model_validate_json(data)
+                    except ValueError:
+                        # The write may have been applied: uncertain, and reconciled by reading.
+                        raise ProviderError(
+                            Code.UNCERTAIN_MUTATION, reason="response_schema"
+                        ) from None
         except (TimeoutError, httpx.RequestError, ValueError):
             raise ProviderError(Code.UNCERTAIN_MUTATION) from None
 
@@ -598,12 +625,15 @@ class PasarGuardAdapter:
             },
             201,
             capability="create",
+            group=group_id,
         )
         assert user is not None
         try:
             return self._snapshot(user, str(user.id))
         except ProviderError:
-            raise ProviderError(Code.UNCERTAIN_MUTATION) from None
+            error = ProviderError(Code.UNCERTAIN_MUTATION, reason="response_schema")
+            self._evidence("create", error, group_id)
+            raise error from None
 
     async def set_disabled(self, external_id: str, *, disabled: bool) -> None:
         self._identity(external_id)
@@ -741,7 +771,14 @@ class PasarGuardAdapter:
             capability="revoke_sub",
         )
         assert user is not None
-        return self._snapshot(user, external_id)
+        try:
+            return self._snapshot(user, external_id)
+        except ProviderError as error:
+            if error.code == Code.MALFORMED_RESPONSE:
+                self._evidence(
+                    "revoke_sub", ProviderError(Code.UNCERTAIN_MUTATION, reason="response_schema")
+                )
+            raise
 
     async def delete_account(self, external_id: str) -> None:
         self._identity(external_id)

@@ -87,6 +87,7 @@ class GroupView(View):
     enabled: bool
     verified_at: datetime | None
     verified_origin: str | None
+    removed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -812,8 +813,9 @@ async def refresh_provider_groups(
 @router.get("/providers/compatibility")
 def provider_compatibility(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
     """Issue #83: per connection, the reported version (metadata), each READ capability's latest
-    result (stale when older, from another origin/slot or before a new version) and the WRITE
-    trust computed from the reviewed registry. Never a key, link or account field."""
+    result (stale when older, from another origin/slot or before a new version), each WRITE
+    capability's state from real outcomes (never from the version), the group synchronization
+    and the groups a complete sync found removed. Never a key, link or account field."""
     from flexvpn import provider_compatibility as compat
 
     require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
@@ -850,6 +852,20 @@ async def check_provider_compatibility(
     connection = session.get(ProviderConnection, connection_id)
     if connection is None:
         raise HTTPException(404, "Record not found")
+    return compat.view(session, connection)
+
+
+@router.post("/providers/connections/{connection_id}/compatibility/{capability}/clear")
+def clear_provider_restriction(
+    connection_id: UUID, capability: str, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    """Allow the next real attempt of one restricted write capability on one connection
+    (audited). Nothing is sent now; 409 capability_not_restricted when there is nothing to clear."""
+    from flexvpn import provider_compatibility as compat
+
+    compat.clear_restriction(session, actor, connection_id, capability)
+    connection = session.get(ProviderConnection, connection_id)
+    assert connection is not None
     return compat.view(session, connection)
 
 

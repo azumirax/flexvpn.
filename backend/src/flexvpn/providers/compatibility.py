@@ -1,17 +1,23 @@
-"""PasarGuard compatibility policy, independent of the database (Issue #83).
+"""PasarGuard compatibility policy, independent of the database (Issue #83, owner revision).
 
-A panel's reported version is metadata. It never refuses a connection or a read on its own:
-a READ is compatible when that endpoint's response passes the adapter's strict schema
-validation, and it proves only that read. A WRITE is sent only when the version observed on
-the same connection moments earlier is listed below with that exact capability. A listing is
-added only by a reviewed code change, from the version's verified source contract plus an
-approved isolated (non-production) test - never from a successful read, a similar version
-number, or an automatic probe; no FlexVPN path creates test users on a production panel.
-See docs/PASARGUARD_CONTRACT.md ("Version compatibility").
+A panel's reported version is metadata only. It never refuses a connection, a read, a sale or
+a write on its own: a READ is compatible when that endpoint's response passes the adapter's
+strict schema validation, and a WRITE is sent normally, with its usual safeguards (stable
+identity, ownership, locks, idempotency, read-back and uncertain-mutation recovery). Only real
+evidence restricts a write capability, and only that capability on that one connection:
+
+- the panel itself rejected the request (400/422: request contract or semantics),
+- the key lacks the scope (403),
+- the response of a write did not match the contract (schema).
+
+Timeouts, DNS/network errors, 5xx, 429, 401 (key/configuration) and 404 for a missing account
+or group are not evidence of an incompatible API and never restrict a capability. A recorded
+restriction lapses when the panel reports another version, when this adapter's write contract
+revision changes (ADAPTER_CONTRACT), when the origin, secret slot or key changes, after a later
+success, or when an authorized admin clears it. See docs/PASARGUARD_CONTRACT.md.
 """
 
 import re
-from dataclasses import dataclass
 
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
 
@@ -35,27 +41,13 @@ WRITE_CAPABILITIES: tuple[str, ...] = (
     "delete",  # DELETE /api/user/by-id/{id}
 )
 
+# Bumped with every change of a write request/response contract in the adapter: a restriction
+# recorded by an older adapter no longer applies once the adapter was corrected.
+ADAPTER_CONTRACT = "2026-11-04"
 
-@dataclass(frozen=True)
-class WriteEvidence:
-    capabilities: frozenset[str]
-    basis: str
-
-
-# Exact normalized versions only. 5.4.1: official tag source b56ffe369f54 plus the approved
-# E.2 isolated test panel. 5.5.x/5.6.0 change the write side (masque credentials, next_plan
-# bounds, wireguard input checks, reworked user CRUD) and are deliberately NOT listed: their
-# writes wait for an approved isolated test and an owner decision.
-WRITE_TRUSTED: dict[str, WriteEvidence] = {
-    "5.4.1": WriteEvidence(
-        frozenset(WRITE_CAPABILITIES),
-        "source contract v5.4.1 (b56ffe3) + approved isolated E.2 test panel",
-    ),
-}
-
-# Versions whose READ contract (system/groups/group/user) was compared with the upstream source
-# (no live panel). Display only: reads are decided by response validation, not by this list.
-READ_SOURCE_REVIEWED: dict[str, str] = {
+# Official tags whose source was compared with the adapter for every endpoint above (reads and
+# writes; no live panel). Display only: nothing is allowed or refused by this list.
+SOURCE_REVIEWED: dict[str, str] = {
     "5.4.1": "b56ffe369f542152c52c69733205baeaf3f6e4cd",
     "5.5.0": "5eb8628cfe6db233ed2a6bbaf53f0ed497e797f9",
     "5.5.1": "eba70d68eaa5a89e34ffebb47c8fd5ce054d0e43",
@@ -67,7 +59,7 @@ _PRINTABLE = re.compile(r"[\x21-\x7e]{1,64}")
 
 
 def valid_version_text(raw: object) -> bool:
-    """Reported version metadata FlexVPN will store and display (no spaces or controls)."""
+    """Reported version metadata that will be stored and displayed (no spaces or controls)."""
     return isinstance(raw, str) and _PRINTABLE.fullmatch(raw) is not None
 
 
@@ -79,20 +71,18 @@ def normalize_version(raw: str | None) -> str | None:
     return ".".join(match.groups()) if match else None
 
 
-def write_trusted(raw_version: str | None, capability: str) -> bool:
-    if capability not in WRITE_CAPABILITIES:
-        return False
-    evidence = WRITE_TRUSTED.get(normalize_version(raw_version) or "")
-    return evidence is not None and capability in evidence.capabilities
-
-
-def check_write(raw_version: str | None, *capabilities: str) -> None:
-    """Raise WRITE_UNVERIFIED (nothing was sent) unless every capability is trusted."""
-    if not capabilities or not all(write_trusted(raw_version, item) for item in capabilities):
-        raise ProviderError(
-            ProviderErrorCode.WRITE_UNVERIFIED,
-            observed_version=raw_version if valid_version_text(raw_version) else None,
-        )
+def write_evidence(error: ProviderError | None) -> tuple[str, str | None] | None:
+    """(status, sanitized code) a write outcome proves about its capability, or None when it
+    proves nothing (transient, configuration, missing account, conflict, lost response)."""
+    if error is None:
+        return "compatible", None
+    if error.code == ProviderErrorCode.INVALID_REQUEST and error.reason == "panel":
+        return "incompatible", "request_rejected"
+    if error.code == ProviderErrorCode.PERMISSION_DENIED:
+        return "permission_denied", "missing_scope"
+    if error.code == ProviderErrorCode.UNCERTAIN_MUTATION and error.reason == "response_schema":
+        return "incompatible", "schema_incompatible"
+    return None
 
 
 # Sanitized, stable codes for the admin API/UI. Never panel text, keys, links or account data.
@@ -108,7 +98,7 @@ _PUBLIC: dict[ProviderErrorCode, str] = {
     ProviderErrorCode.TIMEOUT: "panel_unreachable",
     ProviderErrorCode.NETWORK: "panel_unreachable",
     ProviderErrorCode.PROVIDER_UNAVAILABLE: "panel_unreachable",
-    ProviderErrorCode.WRITE_UNVERIFIED: "unknown_write_capability",
+    ProviderErrorCode.CAPABILITY_RESTRICTED: "capability_restricted",
 }
 
 _STATUS: dict[str, str] = {

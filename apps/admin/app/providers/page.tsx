@@ -18,7 +18,7 @@ type Connection = CutoverConnection;
 interface Operation { id: string; subscription_id: string; operation_type: string; status: string; created_at: string; error_code: string | null }
 
 const OPERATION_TYPES: Record<string, string> = { provision: "ساخت سرویس", renew: "تمدید", disable: "غیرفعال‌سازی", enable: "فعال‌سازی", rotate_link: "تعویض لینک" };
-interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null }
+interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null; removed_at?: string | null }
 interface Profile { id: string; label: string; enabled: boolean; provider_connection_id: string; provider_group_id: string | null; display_order: number }
 
 function host(endpoint: string): string {
@@ -32,18 +32,25 @@ function host(endpoint: string): string {
 type ConnectionAction = "endpoint" | "primary" | "copy" | "remove" | "restore";
 
 // Issue #83: what this connection's panel was last observed to support. The version is metadata;
-// each read is judged by its own validated response, writes only by the reviewed contract.
+// each read is judged by its own validated response. Writes are sent normally; only a capability
+// with a real recorded failure on this panel is held, and only its own plans stop selling.
 function CompatibilityPanel({ connection, view, canManage, onChecked }: { connection: Connection; view: Compatibility | undefined; canManage: boolean; onChecked: () => void }) {
   const action = useAction();
+  const [clearing, setClearing] = useState<string | null>(null);
   const headline = compatibilityHeadline(view);
+  const restricted = (view?.writes ?? []).filter((item) => item.status === "restricted");
   const check = async () => {
     const result = await action.run("POST", `/api/admin/providers/connections/${connection.id}/compatibility/check`, {});
     if (result.ok) onChecked();
   };
+  const clear = async (capability: string) => {
+    const result = await action.run("POST", `/api/admin/providers/connections/${connection.id}/compatibility/${capability}/clear`, {});
+    if (result.ok) { setClearing(null); onChecked(); }
+  };
   return (
-    <details className="stack">
+    <details className="stack" open={restricted.length > 0 || undefined}>
       <summary className="row">
-        <strong>سازگاری پنل</strong>
+        <strong>بررسی سازگاری API</strong>
         <Badge tone={headline.tone}>{headline.text}</Badge>
         {view?.observed_version ? <span className="muted">نسخهٔ گزارش‌شده: <bdi dir="ltr">{view.observed_version}</bdi></span> : null}
       </summary>
@@ -53,16 +60,16 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
         {view?.stale ? <Badge tone="warn">قدیمی</Badge> : null}
         {canManage && connection.enabled ? (
           <button type="button" className="button ghost small" onClick={() => void check()} disabled={action.busy} aria-busy={action.busy || undefined}>
-            {action.busy ? "در حال بررسی سازگاری…" : "بررسی سازگاری"}
+            {action.busy ? "در حال بررسی…" : "بررسی سازگاری API"}
           </button>
         ) : null}
-        <HelpTip title="بررسی سازگاری" text="فقط درخواست‌های خواندنی (نسخه، گروه‌ها، یک گروه و در صورت وجود یک حساب ساخته‌شده توسط FlexVPN) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود. بررسی خودکار هم با فاصله و جداگانه برای هر اتصال انجام می‌شود." />
+        <HelpTip title="بررسی سازگاری API" text="فقط چند درخواست خواندنی (نسخه، صفحهٔ اول گروه‌ها، یک گروه از همان فهرست و در صورت وجود یک حساب ساخته‌شده توسط همین ربات) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود و فهرست ذخیره‌شدهٔ گروه‌ها هم تغییر نمی‌کند. بررسی خودکار جداگانه برای هر اتصال، با فاصله و پس از تغییر نسخه یا کلید زودتر انجام می‌شود." />
       </div>
       {view?.version_changed_at ? (
-        <Notice tone="warn">نسخهٔ پنل از <bdi dir="ltr">{view.previous_version ?? "—"}</bdi> به <bdi dir="ltr">{view.observed_version ?? "—"}</bdi> تغییر کرد ({dateTime(view.version_changed_at)}). نتایج قبل از این زمان قدیمی حساب می‌شوند.</Notice>
+        <Notice tone="warn">نسخهٔ پنل از <bdi dir="ltr">{view.previous_version ?? "—"}</bdi> به <bdi dir="ltr">{view.observed_version ?? "—"}</bdi> تغییر کرد ({dateTime(view.version_changed_at)}). این فقط اطلاع است و خرید و تمدید را متوقف نمی‌کند؛ نتایج قبل از این زمان قدیمی حساب می‌شوند.</Notice>
       ) : null}
-      {view?.observed_version && !view.write_basis ? (
-        <Notice tone="warn">این نسخه برای عملیات نوشتنی (ساخت، تمدید، تغییر، تعویض لینک و حذف) تأیید نشده است؛ این عملیات‌ها بدون ارسال درخواست متوقف می‌مانند و سفارش‌های پرداخت‌شده به بررسی مدیر می‌روند. پول دوباره کسر نمی‌شود و سرویس‌های فعلی و VPN مشتریان تغییری نمی‌کنند.</Notice>
+      {restricted.length ? (
+        <Notice tone="warn">فقط عملیات زیر روی همین پنل پس از خطای واقعی متوقف است؛ درخواست تکراری فرستاده نمی‌شود. سفارش‌های پرداخت‌شده در صف می‌مانند و پول دوباره کسر نمی‌شود؛ سایر عملیات، پلن‌ها و پنل‌ها عادی کار می‌کنند.</Notice>
       ) : null}
       {action.error ? <Notice>{action.error}</Notice> : null}
       <h3>خواندن</h3>
@@ -80,13 +87,32 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
       <h3>نوشتن</h3>
       <ul className="list-plain">
         {(view?.writes ?? []).map((item) => (
-          <li key={item.capability} className="row">
-            <span>{capabilityLabel(item.capability)}</span>
-            <Badge tone={writeStatus(item.status).tone}>{writeStatus(item.status).text}</Badge>
+          <li key={item.capability} className="stack">
+            <span className="row">
+              <span>{capabilityLabel(item.capability)}</span>
+              <Badge tone={writeStatus(item.status).tone}>{writeStatus(item.status).text}</Badge>
+              {item.status === "restricted" && compatDetail(item.error_code) ? <span className="muted">{compatDetail(item.error_code)}</span> : null}
+              {item.restricted_at ? <span className="muted">از: {dateTime(item.restricted_at)}</span> : null}
+              {item.last_success_at ? <span className="muted">موفق: {dateTime(item.last_success_at)}</span> : null}
+              {canManage && item.status === "restricted" ? <button type="button" className="button ghost small" onClick={() => setClearing(item.capability)}>رفع محدودیت</button> : null}
+            </span>
+            {item.status === "restricted" && item.restricted_groups.length ? <span className="muted">فقط برای گروه: <bdi dir="ltr">{item.restricted_groups.map((id) => `#${id}`).join("، ")}</bdi></span> : null}
+            {item.blocked_plans.length ? <span className="muted">فروش این پلن‌ها روی این پنل متوقف است: {item.blocked_plans.join("، ")}</span> : null}
           </li>
         ))}
       </ul>
-      <p className="muted">تصمیم نهایی هر عملیات نوشتنی لحظهٔ اجرا با نسخهٔ تازه‌خوانده‌شدهٔ همین اتصال گرفته می‌شود؛ موفقیت خواندن به‌تنهایی نوشتن را مجاز نمی‌کند.</p>
+      <p className="muted">نسخهٔ پنل هیچ عملیاتی را متوقف نمی‌کند. هر عملیات نوشتنی با محافظ‌های همیشگی (شناسهٔ ثابت، قفل، جلوگیری از تکرار و بررسی نتیجه با خواندن دوباره) انجام می‌شود و فقط خطای واقعی همان عملیات روی همین پنل آن را موقتاً متوقف می‌کند.</p>
+      {clearing ? (
+        <ConfirmDialog
+          title={`رفع محدودیت «${capabilityLabel(clearing)}»`}
+          summary="اکنون درخواستی به پنل فرستاده نمی‌شود؛ عملیات بعدی یک بار عادی تلاش می‌شود. اگر پنل دوباره رد کند چیزی ساخته یا تغییر داده نمی‌شود و همین عملیات دوباره متوقف می‌شود."
+          confirmLabel="رفع محدودیت"
+          busy={action.busy}
+          error={action.error}
+          onConfirm={() => void clear(clearing)}
+          onCancel={() => { setClearing(null); action.clear(); }}
+        />
+      ) : null}
     </details>
   );
 }
@@ -94,11 +120,14 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
 function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdit, onAction }: { connection: Connection; groups: Group[]; compat: Compatibility | undefined; canManage: boolean; onRefreshed: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
   const action = useAction();
   const snapshot = groupsSnapshot(compat);
-  // Before the first recorded refresh (older data), fall back to the newest stored verification.
-  const latest = snapshot.refreshedAt ?? groups.map((group) => group.verified_at).filter(Boolean).sort().at(-1) ?? null;
+  const active = groups.filter((group) => !group.removed_at);
+  const removed = compat?.removed_groups ?? [];
+  // Before the first recorded sync (older data), fall back to the newest stored verification.
+  const latest = snapshot.refreshedAt ?? active.map((group) => group.verified_at).filter(Boolean).sort().at(-1) ?? null;
+  const syncError = compat?.sync.error_code ?? null;
   const refresh = async () => {
     await action.run("POST", `/api/admin/providers/connections/${connection.id}/groups/refresh`, {});
-    // A failed refresh is also recorded per capability; reload either way so the stored state is labeled.
+    // A failed sync is recorded with its own time and error; reload either way so the stored state is labeled.
     onRefreshed();
   };
   return (
@@ -132,20 +161,25 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
         </div>
       ) : null}
       {connection.enabled && !connection.archived_at ? <CompatibilityPanel connection={connection} view={compat} canManage={canManage} onChecked={onRefreshed} /> : null}
+      <h3>همگام‌سازی گروه‌ها</h3>
       <div className="row">
-        <span className="muted">آخرین به‌روزرسانی موفق گروه‌ها: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
+        <span className="muted">آخرین همگام‌سازی کامل و موفق: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
+        {snapshot.attemptAt ? <span className="muted">آخرین تلاش: {dateTime(snapshot.attemptAt)}</span> : null}
+        {syncError ? <Badge tone="bad">ناموفق</Badge> : null}
+        {compat?.sync.count != null && !syncError ? <span className="muted">{compat.sync.count.toLocaleString("fa-IR")} گروه در پنل</span> : null}
         {canManage && connection.enabled ? (
           <button type="button" className="button ghost small" onClick={() => void refresh()} disabled={action.busy} aria-busy={action.busy || undefined}>
-            {action.busy ? "در حال دریافت گروه‌ها…" : "به‌روزرسانی گروه‌ها"}
+            {action.busy ? "در حال همگام‌سازی…" : "همگام‌سازی گروه‌ها"}
           </button>
         ) : null}
-        <HelpTip title="به‌روزرسانی گروه‌ها" text="فهرست گروه‌ها مستقیم از پنل گرفته و فقط پس از دریافت و اعتبارسنجی همهٔ صفحه‌ها ذخیره می‌شود. نسخهٔ پنل فقط ثبت می‌شود و دلیل رد کردن نیست. داده‌های قدیمی فقط نمایش داده می‌شوند و پیش از هر ساخت سرویس دوباره تأیید می‌شوند." />
+        <HelpTip title="همگام‌سازی گروه‌ها" text="همهٔ صفحه‌های فهرست گروه‌ها از پنل گرفته، اعتبارسنجی و فقط در صورت کامل بودن یک‌جا ذخیره می‌شود. اگر ناموفق باشد گروه‌های ذخیره‌شده دست‌نخورده می‌مانند. گروهی که در همگام‌سازی کامل دیگر نیست از فهرست و انتخابگرها حذف و فقط پلن‌های همان گروه از فروش خارج می‌شوند؛ سابقه، سرویس‌ها و سفارش‌ها حفظ می‌شوند. نسخهٔ پنل فقط ثبت می‌شود." />
       </div>
+      {syncError ? <Notice>{compatDetail(syncError) ?? "همگام‌سازی ناموفق بود."} گروه‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
       {action.error ? <Notice>{action.error} داده‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
-      {snapshot.note && groups.length ? <Notice tone="warn">{snapshot.note}</Notice> : null}
+      {snapshot.note && active.length ? <Notice tone="warn">{snapshot.note}</Notice> : null}
       {!connection.enabled ? <p className="muted">اتصال غیرفعال است؛ برای دریافت گروه‌ها و ساخت سرویس ابتدا آن را فعال کنید.</p> : null}
       <ul className="list-plain">
-        {groups.map((group) => (
+        {active.map((group) => (
           <li key={group.id} className="row">
             <strong>{group.name}</strong>
             <span className="muted" dir="ltr">#{group.external_id}</span>
@@ -153,7 +187,24 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
           </li>
         ))}
       </ul>
-      {groups.length === 0 ? <p className="muted">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «به‌روزرسانی گروه‌ها» را بزنید."}</p> : null}
+      {active.length === 0 ? <p className="muted">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «همگام‌سازی گروه‌ها» را بزنید."}</p> : null}
+      {removed.length ? (
+        <details className="stack">
+          <summary className="row"><strong>حذف‌شده از پنل</strong><Badge tone="warn">{removed.length.toLocaleString("fa-IR")}</Badge></summary>
+          <ul className="list-plain">
+            {removed.map((group) => (
+              <li key={group.id} className="stack">
+                <span className="row">
+                  <strong>{group.name}</strong>
+                  <span className="muted" dir="ltr">#{group.external_id}</span>
+                  <span className="muted">از {dateTime(group.removed_at)}</span>
+                </span>
+                <span className="muted">{group.plans.length ? `دیگر قابل فروش نیست چون این گروه در پنل حذف شده: ${group.plans.join("، ")}` : "پلن فعالی به این گروه وصل نیست."}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -299,7 +350,8 @@ function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { init
   });
   const [confirming, setConfirming] = useState(false);
   useDirtyGuard(form);
-  const available = groups.filter((group) => group.provider_connection_id === form.connection && group.enabled);
+  // Removed (Issue #83) and panel-disabled groups are never offered.
+  const available = groups.filter((group) => group.provider_connection_id === form.connection && group.enabled && !group.removed_at);
   const order = nonNegativeInt(form.order, 1_000_000);
   const chosen = groups.find((group) => group.id === form.group);
   const submit = async () => {
@@ -450,6 +502,7 @@ export default function Providers() {
                     <li key={item.id} className="row">
                       <strong>{item.label}</strong>
                       <span className="muted">{group ? group.name : "بدون گروه"}</span>
+                      {group?.removed_at ? <Badge tone="warn">گروه در پنل حذف شده</Badge> : null}
                       <Badge tone={item.enabled ? "good" : "warn"}>{item.enabled ? "فعال" : "غیرفعال"}</Badge>
                       {canManage ? <button type="button" className="button ghost small" onClick={() => setEditing(item)}>ویرایش</button> : null}
                     </li>

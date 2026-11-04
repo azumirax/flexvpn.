@@ -1,17 +1,23 @@
 """PasarGuard compatibility status per connection and capability (Issue #83).
 
 - `provider_compatibility`: one row per connection with the latest reported panel version
-  (metadata), the previous version and when it changed, the last check attempt and the last
-  fully compatible check, a sanitized error code and the bounded next automatic check time.
-- `provider_capability_results`: the latest probe of each READ capability (`system`, `groups`,
-  `group`, `account`, `account_lookup`) with its status, sanitized error code, attempt and last
-  success. WRITE trust is never stored: it is computed from the version and the reviewed
-  registry in code, and enforced again before every write.
-- Both are bound to the origin and secret slot that were checked, contain no keys, links or
-  account data, and are deleted with their connection (ON DELETE CASCADE).
-- audit action `provider.compatibility_checked`.
-Downgrade drops the two diagnostics tables (no business data) and refuses while the new audit
-action is recorded (audit history is retained).
+  (metadata), the previous version and when it changed, the last API check attempt and the
+  last fully compatible check, a sanitized error code, the bounded next automatic check time,
+  a 48-bit keyed key revision (never the key) and, separately, the group synchronization's
+  last attempt, last success, sanitized error and group count.
+- `provider_capability_results`: the latest result of each capability. READ capabilities
+  (`system`, `groups`, `group`, `account`, `account_lookup`) come from read-only probes; WRITE
+  capabilities (`create`, `modify`, `next_plan`, `activate_next`, `disable`, `revoke_sub`,
+  `delete`) only from real outcomes, with the adapter contract revision and when a restriction
+  began; `scope` (part of the key) is the group of a create the panel rejected, else empty. The
+  version is never a gate.
+- `provider_groups.removed_at`: set when a complete, validated sync no longer lists the group;
+  the row stays for history and is never deleted.
+- Both tables are bound to the origin and secret slot that were checked, contain no keys, links
+  or account data, and are deleted with their connection (ON DELETE CASCADE).
+- audit actions `provider.compatibility_checked`, `provider.capability_restriction_cleared`.
+Downgrade drops the two diagnostics tables (no business data) and the group column, and refuses
+while a new audit action or a removed group is recorded (history is retained).
 """
 
 import importlib
@@ -27,7 +33,11 @@ depends_on = None
 _part3 = importlib.import_module("flexvpn.migrations.versions.0027_p5_part3")
 _previous = importlib.import_module("flexvpn.migrations.versions.0041_provider_connections")
 ACTIONS = [*_previous.ACTIONS, *_previous.NEW_ACTIONS]
-NEW_ACTIONS = ["provider.compatibility_checked"]
+NEW_ACTIONS = ["provider.compatibility_checked", "provider.capability_restriction_cleared"]
+CAPABILITIES = (
+    "'system', 'groups', 'group', 'account', 'account_lookup', 'create', 'modify', "
+    "'next_plan', 'activate_next', 'disable', 'revoke_sub', 'delete'"
+)
 
 VERSION = "^[!-~]{1,64}$"
 CODE = "^[a-z_]{1,64}$"
@@ -63,7 +73,22 @@ def upgrade() -> None:
             server_default=sa.func.now(),
             nullable=False,
         ),
+        sa.Column("key_revision", sa.String(12)),
+        sa.Column("group_sync_attempt_at", sa.DateTime(timezone=True)),
+        sa.Column("group_sync_success_at", sa.DateTime(timezone=True)),
+        sa.Column("group_sync_error", sa.String(64)),
+        sa.Column("group_sync_count", sa.Integer()),
         sa.CheckConstraint("failure_count >= 0", name="ck_compat_failures"),
+        sa.CheckConstraint(
+            "key_revision IS NULL OR key_revision ~ '^[0-9a-f]{12}$'", name="ck_compat_key"
+        ),
+        sa.CheckConstraint(
+            f"group_sync_error IS NULL OR group_sync_error ~ '{CODE}'",
+            name="ck_compat_sync_error",
+        ),
+        sa.CheckConstraint(
+            "group_sync_count IS NULL OR group_sync_count >= 0", name="ck_compat_sync_count"
+        ),
         sa.CheckConstraint(
             f"observed_version IS NULL OR observed_version ~ '{VERSION}'",
             name="ck_compat_version",
@@ -85,6 +110,7 @@ def upgrade() -> None:
         "provider_capability_results",
         _connection(),
         sa.Column("capability", sa.String(32), primary_key=True),
+        sa.Column("scope", sa.String(200), primary_key=True, server_default=""),
         sa.Column("status", sa.String(24), nullable=False),
         sa.Column("error_code", sa.String(64)),
         sa.Column("observed_version", sa.String(64)),
@@ -92,10 +118,10 @@ def upgrade() -> None:
         sa.Column("secret_ref", sa.String(512), nullable=False),
         sa.Column("checked_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("last_success_at", sa.DateTime(timezone=True)),
-        sa.CheckConstraint(
-            "capability IN ('system', 'groups', 'group', 'account', 'account_lookup')",
-            name="ck_capability_name",
-        ),
+        sa.Column("adapter_contract", sa.String(32)),
+        sa.Column("restricted_at", sa.DateTime(timezone=True)),
+        sa.CheckConstraint(f"capability IN ({CAPABILITIES})", name="ck_capability_name"),
+        sa.CheckConstraint("scope = '' OR capability = 'create'", name="ck_capability_scope"),
         sa.CheckConstraint(
             "status IN ('compatible', 'incompatible', 'permission_denied', 'unavailable', "
             "'not_tested')",
@@ -113,6 +139,7 @@ def upgrade() -> None:
             name="ck_capability_error_status",
         ),
     )
+    op.add_column("provider_groups", sa.Column("removed_at", sa.DateTime(timezone=True)))
     _part3._replace_check(
         "ck_admin_audit_action", "admin_audit_logs", _part3._in("action", ACTIONS + NEW_ACTIONS)
     )
@@ -127,11 +154,15 @@ def downgrade() -> None:
             IF EXISTS(SELECT 1 FROM admin_audit_logs WHERE action IN ({actions})) THEN
                 RAISE EXCEPTION 'Compatibility checks were audited; use forward recovery';
             END IF;
+            IF EXISTS(SELECT 1 FROM provider_groups WHERE removed_at IS NOT NULL) THEN
+                RAISE EXCEPTION 'Removed provider groups are recorded; use forward recovery';
+            END IF;
         END $$;
         """
     )
     _part3._replace_check(
         "ck_admin_audit_action", "admin_audit_logs", _part3._in("action", ACTIONS)
     )
+    op.drop_column("provider_groups", "removed_at")
     op.drop_table("provider_capability_results")
     op.drop_table("provider_compatibility")

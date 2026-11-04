@@ -218,29 +218,40 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
   reference is not `secret://pasarguard/e2-test`.
 - **Remedy:** make both URLs identical: `sudo flexvpn config set-pasarguard --origin <url>`.
 
-### PasarGuard was updated: compatibility, groups refresh or "write not verified"
-- **Check:** Admin → سرویس‌دهنده → «سازگاری پنل» of that connection → «بررسی سازگاری» (read-only:
-  version, groups, one group, one FlexVPN-owned account; no user is created or changed). It shows the
-  reported version, the last attempt and last success, and each READ/WRITE capability.
-- **Version is only metadata.** A new version never blocks reads on its own; each read is judged by
-  its validated response. Writes (create, renew, quota/expiry, disable/enable, link rotation,
-  delete) are sent only for versions listed as write-trusted (`docs/PASARGUARD_CONTRACT.md`,
-  "Version compatibility"); otherwise they wait with `write_unverified` and nothing is sent: new
-  sales are closed before payment, accepted paid orders keep their payment and reach manual review,
-  existing services and customers' VPN keep working.
-- **Codes:** `missing_scope` — the API key lacks a scope (`system.read`, `groups.read`, `users.read`
-  …); grant it in PasarGuard, FlexVPN never bypasses it. A missing `system.read` alone does not
-  block the groups refresh but leaves writes unverified (the version is unknown).
-  `auth_configuration` — key rejected or server slot/URL mismatch (see above); on PasarGuard 5.6+
-  also check the key's `max_requests` limit. `schema_incompatible` / `endpoint_not_found` /
-  `unexpected_status` — the response does not match the verified contract (or a proxy answers
-  instead of the panel); stored data stays unchanged. `rate_limited` — the panel or its proxy
-  throttled; FlexVPN backs off (honoring `Retry-After`). `panel_unreachable` — timeout, network,
-  TLS/DNS or 5xx: unknown, not incompatible; retry later.
-- **Groups shown «ذخیره‌شده، تأییدنشده»:** the last refresh failed or predates the new version;
-  the list is the last stored snapshot. Fix the cause, then «به‌روزرسانی گروه‌ها».
-- **Trusting writes for a new version** is a reviewed code change after an approved isolated
-  (non-production) test of that exact version — never a setting, and never tested on production.
+### PasarGuard was updated, a group disappeared, or one operation is "restricted"
+- **Version is only metadata.** A new or unknown PasarGuard version never stops sales, renewals,
+  test grants, manual services or any other operation on its own. Every write is sent normally
+  with its usual safeguards (stable identity, locks, idempotency, read-back).
+- **API check:** Admin → سرویس‌دهنده → the connection → «بررسی سازگاری API» (read-only: version,
+  first groups page, one group from that list, one account this bot created; no user is created or
+  changed, stored groups are not touched). It shows the reported version, the last attempt and last
+  success, each READ capability and the state of each WRITE capability.
+- **A WRITE capability shows «متوقف پس از خطای واقعی» (`capability_restricted`):** a real write on
+  this panel was refused by the panel (`request_rejected`, 400/422), by the key's scope
+  (`missing_scope`, 403) or returned a response that does not match the contract
+  (`schema_incompatible`). Only that operation on that panel waits (nothing is sent, nothing is
+  charged again; a create rejected for one group stops only that group's plans); everything else
+  keeps working and admins got one Telegram notice. Fix the cause
+  (key scope, panel setting, or update the bot if the panel changed its API), then «رفع محدودیت».
+  It also lifts by itself when the panel reports another version or the key changes. Timeouts,
+  5xx, 429 and 401 never restrict.
+- **Group sync:** «همگام‌سازی گروه‌ها» reads every page and saves only a complete, valid list; it
+  has its own last attempt/success and error. If it fails, the stored groups stay as they were and
+  are labeled «ذخیره‌شده، تأییدنشده»; fix the cause and run it again.
+- **A group was deleted in PasarGuard:** after the next successful sync it moves to «حذف‌شده از
+  پنل», disappears from selectors and the bot's plan list, and only plans mapped to that group on
+  that panel stop selling (admins get one notice naming them, with any paid orders awaiting
+  delivery). Services, links, orders and history are kept. If the group comes back, it is
+  selectable again; plans you disabled yourself stay disabled.
+- **Codes:** `missing_scope` — the API key lacks a scope; grant it in PasarGuard (a missing
+  `system.read` alone blocks nothing). `auth_configuration` — key rejected or server slot/URL
+  mismatch (see above); on PasarGuard 5.6+ also check whether the key has an optional
+  `max_requests` limit. `schema_incompatible` / `endpoint_not_found` / `unexpected_status` — the
+  response does not match the contract (or a proxy answers instead of the panel); stored data stays
+  unchanged. `rate_limited` — the panel or its proxy throttled; checks back off (honoring
+  `Retry-After`). `panel_unreachable` — timeout, network, TLS/DNS or 5xx: unknown, not incompatible.
+- **Rotated the API key in the same slot:** nothing to reset; the next automatic check (within about
+  a minute of the restart) notices the new key and drops results observed with the old one.
 
 ## Updates, backups and removal
 
