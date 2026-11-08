@@ -85,11 +85,30 @@ class ProviderErrorCode(StrEnum):
     REENABLE_MANUAL_REVIEW = "reenable_manual_review"
     RENEWAL_MANUAL_REVIEW = "renewal_manual_review"
     ROTATION_NOT_APPLIED = "rotation_not_applied"
+    # Issue #83: 403 (missing API-key scope) is distinct from 401/configuration and 429 from
+    # other transient failures. A write capability with recorded evidence of a real failure on
+    # one connection (never a version number alone) is refused before any request is sent.
+    PERMISSION_DENIED = "permission_denied"
+    RATE_LIMITED = "rate_limited"
+    CAPABILITY_RESTRICTED = "capability_restricted"
 
 
 class ProviderError(Exception):
-    def __init__(self, code: ProviderErrorCode) -> None:
+    """`retry_after` (seconds) is a hint from a 429. `reason` is a sanitized detail: `panel`
+    when the panel itself answered 400/422 (not a local input check), `response_schema` when a
+    write's response failed validation, or the restricted capability name. None of them
+    carries panel text, keys or account data."""
+
+    def __init__(
+        self,
+        code: ProviderErrorCode,
+        *,
+        retry_after: float | None = None,
+        reason: str | None = None,
+    ) -> None:
         self.code = code
+        self.retry_after = retry_after
+        self.reason = reason
         super().__init__(code.value)
 
 

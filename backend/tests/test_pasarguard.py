@@ -141,12 +141,13 @@ def test_missing_field_and_malformed_json():
     "status,code,count",
     [
         (401, Code.AUTH_CONFIGURATION, 1),
-        (403, Code.AUTH_CONFIGURATION, 1),
+        # Issue #83: a missing API-key scope is distinct from a rejected key; neither retries.
+        (403, Code.PERMISSION_DENIED, 1),
         (404, Code.NOT_FOUND, 1),
         (409, Code.CONFLICT, 1),
         (422, Code.INVALID_REQUEST, 1),
         (302, Code.INVALID_REQUEST, 1),
-        (429, Code.RETRYABLE_READ, 3),
+        (429, Code.RATE_LIMITED, 3),
         (503, Code.PROVIDER_UNAVAILABLE, 3),
     ],
 )
@@ -281,13 +282,14 @@ def test_local_metadata_and_loopback_hosts_rejected(endpoint):
         PasarGuardAdapter(endpoint, "secret://test", lambda ref: SecretStr(KEY))
 
 
-def test_version_mismatch_and_malformed_groups_rejected():
-    with pytest.raises(ProviderError, match="unsupported"):
-        asyncio.run(
-            adapter(
-                lambda r: httpx.Response(200, json={"version": "5.5.0", "uptime_seconds": 1})
-            ).health()
-        )
+def test_other_version_is_metadata_and_malformed_groups_rejected():
+    # Issue #83: a different reported version never refuses the read itself.
+    health = asyncio.run(
+        adapter(
+            lambda r: httpx.Response(200, json={"version": "5.5.0", "uptime_seconds": 1})
+        ).health()
+    )
+    assert health.version == "5.5.0"
     with pytest.raises(ProviderError, match="malformed_response"):
         asyncio.run(
             adapter(

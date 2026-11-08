@@ -1,14 +1,25 @@
-"""Panel v5.4.1 adapter. See docs/PASARGUARD_CONTRACT.md."""
+"""PasarGuard panel adapter (v5.4.1 contract). See docs/PASARGUARD_CONTRACT.md.
+
+Issue #83: the reported version is metadata, never a reason to refuse a read or a write; every
+response is schema-validated. Each write's outcome is appended to `write_events` (capability,
+evidence, the group of a create) so the caller can record real failures for that capability on
+this connection only (`providers.compatibility.write_evidence`); nothing here reads the version
+before a write.
+"""
 
 import asyncio
 import contextlib
 import hashlib
+import hmac
 import ipaddress
+import random
 import re
 import ssl
 import threading
+import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Annotated, Literal, TypeVar
 from urllib.parse import urlsplit
@@ -30,6 +41,7 @@ from flexvpn.providers.base import (
 from flexvpn.providers.base import (
     ProviderErrorCode as Code,
 )
+from flexvpn.providers.compatibility import valid_version_text, write_evidence
 
 Count = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
 ID = Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
@@ -180,6 +192,31 @@ def _verified_tls() -> ssl.SSLContext:
 
 READ_TIMEOUT = httpx.Timeout(10, connect=3, read=10, write=3, pool=3)
 WRITE_TIMEOUT = httpx.Timeout(10, connect=3)
+# A 429's Retry-After is honored inside one read only up to this; longer waits end the read
+# (RATE_LIMITED with the hint) so the caller's own backoff schedules the next attempt.
+RETRY_AFTER_CAP = 5.0
+RETRY_AFTER_MAX_HINT = 3600.0
+
+
+def retry_after_seconds(value: str | None, now: datetime | None = None) -> float | None:
+    """Retry-After as delta-seconds or an HTTP-date (RFC 9110); None when absent or invalid."""
+    if value is None:
+        return None
+    value = value.strip()
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return float(int(value))
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    if when is None or when.tzinfo is None:
+        return None
+    return max((when - (now or datetime.now(UTC))).total_seconds(), 0.0)
+
+
+def backoff_seconds(attempt: int) -> float:
+    """Bounded exponential backoff with jitter between read attempts."""
+    return float(min(0.25 * 2**attempt, 2.0) * (1 + random.random() * 0.5))  # noqa: S311
 
 
 def pooled_client(
@@ -237,6 +274,28 @@ class PasarGuardAdapter:
         self._secret_ref, self._resolve = secret_ref, resolve_secret
         self._transport, self._attempts, self._max_bytes = transport, attempts, max_response_bytes
         self._shared = client
+        # (raw reported version, monotonic time) of this adapter's latest health read.
+        self._observed: tuple[str, float] | None = None
+        # (capability, status, sanitized code, group of a create) of each write that proved
+        # something. The executor bounds a rejected create to its own plan version
+        # (`provider_compatibility.term_scope`), never to the group.
+        self.write_events: list[tuple[str, str, str | None, str | None]] = []
+
+    @property
+    def observed_version(self) -> str | None:
+        return self._observed[0] if self._observed else None
+
+    @property
+    def key_revision(self) -> str | None:
+        """A short keyed digest identifying which key this slot holds now, so a rotated key in
+        the same slot makes earlier results stale. Not reversible and never the key: 48 bits of
+        HMAC-SHA256 keyed by the slot name. None when the slot is not configured."""
+        try:
+            raw = self._credential()
+        except ProviderError:
+            return None
+        key = f"flexvpn-key-revision:{self._secret_ref}".encode()
+        return hmac.new(key, raw.encode(), hashlib.sha256).hexdigest()[:12]
 
     @contextlib.asynccontextmanager
     async def _client(self, timeout: httpx.Timeout) -> AsyncIterator[httpx.AsyncClient]:
@@ -273,7 +332,9 @@ class PasarGuardAdapter:
     ) -> T:
         raw = self._credential()
         failure = Code.NETWORK
+        hint: float | None = None
         for attempt in range(self._attempts):
+            delay: float | None = None
             try:
                 async with self._client(READ_TIMEOUT) as client:
                     async with client.stream(
@@ -288,16 +349,25 @@ class PasarGuardAdapter:
                         },
                     ) as response:
                         status = response.status_code
-                        if status in (401, 403):
+                        # Rejected keys and missing scopes are never retried.
+                        if status == 401:
                             raise ProviderError(Code.AUTH_CONFIGURATION)
+                        if status == 403:
+                            raise ProviderError(Code.PERMISSION_DENIED)
                         if status == 404:
                             raise ProviderError(Code.NOT_FOUND)
                         if status == 409:
                             raise ProviderError(Code.CONFLICT)
-                        if status == 429 or 500 <= status < 600:
-                            failure = (
-                                Code.RETRYABLE_READ if status == 429 else Code.PROVIDER_UNAVAILABLE
-                            )
+                        if status == 429:
+                            failure = Code.RATE_LIMITED
+                            hint = retry_after_seconds(response.headers.get("retry-after"))
+                            if hint is not None:
+                                hint = min(hint, RETRY_AFTER_MAX_HINT)
+                                if hint > RETRY_AFTER_CAP:
+                                    raise ProviderError(Code.RATE_LIMITED, retry_after=hint)
+                                delay = hint
+                        elif 500 <= status < 600:
+                            failure = Code.PROVIDER_UNAVAILABLE
                         elif status != 200:
                             raise ProviderError(Code.INVALID_REQUEST)
                         else:
@@ -317,20 +387,27 @@ class PasarGuardAdapter:
             except httpx.RequestError:
                 failure = Code.NETWORK
             if attempt + 1 < self._attempts:
-                await asyncio.sleep(0.1 * 2**attempt)
-        raise ProviderError(failure) from None
+                await asyncio.sleep(delay if delay is not None else backoff_seconds(attempt))
+        raise ProviderError(failure, retry_after=hint) from None
 
     async def health(self) -> ProviderHealth:
+        """API reachability and the reported version (metadata). A different version is never
+        refused here; a missing/invalid field still fails closed as MALFORMED_RESPONSE."""
         result = await self._read("/api/system/resources", _Health)
-        if result.version not in {"5.4.1", "v5.4.1"}:
-            raise ProviderError(Code.UNSUPPORTED)
+        if not valid_version_text(result.version):
+            raise ProviderError(Code.MALFORMED_RESPONSE)
+        self._observed = (result.version, time.monotonic())
         return ProviderHealth(result.version, result.uptime_seconds)
 
     async def list_groups(self, *, offset: int = 0, limit: int = 100) -> ProviderGroupPage:
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
             raise ProviderError(Code.INVALID_REQUEST)
         result = await self._read("/api/groups", _Groups, {"offset": offset, "limit": limit})
-        if len(result.groups) > limit or len({g.id for g in result.groups}) != len(result.groups):
+        if (
+            len(result.groups) > limit
+            or len({g.id for g in result.groups}) != len(result.groups)
+            or offset + len(result.groups) > result.total
+        ):
             raise ProviderError(Code.MALFORMED_RESPONSE)
         return ProviderGroupPage(
             tuple(
@@ -433,6 +510,36 @@ class PasarGuardAdapter:
         return self._snapshot(user, str(user.id))
 
     async def _write(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, object] | None,
+        expected: int,
+        *,
+        capability: str,
+        group: str | None = None,
+    ) -> _User | None:
+        try:
+            result = await self._send(method, path, payload, expected)
+        except ProviderError as error:
+            self._evidence(capability, error, group)
+            raise
+        self._evidence(capability, None, group)
+        return result
+
+    def _evidence(
+        self, capability: str, error: ProviderError | None, group: str | None = None
+    ) -> None:
+        """Keep the latest outcome per capability (and create group) that proves something."""
+        evidence = write_evidence(error)
+        if evidence is None:
+            return
+        self.write_events = [
+            event for event in self.write_events if (event[0], event[3]) != (capability, group)
+        ]
+        self.write_events.append((capability, *evidence, group))
+
+    async def _send(
         self, method: str, path: str, payload: dict[str, object] | None, expected: int
     ) -> _User | None:
         raw = self._credential()
@@ -450,14 +557,17 @@ class PasarGuardAdapter:
                     },
                 ) as response:
                     status = response.status_code
-                    if status in (401, 403):
+                    if status == 401:
                         raise ProviderError(Code.AUTH_CONFIGURATION)
+                    if status == 403:
+                        raise ProviderError(Code.PERMISSION_DENIED)
                     if status == 404:
                         raise ProviderError(Code.NOT_FOUND)
                     if status == 409:
                         raise ProviderError(Code.CONFLICT)
                     if status in (400, 422):
-                        raise ProviderError(Code.INVALID_REQUEST)
+                        # The panel itself refused this request; nothing was applied.
+                        raise ProviderError(Code.INVALID_REQUEST, reason="panel")
                     if status != expected:
                         raise ProviderError(Code.UNCERTAIN_MUTATION)
                     if expected == 204:
@@ -469,7 +579,13 @@ class PasarGuardAdapter:
                         data.extend(chunk)
                         if len(data) > self._max_bytes:
                             raise ProviderError(Code.UNCERTAIN_MUTATION)
-                    return _User.model_validate_json(data)
+                    try:
+                        return _User.model_validate_json(data)
+                    except ValueError:
+                        # The write may have been applied: uncertain, and reconciled by reading.
+                        raise ProviderError(
+                            Code.UNCERTAIN_MUTATION, reason="response_schema"
+                        ) from None
         except (TimeoutError, httpx.RequestError, ValueError):
             raise ProviderError(Code.UNCERTAIN_MUTATION) from None
 
@@ -509,19 +625,27 @@ class PasarGuardAdapter:
                 "hwid_limit": 0,
             },
             201,
+            capability="create",
+            group=group_id,
         )
         assert user is not None
         try:
             return self._snapshot(user, str(user.id))
         except ProviderError:
-            raise ProviderError(Code.UNCERTAIN_MUTATION) from None
+            error = ProviderError(Code.UNCERTAIN_MUTATION, reason="response_schema")
+            self._evidence("create", error, group_id)
+            raise error from None
 
     async def set_disabled(self, external_id: str, *, disabled: bool) -> None:
         self._identity(external_id)
         if type(disabled) is not bool:
             raise ProviderError(Code.INVALID_REQUEST)
         await self._write(
-            "PUT", f"/api/user/by-id/{external_id}/disabled", {"disabled": disabled}, 200
+            "PUT",
+            f"/api/user/by-id/{external_id}/disabled",
+            {"disabled": disabled},
+            200,
+            capability="disable",
         )
 
     async def update_terms(
@@ -543,6 +667,7 @@ class PasarGuardAdapter:
                 "data_limit_reset_strategy": "no_reset",
             },
             200,
+            capability="modify",
         )
 
     async def set_on_hold_for_test(self, external_id: str, *, duration_seconds: int) -> None:
@@ -558,6 +683,7 @@ class PasarGuardAdapter:
                 "on_hold_timeout": 0,
             },
             200,
+            capability="modify",
         )
 
     async def renew_account(
@@ -592,7 +718,9 @@ class PasarGuardAdapter:
         }
         if duration_seconds is not None:
             payload["on_hold_expire_duration"] = duration_seconds
-        await self._write("PUT", f"/api/user/by-id/{external_id}", payload, 200)
+        await self._write(
+            "PUT", f"/api/user/by-id/{external_id}", payload, 200, capability="modify"
+        )
 
     async def stage_disabled_renewal_activation(
         self, external_id: str, *, remaining_bytes: int, duration_seconds: int
@@ -618,21 +746,43 @@ class PasarGuardAdapter:
                 }
             },
             200,
+            capability="next_plan",
         )
 
     async def activate_disabled_renewal(self, external_id: str) -> None:
         """One attempt only; a lost response requires read-back, never automatic retry."""
         self._identity(external_id)
-        await self._write("POST", f"/api/user/by-id/{external_id}/active_next", None, 200)
+        await self._write(
+            "POST",
+            f"/api/user/by-id/{external_id}/active_next",
+            None,
+            200,
+            capability="activate_next",
+        )
 
     async def revoke_subscription(self, external_id: str) -> ProviderAccountSnapshot:
         """One attempt only. v5.4.1 sets sub_revoked_at and regenerates proxy credentials;
         a lost response is reconciled by credential read-back, never by a second call."""
         self._identity(external_id)
-        user = await self._write("POST", f"/api/user/by-id/{external_id}/revoke_sub", None, 200)
+        user = await self._write(
+            "POST",
+            f"/api/user/by-id/{external_id}/revoke_sub",
+            None,
+            200,
+            capability="revoke_sub",
+        )
         assert user is not None
-        return self._snapshot(user, external_id)
+        try:
+            return self._snapshot(user, external_id)
+        except ProviderError as error:
+            if error.code == Code.MALFORMED_RESPONSE:
+                self._evidence(
+                    "revoke_sub", ProviderError(Code.UNCERTAIN_MUTATION, reason="response_schema")
+                )
+            raise
 
     async def delete_account(self, external_id: str) -> None:
         self._identity(external_id)
-        await self._write("DELETE", f"/api/user/by-id/{external_id}", None, 204)
+        await self._write(
+            "DELETE", f"/api/user/by-id/{external_id}", None, 204, capability="delete"
+        )

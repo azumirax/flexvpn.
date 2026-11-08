@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
-import { archivePhrase, connectionPayload, connectionProblem, connectionState, cutoverLines, SECRET_SLOT_REFS, slotRef } from "../lib/providers.ts";
+import { archivePhrase, capabilityLabel, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, cutoverLines, groupsSnapshot, readStatus, SECRET_SLOT_REFS, slotRef, writeStatus } from "../lib/providers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 import { bonusPreview, buildCheckout, buildWallet, walletForm } from "../lib/wallet.ts";
 import {
@@ -920,6 +920,69 @@ assert.equal(bpsToPercent(500), "5");
     "already_copied", "same_connection", "no_current_version", "legacy_renewal_closed",
   ]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
   assert.match(errorMessage("legacy_renewal_closed"), /دیگر قابل تمدید نیست/);
+  // Issue #83 (owner revision): compatibility entries, specific sanitized causes, no version gate,
+  // per-capability write restriction, and the API check kept apart from the group sync.
+  for (const [method, path] of [
+    ["GET", "providers/compatibility"],
+    ["POST", `providers/connections/${uuid}/compatibility/check`],
+    ["POST", `providers/connections/${uuid}/compatibility/create/clear`],
+  ]) {
+    assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+  }
+  assert.equal(isAllowedAdminCall("POST", "providers/compatibility"), false);
+  assert.equal(isAllowedAdminCall("GET", `providers/connections/${uuid}/compatibility/create/clear`), false);
+  assert.equal(isAllowedAdminCall("POST", `providers/connections/${uuid}/compatibility/Create/clear`), false);
+  for (const action of ["provider.compatibility_checked", "provider.capability_restriction_cleared"]) {
+    assert.ok(AUDIT_ACTIONS.includes(action), action);
+    assert.notEqual(actionLabel(action), action, action);
+  }
+  assert.equal(isAllowedAdminCall("GET", `providers/connections/${uuid}/compatibility/check`), false);
+  for (const code of [
+    "missing_scope", "schema_incompatible", "rate_limited", "panel_unreachable", "capability_restricted",
+    "version_changed", "endpoint_not_found", "identity_mismatch", "unexpected_status", "capability_not_restricted",
+    "compatibility_check_in_progress", "compatibility_check_too_soon", "provider_configuration_changed",
+  ]) {
+    assert.equal(machineCode(code), code, code);
+    assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
+  }
+  // The retired version gate has no message left that would tell an admin writes are blocked by version.
+  for (const code of ["unknown_write_capability", "write_unverified"]) assert.equal(errorMessage(code), errorMessage("zzz"), code);
+  assert.doesNotMatch(errorMessage("unsupported"), /نسخهٔ فعلی پنل پشتیبانی نمی‌شود/);
+  for (const capability of ["system", "groups", "group", "account", "account_lookup", "create", "modify", "next_plan", "activate_next", "disable", "revoke_sub", "delete"]) {
+    assert.notEqual(capabilityLabel(capability), capability, capability);
+  }
+  assert.equal(readStatus("compatible").tone, "good");
+  assert.equal(readStatus("unavailable").tone, "warn");
+  assert.equal(readStatus("bogus").text, readStatus("not_tested").text);
+  assert.equal(writeStatus("allowed").tone, "good");
+  assert.equal(writeStatus("working").tone, "good");
+  assert.equal(writeStatus("restricted").tone, "bad");
+  assert.equal(writeStatus("bogus").text, writeStatus("allowed").text);
+  const write = (status = "allowed") => ({ capability: "create", status, error_code: status === "restricted" ? "request_rejected" : null, restricted_at: null, restricted_plans: [], last_success_at: null, blocked_plans: [] });
+  const compatView = (sync, extra = {}) => ({
+    connection_id: uuid, observed_version: "5.6.0", normalized_version: "5.6.0", source_reviewed: true,
+    version_observed_at: "2026-11-04T09:00:00Z", previous_version: "5.4.1", version_changed_at: null, checked_at: "2026-11-04T09:00:00Z",
+    completed_at: "2026-11-04T09:00:00Z", last_error_code: null, next_check_at: null, stale: false,
+    reads: [{ capability: "system", status: "compatible", error_code: null }, { capability: "groups", status: "compatible", error_code: null }],
+    writes: [write()], sync: { attempt_at: null, success_at: null, error_code: null, count: null, ...sync }, removed_groups: [], ...extra,
+  });
+  // Only a complete, successful sync confirms the stored groups; an API probe never does.
+  assert.equal(groupsSnapshot(compatView({})).confirmed, false);
+  assert.equal(groupsSnapshot(compatView({ attempt_at: "2026-11-04T09:00:00Z", success_at: "2026-11-04T09:00:00Z", count: 0 })).confirmed, true);
+  const failedSync = groupsSnapshot(compatView({ attempt_at: "2026-11-04T09:00:00Z", success_at: "2026-11-03T09:00:00Z", error_code: "rate_limited" }));
+  assert.equal(failedSync.confirmed, false);
+  assert.match(failedSync.note, /ذخیره‌شده/);
+  assert.equal(failedSync.refreshedAt, "2026-11-03T09:00:00Z");
+  assert.equal(failedSync.attemptAt, "2026-11-04T09:00:00Z");
+  assert.match(groupsSnapshot(compatView({ attempt_at: "2026-11-03T09:00:00Z", success_at: "2026-11-03T09:00:00Z" }, { version_changed_at: "2026-11-04T09:00:00Z" })).note, /تغییر نسخه/);
+  assert.equal(groupsSnapshot(undefined).confirmed, false);
+  assert.equal(compatibilityHeadline(undefined).tone, "neutral");
+  // A newer, untested or unlisted version alone is never a warning about writes.
+  assert.equal(compatibilityHeadline(compatView({}, { observed_version: "5.9.0", normalized_version: "5.9.0", source_reviewed: false })).tone, "good");
+  assert.doesNotMatch(compatibilityHeadline(compatView({})).text, /نوشتن/);
+  assert.equal(compatibilityHeadline(compatView({}, { reads: [{ capability: "groups", status: "incompatible", error_code: "schema_incompatible" }] })).tone, "bad");
+  assert.equal(compatibilityHeadline(compatView({}, { writes: [write("restricted")] })).tone, "bad");
+  assert.match(compatibilityHeadline(compatView({}, { writes: [write("restricted")] })).text, /یک عملیات/);
   for (const code of ["subscriptions", "bindings", "selections", "test_grants", "profiles", "provider_mappings", "groups", "manageable_services", "panel_history", "copies", "deliveries"]) {
     assert.ok(COUNT_LABELS[code], code);
   }

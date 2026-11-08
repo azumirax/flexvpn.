@@ -9,8 +9,9 @@ advisory mutexes and the operation state machine still prevent duplicate writes 
 failover. NOTIFY only shortens the wait; a 5-second sweep recovers anything missed.
 
 FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1 is required for provider-writing work; read-only
-status polls and customer-requested refreshes run regardless. If the control connection
-is lost, no new work starts; in-flight jobs finish under their own locks and the process
+status polls, customer-requested refreshes and the bounded compatibility checks (Issue #83:
+one connection at a time, at most every COMPAT_SWEEP seconds) run regardless. If the control
+connection is lost, no new work starts; in-flight jobs finish under their own locks and the process
 exits so the container restarts and re-acquires (or waits for) the lock.
 """
 
@@ -32,7 +33,13 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn import paid_fulfillment, pg_wakeup, provisioning, service_lifecycle
+from flexvpn import (
+    paid_fulfillment,
+    pg_wakeup,
+    provider_compatibility,
+    provisioning,
+    service_lifecycle,
+)
 from flexvpn.models import ProviderPoll
 from flexvpn.outbox import Claim, claim_events, settle
 from flexvpn.providers.base import ProviderError
@@ -47,6 +54,7 @@ HEARTBEAT = Path("/tmp/flexvpn-ops-heartbeat")
 PROVIDER_JOBS = 4
 POLL_JOBS = 4
 DRAIN_SECONDS = 25.0
+COMPAT_SWEEP = 60.0
 
 Handler = Callable[[Engine, Claim, provisioning.AdapterFactory], Awaitable[None]]
 # Highest priority first: accepted purchases, then trials/admin services/rotations/renewals,
@@ -109,6 +117,16 @@ class Executor:
         self.wake = asyncio.Event()
         self._provider: set[asyncio.Task[None]] = set()
         self._polls: dict[UUID, asyncio.Task[None]] = {}
+        self._compat: asyncio.Task[None] | None = None
+        self._compat_due_at = 0.0
+
+    async def _check(self, connection_id: UUID) -> None:
+        try:
+            await provider_compatibility.run_check(
+                self.engine, connection_id, self.factory, trigger="auto"
+            )
+        except (LookupError, ValueError):
+            return  # busy, changed or removed meanwhile; the next sweep decides again
 
     def _spawn(self, name: str, work: Awaitable[None]) -> asyncio.Task[None]:
         async def run() -> None:
@@ -214,6 +232,20 @@ class Executor:
                 self._provider.add(task)
                 task.add_done_callback(self._provider.discard)
                 started += 1
+        if (
+            (self._compat is None or self._compat.done())
+            and time.monotonic() >= self._compat_due_at
+            and active()
+        ):
+            # Read-only, one connection at a time; due rows carry their own TTL and backoff.
+            self._compat_due_at = time.monotonic() + COMPAT_SWEEP
+            # A key rotated in the same slot (local keyed digest, no request) is checked first.
+            due = await asyncio.to_thread(
+                provider_compatibility.due_connections, self.engine, 1, self.factory
+            )
+            if due and active():
+                self._compat = self._spawn(f"compat:{due[0]}", self._check(due[0]))
+                started += 1
         free = self.poll_jobs - len(self._polls)
         if free > 0 and active():
             for subscription_id in await asyncio.to_thread(self._due_polls, free):
@@ -230,6 +262,8 @@ class Executor:
 
     async def drain(self, timeout: float = DRAIN_SECONDS) -> None:
         tasks = [*self._provider, *self._polls.values()]
+        if self._compat is not None and not self._compat.done():
+            tasks.append(self._compat)
         if tasks:
             await asyncio.wait(tasks, timeout=timeout)
 

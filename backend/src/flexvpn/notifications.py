@@ -38,7 +38,14 @@ from flexvpn.models import (
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
 from flexvpn.payment_reasons import reason_label
-from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, hours_text, jalali, toman
+from flexvpn.telegram_bot.formatting import (
+    bytes_text,
+    expiry_text,
+    hours_text,
+    jalali,
+    ltr,
+    toman,
+)
 
 GIFT_STATUS = {
     ("settled", "purchaser"): "پرداخت هدیه تأیید شد و سرویس گیرنده در حال آماده‌سازی است.",
@@ -758,6 +765,78 @@ def _fixed(text: str) -> Callable[[Session, Claim], str | None]:
     return lambda session, claim: text
 
 
+# Issue #83: provider notices name only the connection, the group/capability and plan names
+# (admin data); never a key, link, account or panel response text.
+CAPABILITY_TEXT = {
+    "create": "ساخت سرویس جدید",
+    "modify": "تمدید و تغییر حجم/زمان",
+    "next_plan": "آماده‌سازی تمدید سرویس غیرفعال",
+    "activate_next": "فعال‌سازی تمدید سرویس غیرفعال",
+    "disable": "غیرفعال/فعال‌سازی سرویس",
+    "revoke_sub": "تعویض لینک",
+    "delete": "حذف سرویس از پنل",
+}
+NOTICE_PLAN_LIMIT = 8  # provider_compatibility.NOTICE_PLANS names at most this many
+RESTRICTION_REASON = {
+    "request_rejected": "پنل درخواست را رد کرد",
+    "missing_scope": "کلید API مجوز این کار را ندارد",
+    "schema_incompatible": "پاسخ پنل با قرارداد یکی نبود",
+}
+
+
+def _plans_line(claim: Claim) -> str:
+    count = claim.payload.get("plan_count")
+    if not isinstance(count, int) or count <= 0:
+        return ""
+    names = str(claim.payload.get("plans") or "")
+    more = f" و {count - NOTICE_PLAN_LIMIT:,} پلن دیگر" if count > NOTICE_PLAN_LIMIT else ""
+    return f"\nپلن‌های متأثر ({count:,}): {names}{more}"
+
+
+def _capability_text(session: Session, claim: Claim) -> str | None:
+    capability = str(claim.payload.get("capability") or "")
+    label = CAPABILITY_TEXT.get(capability)
+    if label is None:
+        return None
+    reason = RESTRICTION_REASON.get(str(claim.payload.get("code") or ""), "خطای واقعی پنل")
+    plan = claim.payload.get("plan")
+    where = f"برای پلن «{plan}» روی همین پنل" if plan else "روی همین پنل"
+    return (
+        f"⚠️ پنل «{claim.payload.get('connection')}»: «{label}» با خطای واقعی روبه‌رو شد "
+        f"({reason}). فقط همین عملیات {where} موقتاً متوقف شد و درخواستی تکرار نمی‌شود؛ "
+        "سایر عملیات، پلن‌ها و پنل‌ها عادی کار می‌کنند و پول یا سرویس مشتری تغییری نکرده است."
+        f"{_plans_line(claim)}"
+        "\nپس از رفع مشکل (یا آپدیت پنل) در «سرویس‌دهنده ← سازگاری پنل» محدودیت را بردارید."
+    )
+
+
+def _group_removed_text(session: Session, claim: Claim) -> str | None:
+    orders = claim.payload.get("open_orders")
+    services = claim.payload.get("services")
+    extra = ""
+    if isinstance(orders, int) and orders > 0:
+        extra += (
+            f"\n{orders:,} سفارش پرداخت‌شدهٔ در انتظار تحویل روی این گروه به بررسی شما نیاز دارد."
+        )
+    if isinstance(services, int) and services > 0:
+        extra += f"\n{services:,} سرویس فعلی مشتری روی این گروه ثبت است (سابقه و لینک‌ها حفظ شده)."
+    return (
+        f"⚠️ گروه «{claim.payload.get('group')}» (#{ltr(claim.payload.get('external_id'))}) در پنل "
+        f"«{claim.payload.get('connection')}» دیگر وجود ندارد. فقط پلن‌های همین گروه دیگر فروخته "
+        "نمی‌شوند؛ سایر گروه‌ها، پلن‌ها و پنل‌ها بدون وقفه کار می‌کنند."
+        f"{_plans_line(claim)}{extra}"
+    )
+
+
+def _group_restored_text(session: Session, claim: Claim) -> str | None:
+    return (
+        f"✅ گروه «{claim.payload.get('group')}» (#{ltr(claim.payload.get('external_id'))}) "
+        f"دوباره در پنل «{claim.payload.get('connection')}» دیده شد. پلن‌هایی که خودتان "
+        "غیرفعال کرده‌اید غیرفعال می‌مانند؛ پیش از فروش، تنظیم گروه را بررسی کنید."
+        f"{_plans_line(claim)}"
+    )
+
+
 ADMIN_EVENTS: dict[str, AdminNotice] = {
     "payment.review_required": AdminNotice(
         REVIEW_NOTICE_PERMISSIONS,
@@ -817,6 +896,16 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
     "provider.reenable_manual_review": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE,),
         _fixed("⚠️ فعال‌سازی مجدد یک سرویس به بررسی دستی نیاز دارد."),
+    ),
+    "provider.capability_restricted": AdminNotice(
+        (PermissionCode.PROVIDERS_MANAGE,), _capability_text
+    ),
+    "provider.group_removed": AdminNotice(
+        (PermissionCode.PROVIDERS_MANAGE, PermissionCode.SUBSCRIPTIONS_MANAGE),
+        _group_removed_text,
+    ),
+    "provider.group_restored": AdminNotice(
+        (PermissionCode.PROVIDERS_MANAGE,), _group_restored_text
     ),
     "provider.presale_unavailable": AdminNotice(
         (PermissionCode.PROVIDERS_MANAGE,),
