@@ -12,8 +12,13 @@ Nothing here calls GitHub or writes to a panel. Two independent jobs keep separa
 The reported version is metadata. WRITE capabilities are never gated by it: their results come
 only from real outcomes (`record_writes`), and a real failure restricts that one capability on
 that one connection (`restricted`) until the version, adapter contract, origin, slot or key
-changes, a later write succeeds, or an admin clears it. Results never name a key, link or
-account; they are bound to the origin, slot and key revision they were observed with.
+changes, a later write succeeds, or an admin clears it. A create the panel rejected (400/422)
+restricts only the plan version (or test-grant terms) it was sent for: PasarGuard answers a
+missing group with 404 and rejects with 400/422 only the request's own data, so a rejection
+proves nothing about the group's other plans. A group itself stops selling only on proof
+about the group: a complete sync without it, or the panel reporting it disabled. Results never
+name a key, link or account; they are bound to the origin, slot and key revision they were
+observed with.
 
 Automatic checks are bounded: one connection at a time from the ops service, every CHECK_TTL
 (with jitter), a short guard after a newly reported version or a rotated key, with exponential
@@ -49,6 +54,7 @@ from flexvpn.models import (
     ProviderConnection,
     ProviderGroup,
     Subscription,
+    SubscriptionTerm,
 )
 from flexvpn.outbox import enqueue
 from flexvpn.providers.base import ProviderError
@@ -453,26 +459,54 @@ def _connection_plans(session: Session, connection: ProviderConnection) -> list[
     return plans_for_groups(session, groups)
 
 
+def version_scope(product_version_id: UUID) -> str:
+    """Restriction scope of a create for this plan version (its terms are immutable)."""
+    return f"version:{product_version_id}"
+
+
+def term_scope(term: SubscriptionTerm) -> str:
+    """Restriction scope of the create this term is sent with: its plan version, or for a test
+    grant (no plan version) exactly its traffic and duration."""
+    if term.product_version_id is not None:
+        return version_scope(term.product_version_id)
+    return f"grant:{term.traffic_bytes}:{term.duration_seconds}"
+
+
+def _scope_label(session: Session, scope: str) -> str | None:
+    """Admin label of a plan-level scope ('' = the panel: None)."""
+    kind, _, value = scope.partition(":")
+    if kind == "grant":
+        return "سرویس تست با همین حجم و مدت"
+    if kind != "version":
+        return None
+    try:
+        version_id = UUID(value)
+    except ValueError:
+        return None
+    found = session.execute(
+        select(Product.name, ProductVersion.version_number)
+        .join(ProductVersion, ProductVersion.product_id == Product.id)
+        .where(ProductVersion.id == version_id)
+    ).first()
+    return f"{found[0]} (نسخهٔ {found[1]})" if found is not None else None
+
+
 def _scope_plans(session: Session, connection: ProviderConnection, scope: str) -> list[str]:
-    """Plans that stop selling while `create` is restricted in this scope ('' = the panel)."""
+    """Plans that stop selling while `create` is restricted in this scope: '' = every plan of
+    the panel, otherwise only that plan version."""
     if not connection.new_services:
         return []
     if not scope:
         return _connection_plans(session, connection)
-    groups = session.scalars(
-        select(ProviderGroup.id).where(
-            ProviderGroup.provider_connection_id == connection.id,
-            ProviderGroup.external_id == scope,
-        )
-    )
-    return plans_for_groups(session, groups)
+    label = _scope_label(session, scope)
+    return [label] if label is not None and scope.startswith("version:") else []
 
 
-def _scope(capability: str, code: str | None, group: str | None) -> str:
-    # A request the panel rejected for one group says nothing about the others; a missing scope
-    # or a changed response contract concerns the whole panel.
-    if capability == "create" and code == "request_rejected" and group:
-        return group
+def _scope(capability: str, code: str | None, create_scope: str | None) -> str:
+    # A create the panel rejected (400/422) concerns that request's own plan/terms, never the
+    # group's other plans; a missing key scope or a changed response contract concerns the panel.
+    if capability == "create" and code == "request_rejected" and create_scope:
+        return create_scope
     return ""
 
 
@@ -485,9 +519,12 @@ def record_writes(
     endpoint: str,
     secret_ref: str,
     events: Iterable[WriteEvent],
+    *,
+    create_scope: str | None = None,
 ) -> None:
     """Store what real writes proved (adapter `write_events`), in its own transaction. A new
-    restriction notifies the admins once and brings the read check forward."""
+    restriction notifies the admins once and brings the read check forward. `create_scope`
+    (`term_scope` of the create's term) bounds a rejected create to that plan version."""
     events = [event for event in events if event[0] in WRITE_CAPABILITIES]
     if not events:
         return
@@ -502,12 +539,12 @@ def record_writes(
             return
         row = _locked_row(session, connection)
         now = datetime.now(UTC)
-        for capability, status, code, group in events:
+        for capability, status, code, _group in events:
             if status == "compatible":
-                # It works now: for this capability on this panel and, for a create, this group.
-                scopes = ["", group] if capability == "create" and group else [""]
+                # It works now: for this capability on this panel and, for a create, this plan.
+                scopes = ["", create_scope] if capability == "create" and create_scope else [""]
             else:
-                scopes = [_scope(capability, code, group)]
+                scopes = [_scope(capability, code, create_scope)]
             for scope in scopes:
                 item = session.get(
                     ProviderCapabilityResult,
@@ -543,7 +580,7 @@ def record_writes(
                         "connection": connection.name,
                         "capability": capability,
                         "code": code,
-                        "group": scope or None,
+                        "plan": _scope_label(session, scope) if scope else None,
                         **_plan_fields(
                             _scope_plans(session, connection, scope)
                             if capability == "create"
@@ -560,10 +597,10 @@ def restricted(
     connection_id: UUID,
     capabilities: Iterable[str],
     *,
-    group: str | None = None,
+    scope: str | None = None,
 ) -> str | None:
     """The first of these write capabilities currently restricted on this connection (for a
-    create, panel-wide or for this group)."""
+    create, panel-wide or for this plan scope, `term_scope`/`version_scope`)."""
     wanted = [item for item in capabilities if item in WRITE_CAPABILITIES]
     if not wanted or not schema_ready(session):
         return None
@@ -576,7 +613,7 @@ def restricted(
             ProviderCapabilityResult.connection_id == connection_id,
             ProviderCapabilityResult.capability.in_(wanted),
             ProviderCapabilityResult.status.in_(RESTRICTING),
-            ProviderCapabilityResult.scope.in_(("", group) if group else ("",)),
+            ProviderCapabilityResult.scope.in_(("", scope) if scope else ("",)),
         )
     ):
         if _current_write(row, item, connection):
@@ -585,11 +622,11 @@ def restricted(
 
 
 def require_writable(
-    engine: Engine, connection_id: UUID, *capabilities: str, group: str | None = None
+    engine: Engine, connection_id: UUID, *capabilities: str, scope: str | None = None
 ) -> None:
     """Refuse (nothing sent) only a capability with a current recorded real failure."""
     with Session(engine) as session:
-        capability = restricted(session, connection_id, capabilities, group=group)
+        capability = restricted(session, connection_id, capabilities, scope=scope)
     if capability is not None:
         raise ProviderError(Code.CAPABILITY_RESTRICTED, reason=capability)
 
@@ -598,7 +635,7 @@ def clear_restriction(
     session: Session, actor: AuthenticatedAdmin, connection_id: UUID, capability: str
 ) -> None:
     """An authorized admin allows the next real attempt (e.g. after fixing the key or panel),
-    for every group of a restricted create. A request the panel rejects again creates nothing
+    for every plan of a restricted create. A request the panel rejects again creates nothing
     and restricts the capability again."""
     require_admin_permission(session, actor, PermissionCode.PROVIDERS_MANAGE)
     if capability not in WRITE_CAPABILITIES:
@@ -999,7 +1036,7 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
             connection.secret_ref,
         )
         # Every current restriction of this capability: panel-wide ('') or, for a create the
-        # panel rejected, one group (only that group's plans stop selling).
+        # panel rejected, one plan version (only that plan stops selling).
         active = [
             entry
             for entry in stored
@@ -1021,7 +1058,11 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
                 else "allowed",
                 "error_code": first.error_code if first is not None else None,
                 "restricted_at": first.restricted_at if first is not None else None,
-                "restricted_groups": [entry.scope for entry in active if entry.scope],
+                "restricted_plans": [
+                    label
+                    for entry in active
+                    if entry.scope and (label := _scope_label(session, entry.scope)) is not None
+                ],
                 "last_success_at": item.last_success_at if same and item is not None else None,
                 "blocked_plans": sorted(set(blocked)),
             }

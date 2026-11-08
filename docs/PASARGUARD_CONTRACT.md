@@ -183,7 +183,7 @@ or workflow; the upstream review below is done by hand when the adapter is chang
 | --- | --- | --- | --- |
 | **Contract reviewed on source** | The upstream routers/models of an exact tag were compared with the adapter and reproduced as synthetic fixtures. No panel was contacted. | This document, `backend/tests/pasarguard_contract_fixtures.py`, `SOURCE_REVIEWED` | Documentation and tests only; nothing is allowed or refused by it |
 | **Read observed** | A READ endpoint of *this* connection returned a response that passed strict schema validation, at a recorded time, with this origin, slot and key. | `provider_capability_results` (Admin «بررسی سازگاری API») | Display; reads are always validated per response anyway |
-| **Write outcome** | A real write on *this* connection succeeded, or the panel itself proved it cannot be done: 400/422 (request rejected), 403 (missing scope) or a response that does not match the contract. | `provider_capability_results` (write capabilities) | A real failure restricts **only that capability on that connection**; a create the panel rejected (400/422) only for that group, so only that group's plans stop selling |
+| **Write outcome** | A real write on *this* connection succeeded, or the panel itself proved it cannot be done: 400/422 (request rejected), 403 (missing scope) or a response that does not match the contract. | `provider_capability_results` (write capabilities) | A real failure restricts **only that capability on that connection**; a create the panel rejected (400/422) only for that plan version, so the group's other plans keep selling |
 
 Timeouts, DNS/TLS/network errors, 5xx, 429, 401 (key/configuration), 404 for a missing account or
 group, 409 and lost responses are never evidence of an incompatible API and never restrict.
@@ -220,9 +220,16 @@ version). Results of one connection never apply to another.
   (`record_writes`). A new restriction sends one deduplicated admin notice
   (`provider.capability_restricted`, with the plans that stop selling for `create`) and brings the
   read check forward.
-- `scope` (part of the key) is the group's external ID for a create the panel rejected, otherwise
-  empty (panel-wide: missing scope, contract-mismatched response, every other capability). A
-  success clears the panel-wide entry and, for a create, that group's entry.
+- `scope` (part of the key) is, for a create the panel rejected, the plan version it was sent for
+  (`version:<product version id>`; a test grant, which has no plan version: exactly its terms,
+  `grant:<bytes>:<seconds>`), otherwise empty (panel-wide: missing scope, contract-mismatched
+  response, every other capability). Upstream v5.4.1–v5.6.0 answers a missing group with 404
+  (`validate_all_groups`) and rejects a create with 400/422 only for the request's own data
+  (traffic/expiry/on-hold limits of the admin role, user limit, field validation), so a
+  rejection never proves anything about the group's other plans. A group stops selling only on
+  proof about the group itself: a complete sync without it (`removed_at`) or the panel reporting it
+  disabled at checkout. A success clears the panel-wide entry and, for a create, that plan's entry.
+  A new plan version (new terms) is never restricted by an older version's rejection.
 - A restriction applies while it is current: same origin, slot, key revision, reported version and
   `ADAPTER_CONTRACT`. It lapses when the panel reports another version, the adapter's write
   contract revision changes, the origin/slot/key changes or a later write succeeds; an admin with

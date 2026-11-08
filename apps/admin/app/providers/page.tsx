@@ -96,7 +96,7 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
               {item.last_success_at ? <span className="muted">موفق: {dateTime(item.last_success_at)}</span> : null}
               {canManage && item.status === "restricted" ? <button type="button" className="button ghost small" onClick={() => setClearing(item.capability)}>رفع محدودیت</button> : null}
             </span>
-            {item.status === "restricted" && item.restricted_groups.length ? <span className="muted">فقط برای گروه: <bdi dir="ltr">{item.restricted_groups.map((id) => `#${id}`).join("، ")}</bdi></span> : null}
+            {item.status === "restricted" && item.restricted_plans.length ? <span className="muted">پلن مشکل‌دار: {item.restricted_plans.join("، ")} (سایر پلن‌های همان گروه فروخته می‌شوند)</span> : null}
             {item.blocked_plans.length ? <span className="muted">فروش این پلن‌ها روی این پنل متوقف است: {item.blocked_plans.join("، ")}</span> : null}
           </li>
         ))}

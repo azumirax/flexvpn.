@@ -230,7 +230,8 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
   this panel was refused by the panel (`request_rejected`, 400/422), by the key's scope
   (`missing_scope`, 403) or returned a response that does not match the contract
   (`schema_incompatible`). Only that operation on that panel waits (nothing is sent, nothing is
-  charged again; a create rejected for one group stops only that group's plans); everything else
+  charged again; a create rejected for one plan stops only that plan version, the group's other
+  plans keep selling); everything else
   keeps working and admins got one Telegram notice. Fix the cause
   (key scope, panel setting, or update the bot if the panel changed its API), then «رفع محدودیت».
   It also lifts by itself when the panel reports another version or the key changes. Timeouts,

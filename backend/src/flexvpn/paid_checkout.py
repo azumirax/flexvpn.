@@ -30,7 +30,7 @@ from flexvpn.models import (
     ServiceOrder,
     Subscription,
 )
-from flexvpn.provider_compatibility import require_writable
+from flexvpn.provider_compatibility import require_writable, version_scope
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
 from flexvpn.provisioning import AdapterFactory, runtime_adapter, same_panel
 
@@ -220,14 +220,15 @@ async def verify(
     try:
         # Issue #83: the reported version is metadata and never closes a sale; a missing
         # `system.read` scope neither. Only a real recorded failure of the write this order
-        # needs, on this connection, closes this plan's sale before any money is taken.
+        # needs, on this connection (for a create: panel-wide or this plan version), closes this
+        # plan's sale before any money is taken; the group's other plans keep selling.
         try:
             await adapter.health()
         except ProviderError as error:
             if error.code != ProviderErrorCode.PERMISSION_DENIED:
                 raise
         await asyncio.to_thread(
-            partial(require_writable, group=selection.group_external_id),
+            partial(require_writable, scope=version_scope(selection.product_version_id)),
             engine,
             selection.provider_connection_id,
             "modify" if renewal else "create",

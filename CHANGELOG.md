@@ -13,7 +13,7 @@ No release has been tagged yet.
   manual services and every other write run normally on any version, with their existing
   safeguards. Only a real failure (panel rejection 400/422, missing scope 403, or a write response
   that does not match the contract) restricts that one capability on that one panel (a rejected
-  create only for that group's plans), with one
+  create only for that plan version; the group's other plans keep selling), with one
   admin notice and an audited «رفع محدودیت». The API check and the group sync are separate (own
   buttons, times and errors); a group removed from the panel stops only its own plans, with one
   notice per removal and return, history kept. Rotated keys in the same slot are noticed through a

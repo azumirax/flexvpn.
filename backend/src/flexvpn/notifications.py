@@ -799,8 +799,8 @@ def _capability_text(session: Session, claim: Claim) -> str | None:
     if label is None:
         return None
     reason = RESTRICTION_REASON.get(str(claim.payload.get("code") or ""), "خطای واقعی پنل")
-    group = claim.payload.get("group")
-    where = f"روی گروه #{ltr(group)} همین پنل" if group else "روی همین پنل"
+    plan = claim.payload.get("plan")
+    where = f"برای پلن «{plan}» روی همین پنل" if plan else "روی همین پنل"
     return (
         f"⚠️ پنل «{claim.payload.get('connection')}»: «{label}» با خطای واقعی روبه‌رو شد "
         f"({reason}). فقط همین عملیات {where} موقتاً متوقف شد و درخواستی تکرار نمی‌شود؛ "

@@ -958,7 +958,7 @@ assert.equal(bpsToPercent(500), "5");
   assert.equal(writeStatus("working").tone, "good");
   assert.equal(writeStatus("restricted").tone, "bad");
   assert.equal(writeStatus("bogus").text, writeStatus("allowed").text);
-  const write = (status = "allowed") => ({ capability: "create", status, error_code: status === "restricted" ? "request_rejected" : null, restricted_at: null, restricted_groups: [], last_success_at: null, blocked_plans: [] });
+  const write = (status = "allowed") => ({ capability: "create", status, error_code: status === "restricted" ? "request_rejected" : null, restricted_at: null, restricted_plans: [], last_success_at: null, blocked_plans: [] });
   const compatView = (sync, extra = {}) => ({
     connection_id: uuid, observed_version: "5.6.0", normalized_version: "5.6.0", source_reviewed: true,
     version_observed_at: "2026-11-04T09:00:00Z", previous_version: "5.4.1", version_changed_at: null, checked_at: "2026-11-04T09:00:00Z",

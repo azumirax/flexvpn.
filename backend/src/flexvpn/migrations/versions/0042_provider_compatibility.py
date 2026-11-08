@@ -9,8 +9,8 @@
   (`system`, `groups`, `group`, `account`, `account_lookup`) come from read-only probes; WRITE
   capabilities (`create`, `modify`, `next_plan`, `activate_next`, `disable`, `revoke_sub`,
   `delete`) only from real outcomes, with the adapter contract revision and when a restriction
-  began; `scope` (part of the key) is the group of a create the panel rejected, else empty. The
-  version is never a gate.
+  began; `scope` (part of the key) is the plan version of a create the panel rejected, else
+  empty. The version is never a gate.
 - `provider_groups.removed_at`: set when a complete, validated sync no longer lists the group;
   the row stays for history and is never deleted.
 - Both tables are bound to the origin and secret slot that were checked, contain no keys, links

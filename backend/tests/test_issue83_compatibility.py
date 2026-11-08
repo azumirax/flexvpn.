@@ -45,7 +45,9 @@ from flexvpn.models import (
     OutboxEvent,
     PaidFulfillment,
     PaymentAttempt,
+    Product,
     ProductProviderMapping,
+    ProductVersion,
     ProviderBinding,
     ProviderCapabilityResult,
     ProviderCompatibility,
@@ -55,6 +57,7 @@ from flexvpn.models import (
     ProvisioningProfile,
     ServiceOrder,
     Subscription,
+    SubscriptionTerm,
     WalletHold,
 )
 from flexvpn.outbox import Claim
@@ -477,14 +480,28 @@ def notices(engine, kind):
         )
 
 
-def restrict(engine, cid, capability="create", code="request_rejected", group=None):
-    """A recorded real failure; without a group a create restriction is panel-wide."""
+def restrict(engine, cid, capability="create", code="request_rejected", scope=None):
+    """A recorded real failure; without a plan scope a create restriction is panel-wide."""
     with Session(engine) as s:
         connection = s.get(ProviderConnection, cid)
         endpoint, secret_ref = connection.endpoint, connection.secret_ref
     provider_compatibility.record_writes(
-        engine, cid, endpoint, secret_ref, [(capability, "incompatible", code, group)]
+        engine,
+        cid,
+        endpoint,
+        secret_ref,
+        [(capability, "incompatible", code, "9")],
+        create_scope=scope,
     )
+
+
+def current_version(engine, product_id):
+    with Session(engine) as s:
+        return s.scalar(
+            select(ProductVersion.id).where(
+                ProductVersion.product_id == product_id, ProductVersion.is_current
+            )
+        )
 
 
 def serving(panel, ids, *, read=None):
@@ -721,32 +738,101 @@ def test_removed_group_stops_only_its_own_plans_on_its_own_panel(engine, phase2_
     assert reads(view(engine, cid))["group"] == ("compatible", None)
 
 
-def test_rejected_create_stops_only_that_groups_plans(engine, phase2_owner, prepared):  # noqa: F811
+def test_rejected_create_stops_only_that_plan_not_the_rest_of_its_group(
+    engine,
+    phase2_owner,
+    prepared,  # noqa: F811
+):
     owner = phase2_owner.principal
     first, _, cid, other, ids, plans = two_panels(engine, owner, prepared)
+    # Two plans on the same group #9 of the first panel (plus #10 and the second panel's #9).
+    with Session(engine) as s, s.begin():
+        plans[(cid, "9", "c")] = plan_on(s, owner, cid, ids[(cid, "9")], "plan-c-9")
+    rejected = current_version(engine, plans[(cid, "9")][1])
+    sibling = current_version(engine, plans[(cid, "9", "c")][1])
     with Session(engine) as s:
         connection = s.get(ProviderConnection, cid)
         endpoint, secret_ref = connection.endpoint, connection.secret_ref
-    # A real create on group #9 of the first panel was rejected by the panel (422).
+    # A real create for plan-a-9 was rejected by the panel (422): that request's own data.
     provider_compatibility.record_writes(
-        engine, cid, endpoint, secret_ref, [("create", "incompatible", "request_rejected", "9")]
+        engine,
+        cid,
+        endpoint,
+        secret_ref,
+        [("create", "incompatible", "request_rejected", "9")],
+        create_scope=provider_compatibility.version_scope(rejected),
     )
+    scope = provider_compatibility.version_scope
     with Session(engine) as s:
-        assert provider_compatibility.restricted(s, cid, ["create"], group="9") == "create"
-        assert provider_compatibility.restricted(s, cid, ["create"], group="10") is None
-        assert provider_compatibility.restricted(s, other, ["create"], group="9") is None
+        assert s.get(ProviderCapabilityResult, (cid, "create", "")) is None
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=scope(rejected))
+        # The other plan of the same group, and every other plan and panel, keep selling.
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=scope(sibling)) is None
+        for key in ((cid, "10"), (other, "9"), (other, "10")):
+            version = s.scalar(
+                select(ProductVersion.id).where(
+                    ProductVersion.product_id == plans[key][1], ProductVersion.is_current
+                )
+            )
+            for panel_id in (cid, other):
+                found = provider_compatibility.restricted(
+                    s, panel_id, ["create"], scope=scope(version)
+                )
+                assert found is None, key
+        assert (
+            provider_compatibility.restricted(s, other, ["create"], scope=scope(rejected)) is None
+        )
+        assert provider_compatibility.restricted(s, cid, ["create"]) is None
+        for capability in set(WRITE_CAPABILITIES) - {"create"}:
+            assert provider_compatibility.restricted(s, cid, [capability]) is None
+    for key in ((cid, "9"), (cid, "9", "c"), (cid, "10"), (other, "9")):
+        assert len(selectable(engine, plans[key][0])) == 1, key
     create = next(item for item in view(engine, cid)["writes"] if item["capability"] == "create")
-    assert create["status"] == "restricted" and create["restricted_groups"] == ["9"]
-    assert create["blocked_plans"] == ["plan-a-9"]
+    assert create["status"] == "restricted"
+    assert create["restricted_plans"] == create["blocked_plans"] == ["plan-a-9 (نسخهٔ 1)"]
+    assert writes(view(engine, other))["create"] == "allowed"
     (notice,) = notices(engine, "provider.capability_restricted")
-    assert notice.payload["group"] == "9" and notice.payload["plans"] == "plan-a-9"
-    # A later successful create on that group lifts it; group #10 never stopped.
+    assert notice.payload["plan"] == "plan-a-9 (نسخهٔ 1)"
+    assert notice.payload["plans"] == "plan-a-9 (نسخهٔ 1)" and notice.payload["plan_count"] == 1
+    # The same rejection again notifies nothing; a success of the sibling lifts nothing else.
     provider_compatibility.record_writes(
-        engine, cid, endpoint, secret_ref, [("create", "compatible", None, "9")]
+        engine,
+        cid,
+        endpoint,
+        secret_ref,
+        [("create", "incompatible", "request_rejected", "9")],
+        create_scope=scope(rejected),
+    )
+    provider_compatibility.record_writes(
+        engine,
+        cid,
+        endpoint,
+        secret_ref,
+        [("create", "compatible", None, "9")],
+        create_scope=scope(sibling),
+    )
+    assert len(notices(engine, "provider.capability_restricted")) == 1
+    with Session(engine) as s:
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=scope(rejected))
+    # A later successful create of that plan lifts it.
+    provider_compatibility.record_writes(
+        engine,
+        cid,
+        endpoint,
+        secret_ref,
+        [("create", "compatible", None, "9")],
+        create_scope=scope(rejected),
     )
     with Session(engine) as s:
-        assert provider_compatibility.restricted(s, cid, ["create"], group="9") is None
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=scope(rejected)) is None
     assert writes(view(engine, cid))["create"] == "working"
+    # Proven group-level failure (a complete sync without #9): only that group's two plans stop.
+    serving(first, [10])
+    refresh(engine, owner, cid, first.factory)
+    assert selectable(engine, plans[(cid, "9")][0]) == []
+    assert selectable(engine, plans[(cid, "9", "c")][0]) == []
+    for key in ((cid, "10"), (other, "9"), (other, "10")):
+        assert len(selectable(engine, plans[key][0])) == 1, key
 
 
 def test_groups_removed_on_different_days_and_restored(engine, phase2_owner, prepared):  # noqa: F811
@@ -871,40 +957,66 @@ def test_real_create_failure_restricts_only_create_on_that_panel_and_notifies_on
         asyncio.run(p.execute_operation(engine, op, panel.factory))
     # Definitive: nothing was created; the operation fails as before (never retried blindly).
     assert details(engine, op)[0] == "failed" and panel.posts == 1 and panel.users == {}
-    # A request the panel rejected is scoped to its group; a missing key scope is panel-wide.
-    scope = "9" if recorded[1] == "request_rejected" else ""
+    # A request the panel rejected is scoped to its own terms (a test grant: exactly its
+    # traffic and duration); a missing key scope is panel-wide.
+    with Session(engine) as s:
+        term = s.scalar(
+            select(SubscriptionTerm)
+            .join(ProviderOperation, ProviderOperation.term_id == SubscriptionTerm.id)
+            .where(ProviderOperation.id == op)
+        )
+        own = provider_compatibility.term_scope(term)
+    assert own == f"grant:{term.traffic_bytes}:{term.duration_seconds}"
+    scope = own if recorded[1] == "request_rejected" else ""
+    plan = provider_compatibility.version_scope(uuid4())
     with Session(engine) as s:
         item = s.get(ProviderCapabilityResult, (cid, "create", scope))
         assert (item.status, item.error_code) == recorded and item.restricted_at is not None
-        assert provider_compatibility.restricted(s, cid, ["create"], group="9") == "create"
-        assert (provider_compatibility.restricted(s, cid, ["create"], group="10") is None) == (
-            scope == "9"
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=own) == "create"
+        assert (provider_compatibility.restricted(s, cid, ["create"], scope=plan) is None) == (
+            scope == own
         )
         for other in set(WRITE_CAPABILITIES) - {"create"}:
             assert provider_compatibility.restricted(s, cid, [other]) is None, other
     result = view(engine, cid)
     assert writes(result)["create"] == "restricted"
     create = next(item for item in result["writes"] if item["capability"] == "create")
-    assert create["restricted_groups"] == ([scope] if scope else [])
+    assert create["restricted_plans"] == (["سرویس تست با همین حجم و مدت"] if scope else [])
+    if scope:
+        assert create["blocked_plans"] == []  # a test grant's terms stop no plan
     assert {status for cap, status in writes(result).items() if cap != "create"} == {"allowed"}
     (notice,) = notices(engine, "provider.capability_restricted")
     assert notice.payload["capability"] == "create" and notice.payload["code"] == recorded[1]
-    assert notice.payload["group"] == (scope or None)
-    # A new provisioning on the same panel waits (nothing sent, no binding, no extra request).
-    second = new_grant(engine, prepared)
+    assert notice.payload["plan"] == ("سرویس تست با همین حجم و مدت" if scope else None)
+    # A create with the same rejected terms is refused before anything is sent.
+    with pytest.raises(ProviderError, match="capability_restricted"):
+        p._write_preflight(engine, cid, ("create",), own)
+    second = new_grant(engine, prepared)  # another test offer: other traffic and duration
     panel.reject = None
-    for _ in range(2):
-        with pytest.raises(ProviderError, match="capability_restricted"):
-            asyncio.run(p.execute_operation(engine, second, panel.factory))
-    assert details(engine, second)[0] == "pending" and panel.posts == 1
+    if scope:
+        # Other terms on the same group are sent normally right away, exactly once.
+        provision(engine, panel, second)
+        assert details(engine, second)[0] == "succeeded" and panel.posts == 2
+        with Session(engine) as s:
+            assert provider_compatibility.restricted(s, cid, ["create"], scope=own) == "create"
+    else:
+        # A missing key scope concerns the whole panel: a new provisioning waits (nothing sent,
+        # no binding, no extra request).
+        for _ in range(2):
+            with pytest.raises(ProviderError, match="capability_restricted"):
+                asyncio.run(p.execute_operation(engine, second, panel.factory))
+        assert details(engine, second)[0] == "pending" and panel.posts == 1
     assert len(notices(engine, "provider.capability_restricted")) == 1
-    # A new reported version lifts it (the evidence was for the old version) and it runs once.
+    # A new reported version lifts it (the evidence was for the old version).
     with Session(engine) as s:
         connection = s.get(ProviderConnection, cid)
         endpoint, secret_ref = connection.endpoint, connection.secret_ref
     panel.version = "5.6.1"
     provider_compatibility.note_version(engine, cid, endpoint, secret_ref, "5.6.1")
-    provision(engine, panel, second)
+    with Session(engine) as s:
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=own) is None
+    if not scope:
+        provision(engine, panel, second)
     assert panel.posts == 2 and writes(view(engine, cid))["create"] == "working"
 
 
@@ -1050,6 +1162,89 @@ def test_checkout_refuses_only_a_restricted_plan_before_any_money(engine, data, 
         assert count(s, OrderSettlement) == 0
     assert panel.posts == 0
     assert notices(engine, "provider.presale_unavailable")
+
+
+def sibling_plan(engine, owner, configured):  # noqa: F811
+    """Another plan on the same group (same panel) as the configured order's plan."""
+    with Session(engine) as s, s.begin():
+        cid = s.scalar(select(ProviderConnection.id).where(ProviderConnection.enabled))
+        group_id = s.scalar(
+            select(ProviderGroup.id).where(ProviderGroup.provider_connection_id == cid)
+        )
+        _, product = plan_on(s, owner, cid, group_id, "sibling-plan")
+    return cid, current_version(engine, product)
+
+
+@pytest.mark.parametrize("restricted_plan", ["own", "sibling"])
+def test_checkout_of_a_plan_depends_only_on_its_own_restriction(
+    engine,
+    phase2_owner,
+    data,  # noqa: F811
+    configured,  # noqa: F811
+    restricted_plan,
+):
+    panel, oid = configured
+    cid, sibling = sibling_plan(engine, phase2_owner.principal, configured)
+    with Session(engine) as s:
+        own = s.get(ServiceOrder, oid).product_version_id
+    target = own if restricted_plan == "own" else sibling
+    restrict(engine, cid, scope=provider_compatibility.version_scope(target))
+    if restricted_plan == "own":
+        # The rejected plan refuses before any money; nothing is sent to the panel.
+        with pytest.raises(paid_checkout.ProviderUnavailable):
+            fund(engine, data, configured, wallet=True)
+        with Session(engine) as s:
+            assert count(s, PaymentAttempt) == count(s, WalletHold) == 0
+            assert count(s, OrderSettlement) == 0
+        assert panel.posts == 0
+        return
+    # Another plan of the same group was rejected: this plan is paid and delivered once.
+    fund(engine, data, configured, wallet=True)
+    paid_fulfillment.maintenance(engine, panel.factory)
+    with Session(engine) as s:
+        assert s.get(PaidFulfillment, oid).state == "delivered"
+        assert count(s, OrderSettlement) == count(s, ProviderOperation) == 1
+        assert provider_compatibility.restricted(
+            s, cid, ["create"], scope=provider_compatibility.version_scope(sibling)
+        )
+    assert panel.posts == 1
+
+
+def test_real_paid_create_rejection_restricts_only_its_plan_version(
+    engine,
+    phase2_owner,
+    data,  # noqa: F811
+    configured,  # noqa: F811
+):
+    panel, oid = configured
+    cid, sibling = sibling_plan(engine, phase2_owner.principal, configured)
+    fund(engine, data, configured, wallet=True)
+    with Session(engine) as s:
+        settled = s.get(OrderSettlement, oid).journal_entry_id
+        own = s.get(ServiceOrder, oid).product_version_id
+    panel.reject = 422  # the panel rejects this plan's create request
+    paid_fulfillment.maintenance(engine, panel.factory)
+    paid_fulfillment.maintenance(engine, panel.factory)
+    scope = provider_compatibility.version_scope
+    with Session(engine) as s:
+        item = s.get(ProviderCapabilityResult, (cid, "create", scope(own)))
+        assert (item.status, item.error_code) == ("incompatible", "request_rejected")
+        assert s.get(ProviderCapabilityResult, (cid, "create", "")) is None
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=scope(own))
+        assert provider_compatibility.restricted(s, cid, ["create"], scope=scope(sibling)) is None
+        # Never charged again, never sent again blindly; the paid order stays for review.
+        assert s.get(PaidFulfillment, oid).state != "delivered"
+        assert s.get(OrderSettlement, oid).journal_entry_id == settled
+        assert count(s, OrderSettlement) == count(s, ProviderOperation) == 1
+    assert panel.posts == 1 and panel.users == {}
+    with Session(engine) as s:
+        version = s.get(ProductVersion, own)
+        label = f"{s.get(Product, version.product_id).name} (نسخهٔ {version.version_number})"
+    (notice,) = notices(engine, "provider.capability_restricted")
+    assert notice.payload["plan"] == notice.payload["plans"] == label
+    assert notice.payload["plan_count"] == 1 and "sibling-plan" not in str(notice.payload)
+    create = next(item for item in view(engine, cid)["writes"] if item["capability"] == "create")
+    assert create["restricted_plans"] == create["blocked_plans"] == [label]
 
 
 def test_paid_order_held_by_a_restriction_is_never_recharged_then_delivered_once(
@@ -1265,7 +1460,8 @@ def test_admin_notices_name_the_problem_without_secrets(engine):
             "connection": "Main",
             "capability": "create",
             "code": "request_rejected",
-            "plans": "plan-a",
+            "plan": "plan-a (نسخهٔ 1)",
+            "plans": "plan-a (نسخهٔ 1)",
             "plan_count": 1,
         },
         "provider.group_removed": {
@@ -1293,6 +1489,12 @@ def test_admin_notices_name_the_problem_without_secrets(engine):
             assert text and "Main" in text and KEY not in text and "secret://" not in text
             if payload["plan_count"]:
                 assert "plan-a" in text
+    restricted_text = ADMIN_EVENTS["provider.capability_restricted"].text(
+        None,
+        Claim(uuid4(), uuid4(), "x", "y", UUID(int=1), claims["provider.capability_restricted"], 1),
+    )
+    assert "برای پلن «plan-a (نسخهٔ 1)» روی همین پنل" in restricted_text
+    assert "گروه" not in restricted_text
     removed = ADMIN_EVENTS["provider.group_removed"].text(
         None, Claim(uuid4(), uuid4(), "x", "y", UUID(int=1), claims["provider.group_removed"], 1)
     )

@@ -481,8 +481,9 @@ class ProviderCapabilityResult(Base):
     probes; WRITE results only from real outcomes, and an `incompatible`/`permission_denied`
     write result restricts that capability on this connection while it is current (same
     origin, slot, key, reported version and adapter contract). `scope` is empty except for a
-    create the panel rejected (400/422): then it is that group's external ID, so only the plans
-    of that group stop selling."""
+    create the panel rejected (400/422): then it is that create's plan version
+    (`version:<id>`, or `grant:<bytes>:<seconds>` for test-grant terms), so only that plan stops
+    selling and the group's other plans keep selling."""
 
     __tablename__ = "provider_capability_results"
     __table_args__ = (

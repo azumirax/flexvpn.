@@ -111,7 +111,7 @@ export function setupSteps({ connections, groups, profiles }: SetupInput): Setup
 export type CapabilityStatus = "compatible" | "incompatible" | "permission_denied" | "unavailable" | "not_tested" | "stale";
 export type WriteState = "allowed" | "working" | "restricted";
 export interface CapabilityResult { capability: string; status: CapabilityStatus; error_code: string | null; checked_at?: string | null; last_success_at?: string | null; stale?: boolean }
-export interface WriteResult { capability: string; status: WriteState; error_code: string | null; restricted_at: string | null; restricted_groups: string[]; last_success_at: string | null; blocked_plans: string[] }
+export interface WriteResult { capability: string; status: WriteState; error_code: string | null; restricted_at: string | null; restricted_plans: string[]; last_success_at: string | null; blocked_plans: string[] }
 export interface GroupSync { attempt_at: string | null; success_at: string | null; error_code: string | null; count: number | null }
 export interface RemovedGroup { id: string; name: string; external_id: string; removed_at: string; plans: string[] }
 export interface Compatibility {

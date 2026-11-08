@@ -11,7 +11,8 @@ Q17/Q18 (provider boundary, several connections), F22 (renewal writes keep every
 - No version gate (owner revision): the `WRITE_TRUSTED` allowlist, `require_write` and
   `write_unverified` are removed. Writes run normally on any version; only a real outcome on one
   connection (400/422 rejection, 403 scope, contract-mismatched write response) restricts that one
-  capability there (a create the panel rejected: only that group's plans;
+  capability there (a create the panel rejected: only that plan version, the group's other plans
+  keep selling;
   `provider_compatibility.restricted`), checked before a pending operation
   starts, before paid dispatch records, before service deletion and in checkout (that plan only).
   It lapses on another reported version, a new `ADAPTER_CONTRACT`, another origin/slot/key or a

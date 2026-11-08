@@ -277,7 +277,8 @@ class PasarGuardAdapter:
         # (raw reported version, monotonic time) of this adapter's latest health read.
         self._observed: tuple[str, float] | None = None
         # (capability, status, sanitized code, group of a create) of each write that proved
-        # something; the group lets a rejected create stop only that group's plans.
+        # something. The executor bounds a rejected create to its own plan version
+        # (`provider_compatibility.term_scope`), never to the group.
         self.write_events: list[tuple[str, str, str | None, str | None]] = []
 
     @property

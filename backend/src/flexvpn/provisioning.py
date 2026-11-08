@@ -621,10 +621,8 @@ async def _execute_operation(
             if op.operation_type != "provision" or op.status != "pending":
                 raise ValueError("Controlled provider binding required")
             connection, group_external_id = _bindable(session, sub)
-            create_group = group_external_id
         else:
             assert binding is not None
-            create_group = binding.group_external_id
             bound = session.get(ProviderConnection, binding.provider_connection_id)
             if (
                 bound is None
@@ -638,6 +636,10 @@ async def _execute_operation(
         ):
             raise ValueError("Customer unavailable")
         term = session.get(SubscriptionTerm, op.term_id) if op.term_id else None
+        # A create the panel rejects restricts only this plan version (or test-grant terms).
+        create_scope = (
+            _term_scope(term) if op.operation_type == "provision" and term is not None else None
+        )
         previous = op.status
         endpoint, secret_ref = connection.endpoint, connection.secret_ref
         connection_id = connection.id
@@ -659,7 +661,7 @@ async def _execute_operation(
                 engine,
                 connection_id,
                 write_capabilities(op.operation_type, pending_renewal=pending_renewal),
-                create_group,
+                create_scope,
             )
             if not allocate:
                 with Session(engine) as session, session.begin():
@@ -902,7 +904,9 @@ async def _execute_operation(
                 # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
                 poll.next_poll_at = soon
     finally:
-        _record_outcomes(engine, adapter, connection_id, endpoint, secret_ref)
+        _record_outcomes(
+            engine, adapter, connection_id, endpoint, secret_ref, create_scope=create_scope
+        )
 
 
 # A write request that was refused this way was never applied by the panel.
@@ -927,13 +931,19 @@ def write_capabilities(operation_type: str, *, pending_renewal: bool = False) ->
     }.get(operation_type, ())
 
 
+def _term_scope(term: SubscriptionTerm) -> str:
+    from flexvpn.provider_compatibility import term_scope
+
+    return term_scope(term)
+
+
 def _write_preflight(
-    engine: Engine, connection_id: UUID, capabilities: tuple[str, ...], group: str | None
+    engine: Engine, connection_id: UUID, capabilities: tuple[str, ...], scope: str | None
 ) -> None:
     from flexvpn.provider_compatibility import require_writable
 
     if capabilities:
-        require_writable(engine, connection_id, *capabilities, group=group)
+        require_writable(engine, connection_id, *capabilities, scope=scope)
 
 
 def _record_outcomes(
@@ -942,6 +952,8 @@ def _record_outcomes(
     connection_id: UUID,
     endpoint: str,
     secret_ref: str,
+    *,
+    create_scope: str | None = None,
 ) -> None:
     """Keep what this operation proved about the panel: the version it reported (metadata)
     and each write's real outcome. Never fails the operation itself."""
@@ -953,7 +965,9 @@ def _record_outcomes(
             compat.note_version(engine, connection_id, endpoint, secret_ref, version)
         events = getattr(adapter, "write_events", None)
         if isinstance(events, list) and events:
-            compat.record_writes(engine, connection_id, endpoint, secret_ref, events)
+            compat.record_writes(
+                engine, connection_id, endpoint, secret_ref, events, create_scope=create_scope
+            )
     except Exception:  # noqa: BLE001 - diagnostics must never change the operation's outcome
         logger.warning("Provider compatibility outcome not recorded", exc_info=True)
 
