@@ -15,7 +15,8 @@ from flexvpn.providers.base import ProviderError
     [
         (400, "invalid_request"),
         (401, "auth_configuration"),
-        (403, "auth_configuration"),
+        # Issue #83: a missing API-key scope is distinct from a rejected key; neither retries.
+        (403, "permission_denied"),
         (404, "not_found"),
         (409, "conflict"),
         (422, "invalid_request"),

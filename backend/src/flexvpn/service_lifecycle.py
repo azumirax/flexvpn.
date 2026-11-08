@@ -40,9 +40,16 @@ from flexvpn.models import (
     SubscriptionTerm,
 )
 from flexvpn.outbox import Claim, claim_events, enqueue, settle
+from flexvpn.provider_compatibility import require_writable
 from flexvpn.providers.base import ProviderError
 from flexvpn.providers.base import ProviderErrorCode as Code
-from flexvpn.provisioning import AdapterFactory, _owned, runtime_adapter, same_panel
+from flexvpn.provisioning import (
+    AdapterFactory,
+    _owned,
+    _record_outcomes,
+    runtime_adapter,
+    same_panel,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -368,6 +375,9 @@ async def revoke_provider(
                 snapshot = await adapter.find_account(binding.username)
                 if snapshot is not None:
                     _owned(snapshot, binding, account)
+                    # Issue #83: only a recorded real failure of `delete` on this connection
+                    # holds it (nothing sent); the version never does.
+                    require_writable(engine, binding.provider_connection_id, "delete")
                     try:
                         await adapter.delete_account(snapshot.external_id)
                     except ProviderError as error:
@@ -382,6 +392,7 @@ async def revoke_provider(
                     if error.code == Code.CONFLICT
                     else f"provider_{error.code}"
                 )
+            _record_outcomes(engine, adapter, binding.provider_connection_id, endpoint, secret_ref)
             with Session(engine) as session, session.begin():
                 row = session.get(ServiceRevocation, sub_id, with_for_update=True)
                 assert row is not None

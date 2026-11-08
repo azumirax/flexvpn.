@@ -414,6 +414,119 @@ class ProviderConnectionEndpoint(Base):
     )
 
 
+class ProviderCompatibility(Base):
+    """Latest compatibility check and group synchronization of one connection (Issue #83):
+    diagnostics only, never a credential, link or account field. `key_revision` is a 48-bit
+    keyed digest that only tells whether the slot's key changed. Results are bound to the
+    origin, secret slot and key they were observed with; a change makes them stale, never
+    another connection's. The API check and the group sync keep separate times and errors."""
+
+    __tablename__ = "provider_compatibility"
+    __table_args__ = (
+        CheckConstraint("failure_count >= 0", name="ck_compat_failures"),
+        CheckConstraint(
+            "observed_version IS NULL OR observed_version ~ '^[!-~]{1,64}$'",
+            name="ck_compat_version",
+        ),
+        CheckConstraint(
+            "previous_version IS NULL OR previous_version ~ '^[!-~]{1,64}$'",
+            name="ck_compat_previous_version",
+        ),
+        CheckConstraint(
+            "last_error_code IS NULL OR last_error_code ~ '^[a-z_]{1,64}$'",
+            name="ck_compat_error",
+        ),
+        CheckConstraint(
+            "check_trigger IS NULL OR check_trigger IN "
+            "('manual', 'auto', 'version_changed', 'refresh')",
+            name="ck_compat_trigger",
+        ),
+        CheckConstraint(
+            "key_revision IS NULL OR key_revision ~ '^[0-9a-f]{12}$'", name="ck_compat_key"
+        ),
+        CheckConstraint(
+            "group_sync_error IS NULL OR group_sync_error ~ '^[a-z_]{1,64}$'",
+            name="ck_compat_sync_error",
+        ),
+        CheckConstraint(
+            "group_sync_count IS NULL OR group_sync_count >= 0", name="ck_compat_sync_count"
+        ),
+    )
+    connection_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_connections.id", ondelete="CASCADE"), primary_key=True
+    )
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    observed_version: Mapped[str | None] = mapped_column(String(64))
+    version_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    previous_version: Mapped[str | None] = mapped_column(String(64))
+    version_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    check_trigger: Mapped[str | None] = mapped_column(String(16))
+    failure_count: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0)
+    next_check_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    key_revision: Mapped[str | None] = mapped_column(String(12))
+    group_sync_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    group_sync_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    group_sync_error: Mapped[str | None] = mapped_column(String(64))
+    group_sync_count: Mapped[int | None] = mapped_column(Integer)
+
+
+class ProviderCapabilityResult(Base):
+    """One capability's latest result on one connection (Issue #83). READ results come from
+    probes; WRITE results only from real outcomes, and an `incompatible`/`permission_denied`
+    write result restricts that capability on this connection while it is current (same
+    origin, slot, key, reported version and adapter contract). `scope` is empty except for a
+    create the panel rejected (400/422): then it is that create's plan version
+    (`version:<id>`, or `grant:<bytes>:<seconds>` for test-grant terms), so only that plan stops
+    selling and the group's other plans keep selling."""
+
+    __tablename__ = "provider_capability_results"
+    __table_args__ = (
+        CheckConstraint(
+            "capability IN ('system', 'groups', 'group', 'account', 'account_lookup', "
+            "'create', 'modify', 'next_plan', 'activate_next', 'disable', 'revoke_sub', "
+            "'delete')",
+            name="ck_capability_name",
+        ),
+        CheckConstraint(
+            "status IN ('compatible', 'incompatible', 'permission_denied', 'unavailable', "
+            "'not_tested')",
+            name="ck_capability_status",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR error_code ~ '^[a-z_]{1,64}$'", name="ck_capability_error"
+        ),
+        CheckConstraint(
+            "observed_version IS NULL OR observed_version ~ '^[!-~]{1,64}$'",
+            name="ck_capability_version",
+        ),
+        CheckConstraint(
+            "(status = 'compatible') = (error_code IS NULL) OR status = 'not_tested'",
+            name="ck_capability_error_status",
+        ),
+        CheckConstraint("scope = '' OR capability = 'create'", name="ck_capability_scope"),
+    )
+    connection_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_connections.id", ondelete="CASCADE"), primary_key=True
+    )
+    capability: Mapped[str] = mapped_column(String(32), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(200), primary_key=True, server_default="", default="")
+    status: Mapped[str] = mapped_column(String(24))
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    observed_version: Mapped[str | None] = mapped_column(String(64))
+    endpoint: Mapped[str] = mapped_column(String(2048))
+    secret_ref: Mapped[str] = mapped_column(String(512))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    adapter_contract: Mapped[str | None] = mapped_column(String(32))
+    restricted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ProviderCutover(Base):
     """Every change of the connection taking new services (Issue #78 Operation B)."""
 
@@ -504,6 +617,11 @@ class ProviderGroup(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verified_origin: Mapped[str | None] = mapped_column(String(2048))
+    # Issue #83: when a complete, validated sync no longer listed this group. The row stays for
+    # history (bindings, orders, plans); it is hidden from selectors and never sold. Deferred:
+    # reading and updating groups also works on a database still at an older revision while it
+    # is upgraded (a group first created in that window waits for the migration, fail-closed).
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

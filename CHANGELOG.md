@@ -8,6 +8,16 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Added
+- Issue #83 (owner revision 2026-11-04): PasarGuard compatibility per connection and capability
+  with no version lock. The reported version is metadata only: purchases, renewals, test grants,
+  manual services and every other write run normally on any version, with their existing
+  safeguards. Only a real failure (panel rejection 400/422, missing scope 403, or a write response
+  that does not match the contract) restricts that one capability on that one panel (a rejected
+  create only for that plan version; the group's other plans keep selling), with one
+  admin notice and an audited «رفع محدودیت». The API check and the group sync are separate (own
+  buttons, times and errors); a group removed from the panel stops only its own plans, with one
+  notice per removal and return, history kept. Rotated keys in the same slot are noticed through a
+  48-bit keyed digest. 403/429 handled distinctly (`Retry-After`). Migration 0042.
 - Stage 5 (owner decisions 2026-11-02, spec §6.3), backend, API and BFF; the Admin screens
   come in stage 6: correct a card's holder name or replace a card whose number changed,
   keeping the old card and its history (G1); copy or move an SMS mapping without re-typing

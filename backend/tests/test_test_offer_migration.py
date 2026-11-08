@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0041_provider_connections"})
+    assert migration_heads() == frozenset({"0042_provider_compatibility"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -146,6 +146,8 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
                     if table == "provider_groups":
                         row.pop("verified_at", None)
                         row.pop("verified_origin", None)
+                        # 0042 (Issue #83), nullable; no earlier group is marked removed.
+                        assert row.pop("removed_at", None) is None
                     if table == "inventory_events":
                         row.pop("manual_service_id", None)
                     if table in {"roles", "role_permissions"}:

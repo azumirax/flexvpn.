@@ -793,6 +793,7 @@ async def refresh_provider_groups(
     connection_id: UUID, session: Database, actor: CurrentAdmin, request: Request
 ) -> list[ProviderGroup]:
     from flexvpn.providers.base import ProviderError
+    from flexvpn.providers.compatibility import public_code
     from flexvpn.provisioning import refresh_groups, runtime_adapter
 
     try:
@@ -803,7 +804,68 @@ async def refresh_provider_groups(
             getattr(request.app.state, "provider_factory", runtime_adapter),
         )
     except ProviderError as error:
-        raise HTTPException(503, error.code.value) from None
+        # Issue #83: a sanitized code per cause (missing_scope, schema_incompatible,
+        # rate_limited, panel_unreachable, ...); the stored groups are unchanged.
+        raise HTTPException(503, public_code(error.code)) from None
+
+
+@router.get("/providers/compatibility")
+def provider_compatibility(session: Database, actor: CurrentAdmin) -> list[dict[str, object]]:
+    """Issue #83: per connection, the reported version (metadata), each READ capability's latest
+    result (stale when older, from another origin/slot or before a new version), each WRITE
+    capability's state from real outcomes (never from the version), the group synchronization
+    and the groups a complete sync found removed. Never a key, link or account field."""
+    from flexvpn import provider_compatibility as compat
+
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    return [
+        compat.view(session, connection)
+        for connection in session.scalars(
+            select(ProviderConnection)
+            .where(ProviderConnection.archived_at.is_(None))
+            .order_by(ProviderConnection.created_at, ProviderConnection.id)
+        )
+    ]
+
+
+@router.post("/providers/connections/{connection_id}/compatibility/check")
+async def check_provider_compatibility(
+    connection_id: UUID, session: Database, actor: CurrentAdmin, request: Request
+) -> dict[str, object]:
+    """Read-only check now (never a write or a test user); serialized per connection and at most
+    once per 30 seconds (409 compatibility_check_in_progress / compatibility_check_too_soon)."""
+    from flexvpn import provider_compatibility as compat
+    from flexvpn.provisioning import runtime_adapter
+
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    stored = await compat.run_check(
+        session.get_bind().engine,
+        connection_id,
+        getattr(request.app.state, "provider_factory", runtime_adapter),
+        trigger="manual",
+        actor_admin_id=actor.admin_id,
+    )
+    if not stored:
+        raise HTTPException(409, "provider_configuration_changed")
+    session.expire_all()
+    connection = session.get(ProviderConnection, connection_id)
+    if connection is None:
+        raise HTTPException(404, "Record not found")
+    return compat.view(session, connection)
+
+
+@router.post("/providers/connections/{connection_id}/compatibility/{capability}/clear")
+def clear_provider_restriction(
+    connection_id: UUID, capability: str, session: Database, actor: CurrentAdmin
+) -> dict[str, object]:
+    """Allow the next real attempt of one restricted write capability on one connection
+    (audited). Nothing is sent now; 409 capability_not_restricted when there is nothing to clear."""
+    from flexvpn import provider_compatibility as compat
+
+    compat.clear_restriction(session, actor, connection_id, capability)
+    connection = session.get(ProviderConnection, connection_id)
+    assert connection is not None
+    return compat.view(session, connection)
 
 
 @router.post("/subscriptions/manual", response_model=SubscriptionView, status_code=201)
