@@ -19,6 +19,52 @@ Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a 
   `backend/tests/test_customer_payment_sessions.py` (Mini App initData signed by the new bot).
 - Not covered: restoring a backup made before the switch brings back the previous bot identity.
 
+## Issue #86 — Stage 5.5 native bot UX refresh and referral notices — IMPLEMENTED on branch; not committed, not merged, not deployed
+
+Owner-approved Issue #86 plus the owner's clarifications of 2026-11-08 (spec §1.3). Q04/Q07/Q08/
+Q43/F13 (native RTL screens, few edited messages, official button styles, buy on top), Q15
+(free test: never bypassed), Q38/F20 (referral notices), Q42 (numeric ID). No change to sales,
+prices, wallet, ledger, commission amounts, refunds, payments, PasarGuard or RBAC.
+- Shared layout: no drawn separators in classic HTML or Rich (`presentation.render_html`,
+  `render_rich`; the automatic title rule and Rich divider are gone, `Rule` is spacing only).
+- Home: buy (primary) · services | wallet · free test (success, always shown) · orders | support ·
+  «امکانات بیشتر» (`menu:more`: account, referrals, guides, quick top-up when enabled, admin entries
+  only for authorized users). Free-test screen explains «already received» / «none active»
+  (`BotDomain.test_offer_status`, display only). Account ID: `<code>` + one `copy_text` button
+  labelled with the ID; old `account:copy` still answers.
+- Services: link/QR, renewal (legacy: «خرید پلن جدید», never renewal — `ServiceView.renewal_closed`)
+  and refresh first; «تنظیمات سرویس» (`svc-set:`) keeps rename, link change, history,
+  auto-renew, gift code and delete. Equal-choice lists are neutral. Rich adds services list and
+  detail, service history, wallet history and the order/payment history list.
+- Referral notices (`referral_notices.py`, migration `0043_stage55_bot_ux`, unreleased):
+  `referral.joined` is enqueued once per referee at first onboarding after the membership gate;
+  `referral.earned` (unchanged payload, pinned by the settlement trigger) is confirmed against
+  the credited `referral_commissions` row via its deduplication key and skipped after a
+  finalized refund. Each referrer has one `invite` and one `commission` window (fixed 60
+  minutes from the first event); events are counted once in `referral_notice_items` inside the
+  delivery start transaction; the window message is edited, replaced once if deleted; claims
+  serialize workers; crashes leave totals intact and never resend an uncertain message.
+- Rich first login (`first_login_preview`, `richpv:ok` / `richpv:classic`): behind
+  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default off, rollout gate). Durable claim and
+  decision columns on `telegram_presentation_preferences`; sample deleted after the decision;
+  rejection → classic at once; existing preferences untouched.
+- Evidence (local, loopback PostgreSQL 16, synthetic data): `backend/tests/test_stage55_bot_ux.py`
+  plus the updated menu/presentation/service tests (`test_p5_part3_menu.py`,
+  `test_p2_telegram_ux.py`, `test_phase4a_bot.py`, `test_phase4b_bot.py`, `test_phase6_bot.py`,
+  `test_admin_console.py`, `test_p5_callback_matrix.py`) and the migration head bump;
+  `apps/admin/tests/admin-web.mjs` (template labels), `scripts/installer/flexvpn_ops/notification_metrics.py`
+  (`referral.joined` in the delivery metrics list).
+- Verification supplement: refunds before (never counted) and after (no recount, no resend) the
+  commission notice, open/rejected refunds, rejected edits (recorded `failed`, counts kept),
+  two concurrent workers, a re-claimed outbox lease, end-to-end Rich preview with and without
+  the chat cleaner (`tests/bot_harness.py` answers `sendRichMessage`), every onboarding and
+  classic fallback path, and the 0042 → 0043 upgrade with existing preferences
+  (`backend/tests/test_stage55_migration.py`). Synthetic previews of 32 screens:
+  `docs/assets/telegram/stage55/` (`backend/tests/stage55_previews.py`).
+- Open: no real Telegram client was used (iPhone label fit, ID copy, Rich services/history and
+  the Rich preview on iOS/Android/Desktop and older clients); the previews are approximations,
+  not client screenshots. The Rich default must stay off in production until that check.
+
 ## Issue #83 — PasarGuard compatibility without a version lock — IMPLEMENTED on branch; not merged, not deployed
 
 Owner requests of 2026-11-04 (implementation + PR, then the owner revision of the issue that

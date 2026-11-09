@@ -57,7 +57,11 @@ from flexvpn.telegram_bot.domain import BotDomain, DashboardView, RenameResult
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
 from flexvpn.telegram_bot.navigation import Navigation, labels
 from flexvpn.telegram_bot.routers import admin_emoji, common, customer, services, start
-from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
+from flexvpn.telegram_bot.routers.common import (
+    MAIN_MENU_EMOJI_KEYS,
+    main_menu_rows,
+    more_menu_rows,
+)
 
 
 @dataclass(frozen=True)
@@ -146,34 +150,34 @@ def test_navigation_policy():
 
 
 def test_dynamic_main_menu_labels_conditional_test_and_admin_entry():
+    """Stage 5.5 (#86): Home is fixed and always offers the free test; the secondary entries
+    and the management entry moved to «امکانات بیشتر»."""
     emoji = {
         key: EffectiveEmoji(key, DEFAULT_EMOJIS[key][0], None, None, None, True)
         for key in MAIN_MENU_EMOJI_KEYS
     }
-    ordinary = main_menu_rows(
-        DashboardView(DashboardStats(0, 0, 0), test_available=False, emoji_admin=False),
-        emoji,
+    for available in (False, True):
+        home = main_menu_rows(
+            DashboardView(DashboardStats(0, 0, 0), test_available=available, emoji_admin=False),
+            emoji,
+        )
+        labels = [button.text for row in home for button in row]
+        for expected in ("خرید سرویس", "سرویس‌ها", "کیف پول", "تست رایگان", "سفارش‌ها"):
+            assert any(label.endswith(expected) for label in labels)
+        assert any(label.endswith("پشتیبانی") for label in labels)
+        assert any(label.endswith("امکانات بیشتر") for label in labels)
+        assert all(row and len(row) <= 2 for row in home)
+    ordinary = more_menu_rows(
+        DashboardView(DashboardStats(0, 0, 0), test_available=False, emoji_admin=False), emoji
     )
-    labels_without_test = [button.text for row in ordinary for button in row]
-    for expected in (
-        "خرید سرویس",
-        "سرویس‌ها",
-        "کیف پول",
-        "حساب کاربری",
-        "زیرمجموعه‌ها",
-        "آموزش اتصال",
-        "پشتیبانی",
-    ):
-        assert any(label.endswith(expected) for label in labels_without_test)
-    assert not any(label.endswith("تست رایگان") for label in labels_without_test)
-    assert all(row and len(row) <= 2 for row in ordinary)
-
-    privileged = main_menu_rows(
-        DashboardView(DashboardStats(0, 0, 0), test_available=True, emoji_admin=True),
-        emoji,
+    more_labels = [button.text for row in ordinary for button in row]
+    for expected in ("حساب کاربری", "زیرمجموعه‌ها", "آموزش اتصال"):
+        assert any(label.endswith(expected) for label in more_labels)
+    assert not any(label.endswith("مدیریت ایموجی‌ها") for label in more_labels)
+    privileged = more_menu_rows(
+        DashboardView(DashboardStats(0, 0, 0), test_available=True, emoji_admin=True), emoji
     )
     privileged_labels = [button.text for row in privileged for button in row]
-    assert any(label.endswith("تست رایگان") for label in privileged_labels)
     assert any(label.endswith("مدیریت ایموجی‌ها") for label in privileged_labels)
 
 

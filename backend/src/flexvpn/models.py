@@ -54,9 +54,30 @@ class TelegramCustomerState(Base):
 
 
 class TelegramPresentationPreference(Base):
-    """Customer-chosen native bot presentation; absent row means classic HTML (the default)."""
+    """Customer-chosen native bot presentation; absent row means classic HTML.
+
+    Stage 5.5 (#86): a genuinely new customer may start in Rich mode (rollout switch). The
+    first-login preview is claimed once (`rich_preview_sent_at`, never reset), its two
+    messages are kept for clean-up after the customer's decision, and the decision itself is
+    stored (`confirmed`, `classic`, or `rejected` when Telegram refused the Rich preview).
+    """
 
     __tablename__ = "telegram_presentation_preferences"
+    __table_args__ = (
+        CheckConstraint(
+            "rich_preview_choice IS NULL OR rich_preview_choice IN ('confirmed','classic',"
+            "'rejected')",
+            name="ck_presentation_preview_choice",
+        ),
+        CheckConstraint(
+            "(rich_preview_choice IS NULL) = (rich_preview_answered_at IS NULL)",
+            name="ck_presentation_preview_answer",
+        ),
+        CheckConstraint(
+            "rich_preview_answered_at IS NULL OR rich_preview_sent_at IS NOT NULL",
+            name="ck_presentation_preview_order",
+        ),
+    )
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
     rich_messages: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     updated_at: Mapped[datetime] = mapped_column(
@@ -64,6 +85,12 @@ class TelegramPresentationPreference(Base):
         server_default=func.clock_timestamp(),
         onupdate=func.clock_timestamp(),
     )
+    rich_preview_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rich_preview_chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    rich_preview_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    rich_question_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    rich_preview_choice: Mapped[str | None] = mapped_column(String(16))
+    rich_preview_answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Admin(Base):
@@ -1897,6 +1924,80 @@ class OrderStatusNotice(Base):
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ReferralNotice(Base):
+    """Stage 5.5 (#86): a referrer's one Telegram message per kind, edited within a window.
+
+    `invite` counts unique valid new referrals; `commission` counts commission-paying purchases
+    and sums the commission actually credited to the cash wallet (integer rial). A window is
+    fixed: it starts with its first counted event and ends 60 minutes later, never extended;
+    the next event after it opens a new window and a new message. `claim_token` (the delivery
+    row) serializes concurrent workers; only ids and totals are stored, never text.
+    """
+
+    __tablename__ = "referral_notices"
+    __table_args__ = (
+        UniqueConstraint("referrer_user_id", "kind", name="uq_referral_notice"),
+        CheckConstraint("kind IN ('invite','commission')", name="ck_referral_notice_kind"),
+        CheckConstraint("status IN ('idle','sending','sent')", name="ck_referral_notice_status"),
+        CheckConstraint(
+            "(status = 'sending') = (claim_until IS NOT NULL AND claim_token IS NOT NULL)",
+            name="ck_referral_notice_claim",
+        ),
+        CheckConstraint(
+            "status <> 'sent' OR (telegram_message_id IS NOT NULL AND chat_id IS NOT NULL)",
+            name="ck_referral_notice_message",
+        ),
+        CheckConstraint(
+            "item_count >= 0 AND total_rial >= 0 AND (kind = 'commission' OR total_rial = 0)",
+            name="ck_referral_notice_totals",
+        ),
+        CheckConstraint(
+            "(window_started_at IS NULL) = (window_ends_at IS NULL) "
+            "AND (window_ends_at IS NULL OR window_ends_at > window_started_at)",
+            name="ck_referral_notice_window",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    referrer_user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    window_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    window_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    item_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    total_rial: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    status: Mapped[str] = mapped_column(String(16), server_default="idle")
+    chat_id: Mapped[int | None] = mapped_column(BigInteger)
+    telegram_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    claim_token: Mapped[UUID | None] = mapped_column()
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class ReferralNoticeItem(Base):
+    """One counted referral event (its outbox intent): counted at most once, in one window."""
+
+    __tablename__ = "referral_notice_items"
+    __table_args__ = (
+        CheckConstraint("kind IN ('invite','commission')", name="ck_referral_item_kind"),
+        CheckConstraint(
+            "amount_rial >= 0 AND (kind = 'commission' OR amount_rial = 0)",
+            name="ck_referral_item_amount",
+        ),
+    )
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("outbox_events.id"), primary_key=True)
+    notice_id: Mapped[UUID] = mapped_column(ForeignKey("referral_notices.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    amount_rial: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    counted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
 

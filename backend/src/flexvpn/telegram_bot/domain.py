@@ -176,6 +176,9 @@ class ServiceView:
     # attempt after it failed. Never evidence for any automatic decision.
     checked_at: datetime | None = None
     outage: bool = False
+    # Issue #78: a paid service of a legacy (replaced) panel connection is never renewed; the
+    # bot offers a new plan instead of renewal, auto-renew or a renewal gift code (#86).
+    renewal_closed: bool = False
 
 
 @dataclass(frozen=True)
@@ -293,6 +296,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         self.config = config
         self._files = files
         self.readiness = readiness
+        # Stage 5.5 (#86) rollout switch: new customers start in Rich mode with a first-login
+        # preview only once the operator enables it after real-device compatibility checks.
+        self.rich_default_new_customers = False
 
     def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
         with Session(self.engine) as session, session.begin():
@@ -306,6 +312,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 referrals.assign_referrer(session, actor, referral_token)
             if state is None:
                 session.add(TelegramCustomerState(user_id=user_id))
+                # Stage 5.5 (#86): a valid new referral is one that completed onboarding after
+                # the membership gate; attribution rules are unchanged.
+                referrals.joined_notice(session, user_id)
             return first
 
     def attribute_referral(self, actor: VerifiedCustomerPrincipal, referral_token: str) -> None:
@@ -476,6 +485,22 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
     def test_offer_views(self, actor: VerifiedCustomerPrincipal) -> list[TestOfferView]:
         with Session(self.engine) as session:
             return self._available_test_offers(session, require_customer(session, actor))
+
+    def test_offer_status(
+        self, actor: VerifiedCustomerPrincipal
+    ) -> tuple[list[TestOfferView], str]:
+        """Stage 5.5 (#86): offers available now, else why not ("used" or "unavailable").
+
+        Display only: availability is the same TestOffer policy as before, and a claim re-checks
+        it under the pipeline lock; this never grants anything.
+        """
+        with Session(self.engine) as session:
+            user_id = require_customer(session, actor)
+            offers = self._available_test_offers(session, user_id)
+            if offers:
+                return offers, "available"
+            used = session.scalar(select(TestGrant.id).where(TestGrant.user_id == user_id).limit(1))
+            return [], "used" if used is not None else "unavailable"
 
     def claim_test_offer(self, actor: VerifiedCustomerPrincipal, offer_id: UUID) -> TestClaim:
         """A repeated or concurrent tap returns the customer's existing grant (P5-X05): one
@@ -1152,6 +1177,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             last.observed_at if last else None,
             checked_at,
             outage,
+            sub.kind == "paid" and orders.renewal_closed(session, sub.id),
         )
 
     def qr_name(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> str:

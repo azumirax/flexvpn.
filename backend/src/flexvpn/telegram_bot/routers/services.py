@@ -138,6 +138,8 @@ def service_view(service: ServiceView) -> p.Screen:
         validity += f" ({-(-service.remaining_seconds // 86400)} روز مانده)"
     bar = _usage_bar(service.remaining_bytes, service.purchased_bytes)
     hint = STATE_HINTS.get(state)
+    if service.renewal_closed and state in ("expired", "exhausted"):
+        hint = "این سرویس دیگر قابل تمدید نیست؛ برای ادامه یک پلن جدید بخرید."
     # Last verified provider read; without a poll record, the newest verified usage reading.
     seen = service.checked_at or service.last_observed_at
     checked = jalali(seen) if seen else "هنوز ثبت نشده"
@@ -153,52 +155,92 @@ def service_view(service: ServiceView) -> p.Screen:
         p.line(bar) if bar else None,
         p.note(OUTAGE) if service.outage else None,
         p.note(hint) if hint else None,
+        p.note(LEGACY_NOTE)
+        if service.renewal_closed and state not in ("expired", "exhausted")
+        else None,
     )
 
 
 OUTAGE = "ارتباط با سرور سرویس فعلاً برقرار نیست؛ اطلاعات آخرین بررسی موفق نمایش داده شده است."
+LEGACY_NOTE = "این سرویس قابل تمدید نیست؛ پس از پایان آن می‌توانید پلن جدید بخرید."
 
 
 def _service_text(service: ServiceView) -> str:
     return service_view(service).html()
 
 
+def _needs_renewal(service: ServiceView) -> bool:
+    return display_state(service) in ("expired", "exhausted")
+
+
 def _service_markup(service: ServiceView, page: int) -> InlineKeyboardMarkup:
-    rows = []
-    if service.kind == "paid":
-        rows.append(
-            [button("تمدید", callback_data=cb("renew", service.id), style="primary", icon="renew")]
-        )
-    rows.append(
+    """Stage 5.5 (#86): link and QR, renewal (or a new plan for a legacy service) and refresh
+    first; every less frequent action is one tap away in «تنظیمات سرویس». Colour marks only
+    the most important allowed action for the service's state."""
+    urgent = _needs_renewal(service)
+    usable = service.state in LINK_STATES
+    rows = [
         [
             button(
                 "لینک اتصال و QR",
                 callback_data=cb("svc-link", service.id),
-                style="primary",
+                style="primary" if usable and not urgent else None,
                 icon="link",
-            ),
-            button("تاریخچه", callback_data=cb("svc-tl", service.id), icon="history"),
+            )
         ]
-    )
-    if service.state in LINK_STATES:
-        rows.append(
-            [button("بروزرسانی وضعیت", callback_data=cb("svc-rf", service.id), icon="renew")]
-        )
-    second = [
-        button("تغییر نام", callback_data=cb("label", service.id), icon="edit"),
-        button("تغییر لینک", callback_data=cb("svc-rot", service.id), icon="security"),
     ]
     if service.kind == "paid":
-        second.insert(0, button("تمدید خودکار", callback_data=cb("auto", service.id), icon="auto"))
-    rows.append(second)
-    if service.kind == "paid":
-        rows.append(
-            [button("دریافت کد تمدید هدیه", callback_data=cb("gcode", service.id), icon="gift")]
-        )
+        if service.renewal_closed:
+            # Issue #78: never offer the blocked renewal; the customer buys a new plan.
+            rows.append(
+                [
+                    button(
+                        "خرید پلن جدید",
+                        callback_data="menu:buy",
+                        style="primary" if urgent else None,
+                        icon="buy",
+                    )
+                ]
+            )
+        else:
+            rows.append(
+                [
+                    button(
+                        "تمدید",
+                        callback_data=cb("renew", service.id),
+                        style="primary" if urgent else None,
+                        icon="renew",
+                    )
+                ]
+            )
+    last = [button("تنظیمات سرویس", callback_data=cb("svc-set", service.id), icon="settings")]
+    if usable:
+        last.insert(0, button("بروزرسانی", callback_data=cb("svc-rf", service.id), icon="renew"))
+    rows.append(last)
+    return keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
+
+
+def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
+    """«تنظیمات سرویس»: every former detail action, nothing removed. Auto-renew and renewal gift
+    codes are not offered for a legacy service (auto-renew stays reachable while it is on, so
+    the customer can still turn it off)."""
+    renewable = service.kind == "paid" and not service.renewal_closed
+    rows = [
+        [
+            button("تغییر نام", callback_data=cb("label", service.id), icon="edit"),
+            button("تغییر لینک", callback_data=cb("svc-rot", service.id), icon="security"),
+        ],
+    ]
+    history = [button("تاریخچه", callback_data=cb("svc-tl", service.id), icon="history")]
+    if renewable or (service.kind == "paid" and service.auto_renew_enabled):
+        history.append(button("تمدید خودکار", callback_data=cb("auto", service.id), icon="auto"))
+    rows.append(history)
+    if renewable:
+        rows.append([button("کد تمدید هدیه", callback_data=cb("gcode", service.id), icon="gift")])
     rows.append(
         [button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger", icon="trash")]
     )
-    return keyboard(add_navigation(rows, Navigation(2, f"svcs:{page}")))
+    return keyboard(add_navigation(rows, Navigation(3, cb("svc", service.id))))
 
 
 async def _show_service(
@@ -209,8 +251,10 @@ async def _show_service(
     *,
     notice: str | None = None,
     lead: p.Block | None = None,
+    presentation: p.Presentation | None = None,
 ) -> None:
-    """Text only (P5-U06/U08): no per-service image is rendered or uploaded."""
+    """Text only (P5-U06/U08): no per-service image is rendered or uploaded. Rich-mode
+    customers get the same blocks as a Rich Message (Stage 5.5, #86)."""
     try:
         subscription_id = unpack_uuid(subscription_id_text)
         service, page = await asyncio.to_thread(domain.service_detail, actor, subscription_id)
@@ -220,7 +264,13 @@ async def _show_service(
     content = service_view(service)
     if lead is not None:
         content.blocks.insert(0, lead)
-    await edit_or_send(callback, content.html(), _service_markup(service, page), notice=notice)
+    await edit_or_send(
+        callback,
+        content.html(),
+        _service_markup(service, page),
+        notice=notice,
+        rich=await p.rich_form(presentation, content),
+    )
 
 
 # «بروزرسانی وضعیت» (P5 D04/D05): a real PasarGuard read by the ops executor, never a relabel
@@ -379,17 +429,18 @@ async def _show_services(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     page: int,
+    presentation: p.Presentation | None = None,
 ) -> None:
     listing = await asyncio.to_thread(bot_domain.services_page, customer, page)
     rows = []
     for item in listing.items:
         state = display_state(item)
+        # Equal choices stay neutral; the state is in the label (Stage 5.5, #86).
         rows.append(
             [
                 button(
                     f"{item.label} — {STATE_LABELS.get(state, 'نامشخص')}",
                     callback_data=cb("svc", item.id),
-                    style="primary" if state in ("active", "on_hold") else None,
                     icon=STATE_ICONS.get(state, "service"),
                 )
             ]
@@ -399,7 +450,13 @@ async def _show_services(
         content.add(p.line("هنوز سرویسی ندارید."), p.note("با «خرید سرویس» اولین سرویس را بسازید."))
         rows.append([button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")])
     else:
-        content.add(p.line("برای جزئیات، تمدید و لینک اتصال یک سرویس را انتخاب کنید."))
+        content.add(p.line("برای جزئیات، لینک اتصال و تمدید یک سرویس را انتخاب کنید."))
+        if listing.pages == 1:
+            counts: dict[str, int] = {}
+            for item in listing.items:
+                label = STATE_LABELS.get(display_state(item), "نامشخص")
+                counts[label] = counts.get(label, 0) + 1
+            content.add(p.note("، ".join(f"{label}: {count}" for label, count in counts.items())))
         if listing.pages > 1:
             pager = []
             if listing.page > 0:
@@ -415,7 +472,10 @@ async def _show_services(
                 pager.append(button("› بعدی", callback_data=f"svcs:{listing.page + 1}"))
             rows.append(pager)
     await edit_or_send(
-        callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
+        callback,
+        content.html(),
+        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        rich=await p.rich_form(presentation, content),
     )
 
 
@@ -424,8 +484,9 @@ async def services_list(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
-    await _show_services(callback, customer, bot_domain, 0)
+    await _show_services(callback, customer, bot_domain, 0, presentation)
 
 
 @router.callback_query(F.data.startswith("svcs:"))
@@ -433,12 +494,13 @@ async def services_page(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     value = (callback.data or "").split(":", 1)[1]
     if not value.isascii() or not value.isdigit() or len(value) > 6:
         await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
-    await _show_services(callback, customer, bot_domain, int(value))
+    await _show_services(callback, customer, bot_domain, int(value), presentation)
 
 
 @router.callback_query(F.data.startswith("svc:"))
@@ -446,12 +508,50 @@ async def service_detail(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
-    await _show_service(callback, bot_domain, customer, (callback.data or "").split(":", 1)[1])
+    await _show_service(
+        callback,
+        bot_domain,
+        customer,
+        (callback.data or "").split(":", 1)[1],
+        presentation=presentation,
+    )
+
+
+@router.callback_query(F.data.startswith("svc-set:"))
+async def service_settings(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    """Stage 5.5 (#86) «تنظیمات سرویس»: rename, link change, history, auto-renew, gift code and
+    deletion, each with the same handler and checks as before."""
+    try:
+        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
+    except (ValueError, LookupError, PermissionError):
+        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
+        return
+    content = p.screen(
+        p.Title("settings", "تنظیمات سرویس"),
+        p.fields(
+            p.Field("سرویس", service.label, "service"),
+            p.Field(
+                "تمدید خودکار",
+                "روشن" if service.auto_renew_enabled else "خاموش",
+                "auto",
+            )
+            if service.kind == "paid"
+            else None,
+        ),
+        p.note("تغییر لینک و حذف سرویس پیش از انجام، تأیید جداگانه می‌خواهند."),
+    )
+    await edit_or_send(callback, content.html(), _settings_markup(service))
 
 
 def _rename_retry_markup(subscription_id: UUID) -> InlineKeyboardMarkup:
-    return keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id))))
+    return keyboard(add_navigation([], Navigation(3, cb("svc-set", subscription_id))))
 
 
 @router.callback_query(F.data.startswith("label:"))
@@ -521,7 +621,9 @@ async def label_proposal(
     ]
     # A fresh screen disarms the previous prompt or proposal keyboard (P5-X12/U13).
     await edit_or_send(
-        message, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+        message,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
     )
     discard_input(message)
 
@@ -608,7 +710,6 @@ async def renewal_durations(
             button(
                 f"{duration} روز",
                 callback_data=cb("renew-days", subscription_id, duration),
-                style="primary",
                 icon="time",
             )
         ]
@@ -696,7 +797,6 @@ async def _renewal_plans_screen(
             button(
                 f"{plan.name} — {money_toman(plan.price_rial)} تومان",
                 callback_data=cb("renew-plan", subscription_id, plan.id),
-                style="primary",
                 icon="plan",
             )
         ]
@@ -870,7 +970,7 @@ def _auto_markup(view: AutoRenewView, subscription_id: UUID) -> InlineKeyboardMa
             )
         ]
     )
-    return keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+    return keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id))))
 
 
 @router.callback_query(F.data.startswith("auto:"))
@@ -1214,7 +1314,10 @@ async def service_qr_delete(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("svc-tl:"))
 async def service_timeline(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
@@ -1238,7 +1341,8 @@ async def service_timeline(
     await edit_or_send(
         callback,
         content.html(),
-        keyboard(add_navigation([], Navigation(3, cb("svc", subscription_id)))),
+        keyboard(add_navigation([], Navigation(3, cb("svc-set", subscription_id)))),
+        rich=await p.rich_form(presentation, content),
     )
 
 
@@ -1285,10 +1389,12 @@ async def service_delete_confirm(
                 icon="trash",
             )
         ],
-        [button("انصراف", callback_data=cb("svc", subscription_id))],
+        [button("انصراف", callback_data=cb("svc-set", subscription_id))],
     ]
     await edit_or_send(
-        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
     )
 
 
@@ -1379,14 +1485,16 @@ async def rotation_confirm(
                 icon="security",
             )
         ],
-        [button("انصراف", callback_data=cb("svc", subscription_id))],
+        [button("انصراف", callback_data=cb("svc-set", subscription_id))],
     ]
     text = p.screen(
         p.Title("security", f"تغییر لینک «{service.label}»"),
         p.line(p.Emoji("warning"), " ", ROTATION_WARNING),
     ).html()
     await edit_or_send(
-        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
     )
 
 
@@ -1418,7 +1526,7 @@ async def _rotation_status(
     await edit_or_send(
         callback,
         text,
-        keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
         notice=ROTATION_NOTICE.get(status or "", "درخواستی برای تغییر لینک ثبت نشده است."),
     )
 
@@ -1513,7 +1621,9 @@ async def gift_code_issue(
         ),
     ).html()
     await edit_or_send(
-        callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
+        callback,
+        text,
+        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
     )
 
 

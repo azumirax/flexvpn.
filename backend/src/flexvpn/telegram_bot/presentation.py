@@ -1,8 +1,9 @@
 """Shared native-Telegram presentation: semantic emoji, Persian RTL text and screen layout.
 
 A `Screen` is a small list of semantic blocks built from trusted view data. It renders to
-classic Bot API HTML (every user's default) or, for customers who opted in, to a Rich Message;
-only the Rich form is optional, and it is built only when actually sent.
+classic Bot API HTML (always available, the fallback for every screen) or, for customers in
+Rich mode, to a Rich Message; the Rich form is built only when actually sent. Neither form
+draws separator lines: structure comes from headings and spacing (Stage 5.5, #86).
 
 Semantic emoji come from a process-wide snapshot of the Admin-managed registry, refreshed by
 `PresentationMiddleware` at most every `EMOJI_TTL` seconds, so screens add no database work.
@@ -20,7 +21,6 @@ from typing import Any
 from aiogram import BaseMiddleware
 from aiogram.types import (
     InputRichBlockBlockQuotation,
-    InputRichBlockDivider,
     InputRichBlockExpandableBlockQuotation,
     InputRichBlockParagraph,
     InputRichBlockSectionHeading,
@@ -42,7 +42,6 @@ from flexvpn.telegram_bot.formatting import ltr as ltr  # re-export
 from flexvpn.telegram_bot.formatting import toman as toman  # re-export
 
 RLM = "\u200f"
-RULE = "━━━━━━━━━━━━━━"
 EMOJI_TTL = 30.0
 # After Telegram rejects a custom emoji (owner Premium lapsed, invalid ID), Unicode
 # fallbacks are used for this long before custom emoji are tried again.
@@ -279,7 +278,8 @@ class Note:
 
 @dataclass(frozen=True)
 class Rule:
-    pass
+    """A semantic break between groups: a blank line (classic) or nothing (Rich, whose blocks
+    are already spaced). Stage 5.5 (#86): never a drawn line or other decorative pattern."""
 
 
 Block = Title | Section | Line | Fields | Quote | Note | Rule
@@ -354,33 +354,45 @@ def _field(row: Field) -> str:
     return rtl_line(f"{prefix}{safe(row.label)}: <b>{span_html(row.value)}</b>")
 
 
+def _block_html(block: Block) -> str | None:
+    if isinstance(block, Title | Section):
+        return _heading(block.emoji, block.text)
+    if isinstance(block, Line):
+        return rtl_line(span_html(block.spans))
+    if isinstance(block, Fields):
+        if not block.rows:
+            return None
+        return "<blockquote>" + "\n".join(_field(row) for row in block.rows) + "</blockquote>"
+    if isinstance(block, Quote):
+        if not block.lines:
+            return None
+        body = "\n".join(rtl_line(span_html(item)) for item in block.lines)
+        tag = "blockquote expandable" if block.expandable else "blockquote"
+        return f"<{tag}>{body}</blockquote>"
+    if isinstance(block, Note):
+        return rtl_line(f"<i>{span_html(block.spans)}</i>")
+    return None  # Rule: only spacing
+
+
 def render_html(value: Screen) -> str:
+    """Classic HTML with semantic spacing only (Stage 5.5, #86): a bold title, then a blank
+    line; a blank line before each section and at each `Rule`. No drawn separators."""
     parts: list[str] = []
+    gap = False
     previous: Block | None = None
     for block in value.blocks:
-        if isinstance(block, Title):
-            parts.append(f"{_heading(block.emoji, block.text)}\n{RULE}")
-        elif isinstance(block, Section):
-            # A blank line separates sections, except right under the title's rule.
-            gap = "\n" if parts and not isinstance(previous, Title) else ""
-            parts.append(gap + _heading(block.emoji, block.text))
-        elif isinstance(block, Line):
-            parts.append(rtl_line(span_html(block.spans)))
-        elif isinstance(block, Fields):
-            if block.rows:
-                rows = "\n".join(_field(row) for row in block.rows)
-                parts.append(f"<blockquote>{rows}</blockquote>")
-        elif isinstance(block, Quote):
-            if block.lines:
-                body = "\n".join(rtl_line(span_html(item)) for item in block.lines)
-                tag = "blockquote expandable" if block.expandable else "blockquote"
-                parts.append(f"<{tag}>{body}</blockquote>")
-        elif isinstance(block, Note):
-            parts.append(rtl_line(f"<i>{span_html(block.spans)}</i>"))
-        elif isinstance(block, Rule):
-            parts.append(RULE)
-        previous = block
-    return "\n".join(parts).strip()
+        if isinstance(block, Rule):
+            gap = True
+            continue
+        rendered = _block_html(block)
+        if rendered is None:
+            continue
+        if parts:
+            spaced = gap or isinstance(block, Section) or isinstance(previous, Title)
+            parts.append("\n\n" if spaced else "\n")
+        parts.append(rendered)
+        gap, previous = False, block
+    return "".join(parts).strip()
 
 
 # ---------------------------------------------------------------- Rich Message renderer
@@ -444,7 +456,8 @@ def render_rich(value: Screen) -> InputRichMessage:
     blocks: list[Any] = []
     for block in value.blocks:
         if isinstance(block, Title):
-            blocks += [_rich_heading(block.emoji, block.text, 2), InputRichBlockDivider()]
+            # Stage 5.5 (#86): a heading only; Rich blocks carry their own spacing.
+            blocks.append(_rich_heading(block.emoji, block.text, 2))
         elif isinstance(block, Section):
             blocks.append(_rich_heading(block.emoji, block.text, 4))
         elif isinstance(block, Line):
@@ -475,8 +488,6 @@ def render_rich(value: Screen) -> InputRichMessage:
                 )
         elif isinstance(block, Note):
             blocks.append(InputRichBlockParagraph(text=RichTextItalic(text=span_rich(block.spans))))
-        elif isinstance(block, Rule):
-            blocks.append(InputRichBlockDivider())
     return InputRichMessage(blocks=blocks, is_rtl=True)
 
 

@@ -30,7 +30,7 @@ from flexvpn.telegram_bot.domain import BotDomain, CheckoutOfferView, DashboardV
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
 from flexvpn.telegram_bot.operations import LateState
 from flexvpn.telegram_bot.routers import admin_panel, build_router, commerce, services, support
-from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
+from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, more_menu_rows
 
 ACTOR = SimpleNamespace(user_id=uuid4())
 
@@ -72,7 +72,8 @@ def test_admin_panel_entry_replaces_emoji_shortcut():
         key: EffectiveEmoji(key, DEFAULT_EMOJIS[key][0], None, None, None, True)
         for key in MAIN_MENU_EMOJI_KEYS
     }
-    rows = main_menu_rows(DashboardView(DashboardStats(0, 0, 0), False, True, True), emoji)
+    # Stage 5.5 (#86): management entries live in «امکانات بیشتر».
+    rows = more_menu_rows(DashboardView(DashboardStats(0, 0, 0), False, True, True), emoji)
     labels = [plain(button.text) for row in rows for button in row]
     assert "پنل مدیریت" in labels and "مدیریت ایموجی‌ها" not in labels
 
@@ -114,8 +115,16 @@ def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
         asyncio.run(services.service_detail(callback, ACTOR, domain))
         labels = _texts(rendered.await_args.args[2])
         assert ("تمدید" in labels) is renew
-        assert ("دریافت کد تمدید هدیه" in labels) is renew
-        assert {"لینک اتصال و QR", "تاریخچه", "حذف سرویس", "بازگشت", "خانه"} <= set(labels)
+        # Stage 5.5 (#86): primary actions on the detail, the rest in «تنظیمات سرویس».
+        assert {"لینک اتصال و QR", "تنظیمات سرویس", "بازگشت", "خانه"} <= set(labels)
+        domain.service = MagicMock(return_value=item)
+        callback.data = f"svc-set:{pack_uuid(item.id)}"
+        asyncio.run(services.service_settings(callback, ACTOR, domain))
+        settings = _texts(rendered.await_args.args[2])
+        assert ("کد تمدید هدیه" in settings) is renew
+        assert ("تمدید خودکار" in settings) is renew
+        assert {"تغییر نام", "تغییر لینک", "تاریخچه", "حذف سرویس"} <= set(settings)
+        assert {"بازگشت", "خانه"} <= set(settings)
 
 
 def test_link_screen_copy_button_and_no_activation_claim(monkeypatch):
