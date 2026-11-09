@@ -161,7 +161,7 @@ for (const width of [320, 390, 1440]) {
     await tab.screenshot({ path: `${SHOTS}/branding-synced-390.png`, fullPage: true });
     // The Admin home header (session profile) and the page title (server metadata) show the brand.
     await tab.goto(`${origin}/`, { waitUntil: "load" });
-    await tab.locator(".topbar-title strong").getByText("Azumi VPN").waitFor();
+    await tab.locator(".mhead-title strong").getByText("Azumi VPN").waitFor();
     assert.equal(await tab.title(), "Azumi VPN · مدیریت");
   }
   await ctx.close();

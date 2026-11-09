@@ -321,7 +321,7 @@ async function open(ctx, path, errors) {
 
 // Wait until skeletons are gone (all bounded fixture requests answered).
 async function settle(tab) {
-  await tab.waitForFunction(() => !document.querySelector('[aria-busy="true"], .skeleton'), null, { timeout: 10_000 }).catch(() => undefined);
+  await tab.waitForFunction(() => !document.querySelector('[aria-busy="true"], .skeleton, .ghostrows'), null, { timeout: 10_000 }).catch(() => undefined);
   await tab.waitForTimeout(200);
 }
 

@@ -88,7 +88,7 @@ for (const theme of ["light", "dark"]) {
       const errors = [];
       tab.on("pageerror", (error) => errors.push(error.message));
       await tab.goto(`${origin}${path}`, { waitUntil: "load" });
-      await tab.waitForSelector("main.content", { timeout: 15_000 });
+      await tab.waitForSelector("main#main", { timeout: 15_000 });
       await tab.waitForTimeout(400);
       const metrics = await tab.evaluate(() => ({ scroll: document.scrollingElement.scrollWidth, inner: window.innerWidth, text: document.body.innerText, dir: document.documentElement.dir, theme: document.documentElement.dataset.theme ?? "" }));
       checks += 1;

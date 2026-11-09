@@ -182,9 +182,6 @@ function Frame({ children }: { children: ReactNode }) {
           <strong>{home ? brand : current.title}</strong>
           {!home && space ? <small>{parent ? `${space.title} · جزئیات` : space.title}</small> : <small>مدیریت</small>}
         </span>
-        <button type="button" className="mhead-btn" aria-label="جست‌وجو" aria-haspopup="dialog" onClick={() => setSearch(true)}>
-          <Icon name="search" size={20} />
-        </button>
       </header>
 
       <main id="main" className="stage" tabIndex={-1}>

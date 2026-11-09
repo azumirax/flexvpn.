@@ -194,13 +194,13 @@ async function open(ctx, path, errors) {
     if (message.type() === "error" && !/telegram\.org|ERR_FAILED|net::|^Event$|status of 40[349]|status of 502/.test(message.text())) errors.push(`${path}: ${message.text()}`);
   });
   await tab.goto(`${origin}${path}`, { waitUntil: "load" });
-  await tab.waitForSelector("main.content", { timeout: 15_000 });
+  await tab.waitForSelector("main#main", { timeout: 15_000 });
   await settle(tab);
   return tab;
 }
 
 async function settle(tab) {
-  await tab.waitForFunction(() => !document.querySelector('[aria-busy="true"], .skeleton'), null, { timeout: 10_000 }).catch(() => undefined);
+  await tab.waitForFunction(() => !document.querySelector('[aria-busy="true"], .skeleton, .ghostrows'), null, { timeout: 10_000 }).catch(() => undefined);
   await tab.waitForTimeout(250);
 }
 
@@ -295,7 +295,7 @@ for (const [engineName, engineType] of engines) {
     control.staleOnce = true;
     await box.fill("پاسخ دوم");
     await tab.locator(".composer-send").click();
-    await tab.waitForSelector(".composer .notice >> text=همین حالا تغییر کرده");
+    await tab.waitForSelector(".composer .note >> text=همین حالا تغییر کرده");
     await settle(tab);
     record(tag("stale conflict keeps the draft and refreshes"), (await box.inputValue()) === "پاسخ دوم" && (await tab.locator(".bubble-text >> text=پیام تازهٔ مشتری").count()) === 1);
     await tab.locator(".composer-send").click();
@@ -313,7 +313,7 @@ for (const [engineName, engineType] of engines) {
     record(tag("attachment reply relayed as sniffed base64"), Boolean(upload) && Buffer.from(upload.body.content_base64, "base64").equals(PNG) && upload.body.filename === "راهنما.png");
     await tab.setInputFiles(".composer input[type=file]", { name: "evil.png", mimeType: "image/png", buffer: Buffer.from("<script>alert(1)</script>") });
     await tab.locator(".composer-send").click();
-    await tab.waitForSelector(".composer .notice >> text=فایل پذیرفته نشد");
+    await tab.waitForSelector(".composer .note >> text=فایل پذیرفته نشد");
     record(tag("spoofed file refused before reaching the backend"), posts.filter((p) => p.path.endsWith("/attachment-reply")).length === 1);
     await tab.locator(".file-chip button").click();
 
@@ -373,7 +373,11 @@ for (const [engineName, engineType] of engines) {
       const ctx = await contextFor(engine, role, { viewport: { width: 1280, height: 860 } });
       const errors = [];
       const tab = await open(ctx, "/", errors);
-      const nav = await tab.locator(".sidebar").innerText();
+      // Stage 6B shell: the support workspace's pages are listed in the context panel once its
+      // rail item is selected; a role without it has no such rail item.
+      const rail = tab.locator('.rail-item[title="پشتیبانی و ارتباطات"]');
+      if (await rail.count()) await rail.click();
+      const nav = await tab.locator(".navpanel").innerText();
       record(tag(`${role} sidebar`), nav.includes("صندوق پشتیبانی") === expectSupport && nav.includes("ارسال همگانی") === expectBroadcast && !nav.includes("تنظیمات پشتیبانی"), nav.replace(/\s+/g, " ").slice(0, 200));
       const inbox = await open(ctx, `/support/${TICKET_ID}`, errors);
       if (expectSupport) {
@@ -444,7 +448,8 @@ for (const [engineName, engineType] of engines) {
     record(tag("unsupported variable blocks save"), (await tab.locator(".field-error").innerText()).includes("amount") && (await tab.locator(".sticky-actions button[type=submit]").isDisabled()));
     await area.fill("🧪 «{service}» آماده است.");
     // In-app navigation with unsaved edits asks first.
-    await tab.locator(".sidebar a", { hasText: "صندوق پشتیبانی" }).click();
+    await tab.locator('.rail-item[title="پشتیبانی و ارتباطات"]').click();
+    await tab.locator(".navpanel a", { hasText: "صندوق پشتیبانی" }).click();
     await tab.waitForSelector(".dialog >> text=ذخیره نشده");
     record(tag("unsaved guard on navigation"), new URL(tab.url()).pathname === "/notifications/test_ready");
     await tab.locator(".dialog").getByRole("button", { name: /ماندن|انصراف/ }).click();
@@ -453,7 +458,7 @@ for (const [engineName, engineType] of engines) {
     const saved = posts.find((p) => p.path === "customer-controls/notification-templates/test_ready");
     record(tag("template saved with revision"), saved?.body.expected_revision === UUID(1600) && saved?.body.text === "🧪 «{service}» آماده است." && saved?.body.enabled === true, JSON.stringify(saved?.body));
     await settle(tab);
-    record(tag("reload shows custom state"), (await tab.locator(".badge", { hasText: "متن سفارشی ذخیره‌شده" }).count()) === 1);
+    record(tag("reload shows custom state"), (await tab.locator(".pill", { hasText: "متن سفارشی ذخیره‌شده" }).count()) === 1);
     await tab.goto(`${origin}/notifications/payment_confirmed`);
     await settle(tab);
     record(tag("mandatory template cannot be disabled"), (await tab.locator("form input[type=checkbox]").count()) === 0 && (await tab.locator("text=همیشه ارسال می‌شود").count()) === 1);
@@ -485,7 +490,7 @@ for (const [engineName, engineType] of engines) {
     const ctx = await contextFor(engine, "owner", { viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: engineName === "chromium" });
     const errors = [];
     const home = await open(ctx, "/", errors);
-    const card = home.locator(".action-card", { hasText: "تیکت‌های در انتظار پاسخ" });
+    const card = home.locator("a.lrow-link", { hasText: "تیکت‌های در انتظار پاسخ" });
     record(tag("mission control support card"), (await card.count()) === 1 && (await card.getAttribute("href")) === "/support?queue=waiting");
     await card.click();
     await home.waitForURL(/\/support$/);
@@ -514,8 +519,8 @@ for (const [engineName, engineType] of engines) {
     control.slow = 1500;
     const slow = await ctx.newPage();
     await slow.goto(`${origin}/support/${TICKET_ID}`);
-    await slow.waitForSelector(".skeleton", { timeout: 5000 }).catch(() => undefined);
-    record(tag("slow network shows skeleton"), (await slow.locator(".skeleton").count()) > 0);
+    await slow.waitForSelector(".ghostrows", { timeout: 5000 }).catch(() => undefined);
+    record(tag("slow network shows skeleton"), (await slow.locator(".ghostrows").count()) > 0);
     control.slow = 0;
     await settle(slow);
     // Large text: 20 px base, still no horizontal overflow.
