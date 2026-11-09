@@ -61,7 +61,7 @@ installations are unchanged. Clearing the last configured slot also disables pro
 | Instance name, ID, Compose project | manifest | identifies every owned resource |
 | Owner Telegram ID | database + `bootstrap.json` | the first-install wizard refuses to change ownership |
 | Admin and payment origins | database + `bootstrap.json` | same; the Admin session origin and Mini App URLs depend on them |
-| Bot | `bootstrap.json` | `flexvpn bot rotate-token` accepts only a new token of the same bot |
+| Bot | `bootstrap.json` | `flexvpn bot rotate-token` (same bot) or `flexvpn bot switch-bot` (different bot) |
 
 A [server migration restore](installation/README.md#12-backups-and-restore) adopts these values
 from the backup consistently.
@@ -78,6 +78,7 @@ from the backup consistently.
 | Backup bot | `flexvpn config set-backup-bot` / `clear-backup-bot` | api, worker |
 | Customer access (maintenance) | `flexvpn bot open` / `bot close` (or the Admin's bot settings) | none |
 | Bot token (same bot) | `flexvpn bot rotate-token` | api, bot |
+| Different bot (owner pressed `/start` in it) | `flexvpn bot switch-bot` | api, bot |
 | Bot running or not | `flexvpn start bot` / `stop bot` (remembered by repair, restore and update) | bot |
 
 ## Generated Compose override

@@ -368,7 +368,7 @@ sudo flexvpn config provider-mutations enable    # باید کلمهٔ enable ر
 | گزارش‌ها (رمزها، توکن‌ها و شماره‌کارت‌ها پوشانده می‌شوند) | `sudo flexvpn logs bot --tail 200`، `--follow`، `--errors`، `--since 1h`، `logs proxy` |
 | عیب‌یابی و تداخل‌ها | `sudo flexvpn doctor` (`--json`، `--telegram`) |
 | پیکربندی | `sudo flexvpn config show`، `set-ports`، `proxy-apply`، `set-session-lifetime 600`، `set-backup-bot` |
-| ربات و مالک | `sudo flexvpn bot status`، `check`، `test-message`، `open`، `close`، `rotate-token` |
+| ربات و مالک | `sudo flexvpn bot status`، `check`، `test-message`، `open`، `close`، `rotate-token`، `switch-bot` |
 | سرویس‌دهنده | `sudo flexvpn provider` |
 | سلامت پرداخت و پیامک (فقط شمارش) | `sudo flexvpn payments` |
 | تعمیر / ادامه / پاک‌سازی | `sudo flexvpn repair`، `repair --images`، `repair --logs` |
@@ -380,7 +380,14 @@ sudo flexvpn config provider-mutations enable    # باید کلمهٔ enable ر
 ![sudo flexvpn doctor: Docker، پورت‌ها، reverse proxy، فایل‌های نمونه و سلامت](../assets/installation/terminal-manager-doctor.svg)
 
 **تعویض توکن ربات** (پس از `/revoke` در @BotFather): `sudo flexvpn bot rotate-token`. فقط توکن
-**همان** ربات پذیرفته می‌شود، چون همهٔ گفتگوهای مشتریان متعلق به همان ربات است.
+**همان** ربات پذیرفته می‌شود.
+
+**تغییر به ربات دیگر**: `sudo flexvpn bot switch-bot`. تنها کار لازم پیش از آن: ربات جدید را با
+حساب تلگرام مالک باز کنید و `/start` بزنید. مدیر سرور توکن جدید را مخفی می‌گیرد، با `getMe`
+بررسی می‌کند و یک پیام آزمایشی برای مالک می‌فرستد؛ اگر این پیام نرسد، چیزی تغییر نمی‌کند. پس از
+موفقیت فقط توکن، شناسه و نام کاربری ربات به‌روز و فقط API و ربات راه‌اندازی مجدد می‌شوند؛
+دیتابیس، کاربران، مالک، دامنه‌ها و تنظیمات پرداخت تغییر نمی‌کنند. اگر ربات جدید بالا نیاید، توکن
+قبلی بازگردانده می‌شود. مشتریان پس از زدن `/start` در ربات جدید به آن دسترسی دارند.
 
 ## ۱۲. پشتیبان‌گیری و بازگردانی
 

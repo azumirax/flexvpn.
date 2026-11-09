@@ -1,5 +1,24 @@
 # Implementation status
 
+## Issue #84 — switch the installed bot to a different bot from the CLI — IMPLEMENTED on branch; not merged, not deployed
+
+Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a real server).
+- `sudo flexvpn bot switch-bot` (`scripts/installer/flexvpn_ops/cli.py`) and backend
+  `bootstrap --switch-bot` (`switch_bot` in `backend/src/flexvpn/bootstrap.py`); the token is read
+  hidden, passed on stdin only and redacted. `getMe` and a test message to the owner run before
+  any change; on failure the owner is told to press `/start` in the new bot. Only the token in
+  `bootstrap.json` and `bot_id`/`bot_username` in the instance manifest change; only `api` and
+  `bot` restart; a refused write or a bot that does not start keeps or restores the previous
+  token. `rotate-token` keeps refusing a different bot. No schema or data change.
+- Start confirmation (PR #88 review): `health.wait_bot(since=, username=)` counts only logs
+  written after the restart by the new bot's username, and a stopped bot container is never
+  success. A failed manifest save after the restart restores the previous token and manifest
+  (memory and file) and restarts only `api` and `bot`; a failed rollback is reported as such.
+- Tests: `scripts/installer/tests/test_switch_bot.py` (fake Telegram and Compose),
+  `backend/tests/test_bootstrap.py` (switch, refusals, stdin without echo, rollback) and
+  `backend/tests/test_customer_payment_sessions.py` (Mini App initData signed by the new bot).
+- Not covered: restoring a backup made before the switch brings back the previous bot identity.
+
 ## Issue #86 — Stage 5.5 native bot UX refresh and referral notices — IMPLEMENTED on branch; not committed, not merged, not deployed
 
 Owner-approved Issue #86 plus the owner's clarifications of 2026-11-08 (spec §1.3). Q04/Q07/Q08/

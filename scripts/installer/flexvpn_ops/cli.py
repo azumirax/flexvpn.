@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import subprocess
@@ -623,6 +624,8 @@ def cmd_bot(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance
         return 1
     if action == "rotate-token":
         return _rotate_token(args, ui, compose, instance)
+    if action == "switch-bot":
+        return _switch_bot(args, ui, compose, instance)
     if not (
         args.yes or (ui.interactive and ui.confirm("Contact api.telegram.org with this bot's token now?", default=True))
     ):
@@ -691,6 +694,108 @@ def _rotate_token(args: argparse.Namespace, ui: UI, compose: Compose, instance: 
     ok, detail = health.wait_bot(compose)
     (ui.ok if ok else ui.warn)(f"Token rotated. Bot: {detail}")
     return 0 if ok else 3
+
+
+def _set_token(compose: Compose, token: str) -> bool:
+    """Write a token of a different bot into the installed configuration (backend --switch-bot)."""
+    result = compose.run(
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "setup",
+        "python",
+        "-m",
+        "flexvpn.bootstrap",
+        "--switch-bot",
+        "--stdin",
+        profiles=("setup",),
+        input_text=json.dumps({"bot_token": token}),
+        check=False,
+        timeout=300,
+    )
+    return result.returncode == 0
+
+
+def _restart_bot(compose: Compose, username: str | None) -> tuple[bool, str]:
+    """Restart only the services that read the bot token (API for Mini App initData, the bot).
+
+    Only logs written after this restart by `username` confirm that the bot started.
+    """
+    since = manifest.now()
+    if compose.run("restart", "api", "bot", check=False, timeout=300).returncode != 0:
+        return False, "the API and bot could not be restarted"
+    return health.wait_bot(compose, since=since, username=username)
+
+
+def _switch_bot(args: argparse.Namespace, ui: UI, compose: Compose, instance: Instance) -> int:
+    """Move this installation to a different bot (Issue #84); data and other settings stay."""
+    settings = instance.settings
+    ui.write("Switch this installation to a DIFFERENT bot. Database, users, owner, domains and")
+    ui.write("payment settings stay unchanged; only the API and bot are restarted.")
+    new = ui.ask_secret("New bot token", validate=config.bot_token)
+    ui.redact.add(new)
+    new_id = config.bot_id_of(new)
+    if new_id == settings.get("bot_id"):
+        ui.fail("This token belongs to the installed bot; use 'sudo flexvpn bot rotate-token'. Nothing was changed.")
+        return 1
+    other = install.instance_using_bot(new_id)
+    if other and other != instance.name:
+        ui.fail(f"This bot is already used by FlexVPN instance '{other}'. Nothing was changed.")
+        return 1
+    if not confirm(ui, args, "Check the new bot with api.telegram.org and switch to it if the owner has started it?"):
+        return 1
+    me = telegram.get_me(new)
+    if not me.ok or me.data.get("id") != new_id:
+        ui.fail(telegram.explain(me, action="getMe") + " Nothing was changed.")
+        return 1
+    username = str(me.data.get("username") or "")
+    owner = int(settings["owner_telegram_id"])
+    sent = telegram.send_message(new, owner, "FlexVPN server manager test message: the new bot can reach you.")
+    if not sent.ok:
+        ui.fail(telegram.explain(sent, action="Test message") + " Nothing was changed.")
+        ui.info(f"Open @{username} in Telegram with the owner account, press START (/start), then run this again.")
+        return 1
+    with instance.lock():
+        old = bot_token(compose, ui)
+        previous = copy.deepcopy(instance.data)
+        if not _set_token(compose, new):
+            ui.fail("Switch refused; the installed configuration is unchanged.")
+            return 1
+        ok, detail = _restart_bot(compose, username)
+        if ok:
+            settings["bot_id"] = new_id
+            settings["bot_username"] = username
+            settings["owner_message_verified"] = manifest.now()
+            instance.add_history("bot", "switched", bot_id=new_id)
+            try:
+                instance.save()
+            except (OSError, manifest.ManifestError):
+                ok = False
+                ui.warn("The instance manifest could not be saved; restoring the previous bot.")
+        else:
+            ui.warn(f"The new bot did not start ({detail}); restoring the previous bot.")
+        if not ok:
+            # The atomic manifest write keeps the file as it was on failure; match it in memory.
+            instance.data = previous
+            old_username = instance.settings.get("bot_username") or None
+            restored = _set_token(compose, old) and _restart_bot(compose, old_username)[0]
+            instance.add_history("bot", "switch-rolled-back" if restored else "switch-rollback-failed")
+            try:
+                instance.save()
+            except (OSError, manifest.ManifestError):
+                ui.warn("The switch result could not be recorded in the instance manifest.")
+            if restored:
+                ui.fail("Switch failed; the previous bot is restored.")
+            else:
+                ui.fail(
+                    "Switch failed and the previous bot could not be restored: the installed token may "
+                    "belong to the new bot while the manager still records the previous one. "
+                    "Run 'sudo flexvpn bot status'."
+                )
+            return 1
+    ui.ok(f"Switched to @{username} (id {new_id}). Bot: {detail}")
+    return 0
 
 
 # -- providers and payments -----------------------------------------------------------------
@@ -1127,7 +1232,7 @@ def cmd_help(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instanc
             ("sudo flexvpn logs [service] [--follow] [--errors]", "redacted logs"),
             ("sudo flexvpn doctor", "diagnostics and conflict check"),
             ("sudo flexvpn config [show|set-ports|...]", "configuration"),
-            ("sudo flexvpn bot [status|check|test-message|open|close|rotate-token]", "bot and owner"),
+            ("sudo flexvpn bot [status|check|test-message|open|close|rotate-token|switch-bot]", "bot and owner"),
             ("sudo flexvpn provider", "provider status"),
             ("sudo flexvpn payments", "payments and SMS health"),
             ("sudo flexvpn backup [create|list|verify|export|import|prune]", "backups"),
@@ -1277,6 +1382,7 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                         ("open", "Open the bot to customers"),
                         ("close", "Maintenance mode for customers"),
                         ("rotate-token", "Rotate the bot token"),
+                        ("switch-bot", "Switch to a different bot"),
                     ],
                 )
                 if action != "back":
@@ -1485,7 +1591,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     bot = commands.add_parser("bot", help="bot and owner settings")
     bot.add_argument(
-        "bot_action", nargs="?", choices=("status", "check", "test-message", "open", "close", "rotate-token")
+        "bot_action",
+        nargs="?",
+        choices=("status", "check", "test-message", "open", "close", "rotate-token", "switch-bot"),
     )
     bot.add_argument("--yes", action="store_true")
     provider_parser = commands.add_parser("provider", help="provider connection status (read-only)")

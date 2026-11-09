@@ -124,8 +124,9 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
 - **Symptom:** `Token check: Telegram rejected the token (revoked or mistyped)`; or the bot logs
   `TelegramUnauthorizedError`.
 - **Remedy:** copy the token again from @BotFather. After installation, a new token of the
-  same bot: `sudo flexvpn bot rotate-token`. A token of a *different* bot is refused (customer
-  chats belong to the installed bot).
+  same bot: `sudo flexvpn bot rotate-token` (a token of a *different* bot is refused there). To move
+  the installation to a different bot: `sudo flexvpn bot switch-bot` (the owner first presses
+  `/start` in the new bot).
 
 ### Wrong owner ID
 - **Symptom:** you do not see the Admin entry in the bot; the test message fails with
