@@ -361,7 +361,7 @@ retention are set in the Admin's Backups page.
 | Logs (secrets, tokens and card numbers redacted) | `sudo flexvpn logs bot --tail 200`, `--follow`, `--errors`, `--since 1h`, `logs proxy` |
 | Diagnostics and conflicts | `sudo flexvpn doctor` (`--json`, `--telegram`) |
 | Configuration | `sudo flexvpn config show`, `set-ports`, `proxy-apply`, `set-session-lifetime 600`, `set-backup-bot` |
-| Bot and owner | `sudo flexvpn bot status`, `check`, `test-message`, `open`, `close`, `rotate-token` |
+| Bot and owner | `sudo flexvpn bot status`, `check`, `test-message`, `open`, `close`, `rotate-token`, `switch-bot` |
 | Providers | `sudo flexvpn provider` |
 | Payments and SMS health (counts only) | `sudo flexvpn payments` |
 | Repair / resume / cleanup | `sudo flexvpn repair`, `repair --images`, `repair --logs` |
@@ -373,7 +373,15 @@ With several instances use `--instance <name>`. The manager log is
 ![sudo flexvpn doctor: Docker, ports, reverse proxy, instance files and health](../assets/installation/terminal-manager-doctor.svg)
 
 **Rotating the bot token** (after `/revoke` in @BotFather): `sudo flexvpn bot rotate-token`.
-Only a token of the **same** bot is accepted, because every customer chat belongs to it.
+Only a token of the **same** bot is accepted.
+
+**Switching to a different bot**: `sudo flexvpn bot switch-bot`. The only step before it: open
+the new bot with the owner's Telegram account and press `/start`. The manager reads the new token
+hidden, checks it with `getMe`, sends the owner a test message, and changes nothing if that
+message cannot be delivered. On success it updates only the token, bot ID and username and
+restarts only the API and bot; the database, users, owner, domains and payment settings stay.
+If the new bot does not start, the previous token is restored. Customers reach the new bot after
+they press `/start` in it.
 
 ## 12. Backups and restore
 

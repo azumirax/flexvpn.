@@ -8,6 +8,11 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Added
+- Issue #84 (owner decision 2026-11-09): `sudo flexvpn bot switch-bot` moves an installation to a
+  different bot. The new token is read hidden and checked with `getMe` and a test message to the
+  owner (the owner's only step is `/start` in the new bot; nothing changes if it fails). Only
+  the token, bot ID and username change, and only the API and bot restart; the previous token is
+  restored if the new bot does not start. No database change. `rotate-token` is unchanged.
 - Issue #83 (owner revision 2026-11-04): PasarGuard compatibility per connection and capability
   with no version lock. The reported version is metadata only: purchases, renewals, test grants,
   manual services and every other write run normally on any version, with their existing

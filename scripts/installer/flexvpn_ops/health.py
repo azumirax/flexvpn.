@@ -136,7 +136,8 @@ def known_revisions(app_dir: Path) -> set[str]:
     return found
 
 
-def bot_log_state(compose: Compose, since: str = "30m") -> tuple[bool, str]:
+def bot_log_state(compose: Compose, since: str = "30m", username: str | None = None) -> tuple[bool, str]:
+    """Polling state from recent bot logs; with `username`, only that bot's confirmation counts."""
     logs = compose.run("logs", "--no-color", "--since", since, "bot", check=False, timeout=60)
     text = logs.stdout + logs.stderr
     last_ok = max(text.rfind(BOT_POLLING), text.rfind(BOT_HEARTBEAT))
@@ -145,6 +146,11 @@ def bot_log_state(compose: Compose, since: str = "30m") -> tuple[bool, str]:
             last_problem = text.rfind(marker)
             if last_problem > last_ok:
                 return False, meaning
+    if last_ok >= 0 and username is not None:
+        names = re.findall(r"(?:Run polling|Polling heartbeat) for bot @(\w+)", text)
+        if names and names[-1].lower() == username.lower():
+            return True, f"polling as @{names[-1]}"
+        return False, "no polling confirmation in recent logs"
     if last_ok >= 0:
         match = re.search(r"(?:Run polling|Polling heartbeat) for bot @(\w+)", text)
         return True, f"polling as @{match.group(1)}" if match else "polling"
@@ -222,10 +228,21 @@ def wait_ready(instance: Instance, compose: Compose, timeout: float = 240) -> He
         time.sleep(5)
 
 
-def wait_bot(compose: Compose, timeout: float = 60) -> tuple[bool, str]:
+def wait_bot(
+    compose: Compose, timeout: float = 60, *, since: str | None = None, username: str | None = None
+) -> tuple[bool, str]:
+    """Wait for a polling confirmation.
+
+    With `since` (a timestamp taken just before a restart), only logs of the new run count and a
+    bot container that is not running is never success; with `username`, only that bot counts.
+    """
     deadline = time.monotonic() + timeout
     while True:
-        ok, detail = bot_log_state(compose, since="5m")
+        ok, detail = bot_log_state(compose, since=since or "5m", username=username)
+        if since is not None:
+            state = compose.service_states().get("bot", {}).get("state", "")
+            if state not in ("running", "restarting") or (ok and state != "running"):
+                return False, f"bot container {state or 'missing'}"
         if ok or detail != "no polling confirmation in recent logs" or time.monotonic() > deadline:
             return ok, detail
         time.sleep(4)

@@ -19,6 +19,7 @@ from flexvpn.bootstrap import (
     main,
     rotate_token,
     save_config,
+    switch_bot,
 )
 from flexvpn.models import (
     Admin,
@@ -315,6 +316,59 @@ def test_rotation_cli_reads_stdin_without_echoing_tokens(
         assert result.returncode == expected, result.stderr
         assert token not in result.stdout + result.stderr
     assert load_config(path).bot_token.get_secret_value() == _rotation_token(bot_id)
+
+
+def test_switch_bot_changes_only_the_token(
+    bootstrap_config: BootstrapConfig, tmp_path: Path
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    save_config(bootstrap_config, path)
+    switch_bot(path, SecretStr(_rotation_token("987654")))
+    switched = load_config(path)
+    assert switched.bot_token.get_secret_value() == _rotation_token("987654")
+    assert switched.model_dump(exclude={"bot_token"}) == bootstrap_config.model_dump(
+        exclude={"bot_token"}
+    )
+    assert path.stat().st_mode & 0o777 == 0o600
+    # Rolling back is the same operation with the previous token.
+    switch_bot(path, bootstrap_config.bot_token)
+    assert load_config(path) == bootstrap_config
+
+
+@pytest.mark.parametrize("case", ["same_bot", "malformed"])
+def test_switch_bot_refusals_leave_file_unchanged(
+    bootstrap_config: BootstrapConfig, tmp_path: Path, case: str
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    save_config(bootstrap_config, path)
+    before = path.read_bytes()
+    bot_id = bootstrap_config.bot_token.get_secret_value().split(":")[0]
+    token = {"same_bot": _rotation_token(bot_id), "malformed": "not-a-token"}[case]
+    with pytest.raises((ValueError, ValidationError)):
+        switch_bot(path, SecretStr(token))
+    assert path.read_bytes() == before
+    assert [entry.name for entry in tmp_path.iterdir()] == ["bootstrap.json"]
+
+
+def test_switch_bot_cli_reads_stdin_without_echoing_tokens(
+    bootstrap_config: BootstrapConfig, tmp_path: Path
+) -> None:
+    path = tmp_path / "bootstrap.json"
+    save_config(bootstrap_config, path)
+    environment = {**os.environ, "FLEXVPN_CONFIG_FILE": str(path)}
+    bot_id = bootstrap_config.bot_token.get_secret_value().split(":")[0]
+    for token, expected in ((_rotation_token(bot_id), 1), (_rotation_token("987654"), 0)):
+        result = subprocess.run(
+            [sys.executable, "-m", "flexvpn.bootstrap", "--switch-bot", "--stdin"],
+            input=json.dumps({"bot_token": token}),
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == expected, result.stderr
+        assert token not in result.stdout + result.stderr
+    assert load_config(path).bot_token.get_secret_value() == _rotation_token("987654")
 
 
 @pytest.mark.integration
