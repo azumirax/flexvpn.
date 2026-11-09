@@ -36,7 +36,7 @@ export default function GiftDetail() {
               columns={3}
               items={[
                 ["نوع", label(ORDER_KIND, data.kind)],
-                ["حجم و مدت", <>{formatBytes(data.traffic_bytes)} · <bdi dir="ltr">{data.duration_days}</bdi> روز</>],
+                ["حجم و مدت", <><bdi dir="ltr">{formatBytes(data.traffic_bytes)}</bdi> · <bdi dir="ltr">{data.duration_days}</bdi> روز</>],
                 ["تأیید هدیه", dateTime(data.confirmed_at)],
                 ["گیرنده (تلگرام)", <bdi key="r" dir="ltr">{telegramLabel(data.recipient.username, data.recipient.telegram_id)}</bdi>],
                 ["وضعیت پرداخت", label(ORDER_STATUS, data.payment_status)],

@@ -241,6 +241,7 @@ function ChatRetentionSection({ canManage }: { canManage: boolean }) {
                     onChange={(event) => setDraft({ ...form, [key]: event.target.value })}
                   />
                   <span className="muted">دقیقه</span>
+                  {fixed ? <Pill>ثابت در سرور</Pill> : null}
                 </SettingRow>
               );
             })}

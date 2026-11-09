@@ -767,3 +767,7 @@ html[data-keyboard="open"] .stage { padding-bottom: 12px; }
   .case-grid .decision, .case-grid .decided, .profile-aside, .profile-aside[data-mobile-hidden="true"] { position: static; }
   .case-jump { display: flex; }
 }
+.setrow-control input:disabled, .setrow-control select:disabled, .setrow-control textarea:disabled { background: var(--soft-2); color: var(--muted); border-style: dashed; cursor: not-allowed; }
+/* A ledger inside a legacy .list region keeps its own row layout. */
+.ledger > li.lrow, .stage .list .ledger > li.lrow { display: block; padding: 0; min-height: 0; grid-template-columns: none; gap: 0; }
+.stage .list .ledger > li.lrow:hover { background: transparent; }

@@ -153,7 +153,7 @@ function TrialHistory({ userId, names }: { userId: string; names: Map<string, st
                   key={grant.id}
                   lead={<Icon name="test" size={18} />}
                   title={offer(grant.offer_id)}
-                  sub={`${formatBytes(grant.traffic_bytes)} · ${durationText(grant.duration_seconds)} · ${dateTime(grant.created_at)}`}
+                  sub={<><bdi dir="ltr">{formatBytes(grant.traffic_bytes)}</bdi> · {durationText(grant.duration_seconds)} · {dateTime(grant.created_at)}</>}
                   status={<Pill>دورهٔ ریست <bdi dir="ltr">{grant.reset_generation}</bdi></Pill>}
                 />
               ))}
