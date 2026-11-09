@@ -10,6 +10,10 @@ Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a 
   `bootstrap.json` and `bot_id`/`bot_username` in the instance manifest change; only `api` and
   `bot` restart; a refused write or a bot that does not start keeps or restores the previous
   token. `rotate-token` keeps refusing a different bot. No schema or data change.
+- Start confirmation (PR #88 review): `health.wait_bot(since=, username=)` counts only logs
+  written after the restart by the new bot's username, and a stopped bot container is never
+  success. A failed manifest save after the restart restores the previous token and manifest
+  (memory and file) and restarts only `api` and `bot`; a failed rollback is reported as such.
 - Tests: `scripts/installer/tests/test_switch_bot.py` (fake Telegram and Compose),
   `backend/tests/test_bootstrap.py` (switch, refusals, stdin without echo, rollback) and
   `backend/tests/test_customer_payment_sessions.py` (Mini App initData signed by the new bot).

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import subprocess
@@ -716,11 +717,15 @@ def _set_token(compose: Compose, token: str) -> bool:
     return result.returncode == 0
 
 
-def _restart_bot(compose: Compose) -> tuple[bool, str]:
-    """Restart only the services that read the bot token (API for Mini App initData, the bot)."""
+def _restart_bot(compose: Compose, username: str | None) -> tuple[bool, str]:
+    """Restart only the services that read the bot token (API for Mini App initData, the bot).
+
+    Only logs written after this restart by `username` confirm that the bot started.
+    """
+    since = manifest.now()
     if compose.run("restart", "api", "bot", check=False, timeout=300).returncode != 0:
         return False, "the API and bot could not be restarted"
-    return health.wait_bot(compose)
+    return health.wait_bot(compose, since=since, username=username)
 
 
 def _switch_bot(args: argparse.Namespace, ui: UI, compose: Compose, instance: Instance) -> int:
@@ -753,25 +758,42 @@ def _switch_bot(args: argparse.Namespace, ui: UI, compose: Compose, instance: In
         return 1
     with instance.lock():
         old = bot_token(compose, ui)
+        previous = copy.deepcopy(instance.data)
         if not _set_token(compose, new):
             ui.fail("Switch refused; the installed configuration is unchanged.")
             return 1
-        ok, detail = _restart_bot(compose)
-        if not ok:
+        ok, detail = _restart_bot(compose, username)
+        if ok:
+            settings["bot_id"] = new_id
+            settings["bot_username"] = username
+            settings["owner_message_verified"] = manifest.now()
+            instance.add_history("bot", "switched", bot_id=new_id)
+            try:
+                instance.save()
+            except (OSError, manifest.ManifestError):
+                ok = False
+                ui.warn("The instance manifest could not be saved; restoring the previous bot.")
+        else:
             ui.warn(f"The new bot did not start ({detail}); restoring the previous bot.")
-            restored = _set_token(compose, old) and _restart_bot(compose)[0]
+        if not ok:
+            # The atomic manifest write keeps the file as it was on failure; match it in memory.
+            instance.data = previous
+            old_username = instance.settings.get("bot_username") or None
+            restored = _set_token(compose, old) and _restart_bot(compose, old_username)[0]
             instance.add_history("bot", "switch-rolled-back" if restored else "switch-rollback-failed")
-            instance.save()
+            try:
+                instance.save()
+            except (OSError, manifest.ManifestError):
+                ui.warn("The switch result could not be recorded in the instance manifest.")
             if restored:
                 ui.fail("Switch failed; the previous bot is restored.")
             else:
-                ui.fail("Switch failed and the previous bot could not be restored; run 'sudo flexvpn bot status'.")
+                ui.fail(
+                    "Switch failed and the previous bot could not be restored: the installed token may "
+                    "belong to the new bot while the manager still records the previous one. "
+                    "Run 'sudo flexvpn bot status'."
+                )
             return 1
-        settings["bot_id"] = new_id
-        settings["bot_username"] = username
-        settings["owner_message_verified"] = manifest.now()
-        instance.add_history("bot", "switched", bot_id=new_id)
-        instance.save()
     ui.ok(f"Switched to @{username} (id {new_id}). Bot: {detail}")
     return 0
 
