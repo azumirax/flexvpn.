@@ -39,12 +39,12 @@ export async function POST(request: NextRequest) {
       cache: "no-store",
     });
   } catch {
-    return NextResponse.json({ error: "سامانه پرداخت در دسترس نیست." }, { status: 503, headers: privateHeaders });
+    return NextResponse.json({ error: "سامانه پرداخت الان در دسترس نیست؛ چند لحظه بعد دوباره امتحان کن." }, { status: 503, headers: privateHeaders });
   }
   if (!upstream.ok) {
     return clearSession(
       NextResponse.json(
-        { error: "احراز هویت پرداخت نامعتبر یا منقضی است." },
+        { error: "زمان ورود امن به پرداخت تموم شده. به ربات برگرد و دکمهٔ پرداخت همین سفارش یا شارژ رو دوباره بزن." },
         { status: 401, headers: privateHeaders },
       ),
     );
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
   if (!Number.isFinite(expires.valueOf()) || expires <= new Date()) {
     return clearSession(
       NextResponse.json(
-        { error: "نشست پرداخت منقضی است." },
+        { error: "زمان ورود امن به پرداخت تموم شده. به ربات برگرد و دکمهٔ پرداخت همین سفارش یا شارژ رو دوباره بزن." },
         { status: 401, headers: privateHeaders },
       ),
     );

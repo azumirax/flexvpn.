@@ -67,7 +67,7 @@ step impossible to misread, not by decoration.
    rounded); «کپی مبلغ» copies plain ASCII rial digits only; bank, recipient name, card number
    grouped 4-4-4-4 (LTR) with one-tap copy; countdown to the deadline from server time;
    «ارسال رسید واریز» (JPG/PNG only).
-4. **Receipt sent:** «پرداخت شما ثبت شد» (spec §4.5), a short note that the result comes in the
+4. **Receipt sent:** «رسیدت با موفقیت ثبت شد» (spec §1.4, replacing §4.5's «پرداخت شما ثبت شد»), a short note that the result comes in the
    bot and no second transfer is needed, and «برگشت به ربات». Pending states refresh quietly
    (every 20 s while visible, and on return from the banking app). Only server state is shown.
 5. **Outcomes:** accepted (also «مبلغ به کیف پولت اضافه شد» for top-ups), rejected with the
@@ -140,7 +140,7 @@ the client never marks anything paid.
   review take longer (up to 24 hours); **send the receipt after transferring** (a receipt alone is
   not approval); **do not transfer to this card after the deadline**. Manual mode never promises
   automatic approval.
-- «متوجه شدم» stays disabled with a visible countdown, understandable to screen readers, and
+- «خوندم، متوجه شدم» stays disabled with a visible countdown, understandable to screen readers, and
   enables only after the server's remaining time reaches zero; the server accepts it only then.
   The pause gives a chance to read; it is not proof of reading.
 - Must be checked: previously acknowledged, not required, session expiry, retry after error,
@@ -176,7 +176,7 @@ upload loader; customer copy is lightly colloquial, spec-fixed strings unchanged
 - Customer: warm, respectful, lightly colloquial Persian; precise wherever money is involved.
   «این مبلغ رو دقیق واریز کن.» «بعد از واریز، رسیدت رو همین‌جا بفرست.» «رسیدت ثبت شد.
   پرداختت الان در حال بررسیه. نتیجه رو توی ربات بهت خبر می‌دیم؛ لازم نیست دوباره واریز کنی.»
-  Not bureaucratic, not over-familiar. Spec-fixed strings («پرداخت شما ثبت شد»، «برگشت به ربات»،
+  Not bureaucratic, not over-familiar. Spec-fixed strings («رسیدت با موفقیت ثبت شد»، «برگشت به ربات»،
   «کپی مبلغ»، «مشکل در پرداخت؟ ارتباط با پشتیبانی»، «واریز خارج از زمان») change only with the
   owner's approval.
 - Admin: simple, common Persian, slightly more formal (spec §6.1): «کارهای امروز»، «پرداخت‌های

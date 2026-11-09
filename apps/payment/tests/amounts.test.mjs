@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  ACK_LABEL,
+  MANUAL_NOTE,
   RECEIPT_ACCEPT,
+  WARNING_TITLE,
   amountView,
-  exactAmountWarning,
   grouped,
   latinDigits,
   rialCopyValue,
@@ -55,36 +57,26 @@ for (const bad of [0, -10, 1.5, Number.NaN, 2 ** 53]) {
 }
 assert.equal(safeAmountView("500051"), null);
 
-// Manual verification never promises automatic approval; both modes confirm the receipt.
-const warningText = (manual) => {
-  const { lead, detail } = exactAmountWarning(manual);
-  return `${lead} ${detail}`;
-};
-assert.doesNotMatch(warningText(true), /خودکار|اختلاف/);
-assert.match(warningText(false), /ریال/);
-for (const manual of [true, false]) {
-  assert.match(exactAmountWarning(manual).lead, /دقیقاً همین مبلغ/);
-  const copy = submittedCopy(manual);
-  assert.equal(copy.title, "پرداخت شما ثبت شد");
-  assert.doesNotMatch(`${copy.note} ${copy.reassurance} ${copy.pill}`, /خودکار/);
-  assert.match(copy.reassurance, /لازم نیست دوباره واریز کنی/);
-}
-assert.match(`${submittedCopy(true).note} ${submittedCopy(true).pill}`, /دستی|مدیر/);
-
-// Manual mode (Issue #89): exact amount, send the receipt, an admin reviews, the bot reports
-// the result, and approval is not promised. Neither mode claims the payment «will be approved».
+// After a receipt (owner wording, spec §1.4): recorded and under review, result in the bot,
+// never approval, never automatic, never a second transfer. Same for manual and SMS review.
 {
-  const { lead, detail } = exactAmountWarning(true);
-  assert.match(lead, /دقیقاً همین مبلغ رو واریز کن/);
-  assert.match(detail, /رسید/);
-  assert.match(detail, /مدیر/);
-  assert.match(detail, /بررسی/);
-  assert.match(detail, /ربات/);
-  assert.match(detail, /تضمینی نیست/);
+  const copy = submittedCopy();
+  assert.equal(copy.title, "رسیدت با موفقیت ثبت شد");
+  assert.equal(copy.pill, "در انتظار بررسی پرداخت");
+  assert.match(copy.note, /در حال بررسیه/);
+  assert.match(copy.note, /ربات/);
+  assert.match(copy.reassurance, /لازم نیست دوباره واریز کنی/);
+  assert.doesNotMatch(`${copy.title} ${copy.note} ${copy.reassurance} ${copy.pill}`, /خودکار|تأیید شد|تأیید می‌شه|تضمین/);
 }
-for (const manual of [true, false]) {
-  assert.doesNotMatch(warningText(manual), /تأیید می‌شه|تأیید می‌شود|تأیید میشه|حتماً/);
-}
+
+// Pre-payment warning (Issue #89 §3): owner title, four points, confirmation label. Manual mode
+// adds the admin review note; nothing promises approval.
+assert.equal(WARNING_TITLE, "قبل از واریز، این نکته‌ها رو بخون");
+assert.equal(ACK_LABEL, "خوندم، متوجه شدم");
+assert.match(MANUAL_NOTE, /مدیر/);
+assert.match(MANUAL_NOTE, /رسید/);
+assert.match(MANUAL_NOTE, /ربات/);
+assert.doesNotMatch(MANUAL_NOTE, /خودکار|تأیید می‌شه|تأیید می‌شود/);
 
 // Backend text shown with Latin digits; nothing but digit shapes changes.
 assert.equal(latinDigits("بانک ۱۲۳ و ٤٥٦"), "بانک 123 و 456");
@@ -115,9 +107,21 @@ assert.match(page, /role="dialog" aria-modal="true"/);
 assert.match(page, /inert=\{gate\}/);
 assert.match(page, /setReadLeft\(next\.acknowledgement\.remaining_seconds\)/);
 assert.match(page, /aria-disabled=\{waiting \|\| busy\}/);
-for (const point of ["warning.lead", "<bdi>24</bdi>", "رسید به‌تنهایی تأیید پرداخت نیست", "دیگه به این کارت واریز نکن"]) {
-  assert.ok(page.includes(point), point);
-}
+// The four points as the customer reads them (markup removed), in order.
+const sheet = page.slice(page.indexOf('<ul>', page.indexOf("WARNING_TITLE}")), page.indexOf("</ul>", page.indexOf("WARNING_TITLE}")));
+const points = [...sheet.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) =>
+  m[1].replace(/\{" "\}/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim(),
+);
+assert.deepEqual(points, [
+  "برای اینکه پرداختت راحت‌تر بررسی بشه، مبلغ رو دقیقاً همون‌طور که نوشته شده واریز کن.",
+  "اگه مبلغ متفاوت باشه، بررسی ممکنه تا 24 ساعت زمان ببره.",
+  "بعد از واریز، عکس رسید رو همین‌جا بفرست. رسیدت ثبت می‌شه و نتیجه بررسی رو توی ربات بهت خبر می‌دیم.",
+  "ارسال رسید به معنی تأیید نهایی نیست. بعد از تموم‌شدن مهلت هم به این کارت واریز نکن.",
+]);
+assert.ok(sheet.includes("<bdi>24</bdi>"), "24 is an LTR island");
+assert.match(page, /\{busy \? "یه لحظه…" : ACK_LABEL\}/);
+// Customer copy never asks for a second transfer to settle an existing payment.
+assert.doesNotMatch(page, /دوباره پرداخت کن|دوباره واریز کن(?!ی)/);
 
 assert.match(page, /destination_copy_value: latinDigits\(/);
 

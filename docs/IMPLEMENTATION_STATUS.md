@@ -32,6 +32,12 @@ deploy). Branch `claude/flexvpn-ui-redesign-d1-d2-tyu63n`.
   recipient, title, reason, errors) are shown as Latin. Tests: `tests/brand.test.mjs`,
   `tests/deadline.test.mjs`, `tests/amounts.test.mjs`; `backend/tests/test_p5_part3_brand_audit.py`
   allowlist updated.
+- Copy refinement (PR #90, owner wording): payment page «اطلاعات پرداخت آماده‌ست»; warning
+  «قبل از واریز، این نکته‌ها رو بخون» with four new points and «خوندم، متوجه شدم»; receipt
+  «رسیدت با موفقیت ثبت شد» / «در انتظار بررسی پرداخت» in both modes (spec §1.4); accepted
+  «پرداختت تأیید شد!»; rejected «رسیدی که فرستادی تأیید نشد» (resubmission offered only when the
+  server allows it, no «pay again» wording); calmer expiry, late-claim, upload and session
+  messages. Copy only; tests in `tests/amounts.test.mjs`.
 - Requirement IDs touched: Q05, F04, F05, F09, F14 (payment Mini App part), F16 (presentation of
   the existing acknowledgement). Not done: Admin (Stage 6B, keeps its current look and digits),
   dynamic image (6D), real Telegram iOS/Android device checks (Stage 7).

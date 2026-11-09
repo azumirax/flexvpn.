@@ -263,12 +263,12 @@ scrim behind the warning (5 px, with a solid fallback under
   over the scrim; the page behind is `inert` and `aria-hidden`, body scroll locked; focus moves
   into the sheet. Title glyph is a red dot-matrix «!». Four points on `--sunk` with red bullets:
   exact amount; a different amount can take up to 24 hours; send the receipt (a receipt alone is
-  not approval); never transfer after the deadline. «متوجه شدم» uses `aria-disabled` while
+  not approval); never transfer after the deadline. «خوندم، متوجه شدم» uses `aria-disabled` while
   waiting, shows the remaining seconds in a round count and a dot progress row, and is described
   by «دکمه تا N ثانیهٔ دیگه فعال می‌شه». The wait comes only from the server's
   `remaining_seconds`; the server alone accepts the acknowledgement. Scrolls inside on short
   screens. Behind it the amount and card are not rendered; a dashed placeholder says they appear
-  after «متوجه شدم».
+  after «خوندم، متوجه شدم».
 - **Deadline reached:** when the countdown hits zero before the server has answered, the money
   slab, copy buttons, timer and receipt bar are removed and a `--sunk` panel with a red clock
   glyph says «دیگه به این کارت واریز نکن» while the page asks the server once (bounded retries on
@@ -295,7 +295,7 @@ Do:
 - Use Latin digits everywhere and isolate every number inside Persian text.
 - Copy plain ASCII values; show grouped values.
 - Use the conversational customer voice («این مبلغ رو دقیق واریز کن.») and keep spec-fixed
-  strings («پرداخت شما ثبت شد»، «برگشت به ربات»، «کپی مبلغ»، «واریز خارج از زمان») as written.
+  strings («رسیدت با موفقیت ثبت شد»، «برگشت به ربات»، «کپی مبلغ»، «واریز خارج از زمان») as written.
 - Check both themes at 320–430 px and the no-blur fallback.
 
 Don't:

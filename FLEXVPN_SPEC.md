@@ -155,6 +155,12 @@ acknowledgement rules and every non-visual rule are unchanged.
   `unicode-bidi: isolate`). Copied amounts and card numbers stay the exact plain ASCII value
   without separators, spaces or unit; displayed, copied, reserved and expected amounts stay
   identical. Native bot messages and the dynamic image are outside this amendment.
+- **Customer copy (owner wording, 2026-11-09).** After a receipt the payment Mini App shows
+  «رسیدت با موفقیت ثبت شد» (replacing the §4.5 title «پرداخت شما ثبت شد»), says the payment is
+  under review, that the result comes in the bot and that no second transfer is needed, with the
+  status «در انتظار بررسی پرداخت», the same in both payment modes. The pre-payment warning is
+  titled «قبل از واریز، این نکته‌ها رو بخون» with its four points in the owner's wording and the
+  confirmation «خوندم، متوجه شدم». A receipt is never presented as approval.
 - **Order of work.** The payment Mini App is implemented first (Stage 6A); the Admin follows in
   Stage 6B and keeps its current look and digits until then.
 
@@ -366,7 +372,8 @@ equivalent.)*
 - The unique-amount, uplift-ceiling (§4.3) and reservation rules are unchanged. Other bot and
   Admin amounts change only where consistency requires it.
 - In manual verification the page never promises automatic approval. After a receipt it shows
-  «پرداخت شما ثبت شد», a short explanation and «برگشت به ربات».
+  «پرداخت شما ثبت شد», a short explanation and «برگشت به ربات». *(Title wording superseded by
+  §1.4, 2026-11-09: «رسیدت با موفقیت ثبت شد».)*
 
 **Sales statistics.** *(Superseded by §4.6: no new sales statistics; Stage 3C cancelled and
 the existing reports are kept as they are.)*

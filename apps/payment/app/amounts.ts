@@ -66,34 +66,26 @@ export type StatusCopy = { title: string; note: string };
 
 export type SubmittedCopy = StatusCopy & { reassurance: string; pill: string };
 
-/** After a receipt: «پرداخت شما ثبت شد» with the mode-appropriate status line. */
-export function submittedCopy(manual: boolean): SubmittedCopy {
-  return {
-    title: "پرداخت شما ثبت شد",
-    note: manual
-      ? "رسیدت برای بررسی به مدیر رسید. نتیجه رو توی ربات بهت خبر می‌دیم؛"
-      : "رسیدت ثبت شد. پرداختت الان در حال بررسیه. نتیجه رو توی ربات بهت خبر می‌دیم؛",
-    reassurance: "لازم نیست دوباره واریز کنی.",
-    pill: manual ? "در انتظار بررسی دستی" : "در حال بررسی پرداخت",
-  };
-}
-
-export type WarningPoint = { lead: string; detail: string };
-
 /**
- * The exact-amount warning before payment. Manual verification promises neither automation
- * nor approval: the receipt goes to an admin, the bot reports the result, either way.
+ * After a receipt (owner wording, spec §1.4): the receipt is recorded and under review, the bot
+ * reports the result. The same for manual and SMS-assisted review: it never claims approval,
+ * never promises an automatic one and never asks for a second transfer.
  */
-export function exactAmountWarning(manual: boolean): WarningPoint {
+export function submittedCopy(): SubmittedCopy {
   return {
-    lead: "دقیقاً همین مبلغ رو واریز کن.",
-    detail: manual
-      ? "بعد رسیدت رو همین‌جا بفرست تا مدیر واریزت رو بررسی کنه. نتیجه رو توی ربات بهت خبر می‌دیم؛ تأییدش از قبل تضمینی نیست."
-      : "رُندش نکن؛ حتی چند ریال اختلاف، تأیید رو به بررسی دستی می‌بره.",
+    title: "رسیدت با موفقیت ثبت شد",
+    note: "رسیدت رو دریافت کردیم و پرداختت در حال بررسیه. وقتی نتیجه مشخص بشه، توی ربات بهت خبر می‌دیم.",
+    reassurance: "خیالت راحت، برای پیگیری این پرداخت لازم نیست دوباره واریز کنی.",
+    pill: "در انتظار بررسی پرداخت",
   };
 }
 
+// Pre-payment warning (Issue #89 §3); its four points are in page.tsx (they carry markup).
+export const WARNING_TITLE = "قبل از واریز، این نکته‌ها رو بخون";
+export const ACK_LABEL = "خوندم، متوجه شدم";
+
+// Manual mode: an admin reviews the receipt; the result, either way, comes in the bot.
 export const MANUAL_NOTE =
-  "این پرداخت دستی بررسی می‌شه. بعد از واریز مبلغ دقیق، رسیدت رو همین‌جا بفرست تا مدیر بررسیش کنه.";
+  "این پرداخت رو مدیر دستی بررسی می‌کنه. بعد از واریز مبلغ دقیق، عکس رسیدت رو همین‌جا بفرست؛ نتیجه رو توی ربات بهت خبر می‌دیم.";
 
 export const BACK_TO_BOT = "برگشت به ربات";

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
+  ACK_LABEL,
   BACK_TO_BOT,
   MANUAL_NOTE,
   RECEIPT_ACCEPT,
@@ -10,8 +11,8 @@ import {
   grouped,
   latinDigits,
   safeAmountView,
-  exactAmountWarning,
   submittedCopy,
+  WARNING_TITLE,
 } from "./amounts";
 import { displayBrand } from "./brand-name";
 import { watchDeadline, windowClosing } from "./deadline";
@@ -89,8 +90,8 @@ const OUTCOME: Record<string, Outcome> = {
   accepted: {
     glyph: "check",
     tone: "ok",
-    title: "پرداختت تأیید شد",
-    note: "واریزت بررسی و تأیید شد. نتیجه رو توی ربات هم برات فرستادیم.",
+    title: "پرداختت تأیید شد!",
+    note: "مبلغ واریزی بررسی و تأیید شد. می‌تونی برای دیدن وضعیت سفارشت به ربات برگردی.",
     pill: "تأییدشده",
   },
   cash_credited: {
@@ -100,7 +101,7 @@ const OUTCOME: Record<string, Outcome> = {
     note: "واریزت بررسی شد و مبلغش به موجودی نقدی کیف پولت اضافه شد.",
     pill: "واریزشده به کیف پول",
   },
-  rejected: { glyph: "cross", tone: "bad", title: "رسیدت تأیید نشد", note: "", pill: "ردشده" },
+  rejected: { glyph: "cross", tone: "bad", title: "رسیدی که فرستادی تأیید نشد", note: "", pill: "تأییدنشده" },
   expired: {
     glyph: "clock",
     tone: "muted",
@@ -172,7 +173,7 @@ function applyTelegramTheme(webApp: WebApp | undefined) {
 // The payment session is short-lived; reopening from the bot issues a fresh one for the
 // same payment (same amount and deadline while the window is open).
 const SESSION_EXPIRED =
-  "زمان نشست امن پرداخت تموم شده. به ربات برگرد و دکمهٔ پرداخت همین سفارش یا شارژ رو دوباره بزن.";
+  "زمان ورود امن به پرداخت تموم شده. به ربات برگرد و دکمهٔ پرداخت همین سفارش یا شارژ رو دوباره بزن.";
 
 class SessionExpired extends Error {
   constructor() {
@@ -229,7 +230,7 @@ export default function Home() {
   const [readLeft, setReadLeft] = useState(0);
   const [copied, setCopied] = useState<Copied>(null);
   const [upload, setUpload] = useState<Upload>(null);
-  // Set after this page sent a receipt (normal or late): «پرداخت شما ثبت شد».
+  // Set after this page sent a receipt (normal or late): «رسیدت با موفقیت ثبت شد».
   const [submitted, setSubmitted] = useState(false);
   // A status refresh at the deadline failed; retries continue (watchDeadline).
   const [deadlineTrouble, setDeadlineTrouble] = useState(false);
@@ -469,10 +470,10 @@ export default function Home() {
           },
           body: file,
         });
-        await ensureOk(response, "رسید ارسال نشد.");
+        await ensureOk(response, "رسیدت ارسال نشد؛ اتصالت رو بررسی کن و دوباره امتحان کن.");
         haptic("success");
         setSubmitted(true);
-        flash("پرداخت شما ثبت شد");
+        flash("رسیدت با موفقیت ثبت شد");
         await refresh();
       } finally {
         setUpload(null);
@@ -516,7 +517,7 @@ export default function Home() {
   const showTimer = Boolean(checkout?.normal_receipt_allowed && remaining > 0 && !recorded);
 
   // The warning is modal: the page behind is inert and does not scroll; focus moves into the
-  // sheet, then to the payment details once the server accepts «متوجه شدم».
+  // sheet, then to the payment details once the server accepts the acknowledgement.
   const wasGated = useRef(false);
   useEffect(() => {
     if (gate) {
@@ -628,7 +629,7 @@ export default function Home() {
         <i />
         <i />
       </span>
-      <span>مبلغ و کارت بعد از «متوجه شدم» نشون داده می‌شه</span>
+      <span>مبلغ و کارت بعد از «{ACK_LABEL}» نشون داده می‌شه</span>
     </div>
   );
 
@@ -674,7 +675,7 @@ export default function Home() {
       </span>
     );
     if (recorded) {
-      const copyText = submittedCopy(manual);
+      const copyText = submittedCopy();
       body = (
         <>
           {outcomeHead(
@@ -719,13 +720,13 @@ export default function Home() {
       body = (
         <>
           <div className="head">
-            <h1>{closing ? "مهلت واریز تموم شد" : "منتظر واریزت هستیم"}</h1>
+            <h1>{closing ? "مهلت واریز تموم شد" : "اطلاعات پرداخت آماده‌ست"}</h1>
             <p>
               {closing
                 ? "اگه قبل از پایان مهلت واریز کردی، نگران نباش؛ وضعیتش رو همین الان بررسی می‌کنیم."
                 : gate
                   ? "اول نکته‌های پرداخت رو بخون؛ بعد مبلغ دقیق و کارت مقصد نشون داده می‌شه."
-                  : "این مبلغ رو دقیق به کارت زیر واریز کن، بعد رسیدت رو همین‌جا بفرست."}
+                  : "مبلغ رو دقیقاً به کارت زیر واریز کن و بعد عکس رسیدت رو همین‌جا بفرست."}
             </p>
           </div>
           {manual && !closing && (
@@ -745,7 +746,18 @@ export default function Home() {
     } else if (checkout.status === "rejected") {
       body = (
         <>
-          {outcomeHead(OUTCOME.rejected, <p className="status-line">{pill("bad", OUTCOME.rejected.pill ?? "")}</p>)}
+          {outcomeHead(
+            OUTCOME.rejected,
+            <>
+              <p>
+                {checkout.rejection_reason ? "دلیلش رو پایین می‌بینی. " : ""}
+                {checkout.normal_receipt_allowed
+                  ? "اگه مبلغ رو واریز کردی، می‌تونی رسید درست رو دوباره بفرستی یا از پشتیبانی کمک بگیری."
+                  : "اگه مبلغ رو واریز کردی، از پشتیبانی کمک بگیر تا پیگیریش کنیم؛ برای ادامه هم می‌تونی به ربات برگردی."}
+              </p>
+              <p className="status-line">{pill("bad", OUTCOME.rejected.pill ?? "")}</p>
+            </>,
+          )}
           {checkout.rejection_reason && (
             <div className="reason">
               <small>دلیل</small>
@@ -754,9 +766,6 @@ export default function Home() {
           )}
           {checkout.normal_receipt_allowed ? (
             <>
-              <p className="lead">
-                اگه دقیقاً همین مبلغ رو واریز کردی، رسید درستش رو دوباره بفرست یا با پشتیبانی در ارتباط باش.
-              </p>
               {timer}
               {closingPanel}
               {locked}
@@ -766,7 +775,6 @@ export default function Home() {
             </>
           ) : (
             <>
-              <p className="lead">برای پیگیری با پشتیبانی در ارتباط باش، یا از ربات دوباره پرداخت کن.</p>
               {alert}
               <div className="stack">
                 <button className="btn primary block" type="button" disabled={busy} onClick={() => void support()}>
@@ -793,7 +801,7 @@ export default function Home() {
           {checkout.late_payment_applicable && !checkout.late_claimed && (
             <section className="part">
               <h2>قبل از تموم شدن مهلت واریز کردی؟</h2>
-              <p>رسیدت رو برای بررسی دستی بفرست. این مبلغ دوباره رزرو نمی‌شه و تأییدش خودکار نیست.</p>
+              <p>عکس رسیدت رو بفرست تا دستی بررسی بشه. این مبلغ دوباره رزرو نمی‌شه و تأییدش خودکار نیست.</p>
               <button className="btn secondary block" type="button" disabled={busy} onClick={() => void lateClaim()}>
                 واریز خارج از زمان
               </button>
@@ -802,12 +810,12 @@ export default function Home() {
           {lateUpload && (
             <section className="part">
               <h2>درخواست واریز خارج از زمان ثبت شد</h2>
-              <p>رسیدت رو با دکمهٔ پایین صفحه بفرست تا دستی بررسی بشه.</p>
+              <p>عکس رسیدت رو با دکمهٔ پایین صفحه بفرست تا دستی بررسی بشه؛ نتیجه رو توی ربات بهت خبر می‌دیم.</p>
             </section>
           )}
           <section className="part">
             <h2>پرداخت جدید</h2>
-            <p>به ربات برگرد و از وضعیت همین پرداخت دکمهٔ پرداخت رو بزن تا مبلغ و مهلت تازه بگیری.</p>
+            <p>اگه هنوز واریز نکردی، به ربات برگرد و از وضعیت همین پرداخت دکمهٔ پرداخت رو بزن تا مبلغ و مهلت تازه بگیری.</p>
             <button className={`btn ${lateUpload ? "secondary" : "primary"} block`} type="button" onClick={backToBot}>
               {BACK_TO_BOT}
             </button>
@@ -821,7 +829,12 @@ export default function Home() {
       const done = checkout.status === "accepted" || checkout.status === "cash_credited";
       body = (
         <>
-          {outcomeHead(outcome, outcome.pill && <p className="status-line">{pill("ok", outcome.pill)}</p>)}
+          {outcomeHead(
+            checkout.status === "accepted" && checkout.purpose === "topup"
+              ? { ...outcome, note: "مبلغ واریزی بررسی و تأیید شد. می‌تونی برای دیدن موجودی کیف پولت به ربات برگردی." }
+              : outcome,
+            outcome.pill && <p className="status-line">{pill("ok", outcome.pill)}</p>,
+          )}
           {done && (
             <dl className="facts">
               <dt>برای</dt>
@@ -846,7 +859,6 @@ export default function Home() {
     }
   }
 
-  const warning = exactAmountWarning(manual);
   const waiting = readLeft > 0;
   const ackSeconds = Math.max(1, checkout?.acknowledgement.seconds ?? 1);
   const ackDots = Math.min(ackSeconds, 10);
@@ -893,26 +905,26 @@ export default function Home() {
             <div className="sheet-head">
               <Glyph name="bang" className="warn-mark" />
               <h2 id="warn-title" ref={sheetTitle} tabIndex={-1}>
-                قبل از واریز، این چهار نکته رو بخون
+                {WARNING_TITLE}
               </h2>
             </div>
             <ul>
               <li>
-                <strong>{warning.lead}</strong> {warning.detail}
+                برای اینکه پرداختت راحت‌تر بررسی بشه، <strong>مبلغ رو دقیقاً همون‌طور که نوشته شده واریز کن.</strong>
               </li>
               <li>
-                اگه مبلغ فرق کنه، بررسی پرداختت ممکنه{" "}
+                اگه مبلغ متفاوت باشه، بررسی ممکنه{" "}
                 <strong>
                   تا <bdi>24</bdi> ساعت
                 </strong>{" "}
-                طول بکشه.
+                زمان ببره.
               </li>
               <li>
-                <strong>بعد از واریز، رسیدت رو همین‌جا بفرست.</strong> رسید به‌تنهایی تأیید پرداخت نیست؛ واریزت
-                بررسی می‌شه.
+                <strong>بعد از واریز، عکس رسید رو همین‌جا بفرست.</strong> رسیدت ثبت می‌شه و نتیجه بررسی رو توی ربات
+                بهت خبر می‌دیم.
               </li>
               <li>
-                <strong>بعد از تموم شدن مهلت،</strong> دیگه به این کارت واریز نکن.
+                ارسال رسید به معنی تأیید نهایی نیست. <strong>بعد از تموم‌شدن مهلت هم به این کارت واریز نکن.</strong>
               </li>
             </ul>
             {actionError && (
@@ -930,7 +942,7 @@ export default function Home() {
                   if (!waiting && !busy) void acknowledge();
                 }}
               >
-                {busy ? "یه لحظه…" : "متوجه شدم"}
+                {busy ? "یه لحظه…" : ACK_LABEL}
                 {waiting && (
                   <span className="count" aria-hidden="true">
                     {readLeft}
