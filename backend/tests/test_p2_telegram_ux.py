@@ -289,9 +289,10 @@ def test_screen_html_escapes_values_isolates_dates_and_keeps_codes_clean():
     assert "&lt;script&gt;" in html and "<script>" not in html
     assert "<code>123456</code>" in html  # copyable value has no control characters inside
     assert f"{p.LRI}1405/07/22 · 14:30{p.PDI}" in html
-    assert "<blockquote>" in html and p.RULE in html
+    # Stage 5.5 (#86): a bold title and a blank line, never a drawn separator line.
+    assert "<blockquote>" in html and "━" not in html and "</b>\n\n<blockquote>" in html
     lines = [line for line in html.replace("<blockquote>", "\n").split("\n") if line]
-    persian = [line for line in lines if line != p.RULE and not line.startswith("</")]
+    persian = [line for line in lines if not line.startswith("</")]
     assert all(line.startswith(p.RLM) for line in persian)
 
 
@@ -471,15 +472,21 @@ def _markup_buttons(markup: InlineKeyboardMarkup):
 
 def test_home_menu_is_coloured_and_back_navigation_stays_neutral():
     from flexvpn.telegram_bot.domain import DashboardView
-    from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
+    from flexvpn.telegram_bot.routers.common import (
+        MAIN_MENU_EMOJI_KEYS,
+        main_menu_rows,
+        more_menu_rows,
+    )
 
     view = DashboardView(DashboardStats(0, 0, 0), True, False, True, None, True)
     rows = main_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
     styles = {b.callback_data: b.style for row in rows for b in row}
+    # Stage 5.5 (#86): one primary (buy), one success (test), everything else neutral.
     assert styles["menu:buy"] == "primary" and styles["menu:test"] == "success"
-    customer_items = [k for k in styles if not k.startswith("admin")]
-    assert all(styles[k] for k in customer_items)
-    assert styles["admin:menu"] is None
+    assert [k for k, v in styles.items() if v] == ["menu:buy", "menu:test"]
+    more = more_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
+    assert all(b.style is None for row in more for b in row)
+    assert "admin:menu" in [b.callback_data for row in more for b in row]
     nav = ui.add_navigation([], ui.Navigation(2, "menu:account"))
     assert [b.style for b in nav[0]] == [None, None]
     assert [b.callback_data for b in nav[0]] == ["menu:account", "nav:home"]
@@ -558,9 +565,11 @@ def test_rich_rendering_is_rtl_structured_and_serializable():
     rich = _rich_screen().rich()
     assert rich.is_rtl is True
     kinds = [block.type for block in rich.blocks]
-    assert kinds[:3] == ["heading", "divider", "table"] and "expandable_blockquote" in kinds
+    # Stage 5.5 (#86): no automatic divider under the title (or anywhere).
+    assert kinds[:2] == ["heading", "table"] and "expandable_blockquote" in kinds
+    assert "divider" not in kinds
     payload = rich.model_dump(mode="json", exclude_none=True)
-    assert payload["blocks"][2]["cells"][0][1]["text"]["text"]["text"] == "42"
+    assert payload["blocks"][1]["cells"][0][1]["text"]["text"]["text"] == "42"
 
 
 def test_no_presentation_means_classic():
@@ -624,7 +633,7 @@ def test_rich_and_classic_commands_switch_and_recover(monkeypatch):
     run(start.rich_on(command, ACTOR, domain))
     assert stored[-2:] == [True, False] and "در دسترس نیست" in command.answer.await_args.args[0]
     run(start.rich_off(command, ACTOR, domain))
-    assert stored[-1] is False and "عادی" in command.answer.await_args.args[0]
+    assert stored[-1] is False and "کلاسیک" in command.answer.await_args.args[0]
 
 
 def test_presentation_mode_is_persisted_classic_by_default(engine):
@@ -665,9 +674,12 @@ def test_account_screen_offers_the_rich_toggle_and_shows_grouped_statistics(monk
     run(customer.account_screen(event, ACTOR, domain))
     text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
     assert rendered.await_args.kwargs["rich"] is None  # classic by default
-    for section in ("مشخصات", "سرویس‌ها", "آمار"):
+    for section in ("سرویس‌ها", "آمار"):
         assert section in text
     assert "<code>42</code>" in text and "123,456 تومان" in text
     buttons = _markup_buttons(markup)
     assert "pref:rich" in [b.callback_data for b in buttons]
-    assert any(b.copy_text and b.copy_text.text == "42" for b in buttons)
+    # Stage 5.5 (#86, owner clarification): the ID itself is the copy button, no «کپی» label.
+    copy = [b for b in buttons if b.copy_text]
+    assert len(copy) == 1 and copy[0].copy_text.text == "42" and copy[0].text.endswith("42")
+    assert not any("کپی شناسه" in b.text for b in buttons)

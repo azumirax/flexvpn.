@@ -56,6 +56,8 @@ DEFAULT_EMOJIS: dict[str, tuple[str, str]] = {
     "device": ("📱", "دستگاه"),
     "auto": ("♻️", "تمدید خودکار"),
     "transfer": ("🔁", "انتقال"),
+    # Stage 5.5 (migration 0043): the Home «امکانات بیشتر» entry.
+    "more": ("🧩", "امکانات بیشتر"),
 }
 
 

@@ -117,7 +117,7 @@ class FakeSession(BaseSession):
         if name in self.fail:
             raise self.fail.pop(name)
         chat_id = int(params.get("chat_id") or 0)
-        if name in ("SendMessage",):
+        if name in ("SendMessage", "SendRichMessage"):
             return self._message(chat_id, text=params.get("text"))
         if name in ("SendPhoto",):
             return self._message(chat_id, photo=True)

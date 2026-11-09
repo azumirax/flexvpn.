@@ -65,6 +65,7 @@ message: from its confirmed final state). The 48-hour limit counts from the orig
 | SHORT | `service_deleted`, QR photos, input errors, transient Admin screens | 10 min (`FLEXVPN_CHAT_SHORT_RETENTION_SECONDS`) |
 | STATUS | `test_ready`, `service_ready`, `service_activated`, `link_rotated`; Admin `sms.device_recovered`, `provider.fulfillment_resolved`, `provider.presale_resolved` | 3 h (`FLEXVPN_CHAT_STATUS_RETENTION_SECONDS`) |
 | REJECTION | `payment_rejected` (delivery stays mandatory; reason in history and on the payment page) | 1 h (`FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS`) |
+| Referral notices (Stage 5.5) | one message per referrer and kind (`referral_joined`, `referral_earned`), edited for 60 minutes (`referral_notices`) | never (KEEP) |
 | Order status (#50B) | one message per order and recipient: payment accepted → follow-up → final result (`payment_confirmed`, `fulfillment_delayed`, `service_ready`, `renewal_succeeded`, `gift_purchaser`, `gift_recipient`), edited in place (`order_status_notices`) | 3 h after the confirmed final success; never while it shows payment accepted or a follow-up |
 | KEEP | payment confirmed, cash credited, top-up, transfer, refund, referral, support reply/closed, usage and time warnings, exhaustion and expiry, renewal and auto-renew results and prompts, gift purchaser/recipient, link rotation failed, fulfillment delayed; receipts, tickets, broadcasts; every Admin action-required or problem notice (`payment.review_required`, `payment.amounts_exhausted`, `payment.no_sms_route`, `payment.unresolved_credit`, `sms.device_unhealthy`, `sms.parser_suspended`, `provider.fulfillment_delayed`, `provider.fulfillment_manual_review`, `provider.reenable_manual_review`, `provider.presale_unavailable`, `membership.operational_error`), phone connectivity notices | never |
 - Every handler is listed in [P5_PART2_CALLBACK_MATRIX.md](P5_PART2_CALLBACK_MATRIX.md).
@@ -75,12 +76,16 @@ A screen is a short list of semantic blocks rendered to classic Bot API HTML:
 
 | Block | Classic HTML |
 | --- | --- |
-| Title | semantic emoji + bold heading, then a `━━━━` rule |
-| Section | emoji + bold sub-heading |
+| Title | semantic emoji + bold heading, then a blank line |
+| Section | blank line, then emoji + bold sub-heading |
+| Rule | a blank line only (semantic break) |
 | Fields | one `<blockquote>` of `label: <b>value</b>` rows |
 | Quote | `<blockquote>` or `<blockquote expandable>` for long Admin notes |
 | Note | italic hint line |
 
+- Stage 5.5 (Issue #86) supersedes the earlier mandatory title rule: no screen, Rich or
+  classic, draws separator lines (`━━━━`, `────` or similar) or another artificial pattern in
+  their place; structure comes from headings, blank lines, field quotes and quotations.
 - Every Persian line starts with RLM, so a line beginning with a number, `@username` or Latin
   name is still right-aligned.
 - Dates and other mixed left-to-right values are wrapped in Unicode isolates (LRI…PDI) so the
@@ -113,10 +118,13 @@ or neutral.
 
 | Style | Used for |
 | --- | --- |
-| primary | major sections and next steps: Home menu, buy, categories, plans, renew, pay, open payment page, connection link, copy link, payment sources, admin quick menu |
-| success | confirming an allowed action: create order, confirm top-up, accept gift recipient, rename, «عضو شدم», free test, close ticket, turn auto-renew on, accept review |
+| primary | the one main action of a screen: «خرید سرویس» on Home, the connection link of a usable service, renewal (or «خرید پلن جدید» for a legacy service) when it expired or ran out of traffic, card-to-card payment, open payment page, copy link, top-up |
+| success | confirming an allowed action: create order, confirm top-up, accept gift recipient, rename, «عضو شدم», «تست رایگان» on Home and its offers, «نمایش درست است», close ticket, turn auto-renew on, accept review |
 | danger | destructive or irreversible: delete service, rotate link, revoke code, cancel top-up, turn auto-renew off, reject payment, delete QR |
-| neutral | Back, Home, cancel, «فعلاً نه», pagers, refresh, history, secondary tools |
+| neutral | Back, Home, cancel, «فعلاً نه», pagers, refresh, history, «امکانات بیشتر» and its entries, lists of equal choices (categories, plans, renewal durations, top-up presets, guides, services), secondary tools |
+
+Stage 5.5 (Issue #86): Home has exactly one primary and one success button; everything else
+there is neutral, so not every button is blue.
 
 A wallet-to-wallet transfer confirmation is `primary`, not green: money leaves for another
 account irreversibly. Callback data, URLs, permissions and copy behaviour are unchanged.
@@ -127,6 +135,57 @@ Static audit of every `button(...)` in `telegram_bot/routers` (navigation rows e
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | main `fee6f57` | 198 | 23 | 15 | 6 | 6 | 148 | 10 |
 | P2 | 203 | 74 | 19 | 8 | 9 | 93 | 111 |
+
+## Home and «امکانات بیشتر» (Stage 5.5, Issue #86)
+
+Home keeps the dashboard image (wallet right, active services centre, referrals left) and five
+rows, top to bottom: «خرید سرویس» (full width, primary, `menu:buy`); «سرویس‌ها | کیف پول»;
+«تست رایگان» (full width, success, `menu:test`, always shown); «سفارش‌ها | پشتیبانی»;
+«امکانات بیشتر» (full width, `menu:more`). Two-column labels stay within 12 characters for a
+narrow iPhone.
+
+- «تست رایگان» is visible even when no TestOffer is available. Its screen lists available
+  offers, or says the customer already received a test or that none is active now, with
+  «خرید سرویس»; claiming still re-checks the TestOffer policy under the pipeline lock.
+- «امکانات بیشتر» holds «حساب کاربری», «زیرمجموعه‌ها», «آموزش اتصال», «شارژ سریع کیف پول»
+  (when top-up is enabled) and, for authorized users only, «پنل مدیریت» / «مدیریت ایموجی‌ها» and
+  «وب‌اپ مدیریت»; every admin screen still re-authorizes on the backend. Back returns Home;
+  account, referrals and guides go back to «امکانات بیشتر». Top-up stays on the wallet screen,
+  renewal on the service screen and gifts in the store.
+- Account: the numeric Telegram ID is shown as `<code>` (Rich: a code run in its own
+  paragraph, outside the table) and as one native `copy_text` button whose label and clipboard
+  value are the exact digits (owner clarification 2026-11-08). The old «کپی شناسه عددی» button is
+  gone; `account:copy` on an older keyboard still answers with the ID.
+- Services: the list is neutral with the state in each label; the detail puts the connection
+  link and QR, renewal (never for a legacy service: «خرید پلن جدید» instead, Issue #78) and
+  refresh first, and «تنظیمات سرویس» (`svc-set:`) holds rename, link change, history, auto-renew
+  (legacy: only while still on, to switch it off), renewal gift code (not for legacy) and
+  deletion. Those actions go back to «تنظیمات سرویس».
+- Old keyboards keep working: every earlier callback is still registered
+  ([P5_PART2_CALLBACK_MATRIX.md](P5_PART2_CALLBACK_MATRIX.md)).
+
+### Synthetic previews (Stage 5.5)
+
+Generated from the real handlers with synthetic data by `backend/tests/stage55_previews.py`
+(`cd backend && uv run python tests/stage55_previews.py ../docs/assets/telegram/stage55`). They
+approximate Telegram's chat bubble, keyboard and official button styles; they are **not**
+screenshots of a Telegram client, and fonts, spacing and Rich rendering on real devices remain
+unverified. Widths: 375 px, plus 320 and 414 px for Home, the admin «امکانات بیشتر» and an active
+service.
+
+| Home, 320 px | «امکانات بیشتر» (admin), 320 px | Account, Rich |
+| --- | --- | --- |
+| ![Home](assets/telegram/stage55/home-320.png) | ![More, admin](assets/telegram/stage55/more-admin-320.png) | ![Account, Rich](assets/telegram/stage55/account-rich.png) |
+
+| Legacy service, expired | Checkout with low balance | Rich first-login preview |
+| --- | --- | --- |
+| ![Legacy service](assets/telegram/stage55/service-legacy-expired.png) | ![Checkout](assets/telegram/stage55/checkout-low-balance.png) | ![Rich preview](assets/telegram/stage55/rich-preview.png) |
+
+Also in `assets/telegram/stage55/`: Home and an active service at 375/414 px, customer «امکانات
+بیشتر», classic account, free test (available, already used, none active), services (empty,
+list), service (active classic/Rich, expired, out of traffic), service settings, checkout without
+balance, wallet, order history, invite notices (first, edited), commission notices (first,
+edited), and an expired-session error.
 
 ## Membership popup (U05)
 
@@ -139,18 +198,35 @@ so they get the join screen only. Cache rules are unchanged: navigation may reus
 check inside the Admin window; entry, recheck, purchase, renewal and mutations check freshly and
 fail closed.
 
-## Classic HTML by default, Rich Messages on request (U11)
+## Classic and Rich Messages (U11, Stage 5.5)
 
-Every customer starts in classic HTML. `/rich` or «نمایش پیشرفته (Rich)» on the account screen
-opts in; `/classic` or «نمایش عادی» opts out. The preference is stored per customer
-(`telegram_presentation_preferences`, migration `0025`) and cached in the bot process.
+Existing customers keep their stored mode; without a stored row a customer is classic.
+`/rich` or «نمایش پیشرفته (Rich)» on the account screen opts in; `/classic` or «نمایش کلاسیک»
+opts out, at any time. The preference is stored per customer
+(`telegram_presentation_preferences`, migrations `0025`, `0043`) and cached in the bot process.
 
-- Rich screens: account, wallet, referrals, guide list (without a banner) and guide details.
-  Purchase, payment, service, membership and admin screens always stay classic.
+- Stage 5.5 Rich default for new customers (Issue #86), behind the rollout switch
+  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default `false`): after a genuinely new
+  customer's first successful onboarding (membership gate passed, no stored preference), the
+  bot stores Rich mode and claims the one-time preview in one atomic insert, shows Home, sends
+  one real Rich sample (heading, table, text, quotation) and then a separate ordinary classic
+  message «آیا پیام نمونهٔ بالا درست نمایش داده می‌شود؟» with «نمایش درست است» (`richpv:ok`)
+  and «بازگشت به حالت کلاسیک» (`richpv:classic`). The classic message works even when the
+  sample does not render. The decision is stored (`confirmed` / `classic`), the sample is
+  deleted only after it, and the question message becomes Home. If Telegram rejects the sample,
+  classic is stored at once (`rejected`) and no question is sent. The claim is durable, so a
+  repeated /start, a crash or another device never shows the preview again.
+- Rollout gate: keep the switch off until Rich rendering is checked on real iOS, Android and
+  Desktop clients (including older versions); classic then remains the temporary default
+  without changing the decision.
+- Rich screens: account, wallet and its transaction history, referrals, guide list (without a
+  banner) and guide details; Stage 5.5 adds the services list, service detail, service history
+  and the order/payment history list. Purchase, checkout, payment, order and payment details,
+  confirmations, membership and admin screens always stay classic.
 - Rich content is built from the same screen blocks with `sendRichMessage` /
-  `editMessageText(rich_message=…)`: headings, divider, a two-column table for fields,
-  quotations, expandable quotations and custom emoji, with `is_rtl=true`. Only the form being
-  sent is built.
+  `editMessageText(rich_message=…)`: headings, a two-column table for fields, quotations,
+  expandable quotations and custom emoji, with `is_rtl=true`; no automatic divider. Only the
+  form being sent is built.
 - If Telegram rejects a Rich request, the same screen is shown in classic HTML and Rich is not
   retried for that chat for an hour; an unknown method disables Rich for the process. `/rich`
   that is rejected keeps the customer in classic mode and says so.
@@ -176,14 +252,17 @@ users left. Cache keys include every value and the design version (`DASHBOARD_VE
 
 | Area | Premium emoji (title / fields / buttons) | Layout | Coloured actions | Rich |
 | --- | --- | --- | --- | --- |
-| Home caption and menu | yes / yes / yes | title, field quote | all customer entries | photo, classic |
-| Account | yes / yes / yes | three sections | services, wallet | yes |
-| Services list, detail, link, QR, guide, history | yes / yes / yes | title, fields, usage bar, notes | renew, link, copy, delete, rotate | classic |
+| Home caption and menu | yes / yes / yes | title, field quote | buy (primary), free test (success) | photo, classic |
+| «امکانات بیشتر» | yes / – / yes | title, line | none (neutral) | classic |
+| Account | yes / yes / yes | ID line, two sections | ID copy, services, wallet | yes |
+| Services list, detail, history | yes / yes / yes | title, fields, usage bar, notes | state-dependent link / renew / new plan | yes |
+| Service settings, link, QR, guide | yes / yes / yes | title, fields, notes | copy, delete, rotate | classic |
 | Store, categories, plans, confirmation, order | yes / yes / yes | title, fields, notes | plans, confirm, pay | classic |
 | Funding choice, card payment, status, late receipt | yes / yes / yes | fields, quotes | sources, open payment, pay | classic |
 | Renewal, auto-renew, gift code | yes / yes / yes | sections | durations, plans, confirm, on/off | classic |
-| Wallet, history, top-up, transfers | yes / yes / yes | fields, quote per transaction | top-up, presets, pay, cancel | wallet only |
-| Free test | yes / yes / yes | section per offer | offers | classic |
+| Wallet, history, top-up, transfers | yes / yes / yes | fields, quote per transaction | top-up, pay, cancel | wallet and its history |
+| Order and payment history list | yes / – / yes | numbered lines | unpaid items | yes |
+| Free test | yes / yes / yes | section per offer, or the reason | offers | classic |
 | Referrals | yes / yes / yes | fields, copyable link | copy, share | yes |
 | Guides | yes / yes / yes | numbered quote, expandable notes | platforms, downloads | yes |
 | Support, tickets | yes / yes / yes | quote per message | new, reply, close, reopen | classic |
@@ -192,6 +271,10 @@ users left. Cache keys include every value and the design version (`DASHBOARD_VE
 | Admin quick operations, tickets, broadcasts, emoji | admin icon heading / existing / existing | existing cards | menu, open, approve/reject | classic |
 
 ## Not verified here
+
+Stage 5.5 (Issue #86) was also verified only with tests and synthetic data: the Home layout on a
+narrow iPhone, the ID copy button, Rich service and history screens and the Rich first-login
+preview have not been checked on real clients; that check is the rollout gate above.
 
 Real Telegram clients (Android, iOS, Desktop, Web) were not available in the development
 sandbox, and core.telegram.org could not be reached from it; the Bot API contracts were taken

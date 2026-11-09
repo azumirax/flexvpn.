@@ -20,7 +20,12 @@ from flexvpn.telegram_bot.guides import (
 )
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.preferences import modes
-from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
+from flexvpn.telegram_bot.routers.common import (
+    MAIN_MENU_EMOJI_KEYS,
+    ensure_current_membership,
+    more_menu_rows,
+    screen,
+)
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
@@ -40,9 +45,11 @@ def account_view(summary: object, *, rich: bool, notice: str | None = None) -> p
     username = f"@{summary.username}" if summary.username else "ثبت نشده"
     return p.screen(
         p.Title("account", "حساب کاربری"),
-        p.Section("id", "مشخصات"),
+        # Stage 5.5 (#86): the exact numeric ID alone inside native code text, outside any
+        # table, so one tap copies it in classic and Rich (the ID button below copies too).
+        p.line(p.Emoji("id"), " شناسهٔ عددی: ", p.Code(str(summary.telegram_id))),
+        p.note("برای کپی، روی شناسه یا دکمهٔ آن بزنید."),
         p.fields(
-            p.Field("شناسه عددی", p.Code(str(summary.telegram_id))),
             p.Field("نام کاربری", username),
             p.Field("عضویت از", joined_text(summary.joined_at)),
         ),
@@ -65,9 +72,25 @@ def account_view(summary: object, *, rich: bool, notice: str | None = None) -> p
             or (
                 "نمایش: پیشرفته (Rich) — بازگشت با /classic"
                 if rich
-                else "نمایش: عادی — برای نمایش پیشرفته /rich"
+                else "نمایش: کلاسیک — برای نمایش پیشرفته /rich"
             )
         ),
+    )
+
+
+@router.callback_query(F.data == "menu:more")
+async def more_screen(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    """Stage 5.5 (#86) «امکانات بیشتر»: account, referrals, guides, quick top-up and, for
+    authorized users only, the management entries. Back returns Home."""
+    view = await asyncio.to_thread(bot_domain.dashboard, customer)
+    rows = more_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
+    content = p.screen(p.Title("more", "امکانات بیشتر"), p.line("بخش موردنظر را انتخاب کنید."))
+    await edit_or_send(
+        callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
     )
 
 
@@ -82,17 +105,20 @@ async def account_screen(
     summary = await asyncio.to_thread(bot_domain.account_summary, customer)
     rich = presentation is not None and await presentation.rich()
     rows = [
+        # Owner clarification (2026-11-08, #86): the ID itself is the one-tap copy control —
+        # Telegram's native copy_text with the exact digits as label and clipboard value. Older
+        # Bot API models fall back to `account:copy`, which shows the same digits.
         [
             button(
-                "کپی شناسه عددی",
+                str(summary.telegram_id),
                 callback_data="account:copy",
                 copy_value=str(summary.telegram_id),
-                icon="copy",
+                icon="id",
             )
         ],
         [
-            button("سرویس‌ها", callback_data="menu:services", style="primary", icon="service"),
-            button("کیف پول", callback_data="menu:wallet", style="primary", icon="wallet"),
+            button("سرویس‌ها", callback_data="menu:services", icon="service"),
+            button("کیف پول", callback_data="menu:wallet", icon="wallet"),
         ],
     ]
     # Policy pages appear only once the owner has published their text.
@@ -106,7 +132,7 @@ async def account_screen(
     )
     rows.append(
         [
-            button("نمایش عادی", callback_data="pref:classic", icon="settings")
+            button("نمایش کلاسیک", callback_data="pref:classic", icon="settings")
             if rich
             else button("نمایش پیشرفته (Rich)", callback_data="pref:rich", icon="star")
         ]
@@ -115,7 +141,7 @@ async def account_screen(
     await edit_or_send(
         callback,
         view.html(),
-        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        keyboard(add_navigation(rows, Navigation(2, "menu:more"))),
         rich=view if rich else None,
     )
 
@@ -142,7 +168,7 @@ async def presentation_toggle(
             customer,
             bot_domain,
             presentation,
-            notice="تلگرام نمایش پیشرفته را برای این گفت‌وگو نپذیرفت؛ نمایش عادی فعال ماند.",
+            notice="تلگرام نمایش پیشرفته را برای این گفت‌وگو نپذیرفت؛ نمایش کلاسیک فعال ماند.",
         )
 
 
@@ -164,6 +190,8 @@ async def account_policy(
     )
 
 
+# Stage 5.5 (#86): the account screen no longer shows a copy button (the ID itself is copyable
+# code text). A keyboard from an older message still answers with the exact ID.
 @router.callback_query(F.data == "account:copy")
 async def account_copy_fallback(
     callback: CallbackQuery,
@@ -227,7 +255,7 @@ async def referral_screen(
     await edit_or_send(
         callback,
         content.html(),
-        keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+        keyboard(add_navigation(rows, Navigation(2, "menu:more"))),
         rich=await p.rich_form(presentation, content),
     )
 
@@ -250,7 +278,6 @@ async def guides_screen(
             button(
                 PLATFORM_NAMES[platform],
                 callback_data=f"guide:{platform}",
-                style="primary",
                 icon="device",
             )
         ]
@@ -263,7 +290,7 @@ async def guides_screen(
         None if rows else p.line("در حال حاضر راهنمای فعالی وجود ندارد."),
     )
     banner = await asyncio.to_thread(bot_domain.banner, "guides") if rows else None
-    markup = keyboard(add_navigation(rows, Navigation(1, "nav:home")))
+    markup = keyboard(add_navigation(rows, Navigation(2, "menu:more")))
     if banner is None and presentation is not None and await presentation.rich():
         await edit_or_send(callback, content.html(), markup, rich=content)
         return
@@ -317,6 +344,18 @@ async def guide_detail(
     )
 
 
+TEST_UNAVAILABLE = {
+    "used": (
+        "شما تست رایگان را قبلاً دریافت کرده‌اید و در حال حاضر تست دیگری برای حساب شما فعال نیست.",
+        "سرویس تست شما در بخش «سرویس‌ها» است.",
+    ),
+    "unavailable": (
+        "در حال حاضر تست رایگانی برای حساب شما فعال نیست.",
+        "در صورت فعال شدن تست جدید، از همین بخش قابل دریافت است.",
+    ),
+}
+
+
 @router.callback_query(F.data == "menu:test")
 async def test_offers_screen(
     callback: CallbackQuery,
@@ -324,11 +363,20 @@ async def test_offers_screen(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
+    """Stage 5.5 (#86): always on Home. Without an offer this explains why; the offers and
+    their limits come from the TestOffer policy alone, and claiming re-checks them."""
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    offers = await asyncio.to_thread(bot_domain.test_offer_views, customer)
+    offers, reason = await asyncio.to_thread(bot_domain.test_offer_status, customer)
     if not offers:
-        await answer(callback, "تست رایگان در حال حاضر در دسترس نیست.", show_alert=True)
+        text, hint = TEST_UNAVAILABLE.get(reason, TEST_UNAVAILABLE["unavailable"])
+        rows = [[button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")]]
+        if reason == "used":
+            rows.append([button("سرویس‌ها", callback_data="menu:services", icon="service")])
+        content = p.screen(p.Title("test", "تست رایگان"), p.line(text), p.note(hint))
+        await edit_or_send(
+            callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
+        )
         return
     rows = [
         [button(item.name, callback_data=cb("test-claim", item.id), style="success", icon="test")]

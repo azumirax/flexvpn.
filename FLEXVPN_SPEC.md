@@ -91,6 +91,44 @@ Plan: `docs/UI_REDESIGN_BRIEF_20261101.md` and `docs/ROADMAP_20261101.md`.
 - The dynamic image keeps wallet RIGHT, active services CENTER, referrals LEFT from real data;
   only its visual style changes.
 
+### 1.3 Owner amendment 2026-11-08: Stage 5.5 native bot UX refresh (Issue #86)
+Approved by the owner in Issue #86 and the owner's clarifications of 2026-11-08. It supersedes,
+for these points only: the §1 «Main menu» bullet, the §1.1 native-menu sentence, the classic-
+only default of `docs/TELEGRAM_PRESENTATION.md` (U11), the mandatory title rule (`━━━━`) of the
+shared screen layout, and the single-notice wording of the §11 referral notification bullet.
+Sales, plans, prices, wallet, ledger, commission amounts, refunds, payments, PasarGuard and
+security rules are unchanged.
+- No separator lines or decorative patterns in any native bot screen (classic or Rich);
+  structure comes from headings, spacing, fields and quotations.
+- Home, top to bottom: «خرید سرویس» (full width, the one primary action); «سرویس‌ها | کیف پول»;
+  «تست رایگان» (full width, success, always visible; its screen explains eligibility and never
+  bypasses TestOffer limits); «سفارش‌ها | پشتیبانی»; «امکانات بیشتر» (full width, neutral). The
+  dashboard image keeps wallet RIGHT, active services CENTER, referrals LEFT.
+- «امکانات بیشتر» holds account, referrals, guides, quick wallet top-up (when enabled) and, for
+  authorized users only, the admin entries; backend RBAC is unchanged. Top-up stays on the
+  wallet screen, renewal on the service screen, gifts in the store.
+- The numeric Telegram ID on the account screen is copyable in one tap: native code text and a
+  `copy_text` button labelled with the ID itself; no «کپی شناسه عددی» button.
+- Services show the link/QR, renewal and refresh first and the rest in «تنظیمات سرویس»; a legacy
+  service (§6.4) offers «خرید پلن جدید», never a renewal.
+- Referral notices (one message per referrer and kind, edited, never revealing who): a valid
+  new referral (attributed and onboarded after the membership gate) and a credited commission
+  each have their own fixed 60-minute window that starts with its first event and is never
+  extended. The invite message shows the number of unique valid invitations; the commission
+  message shows the number of commission-paying purchases and the exact total credited to the
+  cash wallet in that window (integer rial, exact toman), with one «خرید سرویس» button. Each
+  event counts once; windows and message ids are durable.
+- Rich Messages: genuinely new customers start in Rich mode with one real Rich sample after
+  their first successful onboarding and a separate classic question («نمایش درست است» /
+  «بازگشت به حالت کلاسیک»); the decision and a first-preview marker are durable, the preview
+  is never repeated, a Rich rejection falls back to classic at once, and `/rich`, `/classic` and
+  the account setting stay available. Existing customers keep their stored choice. Rich covers
+  information screens (account, wallet, referrals, guides, services, histories); purchase,
+  payment and confirmation screens stay classic.
+- Rollout gate: the Rich default for new customers stays off in production
+  (`FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS=false`) until real iOS, Android and Desktop
+  clients, including older ones, have been checked; classic remains the temporary default.
+
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
 - Test configurations follow the approved extensible Test Offer contract in §2.1: each verified customer may claim each individual offer once by default. This supersedes the former global one-trial-per-account rule. The existing Phase 2 lifetime allowance foundation remains historical evidence, not an implementation of TestOffer.
@@ -685,7 +723,7 @@ Phase 3-D.2, final gift flows, auto-renew, provider fulfillment or public deploy
   a safe lower bound, snapshotted in funding. This may undercount eligible mixed cash rather
   than fabricate provenance; a later cash-lot model may refine it without rewriting history.
 - Notify through durable intent: «یکی از زیرمجموعه‌های شما ...» with percentage and exact
-  toman amount. Never disclose referred name, username, Telegram ID, subscription or payment
+  toman amount (Stage 5.5, §1.3: aggregated per 60-minute window into one edited message). Never disclose referred name, username, Telegram ID, subscription or payment
   identifier. Telegram failure cannot undo committed settlement; sends occur outside locks.
 - D.2 reverses provably recoverable commission and records unrecovered commission cost separately. Spent commission never creates negative cash, debt or future recovery (§5).
 

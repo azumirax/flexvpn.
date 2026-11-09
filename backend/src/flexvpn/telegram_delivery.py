@@ -18,6 +18,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 from uuid import UUID
 
@@ -436,6 +437,8 @@ class Started:
     # is still allowed when that message is gone.
     edit_id: int | None = None
     can_replace: bool = False
+    # Stage 5.5 (#86): the referral window this delivery claimed ("invite"/"commission").
+    referral_kind: str | None = None
 
 
 def _claim_anchor(
@@ -491,7 +494,30 @@ def _start(engine: Engine, claim: Claim, delivery_id: UUID, files: object = None
             row.status, row.completed_at, row.error_code = "skipped", at, "notification.skipped"
             return None
         started = Started(chat_id, item)
-        if isinstance(item, Message) and item.order_stage is not None:
+        if isinstance(item, Message) and item.referral is not None:
+            from flexvpn import referral_notices
+
+            planned = referral_notices.claim(
+                session,
+                delivery_id=row.id,
+                event_id=claim.event_id,
+                recipient=row.recipient_user_id,
+                chat_id=chat_id,
+                message=item,
+                at=at,
+                lease=SEND_LEASE,
+            )
+            if planned == "busy":
+                row.next_attempt_at = at + ANCHOR_WAIT
+                return None
+            if planned == "skip":
+                row.status, row.completed_at = "skipped", at
+                row.error_code = "notification.superseded"
+                return None
+            assert isinstance(planned, referral_notices.Planned)
+            # Every event may replace a deleted window message once; never more per event.
+            started = Started(chat_id, planned.item, planned.edit_id, True, item.referral.kind)
+        elif isinstance(item, Message) and item.order_stage is not None:
             plan = _claim_anchor(session, row, chat_id, item.order_stage, at)
             if plan == "superseded":
                 row.status, row.completed_at = "skipped", at
@@ -547,6 +573,7 @@ def _finish(
     error: DeliveryError | None,
     cleanup: Cleanup | None = None,
     anchor: Anchored | None = None,
+    referral: tuple[str, int] | None = None,
 ) -> str:
     with Session(engine) as session, session.begin():
         row = session.scalar(
@@ -584,6 +611,19 @@ def _finish(
         if anchor is not None:
             session.flush()
             _settle_anchor(session, row, anchor, message_id if error is None else None, at)
+        if referral is not None:
+            from flexvpn import referral_notices
+
+            session.flush()
+            referral_notices.settle(
+                session,
+                delivery_id=row.id,
+                recipient=row.recipient_user_id,
+                kind=referral[0],
+                chat_id=referral[1],
+                message_id=message_id if error is None else None,
+                at=at,
+            )
         return row.status
 
 
@@ -741,6 +781,7 @@ async def deliver(
             break
         chat_id, item = started.chat_id, started.item
         stage = item.order_stage if isinstance(item, Message) else None
+        referral = (started.referral_kind, chat_id) if started.referral_kind else None
         try:
             message_id, new_message, replaced = await _transmit(sender, started)
         except Exception as raw:  # noqa: BLE001 - classified and retained without content
@@ -755,7 +796,15 @@ async def deliver(
                 gate.extend(datetime.now().astimezone() + timedelta(seconds=pause))
             anchored = Anchored(stage, chat_id, False, False, None) if stage is not None else None
             status = await asyncio.to_thread(
-                _finish, engine, delivery_id, message_id=None, error=error, anchor=anchored
+                partial(
+                    _finish,
+                    engine,
+                    delivery_id,
+                    message_id=None,
+                    error=error,
+                    anchor=anchored,
+                    referral=referral,
+                )
             )
             logger.info("Telegram delivery %s: %s (%s)", delivery_id, status, error.code)
             result.failed += status == "failed"
@@ -783,6 +832,7 @@ async def deliver(
             error=None,
             cleanup=cleanup,
             anchor=anchored,
+            referral=referral,
         )
         result.sent += 1
     await asyncio.to_thread(_settle_event, engine, claim, result.pause_until)

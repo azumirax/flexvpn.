@@ -26,6 +26,7 @@ start|maintenance_recheck|maintenance:recheck|-|nav|-|rerender|test_phase5b2b_co
 start|command_start|/start|C|nav|-|rerender|test_phase4a_bot
 start|rich_on|/rich|C|write|-|rerender|test_p2_telegram_ux
 start|rich_off|/classic|C|write|-|rerender|test_p2_telegram_ux
+start|rich_preview_choice|richpv:ok / richpv:classic|C|write|-|rerender|test_stage55_bot_ux
 start|command_cancel|/cancel|-|state|-|rerender|test_p5_bot_flows
 start|typed_cancel|لغو / انصراف (in a step)|-|state|-|rerender|test_p5_bot_flows
 start|other_command_in_flow|/<other> (in a step)|-|state|-|rerender|test_p5_bot_flows
@@ -57,6 +58,7 @@ services|service_refresh_check|svc-rf-st:|C|read|-|alert|test_p5_bot_services
 services|services_list|menu:services|C|read|-|rerender|test_phase4a_bot
 services|services_page|svcs:|C|read|-|alert|test_phase4a_bot
 services|service_detail|svc:|C|read|-|alert|test_p5_bot_services
+services|service_settings|svc-set:|C|read|-|alert|test_stage55_bot_ux
 services|label_start|label:|C|state|-|alert|test_p5_bot_services
 services|label_proposal|RenameService.waiting_label|C|write|latest|alert|test_p5_bot_services
 services|label_confirm|label-ok:|C|write|latest|alert|test_p5_bot_services
@@ -112,6 +114,7 @@ wallet|transfer_start|wallet:transfer|M|state|-|rerender|test_phase6_bot
 wallet|transfer_recipient|WalletInput.transfer_recipient|C|state|-|alert|test_phase6_bot
 wallet|transfer_amount|WalletInput.transfer_amount|C|state|nonce|alert|test_phase6_bot
 wallet|transfer_confirm|tr-ok:|M|money|nonce|fallback|test_phase6_bot
+customer|more_screen|menu:more|C|read|-|rerender|test_stage55_bot_ux
 customer|account_screen|menu:account|C|read|-|rerender|test_phase4a_bot
 customer|presentation_toggle|pref:rich / pref:classic|C|write|-|rerender|test_p2_telegram_ux
 customer|account_policy|account:terms / account:privacy|C|read|-|rerender|test_phase4a_bot

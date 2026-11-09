@@ -332,16 +332,22 @@ def test_stale_transfer_confirm_never_executes_a_newer_amount(monkeypatch):
 def test_main_menu_offers_direct_wallet_charge_only_when_enabled():
     from flexvpn.bot_appearance import EffectiveEmoji
     from flexvpn.telegram_bot.domain import DashboardView
-    from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, main_menu_rows
+    from flexvpn.telegram_bot.routers.common import (
+        MAIN_MENU_EMOJI_KEYS,
+        main_menu_rows,
+        more_menu_rows,
+    )
 
     emoji = {key: EffectiveEmoji(key, "•", None, None, None, True) for key in MAIN_MENU_EMOJI_KEYS}
     stats = DashboardStats(0, 0, 0)
-    off = main_menu_rows(DashboardView(stats, False, False), emoji)
-    on = main_menu_rows(DashboardView(stats, False, False, topup_enabled=True), emoji)
+    # Stage 5.5 (#86): quick top-up moved to «امکانات بیشتر»; the wallet screen keeps its own.
+    off = more_menu_rows(DashboardView(stats, False, False), emoji)
+    on = more_menu_rows(DashboardView(stats, False, False, topup_enabled=True), emoji)
     data_of = lambda rows: [b.callback_data for row in rows for b in row]  # noqa: E731
     assert "wallet:topup" not in data_of(off)
     assert data_of(on).count("wallet:topup") == 1
-    assert {"menu:wallet", "menu:buy", "menu:services", "menu:support"} <= set(data_of(on))
+    home = main_menu_rows(DashboardView(stats, False, False, topup_enabled=True), emoji)
+    assert {"menu:wallet", "menu:buy", "menu:services", "menu:support"} <= set(data_of(home))
 
 
 def test_guides_menu_offers_builtin_apps_when_admin_configured_none(monkeypatch):
