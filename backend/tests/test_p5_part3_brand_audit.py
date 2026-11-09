@@ -38,7 +38,8 @@ ALLOWED = {
     ("backend/src/flexvpn/telegram_bot/dashboard.py", 'brand: str = "FlexVPN"'),
     ("apps/admin/components/shell.tsx", 'profile.brand || "FlexVPN"'),
     ("apps/admin/lib/brand-server.ts", 'DEFAULT_BRAND = "FlexVPN"'),
-    ("apps/payment/app/brand.ts", 'DEFAULT_BRAND = "FlexVPN"'),
+    # Issue #89: the payment Mini App's detector that keeps internal names away from customers.
+    ("apps/payment/app/brand-name.ts", "const INTERNAL_BRANDS = "),
     ("apps/admin/app/branding/page.tsx", "(مثلاً «Flex»)"),
     ("apps/admin/app/branding/page.tsx", "FlexVPN/فلکس"),
 }

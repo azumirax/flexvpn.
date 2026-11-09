@@ -1,5 +1,47 @@
 # Implementation status
 
+## Issue #89 — design «Signal», Latin digits and the payment Mini App redesign — IMPLEMENTED on branch; PR open, not merged, not deployed
+
+Owner decisions of 2026-11-09 in Issue #89: design B «Signal» approved (D3), Latin digits `0-9`
+in both Mini Apps, then D4 and the payment Mini App implementation with a PR (no merge, no
+deploy). Branch `claude/flexvpn-ui-redesign-d1-d2-tyu63n`.
+- Docs: `PRODUCT.md` (D1), `DESIGN.md` (D4, normative tokens and components),
+  `FLEXVPN_SPEC.md` §1.4 (design and digit amendment; §1.2 and §4.6 marked),
+  `docs/ROADMAP_20261101.md` (stage order).
+- Payment Mini App (`apps/payment/app`): `page.tsx` presentation rewritten to Signal;
+  `globals.css` tokens for light/dark following Telegram `colorScheme`/`themeChanged`
+  (system scheme outside Telegram); `signal.tsx` icons and dot-matrix glyphs; `layout.tsx`
+  self-hosted Vazirmatn UI (OFL, `app/fonts/`) and a pre-paint theme script; `amounts.ts`
+  formats with `en-US` (`4,850,370`, toman `50,005.1`), copied values unchanged.
+- Warning (Issue #89 §3): modal sheet over a dimmed, blurred page (solid fallback), page behind
+  `inert` and scroll-locked, focus moved in and out, four points, «متوجه شدم» `aria-disabled` with
+  the server's `remaining_seconds`; a refused acknowledgement re-reads the server timer. The
+  amount and card are not rendered until acknowledged.
+- Unchanged: APIs and BFF routes, session/`initData`, acknowledgement and receipt eligibility,
+  polling and resume refresh, amounts and copy values, payment modes, backend.
+- Tests: `apps/payment/tests/amounts.test.mjs` (Latin digits, no `fa-IR`, exact copy values,
+  warning semantics); `test:bff`, lint, typecheck and build pass locally. Browser QA with
+  synthetic API responses (not committed): every state at 320/360/390/430 px, both themes, no
+  horizontal overflow, no Persian digits, copy values `4850370` / `6104338912067745`.
+- Review fixes (PR #90): the manual-mode warning no longer implies approval (exact amount,
+  receipt, admin review, result in the bot, approval not guaranteed); at the deadline the page
+  hides the amount, card, copy and normal-receipt actions and refreshes the server state once
+  with bounded retries (`app/deadline.ts`; a file picked after the deadline is not sent); the
+  customer never sees the internal project name: a missing, failed, invalid or internal brand
+  shows «پرداخت» in the header and title (`app/brand-name.ts`); digits in backend text (bank,
+  recipient, title, reason, errors) are shown as Latin. Tests: `tests/brand.test.mjs`,
+  `tests/deadline.test.mjs`, `tests/amounts.test.mjs`; `backend/tests/test_p5_part3_brand_audit.py`
+  allowlist updated.
+- Copy refinement (PR #90, owner wording): payment page «اطلاعات پرداخت آماده‌ست»; warning
+  «قبل از واریز، این نکته‌ها رو بخون» with four new points and «خوندم، متوجه شدم»; receipt
+  «رسیدت با موفقیت ثبت شد» / «در انتظار بررسی پرداخت» in both modes (spec §1.4); accepted
+  «پرداختت تأیید شد!»; rejected «رسیدی که فرستادی تأیید نشد» (resubmission offered only when the
+  server allows it, no «pay again» wording); calmer expiry, late-claim, upload and session
+  messages. Copy only; tests in `tests/amounts.test.mjs`.
+- Requirement IDs touched: Q05, F04, F05, F09, F14 (payment Mini App part), F16 (presentation of
+  the existing acknowledgement). Not done: Admin (Stage 6B, keeps its current look and digits),
+  dynamic image (6D), real Telegram iOS/Android device checks (Stage 7).
+
 ## Issue #84 — switch the installed bot to a different bot from the CLI — IMPLEMENTED on branch; not merged, not deployed
 
 Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a real server).

@@ -1,20 +1,12 @@
-// Server-only: the installation's commercial name for the Mini App title (P5-U14). Only the
-// public name is read; any failure falls back to the default so checkout never breaks.
+// Server-only: the installation's commercial name for the Mini App title (P5-U14, Issue #89).
+// Only the public name is read. A missing, failed, invalid or internal (project default) brand
+// gives null, and the page then shows the neutral «پرداخت»; checkout never breaks.
 import { connection } from "next/server";
 import { backendUrl } from "./api/_backend";
+import { fetchCustomerBrand } from "./brand-name";
 
-export const DEFAULT_BRAND = "FlexVPN";
-
-export async function brandName(): Promise<string> {
+export async function brandName(): Promise<string | null> {
   // Rendered per request: a static build would freeze whatever brand existed at build time.
   await connection();
-  try {
-    const response = await fetch(backendUrl("/public/brand"), { cache: "no-store", signal: AbortSignal.timeout(2000) });
-    if (!response.ok) return DEFAULT_BRAND;
-    const body: unknown = await response.json();
-    const name = typeof body === "object" && body !== null ? (body as { name?: unknown }).name : null;
-    return typeof name === "string" && name.trim() && name.length <= 64 ? name : DEFAULT_BRAND;
-  } catch {
-    return DEFAULT_BRAND;
-  }
+  return fetchCustomerBrand(fetch, () => backendUrl("/public/brand"));
 }
