@@ -20,7 +20,8 @@ is enforced by `backend/tests/test_p5_part3_brand_audit.py`, so a new visible li
 
 ## Intentionally unchanged (internal, not commercial copy)
 - Identifiers: `flexvpn` package/CLI, `FLEXVPN_*` environment variables, `X-FlexVPN-*` headers, database names, `flexvpn:<uuid>` ownership markers, Compose project names, backup archive names, session cookie names.
-- Defaults that *are* the brand when nothing is configured: `branding.DEFAULT_NAME/DEFAULT_WORDMARK`, the fallback in the Admin shell, `brand-server.ts`, `apps/payment/app/brand.ts`, renderer default arguments.
+- Defaults that *are* the brand when nothing is configured: `branding.DEFAULT_NAME/DEFAULT_WORDMARK`, the fallback in the Admin shell, `brand-server.ts`, renderer default arguments.
+- Payment Mini App (Issue #89): never shows an internal name. Without a valid configured brand, or when the backend returns its internal default, the page and its title use the neutral «پرداخت» (`apps/payment/app/brand-name.ts`; its `INTERNAL_BRANDS` detector is the only literal).
 - Operator surfaces: English server installer/manager ("FlexVPN installer"), bootstrap CLI help, the FastAPI OpenAPI title (docs are not served to customers), the caption of archives sent to the operator's private backup chat.
 - Comments and docstrings ("Flex OS", "Flex Studio", "Flex Spotlight" are internal design-system names).
 - The Brand page's own explanations that name the old title («مثلاً «Flex»», «FlexVPN/فلکس»).

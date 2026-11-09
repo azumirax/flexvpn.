@@ -1,12 +1,23 @@
 // Payment amounts and mode-specific copy for the payment page (Stage 3D, spec §4.6).
-// Logic and text only; Stage 6 owns the visual design.
+// Logic and text only; the visual design lives in page.tsx, globals.css and DESIGN.md.
 //
 // Every amount comes from the backend's authoritative `payable_amount_rial` by exact integer
 // and string arithmetic: the rial amount is primary, the toman equivalent is the same value
 // divided by ten with any remainder kept as one decimal digit (never rounded away), and the
 // copied value is the rial amount as plain ASCII digits with no separators or unit.
+// Every visible digit is Latin 0-9 (owner decision, spec §1.4); never format with fa-IR.
 
-const persian = new Intl.NumberFormat("fa-IR", { useGrouping: true, maximumFractionDigits: 0 });
+const latin = new Intl.NumberFormat("en-US", { useGrouping: true, maximumFractionDigits: 0 });
+
+/** Persian or Arabic-Indic digits in backend text shown as Latin 0-9; nothing else changes. */
+export function latinDigits(text: string): string {
+  return text.replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (digit) => String((digit.charCodeAt(0) & 0xf) % 10));
+}
+
+/** Latin digits with thousands separators: «4,850,370». Integers only. */
+export function grouped(value: number): string {
+  return latin.format(value);
+}
 
 function checked(rial: number): number {
   // Safe integers only: every operation below is then exact (no floating-point rounding).
@@ -19,17 +30,17 @@ export function rialCopyValue(rial: number): string {
   return checked(rial).toString(10);
 }
 
-/** «۵۰۰٬۰۵۱» — Persian digits and thousands separators. */
+/** «500,051» — Latin digits and thousands separators. */
 export function rialText(rial: number): string {
-  return persian.format(checked(rial));
+  return latin.format(checked(rial));
 }
 
-/** «۵۰٬۰۰۵٫۱» — the same amount in toman, with the rial remainder as one decimal digit. */
+/** «50,005.1» — the same amount in toman, with the rial remainder as one decimal digit. */
 export function tomanText(rial: number): string {
   const value = checked(rial);
   const remainder = value % 10;
   const whole = (value - remainder) / 10;
-  return remainder === 0 ? persian.format(whole) : `${persian.format(whole)}٫${persian.format(remainder)}`;
+  return remainder === 0 ? latin.format(whole) : `${latin.format(whole)}.${remainder}`;
 }
 
 export type AmountView = { rial: string; toman: string; copy: string };
@@ -53,24 +64,28 @@ export const RECEIPT_HINT = "تصویر رسید (JPG یا PNG)";
 
 export type StatusCopy = { title: string; note: string };
 
-/** After a receipt: «پرداخت شما ثبت شد» with the mode-appropriate status line. */
-export function submittedCopy(manual: boolean): StatusCopy {
+export type SubmittedCopy = StatusCopy & { reassurance: string; pill: string };
+
+/**
+ * After a receipt (owner wording, spec §1.4): the receipt is recorded and under review, the bot
+ * reports the result. The same for manual and SMS-assisted review: it never claims approval,
+ * never promises an automatic one and never asks for a second transfer.
+ */
+export function submittedCopy(): SubmittedCopy {
   return {
-    title: "پرداخت شما ثبت شد",
-    note: manual
-      ? "رسید شما برای بررسی به مدیر ارسال شد. وضعیت: در انتظار بررسی دستی. نتیجه را در ربات اطلاع می‌دهیم؛ نیازی به پرداخت دوباره نیست."
-      : "رسید شما دریافت شد. وضعیت: در حال بررسی پرداخت. نتیجه را در ربات اطلاع می‌دهیم؛ نیازی به پرداخت دوباره نیست.",
+    title: "رسیدت با موفقیت ثبت شد",
+    note: "رسیدت رو دریافت کردیم و پرداختت در حال بررسیه.",
+    reassurance: "وضعیت پرداختت از همین صفحه قابل پیگیریه و به‌محض مشخص شدن نتیجه، توی ربات هم بهت اطلاع می‌دیم.",
+    pill: "در انتظار بررسی پرداخت",
   };
 }
 
-/** The exact-amount warning before payment; manual verification never promises automation. */
-export function exactAmountWarning(manual: boolean): string {
-  return manual
-    ? "فقط مبلغ دقیق نمایش‌داده‌شده را واریز کنید؛ پرداخت پس از بررسی رسید توسط مدیر تأیید می‌شود."
-    : "فقط مبلغ دقیق نمایش‌داده‌شده را واریز کنید؛ حتی چند ریال اختلاف، تأیید را به بررسی دستی می‌برد.";
-}
+// Pre-payment warning (Issue #89 §3); its four points are in page.tsx (they carry markup).
+export const WARNING_TITLE = "قبل از واریز، این نکته‌ها رو بخون";
+export const ACK_LABEL = "خوندم، متوجه شدم";
 
+// Manual mode: an admin reviews the receipt; the result, either way, comes in the bot.
 export const MANUAL_NOTE =
-  "این پرداخت نیازمند بررسی دستی است. پس از واریز مبلغ دقیق، رسید را همین‌جا بفرستید تا مدیر آن را بررسی کند.";
+  "این پرداخت رو مدیر دستی بررسی می‌کنه. بعد از واریز مبلغ دقیق، عکس رسیدت رو همین‌جا بفرست؛ نتیجه رو توی ربات بهت خبر می‌دیم.";
 
 export const BACK_TO_BOT = "برگشت به ربات";

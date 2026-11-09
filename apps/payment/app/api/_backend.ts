@@ -59,7 +59,7 @@ export const privateHeaders = {
 
 const ERRORS: Record<number, string> = {
   401: "نشست پرداخت نامعتبر یا منقضی است.",
-  409: "این درخواست در وضعیت فعلی پرداخت قابل انجام نیست.",
+  409: "این کار با وضعیت فعلی پرداخت ممکن نیست؛ «بررسی دوباره وضعیت» رو بزن.",
 };
 
 // Body-less, session-pinned POST to one fixed backend path; backend detail never leaks.
@@ -122,13 +122,13 @@ export async function relayReceipt(request: NextRequest, path: string): Promise<
         status === 401
           ? ERRORS[401]
           : status === 413
-            ? "حجم رسید بیشتر از حد مجاز است."
-            : "این رسید قابل ثبت نیست؛ وضعیت پرداخت را بررسی کنید.";
+            ? "حجم عکس رسید زیاده؛ یه عکس کوچیک‌تر بفرست."
+            : "این رسید الان ثبت نشد؛ «بررسی دوباره وضعیت» رو بزن یا از پشتیبانی کمک بگیر.";
       const response = NextResponse.json({ error }, { status, headers: privateHeaders });
       return status === 401 ? clearSession(response) : response;
     }
     return NextResponse.json(await upstream.json(), { headers: privateHeaders });
   } catch {
-    return NextResponse.json({ error: "ارسال رسید انجام نشد." }, { status: 503, headers: privateHeaders });
+    return NextResponse.json({ error: "ارسال رسید انجام نشد؛ اتصالت رو بررسی کن و دوباره امتحان کن." }, { status: 503, headers: privateHeaders });
   }
 }
