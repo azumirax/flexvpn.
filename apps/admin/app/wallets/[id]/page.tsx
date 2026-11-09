@@ -134,6 +134,8 @@ function ReverseGrant({ event, amount, onDone }: { event: WalletEvent; amount: n
   const action = useAction();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
+  // After a refusal (409) the message stays in the dialog; the history reloads when it closes.
+  const [refused, setRefused] = useState(false);
   const kind = REVERSIBLE[event.action];
   const submit = async () => {
     if (!reason.trim()) return;
@@ -142,7 +144,7 @@ function ReverseGrant({ event, amount, onDone }: { event: WalletEvent; amount: n
       setOpen(false);
       setReason("");
       onDone();
-    } else if (result.reason === "conflict") onDone();
+    } else if (result.reason === "conflict") setRefused(true);
   };
   return (
     <>
@@ -161,10 +163,11 @@ function ReverseGrant({ event, amount, onDone }: { event: WalletEvent; amount: n
           }
           confirmLabel="برگشت اعتبار"
           danger
-          busy={action.busy || !reason.trim()}
+          busy={action.busy}
+          disabled={!reason.trim() || refused}
           error={action.error}
           onConfirm={() => void submit()}
-          onCancel={() => { setOpen(false); action.clear(); }}
+          onCancel={() => { setOpen(false); action.clear(); if (refused) { setRefused(false); onDone(); } }}
         >
           <Field label="دلیل (لازم)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </ConfirmDialog>

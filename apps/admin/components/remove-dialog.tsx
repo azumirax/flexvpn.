@@ -85,7 +85,8 @@ export function RemoveDialog({
       }
       confirmLabel={current?.outcome === "archive" ? "بایگانی شود" : "حذف شود"}
       danger
-      busy={action.busy || !ready}
+      busy={action.busy}
+      disabled={!ready}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -141,7 +142,8 @@ export function RestoreDialog({
       title={title}
       summary={summary}
       confirmLabel="بازیابی"
-      busy={action.busy || problem !== null || !valid}
+      busy={action.busy}
+      disabled={problem !== null || !valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}

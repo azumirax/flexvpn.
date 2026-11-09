@@ -115,7 +115,8 @@ function MoveProduct({ product, category, categories, onDone, onCancel }: { prod
       title={`تغییر دستهٔ پلن «${product.name}»`}
       summary="فقط جای نمایش پلن در ربات عوض می‌شود؛ نسخه‌ها، قیمت‌ها، سفارش‌ها و سرویس‌های قبلی تغییری نمی‌کنند."
       confirmLabel="انتقال"
-      busy={action.busy || !target}
+      busy={action.busy}
+      disabled={!target}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}

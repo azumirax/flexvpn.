@@ -38,6 +38,8 @@ const PROFILES = {
   owner: { username: "flex_owner_with_a_long_name", is_owner: true, permissions: ALL, scopes: {}, session_expires_at: iso(-600) },
   support: { username: "support_agent", is_owner: false, permissions: ["users.read"], scopes: { "users.read": "own" }, session_expires_at: iso(-600) },
   reviewer: { username: null, is_owner: false, permissions: ["payment_review.read", "payment_review.accept"], scopes: {}, session_expires_at: iso(-600) },
+  // Reads without the matching manage/grant permissions (Stage 6B RBAC checks).
+  viewer: { username: "read_only_admin", is_owner: false, permissions: ["users.read", "wallet_admin.read", "promotional.read", "trials.read", "gifts.read", "notification_settings.read", "refunds.read", "providers.read", "content.manage"], scopes: {}, session_expires_at: iso(-600) },
 };
 const credentialFor = (role) => `fvas_${`${role}-`.padEnd(43, "0")}`;
 const roleOf = (cookie) => {
@@ -213,6 +215,9 @@ const routes = (role, url) => {
 
 const observedForbidden = [];
 const posted = [];
+// GET URLs seen by the backend, and one-shot POST failures: [{ test: RegExp, status, detail }].
+const requested = [];
+const postFailures = [];
 let failRefresh = false;
 const observedQueries = [];
 let RECEIPT = null;
@@ -234,7 +239,13 @@ const backend = http.createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => { body += chunk; });
     request.on("end", () => {
-      posted.push({ path: url.pathname, body: body ? JSON.parse(body) : null });
+      posted.push({ path: url.pathname, body: body ? JSON.parse(body) : null, csrf: request.headers["x-flexvpn-csrf"] ?? null, key: request.headers["idempotency-key"] ?? null, role });
+      const failure = postFailures.findIndex((item) => item.test.test(url.pathname));
+      if (failure >= 0) {
+        const [item] = postFailures.splice(failure, 1);
+        response.writeHead(item.status, { "content-type": "application/json" }).end(JSON.stringify({ detail: item.detail }));
+        return;
+      }
       if (url.pathname.endsWith("/groups/refresh") && failRefresh) {
         response.writeHead(503, { "content-type": "application/json" }).end('{"detail":"auth_configuration"}');
         return;
@@ -248,6 +259,7 @@ const backend = http.createServer((request, response) => {
     response.writeHead(200, { "content-type": "image/png", "content-length": String(PNG.length) }).end(PNG);
     return;
   }
+  requested.push(`${url.pathname}${url.search}`);
   const delay = url.pathname.endsWith("/search") ? 120 : 30;
   const body = routes(role, url);
   if (body && body.__status) {
@@ -345,7 +357,7 @@ export const ALL_ROUTES = [
   "/gifts", `/gifts/${UUID(12)}`,
   "/backups", "/admins", `/admins/${UUID(900)}`, "/admins/new", "/roles", `/roles/${UUID(950)}`, "/roles/new", "/audit", "/profile",
 ];
-export { UUID, iso, now, PROFILES, SHOTS, browser, server, backend, origin, context, open, settle, overflow, posted, observedQueries, ALL };
+export { UUID, iso, now, PROFILES, SHOTS, browser, server, backend, origin, context, open, settle, overflow, posted, observedQueries, requested, postFailures, ALL };
 export function shutdown() {
   server.kill("SIGTERM");
   backend.close();

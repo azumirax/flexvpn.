@@ -190,7 +190,8 @@ function DestinationState({ destination, onDone, onStale }: { destination: Desti
           summary={`فقط پرداخت‌های جدید اثر می‌گیرند؛ پرداخت‌های در جریان، پیامک‌ها و سوابق همان کارت قبلی را نگه می‌دارند و اتصال‌های پیامک تغییر نمی‌کنند. ${outcome}`}
           confirmLabel={restore ? "فعال شود" : "ذخیره"}
           danger={!draft.active || !draft.eligible}
-          busy={action.busy || unchanged || order === null}
+          busy={action.busy}
+          disabled={unchanged || order === null}
           error={action.error}
           onConfirm={() => void submit()}
           onCancel={close}
@@ -241,7 +242,8 @@ function CorrectName({ destination, onDone }: { destination: Destination; onDone
           title={`اصلاح نام صاحب کارت ${destination.number_masked ?? ""}`}
           summary="فقط نام نمایش‌داده‌شده به مشتری اصلاح می‌شود؛ شمارهٔ کارت، پرداخت‌ها و مسیر پیامک همان می‌ماند و نام قبلی در سوابق نگه داشته می‌شود."
           confirmLabel="ذخیره"
-          busy={action.busy || !valid}
+          busy={action.busy}
+          disabled={!valid}
           error={action.error}
           onConfirm={() => void submit()}
           onCancel={() => setOpen(false)}

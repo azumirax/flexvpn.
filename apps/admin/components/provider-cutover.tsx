@@ -57,7 +57,8 @@ export function EndpointDialog({ connection, slots, onDone, onCancel }: { connec
         </>
       }
       confirmLabel="بررسی و تغییر آدرس"
-      busy={action.busy || !valid}
+      busy={action.busy}
+      disabled={!valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -109,7 +110,8 @@ export function PrimaryDialog({ connection, onDone, onCancel }: { connection: Cu
       }
       confirmLabel="انتخاب برای سرویس‌های جدید"
       danger
-      busy={action.busy || !ready}
+      busy={action.busy}
+      disabled={!ready}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -160,7 +162,8 @@ export function PlanCopyDialog({ connection, profiles, onCancel }: { connection:
         </>
       }
       confirmLabel="کپی پلن‌های انتخاب‌شده"
-      busy={action.busy || !profileId || picked.length === 0}
+      busy={action.busy}
+      disabled={!profileId || picked.length === 0}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -238,7 +241,8 @@ function HoldDecision({ hold, onDone, onCancel }: { hold: Hold; onDone: () => vo
       }
       confirmLabel={release ? "ارسال به مسیر بازپرداخت" : "تحویل روی پنل جدید"}
       danger={release}
-      busy={action.busy || !valid}
+      busy={action.busy}
+      disabled={!valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}

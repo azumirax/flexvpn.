@@ -282,7 +282,8 @@ function CopyMapping({ item, devices, banks, onDone, onCancel }: { item: Mapping
       title="انتقال/کپی نگاشت"
       summary={`${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · ${item.bank_name} ${item.number_masked ?? ""}. حساب ذخیره‌شده دوباره پرسیده نمی‌شود. ${moving ? "با انتقال، نگاشت مبدأ در همین لحظه غیرفعال می‌شود." : "با کپی، نگاشت مبدأ فعال می‌ماند."}${otherCard ? " انتقال به کارت دیگر فقط وقتی ممکن است که پرداخت‌های کارت مبدأ تمام شده باشد." : ""}`}
       confirmLabel={moving ? "منتقل شود" : "کپی شود"}
-      busy={action.busy || !valid}
+      busy={action.busy}
+      disabled={!valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}

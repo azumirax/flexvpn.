@@ -61,7 +61,8 @@ function NoteDialog({ credit, onDone, onCancel }: { credit: Credit; onDone: () =
       title="یادداشت برای این واریز"
       summary={<>یادداشت‌ها پاک یا ویرایش نمی‌شوند و در تاریخچه می‌مانند. <Money rial={credit.amount_rial} /></>}
       confirmLabel="ثبت یادداشت"
-      busy={action.busy || note.trim().length < 3}
+      busy={action.busy}
+      disabled={note.trim().length < 3}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -115,7 +116,8 @@ function ReconcileDialog({ credit, onDone, onCancel }: { credit: Credit; onDone:
       }
       confirmLabel="واریز به کیف پول نقدی"
       danger
-      busy={action.busy || !ready}
+      busy={action.busy}
+      disabled={!ready}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}

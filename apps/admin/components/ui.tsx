@@ -223,6 +223,7 @@ export function ConfirmDialog({
   confirmLabel,
   danger,
   busy,
+  disabled,
   error,
   onConfirm,
   onCancel,
@@ -232,7 +233,10 @@ export function ConfirmDialog({
   summary: ReactNode;
   confirmLabel: string;
   danger?: boolean;
+  // A mutation in flight: the dialog cannot be dismissed and the confirm shows progress.
   busy?: boolean;
+  // Not ready to confirm yet (e.g. a required reason is empty); cancel and Escape still work.
+  disabled?: boolean;
   error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
@@ -262,7 +266,7 @@ export function ConfirmDialog({
           <button type="button" className="btn ghost" data-autofocus onClick={cancel} disabled={busy}>
             انصراف
           </button>
-          <button type="button" className={`btn${danger ? " danger" : ""}`} onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>
+          <button type="button" className={`btn${danger ? " danger" : ""}`} onClick={onConfirm} disabled={busy || disabled} aria-busy={busy || undefined}>
             {busy ? <><span className="spinner" aria-hidden="true" />در حال انجام…</> : confirmLabel}
           </button>
         </div>
