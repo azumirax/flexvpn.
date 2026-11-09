@@ -10,13 +10,14 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
 from test_payments import RECEIPT, attempt, setup  # noqa: F401
 
 from flexvpn.api import create_app
-from flexvpn.bootstrap import save_config
+from flexvpn.bootstrap import load_config, save_config, switch_bot
 from flexvpn.customer_payment_sessions import (
     PaymentAuthenticationRequired,
     authenticate_payment_session,
@@ -160,6 +161,22 @@ def test_invalid_or_expired_init_data_is_rejected(bootstrap_config):
     )
     with pytest.raises(PaymentAuthenticationRequired):
         verify_telegram_init_data(old, bootstrap_config.bot_token, max_age_seconds=300)
+
+
+def test_switched_bot_token_signs_mini_app_init_data(bootstrap_config, tmp_path: Path):
+    # Issue #84: after `flexvpn bot switch-bot` the Mini App accepts only the new bot's initData.
+    path = tmp_path / "bootstrap.json"
+    save_config(bootstrap_config, path)
+    switch_bot(path, SecretStr("987654:" + "new_bot_synthetic_token_" * 2))
+    token = load_config(path).bot_token
+    assert (
+        verify_telegram_init_data(signed_init_data(token, 111), token, max_age_seconds=300).user.id
+        == 111
+    )
+    with pytest.raises(PaymentAuthenticationRequired):
+        verify_telegram_init_data(
+            signed_init_data(bootstrap_config.bot_token, 111), token, max_age_seconds=300
+        )
 
 
 def client_init_data(bot_token, user: dict[str, object]) -> str:

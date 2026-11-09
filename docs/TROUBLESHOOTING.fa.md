@@ -130,8 +130,8 @@ sudo flexvpn logs --errors --tail 2000
 - **نشانه:** `Token check: Telegram rejected the token (revoked or mistyped)` یا در گزارش ربات
   `TelegramUnauthorizedError`.
 - **راه‌حل:** توکن را دوباره از @BotFather کپی کنید. پس از نصب، توکن جدیدِ همان ربات:
-  `sudo flexvpn bot rotate-token`. توکن ربات *دیگر* پذیرفته نمی‌شود (گفتگوهای مشتریان متعلق به
-  ربات نصب‌شده است).
+  `sudo flexvpn bot rotate-token` (توکن ربات *دیگر* در این دستور پذیرفته نمی‌شود). برای انتقال
+  نصب به ربات دیگر: `sudo flexvpn bot switch-bot` (مالک ابتدا در ربات جدید `/start` بزند).
 
 ### شناسهٔ مالک نادرست
 - **نشانه:** ورودی پنل مدیریت را در ربات نمی‌بینید؛ پیام آزمایشی با `chat not found` شکست می‌خورد.

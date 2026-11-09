@@ -1,5 +1,20 @@
 # Implementation status
 
+## Issue #84 — switch the installed bot to a different bot from the CLI — IMPLEMENTED on branch; not merged, not deployed
+
+Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a real server).
+- `sudo flexvpn bot switch-bot` (`scripts/installer/flexvpn_ops/cli.py`) and backend
+  `bootstrap --switch-bot` (`switch_bot` in `backend/src/flexvpn/bootstrap.py`); the token is read
+  hidden, passed on stdin only and redacted. `getMe` and a test message to the owner run before
+  any change; on failure the owner is told to press `/start` in the new bot. Only the token in
+  `bootstrap.json` and `bot_id`/`bot_username` in the instance manifest change; only `api` and
+  `bot` restart; a refused write or a bot that does not start keeps or restores the previous
+  token. `rotate-token` keeps refusing a different bot. No schema or data change.
+- Tests: `scripts/installer/tests/test_switch_bot.py` (fake Telegram and Compose),
+  `backend/tests/test_bootstrap.py` (switch, refusals, stdin without echo, rollback) and
+  `backend/tests/test_customer_payment_sessions.py` (Mini App initData signed by the new bot).
+- Not covered: restoring a backup made before the switch brings back the previous bot identity.
+
 ## Issue #83 — PasarGuard compatibility without a version lock — IMPLEMENTED on branch; not merged, not deployed
 
 Owner requests of 2026-11-04 (implementation + PR, then the owner revision of the issue that

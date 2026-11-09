@@ -123,7 +123,7 @@ command:
 sudo flexvpn status | doctor | logs [service] [--follow|--errors]
 sudo flexvpn start|stop|restart [service]
 sudo flexvpn config show | set-ports | proxy-apply | set-pasarguard | provider-mutations enable
-sudo flexvpn bot status | check | test-message | open | close | rotate-token
+sudo flexvpn bot status | check | test-message | open | close | rotate-token | switch-bot
 sudo flexvpn backup create | list | verify | export     sudo flexvpn restore <id>
 sudo flexvpn update --check | --dry-run                 sudo flexvpn repair
 sudo flexvpn uninstall [--purge] [--dry-run]

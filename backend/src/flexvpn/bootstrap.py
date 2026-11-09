@@ -226,21 +226,38 @@ def install(engine: Engine, config: BootstrapConfig, path: Path) -> bool:
 def rotate_token(path: Path, new_token: SecretStr) -> None:
     """Replace only the bot token of an installed configuration, for the same Telegram bot.
 
-    The owner and both origins stay unchanged; a token of a different bot is refused because
-    every customer chat belongs to the bot that is already installed.
+    The owner and both origins stay unchanged; a token of a different bot is refused here
+    (`switch_bot` is the explicit path for moving the installation to another bot).
     """
+    _replace_token(path, new_token, same_bot=True)
+
+
+def switch_bot(path: Path, new_token: SecretStr) -> None:
+    """Move the installation to a different Telegram bot (Issue #84).
+
+    Only the token changes; owner, origins, brand and the database stay as they are. The
+    server manager checks the new bot with Telegram (getMe and a test message to the owner)
+    before calling this, and calls it again with the previous token to roll back.
+    """
+    _replace_token(path, new_token, same_bot=False)
+
+
+def _replace_token(path: Path, new_token: SecretStr, *, same_bot: bool) -> None:
     current = load_config(path)
-    rotated = BootstrapConfig.model_validate({**current.model_dump(), "bot_token": new_token})
+    replaced = BootstrapConfig.model_validate({**current.model_dump(), "bot_token": new_token})
     old_bot = current.bot_token.get_secret_value().split(":", 1)[0]
-    if rotated.bot_token.get_secret_value().split(":", 1)[0] != old_bot:
+    new_bot = replaced.bot_token.get_secret_value().split(":", 1)[0]
+    if same_bot and new_bot != old_bot:
         raise ValueError("New token belongs to a different bot")
-    if rotated.bot_token == current.bot_token:
+    if not same_bot and new_bot == old_bot:
+        raise ValueError("New token belongs to the installed bot; rotate the token instead")
+    if replaced.bot_token == current.bot_token:
         raise ValueError("New token equals the installed token")
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         temporary = Path(handle.name)
         try:
-            payload = rotated.model_dump(mode="json")
-            payload["bot_token"] = rotated.bot_token.get_secret_value()
+            payload = replaced.model_dump(mode="json")
+            payload["bot_token"] = replaced.bot_token.get_secret_value()
             json.dump(payload, handle)
             handle.write("\n")
             handle.flush()
@@ -261,25 +278,36 @@ def main() -> None:
         action="store_true",
         help="Read the JSON configuration from standard input (used by the server installer)",
     )
-    parser.add_argument(
+    token_group = parser.add_mutually_exclusive_group()
+    token_group.add_argument(
         "--rotate-token",
         action="store_true",
         help="Replace the installed bot token with a new token of the same bot",
     )
+    token_group.add_argument(
+        "--switch-bot",
+        action="store_true",
+        help="Replace the installed bot token with the token of a different bot",
+    )
     args = parser.parse_args()
     settings = Settings()
-    if args.rotate_token:
+    if args.rotate_token or args.switch_bot:
+        flag, replace, done = (
+            ("--rotate-token", rotate_token, "Bot token rotated.")
+            if args.rotate_token
+            else ("--switch-bot", switch_bot, "Bot switched.")
+        )
         if args.from_file:
-            parser.exit(2, "--rotate-token reads the new token from a hidden prompt or --stdin.\n")
+            parser.exit(2, f"{flag} reads the new token from a hidden prompt or --stdin.\n")
         try:
             if args.stdin:
                 token = SecretStr(json.loads(sys.stdin.read())["bot_token"])
             else:
                 token = SecretStr(getpass.getpass("New Telegram Bot Token (hidden): "))
-            rotate_token(settings.config_file, token)
+            replace(settings.config_file, token)
         except (ValidationError, ValueError, OSError, KeyError, TypeError):
-            parser.exit(1, "Token rotation refused; the installed configuration is unchanged.\n")
-        print("Bot token rotated. Restart the API and bot services.")
+            parser.exit(1, "Token change refused; the installed configuration is unchanged.\n")
+        print(f"{done} Restart the API and bot services.")
         return
     try:
         if args.stdin:

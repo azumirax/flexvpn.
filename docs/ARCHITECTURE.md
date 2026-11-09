@@ -403,7 +403,7 @@ The installer, preflight and `flexvpn` manager (`scripts/installer/flexvpn_ops`,
 Python 3.10+, English only) deploy an **instance**: one Compose project `flexvpn-<instance>` built
 from a pinned checkout of the official repository plus a generated override. The application
 code and business rules are unchanged; the backend gained only `bootstrap --stdin`,
-`bootstrap --rotate-token` (same bot) and `bot_content enable-bot|disable-bot|status`.
+`bootstrap --rotate-token` (same bot), `bootstrap --switch-bot` (different bot) and `bot_content enable-bot|disable-bot|status`.
 
 | Concern | Design |
 | --- | --- |
