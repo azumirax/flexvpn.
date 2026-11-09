@@ -143,8 +143,9 @@ components:
 
 Approved by the owner in Issue #89 on 2026-11-09 (design step D3), recorded in
 `FLEXVPN_SPEC.md` §1.4. This file is normative for **both** Mini Apps: the customer payment
-Mini App (`apps/payment`, implemented) and the Admin Web/Mini App (`apps/admin`, Stage 6B: in
-progress on a branch; the new console layout below is at the owner's design gate). Product truth lives in `PRODUCT.md`;
+Mini App (`apps/payment`, implemented) and the Admin Web/Mini App (`apps/admin`, Stage 6B: the console
+layout below was approved at the owner's design gate and is implemented on every Admin page on the
+Stage 6B branch). Product truth lives in `PRODUCT.md`;
 where this file and the spec differ, the spec wins.
 
 ## Overview
@@ -229,7 +230,7 @@ Rules:
   dot-matrix glyph, 24 px headline, one paragraph, a pill and, where useful, a facts list, then
   one primary action.
 - Widths verified at 320, 360, 390 and 430 px, both themes; no horizontal scroll.
-- Admin (Stage 6B, at the owner's design gate; not approved yet): same tokens
+- Admin (Stage 6B, approved at the design gate): same tokens
   (`apps/admin/app/globals.css`), new console layout in `apps/admin/app/console.css` and
   `components/console.tsx`. Desktop: a graphite workspace rail plus a context panel listing only
   the selected workspace's pages; the page sits on a quiet stage with breadcrumbs. Phones: compact
@@ -237,7 +238,10 @@ Rules:
   Pages use a masthead, ledgers (hairline rows, not card grids), fact strips, segmented views,
   settings groups with a sticky save bar, master–detail desks and one inverted slab per screen
   (Mission Control: the waiting total in dot-matrix; payment review: the expected amount).
-  Dates are Jalali with Latin digits (`fa-IR-u-nu-latn`) read as one LTR unit.
+  Dates are Jalali with Latin digits (`fa-IR-u-nu-latn`) read as one LTR unit; digits inside data
+  are shown as 0-9 by a display-only layer. Destructive actions are graphite pills with a red dot
+  (or the outlined «risk» pill), never red fills. Dialogs are bottom sheets on phones and centred
+  panels on desktop; between 1024 and 1279 px two-column compositions stack.
 
 ## Elevation & Depth
 

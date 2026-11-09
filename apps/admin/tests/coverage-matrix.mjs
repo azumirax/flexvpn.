@@ -20,7 +20,27 @@ const registry = [...routesSource.matchAll(/path: "([^"]+)", title: "([^"]+)"[^}
   path: m[1], title: m[2], group: m[3],
 }));
 
-const status = existsSync(join(root, "tests", "coverage-status.json")) ? JSON.parse(readFileSync(join(root, "tests", "coverage-status.json"), "utf8")) : {};
+const readJson = (name) => (existsSync(join(root, "tests", name)) ? JSON.parse(readFileSync(join(root, "tests", name), "utf8")) : {});
+// Hand-maintained redesign status per route, and the browser inventories (old main build vs this
+// branch) written by tests/stage6b-inventory.mjs against the synthetic backend.
+const status = readJson("coverage-status.json");
+const baseline = readJson("stage6b-inventory-baseline.json");
+const final = readJson("stage6b-inventory-final.json");
+const allow = readJson("stage6b-inventory-allow.json");
+const patternOf = (route) => route.replace(/\/0{8}-0000-4000-8000-\d{12}/g, "/[id]").replace(/\/notifications\/[a-z_]+$/, "/notifications/[key]");
+const norm = (item) => item.replace(/[\u066C\u060C]/g, ",").replace(/\s+/g, " ").trim();
+const actionEvidence = {};
+for (const [route, before] of Object.entries(baseline)) {
+  const after = final[route];
+  const items = [...before.buttons, ...before.links, ...before.fields];
+  if (!after) { actionEvidence[patternOf(route)] = `route missing (${items.length} actions)`; continue; }
+  const have = new Set([...after.buttons, ...after.links, ...after.fields].map(norm));
+  const found = items.filter((item) => have.has(norm(item)) || [...have].some((other) => other.startsWith(`${norm(item)} `)));
+  const explained = items.filter((item) => !found.includes(item) && (allow[route]?.[item] || allow["*"]?.[item]));
+  const missing = items.length - found.length - explained.length;
+  actionEvidence[patternOf(route)] = `${found.length}/${items.length} found${explained.length ? `, ${explained.length} moved (explained)` : ""}${missing ? `, **${missing} MISSING**` : ""}`;
+}
+for (const route of Object.keys(final)) if (!baseline[route]) actionEvidence[patternOf(route)] = `new page (${final[route].buttons.length + final[route].links.length + final[route].fields.length} actions)`;
 
 const pages = walk(join(root, "app")).filter((file) => file.endsWith("/page.tsx")).sort();
 const routeOf = (file) => {
@@ -61,15 +81,31 @@ const REQUIRED = [
   ["G8", "Trial grant and reset history (read-only)", "/customers/[id]", /test-grants/, /test-offer-resets/],
   ["G9", "Banners and bank icons: archived filter, restore, inline rename", "/content, /bank-icons", /assets\/\$\{[^}]+\}\/restore/, /assets\/\$\{[^}]+\}\/label/],
   ["G12", "Refund receipts and provider-operation history", "/refunds/[id], /pulse", /refund-receipts/, /operations\/\$\{[^}]+\}\/history/],
-  ["G13", "Gift orders list and detail", "/gifts (no route)", /api\/admin\/gifts/],
+  ["G13", "Gift orders list and detail", "/gifts, /gifts/[id]", /api\/admin\/gifts/],
   ["5E", "Chat retention settings with sources and limits", "/bot-settings", /chat-retention/],
   ["Bank key", "Bank key editable", "/banks", /disabled=\{Boolean\(bank\)\}/],
 ];
+// Real-browser evidence for each control (tests/stage6b-workflows.mjs and the ported suites).
+const BROWSER = {
+  "G1/R1/R2": "flex-os-visual (banks editor and Back rules); stage6b-workflows (bank form)",
+  "G2/R3–R5": "flex-os-visual (/sms, /sms/[id] layout, contrast, RBAC); inventory 0 missing",
+  "R6–R8/G11": "p5-part3-visual (catalog activation); flex-os-visual (version selection); inventory 0 missing",
+  "G4/R10/R11": "flex-os-visual (/admins, /roles pages); inventory 0 missing («انتخاب همه»/«لغو همه» present)",
+  "R9": "stage6b-workflows: «تغییر آدرس پنل», «انتخاب برای سرویس‌های جدید», «کپی پلن‌ها به این پنل» present; flex-os-visual connection editor (no key input)",
+  "Issue #83": "stage6b-workflows: «بررسی سازگاری API» and «همگام‌سازی گروه‌ها» are separate calls; «حذف‌شده از پنل», «رفع محدودیت» present",
+  "G5": "stage6b-workflows: only unreversed grant offers it, reason required, CSRF + Idempotency-Key, 409 grant_used message, RBAC",
+  "G8": "stage6b-workflows: grants and resets listed next to reset actions",
+  "G9": "stage6b-workflows: archived filter, «بازیابی», rename with expected_label, stale 409; bank icons archived view",
+  "G12": "stage6b-workflows: receipt image via relay (no-store), hidden without payment_review.read; operation history sheet",
+  "G13": "stage6b-workflows: list, detail links, purchaser deep link, support role forbidden",
+  "5E": "stage6b-workflows: environment value locked, bounds, exact payload, read-only without manage",
+  "Bank key": "stage6b-workflows: key editable, invalid key blocks save, payload carries new key",
+};
 const checked = REQUIRED.map(([id, text, where, ...patterns]) => {
   const found = patterns.map((pattern) => has(pattern.source, all));
   // Bank key: the control is *missing* while the input is still disabled for an existing bank.
   const state = id === "Bank key" ? (found[0] ? "MISSING (field still read-only)" : "present") : found.every(Boolean) ? "present" : found.some(Boolean) ? "PARTIAL" : "MISSING";
-  return { id, text, where, state };
+  return { id, text, where, state, browser: BROWSER[id] ?? "—" };
 });
 
 const out = [];
@@ -80,15 +116,22 @@ out.push("are the checklist the redesign must preserve. Redesign status per rout
 out.push("`apps/admin/tests/coverage-status.json` and is merged into the last column.\n");
 out.push(`Pages: **${rows.length}**. Components: **${components.length}**. Registered routes: **${registry.length}**.\n`);
 out.push("## Required controls (Issue #89): state in the current code\n");
-out.push("| ID | Control | Where | State |\n| --- | --- | --- | --- |");
-for (const item of checked) out.push(`| ${item.id} | ${item.text} | ${item.where} | ${item.state} |`);
+out.push("| ID | Control | Where | In code | Verified in the browser |\n| --- | --- | --- | --- | --- |");
+for (const item of checked) out.push(`| ${item.id} | ${item.text} | ${item.where} | ${item.state} | ${item.browser} |`);
 out.push("\n## Pages\n");
-out.push("| Route | Section | File (lines) | Permissions seen in page | Reads | Writes | Dialogs | Redesign status |");
-out.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
+out.push("Per route: the facts read from code, the redesign status (`coverage-status.json`), the browser");
+out.push("action inventory against the old `main` build (`stage6b-inventory-*.json`; buttons, tabs,");
+out.push("switches, link targets and form fields an owner can use) and the browser suites that open it.\n");
+out.push("| Route | Section | File (lines) | Permissions seen in page | Reads | Writes | Dialogs | Redesign | Actions vs `main` (browser) | Browser suites |");
+out.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
 for (const row of rows) {
   const st = status[row.route];
-  out.push(`| \`${row.route}\` | ${routeTitle(row.route)} | \`${row.file.replace("apps/admin/", "")}\` (${row.lines}) | ${cell(row.permissions)} | ${cell(row.reads)} | ${cell(row.writes)} | ${cell(row.dialogs)} | ${st ?? "old presentation"} |`);
+  out.push(`| \`${row.route}\` | ${routeTitle(row.route)} | \`${row.file.replace("apps/admin/", "")}\` (${row.lines}) | ${cell(row.permissions)} | ${cell(row.reads)} | ${cell(row.writes)} | ${cell(row.dialogs)} | ${st ? `${st.redesign}: ${st.composition}` : "**not recorded**"} | ${actionEvidence[row.route] ?? "not inventoried"} | ${st ? st.suites.join(", ") : "—"} |`);
 }
+const unrecorded = rows.filter((row) => !status[row.route]).map((row) => row.route);
+out.push(`\n${unrecorded.length ? `**Routes without a recorded status:** ${unrecorded.join(", ")}` : "Every page has a recorded redesign status."}`);
+const moved = Object.entries(allow).filter(([key]) => key !== "*").flatMap(([route, items]) => Object.entries(items).map(([item, why]) => `- \`${route}\` — «${item}»: ${why}`));
+if (moved.length) { out.push("\n### Baseline actions that moved (explained)\n"); out.push(...moved); }
 out.push("\n## Components\n");
 for (const item of components) out.push(`- \`${item.replace("apps/admin/", "")}\``);
 out.push("");

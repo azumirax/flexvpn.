@@ -1,0 +1,589 @@
+{
+ "/": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Mission Control: dot-matrix waiting slab, urgency-ordered queue ledger, support queue ledger, system status column, shortcuts",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/admins": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/admins/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/admins/new": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/audit": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/backups": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/bank-icons": {
+  "redesign": "redesigned (console language + new controls)",
+  "composition": "Console language; G9 media library",
+  "suites": [
+   "b3-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/banks": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Bank index + selected-bank desk, card ledger with every card action, segmented archive filter, editable bank key",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/bot-settings": {
+  "redesign": "redesigned (console language + new controls)",
+  "composition": "Console language; Stage 5E chat retention is a settings group with a save bar",
+  "suites": [
+   "b3-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/branding": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "p5-part3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/broadcasts": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/broadcasts/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/business": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/catalog": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "p5-part3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/catalog/products/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/channels": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/content": {
+  "redesign": "redesigned (console language + new controls)",
+  "composition": "Console language; G9 media library (archived filter, restore, inline rename)",
+  "suites": [
+   "b3-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/customers": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/customers/[id]": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Identity band, inline action strip, summary column with balance tiles, segmented sections; trial tab adds G8 history",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/emoji": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/finance": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/finance-settings": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/finance/journal/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/gifts": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "New (G13): gift ledger with purchaser/beneficiary filters",
+  "suites": [
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/gifts/[id]": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "New (G13): gift facts and links to order, both customers and the delivered service",
+  "suites": [
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/guides": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/inventory": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/inventory/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/notifications": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/notifications/[key]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/orders": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/orders/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/payments": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Review queue ledger with segmented state and receipt/SMS pills",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/payments/[id]": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Case desk: inverted amount slab with facts, evidence column (reasons, receipts, SMS, other credits), sticky decision panel; queue beside it at ≥1600 px",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/profile": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/promotions": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/providers": {
+  "redesign": "redesigned (console language + new controls)",
+  "composition": "Console language; G12 operation history sheet and ledger of uncertain operations",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/pulse": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/referrals": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/refunds": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/refunds/[id]": {
+  "redesign": "redesigned (console language + new controls)",
+  "composition": "Console language; G12 receipts region",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/reports": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/resellers": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/roles": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/roles/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/roles/new": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/services": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/services/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/services/new": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/settings": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "b3-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/sms": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/sms/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/support": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/support-settings": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/support/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/test-offers": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/test-offers/[id]": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/unmatched-credits": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/wallet-activity": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/wallet-settings": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Settings groups with switches, inline hints and a sticky save bar",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/wallets": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/wallets/[id]": {
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Balance tiles, adjust form, ledgers for holds, grants and history with G5 reversal",
+  "suites": [
+   "flex-os-visual",
+   "stage6b-workflows",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ },
+ "/workboard": {
+  "redesign": "redesigned (console language)",
+  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "suites": [
+   "flex-os-visual",
+   "b2b-visual",
+   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-inventory"
+  ]
+ }
+}

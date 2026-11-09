@@ -1,5 +1,12 @@
 # Admin controls waiting for stage 6 screens
 
+> **Status (Issue #89, Stage 6B branch `claude/stage6b-admin-redesign`, not merged):** items 5–11
+> below now have Admin UI on that branch — G5 on `/wallets/[id]`, G8 in the customer trial tab, G9
+> in the banner and bank-icon media library, G12 on `/refunds/[id]` and the provider operations
+> list, G13 on the new `/gifts` and `/gifts/[id]`, 5E in Bot Settings, the bank key in the bank
+> form — each verified in a real browser by `apps/admin/tests/stage6b-workflows.mjs` against the
+> synthetic backend. Evidence per route: [ADMIN_STAGE6B_COVERAGE.md](ADMIN_STAGE6B_COVERAGE.md).
+
 Stage 5 (spec §6.2, §6.3; PRs #69–#75 and the supplement) built the backend, API and BFF for every
 row of [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md). This list is the stage 6 contract
 for the rows marked "6": what each screen calls, who may use it, how it behaves and when it is
