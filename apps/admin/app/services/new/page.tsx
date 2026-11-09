@@ -82,7 +82,7 @@ export default function NewService() {
             <Field label="شناسهٔ عددی تلگرام کاربر" hint="کاربر باید قبلاً ربات فروشگاه را استارت کرده باشد.">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); setMissing(false); }} />
             </Field>
-            <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی کاربر</button>
+            <button type="submit" className="btn sm" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی کاربر</button>
           </form>
           {missing ? (
             <Notice tone="warn">
@@ -144,7 +144,7 @@ export default function NewService() {
           <Field label="دلیل ساخت (برای ثبت در لاگ)">
             <textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
           </Field>
-          <button type="button" className="button" disabled={!ready} onClick={() => setConfirming(true)}>
+          <button type="button" className="btn" disabled={!ready} onClick={() => setConfirming(true)}>
             بررسی و تأیید نهایی
           </button>
         </section>

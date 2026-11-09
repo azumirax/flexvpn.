@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { Pill, SaveBar, SettingGroup, SettingRow } from "../../components/console";
 import { useAction, useLoad } from "../../components/hooks";
 import { useAdmin } from "../../components/session";
 import { StickyActions, useUnsavedGuard } from "../../components/studio";
@@ -10,6 +11,7 @@ import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "
 import { dateTime } from "../../lib/format";
 import { bytesToGb, formatBytes, gbToBytes, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
+import { buildRetention, minutesText, RETENTION_KEYS, RETENTION_LABELS, retentionForm, SOURCE_LABELS, type ChatRetention, type RetentionForm } from "../../lib/chat-retention";
 
 interface Maintenance { customer_bot_enabled: boolean; message: string; default_message: string; revision: string | null; updated_at: string | null }
 interface AutoRenew {
@@ -61,10 +63,10 @@ function MaintenanceSection() {
             {data.updated_at ? <span className="stamp">آخرین تغییر: {dateTime(data.updated_at)}</span> : null}
             {action.error && confirm === null ? <Notice>{action.error}</Notice> : null}
             <div className="row">
-              <button type="button" className={`button${data.customer_bot_enabled ? " danger" : ""}`} disabled={invalid || action.busy} onClick={() => setConfirm(!data.customer_bot_enabled)}>
+              <button type="button" className={`btn${data.customer_bot_enabled ? " danger" : ""}`} disabled={invalid || action.busy} onClick={() => setConfirm(!data.customer_bot_enabled)}>
                 {data.customer_bot_enabled ? "روشن کردن حالت نگهداری" : "فعال کردن دوبارهٔ ربات"}
               </button>
-              {dirty ? <button type="button" className="button ghost" disabled={invalid || action.busy} onClick={() => void save(data.customer_bot_enabled)}>ذخیرهٔ پیام</button> : null}
+              {dirty ? <button type="button" className="btn ghost" disabled={invalid || action.busy} onClick={() => void save(data.customer_bot_enabled)}>ذخیرهٔ پیام</button> : null}
             </div>
             {confirm !== null ? (
               <ConfirmDialog
@@ -184,6 +186,101 @@ function ValiditySection() {
   );
 }
 
+// Stage 5E: retention of routine bot messages. Values in force come from the server with their
+// source; an explicitly set environment variable wins and cannot be edited here (spec §6.3).
+function ChatRetentionSection({ canManage }: { canManage: boolean }) {
+  const load = useLoad<ChatRetention>("/api/admin/customer-controls/chat-retention");
+  const action = useAction();
+  const toast = useToast();
+  const [draft, setDraft] = useState<RetentionForm | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  useUnsavedGuard(draft !== null, "زمان نگهداری پیام‌ها هنوز ذخیره نشده است. خارج می‌شوید؟");
+  const data = load.data;
+  const form = draft ?? (data ? retentionForm(data) : null);
+  const built = draft && data ? buildRetention(draft, data) : null;
+  const submit = async () => {
+    if (!built?.ok) return;
+    const result = await action.run("POST", "/api/admin/customer-controls/chat-retention", built.payload);
+    if (result.ok) {
+      setConfirm(false);
+      setDraft(null);
+      toast("زمان نگهداری پیام‌ها ذخیره شد؛ برای پیام‌هایی که از این پس فرستاده می‌شوند اعمال می‌شود.", "good");
+      load.reload();
+    }
+  };
+  return (
+    <LoadGate status={load.status === "ready" && !data ? "loading" : load.status} onRetry={load.reload}>
+      {data && form ? (
+        <>
+          <SettingGroup
+            title="زمان نگهداری پیام‌های ربات"
+            text="پیام‌های روتین ربات پس از این مدت از گفتگوی کاربر پاک می‌شوند. تغییر فقط روی پیام‌هایی اثر دارد که از این پس فرستاده می‌شوند و حداکثر ظرف یک دقیقه اعمال می‌شود. مقداری که در تنظیم سرور (متغیر محیطی) تعیین شده باشد بر مقدار پنل مقدم است."
+            status={!canManage ? <Pill>فقط‌خواندنی</Pill> : null}
+          >
+            {RETENTION_KEYS.map((key) => {
+              const fixed = data.sources[key] === "environment";
+              const [min, max] = data.limits[key];
+              return (
+                <SettingRow
+                  key={key}
+                  label={RETENTION_LABELS[key].title}
+                  hint={
+                    <>
+                      {RETENTION_LABELS[key].text} در حال اعمال: {minutesText(data.effective[key])} · منبع: {SOURCE_LABELS[data.sources[key]]}.
+                      {" "}مجاز: {minutesText(min)} تا {minutesText(max)}.
+                      {fixed ? " این مقدار در تنظیم سرور ثابت شده و از اینجا قابل تغییر نیست." : ""}
+                    </>
+                  }
+                >
+                  <input
+                    dir="ltr"
+                    inputMode="numeric"
+                    aria-label={`${RETENTION_LABELS[key].title} (دقیقه)`}
+                    disabled={fixed || !canManage}
+                    value={form[key]}
+                    onChange={(event) => setDraft({ ...form, [key]: event.target.value })}
+                  />
+                  <span className="muted">دقیقه</span>
+                </SettingRow>
+              );
+            })}
+          </SettingGroup>
+          {draft ? (
+            <SaveBar
+              text="زمان نگهداری پیام‌ها تغییر کرده است."
+              problem={built && !built.ok ? built.error : null}
+              saveLabel="بررسی و ذخیره"
+              busy={action.busy}
+              disabled={!built?.ok}
+              onSave={() => setConfirm(true)}
+              onReset={() => setDraft(null)}
+            />
+          ) : null}
+          {confirm && built?.ok ? (
+            <ConfirmDialog
+              title="ذخیرهٔ زمان نگهداری پیام‌ها"
+              summary={
+                <ul className="list-plain">
+                  {RETENTION_KEYS.map((key) => (
+                    <li key={key}>
+                      {RETENTION_LABELS[key].title}: {data.sources[key] === "environment" ? `${minutesText(data.effective[key])} (تنظیم سرور، بدون تغییر)` : minutesText(built.payload[key])}
+                    </li>
+                  ))}
+                </ul>
+              }
+              confirmLabel="ذخیره"
+              busy={action.busy}
+              error={action.error}
+              onConfirm={() => void submit()}
+              onCancel={() => { setConfirm(false); action.clear(); }}
+            />
+          ) : null}
+        </>
+      ) : null}
+    </LoadGate>
+  );
+}
+
 export default function BotSettings() {
   const { profile } = useAdmin();
   const can = (code: string) => profile.is_owner || profile.permissions.includes(code);
@@ -194,6 +291,7 @@ export default function BotSettings() {
         {can("maintenance.manage") ? <MaintenanceSection /> : null}
         {can("auto_renew.read") ? <AutoRenewSection canManage={can("auto_renew.manage")} /> : null}
         {can("subscriptions.read") ? <ValiditySection /> : null}
+        {can("notification_settings.read") ? <ChatRetentionSection canManage={can("notification_settings.manage")} /> : null}
       </div>
     </>
   );

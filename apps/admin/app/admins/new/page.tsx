@@ -58,7 +58,7 @@ export default function NewAdmin() {
             <Field label="شناسهٔ عددی تلگرام">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setIdentity(null); setMissing(false); }} />
             </Field>
-            <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی</button>
+            <button type="submit" className="btn sm" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی</button>
           </form>
           {missing ? <Notice tone="warn">این شناسه در ربات ثبت نشده است. از فرد بخواهید ابتدا ربات فروشگاه را در تلگرام استارت کند، سپس دوباره تلاش کنید.</Notice> : null}
           {lookup.error ? <Notice>{lookup.error}</Notice> : null}
@@ -85,7 +85,7 @@ export default function NewAdmin() {
                 {role.name}
               </label>
             ))}
-            <button type="button" className="button" onClick={() => setConfirming(true)}>بررسی و تأیید</button>
+            <button type="button" className="btn" onClick={() => setConfirming(true)}>بررسی و تأیید</button>
           </section>
         ) : null}
       </div>

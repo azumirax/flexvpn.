@@ -296,7 +296,7 @@ export function CutoverHolds({ canDecide }: { canDecide: boolean }) {
               {hold.kind !== "purchase" ? <Badge tone="warn">تمدید</Badge> : null}
               <Badge tone={hold.state === "held" ? "warn" : "neutral"}>{HOLD_STATE[hold.state] ?? hold.state}</Badge>
               {hold.subscription_id ? <Link href={`/services/${hold.subscription_id}`}>سرویس تحویل‌شده</Link> : null}
-              {canDecide && hold.state === "held" ? <button type="button" className="button small" onClick={() => setDeciding(hold)}>تصمیم</button> : null}
+              {canDecide && hold.state === "held" ? <button type="button" className="btn sm" onClick={() => setDeciding(hold)}>تصمیم</button> : null}
             </li>
           ))}
         </ul>

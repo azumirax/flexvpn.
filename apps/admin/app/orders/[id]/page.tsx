@@ -84,7 +84,7 @@ function RefundRequest({ order, onDone }: { order: OrderDetail; onDone: () => vo
   };
   return (
     <>
-      <button type="button" className="button ghost small" onClick={() => setOpen(true)}>ثبت درخواست بازپرداخت</button>
+      <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>ثبت درخواست بازپرداخت</button>
       {open ? (
         <ConfirmDialog
           title="ثبت درخواست بازپرداخت"

@@ -86,8 +86,8 @@ export default function Audit() {
           <input type="date" dir="ltr" value={draft.dateTo} onChange={(event) => setDraft({ ...draft, dateTo: event.target.value })} />
         </label>
         <div className="row">
-          <button type="submit" className="button">اعمال فیلتر</button>
-          <button type="button" className="button ghost" onClick={() => apply(EMPTY)}>پاک‌کردن</button>
+          <button type="submit" className="btn">اعمال فیلتر</button>
+          <button type="button" className="btn ghost" onClick={() => apply(EMPTY)}>پاک‌کردن</button>
         </div>
       </form>
       {view === "forbidden" ? (
@@ -116,11 +116,11 @@ export default function Audit() {
             ))}
           </ul>
           <div className="pager">
-            <button type="button" className="button ghost" disabled={page <= 1 || view === "loading"} onClick={() => setPage(page - 1)}>
+            <button type="button" className="btn ghost" disabled={page <= 1 || view === "loading"} onClick={() => setPage(page - 1)}>
               قبلی
             </button>
             <span>صفحهٔ {page.toLocaleString("fa-IR-u-nu-latn")}</span>
-            <button type="button" className="button ghost" disabled={!data.has_more || view === "loading"} onClick={() => setPage(page + 1)}>
+            <button type="button" className="btn ghost" disabled={!data.has_more || view === "loading"} onClick={() => setPage(page + 1)}>
               بعدی
             </button>
           </div>

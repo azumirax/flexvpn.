@@ -68,7 +68,7 @@ function AutoRenewCard({ subscriptionId, canManage }: { subscriptionId: string; 
             </dl>
             {canManage && data.desired_enabled ? (
               <div className="row">
-                <button type="button" className={`button small${paused ? "" : " ghost"}`} onClick={() => setConfirm(true)}>
+                <button type="button" className={`btn sm${paused ? "" : " ghost"}`} onClick={() => setConfirm(true)}>
                   {paused ? "ادامهٔ تمدید خودکار" : "توقف تمدید خودکار"}
                 </button>
               </div>
@@ -161,8 +161,8 @@ export default function ServiceDetail() {
               </dl>
               {canManage && (data.can_disable || data.can_enable) ? (
                 <div className="row">
-                  {data.can_disable ? <button type="button" className="button danger small" onClick={() => open("disable")}>غیرفعال‌سازی سرویس</button> : null}
-                  {data.can_enable ? <button type="button" className="button small" onClick={() => open("enable")}>فعال‌سازی مجدد</button> : null}
+                  {data.can_disable ? <button type="button" className="btn danger sm" onClick={() => open("disable")}>غیرفعال‌سازی سرویس</button> : null}
+                  {data.can_enable ? <button type="button" className="btn sm" onClick={() => open("enable")}>فعال‌سازی مجدد</button> : null}
                 </div>
               ) : null}
               {data.pending_operation ? <Notice tone="warn">یک عملیات روی این سرویس در حال انجام است؛ تا پایان آن عملیات جدیدی ثبت نمی‌شود.</Notice> : null}

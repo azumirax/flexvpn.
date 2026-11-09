@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
 
+import { LatinDigits } from "../components/latin-digits";
 import { PlatformProvider } from "../components/platform";
 import { SessionProvider } from "../components/session";
 import { ThemeProvider } from "../components/theme";
@@ -44,6 +45,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <PlatformProvider>
           <ThemeProvider>
             <SessionProvider>{children}</SessionProvider>
+            <LatinDigits />
           </ThemeProvider>
         </PlatformProvider>
       </body>

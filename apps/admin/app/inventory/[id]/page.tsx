@@ -103,7 +103,7 @@ export default function InventoryDetail() {
                   تمدید هم از موجودی کم کند
                 </label>
                 <p className="muted">پیش‌فرض خاموش است: فقط خرید جدید (و ساخت دستی) یک واحد مصرف می‌کند. در صورت روشن‌بودن، تمدید عادی، هدیه و خودکار هم می‌شمارند.</p>
-                <button type="submit" className="button" disabled={!valid || action.busy}>بررسی و ثبت</button>
+                <button type="submit" className="btn" disabled={!valid || action.busy}>بررسی و ثبت</button>
               </form>
             ) : null}
             <section className="card list">

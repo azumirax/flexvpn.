@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
-import { BackLink, CustomerName, Money, useCan, type CustomerRef } from "../../../components/finance";
+import { EmptyLine, Ledger, Masthead, Pill, Region, Row } from "../../../components/console";
+import { CustomerName, Money, useCan, type CustomerRef } from "../../../components/finance";
+import { Icon } from "../../../components/icons";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useUnsavedGuard } from "../../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
@@ -18,7 +20,16 @@ interface WalletDetail {
   cash: Balance;
   promotional: Balance;
   holds: { order_id: string; source: string; amount_rial: number; created_at: string }[];
-  events: { id: string; action: string; reason: string; details: Record<string, unknown>; created_at: string }[];
+  events: WalletEvent[];
+}
+interface WalletEvent {
+  id: string;
+  action: string;
+  reason: string;
+  details: Record<string, unknown>;
+  created_at: string;
+  // G5: set on a manual grant that was reversed; the reversal is its own event.
+  reversed_by_event_id?: string | null;
 }
 interface Grant { id: string; amount_rial: number; remaining_rial: number; source: string; reason: string; expires_at: string | null }
 
@@ -64,7 +75,7 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
     }
   };
   return (
-    <section className="card stack">
+    <section className="formcard">
       <h2>تغییر موجودی <HelpTip title="تغییر مجاز موجودی" text="فقط افزایش اعتبار یا صفرکردن ممکن است؛ بازنویسی مستقیم موجودی وجود ندارد. ساخت سرویس دستی هیچ کسری از کیف پول ندارد." /></h2>
       <div className="field-grid">
         <Field label="نوع عملیات">
@@ -92,8 +103,8 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
       </div>
       <Field label="دلیل (لازم)"><input value={form.reason} maxLength={1000} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
       {problem ? <Notice>{problem}</Notice> : null}
-      <div className="row">
-        <button type="button" className={`button small${grant ? "" : " danger"}`} disabled={action.busy} onClick={open}>{WALLET_ACTIONS[form.action]}</button>
+      <div className="form-actions">
+        <button type="button" className={`btn sm${grant ? "" : " danger"}`} disabled={action.busy} onClick={open}>{WALLET_ACTIONS[form.action]}</button>
       </div>
       {confirm ? (
         <ConfirmDialog
@@ -111,16 +122,64 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
   );
 }
 
-function BalanceCard({ title, value }: { title: string; value: Balance }) {
+// G5 (spec §6.3): reverse one mistaken manual cash or promotional grant exactly and completely,
+// as a new balanced entry. The backend refuses an ineligible or repeated reversal with a 409
+// (already_reversed, grant_expired, grant_used, insufficient_balance, adjustment_unavailable).
+const REVERSIBLE: Record<string, { permission: string; source: string }> = {
+  cash_grant: { permission: "wallet_admin.adjust", source: "موجودی نقدی" },
+  promotional_grant: { permission: "promotional.grant", source: "اعتبار هدیه" },
+};
+
+function ReverseGrant({ event, amount, onDone }: { event: WalletEvent; amount: number | undefined; onDone: () => void }) {
+  const action = useAction();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const kind = REVERSIBLE[event.action];
+  const submit = async () => {
+    if (!reason.trim()) return;
+    const result = await action.run("POST", `/api/admin/customer-controls/wallet-adjustments/${event.id}/reverse`, { reason: reason.trim() });
+    if (result.ok) {
+      setOpen(false);
+      setReason("");
+      onDone();
+    } else if (result.reason === "conflict") onDone();
+  };
   return (
-    <section className="card">
-      <h2>{title}</h2>
-      <dl className="facts">
-        <dt>قابل استفاده</dt><dd><strong><Money rial={value.available_rial} /></strong></dd>
-        <dt>رزرو برای سفارش باز</dt><dd><Money rial={value.held_rial} /></dd>
-        <dt>مانده در دفتر کل</dt><dd><Money rial={value.posted_rial} /></dd>
-      </dl>
-    </section>
+    <>
+      <button type="button" className="btn risk sm" onClick={() => { action.clear(); setReason(""); setOpen(true); }}>برگشت این اعتبار</button>
+      {open ? (
+        <ConfirmDialog
+          title="برگشت این اعتبار"
+          summary={
+            <>
+              <p>
+                {typeof amount === "number" ? <>مبلغ <Money rial={amount} /> </> : "تمام مبلغ "}
+                که در {dateTime(event.created_at)} به {kind.source} اضافه شده بود، به‌طور کامل برگشت می‌خورد.
+              </p>
+              <p className="muted">یک سند حسابداری جدید ثبت می‌شود و سابقهٔ اعتبار اصلی حذف نمی‌شود. اگر بخشی از این اعتبار خرج یا رزرو شده باشد، برگشت انجام نمی‌شود.</p>
+            </>
+          }
+          confirmLabel="برگشت اعتبار"
+          danger
+          busy={action.busy || !reason.trim()}
+          error={action.error}
+          onConfirm={() => void submit()}
+          onCancel={() => { setOpen(false); action.clear(); }}
+        >
+          <Field label="دلیل (لازم)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        </ConfirmDialog>
+      ) : null}
+    </>
+  );
+}
+
+function BalanceTile({ title, value, slab }: { title: string; value: Balance; slab?: boolean }) {
+  return (
+    <div className={`balance${slab ? " slab" : ""}`}>
+      <span>{title} · قابل استفاده</span>
+      <strong><Money rial={value.available_rial} /></strong>
+      <span>رزرو برای سفارش باز <Money rial={value.held_rial} /> · مانده در دفتر کل <Money rial={value.posted_rial} /></span>
+    </div>
   );
 }
 
@@ -133,70 +192,95 @@ export default function WalletPage() {
     reload();
     grants.reload();
   };
+  const amountOf = (event: WalletEvent) => (event.details.amount_rial ?? event.details.cash_rial ?? event.details.promotional_rial) as number | undefined;
   return (
-    <>
-      <BackLink href="/wallets">بازگشت به کیف پول کاربران</BackLink>
-      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
-        {data ? (
-          <div className="stack">
-            <h1>کیف پول <CustomerName customer={data.customer} /></h1>
-            <div className="split">
-              <BalanceCard title="موجودی نقدی" value={data.cash} />
-              <BalanceCard title="اعتبار هدیه" value={data.promotional} />
-            </div>
-            <Adjust wallet={data} userId={id} onDone={refresh} />
-            {data.holds.length ? (
-              <section className="card list">
-                <h2>مبالغ رزروشده</h2>
-                <ul className="list-plain">
-                  {data.holds.map((hold) => (
-                    <li key={`${hold.order_id}-${hold.source}`} className="row">
-                      <Money rial={hold.amount_rial} />
-                      <span>{hold.source === "cash" ? "نقدی" : "هدیه"}</span>
-                      {can("orders.read") ? <Link href={`/orders/${hold.order_id}`}>سفارش</Link> : null}
-                      <span className="muted">{dateTime(hold.created_at)}</span>
-                    </li>
+    <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
+      {data ? (
+        <div className="stack">
+          <Masthead title={<>کیف پول <CustomerName customer={data.customer} /></>} lede="موجودی نقدی و اعتبار هدیه، تغییر مجاز موجودی و سابقهٔ هر تغییر. افزایش و برگشت اعتبار با سند حسابداری ثبت می‌شود." />
+          <div className="balances">
+            <BalanceTile title="موجودی نقدی" value={data.cash} slab />
+            <BalanceTile title="اعتبار هدیه" value={data.promotional} />
+          </div>
+          <Adjust wallet={data} userId={id} onDone={refresh} />
+          {data.holds.length ? (
+            <Region title="مبالغ رزروشده">
+              <Ledger label="مبالغ رزروشده">
+                {data.holds.map((hold) => (
+                  <Row
+                    key={`${hold.order_id}-${hold.source}`}
+                    href={can("orders.read") ? `/orders/${hold.order_id}` : undefined}
+                    lead={<Icon name="clock" size={18} />}
+                    title={<Money rial={hold.amount_rial} />}
+                    sub={`${hold.source === "cash" ? "نقدی" : "هدیه"} · ${dateTime(hold.created_at)}`}
+                    status={can("orders.read") ? <Pill>سفارش</Pill> : null}
+                  />
+                ))}
+              </Ledger>
+            </Region>
+          ) : null}
+          {can("promotional.read") ? (
+            <Region title="اعتبارهای هدیه">
+              {grants.data?.length === 0 ? <EmptyLine glyph="dot">اعتبار هدیه‌ای ثبت نشده است.</EmptyLine> : null}
+              {grants.data?.length ? (
+                <Ledger label="اعتبارهای هدیه">
+                  {grants.data.map((grant) => (
+                    <Row
+                      key={grant.id}
+                      lead={<Icon name="discount" size={18} />}
+                      title={<Money rial={grant.amount_rial} />}
+                      sub={`${grant.expires_at ? `انقضا ${dateTime(grant.expires_at)}` : "بدون انقضا"} · ${grant.reason}`}
+                      status={<><Pill tone="info">مانده <Money rial={grant.remaining_rial} /></Pill><Badge>{label(GRANT_SOURCE, grant.source)}</Badge></>}
+                    />
                   ))}
-                </ul>
-              </section>
-            ) : null}
-            {can("promotional.read") ? (
-              <section className="card list">
-                <h2>اعتبارهای هدیه</h2>
-                {grants.data?.length === 0 ? <p className="muted">اعتبار هدیه‌ای ثبت نشده است.</p> : null}
-                <ul className="list-plain">
-                  {grants.data?.map((grant) => (
-                    <li key={grant.id} className="row">
-                      <strong><Money rial={grant.amount_rial} /></strong>
-                      <span>مانده: <Money rial={grant.remaining_rial} /></span>
-                      <Badge>{label(GRANT_SOURCE, grant.source)}</Badge>
-                      <span className="muted">{grant.expires_at ? `انقضا ${dateTime(grant.expires_at)}` : "بدون انقضا"} · {grant.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
-            <section className="card list">
-              <h2>سوابق تغییر موجودی</h2>
-              {data.events.length === 0 ? <p className="muted">تغییری ثبت نشده است.</p> : null}
-              <ul className="list-plain">
+                </Ledger>
+              ) : null}
+            </Region>
+          ) : null}
+          <Region title="سوابق تغییر موجودی">
+            {data.events.length === 0 ? <EmptyLine glyph="dot">تغییری ثبت نشده است.</EmptyLine> : null}
+            {data.events.length ? (
+              <Ledger label="سوابق تغییر موجودی">
                 {data.events.map((event) => {
                   const entry = (event.details.journal_entry_id ?? event.details.cash_journal_entry_id) as string | undefined;
-                  const amount = (event.details.amount_rial ?? event.details.cash_rial ?? event.details.promotional_rial) as number | undefined;
+                  const amount = amountOf(event);
+                  const reversible = REVERSIBLE[event.action];
+                  const reversal = event.reversed_by_event_id ? data.events.find((other) => other.id === event.reversed_by_event_id) : undefined;
+                  const reverses = event.action === "grant_reversal" ? data.events.find((other) => other.id === event.details.reverses_event_id) : undefined;
                   return (
-                    <li key={event.id} className="row">
-                      <strong>{label(WALLET_ACTIONS, event.action)}</strong>
-                      {typeof amount === "number" ? <Money rial={amount} /> : null}
-                      <span className="muted">{event.reason} · {dateTime(event.created_at)}</span>
-                      {entry && can("wallet_admin.read") ? <Link href={`/finance/journal/${entry}`}>سند</Link> : null}
-                    </li>
+                    <Row
+                      key={event.id}
+                      id={`event-${event.id}`}
+                      tone={event.reversed_by_event_id ? "quiet" : undefined}
+                      lead={<Icon name={event.action === "grant_reversal" ? "refund" : "wallet"} size={18} />}
+                      title={<>{label(WALLET_ACTIONS, event.action)}{typeof amount === "number" ? <> · <Money rial={amount} /></> : null}</>}
+                      sub={
+                        <>
+                          {event.reason} · {dateTime(event.created_at)}
+                          {reverses ? <> · برگشتِ «{label(WALLET_ACTIONS, reverses.action)}» ثبت‌شده در <a href={`#event-${reverses.id}`}>{dateTime(reverses.created_at)}</a></> : null}
+                        </>
+                      }
+                      status={
+                        event.reversed_by_event_id ? (
+                          <Pill>برگشت‌خورده{reversal ? <> · <a href={`#event-${reversal.id}`}>{dateTime(reversal.created_at)}</a></> : null}</Pill>
+                        ) : null
+                      }
+                      trail={
+                        (entry && can("wallet_admin.read")) || (reversible && !event.reversed_by_event_id && can(reversible.permission)) ? (
+                          <>
+                            {reversible && !event.reversed_by_event_id && can(reversible.permission) ? <ReverseGrant event={event} amount={amount} onDone={refresh} /> : null}
+                            {entry && can("wallet_admin.read") ? <Link className="btn quiet sm" href={`/finance/journal/${entry}`}>سند</Link> : null}
+                          </>
+                        ) : null
+                      }
+                    />
                   );
                 })}
-              </ul>
-            </section>
-          </div>
-        ) : null}
-      </LoadGate>
-    </>
+              </Ledger>
+            ) : null}
+          </Region>
+        </div>
+      ) : null}
+    </LoadGate>
   );
 }

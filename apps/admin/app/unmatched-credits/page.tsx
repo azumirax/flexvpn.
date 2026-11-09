@@ -123,7 +123,7 @@ function ReconcileDialog({ credit, onDone, onCancel }: { credit: Credit; onDone:
       <Field label="شناسهٔ عددی تلگرام مشتری">
         <span className="row">
           <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); }} />
-          <button type="button" className="button ghost small" onClick={() => void find()}>یافتن</button>
+          <button type="button" className="btn ghost sm" onClick={() => void find()}>یافتن</button>
         </span>
       </Field>
       {lookup ? <Notice>{lookup}</Notice> : null}
@@ -227,10 +227,10 @@ export default function UnmatchedCredits() {
                   ) : null}
                   <div className="row">
                     {can("payment_review.reject") ? (
-                      <button type="button" className="button ghost small" onClick={() => setNoting(credit)}>یادداشت / بررسی شد</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setNoting(credit)}>یادداشت / بررسی شد</button>
                     ) : null}
                     {can("payment_review.cash_credit") && credit.reconcilable && credit.amount_rial ? (
-                      <button type="button" className="button small" onClick={() => setCrediting(credit)}>واریز به کیف پول نقدی مشتری</button>
+                      <button type="button" className="btn sm" onClick={() => setCrediting(credit)}>واریز به کیف پول نقدی مشتری</button>
                     ) : null}
                   </div>
                 </li>

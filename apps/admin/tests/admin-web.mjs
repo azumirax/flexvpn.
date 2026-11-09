@@ -5,7 +5,7 @@ import http from "node:http";
 import { AUDIT_ACTIONS, actionLabel, actorLabel, auditQuery } from "../lib/audit.ts";
 import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
-import { isStale, label, SERVICE_STATES } from "../lib/format.ts";
+import { isStale, label, latinDigits, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
@@ -19,6 +19,8 @@ import { cardNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
 import { archiveQuery, BLOCKER_TEXT, COUNT_LABELS, countLines, EFFECT_LABELS, effectLines, matchesArchiveFilter, reasonProblem } from "../lib/removal.ts";
 import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
+import { giftFiltersFrom, giftsPath, giftTone } from "../lib/gifts.ts";
+import { buildRetention, minutesText, retentionForm } from "../lib/chat-retention.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
 import { archivePhrase, capabilityLabel, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, cutoverLines, groupsSnapshot, readStatus, SECRET_SLOT_REFS, slotRef, writeStatus } from "../lib/providers.ts";
@@ -1161,6 +1163,41 @@ let proxyMode = "ok";
 let supportMode = "png";
 let b3Mode = "csv";
 
+// G13: gift list filters accept customer user ids only; deep links from the customer page.
+{
+  const id = "00000000-0000-4000-8000-000000000001";
+  assert.equal(giftsPath({ purchaser: "", beneficiary: "", page: 1 }), "/api/admin/gifts?limit=25&offset=0");
+  assert.equal(giftsPath({ purchaser: id, beneficiary: "x;drop", page: 3 }), `/api/admin/gifts?limit=25&offset=50&purchaser_user_id=${id}`);
+  assert.deepEqual(giftFiltersFrom(new URLSearchParams(`beneficiary=${id}&purchaser=not-a-uuid`)), { purchaser: "", beneficiary: id, page: 1 });
+  assert.equal(giftTone("succeeded"), "good");
+  assert.equal(giftTone("manual_review"), "warn");
+  assert.ok(canAccess(ADMIN_ROUTES.find((r) => r.path === "/gifts"), ["gifts.read"]));
+  assert.ok(!canAccess(ADMIN_ROUTES.find((r) => r.path === "/gifts"), ["orders.read"]));
+  assert.ok(canOpen(`/gifts/${id}`, ["gifts.read"]));
+}
+
+// Stage 5E: retention edits whole minutes within the server's limits; an environment-fixed value
+// is never taken from the form and keeps the published panel value (or the default).
+{
+  const data = {
+    effective: { short_seconds: 600, status_seconds: 7200, rejection_seconds: 3600 },
+    sources: { short_seconds: "default", status_seconds: "environment", rejection_seconds: "panel" },
+    panel: { rejection_seconds: 3600 },
+    revision: null,
+    limits: { short_seconds: [60, 3600], status_seconds: [600, 165600], rejection_seconds: [600, 165600] },
+  };
+  const form = retentionForm(data);
+  assert.deepEqual(form, { short_seconds: "10", status_seconds: "120", rejection_seconds: "60" });
+  const built = buildRetention({ ...form, short_seconds: "۱۵", status_seconds: "999" }, data);
+  assert.deepEqual(built, { ok: true, payload: { short_seconds: 900, status_seconds: 10800, rejection_seconds: 3600 } });
+  assert.equal(buildRetention({ ...form, short_seconds: "0" }, data).ok, false);
+  assert.equal(buildRetention({ ...form, rejection_seconds: "2761" }, data).ok, false);
+  assert.equal(buildRetention({ ...form, rejection_seconds: "2760" }, data).ok, true);
+  assert.equal(buildRetention({ ...form, short_seconds: "1.5" }, data).ok, false);
+  assert.equal(minutesText(10800), "3 ساعت");
+  assert.equal(minutesText(5400), "1 ساعت و 30 دقیقه");
+}
+
 // Issue #89 / spec §1.4: every visible digit in the Admin is Latin 0-9. Formatting uses the
 // Latin-digit locale (Jalali dates keep their calendar), and Persian or Arabic-Indic digits
 // appear in sources only where input is normalized (parsers accept what an admin types).
@@ -1187,6 +1224,10 @@ let b3Mode = "csv";
     });
   }
   assert.equal(formatTomanExact(123_456_5), "123,456.5 تومان");
+  // Digits inside data (admin-typed plan names, customer and backend text) are shown as 0-9.
+  assert.equal(latinDigits("پلن ۳۰ روزه — ۱۰۰ گیگ"), "پلن 30 روزه — 100 گیگ");
+  assert.equal(latinDigits("١٬٢٣٤ ٥٫٦"), "1,234 5.6");
+  assert.equal(latinDigits("ABC-123 ٪"), "ABC-123 ٪");
   assert.equal((1234567).toLocaleString("fa-IR-u-nu-latn"), "1,234,567");
   assert.match(new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" }), /^1405\/\d+\/\d+$/);
 }

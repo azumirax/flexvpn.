@@ -3,15 +3,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { Icon, type Glyph } from "./icons";
+import { DotGlyph } from "./dots";
 import { useFocusTrap, useLayer } from "./layers";
 
 export { Icon, type Glyph };
 
 export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
-    <div className="skeleton" aria-hidden="true">
+    <div className="ghostrows" aria-hidden="true">
       {Array.from({ length: lines }, (_, index) => (
-        <span key={index} style={{ width: `${95 - index * 12}%` }} />
+        <span key={index}><i /><b style={{ width: `${88 - index * 11}%` }} /></span>
       ))}
     </div>
   );
@@ -26,14 +27,16 @@ export interface StateProps {
 
 export function StateCard({ icon = "info", title, text, action }: StateProps) {
   return (
-    <section className="state card" role="status">
-      <span className="state-icon">
-        <Icon name={icon} size={30} />
+    <section className="statebox" role="status">
+      <span className="statebox-icon">
+        <Icon name={icon} size={24} />
       </span>
-      <h2>{title}</h2>
-      {text ? <p>{text}</p> : null}
+      <div className="statebox-text">
+        <h2>{title}</h2>
+        {text ? <p>{text}</p> : null}
+      </div>
       {action ? (
-        <button type="button" className="button" onClick={action.onClick}>
+        <button type="button" className="btn" onClick={action.onClick}>
           {action.label}
         </button>
       ) : null}
@@ -96,7 +99,7 @@ export function HelpTip({ title, text, warning }: { title: string; text: string;
         <Icon name="info" size={18} />
       </button>
       {open ? (
-        <span id={id} role="note" className="help-pop card">
+        <span id={id} role="note" className="help-pop">
           <strong>{title}</strong>
           <span>{text}</span>
           {warning ? <span className="warn">{warning}</span> : null}
@@ -107,13 +110,19 @@ export function HelpTip({ title, text, warning }: { title: string; text: string;
 }
 
 export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "good" | "warn" | "bad"; children: ReactNode }) {
-  return <span className={`badge ${tone}`}>{children}</span>;
+  return (
+    <span className={`pill ${tone}`}>
+      <span className="pill-dot" aria-hidden="true" />
+      {children}
+    </span>
+  );
 }
 
 export function Notice({ tone = "bad", children }: { tone?: "bad" | "good" | "warn"; children: ReactNode }) {
   return (
-    <p className={`notice ${tone}`} role={tone === "bad" ? "alert" : "status"}>
-      {children}
+    <p className={`note ${tone}`} role={tone === "bad" ? "alert" : "status"}>
+      <DotGlyph name={tone === "good" ? "check" : "alert"} size={14} />
+      <span>{children}</span>
     </p>
   );
 }
@@ -161,13 +170,13 @@ export function Pager({
   const last = Math.max(1, Math.ceil(total / pageSize));
   return (
     <div className="pager">
-      <button type="button" className="button ghost" disabled={page <= 1 || busy} onClick={() => onPage(page - 1)}>
+      <button type="button" className="btn ghost sm" disabled={page <= 1 || busy} onClick={() => onPage(page - 1)}>
         قبلی
       </button>
       <span>
         صفحهٔ {page.toLocaleString("fa-IR-u-nu-latn")} از {last.toLocaleString("fa-IR-u-nu-latn")} · {total.toLocaleString("fa-IR-u-nu-latn")} مورد
       </span>
-      <button type="button" className="button ghost" disabled={page >= last || busy} onClick={() => onPage(page + 1)}>
+      <button type="button" className="btn ghost sm" disabled={page >= last || busy} onClick={() => onPage(page + 1)}>
         بعدی
       </button>
     </div>
@@ -198,7 +207,7 @@ export function LoadGate({
   }
   if (status === "loading") {
     return (
-      <section className="card" aria-busy="true">
+      <section className="ghostblock" aria-busy="true" aria-label="در حال بارگذاری">
         <Skeleton lines={4} />
       </section>
     );
@@ -240,17 +249,20 @@ export function ConfirmDialog({
     if (!latest.current.busy) dismiss();
   };
   return (
-    <div className="overlay" role="presentation">
-      <div ref={box} className="dialog card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <h2 id={titleId}>{title}</h2>
+    <div className="overlay dialog-overlay" role="presentation">
+      <div ref={box} className="dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} data-danger={danger || undefined}>
+        <div className="dialog-head">
+          <DotGlyph name={danger ? "alert" : "dot"} size={16} className={danger ? "accent" : undefined} />
+          <h2 id={titleId}>{title}</h2>
+        </div>
         <div className="dialog-body">{summary}</div>
-        {children}
+        {children ? <div className="dialog-fields">{children}</div> : null}
         {error ? <Notice>{error}</Notice> : null}
-        <div className="row end">
-          <button type="button" className="button ghost" data-autofocus onClick={cancel} disabled={busy}>
+        <div className="dialog-actions">
+          <button type="button" className="btn ghost" data-autofocus onClick={cancel} disabled={busy}>
             انصراف
           </button>
-          <button type="button" className={`button${danger ? " danger" : ""}`} onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>
+          <button type="button" className={`btn${danger ? " danger" : ""}`} onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>
             {busy ? <><span className="spinner" aria-hidden="true" />در حال انجام…</> : confirmLabel}
           </button>
         </div>
@@ -273,23 +285,23 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="page-header">
-      <div>
+    <header className="masthead">
+      <div className="masthead-text">
         <h1>
           {title}
           {help ? <HelpTip {...help} /> : null}
         </h1>
-        {subtitle ? <p>{subtitle}</p> : null}
+        {subtitle ? <p className="lede">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="page-actions">{actions}</div> : null}
+      {actions ? <div className="masthead-actions">{actions}</div> : null}
     </header>
   );
 }
 
 export function StatusChip({ tone = "neutral", children }: { tone?: "neutral" | "good" | "warn" | "bad" | "info"; children: ReactNode }) {
   return (
-    <span className={`chip ${tone}`}>
-      <span className="dot" aria-hidden="true" />
+    <span className={`pill ${tone}`}>
+      <span className="pill-dot" aria-hidden="true" />
       {children}
     </span>
   );
@@ -332,7 +344,7 @@ export function CopyValue({ value, label }: { value: string; label: string }) {
   return (
     <span className="copy">
       <bdi dir="ltr" ref={text} className="wrap-anywhere">{value}</bdi>
-      <button type="button" className="icon-button" aria-label={`کپی ${label}`} title={done ? "کپی شد" : `کپی ${label}`} onClick={() => void copy()}>
+      <button type="button" className="icon-btn sm" aria-label={`کپی ${label}`} title={done ? "کپی شد" : `کپی ${label}`} onClick={() => void copy()}>
         <Icon name={done ? "check" : "copy"} size={17} />
       </button>
       <span className="visually-hidden" role="status">{done ? "کپی شد" : ""}</span>
@@ -342,10 +354,12 @@ export function CopyValue({ value, label }: { value: string; label: string }) {
 
 export function EmptyState({ title, text, action }: { title: string; text?: string; action?: ReactNode }) {
   return (
-    <section className="card state compact" role="status">
-      <span className="state-icon"><Icon name="check" size={26} /></span>
-      <h2>{title}</h2>
-      {text ? <p>{text}</p> : null}
+    <section className="statebox compact" role="status">
+      <span className="statebox-icon"><DotGlyph name="check" size={18} /></span>
+      <div className="statebox-text">
+        <h2>{title}</h2>
+        {text ? <p>{text}</p> : null}
+      </div>
       {action}
     </section>
   );
@@ -353,10 +367,8 @@ export function EmptyState({ title, text, action }: { title: string; text?: stri
 
 export function SkeletonCards({ count = 3 }: { count?: number }) {
   return (
-    <div className="grid-cards" aria-busy="true" aria-label="در حال بارگذاری">
-      {Array.from({ length: count }, (_, index) => (
-        <div key={index} className="card"><Skeleton lines={2} /></div>
-      ))}
+    <div className="ghostblock" aria-busy="true" aria-label="در حال بارگذاری">
+      <Skeleton lines={count} />
     </div>
   );
 }

@@ -106,9 +106,9 @@ function RunRow({ run, canManage, canRestore, newest, onChanged }: { run: Backup
       {excluded.length ? <span className="muted">مستثنا: {excluded.map(([key, count]) => `${label(EXCLUDED, key)} (${fa(count)})`).join("، ")}</span> : null}
       {run.state === "succeeded" ? (
         <div className="row">
-          {canManage ? <a className="button ghost" href={`/api/backups/${run.id}/download`} download>دانلود ZIP</a> : null}
-          {canRestore ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => void verify()}>{action.busy ? "در حال بررسی…" : "اعتبارسنجی برای بازیابی"}</button> : null}
-          {canManage && !newest ? <button type="button" className="button ghost" onClick={() => { setTyped(""); setDeleting(true); }}>حذف</button> : null}
+          {canManage ? <a className="btn ghost" href={`/api/backups/${run.id}/download`} download>دانلود ZIP</a> : null}
+          {canRestore ? <button type="button" className="btn ghost" disabled={action.busy} onClick={() => void verify()}>{action.busy ? "در حال بررسی…" : "اعتبارسنجی برای بازیابی"}</button> : null}
+          {canManage && !newest ? <button type="button" className="btn ghost" onClick={() => { setTyped(""); setDeleting(true); }}>حذف</button> : null}
         </div>
       ) : null}
       {verification ? (
@@ -162,8 +162,8 @@ export default function Backups() {
         subtitle="فایل ZIP شامل نسخهٔ کامل پایگاه‌داده و فایل‌های خصوصی لازم با فهرست چک‌سام. فایل رمز ندارد؛ فقط در مسیر خصوصی سرور و با دسترسی مالک قابل دریافت است."
         actions={
           <>
-            <button type="button" className="button ghost" onClick={load.reload}>به‌روزرسانی</button>
-            {can("backups.manage") ? <button type="button" className="button" disabled={busy || action.busy} onClick={() => void start()}>{busy ? "پشتیبان در جریان است" : "پشتیبان‌گیری الان"}</button> : null}
+            <button type="button" className="btn ghost" onClick={load.reload}>به‌روزرسانی</button>
+            {can("backups.manage") ? <button type="button" className="btn" disabled={busy || action.busy} onClick={() => void start()}>{busy ? "پشتیبان در جریان است" : "پشتیبان‌گیری الان"}</button> : null}
           </>
         }
       />

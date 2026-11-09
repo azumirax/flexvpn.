@@ -57,7 +57,7 @@ export default function TestOffers() {
           پلن‌های تست{" "}
           <HelpTip title="پلن تست" text="هر پلن تست یک تعریف مستقل است و هر کاربر به‌طور پیش‌فرض یک بار از هر پلن استفاده می‌کند. مدت را می‌توان ساعتی تعیین کرد." />
         </h1>
-        {canManage ? <button type="button" className="button small" onClick={() => setCreating(true)}>پلن تست جدید</button> : null}
+        {canManage ? <button type="button" className="btn sm" onClick={() => setCreating(true)}>پلن تست جدید</button> : null}
       </div>
       {creating ? (
         <form className="card stack" onSubmit={(event) => { event.preventDefault(); void create(); }}>
@@ -85,8 +85,8 @@ export default function TestOffers() {
           {!built.ok && form.name ? <p className="muted">{built.error}</p> : null}
           {action.error ? <Notice>{action.error}</Notice> : null}
           <div className="row">
-            <button type="submit" className="button small" disabled={!built.ok || action.busy}>ایجاد</button>
-            <button type="button" className="button ghost small" onClick={() => setCreating(false)}>انصراف</button>
+            <button type="submit" className="btn sm" disabled={!built.ok || action.busy}>ایجاد</button>
+            <button type="button" className="btn ghost sm" onClick={() => setCreating(false)}>انصراف</button>
           </div>
         </form>
       ) : null}

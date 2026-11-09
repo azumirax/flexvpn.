@@ -38,7 +38,7 @@ export function ReviewQueue({ selected, compact }: { selected?: string; compact?
       <div className="bank-tools">
         <Segmented
           label="وضعیت بررسی"
-          options={[["pending", "در انتظار تصمیم"], ["decided", "تصمیم‌گرفته"]] as const}
+          options={[["pending", "در انتظار تصمیم"], ["decided", "تصمیم‌گرفته‌شده"]] as const}
           value={view.state}
           onChange={(state) => setView({ state, page: 1 })}
           counts={view.state === "pending" && data ? { pending: data.total } : undefined}

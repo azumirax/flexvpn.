@@ -1,0 +1,18 @@
+{
+ "*": {},
+ "/catalog": {
+  "دسته‌ها": "The archive filter select became the segmented filter «فعال و غیرفعال / فعال / غیرفعال / بایگانی» (same four values, components/remove-dialog.tsx ArchiveFilterSelect)."
+ },
+ "/banks": {
+  "کارت‌ها": "The card archive filter select became the segmented filter with the same four values."
+ },
+ "/broadcasts/00000000-0000-4000-8000-000000000800": {
+  "/broadcasts?tab=history": "The in-page «بازگشت» link moved to the shell (header Back on phones, breadcrumb Back and parent link on desktop), which uses the same history-aware Back."
+ },
+ "/wallet-settings": {
+  "راهنما: مبالغ پیشنهادی": "Help text is now shown inline under the setting (settings row hint) instead of behind a help button.",
+  "راهنما: مکث مطالعه": "Help text is now the setting group's description.",
+  "راهنما: پرداخت موفق": "Help text is now shown inline under the setting.",
+  "راهنما: کیف پول": "Help text is now the setting group's description."
+ }
+}

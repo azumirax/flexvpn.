@@ -3,11 +3,11 @@
 import { useEffect, useState } from "react";
 
 import { useAction, useLoad } from "../../components/hooks";
+import { MediaLibrary } from "../../components/media-library";
 import { useAdmin } from "../../components/session";
 import { useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
 import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "../../components/ui";
-import { AssetUploader } from "../../components/assets";
 import { contentProblem, type Asset, type ContentState, type TextSlot } from "../../lib/b3";
 import { dateTime } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
@@ -49,9 +49,9 @@ function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; re
       {preview !== null ? <div className="tg-preview"><div className="tg-message" dir="auto">{preview || "— (خالی؛ در ربات نمایش داده نمی‌شود)"}</div></div> : null}
       {action.error ? <Notice>{action.error}</Notice> : null}
       <div className="row">
-        <button type="button" className="button" disabled={!dirty || Boolean(problem) || action.busy} onClick={() => void save(text)}>ذخیره</button>
-        <button type="button" className="button ghost" disabled={Boolean(problem) || action.busy} onClick={() => void check()}>پیش‌نمایش سرور</button>
-        {slot.override !== null ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => setRestoring(true)}>بازگردانی پیش‌فرض</button> : null}
+        <button type="button" className="btn" disabled={!dirty || Boolean(problem) || action.busy} onClick={() => void save(text)}>ذخیره</button>
+        <button type="button" className="btn ghost" disabled={Boolean(problem) || action.busy} onClick={() => void check()}>پیش‌نمایش سرور</button>
+        {slot.override !== null ? <button type="button" className="btn ghost" disabled={action.busy} onClick={() => setRestoring(true)}>بازگردانی پیش‌فرض</button> : null}
       </div>
       {restoring ? (
         <ConfirmDialog
@@ -80,15 +80,7 @@ function Banners({ state, onChanged }: { state: ContentState; onChanged: () => v
       onChanged();
     } else if (!result.ok && result.code === "stale") onChanged();
   };
-  const [archiving, setArchiving] = useState<Asset | null>(null);
-  const archive = async (id: string) => {
-    const result = await action.run("POST", `/api/admin/assets/${id}/archive`);
-    if (result.ok) {
-      setArchiving(null);
-      assets.reload();
-    }
-  };
-  const used = new Set(Object.values(state.banners).filter(Boolean));
+  const used = new Set(Object.values(state.banners).filter((value): value is string => Boolean(value)));
   return (
     <section className="card stack">
       <h2>بنرهای ربات</h2>
@@ -102,30 +94,8 @@ function Banners({ state, onChanged }: { state: ContentState; onChanged: () => v
         </Field>
       ))}
       {action.error ? <Notice>{action.error}</Notice> : null}
-      <LoadGate status={assets.status} onRetry={assets.reload}>
-        <div className="asset-grid">
-          {(assets.data ?? []).map((asset) => (
-            <figure key={asset.id} className="card stack tight">
-              {/* eslint-disable-next-line @next/next/no-img-element -- private, authorized no-store relay */}
-              <img className="asset-thumb" src={`/api/assets/${asset.id}`} alt={asset.label} loading="lazy" />
-              <figcaption className="muted">{asset.label} · {asset.width}×{asset.height} · {dateTime(asset.created_at)}</figcaption>
-              {!used.has(asset.id) ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => setArchiving(asset)}>بایگانی</button> : <span className="muted">در حال استفاده</span>}
-            </figure>
-          ))}
-        </div>
-      </LoadGate>
-      <AssetUploader purpose="banner" onUploaded={assets.reload} />
-      {archiving ? (
-        <ConfirmDialog
-          title="بایگانی تصویر"
-          summary={`تصویر «${archiving.label}» از فهرست انتخاب بنر کنار گذاشته می‌شود.`}
-          confirmLabel="بایگانی"
-          busy={action.busy}
-          error={action.error}
-          onConfirm={() => void archive(archiving.id)}
-          onCancel={() => { setArchiving(null); action.clear(); }}
-        />
-      ) : null}
+      <h3>کتابخانهٔ تصاویر بنر</h3>
+      <MediaLibrary purpose="banner" used={used} onChanged={assets.reload} />
     </section>
   );
 }

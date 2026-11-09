@@ -85,11 +85,11 @@ export default function AdminDetail() {
               {data.removed_at ? <Notice tone="warn">این ادمین حذف شده است. برای برگرداندن، او را از «افزودن ادمین» دوباره اضافه کنید؛ نقش‌های قبلی برنمی‌گردند.</Notice> : null}
               {canManage && !data.is_owner && !data.removed_at ? (
                 <div className="row">
-                  <button type="button" className={`button small${data.is_active ? " danger" : ""}`} onClick={() => setToggle(true)}>
+                  <button type="button" className={`btn sm${data.is_active ? " risk" : ""}`} onClick={() => setToggle(true)}>
                     {data.is_active ? "غیرفعال‌سازی ادمین" : "فعال‌سازی ادمین"}
                   </button>
                   {/* The backend blocks removing oneself, the owner or a stronger admin; the dialog says so. */}
-                  <button type="button" className="button ghost small danger" onClick={() => setRemoving(true)}>حذف ادمین</button>
+                  <button type="button" className="btn sm risk" onClick={() => setRemoving(true)}>حذف ادمین</button>
                 </div>
               ) : null}
             </section>
@@ -107,7 +107,7 @@ export default function AdminDetail() {
                       {role.name}
                     </label>
                   ))}
-                  <button type="button" className="button small" disabled={draft === null} onClick={() => setConfirming(true)}>ذخیرهٔ نقش‌ها</button>
+                  <button type="button" className="btn sm" disabled={draft === null} onClick={() => setConfirming(true)}>ذخیرهٔ نقش‌ها</button>
                 </>
               ) : (
                 <p>{data.roles.map((role) => role.name).join("، ") || "بدون نقش"}</p>

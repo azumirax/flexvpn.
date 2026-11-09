@@ -50,3 +50,18 @@ export function telegramLabel(username: string | null | undefined, telegramId: n
   if (username) return `@${username}`;
   return telegramId ? String(telegramId) : "—";
 }
+
+// Spec §1.4 / Issue #89: every visible digit is ASCII 0-9, including digits inside admin-typed
+// names, customer text and backend messages. Display only: stored values are never rewritten.
+// Persian (U+06F0–06F9) and Arabic-Indic (U+0660–0669) digits become 0-9; the Arabic thousands
+// and decimal separators between digits become «,» and «.».
+const ARABIC_THOUSANDS = new RegExp(`(\\d)${String.fromCharCode(0x66c)}(?=\\d)`, "g");
+const ARABIC_DECIMAL = new RegExp(`(\\d)${String.fromCharCode(0x66b)}(?=\\d)`, "g");
+const NON_LATIN_DIGIT = /[۰-۹٠-٩]/g;
+export function latinDigits(text: string): string {
+  if (!/[۰-۹٠-٩٫٬]/.test(text)) return text;
+  return text
+    .replace(NON_LATIN_DIGIT, (digit) => String((digit.charCodeAt(0) & 0xf) % 10))
+    .replace(ARABIC_THOUSANDS, "$1,")
+    .replace(ARABIC_DECIMAL, "$1.");
+}

@@ -111,15 +111,15 @@ export default function Reports() {
               {problem ? <Notice tone="warn">{problem}</Notice> : null}
               <div className="row between">
                 <div className="row">
-                  <button type="submit" className="button" disabled={Boolean(problem)}>اعمال فیلتر</button>
-                  <button type="button" className="button ghost" onClick={() => choose(info.key)}>پاک‌کردن</button>
+                  <button type="submit" className="btn" disabled={Boolean(problem)}>اعمال فیلتر</button>
+                  <button type="button" className="btn ghost" onClick={() => choose(info.key)}>پاک‌کردن</button>
                 </div>
                 {info.can_export ? (
                   <div className="row">
-                    <button type="button" className="button ghost" disabled={Boolean(exporting)} aria-busy={exporting === "xlsx" || undefined} onClick={() => void download("xlsx")}>
+                    <button type="button" className="btn ghost" disabled={Boolean(exporting)} aria-busy={exporting === "xlsx" || undefined} onClick={() => void download("xlsx")}>
                       {exporting === "xlsx" ? "در حال ساخت…" : "خروجی Excel"}
                     </button>
-                    <button type="button" className="button ghost" disabled={Boolean(exporting)} aria-busy={exporting === "csv" || undefined} onClick={() => void download("csv")}>
+                    <button type="button" className="btn ghost" disabled={Boolean(exporting)} aria-busy={exporting === "csv" || undefined} onClick={() => void download("csv")}>
                       {exporting === "csv" ? "در حال ساخت…" : "خروجی CSV"}
                     </button>
                   </div>

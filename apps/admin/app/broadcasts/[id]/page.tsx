@@ -57,9 +57,9 @@ export default function BroadcastDetailPage() {
               actions={
                 <>
                   {can("broadcasts.manage") && (phase === "preparing" || phase === "sending") ? (
-                    <button type="button" className="button danger small" onClick={() => { action.clear(); setStopping(true); }}>توقف ارسال</button>
+                    <button type="button" className="btn danger sm" onClick={() => { action.clear(); setStopping(true); }}>توقف ارسال</button>
                   ) : null}
-                  <button type="button" className="button ghost small" onClick={reload} disabled={status === "loading"}>
+                  <button type="button" className="btn ghost sm" onClick={reload} disabled={status === "loading"}>
                     <Icon name="refresh" size={16} /> به‌روزرسانی
                   </button>
                 </>

@@ -118,8 +118,8 @@ export default function Branding() {
               {problem ? <Notice tone="warn">{problem}</Notice> : null}
               {save.error ? <Notice>{save.error}</Notice> : null}
               <div className="row end">
-                <button type="button" className="button ghost small" disabled={!dirty} onClick={() => setForm(formOf(data))}>انصراف</button>
-                <button type="submit" className="button" disabled={!dirty || Boolean(problem) || save.busy}>بررسی و ذخیره</button>
+                <button type="button" className="btn ghost sm" disabled={!dirty} onClick={() => setForm(formOf(data))}>انصراف</button>
+                <button type="submit" className="btn" disabled={!dirty || Boolean(problem) || save.busy}>بررسی و ذخیره</button>
               </div>
             </form>
 
@@ -153,9 +153,9 @@ export default function Branding() {
               {remote.error ? <Notice>{remote.error}</Notice> : null}
               {sync.error ? <Notice>{sync.error}</Notice> : null}
               <div className="row">
-                <button type="button" className="button ghost small" disabled={remote.busy} onClick={() => void readRemote()}>خواندن وضعیت فعلی از تلگرام</button>
+                <button type="button" className="btn ghost sm" disabled={remote.busy} onClick={() => void readRemote()}>خواندن وضعیت فعلی از تلگرام</button>
                 {data.can_sync_profile ? (
-                  <button type="button" className="button small" disabled={data.is_default || dirty || sync.busy} onClick={() => setSyncing(true)}>اعمال روی پروفایل تلگرام…</button>
+                  <button type="button" className="btn sm" disabled={data.is_default || dirty || sync.busy} onClick={() => setSyncing(true)}>اعمال روی پروفایل تلگرام…</button>
                 ) : (
                   <span className="muted">فقط مالک نصب می‌تواند پروفایل تلگرام را تغییر دهد.</span>
                 )}
@@ -171,7 +171,7 @@ export default function Branding() {
                   {data.literal_texts.map((item) => (
                     <li key={`${item.kind}:${item.key}`} className="row">
                       <span>{item.kind === "content" ? "متن ربات" : "قالب اعلان"}: {item.label}</span>
-                      <button type="button" className="button ghost small" onClick={() => setFixing(item)}>جایگزینی با نام برند…</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setFixing(item)}>جایگزینی با نام برند…</button>
                     </li>
                   ))}
                 </ul>

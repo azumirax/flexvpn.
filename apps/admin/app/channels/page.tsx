@@ -91,8 +91,8 @@ export default function Channels() {
           <div className="section-head">
             <h2>کانال {(index + 1).toLocaleString("fa-IR-u-nu-latn")}</h2>
             <div className="row">
-              <button type="button" className="button ghost" onClick={() => move(index, -1)} disabled={index === 0} aria-label="بالاتر">↑</button>
-              <button type="button" className="button ghost" onClick={() => move(index, 1)} disabled={index === draft.channels.length - 1} aria-label="پایین‌تر">↓</button>
+              <button type="button" className="btn ghost" onClick={() => move(index, -1)} disabled={index === 0} aria-label="بالاتر">↑</button>
+              <button type="button" className="btn ghost" onClick={() => move(index, 1)} disabled={index === draft.channels.length - 1} aria-label="پایین‌تر">↓</button>
             </div>
           </div>
           <div className="field-grid">
@@ -108,7 +108,7 @@ export default function Channels() {
           </div>
         </section>
       ))}
-      <button type="button" className="button ghost" disabled={draft.channels.length >= 20} onClick={() => { setDraft({ ...draft, channels: [...draft.channels, blank(draft.channels.length)] }); setIds([...ids, ""]); }}>افزودن کانال</button>
+      <button type="button" className="btn ghost" disabled={draft.channels.length >= 20} onClick={() => { setDraft({ ...draft, channels: [...draft.channels, blank(draft.channels.length)] }); setIds([...ids, ""]); }}>افزودن کانال</button>
       {problems.length ? <Notice tone="warn">{problems.join(" ")}</Notice> : null}
       {emptyGate ? <Notice tone="warn">عضویت اجباری بدون هیچ کانال فعالی ذخیره نمی‌شود؛ یک کانال فعال اضافه کنید یا عضویت اجباری را خاموش کنید.</Notice> : null}
       {action.error ? <Notice>{action.error}</Notice> : null}

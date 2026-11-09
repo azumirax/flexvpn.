@@ -38,8 +38,8 @@ export function RoleEditor({ role }: { role: RoleData | null }) {
   const bulk = (items: Registry[], select: boolean) => setPicked(select ? selectAllGrants(profile, items, picked) : clearGrants(items, picked));
   const bulkButtons = (items: Registry[], scope: string) => readOnly ? null : (
     <span className="row">
-      <button type="button" className="button ghost small" aria-label={`انتخاب همهٔ ${scope}`} onClick={() => bulk(items, true)}>انتخاب همه</button>
-      <button type="button" className="button ghost small" aria-label={`لغو همهٔ ${scope}`} onClick={() => bulk(items, false)}>لغو همه</button>
+      <button type="button" className="btn ghost sm" aria-label={`انتخاب همهٔ ${scope}`} onClick={() => bulk(items, true)}>انتخاب همه</button>
+      <button type="button" className="btn ghost sm" aria-label={`لغو همهٔ ${scope}`} onClick={() => bulk(items, false)}>لغو همه</button>
     </span>
   );
   const readOnly = Boolean(role?.is_system) || Boolean(role?.archived_at) || !profile.permissions.includes("roles.manage");
@@ -126,7 +126,7 @@ export function RoleEditor({ role }: { role: RoleData | null }) {
       {action.error && !confirming ? <Notice>{action.error}</Notice> : null}
       {!readOnly ? (
         <div className="row">
-          <button type="submit" className="button" disabled={!name.trim() || action.busy}>{role ? "ذخیرهٔ تغییرات" : "ایجاد نقش"}</button>
+          <button type="submit" className="btn" disabled={!name.trim() || action.busy}>{role ? "ذخیرهٔ تغییرات" : "ایجاد نقش"}</button>
         </div>
       ) : null}
       {confirming ? (

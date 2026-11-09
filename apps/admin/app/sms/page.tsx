@@ -191,8 +191,8 @@ function DeviceForm({ device, onDone, onCancel }: { device?: Device; onDone: () 
       {key && key.length < 32 ? <Notice tone="warn">کلید باید حداقل 32 کاراکتر باشد.</Notice> : null}
       {action.error ? <Notice>{action.error}</Notice> : null}
       <div className="row">
-        <button type="submit" className="button small" disabled={!valid || action.busy}>ذخیره</button>
-        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+        <button type="submit" className="btn sm" disabled={!valid || action.busy}>ذخیره</button>
+        <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
     </form>
   );
@@ -247,8 +247,8 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
       <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> فعال</label>
       {action.error ? <Notice>{action.error}</Notice> : null}
       <div className="row">
-        <button type="submit" className="button small" disabled={!valid || action.busy}>ذخیره</button>
-        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+        <button type="submit" className="btn sm" disabled={!valid || action.busy}>ذخیره</button>
+        <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
     </form>
   );
@@ -355,18 +355,18 @@ function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devi
                 <Badge tone="warn">{item.destination_active ? "کارت برای پرداخت جدید غیرفعال است" : "کارت برای پرداخت جدید غیرفعال شده است"}</Badge>
               ) : null}
               {!item.destination_archived && (!item.destination_active || !item.payment_eligible) && can("payments.manage") ? (
-                <Link className="button ghost small" href={`/banks#destination-${item.destination_id}`}>فعال‌سازی همین کارت</Link>
+                <Link className="btn ghost sm" href={`/banks#destination-${item.destination_id}`}>فعال‌سازی همین کارت</Link>
               ) : null}
               {item.ambiguous ? <Badge tone="bad">چند اتصال فعال برای یک حساب و سیم‌کارت</Badge> : null}
               {manage && !item.archived_at ? (
                 <>
                   {!item.destination_archived && !item.device_id_archived ? (
-                    <button type="button" className={`button ghost small${item.enabled ? " danger" : ""}`} onClick={() => { action.clear(); setTarget(item); }}>
+                    <button type="button" className={`btn sm${item.enabled ? " risk" : " ghost"}`} onClick={() => { action.clear(); setTarget(item); }}>
                       {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
                     </button>
                   ) : null}
-                  <button type="button" className="button ghost small" onClick={() => setCopying(item)}>انتقال/کپی نگاشت</button>
-                  <button type="button" className="button ghost small danger" onClick={() => setRemoving(item)}>حذف</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setCopying(item)}>انتقال/کپی نگاشت</button>
+                  <button type="button" className="btn sm risk" onClick={() => setRemoving(item)}>حذف</button>
                 </>
               ) : null}
               {manage && item.archived_at ? <span className="muted">برای بازیابی، همین کارت، گوشی، سیم و حساب را دوباره از «اتصال مقصد به گوشی» ثبت کنید.</span> : null}
@@ -458,7 +458,7 @@ function Devices() {
         />
       ) : null}
       <div className="card row">
-        <button type="button" className="button ghost small" disabled={devices.status === "loading"} onClick={() => { devices.reload(); setRefreshed(new Date().toISOString()); }}>
+        <button type="button" className="btn ghost sm" disabled={devices.status === "loading"} onClick={() => { devices.reload(); setRefreshed(new Date().toISOString()); }}>
           تازه‌سازی وضعیت اتصال
         </button>
         <span className="muted">
@@ -467,9 +467,9 @@ function Devices() {
       </div>
       {manage && editing === null && !mapping ? (
         <div className="row">
-          <button type="button" className="button small" onClick={() => setEditing("new")}>افزودن گوشی</button>
+          <button type="button" className="btn sm" onClick={() => setEditing("new")}>افزودن گوشی</button>
           {live.length && banks.data?.some((bank) => bank.destinations.length) ? (
-            <button type="button" className="button ghost small" onClick={() => setMapping(true)}>اتصال مقصد به گوشی</button>
+            <button type="button" className="btn ghost sm" onClick={() => setMapping(true)}>اتصال مقصد به گوشی</button>
           ) : null}
         </div>
       ) : null}
@@ -538,11 +538,11 @@ function Devices() {
                 {manage ? (
                   <div className="row">
                     {device.archived_at ? (
-                      <button type="button" className="button ghost small" onClick={() => { setNewKey(""); setNewLabel(device.label); setRestoring(device); }}>ثبت دوباره با کلید جدید</button>
+                      <button type="button" className="btn ghost sm" onClick={() => { setNewKey(""); setNewLabel(device.label); setRestoring(device); }}>ثبت دوباره با کلید جدید</button>
                     ) : (
                       <>
-                        <button type="button" className="button ghost small" onClick={() => setEditing(device)}>ویرایش</button>
-                        <button type="button" className="button ghost small danger" onClick={() => setRemoving(device)}>حذف</button>
+                        <button type="button" className="btn ghost sm" onClick={() => setEditing(device)}>ویرایش</button>
+                        <button type="button" className="btn sm risk" onClick={() => setRemoving(device)}>حذف</button>
                       </>
                     )}
                   </div>
@@ -620,7 +620,7 @@ function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) 
       {autoBlocked ? <Notice tone="warn">قالب جدید، تغییرکرده یا بایگانی‌شده را ابتدا در حالت «آزمایشی» ذخیره کنید.</Notice> : null}
       {action.error && !confirm ? <Notice>{action.error}</Notice> : null}
       <div className="row">
-        <button type="button" className="button small" disabled={autoBlocked || action.busy || (draft.parser_key === "structured" && !draft.template.trim())} onClick={() => setConfirm(true)}>
+        <button type="button" className="btn sm" disabled={autoBlocked || action.busy || (draft.parser_key === "structured" && !draft.template.trim())} onClick={() => setConfirm(true)}>
           ذخیرهٔ تحلیل‌گر
         </button>
       </div>
@@ -669,7 +669,7 @@ function SenderForm({ banks, onDone }: { banks: ParserBank[]; onDone: () => void
         <HelpTip title="فرستندهٔ آزمایشی" text="پیامک فرستندهٔ آزمایشی فقط برای تست قالب است و هرگز سفارشی را تسویه نمی‌کند. نوع فرستنده بعداً قابل تغییر نیست." />
       </label>
       {action.error ? <Notice>{action.error}</Notice> : null}
-      <div className="row"><button type="submit" className="button small" disabled={!sender.trim() || !bank || action.busy}>افزودن</button></div>
+      <div className="row"><button type="submit" className="btn sm" disabled={!sender.trim() || !bank || action.busy}>افزودن</button></div>
     </form>
   );
 }
@@ -688,7 +688,7 @@ function SenderToggle({ sender, onDone }: { sender: Sender; onDone: () => void }
   };
   return (
     <>
-      <button type="button" className={`button ghost small${sender.enabled ? " danger" : ""}`} disabled={action.busy} onClick={() => { action.clear(); setConfirm(true); }}>
+      <button type="button" className={`btn sm${sender.enabled ? " risk" : " ghost"}`} disabled={action.busy} onClick={() => { action.clear(); setConfirm(true); }}>
         {sender.enabled ? "غیرفعال‌سازی" : "فعال‌سازی"}
       </button>
       {confirm ? (
@@ -734,9 +734,9 @@ function Parsers() {
             {manage ? (
               open === bank.id ? <ParserForm bank={bank} onDone={() => { setOpen(null); banks.reload(); }} /> : (
                 <div className="row">
-                  <button type="button" className="button ghost small" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی تحلیل‌گر" : "تنظیم تحلیل‌گر"}</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی تحلیل‌گر" : "تنظیم تحلیل‌گر"}</button>
                   {bank.parser && !bank.parser.archived_at ? (
-                    <button type="button" className="button ghost small danger" onClick={() => setRemoving(bank)}>حذف تحلیل‌گر</button>
+                    <button type="button" className="btn sm risk" onClick={() => setRemoving(bank)}>حذف تحلیل‌گر</button>
                   ) : null}
                 </div>
               )

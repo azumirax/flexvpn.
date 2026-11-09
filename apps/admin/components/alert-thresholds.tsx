@@ -109,7 +109,7 @@ export function AlertThresholds() {
               </div>
             ))}
             {manage && draft.usage.length < MAX_THRESHOLDS ? (
-              <button type="button" className="button ghost small" onClick={() => set({ ...draft, usage: [...draft.usage, { value: "", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ مصرف</button>
+              <button type="button" className="btn ghost sm" onClick={() => set({ ...draft, usage: [...draft.usage, { value: "", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ مصرف</button>
             ) : null}
           </section>
           <section className="card stack tight">
@@ -134,7 +134,7 @@ export function AlertThresholds() {
               </div>
             ))}
             {manage && draft.time.length < MAX_THRESHOLDS ? (
-              <button type="button" className="button ghost small" onClick={() => set({ ...draft, time: [...draft.time, { value: "", unit: "hour", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ زمان</button>
+              <button type="button" className="btn ghost sm" onClick={() => set({ ...draft, time: [...draft.time, { value: "", unit: "hour", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ زمان</button>
             ) : null}
           </section>
           <section className="card soft">

@@ -82,7 +82,7 @@ export default function Pulse() {
           ) : undefined
         }
         actions={
-          <button type="button" className="button ghost small" onClick={refresh} disabled={status === "loading"}>
+          <button type="button" className="btn ghost sm" onClick={refresh} disabled={status === "loading"}>
             <Icon name="refresh" size={18} /> به‌روزرسانی
           </button>
         }

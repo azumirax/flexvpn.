@@ -34,7 +34,7 @@ export default function Referrals() {
           معرفی و پورسانت{" "}
           <HelpTip title="پورسانت معرفی" text="پورسانت مستقیم یک‌سطحی فقط از سهم پول واقعی خرید یا تمدید (کیف پول نقدی و باقی‌ماندهٔ بانکی) محاسبه می‌شود؛ اعتبار هدیه، تخفیف و افزایش یکتا شامل نمی‌شوند." />
         </h1>
-        <Link className="button ghost small" href="/finance-settings">تغییر نرخ</Link>
+        <Link className="btn ghost sm" href="/finance-settings">تغییر نرخ</Link>
       </div>
       <section className="card">
         <dl className="facts">

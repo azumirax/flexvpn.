@@ -69,7 +69,7 @@ function ProductPicker({ selected, onChange }: { selected: string[]; onChange: (
         </div>
       ) : null}
       <p className="muted">{selected.length ? `${selected.length.toLocaleString("fa-IR-u-nu-latn")} پلن انتخاب شده است.` : "بدون انتخاب: برای همهٔ پلن‌ها معتبر است."}</p>
-      {selected.length ? <button type="button" className="button ghost small" onClick={() => onChange([])}>همهٔ پلن‌ها</button> : null}
+      {selected.length ? <button type="button" className="btn ghost sm" onClick={() => onChange([])}>همهٔ پلن‌ها</button> : null}
     </div>
   );
 }
@@ -131,8 +131,8 @@ function DiscountEditor({ code, onDone, onCancel }: { code?: Code; onDone: () =>
       {can("catalog.read") ? <ProductPicker selected={form.productIds} onChange={(productIds) => set({ productIds })} /> : <p className="muted">برای محدودکردن به پلن خاص، دسترسی مشاهدهٔ پلن‌ها لازم است.</p>}
       {problem ? <Notice>{problem}</Notice> : null}
       <div className="row">
-        <button type="submit" className="button small" disabled={action.busy}>ذخیره</button>
-        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+        <button type="submit" className="btn sm" disabled={action.busy}>ذخیره</button>
+        <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
       {confirm ? (
         <ConfirmDialog
@@ -156,7 +156,7 @@ function Discounts() {
   const manage = can("discounts.manage");
   return (
     <>
-      {manage && editing === null ? <div className="row"><button type="button" className="button small" onClick={() => setEditing("new")}>کد تخفیف جدید</button></div> : null}
+      {manage && editing === null ? <div className="row"><button type="button" className="btn sm" onClick={() => setEditing("new")}>کد تخفیف جدید</button></div> : null}
       {editing ? (
         <Panel onClose={() => setEditing(null)}>
           <DiscountEditor
@@ -186,7 +186,7 @@ function Discounts() {
                   <span className="muted">{code.settings.ends_at ? `تا ${dateTime(code.settings.ends_at)}` : "بدون پایان"} · نسخهٔ {code.revision.toLocaleString("fa-IR-u-nu-latn")}</span>
                   <span className="row">
                     <Badge tone={code.enabled ? "good" : "neutral"}>{code.enabled ? "فعال" : "غیرفعال"}</Badge>
-                    {manage ? <button type="button" className="button ghost small" onClick={() => setEditing(code)}>ویرایش</button> : null}
+                    {manage ? <button type="button" className="btn ghost sm" onClick={() => setEditing(code)}>ویرایش</button> : null}
                   </span>
                 </li>
               ))}
@@ -204,7 +204,7 @@ function Grants() {
     <section className="card stack">
       <h2>اعتبار هدیه</h2>
       <p>اعتبار هدیه برای هر کاربر جداگانه با مبلغ، منشأ و انقضای اختیاری اعطا می‌شود و قبل از کیف پول نقدی مصرف می‌شود. مشاهده و اعطای آن در صفحهٔ کیف پول همان کاربر انجام می‌شود.</p>
-      {can("wallet_admin.read") ? <Link className="button small" href="/wallets">رفتن به کیف پول کاربران</Link> : <Notice tone="warn">برای باز کردن کیف پول کاربر، دسترسی «مشاهدهٔ کیف پول» لازم است.</Notice>}
+      {can("wallet_admin.read") ? <Link className="btn sm" href="/wallets">رفتن به کیف پول کاربران</Link> : <Notice tone="warn">برای باز کردن کیف پول کاربر، دسترسی «مشاهدهٔ کیف پول» لازم است.</Notice>}
     </section>
   );
 }

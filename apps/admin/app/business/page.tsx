@@ -206,7 +206,7 @@ export default function BusinessDashboard() {
         title="داشبورد کسب‌وکار"
         help={routeFor("/business")?.help}
         subtitle="فروش و سود از رکوردهای قطعی و تغییرناپذیر سفارش، تسویه، بازپرداخت و دفتر کل. صف‌های پرداخت و سرویس‌های رو به اتمام در «مرکز عملیات» هستند."
-        actions={<button type="button" className="button ghost" onClick={load.reload} disabled={load.status === "loading"}>به‌روزرسانی</button>}
+        actions={<button type="button" className="btn ghost" onClick={load.reload} disabled={load.status === "loading"}>به‌روزرسانی</button>}
       />
       <LoadGate status={load.status === "ready" && !data ? "loading" : load.status} onRetry={load.reload}>
         {data ? (

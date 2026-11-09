@@ -119,14 +119,14 @@ export default function ProductPage() {
               <h1>{product.data.name} <Badge>{label(AVAILABILITY, product.data.state)}</Badge></h1>
               {profile.permissions.includes("catalog.manage") && product.data.state !== "archived" ? (
                 name === null ? (
-                  <button type="button" className="button ghost small" onClick={() => setName(product.data?.name ?? "")}>ویرایش نام نمایشی</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setName(product.data?.name ?? "")}>ویرایش نام نمایشی</button>
                 ) : (
                   <form className="row" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>
                     <Field label="نام نمایشی پلن" help={{ title: "نام نمایشی", text: "فقط متن نمایش به مشتری است (مثلاً «نامحدود یک ماهه»). حجم واقعی همیشه از نسخهٔ پلن خوانده می‌شود، نه از نام." }}>
                       <input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
                     </Field>
-                    <button type="submit" className="button small" disabled={rename.busy || !name.trim()}>ذخیره</button>
-                    <button type="button" className="button ghost small" onClick={() => setName(null)}>انصراف</button>
+                    <button type="submit" className="btn sm" disabled={rename.busy || !name.trim()}>ذخیره</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setName(null)}>انصراف</button>
                   </form>
                 )
               ) : null}
@@ -155,16 +155,16 @@ export default function ProductPage() {
                       <span className="muted">هزینه/{unitLabel(version.traffic_unit_bytes)}: {formatTomanExact(version.cost_per_gb_rials)}</span>
                       {version.traffic_unit_bytes === DECIMAL_GB ? <Badge tone="warn">واحد قدیمی: {(version.traffic_bytes / DECIMAL_GB).toLocaleString("fa-IR-u-nu-latn")} GB اعشاری</Badge> : null}
                       {canPublish && version.is_current && version.traffic_unit_bytes === DECIMAL_GB && product.data?.state !== "archived" ? (
-                        <button type="button" className="button ghost small" onClick={() => republish(version)}>بازانتشار با GiB…</button>
+                        <button type="button" className="btn ghost sm" onClick={() => republish(version)}>بازانتشار با GiB…</button>
                       ) : null}
                       {canPublish && !version.is_current && version.availability === "available" && product.data?.state !== "archived" ? (
-                        <button type="button" className="button ghost small" onClick={() => setSelecting(version)}>انتخاب به‌عنوان نسخهٔ فعلی</button>
+                        <button type="button" className="btn ghost sm" onClick={() => setSelecting(version)}>انتخاب به‌عنوان نسخهٔ فعلی</button>
                       ) : null}
                       {canPublish && version.availability === "archived" && product.data?.state !== "archived" ? (
-                        <button type="button" className="button ghost small" onClick={() => republish(version)}>انتشار نسخهٔ جدید با همین مشخصات…</button>
+                        <button type="button" className="btn ghost sm" onClick={() => republish(version)}>انتشار نسخهٔ جدید با همین مشخصات…</button>
                       ) : null}
                       {canPublish && version.availability !== "archived" ? (
-                        <button type="button" className="button ghost small danger" onClick={() => setRemoving(version)}>حذف نسخه</button>
+                        <button type="button" className="btn sm risk" onClick={() => setRemoving(version)}>حذف نسخه</button>
                       ) : null}
                     </li>
                   ))}
@@ -204,7 +204,7 @@ export default function ProductPage() {
                 {built.ok ? (
                   <p className="muted">مقدار ذخیره‌شده: {built.payload.selling_price_rials.toLocaleString("fa-IR-u-nu-latn")} ریال، {built.payload.traffic_bytes.toLocaleString("fa-IR-u-nu-latn")} بایت.</p>
                 ) : (form.trafficGb || form.priceToman) ? <p className="muted">{built.error}</p> : null}
-                <button type="submit" className="button" disabled={!built.ok || publish.busy}>بررسی و انتشار</button>
+                <button type="submit" className="btn" disabled={!built.ok || publish.busy}>بررسی و انتشار</button>
               </form>
             ) : null}
           </div>

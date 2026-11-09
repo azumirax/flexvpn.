@@ -190,7 +190,7 @@ function TicketList({ activeId }: { activeId: string | null }) {
         {filters.search ? (
           <p className="muted inbox-note">
             نتیجهٔ جست‌وجوی دقیق «<bdi dir="ltr">{filters.search}</bdi>» در همهٔ تیکت‌ها.{" "}
-            <button type="button" className="button quiet small" onClick={() => { setSearch(""); setFilters({ ...EMPTY_FILTERS }); }}>پاک کردن</button>
+            <button type="button" className="btn quiet sm" onClick={() => { setSearch(""); setFilters({ ...EMPTY_FILTERS }); }}>پاک کردن</button>
           </p>
         ) : null}
         {summary.data ? (
@@ -395,7 +395,7 @@ function Composer({
         <Notice>
           {error}
           {!pending && !error.startsWith("این تیکت") ? (
-            <button type="button" className="button quiet small" onClick={() => void send()}>تلاش دوباره</button>
+            <button type="button" className="btn quiet sm" onClick={() => void send()}>تلاش دوباره</button>
           ) : null}
         </Notice>
       ) : null}
@@ -446,7 +446,7 @@ function Composer({
           dir="auto"
           enterKeyHint="enter"
         />
-        <button type="submit" className="button composer-send" disabled={disabled || Boolean(pending) || Boolean(problem)} aria-busy={pending ? true : undefined} aria-label="ارسال پاسخ">
+        <button type="submit" className="btn composer-send" disabled={disabled || Boolean(pending) || Boolean(problem)} aria-busy={pending ? true : undefined} aria-label="ارسال پاسخ">
           {pending ? <span className="spinner" aria-hidden="true" /> : <Icon name="send" size={20} />}
         </button>
       </div>
@@ -470,7 +470,7 @@ function ContextPanel({ detail }: { detail: TicketDetail }) {
         <div><span>تیکت‌های باز مشتری</span><strong>{customer.open_tickets.toLocaleString("fa-IR-u-nu-latn")} از 3</strong></div>
       </div>
       {customer.can_open_profile ? (
-        <Link className="button ghost small" href={`/customers/${customer.user_id}`}><Icon name="user" size={16} /> پروفایل کامل مشتری (نمای 360)</Link>
+        <Link className="btn ghost sm" href={`/customers/${customer.user_id}`}><Icon name="user" size={16} /> پروفایل کامل مشتری (نمای 360)</Link>
       ) : null}
       {detail.services ? (
         <section>
@@ -553,24 +553,24 @@ function ManagePanel({ detail, onChanged, onStale }: { detail: TicketDetail; onC
       <div className="row">
         {ticket.status === "open" ? (
           <>
-            <button type="button" className="button ghost small" onClick={() => setAssigning(true)} disabled={Boolean(busy)}>
+            <button type="button" className="btn ghost sm" onClick={() => setAssigning(true)} disabled={Boolean(busy)}>
               <Icon name="user_plus" size={16} /> {ticket.assignee ? "تغییر مسئول" : "واگذاری"}
             </button>
             <button
               type="button"
-              className="button ghost small"
+              className="btn ghost sm"
               disabled={Boolean(busy)}
               aria-busy={busy === "priority" || undefined}
               onClick={() => void act("priority", { priority: ticket.priority === "high" ? "normal" : "high" }, ticket.priority === "high" ? "اولویت عادی شد." : "تیکت فوری شد.")}
             >
               <Icon name="flag" size={16} /> {ticket.priority === "high" ? "اولویت عادی" : "علامت فوری"}
             </button>
-            <button type="button" className="button ghost small" onClick={() => setConfirm("close")} disabled={Boolean(busy)}>
+            <button type="button" className="btn ghost sm" onClick={() => setConfirm("close")} disabled={Boolean(busy)}>
               <Icon name="check" size={16} /> بستن تیکت
             </button>
           </>
         ) : (
-          <button type="button" className="button small" onClick={() => setConfirm("reopen")} disabled={Boolean(busy)}>
+          <button type="button" className="btn sm" onClick={() => setConfirm("reopen")} disabled={Boolean(busy)}>
             <Icon name="refresh" size={16} /> باز کردن دوباره
           </button>
         )}
@@ -605,7 +605,7 @@ function ManagePanel({ detail, onChanged, onStale }: { detail: TicketDetail; onC
           <div className="stack tight">
             <p className="muted">فقط ادمین‌های فعال با دسترسی مشاهدهٔ تیکت قابل انتخاب‌اند.</p>
             {self && ticket.assignee?.id !== self.id ? (
-              <button type="button" className="button block" disabled={Boolean(busy)} onClick={() => void act("assign", { assignee_admin_id: self.id }, "تیکت به شما سپرده شد.")}>
+              <button type="button" className="btn block" disabled={Boolean(busy)} onClick={() => void act("assign", { assignee_admin_id: self.id }, "تیکت به شما سپرده شد.")}>
                 سپردن به خودم
               </button>
             ) : null}
@@ -620,7 +620,7 @@ function ManagePanel({ detail, onChanged, onStale }: { detail: TicketDetail; onC
               ))}
             </ul>
             {ticket.assignee ? (
-              <button type="button" className="button ghost block" disabled={Boolean(busy)} onClick={() => void act("assign", { assignee_admin_id: null }, "مسئول تیکت برداشته شد.")}>
+              <button type="button" className="btn ghost block" disabled={Boolean(busy)} onClick={() => void act("assign", { assignee_admin_id: null }, "مسئول تیکت برداشته شد.")}>
                 برداشتن مسئول
               </button>
             ) : null}
@@ -822,7 +822,7 @@ function Conversation({ ticketId }: { ticketId: string }) {
         >
           {hasMore ? (
             <div className="thread-more">
-              <button type="button" className="button ghost small" onClick={() => void loadOlder()} disabled={older === "loading"} aria-busy={older === "loading" || undefined}>
+              <button type="button" className="btn ghost sm" onClick={() => void loadOlder()} disabled={older === "loading"} aria-busy={older === "loading" || undefined}>
                 {older === "loading" ? "در حال دریافت…" : "نمایش پیام‌های قدیمی‌تر"}
               </button>
               {older === "error" ? <span className="muted" role="alert">دریافت انجام نشد؛ دوباره تلاش کنید.</span> : null}
@@ -866,7 +866,7 @@ function Conversation({ ticketId }: { ticketId: string }) {
           <div className="receipt-frame">
             {/* eslint-disable-next-line @next/next/no-img-element -- private, authorized, no-store relay */}
             <img src={viewer.url} alt={viewer.name} />
-            <a className="button ghost small" href={viewer.url} download>دانلود فایل</a>
+            <a className="btn ghost sm" href={viewer.url} download>دانلود فایل</a>
           </div>
         ) : null}
       </Sheet>

@@ -110,8 +110,8 @@ export default function TestOfferDetail() {
                 </dl>
                 {canManage ? (
                   <div className="row">
-                    <button type="button" className="button ghost small" onClick={startEdit}>ویرایش شرایط (نسخهٔ جدید)</button>
-                    <button type="button" className={`button small${offer.data.offer.enabled ? " danger" : ""}`} onClick={() => setConfirmToggle(true)}>
+                    <button type="button" className="btn ghost sm" onClick={startEdit}>ویرایش شرایط (نسخهٔ جدید)</button>
+                    <button type="button" className={`btn sm${offer.data.offer.enabled ? " risk" : ""}`} onClick={() => setConfirmToggle(true)}>
                       {offer.data.offer.enabled ? "غیرفعال‌کردن پلن" : "فعال‌کردن پلن"}
                     </button>
                   </div>
@@ -121,7 +121,7 @@ export default function TestOfferDetail() {
                     <Field label="ترتیب نمایش" hint="عدد کوچک‌تر بالاتر نمایش داده می‌شود.">
                       <input dir="ltr" inputMode="numeric" value={orderValue} onChange={(e) => setOrder(e.target.value)} />
                     </Field>
-                    <button type="submit" className="button ghost small" disabled={orderNumber === null || order === null || ordering.busy}>ذخیرهٔ ترتیب</button>
+                    <button type="submit" className="btn ghost sm" disabled={orderNumber === null || order === null || ordering.busy}>ذخیرهٔ ترتیب</button>
                     {ordering.error ? <Notice>{ordering.error}</Notice> : null}
                   </form>
                 ) : null}
@@ -151,8 +151,8 @@ export default function TestOfferDetail() {
                 </Field>
                 {built && !built.ok ? <p className="muted">{built.error}</p> : null}
                 <div className="row">
-                  <button type="submit" className="button small" disabled={!built?.ok}>بررسی و انتشار</button>
-                  <button type="button" className="button ghost small" onClick={() => setForm(null)}>انصراف</button>
+                  <button type="submit" className="btn sm" disabled={!built?.ok}>بررسی و انتشار</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setForm(null)}>انصراف</button>
                 </div>
               </form>
               </Panel>

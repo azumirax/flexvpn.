@@ -62,7 +62,7 @@ function WalletSection() {
           >
             <div className="setrow inline">
               <div className="setrow-label"><span>شارژ کیف پول با کارت‌به‌کارت</span><small>مشتری بتواند کیف پول را با کارت‌به‌کارت شارژ کند</small></div>
-              <Switch label="شارژ مستقیم" checked={form.topupEnabled} onChange={(on) => set({ topupEnabled: on })} />
+              <Switch label="مشتری بتواند کیف پول را با کارت‌به‌کارت شارژ کند" checked={form.topupEnabled} onChange={(on) => set({ topupEnabled: on })} />
             </div>
             <SettingRow label="حداقل مبلغ شارژ" hint="تومان">{num(form.topupMin, (v) => set({ topupMin: v }), "حداقل مبلغ شارژ (تومان)")}</SettingRow>
             <SettingRow label="حداکثر مبلغ شارژ" hint="تومان">{num(form.topupMax, (v) => set({ topupMax: v }), "حداکثر مبلغ شارژ (تومان)")}</SettingRow>
@@ -74,11 +74,11 @@ function WalletSection() {
           <SettingGroup
             title="پاداش پلکانی شارژ"
             status={<OnOff on={form.bonusEnabled} />}
-            text="فقط بالاترین پلهٔ قابل‌اعمال محاسبه می‌شود (پله‌ها جمع نمی‌شوند). پاداش به پایین گرد می‌شود و در صورت تعیین سقف، از سقف بیشتر نمی‌شود. اعتبار هدیه فقط برای خرید سرویس است."
+            text="فقط بالاترین پلهٔ قابل‌اعمال محاسبه می‌شود (پله‌ها جمع نمی‌شوند). پاداش به پایین گرد می‌شود و در صورت تعیین سقف، از سقف بیشتر نمی‌شود. درخواست‌های شارژ ثبت‌شده پاداش زمان ثبت خود را نگه می‌دارند. اعتبار هدیه فقط برای خرید سرویس است و قابل انتقال یا برداشت نیست."
           >
             <div className="setrow inline">
               <div className="setrow-label"><span>پاداش به‌صورت اعتبار هدیه</span><small>پس از تأیید شارژ، پاداش داده شود</small></div>
-              <Switch label="پاداش پلکانی" checked={form.bonusEnabled} onChange={(on) => set({ bonusEnabled: on })} />
+              <Switch label="پس از تأیید شارژ، پاداش به‌صورت اعتبار هدیه داده شود" checked={form.bonusEnabled} onChange={(on) => set({ bonusEnabled: on })} />
             </div>
             {form.tiers.map((tier, index) => (
               <div key={index} className="setrow wide">
@@ -109,7 +109,7 @@ function WalletSection() {
           >
             <div className="setrow inline">
               <div className="setrow-label"><span>انتقال موجودی نقدی</span><small>با شناسهٔ عددی تلگرام گیرنده</small></div>
-              <Switch label="انتقال موجودی" checked={form.transferEnabled} onChange={(on) => set({ transferEnabled: on })} />
+              <Switch label="انتقال موجودی نقدی با شناسهٔ عددی تلگرام گیرنده" checked={form.transferEnabled} onChange={(on) => set({ transferEnabled: on })} />
             </div>
             <SettingRow label="حداقل هر انتقال" hint="تومان">{num(form.transferMin, (v) => set({ transferMin: v }), "حداقل هر انتقال (تومان)")}</SettingRow>
             <SettingRow label="حداکثر هر انتقال" hint="تومان">{num(form.transferMax, (v) => set({ transferMax: v }), "حداکثر هر انتقال (تومان)")}</SettingRow>

@@ -56,7 +56,7 @@ function Lane({
       {status === "forbidden" ? <p className="muted">برای این ستون دسترسی ندارید.</p> : null}
       {status === "ready" ? children : null}
       {note}
-      <Link href={href} className="button ghost small">
+      <Link href={href} className="btn ghost sm">
         مشاهدهٔ صف <Icon name="chevron" size={16} />
       </Link>
     </section>
@@ -199,7 +199,7 @@ export default function Workboard() {
             </header>
             <FulfillmentNote />
             <p className="muted">سفارش پرداخت‌شده پس از تسویه برای ساخت یا تمدید سرویس به سرویس‌دهنده ارسال می‌شود.</p>
-            <Link href="/orders?status=paid" className="button ghost small">سفارش‌های پرداخت‌شده <Icon name="chevron" size={16} /></Link>
+            <Link href="/orders?status=paid" className="btn ghost sm">سفارش‌های پرداخت‌شده <Icon name="chevron" size={16} /></Link>
           </section>
         ) : null}
         {can("subscriptions.read") ? <ServiceLane step="5 · ساخت سرویس" state="provisioning" /> : null}

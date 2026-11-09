@@ -177,7 +177,7 @@ export default function TemplateEditor() {
       {manage ? (
         <>
           {override && (override.text || override.enabled === false) ? (
-            <button type="button" className="button ghost small" onClick={() => setConfirmReset(true)} disabled={busy}>
+            <button type="button" className="btn ghost sm" onClick={() => setConfirmReset(true)} disabled={busy}>
               <Icon name="refresh" size={16} /> بازگردانی به پیش‌فرض
             </button>
           ) : null}

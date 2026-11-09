@@ -46,8 +46,8 @@ function CategoryForm({ initial, onSaved, onCancel }: { initial?: Category; onSa
       </Field>
       {action.error ? <Notice>{action.error}</Notice> : null}
       <div className="row">
-        <button type="submit" className="button small" disabled={action.busy || !name.trim() || sortOrder(order) === null}>ذخیره</button>
-        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+        <button type="submit" className="btn sm" disabled={action.busy || !name.trim() || sortOrder(order) === null}>ذخیره</button>
+        <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
     </form>
   );
@@ -163,12 +163,12 @@ function CategoryBlock({ category, categories, canManage, readiness, onChanged, 
         {canManage ? (
           <div className="row">
             {archived ? (
-              <button type="button" className="button ghost small" onClick={() => setRestoring({ kind: "category", id: category.id, name: category.name })}>بازیابی</button>
+              <button type="button" className="btn ghost sm" onClick={() => setRestoring({ kind: "category", id: category.id, name: category.name })}>بازیابی</button>
             ) : (
               <>
-                <button type="button" className="button ghost small" onClick={() => setEditing(true)}>ویرایش</button>
+                <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>ویرایش</button>
                 <StateControl path={`/api/admin/catalog/categories/${category.id}/state`} name={category.name} state={category.state} kind="دسته" onDone={onChanged} />
-                <button type="button" className="button ghost small danger" onClick={() => setRemoving({ kind: "category", id: category.id, name: category.name })}>حذف</button>
+                <button type="button" className="btn sm risk" onClick={() => setRemoving({ kind: "category", id: category.id, name: category.name })}>حذف</button>
               </>
             )}
           </div>
@@ -214,7 +214,7 @@ function CategoryBlock({ category, categories, canManage, readiness, onChanged, 
                   <Badge tone={tone(product.state)}>{label(AVAILABILITY, product.state)}</Badge>
                   {readiness[product.id]?.sellable ? <Badge tone="good">در ربات قابل خرید</Badge> : null}
                   {canManage && product.state === "archived" ? (
-                    <button type="button" className="button ghost small" onClick={() => setRestoring({ kind: "product", id: product.id, name: product.name })}>بازیابی</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setRestoring({ kind: "product", id: product.id, name: product.name })}>بازیابی</button>
                   ) : null}
                   {canManage && product.state !== "archived" ? (
                     <>
@@ -225,8 +225,8 @@ function CategoryBlock({ category, categories, canManage, readiness, onChanged, 
                         kind="پلن"
                         onDone={() => { products.reload(); onReadiness(); }}
                       />
-                      <button type="button" className="button ghost small" onClick={() => setMoving(product)}>تغییر دسته</button>
-                      <button type="button" className="button ghost small danger" onClick={() => setRemoving({ kind: "product", id: product.id, name: product.name })}>حذف</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setMoving(product)}>تغییر دسته</button>
+                      <button type="button" className="btn sm risk" onClick={() => setRemoving({ kind: "product", id: product.id, name: product.name })}>حذف</button>
                     </>
                   ) : null}
                 </div>
@@ -242,11 +242,11 @@ function CategoryBlock({ category, categories, canManage, readiness, onChanged, 
             adding ? (
               <form className="row" onSubmit={(event) => { event.preventDefault(); void addProduct(); }}>
                 <Field label="نام پلن (نمایش به مشتری)"><input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} /></Field>
-                <button type="submit" className="button small" disabled={action.busy || !name.trim()}>افزودن</button>
-                <button type="button" className="button ghost small" onClick={() => setAdding(false)}>انصراف</button>
+                <button type="submit" className="btn sm" disabled={action.busy || !name.trim()}>افزودن</button>
+                <button type="button" className="btn ghost sm" onClick={() => setAdding(false)}>انصراف</button>
               </form>
             ) : (
-              <button type="button" className="button ghost small" onClick={() => setAdding(true)}>پلن جدید</button>
+              <button type="button" className="btn ghost sm" onClick={() => setAdding(true)}>پلن جدید</button>
             )
           ) : null}
           {action.error ? <Notice>{action.error}</Notice> : null}
@@ -274,7 +274,7 @@ export default function Catalog() {
           پلن‌ها و قیمت{" "}
           <HelpTip title="دسته و پلن" text="هر پلن به یک دسته تعلق دارد. برای نمایش در ربات: دسته «در دسترس»، پلن «در دسترس» و یک نسخهٔ فعلی قابل‌فروش با پروفایل سرویس‌دهندهٔ معتبر لازم است. پلن تازه غیرفعال ساخته می‌شود. شرایط تجاری (حجم، مدت، قیمت) با انتشار «نسخهٔ جدید» تغییر می‌کند و نسخه‌های قبلی ثابت می‌مانند." />
         </h1>
-        {canManage ? <button type="button" className="button small" onClick={() => setCreating(true)}>دستهٔ جدید</button> : null}
+        {canManage ? <button type="button" className="btn sm" onClick={() => setCreating(true)}>دستهٔ جدید</button> : null}
       </div>
       {creating ? (
         <Panel onClose={() => setCreating(false)}>

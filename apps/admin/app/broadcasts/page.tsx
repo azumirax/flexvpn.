@@ -40,7 +40,7 @@ function History() {
     <section className="stack">
       <div className="section-head">
         <h2>ارسال‌های اخیر</h2>
-        <button type="button" className="button ghost small" onClick={list.reload} disabled={list.status === "loading"}>
+        <button type="button" className="btn ghost sm" onClick={list.reload} disabled={list.status === "loading"}>
           <Icon name="refresh" size={16} /> به‌روزرسانی
         </button>
       </div>
@@ -95,7 +95,7 @@ function Handoff() {
         <li>پیش‌نمایش را بررسی و «کپی» یا «فوروارد اصل پیام» را تأیید کنید. پیشرفت همین‌جا در «سابقهٔ ارسال» دیده می‌شود.</li>
       </ol>
       {inTelegram ? (
-        <button type="button" className="button ghost small" onClick={() => closeToBot()}>
+        <button type="button" className="btn ghost sm" onClick={() => closeToBot()}>
           <Icon name="telegram" size={16} /> بازگشت به چت ربات
         </button>
       ) : null}
@@ -173,7 +173,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
           {counts.data ? `شمارش در ${ago(counts.data.observed_at)}؛ ` : ""}
           تعداد نهایی هنگام ثبت ثابت می‌شود و کاربران مسدود یا غیرمجاز هنگام ارسال کنار گذاشته می‌شوند.
           {counts.status === "error" ? " شمارش دریافت نشد." : ""}{" "}
-          <button type="button" className="button quiet small" onClick={counts.reload}>شمارش دوباره</button>
+          <button type="button" className="btn quiet sm" onClick={counts.reload}>شمارش دوباره</button>
         </p>
       </fieldset>
       <div className="field">
@@ -195,7 +195,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
       </div>
       {error && !confirming ? <Notice>{error}</Notice> : null}
       <div className="row end">
-        <button type="submit" className="button" disabled={Boolean(problem) || busy}>
+        <button type="submit" className="btn" disabled={Boolean(problem) || busy}>
           <Icon name="send" size={18} /> بررسی و ارسال
         </button>
       </div>

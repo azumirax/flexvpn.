@@ -219,6 +219,14 @@ const MESSAGES: Record<string, string> = {
   legacy_renewal_closed: "پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.",
   category_archived: "دستهٔ این پلن بایگانی است؛ ابتدا دسته را بازیابی کنید یا دستهٔ دیگری انتخاب کنید.",
   product_archived: "این پلن بایگانی است؛ ابتدا آن را بازیابی کنید.",
+  // G5: refused wallet-credit reversals.
+  already_reversed: "این اعتبار قبلاً برگشت خورده است.",
+  grant_expired: "این اعتبار منقضی شده است و قابل برگشت نیست.",
+  grant_used: "بخشی از این اعتبار خرج یا برای سفارشی رزرو شده است؛ برگشت کامل ممکن نیست.",
+  insufficient_balance: "موجودی فعلی برای برگشت کامل این اعتبار کافی نیست.",
+  adjustment_unavailable: "این رویداد اعتبار دستیِ قابل برگشت نیست.",
+  // G9: media library.
+  asset_label_invalid: "عنوان تصویر باید 1 تا 200 نویسه باشد.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {

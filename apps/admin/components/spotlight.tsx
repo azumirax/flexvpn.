@@ -191,7 +191,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           {remote.status === "error" ? (
             <div className="spotlight-hint" role="alert">
               <span>جست‌وجو در سوابق انجام نشد.</span>
-              <button type="button" className="button ghost small" onClick={() => setAttempt((value) => value + 1)}>
+              <button type="button" className="btn ghost sm" onClick={() => setAttempt((value) => value + 1)}>
                 تلاش دوباره
               </button>
             </div>

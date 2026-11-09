@@ -18,7 +18,7 @@ function AppEditor({ app, onChange, onRemove, title }: { app: GuideApp; onChange
     <div className="stack tight">
       <div className="section-head">
         <strong>{title}</strong>
-        {onRemove ? <button type="button" className="button ghost" onClick={onRemove}>حذف</button> : null}
+        {onRemove ? <button type="button" className="btn ghost" onClick={onRemove}>حذف</button> : null}
       </div>
       <div className="field-grid">
         <Field label="نام برنامه"><input value={app.name} onChange={(e) => onChange({ ...app, name: e.target.value })} /></Field>
@@ -76,12 +76,12 @@ export default function Guides() {
               <h2>{info?.label ?? guide.platform}</h2>
               <div className="row">
                 <label className="check"><input type="checkbox" checked={guide.enabled} onChange={(e) => update(index, { enabled: e.target.checked })} />نمایش در ربات</label>
-                <button type="button" className="button ghost" disabled={index === 0} onClick={() => {
+                <button type="button" className="btn ghost" disabled={index === 0} onClick={() => {
                   const platforms = [...draft.platforms];
                   [platforms[index - 1], platforms[index]] = [platforms[index], platforms[index - 1]];
                   setDraft({ platforms });
                 }} aria-label="بالاتر">↑</button>
-                <button type="button" className="button ghost" onClick={() => setDraft({ platforms: draft.platforms.filter((_, i) => i !== index) })}>حذف سیستم‌عامل</button>
+                <button type="button" className="btn ghost" onClick={() => setDraft({ platforms: draft.platforms.filter((_, i) => i !== index) })}>حذف سیستم‌عامل</button>
               </div>
             </div>
             <AppEditor title="برنامهٔ پیشنهادی" app={guide.recommended} onChange={(recommended) => update(index, { recommended })} />
@@ -94,14 +94,14 @@ export default function Guides() {
                 onRemove={() => update(index, { alternatives: guide.alternatives.filter((_, i) => i !== altIndex) })}
               />
             ))}
-            <button type="button" className="button ghost" disabled={guide.alternatives.length >= 10} onClick={() => update(index, { alternatives: [...guide.alternatives, emptyApp()] })}>افزودن برنامهٔ جایگزین</button>
+            <button type="button" className="btn ghost" disabled={guide.alternatives.length >= 10} onClick={() => update(index, { alternatives: [...guide.alternatives, emptyApp()] })}>افزودن برنامهٔ جایگزین</button>
           </section>
         );
       })}
       {missing.length ? (
         <section className="card row">
           {missing.map((platform) => (
-            <button key={platform.key} type="button" className="button ghost" onClick={() => setDraft({ platforms: [...draft.platforms, { platform: platform.key, recommended: emptyApp(), alternatives: [], enabled: true, display_order: draft.platforms.length }] })}>
+            <button key={platform.key} type="button" className="btn ghost" onClick={() => setDraft({ platforms: [...draft.platforms, { platform: platform.key, recommended: emptyApp(), alternatives: [], enabled: true, display_order: draft.platforms.length }] })}>
               افزودن {platform.label} <span className="muted">(پیشنهاد: {platform.suggestion})</span>
             </button>
           ))}

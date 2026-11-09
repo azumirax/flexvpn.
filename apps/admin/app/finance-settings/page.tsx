@@ -46,7 +46,7 @@ function Setting({ title, help, version, editable, saved, children, editor }: {
         <p className="muted">{version ? `آخرین نسخه: ${dateTime(version)}` : "هنوز نسخه‌ای منتشر نشده؛ مقادیر پیش‌فرض سرور فعال است."}</p>
       )}
       {saved ? <Notice tone="good">ذخیره شد و از این پس اعمال می‌شود.</Notice> : null}
-      {editable ? (open ? editor(() => setOpen(false)) : <div className="row"><button type="button" className="button ghost small" onClick={() => setOpen(true)}>ویرایش</button></div>) : null}
+      {editable ? (open ? editor(() => setOpen(false)) : <div className="row"><button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>ویرایش</button></div>) : null}
     </section>
   );
 }
@@ -67,7 +67,7 @@ function Publish({ title, summary, path, payload, error, onDone }: {
   return (
     <>
       {error ? <Notice>{error}</Notice> : null}
-      <div className="row"><button type="button" className="button small" disabled={!payload || action.busy} onClick={() => setConfirm(true)}>انتشار نسخهٔ جدید</button></div>
+      <div className="row"><button type="button" className="btn sm" disabled={!payload || action.busy} onClick={() => setConfirm(true)}>انتشار نسخهٔ جدید</button></div>
       {confirm ? (
         <ConfirmDialog
           title={title}
