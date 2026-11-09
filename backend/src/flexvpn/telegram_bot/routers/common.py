@@ -1,7 +1,7 @@
 """Shared membership and dashboard rendering for Telegram routers."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from functools import partial
 
 from aiogram import Bot
@@ -35,16 +35,18 @@ MAIN_MENU_EMOJI_KEYS = (
     "guide",
     "support",
     "admin",
+    "more",
 )
 MEMBERSHIP_ALERT = "برای استفاده از این بخش ابتدا در کانال‌های الزامی عضو شوید."
 MEMBERSHIP_PENDING = "عضویت شما هنوز تأیید نشده است؛ پس از عضویت در همهٔ کانال‌ها دوباره بزنید."
 
 
-def main_menu_rows(
-    view: DashboardView, emoji: Mapping[str, EffectiveEmoji]
-) -> list[list[InlineKeyboardButton]]:
+MenuItem = Callable[..., InlineKeyboardButton]
+
+
+def _menu_item(emoji: Mapping[str, EffectiveEmoji]) -> MenuItem:
     def item(
-        key: str, label: str, callback_data: str, *, style: str | None = "primary"
+        key: str, label: str, callback_data: str, *, style: str | None = None
     ) -> InlineKeyboardButton:
         value = emoji.get(key) or p.appearance.emoji(key)
         # Telegram renders the custom icon itself; repeating the fallback would show two icons.
@@ -56,36 +58,47 @@ def main_menu_rows(
             style=style,
         )
 
-    rows = [[item("buy", "خرید سرویس", "menu:buy")]]
-    rows.append(
-        [
-            # Short labels fit a narrow iPhone two-column row (P5 Part 3); renewal and top-up
-            # stay inside the service and wallet screens, the callbacks are unchanged.
-            item("service", "سرویس‌ها", "menu:services"),
-            item("wallet", "کیف پول", "menu:wallet"),
-        ]
-    )
-    # Stage 2 (#49): a permanent way back to every order, top-up and payment attempt.
-    rows.append([item("history", "سفارش‌ها و پرداخت‌های من", "menu:history")])
-    optional = []
-    if view.topup_enabled:
-        optional.append(item("payment", "شارژ کیف پول", "wallet:topup"))
-    if view.test_available:
-        optional.append(item("test", "تست رایگان", "menu:test", style="success"))
-    optional.extend(
+    return item
+
+
+def main_menu_rows(
+    view: DashboardView, emoji: Mapping[str, EffectiveEmoji]
+) -> list[list[InlineKeyboardButton]]:
+    """Stage 5.5 (#86) Home: five rows in a fixed order, colour only where it means something.
+
+    «خرید سرویس» is the one primary action and «تست رایگان» the one success action; it is always
+    shown, and its screen explains eligibility (TestOffer limits are enforced there). Labels in
+    two-column rows stay short enough for a narrow iPhone. Everything else is in «امکانات بیشتر».
+    """
+    item = _menu_item(emoji)
+    return [
+        [item("buy", "خرید سرویس", "menu:buy", style="primary")],
+        [item("service", "سرویس‌ها", "menu:services"), item("wallet", "کیف پول", "menu:wallet")],
+        [item("test", "تست رایگان", "menu:test", style="success")],
+        [item("history", "سفارش‌ها", "menu:history"), item("support", "پشتیبانی", "menu:support")],
+        [item("more", "امکانات بیشتر", "menu:more")],
+    ]
+
+
+def more_menu_rows(
+    view: DashboardView, emoji: Mapping[str, EffectiveEmoji]
+) -> list[list[InlineKeyboardButton]]:
+    """«امکانات بیشتر»: secondary customer entries, then management entries for authorized
+    users only. Hiding an entry is UX; every admin screen re-authorizes on the backend."""
+    item = _menu_item(emoji)
+    rows = [
         [
             item("account", "حساب کاربری", "menu:account"),
             item("referral", "زیرمجموعه‌ها", "menu:referrals"),
-            item("guide", "آموزش اتصال", "menu:guides"),
-            item("support", "پشتیبانی", "menu:support"),
-        ]
-    )
-    rows.extend(optional[index : index + 2] for index in range(0, len(optional), 2))
-    # Management entries stay neutral so customer actions keep visual priority.
+        ],
+        [item("guide", "آموزش اتصال", "menu:guides")],
+    ]
+    if view.topup_enabled:
+        rows.append([item("payment", "شارژ سریع کیف پول", "wallet:topup")])
     if view.admin_panel:
-        rows.append([item("admin", "پنل مدیریت", "admin:menu", style=None)])
+        rows.append([item("admin", "پنل مدیریت", "admin:menu")])
     elif view.emoji_admin:
-        rows.append([item("admin", "مدیریت ایموجی‌ها", "emoji:menu", style=None)])
+        rows.append([item("admin", "مدیریت ایموجی‌ها", "emoji:menu")])
     if view.admin_app_url:
         rows.append([button("وب‌اپ مدیریت", web_app_url=view.admin_app_url, icon="admin")])
     return rows

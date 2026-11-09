@@ -102,9 +102,7 @@ async def wallet_screen(
     if view.transfer_enabled:
         second.insert(
             0,
-            button(
-                "انتقال موجودی", callback_data="wallet:transfer", style="primary", icon="transfer"
-            ),
+            button("انتقال موجودی", callback_data="wallet:transfer", icon="transfer"),
         )
     rows.append(second)
     rows.append([button("درخواست‌های شارژ", callback_data="wallet:topups", icon="receipt")])
@@ -118,7 +116,10 @@ async def wallet_screen(
 
 @router.callback_query(F.data.startswith("wallet:hist:"))
 async def wallet_history(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     value = (callback.data or "").rsplit(":", 1)[1]
     if not value.isascii() or not value.isdigit() or len(value) > 4:
@@ -144,7 +145,12 @@ async def wallet_history(
         pager.append(button("قبلی ‹", callback_data=f"wallet:hist:{page - 1}"))
     if more:
         pager.append(button("› بعدی", callback_data=f"wallet:hist:{page + 1}"))
-    await edit_or_send(callback, content.html(), _wallet_nav([pager]))
+    await edit_or_send(
+        callback,
+        content.html(),
+        _wallet_nav([pager]),
+        rich=await p.rich_form(presentation, content),
+    )
 
 
 # ---------------------------------------------------------------- top-up
@@ -166,7 +172,7 @@ async def topup_start(
         return
     await state.set_state(WalletInput.topup_amount)
     presets = [
-        button(f"{money_toman(amount)} تومان", callback_data=f"tu-amt:{amount}", style="primary")
+        button(f"{money_toman(amount)} تومان", callback_data=f"tu-amt:{amount}")
         for amount in view.topup_presets_rial
     ]
     rows = [presets[index : index + 2] for index in range(0, len(presets), 2)]

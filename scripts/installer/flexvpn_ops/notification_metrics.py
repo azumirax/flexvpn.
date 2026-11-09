@@ -50,6 +50,7 @@ NOTIFICATION_EVENTS = (
     "provider.reenable_manual_review",
     "provider.rotation_manual_review",
     "referral.earned",
+    "referral.joined",
     "refund.bank_completed",
     "refund.bank_pending",
     "refund.rejected",

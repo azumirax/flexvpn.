@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     chat_short_retention_seconds: int = Field(default=600, ge=60, le=3600)
     chat_status_retention_seconds: int = Field(default=10_800, ge=600, le=165_600)
     chat_rejection_retention_seconds: int = Field(default=3_600, ge=600, le=165_600)
+    # Stage 5.5 (#86) rollout gate: genuinely new customers start in Rich mode with a one-time
+    # first-login preview. Off until Rich rendering is verified on real iOS, Android and Desktop
+    # clients; existing customers' stored choices never change either way.
+    telegram_rich_default_new_customers: bool = False
 
     @field_validator("admin_session_origins")
     @classmethod
