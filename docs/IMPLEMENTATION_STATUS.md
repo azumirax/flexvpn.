@@ -23,6 +23,15 @@ deploy). Branch `claude/flexvpn-ui-redesign-d1-d2-tyu63n`.
   warning semantics); `test:bff`, lint, typecheck and build pass locally. Browser QA with
   synthetic API responses (not committed): every state at 320/360/390/430 px, both themes, no
   horizontal overflow, no Persian digits, copy values `4850370` / `6104338912067745`.
+- Review fixes (PR #90): the manual-mode warning no longer implies approval (exact amount,
+  receipt, admin review, result in the bot, approval not guaranteed); at the deadline the page
+  hides the amount, card, copy and normal-receipt actions and refreshes the server state once
+  with bounded retries (`app/deadline.ts`; a file picked after the deadline is not sent); the
+  customer never sees the internal project name: a missing, failed, invalid or internal brand
+  shows «پرداخت» in the header and title (`app/brand-name.ts`); digits in backend text (bank,
+  recipient, title, reason, errors) are shown as Latin. Tests: `tests/brand.test.mjs`,
+  `tests/deadline.test.mjs`, `tests/amounts.test.mjs`; `backend/tests/test_p5_part3_brand_audit.py`
+  allowlist updated.
 - Requirement IDs touched: Q05, F04, F05, F09, F14 (payment Mini App part), F16 (presentation of
   the existing acknowledgement). Not done: Admin (Stage 6B, keeps its current look and digits),
   dynamic image (6D), real Telegram iOS/Android device checks (Stage 7).

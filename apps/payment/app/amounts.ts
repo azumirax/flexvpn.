@@ -9,6 +9,11 @@
 
 const latin = new Intl.NumberFormat("en-US", { useGrouping: true, maximumFractionDigits: 0 });
 
+/** Persian or Arabic-Indic digits in backend text shown as Latin 0-9; nothing else changes. */
+export function latinDigits(text: string): string {
+  return text.replace(/[\u06F0-\u06F9\u0660-\u0669]/g, (digit) => String((digit.charCodeAt(0) & 0xf) % 10));
+}
+
 /** Latin digits with thousands separators: «4,850,370». Integers only. */
 export function grouped(value: number): string {
   return latin.format(value);
@@ -75,12 +80,15 @@ export function submittedCopy(manual: boolean): SubmittedCopy {
 
 export type WarningPoint = { lead: string; detail: string };
 
-/** The exact-amount warning before payment; manual verification never promises automation. */
+/**
+ * The exact-amount warning before payment. Manual verification promises neither automation
+ * nor approval: the receipt goes to an admin, the bot reports the result, either way.
+ */
 export function exactAmountWarning(manual: boolean): WarningPoint {
   return {
     lead: "دقیقاً همین مبلغ رو واریز کن.",
     detail: manual
-      ? "رُندش نکن؛ پرداختت بعد از بررسی رسید توسط مدیر تأیید می‌شه."
+      ? "بعد رسیدت رو همین‌جا بفرست تا مدیر واریزت رو بررسی کنه. نتیجه رو توی ربات بهت خبر می‌دیم؛ تأییدش از قبل تضمینی نیست."
       : "رُندش نکن؛ حتی چند ریال اختلاف، تأیید رو به بررسی دستی می‌بره.",
   };
 }

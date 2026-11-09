@@ -74,7 +74,10 @@ step impossible to misread, not by decoration.
    admin's reason when given (receipt may be resent when the server allows), expired (late
    window: «واریز خارج از زمان» for one hour with manual review only, then a new payment from the
    bot), cancelled, session expired, unavailable.
-6. **Support** «مشکل در پرداخت؟ ارتباط با پشتیبانی» is reachable in every state; it hands off
+6. **Deadline:** when the countdown reaches zero the page stops presenting the amount and card,
+   offers no copy or normal receipt, and asks the server at once (bounded retries); the server's
+   answer decides (normally expired, with the late-payment claim).
+7. **Support** «مشکل در پرداخت؟ ارتباط با پشتیبانی» is reachable in every state; it hands off
    through an opaque reference to the bot's payment-support conversation.
 
 Payment modes change copy, never the page's authority: in MANUAL_REVIEW the page never promises
@@ -113,7 +116,8 @@ the client never marks anything paid.
   SMS matching, receipt ingestion, server timers, idempotency, session/`initData`, APIs and the
   acknowledgement rules above. No new financial gate.
 - Brand name comes from the installation's branding setting (`brand_name`); the internal name
-  «FlexVPN» never appears in customer text.
+  «FlexVPN» never appears in customer text. Without a valid configured brand (missing, failed,
+  invalid, or the backend's internal default) the payment page and its title say «پرداخت».
 
 **Money and data display:**
 - Money is integer rial. Customer page: rial primary + toman secondary. Admin: toman.

@@ -9,6 +9,7 @@ import {
   amountView,
   exactAmountWarning,
   grouped,
+  latinDigits,
   rialCopyValue,
   safeAmountView,
   submittedCopy,
@@ -69,6 +70,26 @@ for (const manual of [true, false]) {
   assert.match(copy.reassurance, /لازم نیست دوباره واریز کنی/);
 }
 assert.match(`${submittedCopy(true).note} ${submittedCopy(true).pill}`, /دستی|مدیر/);
+
+// Manual mode (Issue #89): exact amount, send the receipt, an admin reviews, the bot reports
+// the result, and approval is not promised. Neither mode claims the payment «will be approved».
+{
+  const { lead, detail } = exactAmountWarning(true);
+  assert.match(lead, /دقیقاً همین مبلغ رو واریز کن/);
+  assert.match(detail, /رسید/);
+  assert.match(detail, /مدیر/);
+  assert.match(detail, /بررسی/);
+  assert.match(detail, /ربات/);
+  assert.match(detail, /تضمینی نیست/);
+}
+for (const manual of [true, false]) {
+  assert.doesNotMatch(warningText(manual), /تأیید می‌شه|تأیید می‌شود|تأیید میشه|حتماً/);
+}
+
+// Backend text shown with Latin digits; nothing but digit shapes changes.
+assert.equal(latinDigits("بانک ۱۲۳ و ٤٥٦"), "بانک 123 و 456");
+assert.equal(latinDigits("۶۱۰۴۳۳۸۹۱۲۰۶۷۷۴۵"), "6104338912067745");
+assert.equal(latinDigits("no digits"), "no digits");
 assert.equal(RECEIPT_ACCEPT, "image/png,image/jpeg");
 
 // The page uses only payable_amount_rial for amounts and never shows a PDF upload option.
@@ -97,5 +118,7 @@ assert.match(page, /aria-disabled=\{waiting \|\| busy\}/);
 for (const point of ["warning.lead", "<bdi>24</bdi>", "رسید به‌تنهایی تأیید پرداخت نیست", "دیگه به این کارت واریز نکن"]) {
   assert.ok(page.includes(point), point);
 }
+
+assert.match(page, /destination_copy_value: latinDigits\(/);
 
 console.log("payment amounts and copy: ok");

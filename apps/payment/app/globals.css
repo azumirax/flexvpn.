@@ -209,6 +209,13 @@ svg.glyph circle.signal { fill: var(--accent); }
 .copy.done { border-color: var(--on-slab); background: var(--slab-line); }
 .copy:focus-visible { outline-color: var(--on-slab); }
 
+/* The deadline passed on screen; waiting for the server's answer */
+.closing { display: flex; gap: 14px; align-items: flex-start; background: var(--sunk); border-radius: var(--r-lg); padding: 18px 18px 20px; }
+.closing .closing-mark { width: 36px; height: 36px; color: var(--accent); flex: none; margin-top: 2px; }
+.closing b { display: block; font-size: 16px; font-weight: 700; line-height: 1.7; }
+.closing p { font-size: 15px; line-height: 1.85; color: var(--ink-2); }
+.closing .trouble { margin-top: 6px; font-size: 14px; color: var(--muted); }
+
 /* Locked placeholder behind the warning */
 .locked {
   border: 1px dashed var(--line-strong); border-radius: var(--r-lg); padding: 28px 20px;

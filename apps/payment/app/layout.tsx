@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import Script from "next/script";
 import { brandName } from "./brand";
+import { paymentTitle } from "./brand-name";
 import "./globals.css";
 
 // Vazirmatn UI (SIL OFL 1.1, fonts/OFL.txt), served from this app; no font CDN at runtime.
@@ -22,7 +23,7 @@ const vazirmatn = localFont({
 const THEME_BOOT = `try{var m=/[#&]tgWebAppThemeParams=([^&]*)/.exec(location.hash);if(m){var c=JSON.parse(decodeURIComponent(m[1])).bg_color;if(/^#[0-9a-f]{6}$/i.test(c)){var n=parseInt(c.slice(1),16);document.documentElement.dataset.theme=(0.299*(n>>16)+0.587*((n>>8)&255)+0.114*(n&255))<128?"dark":"light"}}}catch(e){}`;
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: `پرداخت ${await brandName()}` };
+  return { title: paymentTitle(await brandName()) };
 }
 export const viewport: Viewport = {
   width: "device-width",

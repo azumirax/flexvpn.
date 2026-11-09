@@ -8,10 +8,13 @@ import {
   RECEIPT_ACCEPT,
   RECEIPT_HINT,
   grouped,
+  latinDigits,
   safeAmountView,
   exactAmountWarning,
   submittedCopy,
 } from "./amounts";
+import { displayBrand } from "./brand-name";
+import { watchDeadline, windowClosing } from "./deadline";
 import { watchResume } from "./resume";
 import { BrandMark, DotRow, Glyph, Icon, type GlyphName } from "./signal";
 
@@ -185,10 +188,24 @@ async function ensureOk(response: Response, fallback: string): Promise<void> {
 async function responseError(response: Response, fallback: string): Promise<string> {
   try {
     const payload = (await response.json()) as { error?: string };
-    return payload.error || fallback;
+    return typeof payload.error === "string" && payload.error ? latinDigits(payload.error) : fallback;
   } catch {
     return fallback;
   }
+}
+
+// Latin digits on every visible value the backend sends (spec §1.4). Digit shapes only: the
+// card number stays the same number, so its copy value is still the exact ASCII digits.
+function forDisplay(next: Checkout): Checkout {
+  return {
+    ...next,
+    brand_name: typeof next.brand_name === "string" ? latinDigits(next.brand_name) : next.brand_name,
+    title: latinDigits(next.title ?? ""),
+    rejection_reason: next.rejection_reason ? latinDigits(next.rejection_reason) : next.rejection_reason,
+    bank_name: latinDigits(next.bank_name ?? ""),
+    recipient_name: latinDigits(next.recipient_name ?? ""),
+    destination_copy_value: latinDigits(next.destination_copy_value ?? ""),
+  };
 }
 
 function haptic(kind: "success" | "error" | "warning") {
@@ -214,6 +231,9 @@ export default function Home() {
   const [upload, setUpload] = useState<Upload>(null);
   // Set after this page sent a receipt (normal or late): «پرداخت شما ثبت شد».
   const [submitted, setSubmitted] = useState(false);
+  // A status refresh at the deadline failed; retries continue (watchDeadline).
+  const [deadlineTrouble, setDeadlineTrouble] = useState(false);
+  const offsetRef = useRef(0);
   const botName = useRef<string | null>(null);
   // initData is single-use server-side; never exchange it twice (e.g. a re-run effect).
   const launched = useRef(false);
@@ -226,8 +246,11 @@ export default function Home() {
   const refresh = useCallback(async () => {
     const response = await fetch("/api/checkout", { cache: "no-store" });
     await ensureOk(response, "وضعیت پرداخت در دسترس نیست.");
-    const next = (await response.json()) as Checkout;
-    setOffset(new Date(next.server_now).getTime() - Date.now());
+    const next = forDisplay((await response.json()) as Checkout);
+    const skew = new Date(next.server_now).getTime() - Date.now();
+    offsetRef.current = skew;
+    setOffset(skew);
+    setDeadlineTrouble(false);
     setCheckout(next);
     if (next.acknowledgement.required && !next.acknowledgement.acknowledged) {
       // The server timer is authoritative; this only paces the button.
@@ -328,6 +351,41 @@ export default function Home() {
     return (new Date(checkout.deadline).getTime() - (now + offset)) / 1000;
   }, [checkout, now, offset]);
 
+  // At the deadline the last server answer may be stale: stop presenting the window as open
+  // (`closing`) and ask the server once, retrying with bounded backoff on failure. Started once
+  // per deadline value, so a stale or unchanged answer can never cause a refresh loop.
+  const deadline = checkout?.deadline;
+  const offered = Boolean(checkout && (checkout.normal_receipt_allowed || checkout.status === "awaiting_evidence"));
+  useEffect(() => {
+    if (!deadline || !offered) return;
+    return watchDeadline({
+      msUntilDeadline: new Date(deadline).getTime() - (Date.now() + offsetRef.current),
+      refresh,
+      isFatal: (caught) => caught instanceof SessionExpired,
+      onAttemptFailed: (_attempt, caught) => {
+        if (caught instanceof SessionExpired) setError(caught.message);
+        else setDeadlineTrouble(true);
+      },
+    });
+  }, [deadline, offered, refresh]);
+  const closing = Boolean(
+    checkout &&
+      windowClosing({
+        status: checkout.status,
+        normal_receipt_allowed: checkout.normal_receipt_allowed,
+        remainingSeconds: remaining,
+      }),
+  );
+  // Evaluated at the moment of an action (a file picked after the deadline passed).
+  const closedNow = () =>
+    Boolean(
+      checkout &&
+        windowClosing({
+          status: checkout.status,
+          normal_receipt_allowed: checkout.normal_receipt_allowed,
+          remainingSeconds: (new Date(checkout.deadline).getTime() - (Date.now() + offsetRef.current)) / 1000,
+        }),
+    );
 
   const flash = (message: string) => {
     setToast(message);
@@ -434,6 +492,7 @@ export default function Home() {
   const amount = checkout ? safeAmountView(checkout.payable_amount_rial) : null;
   const gate = Boolean(
     !error &&
+      !closing &&
       checkout?.normal_receipt_allowed &&
       checkout.acknowledgement.required &&
       !checkout.acknowledgement.acknowledged,
@@ -441,10 +500,11 @@ export default function Home() {
   const showDetails = Boolean(
     checkout &&
       !gate &&
+      !closing &&
       (checkout.status === "awaiting_evidence" ||
         (checkout.status === "rejected" && checkout.normal_receipt_allowed)),
   );
-  const canUpload = Boolean(checkout?.normal_receipt_allowed && !gate);
+  const canUpload = Boolean(checkout?.normal_receipt_allowed && !gate && !closing);
   const lateUpload = Boolean(
     checkout?.status === "expired" && checkout.late_claimed && checkout.late_payment_applicable,
   );
@@ -547,6 +607,21 @@ export default function Home() {
     </section>
   );
 
+  // The deadline passed on screen: the amount and card are no longer presented for a transfer
+  // while the server's answer is pending.
+  const closingPanel = closing && (
+    <div className="closing" role="status">
+      <Glyph name="clock" className="closing-mark" />
+      <div>
+        <b>دیگه به این کارت واریز نکن.</b>
+        <p>داریم آخرین وضعیت پرداختت رو بررسی می‌کنیم…</p>
+        {deadlineTrouble && (
+          <p className="trouble">اتصال برقرار نشد؛ خودمون دوباره امتحان می‌کنیم. «بررسی دوباره وضعیت» رو هم می‌تونی بزنی.</p>
+        )}
+      </div>
+    </div>
+  );
+
   const locked = gate && (
     <div className="locked">
       <span className="bars" aria-hidden="true">
@@ -644,19 +719,22 @@ export default function Home() {
       body = (
         <>
           <div className="head">
-            <h1>منتظر واریزت هستیم</h1>
+            <h1>{closing ? "مهلت واریز تموم شد" : "منتظر واریزت هستیم"}</h1>
             <p>
-              {gate
-                ? "اول نکته‌های پرداخت رو بخون؛ بعد مبلغ دقیق و کارت مقصد نشون داده می‌شه."
-                : "این مبلغ رو دقیق به کارت زیر واریز کن، بعد رسیدت رو همین‌جا بفرست."}
+              {closing
+                ? "اگه قبل از پایان مهلت واریز کردی، نگران نباش؛ وضعیتش رو همین الان بررسی می‌کنیم."
+                : gate
+                  ? "اول نکته‌های پرداخت رو بخون؛ بعد مبلغ دقیق و کارت مقصد نشون داده می‌شه."
+                  : "این مبلغ رو دقیق به کارت زیر واریز کن، بعد رسیدت رو همین‌جا بفرست."}
             </p>
           </div>
-          {manual && (
+          {manual && !closing && (
             <p className="manual-note" role="note">
               {MANUAL_NOTE}
             </p>
           )}
           {timer}
+          {closingPanel}
           {locked}
           {slip}
           {!gate && alert}
@@ -680,6 +758,7 @@ export default function Home() {
                 اگه دقیقاً همین مبلغ رو واریز کردی، رسید درستش رو دوباره بفرست یا با پشتیبانی در ارتباط باش.
               </p>
               {timer}
+              {closingPanel}
               {locked}
               {slip}
               {alert}
@@ -782,7 +861,7 @@ export default function Home() {
       >
         <header className="brandbar">
           <BrandMark />
-          <strong>{checkout?.brand_name ?? "پرداخت"}</strong>
+          <strong>{displayBrand(checkout?.brand_name)}</strong>
           {checkout && <span className="purpose">{PURPOSE[checkout.purpose] ?? "پرداخت"}</span>}
         </header>
 
@@ -891,7 +970,15 @@ export default function Home() {
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
-            if (file) void submitReceipt(file, lateOnly);
+            if (!file) return;
+            // The window may have closed while the picker was open: never send a normal receipt
+            // on stale eligibility; ask the server instead (late receipts are unaffected).
+            if (!lateOnly && closedNow()) {
+              flash("مهلت واریز تموم شد؛ داریم وضعیت رو بررسی می‌کنیم.");
+              void run(refresh);
+              return;
+            }
+            void submitReceipt(file, lateOnly);
           }}
         />
       )}

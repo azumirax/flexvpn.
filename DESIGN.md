@@ -269,6 +269,13 @@ scrim behind the warning (5 px, with a solid fallback under
   `remaining_seconds`; the server alone accepts the acknowledgement. Scrolls inside on short
   screens. Behind it the amount and card are not rendered; a dashed placeholder says they appear
   after «متوجه شدم».
+- **Deadline reached:** when the countdown hits zero before the server has answered, the money
+  slab, copy buttons, timer and receipt bar are removed and a `--sunk` panel with a red clock
+  glyph says «دیگه به این کارت واریز نکن» while the page asks the server once (bounded retries on
+  network failure). The server's answer (normally «مهلت پرداخت تموم شد» with the late-payment
+  claim) replaces it.
+- **Brand:** the installation's valid commercial name; never the project's internal name. When
+  none can be shown, the header and the page title use the neutral «پرداخت».
 - **Buttons:** primary graphite pill (inverted in dark), secondary outline pill, quiet rows on
   `--sunk` with icon and chevron. Waiting/disabled: `--line` fill, `--muted` text, not-allowed
   cursor. Press: scale .985.
