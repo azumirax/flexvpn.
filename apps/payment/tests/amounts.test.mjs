@@ -63,9 +63,13 @@ assert.equal(safeAmountView("500051"), null);
   const copy = submittedCopy();
   assert.equal(copy.title, "رسیدت با موفقیت ثبت شد");
   assert.equal(copy.pill, "در انتظار بررسی پرداخت");
-  assert.match(copy.note, /در حال بررسیه/);
-  assert.match(copy.note, /ربات/);
-  assert.match(copy.reassurance, /لازم نیست دوباره واریز کنی/);
+  assert.equal(copy.note, "رسیدت رو دریافت کردیم و پرداختت در حال بررسیه.");
+  assert.equal(
+    copy.reassurance,
+    "وضعیت پرداختت از همین صفحه قابل پیگیریه و به‌محض مشخص شدن نتیجه، توی ربات هم بهت اطلاع می‌دیم.",
+  );
+  // The result-in-the-bot promise is made once, not repeated in the sentence before it.
+  assert.doesNotMatch(copy.note, /ربات/);
   assert.doesNotMatch(`${copy.title} ${copy.note} ${copy.reassurance} ${copy.pill}`, /خودکار|تأیید شد|تأیید می‌شه|تضمین/);
 }
 

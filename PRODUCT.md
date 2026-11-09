@@ -68,7 +68,7 @@ step impossible to misread, not by decoration.
    grouped 4-4-4-4 (LTR) with one-tap copy; countdown to the deadline from server time;
    «ارسال رسید واریز» (JPG/PNG only).
 4. **Receipt sent:** «رسیدت با موفقیت ثبت شد» (spec §1.4, replacing §4.5's «پرداخت شما ثبت شد»), a short note that the result comes in the
-   bot and no second transfer is needed, and «برگشت به ربات». Pending states refresh quietly
+   bot and that the status can be followed on the page, and «برگشت به ربات». Pending states refresh quietly
    (every 20 s while visible, and on return from the banking app). Only server state is shown.
 5. **Outcomes:** accepted (also «مبلغ به کیف پولت اضافه شد» for top-ups), rejected with the
    admin's reason when given (receipt may be resent when the server allows), expired (late

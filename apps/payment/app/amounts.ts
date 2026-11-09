@@ -74,8 +74,8 @@ export type SubmittedCopy = StatusCopy & { reassurance: string; pill: string };
 export function submittedCopy(): SubmittedCopy {
   return {
     title: "رسیدت با موفقیت ثبت شد",
-    note: "رسیدت رو دریافت کردیم و پرداختت در حال بررسیه. وقتی نتیجه مشخص بشه، توی ربات بهت خبر می‌دیم.",
-    reassurance: "خیالت راحت، برای پیگیری این پرداخت لازم نیست دوباره واریز کنی.",
+    note: "رسیدت رو دریافت کردیم و پرداختت در حال بررسیه.",
+    reassurance: "وضعیت پرداختت از همین صفحه قابل پیگیریه و به‌محض مشخص شدن نتیجه، توی ربات هم بهت اطلاع می‌دیم.",
     pill: "در انتظار بررسی پرداخت",
   };
 }
