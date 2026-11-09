@@ -1,12 +1,18 @@
 // Payment amounts and mode-specific copy for the payment page (Stage 3D, spec §4.6).
-// Logic and text only; Stage 6 owns the visual design.
+// Logic and text only; the visual design lives in page.tsx, globals.css and DESIGN.md.
 //
 // Every amount comes from the backend's authoritative `payable_amount_rial` by exact integer
 // and string arithmetic: the rial amount is primary, the toman equivalent is the same value
 // divided by ten with any remainder kept as one decimal digit (never rounded away), and the
 // copied value is the rial amount as plain ASCII digits with no separators or unit.
+// Every visible digit is Latin 0-9 (owner decision, spec §1.4); never format with fa-IR.
 
-const persian = new Intl.NumberFormat("fa-IR", { useGrouping: true, maximumFractionDigits: 0 });
+const latin = new Intl.NumberFormat("en-US", { useGrouping: true, maximumFractionDigits: 0 });
+
+/** Latin digits with thousands separators: «4,850,370». Integers only. */
+export function grouped(value: number): string {
+  return latin.format(value);
+}
 
 function checked(rial: number): number {
   // Safe integers only: every operation below is then exact (no floating-point rounding).
@@ -19,17 +25,17 @@ export function rialCopyValue(rial: number): string {
   return checked(rial).toString(10);
 }
 
-/** «۵۰۰٬۰۵۱» — Persian digits and thousands separators. */
+/** «500,051» — Latin digits and thousands separators. */
 export function rialText(rial: number): string {
-  return persian.format(checked(rial));
+  return latin.format(checked(rial));
 }
 
-/** «۵۰٬۰۰۵٫۱» — the same amount in toman, with the rial remainder as one decimal digit. */
+/** «50,005.1» — the same amount in toman, with the rial remainder as one decimal digit. */
 export function tomanText(rial: number): string {
   const value = checked(rial);
   const remainder = value % 10;
   const whole = (value - remainder) / 10;
-  return remainder === 0 ? persian.format(whole) : `${persian.format(whole)}٫${persian.format(remainder)}`;
+  return remainder === 0 ? latin.format(whole) : `${latin.format(whole)}.${remainder}`;
 }
 
 export type AmountView = { rial: string; toman: string; copy: string };
@@ -53,24 +59,33 @@ export const RECEIPT_HINT = "تصویر رسید (JPG یا PNG)";
 
 export type StatusCopy = { title: string; note: string };
 
+export type SubmittedCopy = StatusCopy & { reassurance: string; pill: string };
+
 /** After a receipt: «پرداخت شما ثبت شد» with the mode-appropriate status line. */
-export function submittedCopy(manual: boolean): StatusCopy {
+export function submittedCopy(manual: boolean): SubmittedCopy {
   return {
     title: "پرداخت شما ثبت شد",
     note: manual
-      ? "رسید شما برای بررسی به مدیر ارسال شد. وضعیت: در انتظار بررسی دستی. نتیجه را در ربات اطلاع می‌دهیم؛ نیازی به پرداخت دوباره نیست."
-      : "رسید شما دریافت شد. وضعیت: در حال بررسی پرداخت. نتیجه را در ربات اطلاع می‌دهیم؛ نیازی به پرداخت دوباره نیست.",
+      ? "رسیدت برای بررسی به مدیر رسید. نتیجه رو توی ربات بهت خبر می‌دیم؛"
+      : "رسیدت ثبت شد. پرداختت الان در حال بررسیه. نتیجه رو توی ربات بهت خبر می‌دیم؛",
+    reassurance: "لازم نیست دوباره واریز کنی.",
+    pill: manual ? "در انتظار بررسی دستی" : "در حال بررسی پرداخت",
   };
 }
 
+export type WarningPoint = { lead: string; detail: string };
+
 /** The exact-amount warning before payment; manual verification never promises automation. */
-export function exactAmountWarning(manual: boolean): string {
-  return manual
-    ? "فقط مبلغ دقیق نمایش‌داده‌شده را واریز کنید؛ پرداخت پس از بررسی رسید توسط مدیر تأیید می‌شود."
-    : "فقط مبلغ دقیق نمایش‌داده‌شده را واریز کنید؛ حتی چند ریال اختلاف، تأیید را به بررسی دستی می‌برد.";
+export function exactAmountWarning(manual: boolean): WarningPoint {
+  return {
+    lead: "دقیقاً همین مبلغ رو واریز کن.",
+    detail: manual
+      ? "رُندش نکن؛ پرداختت بعد از بررسی رسید توسط مدیر تأیید می‌شه."
+      : "رُندش نکن؛ حتی چند ریال اختلاف، تأیید رو به بررسی دستی می‌بره.",
+  };
 }
 
 export const MANUAL_NOTE =
-  "این پرداخت نیازمند بررسی دستی است. پس از واریز مبلغ دقیق، رسید را همین‌جا بفرستید تا مدیر آن را بررسی کند.";
+  "این پرداخت دستی بررسی می‌شه. بعد از واریز مبلغ دقیق، رسیدت رو همین‌جا بفرست تا مدیر بررسیش کنه.";
 
 export const BACK_TO_BOT = "برگشت به ربات";

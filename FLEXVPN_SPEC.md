@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.13 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3; 2026-11-03: §6.4) | Updated: 2026-11-03
+Version: 1.14 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3; 2026-11-03: §6.4; 2026-11-09: §1.4) | Updated: 2026-11-09
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -73,7 +73,7 @@ Approved by the owner on 2026-11-01. It supersedes, for these points only:
 Plan: `docs/UI_REDESIGN_BRIEF_20261101.md` and `docs/ROADMAP_20261101.md`.
 - London Blue, a forced light theme and glassmorphism are no longer the basis of the Admin Web,
   the payment Mini App or the dynamic dashboard image. Until a new direction is approved, the
-  current implementation stays as it is; there is no interim restyle.
+  current implementation stays as it is; there is no interim restyle. *(Direction approved: «Signal», §1.4, 2026-11-09.)*
 - The new identity is chosen from real previews of several distinct directions, covering the
   Admin Web, the payment Mini App and the dynamic image, with synthetic data. «Turquoise and stone»
   is the owner's initial preference, not a decision. UI implementation starts only after the
@@ -128,6 +128,35 @@ security rules are unchanged.
 - Rollout gate: the Rich default for new customers stays off in production
   (`FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS=false`) until real iOS, Android and Desktop
   clients, including older ones, have been checked; classic remains the temporary default.
+
+### 1.4 Owner amendment 2026-11-09: approved design «Signal» and Latin digits (Issue #89)
+Approved by the owner in Issue #89 on 2026-11-09 (design step D3). It supersedes, for these
+points only:
+- the §1.2 sentences «Until a new direction is approved, the current implementation stays as it
+  is; there is no interim restyle» and «"Turquoise and stone" is the owner's initial preference»:
+  the direction is now chosen;
+- every rule, string or implementation that shows Persian or Arabic-Indic digits in the payment
+  Mini App or the Admin Web/Mini App, including the Persian-digit display of §4.5/§4.6 amounts
+  and the `fa-IR` number formatting in `apps/payment/app/amounts.ts`.
+
+Money, quoting, the uplift ceiling, reservations, copy values, payment modes, the
+acknowledgement rules and every non-visual rule are unchanged.
+- **Visual identity.** Nothing-inspired Warm Minimal, variation B «Signal», for both Mini Apps:
+  Graphite `#151515`, Warm White `#FAF9F6`, Stone `#D6D3CE`, one limited accent `#CE4D45`,
+  independent success/warning/error colours; an inverted graphite slab for the money, pill
+  controls, a dot-row deadline timer and dot-matrix figures and glyphs; self-hosted Vazirmatn UI
+  (OFL). Tokens, components and rules are recorded in `DESIGN.md`, which is normative. The
+  approved reference is the two-phone payment preview: the warning before «متوجه شدم», the
+  amount and card after it.
+- **Latin digits.** Every visible digit in both Mini Apps is ASCII `0-9`: amounts, toman
+  equivalents, card numbers, timers, times, dates, counts, warning text, statistics and
+  messages. Thousands separators stay (`4,850,370`); a fractional toman uses `.` (`50,005.1`).
+  Persian text stays RTL; each number is isolated as an LTR island (`<bdi>`, `dir="ltr"`,
+  `unicode-bidi: isolate`). Copied amounts and card numbers stay the exact plain ASCII value
+  without separators, spaces or unit; displayed, copied, reserved and expected amounts stay
+  identical. Native bot messages and the dynamic image are outside this amendment.
+- **Order of work.** The payment Mini App is implemented first (Stage 6A); the Admin follows in
+  Stage 6B and keeps its current look and digits until then.
 
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
@@ -406,8 +435,8 @@ the authoritative rial value; a fractional toman is shown, never rounded away (t
 must stay recognizable); no rial secondary amount. This rule is for Telegram admin notices, not
 the payment Mini App.
 
-**Payment Mini App amounts.** The payable amount is shown large in rial, with a smaller, subdued
-toman equivalent directly below; both come from the same `payable_amount_rial` by exact
+**Payment Mini App amounts.** *(Digits: Latin `0-9` since §1.4, 2026-11-09.)* The payable
+amount is shown large in rial, with a smaller, subdued toman equivalent directly below; both come from the same `payable_amount_rial` by exact
 integer/string conversion (fractional toman shown when needed). «کپی مبلغ» copies only the exact
 rial amount as plain ASCII digits, without separators or unit. Displayed, copied, reserved and
 expected amounts stay identical; quoting and the uplift ceiling (§4.3) are unchanged.

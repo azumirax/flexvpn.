@@ -2,11 +2,12 @@
 
 <!-- impeccable:product-schema 1 -->
 
-Product truth for the UI redesign (Issue #89, design step D1). Visual decisions belong in
-`DESIGN.md` (D4, written only after the owner approves the D2 previews). Where this file and
-`FLEXVPN_SPEC.md` differ, the spec wins; report the difference instead of following this file.
+Product truth for the UI redesign (Issue #89). The owner approved design B «Signal» and Latin
+digits on 2026-11-09 (`FLEXVPN_SPEC.md` §1.4); visual decisions live in `DESIGN.md`, which is
+normative for both Mini Apps. Where this file and `FLEXVPN_SPEC.md` differ, the spec wins;
+report the difference instead of following this file.
 
-Sources: `AGENTS.md`, `FLEXVPN_SPEC.md` §1.2, §4–§4.7, §6–§6.4, Issue #89,
+Sources: `AGENTS.md`, `FLEXVPN_SPEC.md` §1.2, §1.4, §4–§4.7, §6–§6.4, Issue #89,
 `docs/UI_REDESIGN_BRIEF_20261101.md`, `docs/ROADMAP_20261101.md`, `docs/FLEX_OS_MASTER_PLAN.md`,
 `docs/ADMIN_STAGE6_CONTROLS.md`, and the code in `apps/payment` and `apps/admin`.
 
@@ -62,14 +63,14 @@ step impossible to misread, not by decoration.
    paces the button (`remaining_seconds` from the server). A refresh, re-entry or device clock
    change cannot shorten it. Already-acknowledged or not-required customers see no notice.
 3. **Payment details** (after the notice): exact amount in rial, large, with «ریال» and
-   thousands separators; the toman equivalent smaller below (fractional toman shown, never
+   thousands separators, in Latin digits; the toman equivalent smaller below (fractional toman shown, never
    rounded); «کپی مبلغ» copies plain ASCII rial digits only; bank, recipient name, card number
    grouped 4-4-4-4 (LTR) with one-tap copy; countdown to the deadline from server time;
    «ارسال رسید واریز» (JPG/PNG only).
 4. **Receipt sent:** «پرداخت شما ثبت شد» (spec §4.5), a short note that the result comes in the
    bot and no second transfer is needed, and «برگشت به ربات». Pending states refresh quietly
    (every 20 s while visible, and on return from the banking app). Only server state is shown.
-5. **Outcomes:** accepted (also «مبلغ به کیف پول واریز شد» for top-ups), rejected with the
+5. **Outcomes:** accepted (also «مبلغ به کیف پولت اضافه شد» for top-ups), rejected with the
    admin's reason when given (receipt may be resent when the server allows), expired (late
    window: «واریز خارج از زمان» for one hour with manual review only, then a new payment from the
    bot), cancelled, session expired, unavailable.
@@ -77,7 +78,7 @@ step impossible to misread, not by decoration.
    through an opaque reference to the bot's payment-support conversation.
 
 Payment modes change copy, never the page's authority: in MANUAL_REVIEW the page never promises
-automatic approval («این پرداخت نیازمند بررسی دستی است…»). The backend alone decides status;
+automatic approval («این پرداخت دستی بررسی می‌شه…»). The backend alone decides status;
 the client never marks anything paid.
 
 ### Admin flow — implemented routes and rules
@@ -116,7 +117,11 @@ the client never marks anything paid.
 
 **Money and data display:**
 - Money is integer rial. Customer page: rial primary + toman secondary. Admin: toman.
-- Persian digits for display; copied values (amount, card) are plain ASCII digits.
+- **Latin digits `0-9` for every visible number in both Mini Apps** (owner decision,
+  2026-11-09, spec §1.4): amounts, toman equivalents, card numbers, timers, times, dates,
+  counts, warnings, statistics and messages. No Persian or Arabic-Indic digits, no `fa-IR`
+  number formatting. Thousands separator `,`, fractional toman `.`. Copied values (amount,
+  card) stay plain ASCII digits without separators or unit.
 - Card numbers, IPs, IDs and copyable values are LTR islands (`dir="ltr"`/`<bdi>`) inside RTL.
 - Admin screens show masked card digits only; never full card numbers, account hashes or
   private file paths.
@@ -143,12 +148,16 @@ colours, viewport and safe-area insets, `prefers-reduced-motion`. A web font, if
 self-hosted, OFL-licensed and subset; no font CDN at runtime. Native bot button colours stay
 within Telegram's styles.
 
-**Undecided (owner, D3):** final font choice and weights; theme behaviour (follow Telegram vs.
-own Light/Dark); motion budget for the payment background; final customer copy where it differs
-from spec strings (see Voice).
+**Decided at D3 (2026-11-09, `DESIGN.md`):** Vazirmatn UI (OFL), self-hosted, weights
+400–700; the theme follows Telegram's colour scheme (system scheme outside Telegram); no animated
+background on the payment page — motion is limited to the warning sheet, copy feedback and the
+upload loader; customer copy is lightly colloquial, spec-fixed strings unchanged.
 
 ## Brand Commitments
 
+- **Approved design (Issue #89, D3, 2026-11-09): variation B «Signal»** — an inverted
+  graphite slab for the money, pill controls, a dot-row deadline timer, dot-matrix figures and
+  glyphs, Latin digits. Definitive for both Mini Apps; details in `DESIGN.md`.
 - **Approved direction (Issue #89, 2026-11-09):** Nothing-inspired Warm Minimal, an own identity,
   not a copy of Nothing and not the previous look. Base palette: Graphite `#151515`, Warm White
   `#FAF9F6`, Stone `#D6D3CE`, one limited accent `#CE4D45`; independent success/warning/error

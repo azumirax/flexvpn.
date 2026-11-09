@@ -1,17 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   BACK_TO_BOT,
   MANUAL_NOTE,
   RECEIPT_ACCEPT,
   RECEIPT_HINT,
+  grouped,
   safeAmountView,
   exactAmountWarning,
   submittedCopy,
 } from "./amounts";
 import { watchResume } from "./resume";
+import { BrandMark, DotRow, Glyph, Icon, type GlyphName } from "./signal";
 
 type Acknowledgement = {
   required: boolean;
@@ -45,9 +47,15 @@ type Checkout = {
 
 type WebApp = {
   initData?: string;
+  platform?: string;
+  colorScheme?: "light" | "dark";
   ready?: () => void;
   expand?: () => void;
   close?: () => void;
+  isVersionAtLeast?: (version: string) => boolean;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  setBottomBarColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   onEvent?: (type: string, listener: () => void) => void;
   offEvent?: (type: string, listener: () => void) => void;
@@ -69,54 +77,99 @@ const PURPOSE: Record<string, string> = {
   topup: "شارژ کیف پول",
 };
 
-type Tone = "info" | "ok" | "wait" | "bad";
+type Tone = "ok" | "wait" | "bad" | "muted";
 
-const STATUS: Record<string, { title: string; tone: Tone; note: string }> = {
-  awaiting_evidence: {
-    title: "منتظر واریز شما",
-    tone: "info",
-    note: "مبلغ دقیق را به کارت زیر واریز کنید و سپس رسید را بفرستید.",
-  },
-  evidence_submitted: {
-    title: "رسید دریافت شد",
-    tone: "wait",
-    note: "پرداخت در حال بررسی است و نتیجه در ربات اطلاع داده می‌شود. نیازی به پرداخت دوباره نیست.",
-  },
-  accepted: { title: "پرداخت تأیید شد", tone: "ok", note: "نتیجه در ربات هم اطلاع داده شده است." },
-  cash_credited: {
-    title: "مبلغ به کیف پول واریز شد",
+type Outcome = { glyph: GlyphName; tone: Tone; title: string; note: string; pill?: string };
+
+// Final and closed states; the open payment («منتظر واریزت هستیم») has its own layout.
+const OUTCOME: Record<string, Outcome> = {
+  accepted: {
+    glyph: "check",
     tone: "ok",
-    note: "مبلغ واریزی پس از بررسی به موجودی نقدی کیف پول شما اضافه شد.",
+    title: "پرداختت تأیید شد",
+    note: "واریزت بررسی و تأیید شد. نتیجه رو توی ربات هم برات فرستادیم.",
+    pill: "تأییدشده",
   },
-  rejected: { title: "رسید تأیید نشد", tone: "bad", note: "برای پیگیری یا پرداخت دوباره به ربات برگردید یا با پشتیبانی در تماس باشید." },
-  expired: { title: "مهلت پرداخت تمام شد", tone: "bad", note: "این مبلغ دیگر برای واریز معتبر نیست." },
-  cancelled: { title: "این پرداخت بسته شده است", tone: "bad", note: "برای ادامه به ربات برگردید." },
+  cash_credited: {
+    glyph: "check",
+    tone: "ok",
+    title: "مبلغ به کیف پولت اضافه شد",
+    note: "واریزت بررسی شد و مبلغش به موجودی نقدی کیف پولت اضافه شد.",
+    pill: "واریزشده به کیف پول",
+  },
+  rejected: { glyph: "cross", tone: "bad", title: "رسیدت تأیید نشد", note: "", pill: "ردشده" },
+  expired: {
+    glyph: "clock",
+    tone: "muted",
+    title: "مهلت پرداخت تموم شد",
+    note: "این مبلغ دیگه برای واریز معتبر نیست.",
+  },
+  cancelled: {
+    glyph: "cross",
+    tone: "muted",
+    title: "این پرداخت بسته شده",
+    note: "برای ادامه به ربات برگرد.",
+  },
+  // Any status this page does not know yet: honest and neutral, the bot has the result.
+  unknown: {
+    glyph: "hourglass",
+    tone: "wait",
+    title: "پرداختت در حال بررسیه",
+    note: "نتیجه رو توی ربات بهت خبر می‌دیم؛ لازم نیست دوباره واریز کنی.",
+  },
 };
-
-const persian = new Intl.NumberFormat("fa-IR");
 
 function groupDestination(value: string, kind: string): string {
   return kind === "card" && /^\d{16}$/.test(value) ? value.replace(/(\d{4})(?=\d)/g, "$1 ") : value;
 }
 
-const timeOfDay = new Intl.DateTimeFormat("fa-IR", {
+// Latin digits everywhere (spec §1.4): times and timers are ASCII, never fa-IR.
+const timeOfDay = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
-  hour12: false,
+  hourCycle: "h23",
   timeZone: "Asia/Tehran",
 });
 
 function clock(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
-  const text = `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
-  return text.replace(/\d/g, (digit) => persian.format(Number(digit)));
+  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+const DOT_MINUTES = 20;
+
+function spokenClock(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)} دقیقه و ${whole % 60} ثانیه`;
+}
+
+function fileSize(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} مگابایت`
+    : `${grouped(Math.max(1, Math.round(bytes / 1024)))} کیلوبایت`;
+}
+
+// Telegram owns the scheme inside Telegram; outside it the system scheme applies (CSS).
+const THEME_BG = { light: "#FAF9F6", dark: "#151515" } as const;
+
+function applyTelegramTheme(webApp: WebApp | undefined) {
+  if (!webApp || !webApp.platform || webApp.platform === "unknown") return;
+  const scheme = webApp.colorScheme === "dark" ? "dark" : "light";
+  document.documentElement.dataset.theme = scheme;
+  try {
+    if (webApp.isVersionAtLeast?.("6.9")) {
+      webApp.setHeaderColor?.(THEME_BG[scheme]);
+      webApp.setBackgroundColor?.(THEME_BG[scheme]);
+    }
+    if (webApp.isVersionAtLeast?.("7.10")) webApp.setBottomBarColor?.(THEME_BG[scheme]);
+  } catch {}
 }
 
 // The payment session is short-lived; reopening from the bot issues a fresh one for the
 // same payment (same amount and deadline while the window is open).
 const SESSION_EXPIRED =
-  "زمان نشست امن پرداخت تمام شده است. به ربات برگردید و دکمهٔ پرداخت همین سفارش یا شارژ را دوباره بزنید.";
+  "زمان نشست امن پرداخت تموم شده. به ربات برگرد و دکمهٔ پرداخت همین سفارش یا شارژ رو دوباره بزن.";
 
 class SessionExpired extends Error {
   constructor() {
@@ -144,6 +197,9 @@ function haptic(kind: "success" | "error" | "warning") {
   } catch {}
 }
 
+type Copied = "amount" | "card" | null;
+type Upload = { kind: string; size: number } | null;
+
 export default function Home() {
   const [checkout, setCheckout] = useState<Checkout | null>(null);
   const [error, setError] = useState("");
@@ -154,12 +210,18 @@ export default function Home() {
   const [offset, setOffset] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [readLeft, setReadLeft] = useState(0);
+  const [copied, setCopied] = useState<Copied>(null);
+  const [upload, setUpload] = useState<Upload>(null);
   // Set after this page sent a receipt (normal or late): «پرداخت شما ثبت شد».
   const [submitted, setSubmitted] = useState(false);
   const botName = useRef<string | null>(null);
   // initData is single-use server-side; never exchange it twice (e.g. a re-run effect).
   const launched = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const sheetTitle = useRef<HTMLHeadingElement>(null);
+  const slipRef = useRef<HTMLElement>(null);
+  const toastTimer = useRef(0);
+  const copiedTimer = useRef(0);
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/checkout", { cache: "no-store" });
@@ -199,7 +261,7 @@ export default function Home() {
           return;
         }
         const initData = webApp?.initData;
-        if (!initData) throw new Error("این صفحه باید از دکمه پرداخت داخل ربات باز شود.");
+        if (!initData) throw new Error("این صفحه باید از دکمهٔ پرداخت داخل ربات باز بشه.");
         const session = await fetch("/api/session", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -216,6 +278,15 @@ export default function Home() {
     };
     void launch();
   }, [refresh]);
+
+  // Follow Telegram's light/dark scheme, live.
+  useEffect(() => {
+    const webApp = window.Telegram?.WebApp;
+    const sync = () => applyTelegramTheme(webApp);
+    sync();
+    webApp?.onEvent?.("themeChanged", sync);
+    return () => webApp?.offEvent?.("themeChanged", sync);
+  }, []);
 
   // One clock drives the payment countdown and the reading timer.
   useEffect(() => {
@@ -257,24 +328,23 @@ export default function Home() {
     return (new Date(checkout.deadline).getTime() - (now + offset)) / 1000;
   }, [checkout, now, offset]);
 
-  const windowShare = useMemo(() => {
-    if (!checkout) return 0;
-    const total = (new Date(checkout.deadline).getTime() - new Date(checkout.server_now).getTime()) / 1000;
-    return total > 0 ? Math.max(0, Math.min(1, remaining / Math.max(total, remaining))) : 0;
-  }, [checkout, remaining]);
 
   const flash = (message: string) => {
     setToast(message);
-    window.setTimeout(() => setToast(""), 2200);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 2200);
   };
 
   const copy = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value);
       haptic("success");
+      setCopied(label === "مبلغ" ? "amount" : "card");
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(null), 2200);
       flash(`${label} کپی شد`);
     } catch {
-      flash("کپی خودکار در دسترس نیست؛ مقدار را دستی کپی کنید.");
+      flash("کپی خودکار کار نکرد؛ مقدار رو دستی کپی کن.");
     }
   };
 
@@ -286,7 +356,7 @@ export default function Home() {
     } catch (caught) {
       haptic("error");
       if (caught instanceof SessionExpired) setError(caught.message);
-      else setActionError(caught instanceof Error ? caught.message : "انجام نشد؛ دوباره تلاش کنید.");
+      else setActionError(caught instanceof Error ? caught.message : "انجام نشد؛ دوباره امتحان کن.");
     } finally {
       setBusy(false);
     }
@@ -300,13 +370,19 @@ export default function Home() {
 
   const acknowledge = () =>
     run(async () => {
-      await post("/api/acknowledge", "کمی صبر کنید و دوباره تلاش کنید.");
+      try {
+        await post("/api/acknowledge", "یه کم صبر کن و دوباره امتحان کن.");
+      } catch (caught) {
+        // e.g. a fast device clock: re-read the server's remaining time so the button waits again.
+        if (!(caught instanceof SessionExpired)) await refresh().catch(() => undefined);
+        throw caught;
+      }
       await refresh();
     });
 
   const lateClaim = () =>
     run(async () => {
-      await post("/api/late-claim", "مهلت واریز خارج از زمان به پایان رسیده است.");
+      await post("/api/late-claim", "مهلت واریز خارج از زمان تموم شده.");
       await refresh();
     });
 
@@ -319,31 +395,35 @@ export default function Home() {
         webApp.openTelegramLink(`https://t.me/${botName.current}?start=pay_${reference}`);
         webApp.close?.();
       } else {
-        flash("به ربات برگردید و از «پشتیبانی» تیکت پرداخت ثبت کنید.");
+        flash("به ربات برگرد و از «پشتیبانی» تیکت پرداخت ثبت کن.");
       }
     });
 
   const submitReceipt = (file: File, late: boolean) =>
     run(async () => {
-      const response = await fetch(late ? "/api/late-receipt" : "/api/receipt", {
-        method: "POST",
-        headers: {
-          "Content-Type": file.type || "application/octet-stream",
-          "Idempotency-Key": crypto.randomUUID(),
-        },
-        body: file,
-      });
-      await ensureOk(response, "رسید ارسال نشد.");
-      haptic("success");
-      setSubmitted(true);
-      flash("پرداخت شما ثبت شد");
-      await refresh();
+      setUpload({ kind: (file.type.split("/")[1] || "image").toUpperCase().replace("JPEG", "JPG"), size: file.size });
+      try {
+        const response = await fetch(late ? "/api/late-receipt" : "/api/receipt", {
+          method: "POST",
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: file,
+        });
+        await ensureOk(response, "رسید ارسال نشد.");
+        haptic("success");
+        setSubmitted(true);
+        flash("پرداخت شما ثبت شد");
+        await refresh();
+      } finally {
+        setUpload(null);
+      }
     });
 
   const backToBot = () => window.Telegram?.WebApp?.close?.();
 
   const manual = Boolean(checkout?.manual_verification);
-  const base = checkout ? (STATUS[checkout.status] ?? STATUS.evidence_submitted) : null;
   // After a receipt the customer always sees that the payment was recorded, with the status
   // that fits the payment mode; the backend alone decides the outcome.
   const recorded = Boolean(
@@ -351,214 +431,513 @@ export default function Home() {
       (checkout.status === "evidence_submitted" ||
         (submitted && checkout.status === "expired" && checkout.late_claimed)),
   );
-  const status = base && recorded ? { ...base, ...submittedCopy(manual), tone: "wait" as Tone } : base;
   const amount = checkout ? safeAmountView(checkout.payable_amount_rial) : null;
   const gate = Boolean(
-    checkout?.normal_receipt_allowed &&
+    !error &&
+      checkout?.normal_receipt_allowed &&
       checkout.acknowledgement.required &&
       !checkout.acknowledgement.acknowledged,
   );
   const showDetails = Boolean(
     checkout &&
       !gate &&
-      (["awaiting_evidence", "evidence_submitted"].includes(checkout.status) ||
+      (checkout.status === "awaiting_evidence" ||
         (checkout.status === "rejected" && checkout.normal_receipt_allowed)),
   );
   const canUpload = Boolean(checkout?.normal_receipt_allowed && !gate);
   const lateUpload = Boolean(
     checkout?.status === "expired" && checkout.late_claimed && checkout.late_payment_applicable,
   );
+  const lateOnly = lateUpload && !canUpload;
+  // The sticky receipt bar is the page's one action while the payment is open; once a receipt
+  // is recorded, «برگشت به ربات» leads and another receipt is a quiet secondary option.
+  const stickyUpload = (canUpload || lateUpload) && !recorded && !error;
+  const open = checkout?.status === "awaiting_evidence";
+  const showTimer = Boolean(checkout?.normal_receipt_allowed && remaining > 0 && !recorded);
 
-  return (
-    <main className={canUpload || lateUpload ? "with-action" : undefined}>
-      <header className="brand">
-        <span className="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3Z" />
-          </svg>
-        </span>
-        <div>
-          <strong>{checkout?.brand_name ?? "پرداخت"}</strong>
-          <small>پرداخت امن کارت‌به‌کارت</small>
+  // The warning is modal: the page behind is inert and does not scroll; focus moves into the
+  // sheet, then to the payment details once the server accepts «متوجه شدم».
+  const wasGated = useRef(false);
+  useEffect(() => {
+    if (gate) {
+      document.body.style.overflow = "hidden";
+      sheetTitle.current?.focus();
+    } else {
+      document.body.style.overflow = "";
+      if (wasGated.current) slipRef.current?.focus();
+    }
+    wasGated.current = gate;
+  }, [gate]);
+
+  const pickReceipt = () => fileInput.current?.click();
+
+  const timer = showTimer && (
+    <div
+      className={`timer${remaining < 120 ? " low" : ""}`}
+      role="timer"
+      aria-label={`زمان باقی‌مانده تا پایان مهلت: ${spokenClock(remaining)}`}
+    >
+      <span className="digits dots" aria-hidden="true">
+        {clock(remaining)}
+      </span>
+      <span className="label" aria-hidden="true">
+        تا پایان مهلت واریز
+      </span>
+      {/* One dot per remaining minute (up to 20): the row drains honestly as time passes. */}
+      <DotRow className="dotrow" total={DOT_MINUTES} on={Math.min(DOT_MINUTES, Math.ceil(remaining / 60))} />
+    </div>
+  );
+
+  const slip = showDetails && checkout && amount && (
+    <section className="slip" aria-label="اطلاعات واریز" ref={slipRef} tabIndex={-1}>
+      <div className="amount">
+        <span className="caption">مبلغ دقیق واریز</span>
+        <div className="value">
+          <b>
+            <bdi>{amount.rial}</bdi>
+          </b>
+          <span>ریال</span>
         </div>
-        {checkout && <span className="chip">{PURPOSE[checkout.purpose] ?? "پرداخت"}</span>}
-      </header>
-
-      {loading && (
-        <section className="glass skeleton" aria-busy="true">
-          <span />
-          <span />
-          <span />
-        </section>
-      )}
-      {error && (
-        <section className="glass state bad" role="alert">
-          <h1>پرداخت در دسترس نیست</h1>
-          <p>{error}</p>
-          <button className="ghost" onClick={backToBot}>بازگشت به ربات</button>
-        </section>
-      )}
-
-      {checkout && status && !error && (
-        <>
-          <section className={`glass state ${status.tone}`} aria-live="polite">
-            <div className="state-head">
-              <span className={`dot ${status.tone}`} aria-hidden="true" />
-              <h1>{status.title}</h1>
-            </div>
-            <p className="title">{checkout.title}</p>
-            {manual && !recorded && (
-              <p className="manual" role="note">
-                {MANUAL_NOTE}
-              </p>
+        <span className="sub">
+          معادل <bdi>{amount.toman}</bdi> تومان
+        </span>
+        <div className="row">
+          <button className={`copy${copied === "amount" ? " done" : ""}`} type="button" onClick={() => void copy(amount.copy, "مبلغ")}>
+            <Icon name={copied === "amount" ? "check" : "copy"} />
+            {copied === "amount" ? "مبلغ کپی شد" : "کپی مبلغ"}
+          </button>
+        </div>
+      </div>
+      <div className="perf" aria-hidden="true" />
+      <div className="dest">
+        <div className="bank">
+          <span className="logo">
+            {checkout.bank_icon_available ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src="/api/bank-icon" alt="" width={40} height={40} />
+            ) : (
+              <Icon name="bank" />
             )}
-            {status.note && <p>{status.note}</p>}
-            {PENDING.includes(checkout.status) && (
-              <p className="checked">آخرین بررسی: {timeOfDay.format(new Date(checkout.server_now))}</p>
-            )}
-            {checkout.status === "rejected" && checkout.rejection_reason && (
-              <p className="reason">دلیل: {checkout.rejection_reason}</p>
-            )}
-            {recorded && (
-              <button className="primary" onClick={backToBot}>
-                {BACK_TO_BOT}
-              </button>
-            )}
-            {checkout.status === "awaiting_evidence" && remaining > 0 && (
-              <div className="countdown" role="timer" aria-label="زمان باقی‌مانده">
-                <div className="bar">
-                  <span style={{ width: `${windowShare * 100}%` }} />
-                </div>
-                <b>{clock(remaining)}</b>
-              </div>
-            )}
-          </section>
-
-          {gate && (
-            <section className="glass notice">
-              <h2>پیش از پرداخت بخوانید</h2>
-              <ul>
-                <li>{exactAmountWarning(manual)}</li>
-                <li>
-                  بررسی واریزهای غیردقیق ممکن است <b>تا ۲۴ ساعت</b> طول بکشد.
-                </li>
-                <li>پس از واریز، {RECEIPT_HINT} را در همین صفحه بفرستید. رسید به‌تنهایی تأیید پرداخت نیست.</li>
-                <li>پس از پایان مهلت، به این کارت واریز نکنید.</li>
-              </ul>
-              <button className="primary" disabled={readLeft > 0 || busy} onClick={() => void acknowledge()}>
-                {readLeft > 0 ? `متوجه شدم (${persian.format(readLeft)})` : "متوجه شدم"}
-              </button>
-            </section>
-          )}
-
-          {showDetails && amount && (
-            <section className="glass pay">
-              <div className="amount">
-                <small>مبلغ دقیق قابل واریز</small>
-                <b>
-                  <bdi>{amount.rial}</bdi> <span>ریال</span>
-                </b>
-                <small className="equivalent">
-                  معادل <bdi>{amount.toman}</bdi> تومان
-                </small>
-                <button className="copy" onClick={() => void copy(amount.copy, "مبلغ")}>
-                  کپی مبلغ
-                </button>
-              </div>
-              <div className="destination">
-                <div className="bank">
-                  {checkout.bank_icon_available ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src="/api/bank-icon" alt="" width={40} height={40} />
-                  ) : (
-                    <span className="bank-fallback" aria-hidden="true">
-                      <svg viewBox="0 0 24 24">
-                        <path d="M3 10h18L12 4 3 10Zm2 2h2v6H5v-6Zm4 0h2v6H9v-6Zm4 0h2v6h-2v-6Zm4 0h2v6h-2v-6ZM3 20h18v2H3v-2Z" />
-                      </svg>
-                    </span>
-                  )}
-                  <div>
-                    <b>{checkout.bank_name}</b>
-                    <small>به نام {checkout.recipient_name}</small>
-                  </div>
-                </div>
-                <button
-                  className="number"
-                  dir="ltr"
-                  onClick={() => void copy(checkout.destination_copy_value, "شماره کارت")}
-                >
-                  {groupDestination(checkout.destination_copy_value, checkout.destination_kind)}
-                  <span>کپی</span>
-                </button>
-              </div>
-            </section>
-          )}
-
-          {checkout.status === "expired" && (
-            <section className="glass">
-              {checkout.late_payment_applicable && !checkout.late_claimed && (
-                <>
-                  <h2>پیش از پایان مهلت واریز کرده‌اید؟</h2>
-                  <p>رسید را برای بررسی دستی بفرستید. این مبلغ دوباره رزرو نمی‌شود و تأیید آن خودکار نیست.</p>
-                  <button className="primary" disabled={busy} onClick={() => void lateClaim()}>
-                    واریز خارج از زمان
-                  </button>
-                </>
-              )}
-              {lateUpload && <p>درخواست واریز خارج از زمان ثبت شد. رسید را با دکمه پایین صفحه بفرستید.</p>}
-              <h2>پرداخت جدید</h2>
-              <p>برای پرداخت دوباره به ربات برگردید و از وضعیت همین پرداخت، دکمهٔ پرداخت را بزنید تا مبلغ و مهلت تازه بگیرید.</p>
-              <button className="ghost" onClick={backToBot}>بازگشت به ربات</button>
-            </section>
-          )}
-
-          {(checkout.status === "accepted" || checkout.status === "cash_credited") && (
-            <section className="glass">
-              <button className="primary" onClick={backToBot}>{BACK_TO_BOT}</button>
-            </section>
-          )}
-
-          {actionError && (
-            <section className="glass state bad" role="alert">
-              <p>{actionError}</p>
-            </section>
-          )}
-
-          <div className="links">
-            <button className="ghost" disabled={busy} onClick={() => void run(refresh)}>
-              بررسی دوباره وضعیت
-            </button>
-            <button className="ghost" disabled={busy} onClick={() => void support()}>
-              مشکل در پرداخت؟ ارتباط با پشتیبانی
-            </button>
+          </span>
+          <div>
+            <b>{checkout.bank_name}</b>
+            <small>به نام {checkout.recipient_name}</small>
           </div>
+        </div>
+        <div className="cardno">
+          <span
+            className={`digits${checkout.destination_copy_value.length > 19 ? " long" : ""}`}
+            dir="ltr"
+            aria-label={checkout.destination_kind === "card" ? "شماره کارت" : "شماره حساب مقصد"}
+          >
+            {groupDestination(checkout.destination_copy_value, checkout.destination_kind)}
+          </span>
+        </div>
+        <div className="row">
+          <button
+            className={`copy${copied === "card" ? " done" : ""}`}
+            type="button"
+            onClick={() => void copy(checkout.destination_copy_value, "شماره کارت")}
+          >
+            <Icon name={copied === "card" ? "check" : "copy"} />
+            {copied === "card" ? "شماره کارت کپی شد" : "کپی شماره کارت"}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
 
-          {(canUpload || lateUpload) && (
-            <footer className="action">
-              <input
-                ref={fileInput}
-                type="file"
-                accept={RECEIPT_ACCEPT}
-                disabled={busy}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) void submitReceipt(file, lateUpload && !canUpload);
-                }}
-              />
-              <button className="primary" disabled={busy} onClick={() => fileInput.current?.click()}>
-                {busy ? "در حال ارسال…" : lateUpload && !canUpload ? "ارسال رسید برای بررسی دستی" : "ارسال رسید واریز"}
+  const locked = gate && (
+    <div className="locked">
+      <span className="bars" aria-hidden="true">
+        <i />
+        <i />
+      </span>
+      <span>مبلغ و کارت بعد از «متوجه شدم» نشون داده می‌شه</span>
+    </div>
+  );
+
+  const alert = actionError && !gate && (
+    <p className="alert" role="alert">
+      {actionError}
+    </p>
+  );
+
+  const routes = (
+    <nav className="routes" aria-label="کمک">
+      <button className="link-btn" type="button" disabled={busy} onClick={() => void run(refresh)}>
+        <Icon name="refresh" />
+        بررسی دوباره وضعیت
+        <Icon name="chev" className="chev" />
+      </button>
+      <button className="link-btn" type="button" disabled={busy} onClick={() => void support()}>
+        <Icon name="chat" />
+        مشکل در پرداخت؟ ارتباط با پشتیبانی
+        <Icon name="chev" className="chev" />
+      </button>
+    </nav>
+  );
+
+  const outcomeHead = (outcome: Outcome, extra?: ReactNode) => (
+    <section className="outcome" aria-live="polite">
+      <span className={`tone-${outcome.tone}`}>
+        <Glyph name={outcome.glyph} />
+      </span>
+      <h1>{outcome.title}</h1>
+      {outcome.note && <p>{outcome.note}</p>}
+      {extra}
+    </section>
+  );
+
+  const pill = (tone: "ok" | "warn" | "bad", text: string) => <span className={`pill ${tone}`}>{text}</span>;
+
+  let body: ReactNode = null;
+  if (checkout && !error) {
+    const lastCheck = (
+      <span>
+        آخرین بررسی: <bdi>{timeOfDay.format(new Date(checkout.server_now))}</bdi>
+      </span>
+    );
+    if (recorded) {
+      const copyText = submittedCopy(manual);
+      body = (
+        <>
+          {outcomeHead(
+            { glyph: "hourglass", tone: "wait", title: copyText.title, note: "" },
+            <>
+              <p>
+                {copyText.note} <strong>{copyText.reassurance}</strong>
+              </p>
+              <p className="status-line">
+                {pill("warn", copyText.pill)}
+                {PENDING.includes(checkout.status) && lastCheck}
+              </p>
+            </>,
+          )}
+          {amount && (
+            <dl className="facts">
+              <dt>مبلغ واریز</dt>
+              <dd>
+                <bdi>{amount.rial}</bdi> ریال
+              </dd>
+              <dt>کارت مقصد</dt>
+              <dd>
+                {checkout.bank_name} · <bdi>•••• {checkout.destination_copy_value.slice(-4)}</bdi>
+              </dd>
+            </dl>
+          )}
+          {alert}
+          <div className="stack">
+            <button className="btn primary block" type="button" onClick={backToBot}>
+              {BACK_TO_BOT}
+            </button>
+            {(canUpload || lateUpload) && (
+              <button className="btn secondary block" type="button" disabled={busy} onClick={pickReceipt}>
+                {upload ? "در حال ارسال رسید…" : "فرستادن یه رسید دیگه"}
               </button>
-              <small>{RECEIPT_HINT}</small>
-            </footer>
+            )}
+          </div>
+          {routes}
+        </>
+      );
+    } else if (open) {
+      body = (
+        <>
+          <div className="head">
+            <h1>منتظر واریزت هستیم</h1>
+            <p>
+              {gate
+                ? "اول نکته‌های پرداخت رو بخون؛ بعد مبلغ دقیق و کارت مقصد نشون داده می‌شه."
+                : "این مبلغ رو دقیق به کارت زیر واریز کن، بعد رسیدت رو همین‌جا بفرست."}
+            </p>
+          </div>
+          {manual && (
+            <p className="manual-note" role="note">
+              {MANUAL_NOTE}
+            </p>
+          )}
+          {timer}
+          {locked}
+          {slip}
+          {!gate && alert}
+          {routes}
+          <p className="checked">{lastCheck}</p>
+        </>
+      );
+    } else if (checkout.status === "rejected") {
+      body = (
+        <>
+          {outcomeHead(OUTCOME.rejected, <p className="status-line">{pill("bad", OUTCOME.rejected.pill ?? "")}</p>)}
+          {checkout.rejection_reason && (
+            <div className="reason">
+              <small>دلیل</small>
+              <p>{checkout.rejection_reason}</p>
+            </div>
+          )}
+          {checkout.normal_receipt_allowed ? (
+            <>
+              <p className="lead">
+                اگه دقیقاً همین مبلغ رو واریز کردی، رسید درستش رو دوباره بفرست یا با پشتیبانی در ارتباط باش.
+              </p>
+              {timer}
+              {locked}
+              {slip}
+              {alert}
+              {routes}
+            </>
+          ) : (
+            <>
+              <p className="lead">برای پیگیری با پشتیبانی در ارتباط باش، یا از ربات دوباره پرداخت کن.</p>
+              {alert}
+              <div className="stack">
+                <button className="btn primary block" type="button" disabled={busy} onClick={() => void support()}>
+                  <Icon name="chat" />
+                  ارتباط با پشتیبانی
+                </button>
+                <button className="btn secondary block" type="button" onClick={backToBot}>
+                  {BACK_TO_BOT}
+                </button>
+              </div>
+            </>
           )}
         </>
+      );
+    } else if (checkout.status === "expired") {
+      body = (
+        <>
+          {outcomeHead(
+            OUTCOME.expired,
+            <p>
+              <strong>به این کارت واریز نکن.</strong>
+            </p>,
+          )}
+          {checkout.late_payment_applicable && !checkout.late_claimed && (
+            <section className="part">
+              <h2>قبل از تموم شدن مهلت واریز کردی؟</h2>
+              <p>رسیدت رو برای بررسی دستی بفرست. این مبلغ دوباره رزرو نمی‌شه و تأییدش خودکار نیست.</p>
+              <button className="btn secondary block" type="button" disabled={busy} onClick={() => void lateClaim()}>
+                واریز خارج از زمان
+              </button>
+            </section>
+          )}
+          {lateUpload && (
+            <section className="part">
+              <h2>درخواست واریز خارج از زمان ثبت شد</h2>
+              <p>رسیدت رو با دکمهٔ پایین صفحه بفرست تا دستی بررسی بشه.</p>
+            </section>
+          )}
+          <section className="part">
+            <h2>پرداخت جدید</h2>
+            <p>به ربات برگرد و از وضعیت همین پرداخت دکمهٔ پرداخت رو بزن تا مبلغ و مهلت تازه بگیری.</p>
+            <button className={`btn ${lateUpload ? "secondary" : "primary"} block`} type="button" onClick={backToBot}>
+              {BACK_TO_BOT}
+            </button>
+          </section>
+          {alert}
+          {routes}
+        </>
+      );
+    } else {
+      const outcome = OUTCOME[checkout.status] ?? OUTCOME.unknown;
+      const done = checkout.status === "accepted" || checkout.status === "cash_credited";
+      body = (
+        <>
+          {outcomeHead(outcome, outcome.pill && <p className="status-line">{pill("ok", outcome.pill)}</p>)}
+          {done && (
+            <dl className="facts">
+              <dt>برای</dt>
+              <dd>{PURPOSE[checkout.purpose] ?? checkout.title}</dd>
+              {amount && (
+                <>
+                  <dt>مبلغ</dt>
+                  <dd>
+                    <bdi>{amount.rial}</bdi> ریال
+                  </dd>
+                </>
+              )}
+            </dl>
+          )}
+          {alert}
+          <button className="btn primary block" type="button" onClick={backToBot}>
+            {BACK_TO_BOT}
+          </button>
+          {routes}
+        </>
+      );
+    }
+  }
+
+  const warning = exactAmountWarning(manual);
+  const waiting = readLeft > 0;
+  const ackSeconds = Math.max(1, checkout?.acknowledgement.seconds ?? 1);
+  const ackDots = Math.min(ackSeconds, 10);
+
+  return (
+    <>
+      <main
+        className={`pay${stickyUpload ? " with-action" : ""}`}
+        inert={gate}
+        aria-hidden={gate || undefined}
+        aria-busy={loading || undefined}
+      >
+        <header className="brandbar">
+          <BrandMark />
+          <strong>{checkout?.brand_name ?? "پرداخت"}</strong>
+          {checkout && <span className="purpose">{PURPOSE[checkout.purpose] ?? "پرداخت"}</span>}
+        </header>
+
+        {loading && (
+          <div className="skeleton">
+            <span className="sr">در حال باز کردن پرداخت…</span>
+            <i />
+            <i />
+            <i className="block" />
+            <i className="slab" />
+          </div>
+        )}
+
+        {error &&
+          outcomeHead(
+            { glyph: "cross", tone: "bad", title: "پرداخت در دسترس نیست", note: error },
+            <button className="btn secondary block" type="button" onClick={backToBot}>
+              {BACK_TO_BOT}
+            </button>,
+          )}
+
+        {body}
+      </main>
+
+      {gate && checkout && (
+        <>
+          <div className="scrim" aria-hidden="true" />
+          <section className="sheet" role="dialog" aria-modal="true" aria-labelledby="warn-title">
+            <div className="sheet-head">
+              <Glyph name="bang" className="warn-mark" />
+              <h2 id="warn-title" ref={sheetTitle} tabIndex={-1}>
+                قبل از واریز، این چهار نکته رو بخون
+              </h2>
+            </div>
+            <ul>
+              <li>
+                <strong>{warning.lead}</strong> {warning.detail}
+              </li>
+              <li>
+                اگه مبلغ فرق کنه، بررسی پرداختت ممکنه{" "}
+                <strong>
+                  تا <bdi>24</bdi> ساعت
+                </strong>{" "}
+                طول بکشه.
+              </li>
+              <li>
+                <strong>بعد از واریز، رسیدت رو همین‌جا بفرست.</strong> رسید به‌تنهایی تأیید پرداخت نیست؛ واریزت
+                بررسی می‌شه.
+              </li>
+              <li>
+                <strong>بعد از تموم شدن مهلت،</strong> دیگه به این کارت واریز نکن.
+              </li>
+            </ul>
+            {actionError && (
+              <p className="alert" role="alert">
+                {actionError}
+              </p>
+            )}
+            <div className="ack">
+              <button
+                className="btn primary"
+                type="button"
+                aria-disabled={waiting || busy}
+                aria-describedby="ack-wait"
+                onClick={() => {
+                  if (!waiting && !busy) void acknowledge();
+                }}
+              >
+                {busy ? "یه لحظه…" : "متوجه شدم"}
+                {waiting && (
+                  <span className="count" aria-hidden="true">
+                    {readLeft}
+                  </span>
+                )}
+              </button>
+              <p className="hint" id="ack-wait">
+                {waiting ? (
+                  <>
+                    <DotRow
+                      className="progress"
+                      total={ackDots}
+                      on={Math.round(((ackSeconds - readLeft) / ackSeconds) * ackDots)}
+                    />
+                    <span>
+                      دکمه تا <bdi>{readLeft}</bdi> ثانیهٔ دیگه فعال می‌شه
+                    </span>
+                  </>
+                ) : (
+                  <span>بعدش مبلغ و شماره کارت رو می‌بینی.</span>
+                )}
+              </p>
+            </div>
+          </section>
+        </>
       )}
+
+      {(canUpload || lateUpload) && (
+        <input
+          ref={fileInput}
+          className="file"
+          type="file"
+          accept={RECEIPT_ACCEPT}
+          disabled={busy}
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) void submitReceipt(file, lateOnly);
+          }}
+        />
+      )}
+
+      {stickyUpload && (
+        <footer className="action">
+          <div>
+            {upload ? (
+              <>
+                <div className="sending" role="status">
+                  <span className="thumb" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  <span className="meta">
+                    <b>در حال ارسال رسید…</b>
+                    <span>
+                      تصویر رسید · <bdi>{upload.kind}</bdi> · <bdi>{fileSize(upload.size)}</bdi>
+                    </span>
+                  </span>
+                  <DotRow className="loader" total={3} on={0} />
+                </div>
+                <button className="btn primary block" type="button" aria-disabled="true">
+                  در حال ارسال…
+                </button>
+              </>
+            ) : (
+              <>
+                <button className="btn primary block" type="button" disabled={busy} onClick={pickReceipt}>
+                  <Icon name="upload" />
+                  {lateOnly ? "ارسال رسید برای بررسی دستی" : "ارسال رسید واریز"}
+                </button>
+                <small>{RECEIPT_HINT}</small>
+              </>
+            )}
+          </div>
+        </footer>
+      )}
+
       {toast && (
-        <p className="toast" role="status">
+        <p className={`toast${stickyUpload ? " lifted" : ""}`} role="status">
           {toast}
         </p>
       )}
-    </main>
+    </>
   );
 }
