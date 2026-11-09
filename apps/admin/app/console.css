@@ -744,3 +744,26 @@ html[data-keyboard="open"] .stage { padding-bottom: 12px; }
 :root[data-theme="dark"] { --count-bg: #E0625A; --count-ink: #151515; }
 .ncount { background: var(--count-bg); color: var(--count-ink); }
 .crumbs-sep { color: var(--muted); }
+
+/* Overflow fixes from the full-width sweep (320–1440 px). */
+.btn { white-space: normal; line-height: 1.4; text-align: center; }
+.actionstrip { margin-inline: 0; }
+@media (max-width: 1023px) {
+  .stage table { display: block; overflow-x: auto; max-width: 100%; }
+}
+@media (max-width: 359px) {
+  .stage .kpi-grid, .stage .kv { grid-template-columns: minmax(0, 1fr); }
+}
+.stage .tabs.editor-tabs { max-width: 100%; }
+.stage .toggle-row > span { min-width: 0; overflow-wrap: anywhere; }
+.stage .toggle-row > input { flex: none; }
+.stage .kpi strong.money { white-space: normal; }
+@media (max-width: 419px) { .stage .kpi strong { font-size: 18px; } }
+
+/* 1024–1279 px: the rail and context panel take 336 px, so the two-column page compositions
+   (Mission Control, payment case, customer profile) stack until there is room. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .mc, .case-grid, .profile-cols { grid-template-columns: minmax(0, 1fr); }
+  .case-grid .decision, .case-grid .decided, .profile-aside, .profile-aside[data-mobile-hidden="true"] { position: static; }
+  .case-jump { display: flex; }
+}
