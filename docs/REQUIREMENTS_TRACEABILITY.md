@@ -1,5 +1,17 @@
 # FlexVPN — Requirements Traceability Register
 
+## Owner decisions of 2026-11-08 — Stage 5.5 (Issue #86) implemented on a branch (not merged)
+
+Rules: `FLEXVPN_SPEC.md` §1.3. Evidence: `docs/IMPLEMENTATION_STATUS.md` (Issue #86).
+
+| Requirement | Change of 2026-11-08 | Stage |
+| --- | --- | --- |
+| Q04, Q07, Q08, F13 (RTL native screens, few messages, official styles, emoji fallback) | No drawn separators; one primary and one success action on Home; equal choices neutral; Rich for information screens with classic fallback | 5.5 |
+| Q43 (buy button on top, functional colours) | Home: buy · services/wallet · free test · orders/support · «امکانات بیشتر» | 5.5 |
+| Q15 (one test per offer) | Free test always on Home; its screen explains why none is available; limits unchanged | 5.5 |
+| Q42 (numeric ID) | ID as code text and a `copy_text` button labelled with the ID | 5.5 |
+| Q38, F20 (referral notices) | Invite and commission notices aggregated per fixed 60-minute window into one edited message | 5.5 |
+
 ## Owner decisions of 2026-11-01 — stage 3 implemented (not deployed); stages 4–6 planned
 
 Rules: `FLEXVPN_SPEC.md` §1.2, §4.5, §4.6 (final Stage 3 decisions), §6.2. Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md).

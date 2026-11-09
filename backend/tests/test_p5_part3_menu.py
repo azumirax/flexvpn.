@@ -33,6 +33,16 @@ def test_home_keyboard_snapshot_keeps_callbacks_and_short_labels():
     callbacks = [callback for row in rows for _, callback in row]
     assert callbacks.count("menu:services") == 1 and callbacks.count("menu:wallet") == 1
     assert "تمدید" not in " ".join(text for row in rows for text, _ in row)
+    # Stage 5.5 (#86): the exact Home hierarchy.
+    assert callbacks == [
+        "menu:buy",
+        "menu:services",
+        "menu:wallet",
+        "menu:test",
+        "menu:history",
+        "menu:support",
+        "menu:more",
+    ]
 
 
 def test_every_two_column_label_fits_a_narrow_phone():

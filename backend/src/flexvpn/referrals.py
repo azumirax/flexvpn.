@@ -163,6 +163,52 @@ def commission_at_settlement(session: Session, order: ServiceOrder, funding: Ord
     session.flush()
 
 
+def joined_notice(session: Session, user_id: UUID) -> None:
+    """Stage 5.5 (#86): one `referral.joined` intent when an attributed customer completes
+    first onboarding (after the membership gate). Attribution itself is unchanged; a repeated
+    /start, a second link or a rejected attribution never reaches here twice."""
+    from flexvpn.models import OutboxEvent
+
+    relationship = session.get(ReferralRelationship, user_id)
+    if relationship is None:
+        return
+    key = f"referral.joined.{user_id}"
+    if session.scalar(select(OutboxEvent.id).where(OutboxEvent.deduplication_key == key)):
+        return
+    enqueue(
+        session,
+        event_type="referral.joined",
+        aggregate_type="user",
+        aggregate_id=relationship.referrer_id,
+        payload={"referee_id": str(user_id), "template": "referral_joined"},
+        deduplication_key=key,
+    )
+
+
+def invite_detail(count: int) -> str:
+    """Privacy-safe Persian copy for a window of unique valid invitations; no identities."""
+    if count <= 1:
+        return "دعوت موفق: یک کاربر جدید با لینک دعوت شما عضو شد."
+    return f"دعوت‌های موفق: {count} کاربر جدید در یک ساعت اخیر با لینک دعوت شما عضو شدند."
+
+
+def commission_detail(*, count: int, total_rial: int, rate_bps: int | None = None) -> str:
+    """Credited commission of one window: exact toman (a rial remainder kept), never a balance."""
+    if count <= 1 and rate_bps is not None:
+        return notification_text(rate_bps=rate_bps, amount_rial=total_rial)
+    whole, fraction = divmod(total_rial, 10)
+    toman = f"{whole:,}" + (f".{fraction}" if fraction else "")
+    if count <= 1:
+        return (
+            "یکی از زیرمجموعه‌های شما خرید یا تمدید انجام داد. "
+            f"{toman} تومان پورسانت به کیف پول نقدی شما واریز شد."
+        )
+    return (
+        f"{count} خرید یا تمدید زیرمجموعه‌ها در یک ساعت اخیر پورسانت داشت. "
+        f"جمع پورسانت واریزشده به کیف پول نقدی شما: {toman} تومان."
+    )
+
+
 def notification_text(*, rate_bps: int, amount_rial: int) -> str:
     """Privacy-safe Persian copy, with exact percentage and toman strings; no identities."""
     percentage(amount_rial, rate_bps)  # Validate canonical types and bounds.

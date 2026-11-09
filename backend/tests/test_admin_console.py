@@ -346,7 +346,7 @@ def test_bot_entry_is_visible_only_to_current_admins(
 ) -> None:
     from flexvpn.identity import VerifiedCustomerPrincipal
     from flexvpn.telegram_bot.domain import BotDomain
-    from flexvpn.telegram_bot.routers.common import main_menu_rows
+    from flexvpn.telegram_bot.routers.common import more_menu_rows
 
     domain = BotDomain(engine, bootstrap_config)
     with Session(engine) as session:
@@ -361,7 +361,7 @@ def test_bot_entry_is_visible_only_to_current_admins(
         user_id = users[telegram_id]
         assert user_id is not None
         view = domain.dashboard(VerifiedCustomerPrincipal(user_id))
-        rows = main_menu_rows(view, _emoji())
+        rows = more_menu_rows(view, _emoji())  # Stage 5.5: under «امکانات بیشتر»
         return [str(item.web_app.url) for row in rows for item in row if item.web_app is not None]
 
     assert entry(OWNER_ID) == [f"{bootstrap_config.admin_url}/"]

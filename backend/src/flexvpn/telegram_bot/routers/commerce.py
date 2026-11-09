@@ -75,7 +75,7 @@ def _categories_markup(
     categories: list[CategoryView], prefix: str, back: str
 ) -> InlineKeyboardMarkup:
     rows = [
-        [button(item.name, callback_data=cb(prefix, item.id), style="primary", icon="service")]
+        [button(item.name, callback_data=cb(prefix, item.id), icon="service")]
         for item in categories
     ]
     return keyboard(add_navigation(rows, Navigation(2, back)))
@@ -87,7 +87,6 @@ def _plan_rows(plans: list[PlanView], prefix: str) -> list[list[InlineKeyboardBu
             button(
                 f"{item.name} — {money_toman(item.price_rial)} تومان",
                 callback_data=cb(prefix, item.id),
-                style="primary",
                 icon="plan",
             )
         ]
@@ -120,8 +119,7 @@ async def buy_menu(
     # #51: buying for yourself starts here; the categories are the first choice.
     categories = await asyncio.to_thread(bot_domain.categories, customer)
     rows = [
-        [button(item.name, callback_data=cb("cat", item.id), style="primary", icon="service")]
-        for item in categories
+        [button(item.name, callback_data=cb("cat", item.id), icon="service")] for item in categories
     ]
     if len(categories) == 1:
         # Exactly one category for this customer: its plans directly, no extra screen.
@@ -1098,7 +1096,6 @@ async def giftcode_plans(
             button(
                 f"{item.name} — {money_toman(item.price_rial)} تومان",
                 callback_data=cb("giftcode-plan", item.id),
-                style="primary",
                 icon="plan",
             )
         ]

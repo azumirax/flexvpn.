@@ -107,14 +107,20 @@ def _state(item: HistoryItem | HistoryDetail) -> str:
 
 @router.callback_query(F.data == "menu:history")
 async def history_home(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
-    await render_list(callback, customer, bot_domain, "a", 0)
+    await render_list(callback, customer, bot_domain, "a", 0, presentation)
 
 
 @router.callback_query(F.data.startswith("oh:"))
 async def history_page(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     parts = (callback.data or "").split(":")
     if (
@@ -125,7 +131,7 @@ async def history_page(
     ):
         await answer(callback, "این صفحه دیگر معتبر نیست.", show_alert=True)
         return
-    await render_list(callback, customer, bot_domain, parts[1], int(parts[2]))
+    await render_list(callback, customer, bot_domain, parts[1], int(parts[2]), presentation)
 
 
 async def render_list(
@@ -134,6 +140,7 @@ async def render_list(
     bot_domain: BotDomain,
     kind_filter: str,
     page: int,
+    presentation: p.Presentation | None = None,
 ) -> None:
     try:
         items, more = await asyncio.to_thread(bot_domain.history_page, customer, kind_filter, page)
@@ -178,12 +185,17 @@ async def render_list(
     )
     content = p.screen(p.Title("history", "سفارش‌ها و پرداخت‌های من"))
     if lines:
-        content.add(*lines, p.note("برای دیدن جزئیات، رسید و نتیجه بررسی، یک مورد را بزنید."))
+        content.add(*lines, p.note("برای جزئیات، رسید و نتیجهٔ بررسی، یک مورد را بزنید."))
     else:
         content.add(p.line("هنوز سفارش یا درخواست شارژی ثبت نکرده‌اید."))
     back = "menu:wallet" if kind_filter == "t" else "nav:home"
+    # Stage 5.5 (#86): an information list, so Rich-mode customers get it as a Rich Message;
+    # order and payment details stay classic.
     await edit_or_send(
-        callback, content.html(), keyboard(add_navigation(rows, Navigation(1, back)))
+        callback,
+        content.html(),
+        keyboard(add_navigation(rows, Navigation(1, back))),
+        rich=await p.rich_form(presentation, content),
     )
 
 

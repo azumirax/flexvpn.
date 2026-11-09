@@ -108,12 +108,23 @@ def order_stage(claim: Claim, key: str) -> OrderStage | None:
 
 
 @dataclass(frozen=True)
+class ReferralBatch:
+    """Stage 5.5 (#86): this notice is counted into the referrer's current window for `kind`
+    and shown as that window's one message (see `referral_notices`)."""
+
+    kind: Literal["invite", "commission"]
+    amount_rial: int = 0
+    rate_bps: int | None = None
+
+
+@dataclass(frozen=True)
 class Message:
     text: str
     buttons: tuple[tuple[Button | StyledButton, ...], ...] = ()
     # Template key or Admin event: decides how long the chat copy stays (chat_retention).
     key: str | None = None
     order_stage: OrderStage | None = None
+    referral: ReferralBatch | None = None
 
 
 @dataclass(frozen=True)
@@ -337,14 +348,113 @@ def _refund(session: Session, claim: Claim) -> Resolved:
     return case.user_id, "refund_update", Context({"status": status})
 
 
-def _referral(session: Session, claim: Claim) -> Resolved:
-    from flexvpn.referrals import notification_text
+BUY_BUTTON: list[list[Button]] = [[("خرید سرویس", "menu:buy", "callback")]]
 
-    rate, amount = claim.payload.get("rate_bps"), claim.payload.get("amount_rial")
-    if not isinstance(rate, int) or not isinstance(amount, int):
+
+def _credited_commission(session: Session, claim: Claim) -> int | None:
+    """The commission this intent reports, confirmed against the credited row.
+
+    The payload is fixed by the settlement trigger (rate, amount, template), so the order comes
+    from the intent's deduplication key `referral.earned.<order id>`. Only a positive commission
+    with a posted credit to this referrer counts; a finalized refund (which recovers the
+    commission under the unchanged refund rules) makes a not-yet-shown notice obsolete.
+    """
+    from flexvpn.models import OutboxEvent, ReferralCommission
+
+    amount = claim.payload.get("amount_rial")
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
         return None
-    detail = notification_text(rate_bps=rate, amount_rial=amount)
-    return claim.aggregate_id, "referral_earned", Context({"detail": detail})
+    key = session.scalar(
+        select(OutboxEvent.deduplication_key).where(OutboxEvent.id == claim.event_id)
+    )
+    prefix = "referral.earned."
+    if key is None or not key.startswith(prefix):
+        return None
+    try:
+        order_id = UUID(key.removeprefix(prefix))
+    except ValueError:
+        return None
+    commission = session.get(ReferralCommission, order_id)
+    if (
+        commission is None
+        or commission.referrer_id != claim.aggregate_id
+        or commission.journal_entry_id is None
+        or commission.amount_rial != amount
+    ):
+        return None
+    refund = session.scalar(select(RefundCase.state).where(RefundCase.order_id == order_id))
+    if refund in ("BANK_PAYOUT_PENDING", "COMPLETED"):
+        return None
+    return int(commission.amount_rial)
+
+
+def _referral(session: Session, claim: Claim) -> Resolved:
+    from flexvpn.referrals import commission_detail
+
+    rate, amount = claim.payload.get("rate_bps"), _credited_commission(session, claim)
+    if not isinstance(rate, int) or amount is None:
+        return None
+    detail = commission_detail(count=1, total_rial=amount, rate_bps=rate)
+    return (
+        claim.aggregate_id,
+        "referral_earned",
+        Context(
+            {"detail": detail, "count": "1", "total": toman(amount)},
+            [list(row) for row in BUY_BUTTON],
+        ),
+    )
+
+
+def _referral_joined(session: Session, claim: Claim) -> Resolved:
+    """A valid new referral: the relationship still points at this referrer."""
+    from flexvpn.models import ReferralRelationship
+    from flexvpn.referrals import invite_detail
+
+    try:
+        referee = UUID(str(claim.payload.get("referee_id")))
+    except ValueError:
+        return None
+    relationship = session.get(ReferralRelationship, referee)
+    if relationship is None or relationship.referrer_id != claim.aggregate_id:
+        return None
+    return (
+        claim.aggregate_id,
+        "referral_joined",
+        Context({"detail": invite_detail(1), "count": "1"}),
+    )
+
+
+def referral_window_message(
+    session: Session,
+    user_id: UUID,
+    batch: ReferralBatch,
+    *,
+    count: int,
+    total_rial: int,
+) -> Message | None:
+    """The current text of a referrer's window message (count and credited total so far)."""
+    from flexvpn.referrals import commission_detail, invite_detail
+
+    if batch.kind == "invite":
+        context = Context({"detail": invite_detail(count), "count": str(count)})
+        key = "referral_joined"
+    else:
+        rate = batch.rate_bps if count == 1 and total_rial == batch.amount_rial else None
+        context = Context(
+            {
+                "detail": commission_detail(count=count, total_rial=total_rial, rate_bps=rate),
+                "count": str(count),
+                "total": toman(total_rial),
+            },
+            [list(row) for row in BUY_BUTTON],
+        )
+        key = "referral_earned"
+    context.values.setdefault("customer_name", _customer_name(session, user_id))
+    message = render(session, key, context)
+    return None if message is None else replace(message, referral=batch)
+
+
+REFERRAL_EVENTS = {"referral.joined": "invite", "referral.earned": "commission"}
 
 
 def _ticket(session: Session, claim: Claim, key: str) -> Resolved:
@@ -504,6 +614,7 @@ CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     # Financial acceptance is followed by the provider-confirmed customer.service_ready.
     "auto_renew.financially_accepted": lambda s, c: None,
     "referral.earned": _referral,
+    "referral.joined": _referral_joined,
     "support.admin_replied": lambda s, c: _ticket(s, c, "support_reply"),
     "support.ticket_closed": lambda s, c: _ticket(s, c, "support_closed"),
 }
@@ -999,6 +1110,15 @@ def content(
     _, key, context = resolved
     context.values.setdefault("customer_name", _customer_name(session, user_id))
     message = render(session, key, context)
+    if message is not None and claim.event_type in REFERRAL_EVENTS:
+        rate = claim.payload.get("rate_bps")
+        amount = _credited_commission(session, claim) if key == "referral_earned" else 0
+        batch = ReferralBatch(
+            "invite" if key == "referral_joined" else "commission",
+            amount or 0,
+            rate if isinstance(rate, int) and not isinstance(rate, bool) else None,
+        )
+        return replace(message, referral=batch)
     stage = order_stage(claim, key)
     if message is None or stage is None:
         return message
