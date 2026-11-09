@@ -51,8 +51,8 @@ export function bytesToGb(bytes: number): string {
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return "—";
-  if (bytes === 0 || bytes >= GIB / 10) return `${Number((bytes / GIB).toFixed(2)).toLocaleString("fa-IR")} GiB`;
-  return `${Math.round(bytes / MIB).toLocaleString("fa-IR")} MiB`;
+  if (bytes === 0 || bytes >= GIB / 10) return `${Number((bytes / GIB).toFixed(2)).toLocaleString("fa-IR-u-nu-latn")} GiB`;
+  return `${Math.round(bytes / MIB).toLocaleString("fa-IR-u-nu-latn")} MiB`;
 }
 
 // Unit label of a catalog version's commercial "gig" (legacy versions sold decimal GB).
@@ -83,19 +83,19 @@ export function durationToSeconds(amount: string, unit: "hour" | "day"): number 
 }
 
 export function formatDuration(seconds: number): string {
-  if (seconds % 86400 === 0) return `${(seconds / 86400).toLocaleString("fa-IR")} روز`;
-  if (seconds % 3600 === 0) return `${(seconds / 3600).toLocaleString("fa-IR")} ساعت`;
-  if (seconds % 60 === 0) return `${(seconds / 60).toLocaleString("fa-IR")} دقیقه`;
-  return `${seconds.toLocaleString("fa-IR")} ثانیه`;
+  if (seconds % 86400 === 0) return `${(seconds / 86400).toLocaleString("fa-IR-u-nu-latn")} روز`;
+  if (seconds % 3600 === 0) return `${(seconds / 3600).toLocaleString("fa-IR-u-nu-latn")} ساعت`;
+  if (seconds % 60 === 0) return `${(seconds / 60).toLocaleString("fa-IR-u-nu-latn")} دقیقه`;
+  return `${seconds.toLocaleString("fa-IR-u-nu-latn")} ثانیه`;
 }
 
 // Exact display: a rial amount that is not a whole toman keeps its one fractional digit.
 export function formatTomanExact(rials: number): string {
   const sign = rials < 0 ? "-" : "";
   const value = Math.abs(rials);
-  const whole = Math.floor(value / 10).toLocaleString("fa-IR");
+  const whole = Math.floor(value / 10).toLocaleString("fa-IR-u-nu-latn");
   const fraction = value % 10;
-  return `${sign}${whole}${fraction ? `٫${fraction.toLocaleString("fa-IR")}` : ""} تومان`;
+  return `${sign}${whole}${fraction ? `.${fraction.toLocaleString("fa-IR-u-nu-latn")}` : ""} تومان`;
 }
 
 // Tomans with at most one fractional digit (an exact rial) → integer rials, without floats.

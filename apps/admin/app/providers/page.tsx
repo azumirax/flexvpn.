@@ -137,12 +137,12 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
         <h2>{connection.name}</h2>
         <span className="row">
           <Badge tone={connectionState(connection.state).tone}>{connectionState(connection.state).text}</Badge>
-          {connection.slot ? <Badge>اسلات کلید {connection.slot.toLocaleString("fa-IR")}{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Badge> : null}
+          {connection.slot ? <Badge>اسلات کلید {connection.slot.toLocaleString("fa-IR-u-nu-latn")}{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Badge> : null}
           {canManage && !connection.archived_at ? <button type="button" className="button ghost small" onClick={onEdit}>ویرایش اتصال</button> : null}
         </span>
       </div>
       <p className="muted" dir="ltr">{host(connection.endpoint)}</p>
-      {connection.services ? <p className="muted">{connection.services.toLocaleString("fa-IR")} سرویس مشتری روی این پنل</p> : null}
+      {connection.services ? <p className="muted">{connection.services.toLocaleString("fa-IR-u-nu-latn")} سرویس مشتری روی این پنل</p> : null}
       {connection.state === "legacy" ? <Notice tone="warn">این پنل دیگر سرویس جدید نمی‌گیرد و سرویس‌هایش تمدید نمی‌شوند؛ لینک، مصرف و مدیریت مجاز سرویس‌های فعلی‌اش از ربات ادامه دارد.</Notice> : null}
       {connection.slot_origin_mismatch ? (
         <Notice tone="warn">آدرس پنل در تنظیمات سرور با این اتصال یکی نیست؛ تا «تغییر آدرس پنل» انجام نشود مدیریت سرویس‌ها از ربات خطا می‌دهد (VPN مشتریان قطع نمی‌شود).</Notice>
@@ -167,7 +167,7 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
         <span className="muted">آخرین همگام‌سازی کامل و موفق: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
         {snapshot.attemptAt ? <span className="muted">آخرین تلاش: {dateTime(snapshot.attemptAt)}</span> : null}
         {syncError ? <Badge tone="bad">ناموفق</Badge> : null}
-        {compat?.sync.count != null && !syncError ? <span className="muted">{compat.sync.count.toLocaleString("fa-IR")} گروه در پنل</span> : null}
+        {compat?.sync.count != null && !syncError ? <span className="muted">{compat.sync.count.toLocaleString("fa-IR-u-nu-latn")} گروه در پنل</span> : null}
         {canManage && connection.enabled ? (
           <button type="button" className="button ghost small" onClick={() => void refresh()} disabled={action.busy} aria-busy={action.busy || undefined}>
             {action.busy ? "در حال همگام‌سازی…" : "همگام‌سازی گروه‌ها"}
@@ -191,7 +191,7 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
       {active.length === 0 ? <p className="muted">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «همگام‌سازی گروه‌ها» را بزنید."}</p> : null}
       {removed.length ? (
         <details className="stack">
-          <summary className="row"><strong>حذف‌شده از پنل</strong><Badge tone="warn">{removed.length.toLocaleString("fa-IR")}</Badge></summary>
+          <summary className="row"><strong>حذف‌شده از پنل</strong><Badge tone="warn">{removed.length.toLocaleString("fa-IR-u-nu-latn")}</Badge></summary>
           <ul className="list-plain">
             {removed.map((group) => (
               <li key={group.id} className="stack">
@@ -246,7 +246,7 @@ function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initi
           }}>
             {slots.map((slot) => (
               <option key={slot.slot} value={slot.slot}>
-                اسلات {slot.slot.toLocaleString("fa-IR")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
+                اسلات {slot.slot.toLocaleString("fa-IR-u-nu-latn")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
               </option>
             ))}
           </select>
@@ -299,12 +299,12 @@ function SetupPath({ connections, groups, profiles, canManage, onConnect }: { co
         {steps.map((step, index) => (
           <li key={step.key} className="row">
             <Badge tone={step.done ? "good" : "warn"}>{step.done ? "انجام شده" : "لازم"}</Badge>
-            <span>{(index + 1).toLocaleString("fa-IR")}. {text[step.key]}</span>
+            <span>{(index + 1).toLocaleString("fa-IR-u-nu-latn")}. {text[step.key]}</span>
           </li>
         ))}
         <li className="row">
           <Badge>بعد</Badge>
-          <span>۴. انتخاب پروفایل در <Link href="/catalog">نسخهٔ پلن</Link> یا <Link href="/test-offers">پلن تست</Link></span>
+          <span>4. انتخاب پروفایل در <Link href="/catalog">نسخهٔ پلن</Link> یا <Link href="/test-offers">پلن تست</Link></span>
         </li>
       </ol>
       {!steps[0].done && canManage ? <div className="row"><button type="button" className="button small" onClick={onConnect}>افزودن اتصال</button></div> : null}

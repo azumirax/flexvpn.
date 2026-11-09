@@ -65,9 +65,9 @@ function History() {
                   <span className="tr-chips">
                     <StatusChip tone={phaseTone(item)}>{PHASE_LABELS[broadcastPhase(item)]}</StatusChip>
                     <span className="muted">
-                      ارسال‌شده {item.sent.toLocaleString("fa-IR")} · ناموفق {item.failed.toLocaleString("fa-IR")}
-                      {item.uncertain ? ` · نامشخص ${item.uncertain.toLocaleString("fa-IR")}` : ""} · ردشده {item.skipped.toLocaleString("fa-IR")} · در صف {item.pending.toLocaleString("fa-IR")}
-                      {share !== null ? ` · ${Math.round(share * 100).toLocaleString("fa-IR")}٪ نهایی‌شده` : ""}
+                      ارسال‌شده {item.sent.toLocaleString("fa-IR-u-nu-latn")} · ناموفق {item.failed.toLocaleString("fa-IR-u-nu-latn")}
+                      {item.uncertain ? ` · نامشخص ${item.uncertain.toLocaleString("fa-IR-u-nu-latn")}` : ""} · ردشده {item.skipped.toLocaleString("fa-IR-u-nu-latn")} · در صف {item.pending.toLocaleString("fa-IR-u-nu-latn")}
+                      {share !== null ? ` · ${Math.round(share * 100).toLocaleString("fa-IR-u-nu-latn")}٪ نهایی‌شده` : ""}
                     </span>
                   </span>
                 </Link>
@@ -165,7 +165,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
                 <strong>{AUDIENCES[key].title}</strong>
                 <span className="muted">{AUDIENCES[key].text}</span>
               </span>
-              <span className="count" aria-label="تعداد فعلی">{counts.data ? counts.data[key].toLocaleString("fa-IR") : counts.status === "error" ? "—" : "…"}</span>
+              <span className="count" aria-label="تعداد فعلی">{counts.data ? counts.data[key].toLocaleString("fa-IR-u-nu-latn") : counts.status === "error" ? "—" : "…"}</span>
             </label>
           ))}
         </div>
@@ -189,7 +189,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
             placeholder="متن اطلاعیه…"
           />
         </label>
-        <span className="counter" data-over={length > MAX_BROADCAST}>{length.toLocaleString("fa-IR")} / {MAX_BROADCAST.toLocaleString("fa-IR")}</span>
+        <span className="counter" data-over={length > MAX_BROADCAST}>{length.toLocaleString("fa-IR-u-nu-latn")} / {MAX_BROADCAST.toLocaleString("fa-IR-u-nu-latn")}</span>
         <FieldError id={errorId} message={message.length > 0 ? problem : null} />
         <span className="muted">متن ساده ارسال می‌شود؛ قالب‌بندی (پررنگ، لینک‌دار و …) و رسانه از اینجا پشتیبانی نمی‌شود. نشانی‌های اینترنتی را تلگرام خودش قابل‌کلیک می‌کند.</span>
       </div>
@@ -220,7 +220,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
             <>
               <p>
                 این پیام برای <strong>{AUDIENCES[audience].title}</strong>
-                {count !== null ? <> (حدود <strong>{count.toLocaleString("fa-IR")}</strong> نفر در آخرین شمارش)</> : null} ارسال می‌شود.
+                {count !== null ? <> (حدود <strong>{count.toLocaleString("fa-IR-u-nu-latn")}</strong> نفر در آخرین شمارش)</> : null} ارسال می‌شود.
               </p>
               <div className="tg-preview"><div className="tg-message" dir="auto">{message.length > 600 ? `${message.slice(0, 600)}…` : message}</div></div>
               <p className="muted">ارسال در پس‌زمینه و با رعایت محدودیت تلگرام انجام می‌شود و پس از ثبت قابل لغو نیست.</p>

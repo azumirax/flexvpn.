@@ -65,7 +65,7 @@ export default function TestOffers() {
           <Field label="نام نمایشی"><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
           <Field label="توضیح (اختیاری)"><input value={form.description} maxLength={1000} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
           <div className="field-grid">
-            <Field label="حجم (گیگ = GiB)" hint="مثال: ۰.۵ — همان عددی که PasarGuard نشان می‌دهد"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
+            <Field label="حجم (گیگ = GiB)" hint="مثال: 0.5 — همان عددی که PasarGuard نشان می‌دهد"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
             <Field label="مدت">
               <span className="row">
                 <input dir="ltr" inputMode="numeric" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />

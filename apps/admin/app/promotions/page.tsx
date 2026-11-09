@@ -68,7 +68,7 @@ function ProductPicker({ selected, onChange }: { selected: string[]; onChange: (
           ))}
         </div>
       ) : null}
-      <p className="muted">{selected.length ? `${selected.length.toLocaleString("fa-IR")} پلن انتخاب شده است.` : "بدون انتخاب: برای همهٔ پلن‌ها معتبر است."}</p>
+      <p className="muted">{selected.length ? `${selected.length.toLocaleString("fa-IR-u-nu-latn")} پلن انتخاب شده است.` : "بدون انتخاب: برای همهٔ پلن‌ها معتبر است."}</p>
       {selected.length ? <button type="button" className="button ghost small" onClick={() => onChange([])}>همهٔ پلن‌ها</button> : null}
     </div>
   );
@@ -177,13 +177,13 @@ function Discounts() {
                     <strong dir="ltr">{code.code}</strong>
                     <span className="muted">
                       {code.settings.kind === "percentage" ? `${bpsToPercent(code.settings.value)}٪` : formatTomanExact(code.settings.value)} · {ORDER_KINDS[code.settings.order_kind]}
-                      {code.settings.product_ids.length ? ` · ${code.settings.product_ids.length.toLocaleString("fa-IR")} پلن` : " · همهٔ پلن‌ها"}
+                      {code.settings.product_ids.length ? ` · ${code.settings.product_ids.length.toLocaleString("fa-IR-u-nu-latn")} پلن` : " · همهٔ پلن‌ها"}
                     </span>
                   </span>
                   <span className="muted">
-                    استفاده: {code.redemptions.toLocaleString("fa-IR")}{code.settings.max_total_uses ? ` از ${code.settings.max_total_uses.toLocaleString("fa-IR")}` : ""}
+                    استفاده: {code.redemptions.toLocaleString("fa-IR-u-nu-latn")}{code.settings.max_total_uses ? ` از ${code.settings.max_total_uses.toLocaleString("fa-IR-u-nu-latn")}` : ""}
                   </span>
-                  <span className="muted">{code.settings.ends_at ? `تا ${dateTime(code.settings.ends_at)}` : "بدون پایان"} · نسخهٔ {code.revision.toLocaleString("fa-IR")}</span>
+                  <span className="muted">{code.settings.ends_at ? `تا ${dateTime(code.settings.ends_at)}` : "بدون پایان"} · نسخهٔ {code.revision.toLocaleString("fa-IR-u-nu-latn")}</span>
                   <span className="row">
                     <Badge tone={code.enabled ? "good" : "neutral"}>{code.enabled ? "فعال" : "غیرفعال"}</Badge>
                     {manage ? <button type="button" className="button ghost small" onClick={() => setEditing(code)}>ویرایش</button> : null}

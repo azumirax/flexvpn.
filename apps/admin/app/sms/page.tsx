@@ -60,15 +60,15 @@ interface Device {
 
 function checkValue(key: string, check: { status: string; value: number | null }): string {
   if (check.value === null) return label(PING_STATUS, check.status);
-  if (key === "battery:level") return `${check.value.toLocaleString("fa-IR")}٪`;
+  if (key === "battery:level") return `${check.value.toLocaleString("fa-IR-u-nu-latn")}٪`;
   if (key === "battery:charging") return check.value & 1 ? "در حال شارژ" : "بدون شارژ";
   if (key === "connection:status") return check.value ? "وصل" : "قطع";
-  if (key === "messages:failed") return check.value.toLocaleString("fa-IR");
+  if (key === "messages:failed") return check.value.toLocaleString("fa-IR-u-nu-latn");
   return label(PING_STATUS, check.status);
 }
 
 function seconds(value: number | null): string {
-  return value === null ? "—" : `${value.toLocaleString("fa-IR")} ثانیه`;
+  return value === null ? "—" : `${value.toLocaleString("fa-IR-u-nu-latn")} ثانیه`;
 }
 interface ParserBank {
   id: string;
@@ -182,13 +182,13 @@ function DeviceForm({ device, onDone, onCancel }: { device?: Device; onDone: () 
         </Field>
         <Field
           label={device ? "کلید امضای جدید (اختیاری)" : "کلید امضا"}
-          help={{ title: "کلید امضا", text: "کلید تصادفی ۳۲ کاراکتر یا بیشتر که در برنامهٔ گوشی هم وارد شده است. پس از ذخیره هرگز نمایش داده نمی‌شود.", warning: "تغییر کلید یا ویرایش گوشی، آن را تا اتصال دوباره آفلاین می‌کند." }}
+          help={{ title: "کلید امضا", text: "کلید تصادفی 32 کاراکتر یا بیشتر که در برنامهٔ گوشی هم وارد شده است. پس از ذخیره هرگز نمایش داده نمی‌شود.", warning: "تغییر کلید یا ویرایش گوشی، آن را تا اتصال دوباره آفلاین می‌کند." }}
         >
           <input dir="ltr" type="password" autoComplete="new-password" value={key} maxLength={512} onChange={(e) => setKey(e.target.value)} />
         </Field>
       </div>
       <label className="check"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> فعال</label>
-      {key && key.length < 32 ? <Notice tone="warn">کلید باید حداقل ۳۲ کاراکتر باشد.</Notice> : null}
+      {key && key.length < 32 ? <Notice tone="warn">کلید باید حداقل 32 کاراکتر باشد.</Notice> : null}
       {action.error ? <Notice>{action.error}</Notice> : null}
       <div className="row">
         <button type="submit" className="button small" disabled={!valid || action.busy}>ذخیره</button>
@@ -236,7 +236,7 @@ function MappingForm({ devices, banks, onDone, onCancel }: { devices: Device[]; 
             {devices.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </Field>
-        <Field label="شمارهٔ سیم‌کارت (از ۱)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
+        <Field label="شمارهٔ سیم‌کارت (از 1)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
         <Field
           label="شمارهٔ حساب در پیامک بانک"
           help={{ title: "شمارهٔ حساب", text: "ارقام حساب همان‌طور که در پیامک بانک می‌آید. فقط اثر رمزنگاری‌شدهٔ آن ذخیره می‌شود؛ برای غیرفعال‌سازی یا فعال‌سازی دوباره از فهرست «اتصال‌های پیامک» استفاده کنید." }}
@@ -280,7 +280,7 @@ function CopyMapping({ item, devices, banks, onDone, onCancel }: { item: Mapping
   return (
     <ConfirmDialog
       title="انتقال/کپی نگاشت"
-      summary={`${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR")} · ${item.bank_name} ${item.number_masked ?? ""}. حساب ذخیره‌شده دوباره پرسیده نمی‌شود. ${moving ? "با انتقال، نگاشت مبدأ در همین لحظه غیرفعال می‌شود." : "با کپی، نگاشت مبدأ فعال می‌ماند."}${otherCard ? " انتقال به کارت دیگر فقط وقتی ممکن است که پرداخت‌های کارت مبدأ تمام شده باشد." : ""}`}
+      summary={`${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · ${item.bank_name} ${item.number_masked ?? ""}. حساب ذخیره‌شده دوباره پرسیده نمی‌شود. ${moving ? "با انتقال، نگاشت مبدأ در همین لحظه غیرفعال می‌شود." : "با کپی، نگاشت مبدأ فعال می‌ماند."}${otherCard ? " انتقال به کارت دیگر فقط وقتی ممکن است که پرداخت‌های کارت مبدأ تمام شده باشد." : ""}`}
       confirmLabel={moving ? "منتقل شود" : "کپی شود"}
       busy={action.busy || !valid}
       error={action.error}
@@ -292,7 +292,7 @@ function CopyMapping({ item, devices, banks, onDone, onCancel }: { item: Mapping
           {phones.map((phone) => <option key={phone.id} value={phone.id}>{phone.label}</option>)}
         </select>
       </Field>
-      <Field label="شمارهٔ سیم‌کارت (از ۱)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
+      <Field label="شمارهٔ سیم‌کارت (از 1)"><input dir="ltr" inputMode="numeric" value={sim} onChange={(e) => setSim(e.target.value)} /></Field>
       <Field label="کارت مقصد">
         <select value={card} onChange={(e) => setCard(e.target.value)}>
           {cards.map((option) => <option key={option.id} value={option.id}>{item.bank_name} · {label(DESTINATION_KIND, option.kind)} · {dateTime(option.created_at)}{option.is_active ? "" : " (غیرفعال)"}</option>)}
@@ -331,7 +331,7 @@ function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devi
       changed();
     }
   };
-  const subject = (item: Mapping) => `${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR")} · ${item.bank_name} ${item.number_masked ?? ""}`;
+  const subject = (item: Mapping) => `${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · ${item.bank_name} ${item.number_masked ?? ""}`;
   return (
     <section className="card stack">
       <div className="section-head">
@@ -345,7 +345,7 @@ function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devi
         <ul className="list-plain">
           {rows?.map((item) => (
             <li key={item.id} className="row">
-              <span>{item.device_label} · سیم {item.sim_number.toLocaleString("fa-IR")} · {item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <span dir="ltr">{item.number_masked ?? "—"}</span></span>
+              <span>{item.device_label} · سیم {item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · {item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <span dir="ltr">{item.number_masked ?? "—"}</span></span>
               {item.archived_at ? <Badge>بایگانی</Badge> : <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "اتصال پیامک فعال" : "اتصال پیامک غیرفعال"}</Badge>}
               {item.enabled ? <Badge tone={item.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, item.effective_mode)}</Badge> : null}
               {item.destination_archived ? <Badge tone="warn">کارت بایگانی شده است</Badge> : null}
@@ -447,7 +447,7 @@ function Devices() {
           valid={newKey.length >= 32}
           extra={
             <>
-              <Field label="کلید امضای جدید (الزامی، دست‌کم ۳۲ نویسه)" help={{ title: "کلید جدید", text: "کلید باید با کلید قبلی فرق داشته باشد و همان کلیدی باشد که در برنامهٔ گوشی وارد می‌کنید. پس از ذخیره هرگز نمایش داده نمی‌شود." }}>
+              <Field label="کلید امضای جدید (الزامی، دست‌کم 32 نویسه)" help={{ title: "کلید جدید", text: "کلید باید با کلید قبلی فرق داشته باشد و همان کلیدی باشد که در برنامهٔ گوشی وارد می‌کنید. پس از ذخیره هرگز نمایش داده نمی‌شود." }}>
                 <input dir="ltr" type="password" autoComplete="new-password" value={newKey} maxLength={512} onChange={(e) => setNewKey(e.target.value)} />
               </Field>
               <Field label="نام گوشی (اختیاری)"><input value={newLabel} maxLength={200} onChange={(e) => setNewLabel(e.target.value)} /></Field>
@@ -518,8 +518,8 @@ function Devices() {
                 ) : null}
                 {device.incident ? (
                   <Notice tone={device.incident.state === "OFFLINE" ? "bad" : "warn"}>
-                    {device.incident.state === "OFFLINE" ? "دورهٔ قطع باز است" : "ارتباط برگشته و تا ۶۰ دقیقه پایداری زیر نظر است"}
-                    {` · قطع‌ها: ${device.incident.outage_count.toLocaleString("fa-IR")} · آخرین ارتباط پیش از قطع: ${tehranTime(device.incident.last_contact_before_at)} · قطع استنباطی از: ${tehranTime(device.incident.last_offline_at)}`}
+                    {device.incident.state === "OFFLINE" ? "دورهٔ قطع باز است" : "ارتباط برگشته و تا 60 دقیقه پایداری زیر نظر است"}
+                    {` · قطع‌ها: ${device.incident.outage_count.toLocaleString("fa-IR-u-nu-latn")} · آخرین ارتباط پیش از قطع: ${tehranTime(device.incident.last_contact_before_at)} · قطع استنباطی از: ${tehranTime(device.incident.last_offline_at)}`}
                     {device.incident.last_resumed_at ? ` · ارتباط دوباره: ${tehranTime(device.incident.last_resumed_at)}` : ""}
                     {device.incident.stable_at ? ` · بسته‌شدن دوره در صورت پایداری: ${tehranTime(device.incident.stable_at)}` : ""}
                   </Notice>
@@ -529,7 +529,7 @@ function Devices() {
                   <ul className="list-plain">
                     {device.destinations.map((d) => (
                       <li key={`${d.destination_id}-${d.sim_number}`} className="row">
-                        <span>{bankName(d.bank_id)} · سیم {d.sim_number.toLocaleString("fa-IR")}</span>
+                        <span>{bankName(d.bank_id)} · سیم {d.sim_number.toLocaleString("fa-IR-u-nu-latn")}</span>
                         <Badge tone={d.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, d.effective_mode)}</Badge>
                       </li>
                     ))}

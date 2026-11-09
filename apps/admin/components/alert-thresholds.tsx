@@ -139,7 +139,7 @@ export function AlertThresholds() {
           </section>
           <section className="card soft">
             <p className="muted">
-              ذخیرهٔ فعلی: مصرف {load.data.settings.usage.filter((t) => t.enabled).map((t) => `${t.percentage.toLocaleString("fa-IR")}٪`).join("، ") || "—"} · زمان {load.data.settings.time.filter((t) => t.enabled).map((t) => durationLabel(t.seconds)).join("، ") || "—"}
+              ذخیرهٔ فعلی: مصرف {load.data.settings.usage.filter((t) => t.enabled).map((t) => `${t.percentage.toLocaleString("fa-IR-u-nu-latn")}٪`).join("، ") || "—"} · زمان {load.data.settings.time.filter((t) => t.enabled).map((t) => durationLabel(t.seconds)).join("، ") || "—"}
               {load.data.version ? "" : " (پیش‌فرض سامانه)"}
             </p>
             <p className="muted">اعلان‌های «پایان حجم» و «پایان اعتبار» همیشه ارسال می‌شوند و به این آستانه‌ها وابسته نیستند. تغییر در دورهٔ جاری فقط برای آستانه‌هایی که هنوز ارسال نشده‌اند اثر دارد.</p>

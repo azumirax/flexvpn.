@@ -85,7 +85,7 @@ export default function Wallets() {
             </ul>
             <div className="pager">
               <button type="button" className="button ghost" disabled={!view.cursors.length} onClick={() => setView({ ...view, cursors: view.cursors.slice(0, -1) })}>قبلی</button>
-              <span>صفحهٔ {(view.cursors.length + 1).toLocaleString("fa-IR")}</span>
+              <span>صفحهٔ {(view.cursors.length + 1).toLocaleString("fa-IR-u-nu-latn")}</span>
               <button
                 type="button"
                 className="button ghost"

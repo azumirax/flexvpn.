@@ -134,7 +134,7 @@ export function RoleEditor({ role }: { role: RoleData | null }) {
           title={role ? `ذخیرهٔ نقش «${role.name}»` : "ایجاد نقش جدید"}
           summary={
             <>
-              <p>این نقش {Object.keys(picked).length.toLocaleString("fa-IR")} دسترسی خواهد داشت.</p>
+              <p>این نقش {Object.keys(picked).length.toLocaleString("fa-IR-u-nu-latn")} دسترسی خواهد داشت.</p>
               {removed.length > 0 ? <p className="warn">حذف می‌شود: {removed.map((g) => permissionLabel(g.code)).join("، ")}. ادمین‌هایی که این نقش را دارند بلافاصله آن دسترسی‌ها را از دست می‌دهند.</p> : null}
               {widened.length > 0 ? <p className="warn">دامنه به «همهٔ کاربران» گسترش می‌یابد: {widened.map(([code]) => permissionLabel(code)).join("، ")}.</p> : null}
             </>

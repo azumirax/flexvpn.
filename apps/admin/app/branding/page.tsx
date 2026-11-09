@@ -96,16 +96,16 @@ export default function Branding() {
                 {data.is_default ? <Badge>پیش‌فرض</Badge> : <Badge tone="good">ذخیره‌شده</Badge>}
               </div>
               <div className="field-grid">
-                <Field label="نام تجاری (فارسی یا انگلیسی)" hint="حداکثر ۳۲ نویسه، مثلاً «Azumi VPN» یا «آزومی»">
+                <Field label="نام تجاری (فارسی یا انگلیسی)" hint="حداکثر 32 نویسه، مثلاً «Azumi VPN» یا «آزومی»">
                   <input value={form.name} maxLength={32} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </Field>
                 <Field label="نشان لاتین روی تصویر خانه (اختیاری)" hint={data.suggested_wordmark ? `پیشنهاد: ${data.suggested_wordmark} — خالی یعنی بدون نشان روی تصویر` : "فقط حروف بزرگ لاتین، عدد، فاصله، نقطه و خط تیره؛ خالی یعنی بدون نشان"}>
                   <input dir="ltr" value={form.latinWordmark} maxLength={16} onChange={(e) => setForm({ ...form, latinWordmark: e.target.value.toUpperCase() })} />
                 </Field>
-                <Field label="توضیح کوتاه پروفایل تلگرام (اختیاری)" hint="حداکثر ۱۲۰ نویسه">
+                <Field label="توضیح کوتاه پروفایل تلگرام (اختیاری)" hint="حداکثر 120 نویسه">
                   <input value={form.shortDescription} maxLength={120} onChange={(e) => setForm({ ...form, shortDescription: e.target.value })} />
                 </Field>
-                <Field label="توضیح پروفایل تلگرام (اختیاری)" hint="حداکثر ۵۱۲ نویسه؛ پیش از شروع ربات نمایش داده می‌شود">
+                <Field label="توضیح پروفایل تلگرام (اختیاری)" hint="حداکثر 512 نویسه؛ پیش از شروع ربات نمایش داده می‌شود">
                   <textarea rows={3} value={form.description} maxLength={512} onChange={(e) => setForm({ ...form, description: e.target.value })} />
                 </Field>
               </div>

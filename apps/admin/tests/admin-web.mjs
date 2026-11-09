@@ -243,7 +243,7 @@ assert.equal(raisesKeyboard(null), false);
   assert.equal(urgency({ key: "payment_reviews_pending", count: 0, capped: false, oldest_at: null }, now), "clear");
   assert.equal(urgency({ key: "payment_reviews_pending", count: 2, capped: false, oldest_at: fresh }, now), "attention");
   assert.equal(urgency({ key: "payment_reviews_pending", count: 2, capped: false, oldest_at: old }, now), "urgent");
-  assert.equal(countLabel({ count: 100, capped: true }), "۱۰۰+");
+  assert.equal(countLabel({ count: 100, capped: true }), "100+");
   const items = actionItems({
     observed_at: fresh, readiness: null, sms_devices: null, providers: null, outbox: null,
     signals: [
@@ -273,7 +273,7 @@ assert.equal(raisesKeyboard(null), false);
   assert.equal(snapshotStale(null, now), true);
   assert.equal(snapshotStale(now - 30_000, now), false);
   assert.equal(snapshotStale(now - 5 * 60_000, now), true);
-  assert.equal(ago(fresh, now), "۱ دقیقه پیش");
+  assert.equal(ago(fresh, now), "1 دقیقه پیش");
   assert.equal(ago(null, now), "—");
 }
 
@@ -337,7 +337,7 @@ assert.ok(THEME_BOOT_SCRIPT.includes(JSON.stringify(THEME_STORAGE_KEY)));
     ["ink", "bg"], ["ink", "card"], ["ink", "surface"], ["ink", "input-bg"], ["muted", "card"], ["muted", "bg"],
     ["muted", "surface"], ["muted", "soft-2"], ["muted", "pearl"], ["primary", "card"], ["primary", "bg"], ["link", "card"], ["link", "bg"], ["link", "soft-2"], ["on-brand", "brand"],
     ["on-brand", "brand-hover"], ["on-danger", "danger"], ["good", "good-bg"], ["warn", "warn-bg"], ["bad", "bad-bg"],
-    ["info", "info-bg"], ["on-toast", "toast-bg"], ["on-toast", "toast-good"], ["on-toast", "toast-bad"], ["primary", "soft-2"],
+    ["info", "info-bg"], ["signal-ink", "card"], ["signal-ink", "bg"], ["on-slab", "slab"], ["slab-muted", "slab"], ["on-toast", "toast-bg"], ["on-toast", "toast-good"], ["on-toast", "toast-bad"], ["primary", "soft-2"],
   ];
   for (const [name, palette] of [["light", light], ["dark", dark]]) {
     for (const [fg, bg] of pairs) {
@@ -379,11 +379,11 @@ for (const bad of ["", "0", "1.2345", "-1", "1e3", "x", "1000000"]) assert.equal
 assert.equal(bytesToGb(32_212_254_720), "30");
 assert.equal(bytesToGb(536_870_912), "0.5");
 assert.equal(bytesToGb(30_000_000_000), "");
-assert.equal(formatBytes(32_212_254_720), "۳۰ GiB");
+assert.equal(formatBytes(32_212_254_720), "30 GiB");
 // A legacy decimal 30 GB entitlement is shown truthfully, never as 30.
-assert.equal(formatBytes(30_000_000_000), "۲۷٫۹۴ GiB");
-assert.equal(formatBytes(1_000_000_000), "۰٫۹۳ GiB");
-assert.equal(formatBytes(52_428_800), "۵۰ MiB");
+assert.equal(formatBytes(30_000_000_000), "27.94 GiB");
+assert.equal(formatBytes(1_000_000_000), "0.93 GiB");
+assert.equal(formatBytes(52_428_800), "50 MiB");
 assert.equal(unitLabel(1_000_000_000), "GB اعشاری (قدیمی)");
 assert.equal(unitLabel(1_073_741_824), "GiB");
 assert.equal(durationToSeconds("2", "hour"), 7200);
@@ -395,11 +395,11 @@ assert.equal(formatBytes(null), "—");
 {
   assert.deepEqual(cardNumber("0000-0000-0004-4321"), ["0000000000044321", null]);
   assert.deepEqual(cardNumber("۰۰۰۰ ۰۰۰۰ ۰۰۰۴ ۴۳۲۱"), ["0000000000044321", null]);
-  assert.match(cardNumber("09121234567")[1] ?? "", /۱۶ رقم/); // a mobile number
+  assert.match(cardNumber("09121234567")[1] ?? "", /16 رقم/); // a mobile number
   assert.match(cardNumber("0000000000044322")[1] ?? "", /رقم کنترل/);
   assert.deepEqual(cardNumber("٠٠٠٠٠٠٠٠٠٠٠٤٤٣٢١"), ["0000000000044321", null]);
-  assert.match(cardNumber("IR820540102680020817909002")[1] ?? "", /۱۶ رقم/); // IBAN is not a card
-  assert.match(cardNumber("0000000000044321a")[1] ?? "", /۱۶ رقم/);
+  assert.match(cardNumber("IR820540102680020817909002")[1] ?? "", /16 رقم/); // IBAN is not a card
+  assert.match(cardNumber("0000000000044321a")[1] ?? "", /16 رقم/);
 }
 
 // --- Plan version payload: rials are derived once; hidden fair-use name never affects bytes.
@@ -561,14 +561,14 @@ for (const [method, path] of [
   const signed = b3.signedBars([30, -10, 0], 120);
   assert.equal(signed.baseline, 90);
   assert.deepEqual(signed.bars, [{ y: 0, h: 90, negative: false }, { y: 90, h: 30, negative: true }, { y: 90, h: 0, negative: false }]);
-  assert.equal(b3.cellText({ key: "d", label: "", kind: "date", labels: {} }, "2026-10-11"), new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR", { timeZone: "UTC" }));
+  assert.equal(b3.cellText({ key: "d", label: "", kind: "date", labels: {} }, "2026-10-11"), new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" }));
   assert.equal(b3.change(0, 0), null);
-  assert.deepEqual(b3.change(150, 100), { text: "+۵۰٪", tone: "good" });
+  assert.deepEqual(b3.change(150, 100), { text: "+50٪", tone: "good" });
   assert.equal(b3.reportFilterProblem({ ...b3.EMPTY_REPORT_FILTERS, date_from: "2026-10-12", date_to: "2026-10-11" }) !== null, true);
   assert.equal(b3.reportQuery("sales", { ...b3.EMPTY_REPORT_FILTERS, kind: "renewal" }, 2), "/api/admin/reports/sales?page=2&page_size=25&kind=renewal");
   assert.equal(b3.exportFilename('attachment; filename="flexvpn-sales-20261011-120000.xlsx"'), "flexvpn-sales-20261011-120000.xlsx");
   assert.equal(b3.exportFilename('attachment; filename="../x.csv"'), null);
-  assert.equal(b3.cellText({ key: "a", label: "", kind: "money", labels: {} }, 5_000_005), "500,000٫۵ تومان".replace("500,000", (500000).toLocaleString("fa-IR")));
+  assert.equal(b3.cellText({ key: "a", label: "", kind: "money", labels: {} }, 5_000_005), "500,000.5 تومان");
   assert.equal(b3.cellText({ key: "a", label: "", kind: "enum", labels: { paid: "پولی" } }, "paid"), "پولی");
   assert.equal(b3.contentProblem("{{emoji:gift}} سلام", 100, ["gift"]), null);
   assert.notEqual(b3.contentProblem("{{order.amount}}", 100, ["gift"]), null);
@@ -629,7 +629,7 @@ assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
   assert.equal(eventText({ ...events[0], action: "priority_changed", actor_kind: "admin", actor: { id: "y", label: "@boss" }, priority: "high" }), "@boss اولویت را «فوری» کرد");
   assert.equal(replyProblem("  ", null), "متن پاسخ یا یک فایل لازم است.");
   assert.equal(replyProblem("", { size: 10 }), null);
-  assert.match(replyProblem("", { size: 10 * 1024 * 1024 + 1 }), /۱۰ مگابایت/);
+  assert.match(replyProblem("", { size: 10 * 1024 * 1024 + 1 }), /10 مگابایت/);
   assert.match(replyProblem("x".repeat(4001), null), /حداکثر/);
   assert.equal(sniffAttachment(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])), "image/png");
   assert.equal(sniffAttachment(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
@@ -714,14 +714,14 @@ assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
   assert.deepEqual(splitSeconds(21600), { value: 6, unit: "hour" });
   assert.deepEqual(splitSeconds(90 * 60), { value: 90, unit: "minute" });
   assert.equal(splitSeconds(90), null);
-  assert.equal(durationLabel(21600), "۶ ساعت");
+  assert.equal(durationLabel(21600), "6 ساعت");
   const ok = { usage: [{ percentage: 80, enabled: true }, { percentage: 90, enabled: false }], time: [{ seconds: 86400, enabled: true }] };
   assert.equal(thresholdProblem(ok), null);
-  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 100, enabled: true }] }), /۹۹/);
-  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 0, enabled: true }] }), /۹۹/);
+  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 100, enabled: true }] }), /99/);
+  assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 0, enabled: true }] }), /99/);
   assert.match(thresholdProblem({ ...ok, usage: [{ percentage: 80, enabled: true }, { percentage: 80, enabled: false }] }), /تکراری/);
-  assert.match(thresholdProblem({ ...ok, time: Array.from({ length: 11 }, (_, i) => ({ seconds: 3600 * (i + 1), enabled: true })) }), /۱۰/);
-  assert.match(thresholdProblem({ ...ok, time: [{ seconds: 31_536_001, enabled: true }] }), /۳۶۵/);
+  assert.match(thresholdProblem({ ...ok, time: Array.from({ length: 11 }, (_, i) => ({ seconds: 3600 * (i + 1), enabled: true })) }), /10/);
+  assert.match(thresholdProblem({ ...ok, time: [{ seconds: 31_536_001, enabled: true }] }), /365/);
   assert.deepEqual(sortedThresholds({ usage: [{ percentage: 90, enabled: true }, { percentage: 80, enabled: true }], time: [{ seconds: 3600, enabled: true }, { seconds: 86400, enabled: true }] }), {
     usage: [{ percentage: 80, enabled: true }, { percentage: 90, enabled: true }],
     time: [{ seconds: 86400, enabled: true }, { seconds: 3600, enabled: true }],
@@ -748,8 +748,8 @@ for (const [method, path] of [
 assert.equal(safeQuery(new URLSearchParams("state=pending&search=abc_1&outcome=SETTLED")), "state=pending&search=abc_1&outcome=SETTLED");
 assert.equal(isUuid(uuid), true);
 for (const bad of ["../x", `${uuid}/x`, "", "1"]) assert.equal(isUuid(bad), false, bad);
-assert.equal(formatTomanExact(1_234_565), "۱۲۳٬۴۵۶٫۵ تومان");
-assert.equal(formatTomanExact(100), "۱۰ تومان");
+assert.equal(formatTomanExact(1_234_565), "123,456.5 تومان");
+assert.equal(formatTomanExact(100), "10 تومان");
 assert.equal(exactTomanToRials("12345.6"), 123_456);
 assert.equal(exactTomanToRials("۱۲۳۴۵٫۶"), 123_456);
 for (const bad of ["", "0", "1.23", "-1", "1e3"]) assert.equal(exactTomanToRials(bad), null, bad);
@@ -806,7 +806,7 @@ assert.equal(bpsToPercent(500), "5");
   for (const field of ["maxUplift", "initialUplift", "step"]) {
     const result = buildPaymentPolicy({ ...capped, [field]: "1501", ...(field === "initialUplift" ? { maxUplift: "1501" } : {}) });
     assert.equal(result.ok, false, field);
-    assert.match(result.error, /۱٬۵۰۰/);
+    assert.match(result.error, /1,500/);
   }
   // Approved refund defaults: 24 h and 200 MB decimal.
   assert.deepEqual(buildRefundPolicy({ enabled: false, hours: "24", trafficMb: "200", text: "" }).payload, {
@@ -853,11 +853,11 @@ assert.equal(bpsToPercent(500), "5");
   }
   assert.ok(BLOCKER_TEXT.already_archived);
   const plan = { outcome: "archive", counts: { attempts: 2, mappings: 0 }, effects: ["no_new_payments"], blocker: null };
-  assert.deepEqual(countLines(plan), ["۲ تلاش پرداخت"]);
+  assert.deepEqual(countLines(plan), ["2 تلاش پرداخت"]);
   assert.match(effectLines(plan)[0], /غیرفعال/);
   assert.equal(reasonProblem("  ", true), "دلیل را بنویسید.");
   assert.equal(reasonProblem("", false), null);
-  assert.equal(reasonProblem("x".repeat(1001), false), "دلیل حداکثر ۱۰۰۰ نویسه است.");
+  assert.equal(reasonProblem("x".repeat(1001), false), "دلیل حداکثر 1000 نویسه است.");
   // «فعال | غیرفعال | بایگانی»: archived rows only behind the archive filter.
   const active = { archived: false, active: true };
   const off = { archived: false, active: false };
@@ -888,7 +888,7 @@ assert.equal(bpsToPercent(500), "5");
     // A code already picked keeps its scope; clearing a group removes only that group.
     assert.deepEqual(selectAllGrants(scoped, items, { "users.read": "own" })["users.read"], "own");
     assert.deepEqual(clearGrants(items.slice(0, 2), all), { "audit.read": "global" });
-    assert.equal(selectedCount(all, items), "۳ مجوز از ۴ انتخاب شده");
+    assert.equal(selectedCount(all, items), "3 مجوز از 4 انتخاب شده");
     for (const [method, path] of [["GET", `admins/${uuid}/removal`], ["POST", `admins/${uuid}/remove`], ["POST", `roles/${uuid}/archive`], ["POST", `roles/${uuid}/restore`]]) {
       assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
     }
@@ -998,7 +998,7 @@ assert.equal(bpsToPercent(500), "5");
   assert.equal(slotRef(3), "secret://pasarguard/panel-3");
   assert.equal(archivePhrase("delete", 0), null);
   assert.equal(archivePhrase("archive", 0), "بایگانی اتصال");
-  assert.match(archivePhrase("archive", 2) ?? "", /۲ سرویس/);
+  assert.match(archivePhrase("archive", 2) ?? "", /2 سرویس/);
   assert.equal(connectionState("legacy").tone, "warn");
   assert.match(cutoverLines({ undelivered_orders: 2 })[0], /تحویل‌نشده/);
   // PR 2 (R6–R8, G11): catalog entries, codes and audit labels.
@@ -1049,9 +1049,9 @@ assert.equal(actionLabel("reseller_price.set"), "قیمت نماینده ثبت 
   assert.deepEqual(buildResellerPrice({ ...form, toman: "junk", clear: true }).payload, { product_version_id: "v", expected_revision: 2, price_rial: null });
   assert.equal(rialToTomanInput(500_001), "50000.1");
   assert.equal(rialToTomanInput(400_000), "40000");
-  assert.equal(savingPercent(500_000, 400_000), "۲۰٪");
-  assert.equal(savingPercent(300_000, 200_000), "۳۳٫۳۳٪");
-  assert.equal(savingPercent(500_000, 500_000), "۰٪");
+  assert.equal(savingPercent(500_000, 400_000), "20٪");
+  assert.equal(savingPercent(300_000, 200_000), "33.33٪");
+  assert.equal(savingPercent(500_000, 500_000), "0٪");
 }
 
 // --- Bootstrap state machine with an injected fetcher.
@@ -1160,6 +1160,37 @@ let meStatus = 200;
 let proxyMode = "ok";
 let supportMode = "png";
 let b3Mode = "csv";
+
+// Issue #89 / spec §1.4: every visible digit in the Admin is Latin 0-9. Formatting uses the
+// Latin-digit locale (Jalali dates keep their calendar), and Persian or Arabic-Indic digits
+// appear in sources only where input is normalized (parsers accept what an admin types).
+{
+  const { readFileSync, readdirSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const sources = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (/\.(ts|tsx)$/.test(name)) sources.push(path);
+    }
+  };
+  for (const dir of ["app", "components", "lib"]) walk(new URL(`../${dir}`, import.meta.url).pathname);
+  const NON_LATIN = /[\u06F0-\u06F9\u0660-\u0669\u066B\u066C]/;
+  // Lines that normalize typed input keep the non-Latin digits they must recognise.
+  const NORMALIZER = /۰-۹|۰۱۲۳۴۵۶۷۸۹|٠-٩|٠١٢٣٤٥٦٧٨٩|\[,٬|replace\("٫"/;
+  for (const file of sources) {
+    readFileSync(file, "utf8").split("\n").forEach((line, index) => {
+      if (/^\s*(\/\/|\*)/.test(line) || NORMALIZER.test(line)) return;
+      assert.doesNotMatch(line, NON_LATIN, `${file}:${index + 1} shows a non-Latin digit`);
+      assert.doesNotMatch(line, /"fa-IR"/, `${file}:${index + 1} uses fa-IR digits; use fa-IR-u-nu-latn`);
+    });
+  }
+  assert.equal(formatTomanExact(123_456_5), "123,456.5 تومان");
+  assert.equal((1234567).toLocaleString("fa-IR-u-nu-latn"), "1,234,567");
+  assert.match(new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" }), /^1405\/\d+\/\d+$/);
+}
+
 const backend = http.createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);

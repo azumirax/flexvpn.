@@ -16,9 +16,9 @@ export default function Profile() {
           <dt>نام کاربری تلگرام</dt>
           <dd dir="ltr">{profile.username ? `@${profile.username}` : "ثبت نشده"}</dd>
           <dt>پایان نشست</dt>
-          <dd>{Number.isNaN(expires.valueOf()) ? "—" : expires.toLocaleString("fa-IR")}</dd>
+          <dd>{Number.isNaN(expires.valueOf()) ? "—" : expires.toLocaleString("fa-IR-u-nu-latn")}</dd>
           <dt>تعداد دسترسی‌های فعال</dt>
-          <dd>{profile.permissions.length.toLocaleString("fa-IR")}</dd>
+          <dd>{profile.permissions.length.toLocaleString("fa-IR-u-nu-latn")}</dd>
         </dl>
       </section>
       <section className="card" style={{ marginTop: "1rem" }}>

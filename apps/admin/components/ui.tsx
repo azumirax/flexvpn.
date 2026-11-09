@@ -165,7 +165,7 @@ export function Pager({
         قبلی
       </button>
       <span>
-        صفحهٔ {page.toLocaleString("fa-IR")} از {last.toLocaleString("fa-IR")} · {total.toLocaleString("fa-IR")} مورد
+        صفحهٔ {page.toLocaleString("fa-IR-u-nu-latn")} از {last.toLocaleString("fa-IR-u-nu-latn")} · {total.toLocaleString("fa-IR-u-nu-latn")} مورد
       </span>
       <button type="button" className="button ghost" disabled={page >= last || busy} onClick={() => onPage(page + 1)}>
         بعدی

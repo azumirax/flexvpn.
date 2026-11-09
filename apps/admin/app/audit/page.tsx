@@ -111,7 +111,7 @@ export default function Audit() {
                 <strong>{actionLabel(item.action)}</strong>
                 <span className="muted">{actorLabel(item)}</span>
                 <span className="muted" dir="ltr">{item.target_type} · {item.target_ref}</span>
-                <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("fa-IR")}</time>
+                <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString("fa-IR-u-nu-latn")}</time>
               </li>
             ))}
           </ul>
@@ -119,7 +119,7 @@ export default function Audit() {
             <button type="button" className="button ghost" disabled={page <= 1 || view === "loading"} onClick={() => setPage(page - 1)}>
               قبلی
             </button>
-            <span>صفحهٔ {page.toLocaleString("fa-IR")}</span>
+            <span>صفحهٔ {page.toLocaleString("fa-IR-u-nu-latn")}</span>
             <button type="button" className="button ghost" disabled={!data.has_more || view === "loading"} onClick={() => setPage(page + 1)}>
               بعدی
             </button>

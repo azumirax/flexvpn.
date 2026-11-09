@@ -77,7 +77,7 @@ function TicketRow({ ticket, active, queue }: { ticket: TicketItem; active: bool
     <li>
       <Link href={`/support/${ticket.id}`} className="ticket-row" aria-current={active ? "page" : undefined} data-waiting={waiting || undefined}>
         <span className="tr-top">
-          <strong>#{ticket.number.toLocaleString("fa-IR", { useGrouping: false })}</strong>
+          <strong>#{ticket.number.toLocaleString("fa-IR-u-nu-latn", { useGrouping: false })}</strong>
           <bdi dir="ltr" className="tr-who">{customerName(ticket.customer)}</bdi>
           <time dateTime={ticket.last_message_at} title={dateTime(ticket.last_message_at)}>{ago(ticket.last_message_at)}</time>
         </span>
@@ -145,7 +145,7 @@ function TicketList({ activeId }: { activeId: string | null }) {
                 }}
               >
                 {item.short}
-                {count !== null ? <span className="tab-count" aria-label={`${count.toLocaleString("fa-IR")} تیکت`}>{count.toLocaleString("fa-IR")}</span> : null}
+                {count !== null ? <span className="tab-count" aria-label={`${count.toLocaleString("fa-IR-u-nu-latn")} تیکت`}>{count.toLocaleString("fa-IR-u-nu-latn")}</span> : null}
               </button>
             );
           })}
@@ -195,7 +195,7 @@ function TicketList({ activeId }: { activeId: string | null }) {
         ) : null}
         {summary.data ? (
           <p className="muted inbox-note">
-            {summary.data.waiting_high ? `${summary.data.waiting_high.toLocaleString("fa-IR")} تیکت فوری منتظر پاسخ · ` : ""}
+            {summary.data.waiting_high ? `${summary.data.waiting_high.toLocaleString("fa-IR-u-nu-latn")} تیکت فوری منتظر پاسخ · ` : ""}
             {summary.data.waiting.oldest_at ? `قدیمی‌ترین انتظار ${ago(summary.data.waiting.oldest_at)} · ` : ""}
             به‌روزشده {ago(summary.data.observed_at)}
           </p>
@@ -258,7 +258,7 @@ function Bubble({ ticketId, message, onOpen, onMedia }: { ticketId: string; mess
       <AttachmentView ticketId={ticketId} message={message} onOpen={onOpen} onMedia={onMedia} />
       {message.body ? <p className="bubble-text" dir="auto">{message.body}</p> : null}
       <time dateTime={message.created_at} title={dateTime(message.created_at)}>
-        {new Date(message.created_at).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })}
+        {new Date(message.created_at).toLocaleTimeString("fa-IR-u-nu-latn", { hour: "2-digit", minute: "2-digit" })}
       </time>
     </div>
   );
@@ -410,7 +410,7 @@ function Composer({
         </div>
       ) : null}
       <div className="composer-row">
-        <label className="icon-button boxed composer-attach" aria-label="پیوست فایل" title="پیوست تصویر یا PDF (حداکثر ۱۰ مگابایت)">
+        <label className="icon-button boxed composer-attach" aria-label="پیوست فایل" title="پیوست تصویر یا PDF (حداکثر 10 مگابایت)">
           <Icon name="attach" />
           <input
             ref={fileInput}
@@ -451,7 +451,7 @@ function Composer({
         </button>
       </div>
       <span id={hint} className="composer-hint muted">
-        {body.length > MAX_BODY - 300 ? `${body.length.toLocaleString("fa-IR")} / ${MAX_BODY.toLocaleString("fa-IR")} · ` : ""}
+        {body.length > MAX_BODY - 300 ? `${body.length.toLocaleString("fa-IR-u-nu-latn")} / ${MAX_BODY.toLocaleString("fa-IR-u-nu-latn")} · ` : ""}
         پیش‌نویس فقط در همین زبانه نگه داشته می‌شود · Ctrl+Enter برای ارسال
       </span>
     </form>
@@ -467,10 +467,10 @@ function ContextPanel({ detail }: { detail: TicketDetail }) {
         <div><span>مشتری</span><strong><bdi dir="ltr">{customerName(customer)}</bdi></strong></div>
         <div><span>شناسهٔ تلگرام</span><strong><bdi dir="ltr">{customer.telegram_id ?? "—"}</bdi></strong></div>
         <div><span>وضعیت حساب</span><strong>{customer.blocked ? "مسدود" : customer.active ? "فعال" : "غیرفعال"}</strong></div>
-        <div><span>تیکت‌های باز مشتری</span><strong>{customer.open_tickets.toLocaleString("fa-IR")} از ۳</strong></div>
+        <div><span>تیکت‌های باز مشتری</span><strong>{customer.open_tickets.toLocaleString("fa-IR-u-nu-latn")} از 3</strong></div>
       </div>
       {customer.can_open_profile ? (
-        <Link className="button ghost small" href={`/customers/${customer.user_id}`}><Icon name="user" size={16} /> پروفایل کامل مشتری (نمای ۳۶۰)</Link>
+        <Link className="button ghost small" href={`/customers/${customer.user_id}`}><Icon name="user" size={16} /> پروفایل کامل مشتری (نمای 360)</Link>
       ) : null}
       {detail.services ? (
         <section>
@@ -578,7 +578,7 @@ function ManagePanel({ detail, onChanged, onStale }: { detail: TicketDetail; onC
       {confirm === "close" ? (
         <ConfirmDialog
           title={`بستن تیکت #${ticket.number}`}
-          summary={<>تیکت بسته می‌شود و پیام «بسته شدن تیکت» برای مشتری در صف ارسال قرار می‌گیرد. مشتری تا ۷ روز بعد می‌تواند آن را دوباره باز کند.</>}
+          summary={<>تیکت بسته می‌شود و پیام «بسته شدن تیکت» برای مشتری در صف ارسال قرار می‌گیرد. مشتری تا 7 روز بعد می‌تواند آن را دوباره باز کند.</>}
           confirmLabel="بستن تیکت"
           busy={busy === "close"}
           error={error}
@@ -789,7 +789,7 @@ function Conversation({ ticketId }: { ticketId: string }) {
       <header className="conv-head">
         <div className="conv-title">
           <h1>
-            تیکت #{ticket.number.toLocaleString("fa-IR", { useGrouping: false })}
+            تیکت #{ticket.number.toLocaleString("fa-IR-u-nu-latn", { useGrouping: false })}
             <span className="conv-who"><bdi dir="ltr">{customerName(data.customer)}</bdi></span>
           </h1>
           <div className="row conv-chips">
@@ -828,14 +828,14 @@ function Conversation({ ticketId }: { ticketId: string }) {
               {older === "error" ? <span className="muted" role="alert">دریافت انجام نشد؛ دوباره تلاش کنید.</span> : null}
             </div>
           ) : (
-            <p className="thread-start muted">ابتدای گفت‌وگو · {data.message_count.toLocaleString("fa-IR")} پیام</p>
+            <p className="thread-start muted">ابتدای گفت‌وگو · {data.message_count.toLocaleString("fa-IR-u-nu-latn")} پیام</p>
           )}
           {rows.map((row) =>
             row.kind === "day" ? (
               <p key={row.key} className="thread-day"><span>{row.label}</span></p>
             ) : row.kind === "event" ? (
               <p key={row.key} className="thread-event">
-                {eventText(row.event)} · <time dateTime={row.event.created_at}>{new Date(row.event.created_at).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" })}</time>
+                {eventText(row.event)} · <time dateTime={row.event.created_at}>{new Date(row.event.created_at).toLocaleTimeString("fa-IR-u-nu-latn", { hour: "2-digit", minute: "2-digit" })}</time>
               </p>
             ) : (
               <Bubble key={row.key} ticketId={ticket.id} message={row.message} onOpen={(url, name) => setViewer({ url, name })} onMedia={() => stick.current && toBottom()} />

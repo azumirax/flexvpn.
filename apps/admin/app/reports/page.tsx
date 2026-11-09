@@ -15,7 +15,7 @@ import { routeFor } from "../../lib/routes";
 
 interface State { report: string; filters: ReportFilters; page: number }
 
-const fa = (value: number) => value.toLocaleString("fa-IR");
+const fa = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
 
 export default function Reports() {
   const catalog = useLoad<ReportInfo[]>("/api/admin/reports");

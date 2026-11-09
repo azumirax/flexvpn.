@@ -550,10 +550,10 @@ if (run("telegram")) {
     const tab = await open(ctx, "/", errors);
     const tg = await tab.evaluate(() => ({ calls: window.__tg.calls, height: document.documentElement.style.getPropertyValue("--app-height"), host: document.documentElement.dataset.hostTheme }));
     // Header/background follow the app theme (saved preference; Light when none).
-    const expectedBg = process.env.THEME === "dark" ? "#0D1116" : "#F5F9FC";
+    const expectedBg = process.env.THEME === "dark" ? "#151515" : "#FAF9F6";
     record(`telegram ${scheme}: header colour follows app theme`, tg.calls.includes(`header:${expectedBg}`) && tg.calls.includes(`bg:${expectedBg}`), JSON.stringify(tg.calls));
     record(`telegram ${scheme}: stable viewport height applied`, tg.height === "620px", tg.height);
-    const expectedBody = process.env.THEME === "dark" ? "rgb(13, 17, 22)" : "rgb(245, 249, 252)";
+    const expectedBody = process.env.THEME === "dark" ? "rgb(21, 21, 21)" : "rgb(250, 249, 246)";
     record(`telegram ${scheme}: host theme recorded, explicit app theme kept`, tg.host === scheme && (await tab.evaluate(() => getComputedStyle(document.body).backgroundColor)) === expectedBody);
     const pads = await tab.evaluate(() => ({ top: getComputedStyle(document.querySelector(".topbar")).paddingTop, bottom: getComputedStyle(document.querySelector(".bottom-nav")).paddingBottom }));
     record(`telegram ${scheme}: safe areas applied once`, pads.top === "46px" && pads.bottom === "24px", JSON.stringify(pads));

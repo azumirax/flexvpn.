@@ -75,7 +75,7 @@ export default function Refunds() {
             </ul>
             <div className="pager">
               <button type="button" className="button ghost" disabled={view.offset === 0} onClick={() => setView({ ...view, offset: Math.max(0, view.offset - PAGE) })}>قبلی</button>
-              <span>صفحهٔ {(view.offset / PAGE + 1).toLocaleString("fa-IR")}</span>
+              <span>صفحهٔ {(view.offset / PAGE + 1).toLocaleString("fa-IR-u-nu-latn")}</span>
               <button type="button" className="button ghost" disabled={data.length < PAGE} onClick={() => setView({ ...view, offset: view.offset + PAGE })}>بعدی</button>
             </div>
           </section>

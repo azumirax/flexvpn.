@@ -164,7 +164,7 @@ export default function TemplateEditor() {
               aria-describedby={errorId}
             />
           </label>
-          <span className="counter" data-over={draft.length > MAX_TEMPLATE}>{draft.length.toLocaleString("fa-IR")} / {MAX_TEMPLATE.toLocaleString("fa-IR")}</span>
+          <span className="counter" data-over={draft.length > MAX_TEMPLATE}>{draft.length.toLocaleString("fa-IR-u-nu-latn")} / {MAX_TEMPLATE.toLocaleString("fa-IR-u-nu-latn")}</span>
           <FieldError id={errorId} message={problem} />
         </div>
         </div>

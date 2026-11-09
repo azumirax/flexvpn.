@@ -38,7 +38,7 @@ export default function Referrals() {
       </div>
       <section className="card">
         <dl className="facts">
-          <dt>نرخ فعلی</dt><dd><strong>{current ? `${bpsToPercent(current.rate_bps)}٪` : "۰٪ (تعریف نشده)"}</strong></dd>
+          <dt>نرخ فعلی</dt><dd><strong>{current ? `${bpsToPercent(current.rate_bps)}٪` : "0٪ (تعریف نشده)"}</strong></dd>
           <dt>از تاریخ</dt><dd>{dateTime(current?.created_at)}</dd>
         </dl>
         {policies.data && policies.data.length > 1 ? (

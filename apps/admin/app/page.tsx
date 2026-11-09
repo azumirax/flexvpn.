@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useEffect } from "react";
 
+import { DotCount, DotGlyph, EmptyLine, Ledger, Masthead, Pill, Region, Row } from "../components/console";
 import { useCan } from "../components/finance";
 import { Icon, type Glyph } from "../components/icons";
 import { useOverview } from "../components/overview";
-import { SupportCards } from "../components/support-summary";
+import { SupportQueue } from "../components/support-summary";
 import { useAdmin } from "../components/session";
-import { EmptyState, SkeletonCards, StateCard } from "../components/ui";
+import { StateCard } from "../components/ui";
 import { dateTime } from "../lib/format";
 import {
   actionItems,
@@ -46,6 +47,8 @@ const QUICK: readonly { href: string; icon: Glyph; text: string; permission: str
   { href: "/broadcasts", icon: "broadcast", text: "ارسال همگانی", permission: "broadcasts.manage" },
 ];
 
+const n = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
+
 function greeting(): string {
   const hour = new Date().getHours();
   return hour < 5 ? "شب بخیر" : hour < 12 ? "صبح بخیر" : hour < 17 ? "روز بخیر" : "عصر بخیر";
@@ -62,6 +65,9 @@ export default function MissionControl() {
   const quick = QUICK.filter((entry) => can(entry.permission));
   const spaces = workspaces(profile.permissions);
   const support = can("support_tickets.read");
+  const waiting = open.reduce((total, item) => total + item.count, 0);
+  const capped = open.some((item) => item.capped);
+  const lead = open[0];
 
   useEffect(() => {
     refreshIfOlder(60_000);
@@ -76,130 +82,160 @@ export default function MissionControl() {
         ...(data.outbox ? [{ label: "صف پردازش", status: outboxStatus(data.outbox) }] : []),
       ]
     : [];
-  const worst = pulse.find((entry) => entry.status === "error") ?? pulse.find((entry) => entry.status !== "healthy");
+  const showQueues = !(status === "forbidden" && support);
+  const total = `${n(waiting)}${capped ? "+" : ""}`;
 
   return (
-    <>
-      <section className="hero">
-        <h1>{greeting()}</h1>
-        <p>
-          {profile.permissions.length === 0
-            ? "هنوز دسترسی عملیاتی به این حساب داده نشده است؛ از مالک سامانه بخواهید نقش مناسب را تعیین کند."
-            : "کارهایی که همین حالا به تصمیم شما نیاز دارند، بر اساس دسترسی‌تان."}
-        </p>
-      </section>
-
-      {status === "forbidden" && support ? null : (
-      <div className="section-title">
-        <h2>نیازمند اقدام</h2>
-        <span className="stamp">
-          {fetchedAt ? (
-            <>
-              <Icon name="clock" size={14} />
-              <time dateTime={data?.observed_at} title={dateTime(data?.observed_at)}>به‌روزشده {ago(data?.observed_at)}</time>
-              {stale ? <span className="chip warn">قدیمی</span> : null}
-            </>
-          ) : null}
-          {status === "forbidden" ? null : (
-            <button type="button" className="icon-button" aria-label="به‌روزرسانی" onClick={refresh} disabled={status === "loading"}>
-              <Icon name="refresh" size={18} />
-            </button>
-          )}
-        </span>
-      </div>
-      )}
-
-      {status === "error" ? (
-        <StateCard
-          icon="alert"
-          title={data ? "به‌روزرسانی انجام نشد" : "دریافت وضعیت انجام نشد"}
-          text={data ? "آخرین داده‌های دریافت‌شده در زیر نمایش داده می‌شود و ممکن است قدیمی باشد." : "اتصال به سامانه برقرار نشد. دوباره تلاش کنید."}
-          action={{ label: "تلاش دوباره", onClick: refresh }}
+    <div className="mc">
+      <div className="mc-head">
+        <Masthead
+          title={greeting()}
+          lede={
+            profile.permissions.length === 0
+              ? "هنوز دسترسی عملیاتی به این حساب داده نشده است؛ از مالک سامانه بخواهید نقش مناسب را تعیین کند."
+              : "کارهایی که همین حالا به تصمیم شما نیاز دارند، بر اساس دسترسی‌تان."
+          }
+          actions={
+            showQueues && status !== "forbidden" ? (
+              <>
+                {fetchedAt ? (
+                  <span className="stamp-line muted">
+                    <time dateTime={data?.observed_at} title={dateTime(data?.observed_at)}>به‌روزشده {ago(data?.observed_at)}</time>
+                    {stale ? <Pill tone="warn">قدیمی</Pill> : null}
+                  </span>
+                ) : null}
+                <button type="button" className="icon-btn" aria-label="به‌روزرسانی" onClick={refresh} disabled={status === "loading"}>
+                  <Icon name="refresh" size={18} />
+                </button>
+              </>
+            ) : null
+          }
         />
-      ) : null}
-      {status === "loading" && !data ? <SkeletonCards count={3} /> : null}
-      {(status === "forbidden" && !support) || (data && items.length === 0 && !support) ? (
-        <section className="card state compact">
-          <p>برای نقش شما صف عملیاتی تعریف نشده است. از جست‌وجو یا فضاهای کاری استفاده کنید.</p>
-        </section>
-      ) : null}
-      {data && items.length > 0 && open.length === 0 ? (
-        <EmptyState title="همه‌چیز مرتب است" text="در صف‌هایی که به آن‌ها دسترسی دارید، موردی منتظر نیست." />
-      ) : null}
-      {open.length > 0 ? (
-        <div className="grid-cards">
-          {open.map((item) => (
-            <Link key={item.key} href={item.meta.href} className="action-card" data-urgency={item.urgency}>
-              <span className="ac-icon"><Icon name={SIGNAL_ICONS[item.key] ?? "info"} /></span>
-              <span className="ac-text">
-                <strong>{item.meta.title}</strong>
+      </div>
+
+      <div className="mc-main">
+        {status === "error" ? (
+          <StateCard
+            icon="alert"
+            title={data ? "به‌روزرسانی انجام نشد" : "دریافت وضعیت انجام نشد"}
+            text={data ? "آخرین داده‌های دریافت‌شده در زیر نمایش داده می‌شود و ممکن است قدیمی باشد." : "اتصال به سامانه برقرار نشد. دوباره تلاش کنید."}
+            action={{ label: "تلاش دوباره", onClick: refresh }}
+          />
+        ) : null}
+        {status === "loading" && !data ? <div className="mc-slab" aria-busy="true" style={{ minHeight: 180 }} /> : null}
+        {(status === "forbidden" && !support) || (data && items.length === 0 && !support) ? (
+          <EmptyLine glyph="dot">برای نقش شما صف عملیاتی تعریف نشده است. از جست‌وجو یا فضاهای کاری استفاده کنید.</EmptyLine>
+        ) : null}
+
+        {data && items.length > 0 ? (
+          <section className={`mc-slab${open.length ? "" : " calm"}`} aria-labelledby="mc-slab-title">
+            <div className="mc-slab-top">
+              <div className="mc-slab-label">
+                <span id="mc-slab-title">{open.length ? "منتظر تصمیم شما" : "همه‌چیز مرتب است"}</span>
+                <strong>
+                  {open.length ? `${n(open.length)} صف با مورد باز` : "در صف‌هایی که به آن‌ها دسترسی دارید، موردی منتظر نیست."}
+                </strong>
+              </div>
+              <DotCount value={total} label={`${total} مورد در انتظار`} />
+            </div>
+            <div className="mc-slab-dots" aria-hidden="true">
+              {items.map((item) => <i key={item.key} data-u={item.urgency} />)}
+            </div>
+            {lead ? (
+              <div className="mc-slab-foot">
                 <span>
-                  {item.oldest_at ? `قدیمی‌ترین: ${ago(item.oldest_at)}` : item.meta.hint}
-                  {item.urgency === "urgent" ? " · فوری" : ""}
+                  {lead.urgency === "urgent" ? "فوری‌ترین: " : "اول: "}
+                  <strong>{lead.meta.title}</strong>
+                  {lead.oldest_at ? ` · قدیمی‌ترین ${ago(lead.oldest_at)}` : ""}
                 </span>
-              </span>
-              <span className="ac-count" aria-label={`${countLabel(item)} مورد`}>{countLabel(item)}</span>
-            </Link>
-          ))}
-        </div>
-      ) : null}
-      {clear.length > 0 ? (
-        <div className="grid-cards" style={{ marginTop: open.length ? "0.75rem" : 0 }}>
-          {clear.map((item) => (
-            <Link key={item.key} href={item.meta.href} className="action-card" data-urgency="clear">
-              <span className="ac-icon"><Icon name={SIGNAL_ICONS[item.key] ?? "info"} /></span>
-              <span className="ac-text">
-                <strong>{item.meta.title}</strong>
-                <span>موردی در انتظار نیست</span>
-              </span>
-              <span className="ac-count">۰</span>
-            </Link>
-          ))}
-        </div>
-      ) : null}
+                <Link href={lead.meta.href} className="btn sm">
+                  شروع
+                  <Icon name="chevron" size={16} />
+                </Link>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
 
-      {support ? <SupportCards /> : null}
-
-      {data ? (
-        <>
-          <div className="section-title">
-            <h2>وضعیت سامانه</h2>
-            <Link href="/pulse" className="button quiet small">جزئیات <Icon name="chevron" size={16} /></Link>
-          </div>
-          <Link href="/pulse" className="action-card" data-urgency={worst ? (worst.status === "error" ? "urgent" : "attention") : "clear"}>
-            <span className="ac-icon"><Icon name="pulse" /></span>
-            <span className="ac-text">
-              <strong>{worst ? `${worst.label}: ${(worst.labels ?? PULSE_LABELS)[worst.status]}` : "در نشانه‌های بررسی‌شده مشکلی دیده نشد"}</strong>
-              <span>{pulse.map((entry) => `${entry.label} ${entry.status === "healthy" ? "✓" : "•"}`).join("  ")}</span>
-            </span>
-            <span className={`chip ${pulseTone(worst?.status ?? "healthy")}`}>{worst ? (worst.labels ?? PULSE_LABELS)[worst.status] : "بدون مشکل مشاهده‌شده"}</span>
-          </Link>
-        </>
-      ) : null}
-
-      {quick.length > 0 ? (
-        <>
-          <div className="section-title"><h2>دسترسی سریع</h2></div>
-          <div className="quick-grid">
-            {quick.map((entry) => (
-              <Link key={entry.href} href={entry.href} className="quick-link">
-                <Icon name={entry.icon} size={20} />
-                <span>{entry.text}</span>
+        {open.length > 0 ? (
+          <Region title="صف‌های باز" aside={<span>به ترتیب فوریت</span>}>
+            <Ledger label="صف‌های باز">
+              {open.map((item) => (
+                <Row
+                  key={item.key}
+                  href={item.meta.href}
+                  tone={item.urgency === "urgent" ? "urgent" : "attention"}
+                  lead={<Icon name={SIGNAL_ICONS[item.key] ?? "info"} size={19} />}
+                  title={item.meta.title}
+                  sub={item.oldest_at ? `قدیمی‌ترین: ${ago(item.oldest_at)}` : item.meta.hint}
+                  figure={<span aria-label={`${countLabel(item)} مورد`}>{countLabel(item)}</span>}
+                  status={item.urgency === "urgent" ? <Pill tone="bad">فوری</Pill> : <Pill tone="warn">در انتظار</Pill>}
+                />
+              ))}
+            </Ledger>
+          </Region>
+        ) : null}
+        {clear.length > 0 ? (
+          <nav className="mc-calm" aria-label="صف‌های بدون مورد">
+            {clear.map((item) => (
+              <Link key={item.key} href={item.meta.href}>
+                <DotGlyph name="check" size={12} />
+                {item.meta.title}
+                <span className="fig">0</span>
               </Link>
             ))}
-          </div>
-        </>
-      ) : null}
+          </nav>
+        ) : null}
 
-      <div className="section-title"><h2>فضاهای کاری</h2></div>
-      <div className="quick-grid">
-        {spaces.filter((space) => space.key !== "operations").map((space) => (
-          <Link key={space.key} href={space.routes[0].path} className="quick-link">
-            <Icon name={space.icon} size={20} />
-            <span>{space.title} <span className="muted">({space.routes.length.toLocaleString("fa-IR")})</span></span>
-          </Link>
-        ))}
+        {support ? <SupportQueue /> : null}
       </div>
-    </>
+
+      <aside className="mc-side" aria-label="وضعیت و میان‌برها">
+        {data ? (
+          <Region title="وضعیت سامانه" aside={<Link href="/pulse" className="btn quiet sm">جزئیات <Icon name="chevron" size={14} /></Link>}>
+            <ul className="health">
+              {pulse.map((entry) => {
+                const tone = pulseTone(entry.status);
+                return (
+                  <li key={entry.label} data-s={tone}>
+                    <DotGlyph name={tone === "good" ? "dot" : tone === "neutral" ? "wait" : "alert"} size={16} />
+                    <span>{entry.label}</span>
+                    <small>{(entry.labels ?? PULSE_LABELS)[entry.status]}</small>
+                  </li>
+                );
+              })}
+            </ul>
+          </Region>
+        ) : null}
+
+        {quick.length > 0 ? (
+          <Region title="دسترسی سریع">
+            <div className="shortcuts">
+              {quick.map((entry) => (
+                <Link key={entry.href} href={entry.href}>
+                  <Icon name={entry.icon} size={18} />
+                  <span>{entry.text}</span>
+                </Link>
+              ))}
+            </div>
+          </Region>
+        ) : null}
+
+        <Region title="فضاهای کاری">
+          <Ledger label="فضاهای کاری">
+            {spaces.filter((space) => space.key !== "operations").map((space) => (
+              <Row
+                key={space.key}
+                href={space.routes[0].path}
+                tone="quiet"
+                lead={<Icon name={space.icon} size={18} />}
+                title={space.title}
+                figure={<span className="fig">{n(space.routes.length)}</span>}
+              />
+            ))}
+          </Ledger>
+        </Region>
+      </aside>
+    </div>
   );
 }

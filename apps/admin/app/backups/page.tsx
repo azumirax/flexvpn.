@@ -14,7 +14,7 @@ import {
 import { dateTime, label } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
 
-const fa = (value: number) => value.toLocaleString("fa-IR");
+const fa = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
 const tone = (state: string) => (state === "succeeded" ? "good" : state === "failed" ? "bad" : state === "deleted" ? "neutral" : "warn");
 
 function PolicyEditor({ status, onSaved, canManage }: { status: BackupStatus; onSaved: () => void; canManage: boolean }) {
@@ -60,7 +60,7 @@ function PolicyEditor({ status, onSaved, canManage }: { status: BackupStatus; on
       </div>
       {toggle("include_support_attachments", "پیوست‌های تیکت پشتیبانی", "فایل‌هایی که مشتری یا پشتیبان در تیکت فرستاده است.")}
       {toggle("include_sms_raw", "متن خام پیامک‌های بانکی", "شواهد اصلی پیامک؛ اطلاعات پردازش‌شده همیشه در پایگاه‌داده هست.")}
-      {toggle("telegram_delivery", "ارسال به ربات پشتیبان تلگرام", status.telegram_destination_configured ? "مقصد اختصاصی روی سرور تنظیم شده است. فایل‌های بزرگ‌تر از ۴۹ مگابایت ارسال نمی‌شوند." : "مقصد روی سرور تنظیم نشده (FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN و FLEXVPN_BACKUP_TELEGRAM_CHAT_ID)؛ تا آن زمان چیزی ارسال نمی‌شود.")}
+      {toggle("telegram_delivery", "ارسال به ربات پشتیبان تلگرام", status.telegram_destination_configured ? "مقصد اختصاصی روی سرور تنظیم شده است. فایل‌های بزرگ‌تر از 49 مگابایت ارسال نمی‌شوند." : "مقصد روی سرور تنظیم نشده (FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN و FLEXVPN_BACKUP_TELEGRAM_CHAT_ID)؛ تا آن زمان چیزی ارسال نمی‌شود.")}
       {action.error ? <Notice>{action.error}</Notice> : null}
       {dirty && canManage ? <StickyActions dirty={dirty} busy={action.busy} disabled={Object.keys(problems).length > 0} onCancel={() => setDraft(status.policy)} /> : null}
     </form>

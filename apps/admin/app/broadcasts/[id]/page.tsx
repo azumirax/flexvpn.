@@ -69,8 +69,8 @@ export default function BroadcastDetailPage() {
               <div className="row between">
                 <StatusChip tone={phaseTone(data)}>{PHASE_LABELS[broadcastPhase(data)]}</StatusChip>
                 <span className="muted">
-                  {data.expanded ? `${data.queued.toLocaleString("fa-IR")} گیرنده در صف قرار گرفت` : "فهرست گیرندگان هنوز کامل نشده است"}
-                  {share !== null ? ` · ${Math.round(share * 100).toLocaleString("fa-IR")}٪ نتیجهٔ نهایی دارد` : ""}
+                  {data.expanded ? `${data.queued.toLocaleString("fa-IR-u-nu-latn")} گیرنده در صف قرار گرفت` : "فهرست گیرندگان هنوز کامل نشده است"}
+                  {share !== null ? ` · ${Math.round(share * 100).toLocaleString("fa-IR-u-nu-latn")}٪ نتیجهٔ نهایی دارد` : ""}
                 </span>
               </div>
               <Progress item={data} />
@@ -78,12 +78,12 @@ export default function BroadcastDetailPage() {
                 {segments(data).map((part) => (
                   <div key={part.key}>
                     <span>{part.label}</span>
-                    <strong>{part.value.toLocaleString("fa-IR")}</strong>
+                    <strong>{part.value.toLocaleString("fa-IR-u-nu-latn")}</strong>
                   </div>
                 ))}
               </div>
               {data.uncertain ? (
-                <Notice tone="warn">برای {data.uncertain.toLocaleString("fa-IR")} گیرنده پاسخ تلگرام دریافت نشد. ممکن است پیام رسیده باشد یا نه؛ برای جلوگیری از پیام تکراری دوباره ارسال نمی‌شود.</Notice>
+                <Notice tone="warn">برای {data.uncertain.toLocaleString("fa-IR-u-nu-latn")} گیرنده پاسخ تلگرام دریافت نشد. ممکن است پیام رسیده باشد یا نه؛ برای جلوگیری از پیام تکراری دوباره ارسال نمی‌شود.</Notice>
               ) : null}
               {data.stopped_at ? <Notice tone="warn">ارسال در {dateTime(data.stopped_at)} متوقف شد. پیام‌های ارسال‌شده باقی می‌مانند؛ گیرندگان باقی‌مانده «ردشده» ثبت می‌شوند.</Notice> : null}
               <p className="muted">«ارسال‌شده» فقط وقتی شمرده می‌شود که تلگرام شناسهٔ پیام برگرداند. این صفحه با «به‌روزرسانی» یا بازگشت به آن تازه می‌شود.</p>
@@ -95,7 +95,7 @@ export default function BroadcastDetailPage() {
                   {data.reasons.map((reason) => (
                     <li key={`${reason.status}:${reason.code}`} className="row-item">
                       <span><strong>{STATUS_LABEL[reason.status] ?? reason.status}</strong> · {reasonLabel(reason.code)}</span>
-                      <span className="num">{reason.count.toLocaleString("fa-IR")}</span>
+                      <span className="num">{reason.count.toLocaleString("fa-IR-u-nu-latn")}</span>
                     </li>
                   ))}
                 </ul>

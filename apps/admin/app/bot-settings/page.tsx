@@ -55,7 +55,7 @@ function MaintenanceSection() {
               در حالت نگهداری، کاربران عادی فقط پیام زیر را می‌بینند و خرید، تمدید و بقیهٔ بخش‌ها بسته است. پشتیبانی و پیگیری پرداخت‌های قبلی باز می‌ماند،
               شارژ تمدید خودکار متوقف می‌شود ولی انتخاب کاربر حفظ می‌شود، سفارش‌ها لغو نمی‌شوند و پیامی برای کسی ارسال نمی‌شود. ادمین‌ها همچنان به ربات و این پنل دسترسی دارند.
             </p>
-            <Field label="پیام نگهداری" hint={`${message.length.toLocaleString("fa-IR")} / ۱۰۰۰ · متن ساده؛ آکولاد { } مجاز نیست.`}>
+            <Field label="پیام نگهداری" hint={`${message.length.toLocaleString("fa-IR-u-nu-latn")} / 1000 · متن ساده؛ آکولاد { } مجاز نیست.`}>
               <textarea rows={3} dir="auto" value={message} onChange={(e) => setMessage(e.target.value)} aria-invalid={invalid} />
             </Field>
             {data.updated_at ? <span className="stamp">آخرین تغییر: {dateTime(data.updated_at)}</span> : null}
@@ -142,7 +142,7 @@ function AutoRenewSection({ canManage }: { canManage: boolean }) {
             {flag("engine_enabled", "موتور تمدید خودکار", "خاموش کردن، شارژ همهٔ تمدیدهای خودکار را متوقف می‌کند؛ انتخاب کاربران حفظ می‌شود.")}
             {flag("user_bot_enabled", "اجازهٔ شارژ از سمت ربات کاربران", "توقف جداگانهٔ شارژ تمدید خودکار؛ حالت نگهداری هم شارژ را متوقف می‌کند.")}
             {flag("time_enabled", "شرط زمان باقی‌مانده", "وقتی زمان باقی‌مانده به آستانه برسد تمدید آغاز می‌شود.")}
-            <Field label="آستانهٔ زمان (ساعت)" hint={hours === "" && saved ? `مقدار فعلی ${saved.remaining_time_threshold_seconds.toLocaleString("fa-IR")} ثانیه است و بدون تغییر حفظ می‌شود.` : undefined}>
+            <Field label="آستانهٔ زمان (ساعت)" hint={hours === "" && saved ? `مقدار فعلی ${saved.remaining_time_threshold_seconds.toLocaleString("fa-IR-u-nu-latn")} ثانیه است و بدون تغییر حفظ می‌شود.` : undefined}>
               <input inputMode="numeric" dir="ltr" disabled={!canManage} value={hours} onChange={(e) => setHours(e.target.value)} />
             </Field>
             {flag("traffic_enabled", "شرط حجم باقی‌مانده", "وقتی حجم باقی‌مانده به آستانه برسد تمدید آغاز می‌شود.")}

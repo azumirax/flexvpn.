@@ -53,7 +53,7 @@ export default function NewAdmin() {
       <h1>افزودن ادمین</h1>
       <div className="stack">
         <section className="card stack">
-          <h2>۱. شناسایی کاربر</h2>
+          <h2>1. شناسایی کاربر</h2>
           <form className="row" onSubmit={(event) => { event.preventDefault(); void resolve(); }}>
             <Field label="شناسهٔ عددی تلگرام">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setIdentity(null); setMissing(false); }} />
@@ -77,7 +77,7 @@ export default function NewAdmin() {
         </section>
         {identity && (!identity.admin_id || identity.admin_removed) ? (
           <section className="card stack">
-            <h2>۲. نقش‌ها</h2>
+            <h2>2. نقش‌ها</h2>
             {roles.status === "forbidden" ? <p className="muted">برای انتخاب نقش به دسترسی «مشاهدهٔ نقش‌ها» نیاز است؛ ادمین بدون نقش ساخته می‌شود.</p> : null}
             {roles.data?.filter((role) => !role.is_system).map((role) => (
               <label key={role.id} className="check">
@@ -92,7 +92,7 @@ export default function NewAdmin() {
       {confirming && identity ? (
         <ConfirmDialog
           title="اعطای دسترسی ادمین"
-          summary={`حساب ${telegramLabel(identity.username, identity.telegram_id)} (${identity.telegram_id}) به‌عنوان ادمین با ${picked.length.toLocaleString("fa-IR")} نقش مجاز می‌شود. ورود او همچنان فقط از طریق تلگرام انجام می‌شود.`}
+          summary={`حساب ${telegramLabel(identity.username, identity.telegram_id)} (${identity.telegram_id}) به‌عنوان ادمین با ${picked.length.toLocaleString("fa-IR-u-nu-latn")} نقش مجاز می‌شود. ورود او همچنان فقط از طریق تلگرام انجام می‌شود.`}
           confirmLabel="مجاز شود"
           busy={create.busy}
           error={create.error}

@@ -108,7 +108,7 @@ function RefundRequest({ order, onDone }: { order: OrderDetail; onDone: () => vo
             </select>
           </Field>
           {needsCard ? (
-            <Field label="کارت مبدأ اعلامی مشتری (۱۶ رقم)">
+            <Field label="کارت مبدأ اعلامی مشتری (16 رقم)">
               <input dir="ltr" inputMode="numeric" autoComplete="off" value={card} maxLength={24} onChange={(e) => setCard(e.target.value)} />
             </Field>
           ) : null}
@@ -196,7 +196,7 @@ export default function OrderDetailPage() {
                       <dd><Money rial={attempt.uplift_rial} /></dd>
                       <dt>مهلت پرداخت</dt><dd>{dateTime(attempt.deadline)}</dd>
                       <dt>مهلت اضافهٔ پیامک</dt><dd>{formatDuration(attempt.sms_grace_seconds)}</dd>
-                      <dt>رسید</dt><dd>{attempt.receipt_count.toLocaleString("fa-IR")} فایل{attempt.evidence_submitted_at ? ` · ${dateTime(attempt.evidence_submitted_at)}` : ""}</dd>
+                      <dt>رسید</dt><dd>{attempt.receipt_count.toLocaleString("fa-IR-u-nu-latn")} فایل{attempt.evidence_submitted_at ? ` · ${dateTime(attempt.evidence_submitted_at)}` : ""}</dd>
                       {attempt.late_claim_at ? (<><dt>ادعای دیرهنگام</dt><dd>{dateTime(attempt.late_claim_at)}</dd></>) : null}
                       {attempt.review_id ? (
                         <>

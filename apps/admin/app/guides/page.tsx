@@ -88,7 +88,7 @@ export default function Guides() {
             {guide.alternatives.map((alternative, altIndex) => (
               <AppEditor
                 key={altIndex}
-                title={`جایگزین ${(altIndex + 1).toLocaleString("fa-IR")}`}
+                title={`جایگزین ${(altIndex + 1).toLocaleString("fa-IR-u-nu-latn")}`}
                 app={alternative}
                 onChange={(app) => update(index, { alternatives: guide.alternatives.map((a, i) => (i === altIndex ? app : a)) })}
                 onRemove={() => update(index, { alternatives: guide.alternatives.filter((_, i) => i !== altIndex) })}

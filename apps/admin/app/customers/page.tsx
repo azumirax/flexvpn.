@@ -81,7 +81,7 @@ export default function Customers() {
                       <strong dir="ltr">{telegramLabel(customer.username, customer.telegram_id)}</strong>
                       <span className="muted" dir="ltr">{customer.telegram_id}</span>
                     </Link>
-                    <span>{customer.service_count.toLocaleString("fa-IR")} سرویس</span>
+                    <span>{customer.service_count.toLocaleString("fa-IR-u-nu-latn")} سرویس</span>
                     <span>{customer.blocked ? <Badge tone="bad">مسدود</Badge> : <Badge tone="good">فعال</Badge>}</span>
                     <span className="muted">
                       {customer.assigned_admin_id ? `ارجاع: ${customer.assigned_admin_username ? `@${customer.assigned_admin_username}` : "ادمین"}` : "بدون ارجاع"}

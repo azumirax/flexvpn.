@@ -106,7 +106,7 @@ export default function TestOfferDetail() {
                   <dt>حجم</dt><dd>{formatBytes(offer.data.terms.traffic_bytes)}</dd>
                   <dt>مدت</dt><dd>{formatDuration(offer.data.terms.duration_seconds)}</dd>
                   <dt>پروفایل</dt><dd>{labelOf(offer.data.terms.profile_id)}</dd>
-                  <dt>نسخهٔ شرایط</dt><dd>{offer.data.terms.version_number.toLocaleString("fa-IR")}</dd>
+                  <dt>نسخهٔ شرایط</dt><dd>{offer.data.terms.version_number.toLocaleString("fa-IR-u-nu-latn")}</dd>
                 </dl>
                 {canManage ? (
                   <div className="row">
@@ -162,7 +162,7 @@ export default function TestOfferDetail() {
               <ul>
                 {versions.data?.map((version) => (
                   <li key={version.id}>
-                    <strong>نسخه {version.version_number.toLocaleString("fa-IR")} · {version.display_name}</strong>
+                    <strong>نسخه {version.version_number.toLocaleString("fa-IR-u-nu-latn")} · {version.display_name}</strong>
                     <span className="muted">{formatBytes(version.traffic_bytes)} · {formatDuration(version.duration_seconds)}</span>
                     <time dateTime={version.created_at}>{dateTime(version.created_at)}</time>
                   </li>

@@ -249,7 +249,7 @@ for (const [engineName, engineType] of engines) {
     const ctx = await contextFor(engine, "owner", { ...device });
     const errors = [];
     const tab = await open(ctx, "/support", errors);
-    record(tag("queue tabs show server counts"), (await tab.locator(".queue-tabs [role=tab]").count()) === 5 && (await tab.locator(".queue-tabs .tab-count").first().innerText()) === "۳");
+    record(tag("queue tabs show server counts"), (await tab.locator(".queue-tabs [role=tab]").count()) === 5 && (await tab.locator(".queue-tabs .tab-count").first().innerText()) === "3");
     await tab.locator(".ticket-row").first().click();
     await tab.waitForURL(new RegExp(`/support/${TICKET_ID}$`));
     await settle(tab);
@@ -399,7 +399,7 @@ for (const [engineName, engineType] of engines) {
     await ctx.addInitScript(telegramStub);
     const errors = [];
     const tab = await open(ctx, "/broadcasts", errors);
-    record(tag("audience counts shown"), (await tab.locator(".audience .count").first().innerText()) === "۴٬۲۱۰");
+    record(tag("audience counts shown"), (await tab.locator(".audience .count").first().innerText()) === "4,210");
     await tab.locator(".audience", { hasText: "خریداران" }).click();
     const text = "اطلاعیه: سرورها امشب ساعت ۲ به‌روزرسانی می‌شوند.\nhttps://t.me/flex_news";
     await tab.locator("textarea").fill(text);
@@ -408,7 +408,7 @@ for (const [engineName, engineType] of engines) {
     await tab.getByRole("tab", { name: "ویرایش" }).click();
     await tab.getByRole("button", { name: "بررسی و ارسال" }).click();
     await tab.waitForSelector(".dialog");
-    record(tag("confirmation names audience and count"), (await tab.locator(".dialog").innerText()).includes("۱٬۷۳۰"));
+    record(tag("confirmation names audience and count"), (await tab.locator(".dialog").innerText()).includes("1,730"));
     await tab.screenshot({ path: `${SHOTS}/${engineName}-broadcast-confirm.png` });
     await tab.locator(".dialog").getByRole("button", { name: "ثبت ارسال" }).dblclick();
     await tab.waitForURL(new RegExp(`/broadcasts/${BROADCAST_ID}$`));

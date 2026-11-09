@@ -73,8 +73,8 @@ export default function Roles() {
                 <Link className="item-link" href={`/roles/${role.id}`}>
                   <strong>{role.name}</strong>
                 </Link>
-                <span>{role.permission_count.toLocaleString("fa-IR")} دسترسی</span>
-                <span>{role.admin_count.toLocaleString("fa-IR")} ادمین</span>
+                <span>{role.permission_count.toLocaleString("fa-IR-u-nu-latn")} دسترسی</span>
+                <span>{role.admin_count.toLocaleString("fa-IR-u-nu-latn")} ادمین</span>
                 <span>{role.is_system ? <Badge tone="warn">سیستمی</Badge> : role.archived_at ? <Badge>بایگانی</Badge> : null}</span>
                 {manage && !role.is_system ? <RoleState role={role} onDone={reload} /> : null}
               </li>

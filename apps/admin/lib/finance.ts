@@ -148,7 +148,7 @@ export function buildDecision(form: DecisionForm, expectedRial: number): Built<R
   if (excluded.length) {
     if (excluded.some((id) => !UUID_RE.test(id))) return fail("رسید انتخاب‌شده معتبر نیست.");
     const reason = (form.exclusionReason ?? "").trim();
-    if (reason.length < 10) return fail("دلیل کنار گذاشتن رسید تکراری را دست‌کم با ۱۰ نویسه بنویسید.");
+    if (reason.length < 10) return fail("دلیل کنار گذاشتن رسید تکراری را دست‌کم با 10 نویسه بنویسید.");
     payload.excluded_receipt_ids = excluded;
     payload.exclusion_reason = reason.slice(0, NOTE_MAX);
   }
@@ -187,7 +187,7 @@ export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string
   const max = wholeToman(form.maxUplift, { allowZero: true });
   if (initial === null || step === null || max === null) return fail("مبالغ افزایش را به تومان و بدون اعشار وارد کنید.");
   // Owner hard ceiling (backend and database enforce it too): rejected, never clamped.
-  if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("افزایش یکتای مبلغ حداکثر ۱٬۵۰۰ تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
+  if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("افزایش یکتای مبلغ حداکثر 1,500 تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
   if (max < initial) return fail("سقف افزایش باید حداقل برابر افزایش اولیه باشد.");
   const mb = positiveInt(form.receiptMb, 1024);
   if (mb === null) return fail("حداکثر حجم رسید معتبر نیست.");
@@ -232,7 +232,7 @@ export function buildDiscount(form: DiscountForm): Built<Record<string, unknown>
   if (!/^[A-Z0-9_-]{1,64}$/.test(code)) return fail("کد فقط شامل حروف انگلیسی، عدد، - و _ باشد.");
   const value = form.kind === "percentage" ? percentToBps(form.value) : tomanToRials(form.value);
   if (value === null || value <= 0) {
-    return fail(form.kind === "percentage" ? "درصد باید بین ۰٫۰۱ تا ۱۰۰ باشد." : "مبلغ تخفیف را به تومان وارد کنید.");
+    return fail(form.kind === "percentage" ? "درصد باید بین 0.01 تا 100 باشد." : "مبلغ تخفیف را به تومان وارد کنید.");
   }
   const startsAt = isoOrNull(form.startsAt);
   const endsAt = isoOrNull(form.endsAt);
@@ -321,7 +321,7 @@ function luhn(digits: string): boolean {
 export function cardNumber(raw: string): [string, string | null] {
   const digits = raw.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
   const text = digits.replace(/[\s‌\-./_]/g, "");
-  if (!/^[0-9]{16}$/.test(text)) return [text, "شمارهٔ کارت باید دقیقاً ۱۶ رقم باشد (شمارهٔ موبایل، حساب یا شبا پذیرفته نمی‌شود)."];
+  if (!/^[0-9]{16}$/.test(text)) return [text, "شمارهٔ کارت باید دقیقاً 16 رقم باشد (شمارهٔ موبایل، حساب یا شبا پذیرفته نمی‌شود)."];
   if (!luhn(text)) return [text, "رقم کنترل شمارهٔ کارت درست نیست؛ شماره را دوباره بررسی کنید."];
   return [text, null];
 }

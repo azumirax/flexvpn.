@@ -55,7 +55,7 @@ function ChatCleanupRow() {
     <Row
       title="پاک‌سازی پیام‌های روزمرهٔ ربات"
       status={status}
-      detail={`در انتظار: ${pending.toLocaleString("fa-IR")} · موعد رسیده: ${cleanup.data.due_now.toLocaleString("fa-IR")} · ناموفق (۷ روز اخیر): ${failed.toLocaleString("fa-IR")}`}
+      detail={`در انتظار: ${pending.toLocaleString("fa-IR-u-nu-latn")} · موعد رسیده: ${cleanup.data.due_now.toLocaleString("fa-IR-u-nu-latn")} · ناموفق (7 روز اخیر): ${failed.toLocaleString("fa-IR-u-nu-latn")}`}
     />
   );
 }
@@ -104,7 +104,7 @@ export default function Pulse() {
                 detail={
                   data.sms_devices.total === 0
                     ? "گوشی‌ای ثبت نشده است."
-                    : `${Object.entries(data.sms_devices.health).filter(([, count]) => count > 0).map(([key, count]) => `${DEVICE_HEALTH[key] ?? key}: ${count.toLocaleString("fa-IR")}`).join("، ")} · آخرین ضربان ${ago(data.sms_devices.last_heartbeat_at)}`
+                    : `${Object.entries(data.sms_devices.health).filter(([, count]) => count > 0).map(([key, count]) => `${DEVICE_HEALTH[key] ?? key}: ${count.toLocaleString("fa-IR-u-nu-latn")}`).join("، ")} · آخرین ضربان ${ago(data.sms_devices.last_heartbeat_at)}`
                 }
               />
             ) : null}
@@ -113,7 +113,7 @@ export default function Pulse() {
                 title="تأیید گروه‌های PasarGuard"
                 labels={PROVIDER_LABELS}
                 status={providerStatus(data.providers)}
-                detail={`${data.providers.enabled_connections.toLocaleString("fa-IR")} اتصال فعال · آخرین تأیید گروه‌ها ${ago(data.providers.latest_group_verified_at)}. این زمان آخرین بررسی ثبت‌شده است، نه سلامت زندهٔ پنل.`}
+                detail={`${data.providers.enabled_connections.toLocaleString("fa-IR-u-nu-latn")} اتصال فعال · آخرین تأیید گروه‌ها ${ago(data.providers.latest_group_verified_at)}. این زمان آخرین بررسی ثبت‌شده است، نه سلامت زندهٔ پنل.`}
               />
             ) : null}
             {data.outbox ? (

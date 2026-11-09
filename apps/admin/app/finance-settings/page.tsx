@@ -122,7 +122,7 @@ function PaymentSettings() {
                   <input dir="ltr" inputMode="numeric" value={current.initialUplift} onChange={(e) => set({ initialUplift: e.target.value })} />
                 </Field>
                 <Field label="گام افزایش (تومان)"><input dir="ltr" inputMode="numeric" value={current.step} onChange={(e) => set({ step: e.target.value })} /></Field>
-                <Field label="سقف افزایش (تومان)" help={{ title: "سقف افزایش", text: "حداکثر مجاز ۱٬۵۰۰ تومان. پیشنهاد: شروع ۱، گام ۱، سقف ۱٬۵۰۰؛ تا برای هر کارت مبلغ‌های یکتای کافی و غیرپشت‌سرهم وجود داشته باشد.", warning: "سقف کوچک‌تر یعنی مبلغ‌های کمتر؛ اگر همه در حال استفاده باشند، مشتری پیام «موقتاً در دسترس نیست» می‌بیند." }}>
+                <Field label="سقف افزایش (تومان)" help={{ title: "سقف افزایش", text: "حداکثر مجاز 1,500 تومان. پیشنهاد: شروع 1، گام 1، سقف 1,500؛ تا برای هر کارت مبلغ‌های یکتای کافی و غیرپشت‌سرهم وجود داشته باشد.", warning: "سقف کوچک‌تر یعنی مبلغ‌های کمتر؛ اگر همه در حال استفاده باشند، مشتری پیام «موقتاً در دسترس نیست» می‌بیند." }}>
                   <input dir="ltr" inputMode="numeric" value={current.maxUplift} onChange={(e) => set({ maxUplift: e.target.value })} />
                 </Field>
                 <Field label="حداکثر حجم رسید (مگابایت)"><input dir="ltr" inputMode="numeric" value={current.receiptMb} onChange={(e) => set({ receiptMb: e.target.value })} /></Field>
@@ -134,7 +134,7 @@ function PaymentSettings() {
                   </label>
                 ))}
               </div>
-              {data.max_uplift_toman > MAX_UPLIFT_TOMAN ? <Notice tone="warn">سیاست فعلی سقفی بالاتر از ۱٬۵۰۰ تومان دارد؛ مبلغ‌ها حداکثر تا ۱٬۵۰۰ تومان پیشنهاد می‌شوند. برای انتشار نسخهٔ جدید، سقف را اصلاح کنید.</Notice> : null}
+              {data.max_uplift_toman > MAX_UPLIFT_TOMAN ? <Notice tone="warn">سیاست فعلی سقفی بالاتر از 1,500 تومان دارد؛ مبلغ‌ها حداکثر تا 1,500 تومان پیشنهاد می‌شوند. برای انتشار نسخهٔ جدید، سقف را اصلاح کنید.</Notice> : null}
               <Publish
                 title="انتشار سیاست پرداخت"
                 summary="از این پس پرداخت‌های جدید با این مقادیر ساخته می‌شوند؛ پرداخت‌های در جریان تغییر نمی‌کنند."
@@ -180,7 +180,7 @@ function RefundSettings() {
               <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setDraft({ ...form, enabled: e.target.checked })} /> درخواست بازپرداخت توسط خود مشتری</label>
               <div className="field-grid">
                 <Field label="مهلت از تسویه (ساعت)"><input dir="ltr" inputMode="numeric" value={form.hours} onChange={(e) => setDraft({ ...form, hours: e.target.value })} /></Field>
-                <Field label="سقف مصرف (مگابایت)" help={{ title: "سقف مصرف", text: "مگابایت دهدهی: ۲۰۰ مگابایت = ۲۰۰٬۰۰۰٬۰۰۰ بایت." }}>
+                <Field label="سقف مصرف (مگابایت)" help={{ title: "سقف مصرف", text: "مگابایت دهدهی: 200 مگابایت = 200,000,000 بایت." }}>
                   <input dir="ltr" inputMode="numeric" value={form.trafficMb} onChange={(e) => setDraft({ ...form, trafficMb: e.target.value })} />
                 </Field>
               </div>
@@ -199,7 +199,7 @@ function RefundSettings() {
           <dl className="facts">
             <dt>درخواست توسط مشتری</dt><dd>{data.enabled ? <Badge tone="good">فعال</Badge> : <Badge>غیرفعال</Badge>}</dd>
             <dt>مهلت از تسویه</dt><dd>{formatDuration(data.time_seconds)}</dd>
-            <dt>سقف مصرف</dt><dd>{(data.traffic_bytes / 1_000_000).toLocaleString("fa-IR")} مگابایت دهدهی ({formatBytes(data.traffic_bytes)})</dd>
+            <dt>سقف مصرف</dt><dd>{(data.traffic_bytes / 1_000_000).toLocaleString("fa-IR-u-nu-latn")} مگابایت دهدهی ({formatBytes(data.traffic_bytes)})</dd>
           </dl>
         </Setting>
       ) : null}
@@ -225,7 +225,7 @@ function ReferralSettings() {
           saved={saved}
           editor={(close) => (
             <div className="stack">
-              <Field label="درصد (۰ تا ۱۰۰، تا دو رقم اعشار)"><input dir="ltr" inputMode="decimal" value={value} onChange={(e) => setDraft(e.target.value)} /></Field>
+              <Field label="درصد (0 تا 100، تا دو رقم اعشار)"><input dir="ltr" inputMode="decimal" value={value} onChange={(e) => setDraft(e.target.value)} /></Field>
               <Publish
                 title="انتشار نرخ پورسانت"
                 summary={`نرخ پورسانت از این پس ${bps === null ? "—" : bpsToPercent(bps)}٪ خواهد بود.`}
@@ -265,7 +265,7 @@ function SmsSettings() {
       recent: positiveInt(form.recent, 1440), min: exactTomanToRials(form.min), max: exactTomanToRials(form.max),
     };
     if (Object.values(numbers).some((value) => value === null)) error = "همهٔ مقادیر باید عدد مثبت و در محدودهٔ مجاز باشند.";
-    else if (numbers.stale! < 30 || numbers.offline! < 60) error = "آستانهٔ مشکوک حداقل ۳۰ و قطع استنباطی حداقل ۶۰ ثانیه است.";
+    else if (numbers.stale! < 30 || numbers.offline! < 60) error = "آستانهٔ مشکوک حداقل 30 و قطع استنباطی حداقل 60 ثانیه است.";
     else if (numbers.stale! >= numbers.offline!) error = "آستانهٔ قطع استنباطی باید بیشتر از آستانهٔ مشکوک باشد.";
     else if (numbers.min! > numbers.max!) error = "بازهٔ مبلغ اعلان نامعتبر است.";
     else payload = {
@@ -293,13 +293,13 @@ function SmsSettings() {
                 </select>
               </Field>
               <div className="field-grid">
-                <Field label="بازهٔ پذیرش امضا (ثانیه)" help={{ title: "ضد تکرار", text: "درخواست پیامکی که زمان امضای آن قدیمی‌تر باشد پذیرفته نمی‌شود (۳۰ تا ۳۶۰۰ ثانیه)." }}>
+                <Field label="بازهٔ پذیرش امضا (ثانیه)" help={{ title: "ضد تکرار", text: "درخواست پیامکی که زمان امضای آن قدیمی‌تر باشد پذیرفته نمی‌شود (30 تا 3600 ثانیه)." }}>
                   <input dir="ltr" inputMode="numeric" value={form.replay} onChange={(e) => set("replay", e.target.value)} />
                 </Field>
-                <Field label="اتصال مشکوک گوشی پس از (ثانیه)" help={{ title: "اتصال مشکوک", text: "اگر این مدت هیچ Ping یا پیامک امضاشده‌ای نرسد، گوشی «مشکوک» نشان داده می‌شود؛ اعلانی ارسال نمی‌شود. برای Ping ثابت ۴۵ ثانیه‌ای مقدار اولیه ۷۰ است." }}>
+                <Field label="اتصال مشکوک گوشی پس از (ثانیه)" help={{ title: "اتصال مشکوک", text: "اگر این مدت هیچ Ping یا پیامک امضاشده‌ای نرسد، گوشی «مشکوک» نشان داده می‌شود؛ اعلانی ارسال نمی‌شود. برای Ping ثابت 45 ثانیه‌ای مقدار اولیه 70 است." }}>
                   <input dir="ltr" inputMode="numeric" value={form.stale} onChange={(e) => set("stale", e.target.value)} />
                 </Field>
-                <Field label="قطع استنباطی گوشی پس از (ثانیه)" help={{ title: "قطع استنباطی", text: "اگر این مدت هیچ ارتباط امضاشده‌ای نرسد، سرور قطع را استنباط و به مدیران اعلام می‌کند. برای Ping ثابت ۴۵ ثانیه‌ای مقدار اولیه ۱۱۵ است (حدود دو Ping ازدست‌رفته). بازهٔ Ping خود گوشی از اینجا تغییر نمی‌کند و بر تأیید پرداخت اثری ندارد." }}>
+                <Field label="قطع استنباطی گوشی پس از (ثانیه)" help={{ title: "قطع استنباطی", text: "اگر این مدت هیچ ارتباط امضاشده‌ای نرسد، سرور قطع را استنباط و به مدیران اعلام می‌کند. برای Ping ثابت 45 ثانیه‌ای مقدار اولیه 115 است (حدود دو Ping ازدست‌رفته). بازهٔ Ping خود گوشی از اینجا تغییر نمی‌کند و بر تأیید پرداخت اثری ندارد." }}>
                   <input dir="ltr" inputMode="numeric" value={form.offline} onChange={(e) => set("offline", e.target.value)} />
                 </Field>
                 <Field label="حداقل نمونه برای تعلیق قالب"><input dir="ltr" inputMode="numeric" value={form.samples} onChange={(e) => set("samples", e.target.value)} /></Field>
@@ -323,7 +323,7 @@ function SmsSettings() {
           <dl className="facts">
             <dt>روش تأیید</dt><dd>{data.verification_mode === "MANUAL" ? "فقط بررسی دستی" : "با کمک پیامک"}</dd>
             <dt>اتصال گوشی</dt><dd>مشکوک پس از {formatDuration(data.heartbeat_stale_seconds)}، قطع استنباطی پس از {formatDuration(data.heartbeat_offline_seconds)} (فقط گزارش؛ بر تأیید پرداخت اثر ندارد)</dd>
-            <dt>تعلیق قالب</dt><dd>{data.drift_unknown_percent.toLocaleString("fa-IR")}٪ ناشناخته از حداقل {data.drift_min_samples.toLocaleString("fa-IR")} پیامک در {formatDuration(data.drift_window_seconds)}</dd>
+            <dt>تعلیق قالب</dt><dd>{data.drift_unknown_percent.toLocaleString("fa-IR-u-nu-latn")}٪ ناشناخته از حداقل {data.drift_min_samples.toLocaleString("fa-IR-u-nu-latn")} پیامک در {formatDuration(data.drift_window_seconds)}</dd>
             <dt>اعلان واریز نامرتبط</dt><dd>{formatTomanExact(data.unmatched_min_rial)} تا {formatTomanExact(data.unmatched_max_rial)}</dd>
           </dl>
         </Setting>

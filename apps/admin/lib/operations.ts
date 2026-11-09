@@ -47,7 +47,7 @@ export function urgency(signal: Signal, now = Date.now()): Urgency {
 }
 
 export function countLabel(signal: Pick<Signal, "count" | "capped">): string {
-  const value = signal.count.toLocaleString("fa-IR");
+  const value = signal.count.toLocaleString("fa-IR-u-nu-latn");
   return signal.capped ? `${value}+` : value;
 }
 
@@ -115,15 +115,15 @@ export function pulseTone(status: PulseStatus): "good" | "warn" | "bad" | "neutr
   return status === "healthy" ? "good" : status === "error" ? "bad" : status === "unavailable" ? "neutral" : "warn";
 }
 
-// Relative Persian age ("۵ دقیقه پیش") for a timestamp; "—" when missing or invalid.
+// Relative Persian age ("5 دقیقه پیش") for a timestamp; "—" when missing or invalid.
 export function ago(value: string | null | undefined, now = Date.now()): string {
   if (!value) return "—";
   const time = new Date(value).valueOf();
   if (!Number.isFinite(time)) return "—";
   const minutes = Math.max(0, Math.round((now - time) / 60_000));
   if (minutes < 1) return "همین حالا";
-  if (minutes < 60) return `${minutes.toLocaleString("fa-IR")} دقیقه پیش`;
+  if (minutes < 60) return `${minutes.toLocaleString("fa-IR-u-nu-latn")} دقیقه پیش`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours.toLocaleString("fa-IR")} ساعت پیش`;
-  return `${Math.round(hours / 24).toLocaleString("fa-IR")} روز پیش`;
+  if (hours < 48) return `${hours.toLocaleString("fa-IR-u-nu-latn")} ساعت پیش`;
+  return `${Math.round(hours / 24).toLocaleString("fa-IR-u-nu-latn")} روز پیش`;
 }

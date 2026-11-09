@@ -16,10 +16,16 @@ export function label(table: Record<string, string>, key: string | null | undefi
   return key ? (table[key] ?? key) : "—";
 }
 
+// A date and time read as one left-to-right unit inside right-to-left text (bidi isolate), so the
+// comma and the two numbers never reorder.
+function ltr(text: string): string {
+  return `\u2066${text}\u2069`;
+}
+
 export function dateTime(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString("fa-IR");
+  return Number.isNaN(date.valueOf()) ? "—" : ltr(date.toLocaleString("fa-IR-u-nu-latn"));
 }
 
 // Seconds and an explicit Tehran zone, for connectivity observations (#44).
@@ -27,10 +33,10 @@ export function tehranTime(value: string | null | undefined): string {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return "—";
-  return date.toLocaleString("fa-IR", {
+  return ltr(date.toLocaleString("fa-IR-u-nu-latn", {
     timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
-  });
+  }));
 }
 
 // Provider Group data is cached; stale data may be displayed but never authorizes provisioning.

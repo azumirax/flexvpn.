@@ -42,7 +42,7 @@ function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; re
         <StatusChip tone={slot.override === null ? "neutral" : "info"}>{slot.override === null ? "پیش‌فرض" : "ویرایش‌شده"}</StatusChip>
       </div>
       <p className="muted">{slot.surface} · {slot.help}</p>
-      <Field label="متن" hint={`${text.length.toLocaleString("fa-IR")} / ${slot.max_length.toLocaleString("fa-IR")} · ایموجی: {{emoji:gift}}`}>
+      <Field label="متن" hint={`${text.length.toLocaleString("fa-IR-u-nu-latn")} / ${slot.max_length.toLocaleString("fa-IR-u-nu-latn")} · ایموجی: {{emoji:gift}}`}>
         <textarea rows={slot.max_length > 1000 ? 8 : 3} dir="auto" value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} aria-invalid={Boolean(problem)} />
       </Field>
       {problem ? <Notice tone="warn">{problem}</Notice> : null}
