@@ -98,7 +98,7 @@ def test_brand_input_refuses_every_spelling_in_every_field():
     for value in spellings:
         for field in ("name", "short_description", "description"):
             data = {"name": "Azumi", field: value}
-            with pytest.raises(ValidationError, match="internal project name"):
+            with pytest.raises(ValidationError, match="internal_name"):
                 branding.BrandInput(**data)
         with pytest.raises(ValidationError):
             branding.BrandInput(name="Azumi", latin_wordmark="FLEX VPN")
@@ -330,7 +330,7 @@ def test_legacy_internal_brand_row_is_never_shown_or_synced(engine, phase2_owner
     assert phase2_browser.get("/admin/me").json()["brand"] == ""
     view = phase2_browser.get("/admin/brand").json()
     assert view["internal_name_saved"] is True and view["name"] == "" and not leaks(str(view))
-    with Session(engine) as s, s.begin(), pytest.raises(ValueError, match="internal project"):
+    with Session(engine) as s, s.begin(), pytest.raises(ValueError, match="internal_name"):
         branding.sync_profile(
             s,
             phase2_owner.principal,
@@ -345,31 +345,39 @@ def test_legacy_internal_brand_row_is_never_shown_or_synced(engine, phase2_owner
         headers=key(),
         json={"brand": {"name": INTERNAL}, "expected_revision": str(revision)},
     )
-    assert refused.status_code == 422
+    assert (refused.status_code, refused.json()) == (409, {"detail": "internal_name"})
 
 
 @pytest.mark.integration
 def test_legacy_custom_texts_and_templates_render_with_the_brand(engine, phase2_owner):
-    from flexvpn.customer_controls import save_configuration
-    from flexvpn.notification_templates import NotificationConfiguration
     from flexvpn.notifications import Context, render
 
-    with Session(engine) as s, s.begin():
+    welcome = f"به {INTERNAL} و Flex OS خوش آمدید"
+    template = f"{PERSIAN}: سرویس {{service}} آماده است"
+    with Session(engine) as s, s.begin(), pytest.raises(brand_guard.InternalNameError):
         bot_content.save_text(
             s,
             phase2_owner.principal,
-            key="legacy-welcome",
+            key="new",
             slot="welcome",
-            text=f"به {INTERNAL} و Flex OS خوش آمدید",
+            text=welcome,
             expected_revision=None,
         )
-        save_configuration(
-            s,
-            phase2_owner.principal,
-            key="legacy-templates",
-            data=NotificationConfiguration(
-                templates={"service_ready": {"text": f"{PERSIAN}: سرویس {{service}} آماده است"}}
-            ),
+    owner = _owner_id(engine)
+    with Session(engine) as s, s.begin():  # stored by an older release
+        s.add(
+            CustomerConfiguration(
+                kind="content",
+                settings={"texts": {"welcome": welcome}, "banners": {}},
+                actor_admin_id=owner,
+            )
+        )
+        s.add(
+            CustomerConfiguration(
+                kind="notifications",
+                settings={"templates": {"service_ready": {"enabled": True, "text": template}}},
+                actor_admin_id=owner,
+            )
         )
     with Session(engine) as s:
         found = branding.literal_brand_texts(s)
@@ -387,9 +395,12 @@ def test_legacy_custom_texts_and_templates_render_with_the_brand(engine, phase2_
 
 
 def _offer(engine, owner, name, description=""):
+    """A TestOffer named `name`. A name that spells the project is refused by the Admin since
+    Issue #93, so such an offer is stored the way an older release did: a later version row."""
     from flexvpn import test_offers
-    from flexvpn.models import ProvisioningProfile
+    from flexvpn.models import ProvisioningProfile, TestOfferVersion
 
+    legacy = brand_guard.contains_internal(f"{name} {description}", strict=True)
     with Session(engine) as s, s.begin():
         s.execute(
             text(
@@ -398,19 +409,34 @@ def _offer(engine, owner, name, description=""):
             )
         )
         profile = s.scalar(select(ProvisioningProfile.id).limit(1))
-        return test_offers.create_offer(
+        terms = {
+            "display_name": "تست اولیه" if legacy else name,
+            "description": "" if legacy else description or name,
+            "profile_id": profile,
+            "traffic_bytes": 1_000_000_000,
+            "duration_seconds": 86400,
+        }
+        offer = test_offers.create_offer(
             s,
             owner.principal,
-            test_offers.CreateOfferInput(
-                terms=test_offers.TermsInput(
+            test_offers.CreateOfferInput(terms=test_offers.TermsInput(**terms)),
+        ).id
+        if legacy:
+            first = s.scalar(select(TestOfferVersion).where(TestOfferVersion.offer_id == offer))
+            s.add(
+                TestOfferVersion(
+                    offer_id=offer,
+                    version_number=2,
                     display_name=name,
                     description=description or name,
                     profile_id=profile,
-                    traffic_bytes=1_000_000_000,
-                    duration_seconds=86400,
+                    traffic_bytes=first.traffic_bytes,
+                    duration_seconds=first.duration_seconds,
+                    policy=first.policy,
+                    actor_admin_id=first.actor_admin_id,
                 )
-            ),
-        ).id
+            )
+        return offer
 
 
 def _trial(engine, user_id, offer):

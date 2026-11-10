@@ -118,6 +118,8 @@ def validate_text(key: str, text: str) -> str:
         raise ValueError("Invalid placeholder")
     if not text and slot.default and key in ("welcome", "dashboard_title"):
         raise ValueError("Content text is empty")
+    # Issue #93: shown exactly as written; {{brand}} instead of the project's internal name.
+    brand_guard.refuse_internal(text)
     return text
 
 
@@ -347,6 +349,7 @@ def save_maintenance(
     message = data.message.strip()
     if not message or BRACES.search(message):
         raise ValueError("Invalid maintenance message")
+    brand_guard.refuse_internal(message)
     data = MaintenanceConfiguration(customer_bot_enabled=data.customer_bot_enabled, message=message)
 
     def effect() -> Outcome:

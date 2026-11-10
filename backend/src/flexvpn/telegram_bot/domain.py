@@ -52,7 +52,6 @@ from flexvpn.models import (
     ProductVersion,
     ProviderConnection,
     ProviderGroup,
-    ProviderOperation,
     ProviderPoll,
     ProvisioningProfile,
     ReferralCommission,
@@ -66,7 +65,6 @@ from flexvpn.models import (
     TelegramCustomerState,
     TelegramIdentity,
     TestGrant,
-    TestGrantOperation,
     TestOffer,
     TestOfferReset,
     TestOfferVersion,
@@ -76,6 +74,7 @@ from flexvpn.service_labels import (
     GENERIC_LABEL,
     LabelProposal,
     active_label,
+    commercial_name,
     confirm_label,
     customer_chosen,
     ensure_label,
@@ -1208,7 +1207,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             presentation.label,
             sub.kind,
             sub.state,
-            product.name if product else None,
+            # Issue #93: the exact current Admin name of the plan or TestOffer.
+            product.name if product else commercial_name(session, sub.id),
             usage.remaining_bytes if usage else None,
             term.resulting_bytes if term else None,
             sub.expiry_at,
@@ -1231,18 +1231,10 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             service = self._service(session, actor, subscription_id)
             presentation = active_label(session, require_customer(session, actor), service.id)
             if presentation is not None and customer_chosen(session, presentation):
-                return _shown(presentation.label, service.label)
-            if service.plan_name:
-                return service.plan_name
-            trial = session.scalar(
-                select(TestOfferVersion.display_name)
-                .join(TestGrant, TestGrant.version_id == TestOfferVersion.id)
-                .join(TestGrantOperation, TestGrantOperation.grant_id == TestGrant.id)
-                .join(ProviderOperation, ProviderOperation.id == TestGrantOperation.operation_id)
-                .where(ProviderOperation.subscription_id == service.id)
-                .limit(1)
-            )
-            return _shown(trial, service.label) if trial else service.label
+                return service.label
+            # The exact current plan or TestOffer name (already shown without the internal
+            # name when an older stored value spells it).
+            return service.plan_name or service.label
 
     def service(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> ServiceView:
         with Session(self.engine) as session, session.begin():

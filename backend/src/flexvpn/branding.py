@@ -52,7 +52,6 @@ WORDMARK = re.compile(r"[A-Z0-9](?:[A-Z0-9 .-]{0,14}[A-Z0-9])?")
 NAME_PUNCTUATION = set(" .-_&+!'")
 ALLOWED_FORMAT = {"‌"}  # ZWNJ, needed in Persian words
 BRAND_PLACEHOLDER = "{{brand}}"
-INTERNAL_NAME_ERROR = "The internal project name cannot be used in visible brand text"
 
 
 def _clean(value: str, *, maximum: int, allow_newlines: bool = False) -> str:
@@ -87,9 +86,7 @@ def validate_name(value: str) -> str:
 
 def _refuse_internal(text: str) -> str:
     """Issue #93: no spelling or fragment of the internal project name in brand text."""
-    if brand_guard.contains_internal(text, strict=True):
-        raise ValueError(INTERNAL_NAME_ERROR)
-    return text
+    return str(brand_guard.refuse_internal(text))
 
 
 def suggested_wordmark(name: str) -> str | None:
@@ -364,7 +361,7 @@ def sync_profile(
         raise StaleConfiguration("Save the brand before applying it to Telegram")
     if not brand.configured:
         # Issue #93: an older saved row holds the internal name; it never reaches Telegram.
-        raise ValueError(INTERNAL_NAME_ERROR)
+        raise brand_guard.InternalNameError()
     requested = profile_plan(brand, fields)
     outcome: dict[str, dict[str, object]] = {}
     for field, value in requested.items():

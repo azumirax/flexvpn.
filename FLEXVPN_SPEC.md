@@ -207,6 +207,13 @@ brand-audit exemption for visible copy.
   settings, plans and TestOffers are fixed in the Admin (versioned and audited). Links,
   @usernames, e-mail addresses, code blocks, callback data, provider usernames and financial,
   provider and audit records are never changed.
+- **Exact Admin names (owner clarification, same day).** Every visible name is the exact value
+  saved in the Admin (brand, Home title and image, plans, categories, TestOffers, texts and
+  templates); no invented, generic or rebranded substitute for a valid saved name. A
+  customer-chosen service label wins for that service's title; otherwise the title is the
+  current plan/TestOffer name (automatic labels follow an Admin rename; the per-customer «-2»
+  of decision A stays), and the service screen's plan field is always the exact Admin name. A
+  new value that names the project is refused with an explained message (`internal_name`).
 - **Out of scope (technical identifiers, never rendered to customers or in the Admin):** the
   server CLI command, Python packages, environment variables, headers, cookies, database,
   Docker and file names, and the English server-console output of the installer/manager.

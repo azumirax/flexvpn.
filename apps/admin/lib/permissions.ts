@@ -107,6 +107,8 @@ const MESSAGES: Record<string, string> = {
   unavailable: "این عملیات در وضعیت فعلی ممکن نیست.",
   conflict: "این عملیات با اطلاعات موجود هم‌خوان نیست.",
   invalid: "اطلاعات واردشده معتبر نیست.",
+  // Issue #93: a new visible name or text that names the project is refused by the backend.
+  internal_name: "این نام یا متن، نام داخلی پروژه را دارد و در بخش‌های قابل‌مشاهده مجاز نیست. نام تجاری خود فروشگاه را بنویسید؛ در متن‌های ربات از {{brand}} و در قالب اعلان‌ها از {brand} استفاده کنید.",
   reseller_price_above_list: "قیمت نماینده نمی‌تواند از قیمت عادی همان نسخهٔ پلن بیشتر باشد.",
   reseller_discount_unavailable: "کد تخفیف روی قیمت ویژهٔ نمایندگان اعمال نمی‌شود.",
   ticket_closed: "این تیکت بسته شده است؛ برای پاسخ ابتدا آن را دوباره باز کنید.",

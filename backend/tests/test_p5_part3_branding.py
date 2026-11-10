@@ -157,14 +157,28 @@ def test_bot_texts_dashboard_wordmark_and_notifications_follow_the_brand(
 
 @pytest.mark.integration
 def test_literal_custom_texts_are_reported_and_only_replaced_on_confirmation(engine, phase2_owner):
-    with Session(engine) as s, s.begin():
+    from flexvpn.brand_guard import InternalNameError
+    from flexvpn.models import CustomerConfiguration, Installation
+
+    legacy = "به FlexVPN خوش آمدید؛ پشتیبانی فلکس همیشه کنار شماست."
+    # Issue #93: a new text that names the project is refused …
+    with Session(engine) as s, s.begin(), pytest.raises(InternalNameError):
         bot_content.save_text(
             s,
             phase2_owner.principal,
             key="custom",
             slot="welcome",
-            text="به FlexVPN خوش آمدید؛ پشتیبانی فلکس همیشه کنار شماست.",
+            text=legacy,
             expected_revision=None,
+        )
+    # … an older release may still have stored one.
+    with Session(engine) as s, s.begin():
+        s.add(
+            CustomerConfiguration(
+                kind="content",
+                settings={"texts": {"welcome": legacy}, "banners": {}},
+                actor_admin_id=s.scalar(select(Installation.owner_admin_id)),
+            )
         )
     with Session(engine) as s:
         found = branding.literal_brand_texts(s)

@@ -269,6 +269,18 @@ Summary: 172 handlers — 113 rendered by the button crawl in Classic and Rich, 
 | Server installer/manager Telegram messages | `scripts/installer/flexvpn_ops` | 3 messages, all neutral; `send_message` refuses the name |
 | Bot texts and source strings | `backend/src/flexvpn` | source audit over every string constant |
 
+## Exact Admin-configured names (owner clarification)
+
+Visible names are the exact saved Admin values; the internal name is handled only where an older
+stored value contains it. Service title: the customer's own label, else the current plan or
+TestOffer name (automatic labels follow an Admin rename in the same audited save; decision A's
+«-2» kept; customer-chosen and older random labels never changed). The service screen's «پلن»
+field and the QR caption use the exact current name, also for test services; TestOffer versions
+stay unchanged history. New Admin values naming the project are refused with `internal_name`,
+explained in the Admin. Evidence: `backend/tests/test_issue93_exact_names.py` (brand edits shown
+immediately in bot texts, Home title, `/public/brand`, `/admin/me`; plan and TestOffer renames;
+customer label kept; legacy name neutral until the Admin renames it; refusals per endpoint).
+
 ## Stored data and owner-controlled cleanup
 
 Nothing visible waits for a cleanup. To also fix the stored data (so the Admin shows it clean):

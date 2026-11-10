@@ -430,7 +430,7 @@ def test_wallet_account_referral_guides_support_and_admin_visibility(
     phase_data, engine, phase2_owner
 ):
     support = SupportConfiguration(
-        label="پشتیبانی FlexVPN",
+        label="پشتیبانی فروشگاه",
         message="برای شارژ حساب پیام بدهید.",
         contact_url="https://t.me/flexvpn_support",
     )
@@ -459,7 +459,7 @@ def test_wallet_account_referral_guides_support_and_admin_visibility(
     assert [item.platform for item in phase_data.domain.guides(phase_data.actor).platforms] == [
         "android"
     ]
-    assert phase_data.domain.support(phase_data.actor).label == "پشتیبانی FlexVPN"
+    assert phase_data.domain.support(phase_data.actor).label == "پشتیبانی فروشگاه"
     assert not phase_data.domain.dashboard(phase_data.actor).emoji_admin
     assert phase_data.domain.dashboard(phase_data.owner_actor).emoji_admin
 

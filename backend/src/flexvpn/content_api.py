@@ -47,7 +47,8 @@ def _database(session: AdminDatabase) -> Iterator[Session]:
         raise HTTPException(409, error.code) from None
     except ValueError as error:
         code = "invalid_placeholder" if "placeholder" in str(error).lower() else "invalid"
-        raise HTTPException(409, code) from None
+        # Issue #93: a text that names the project gets its own, explained code.
+        raise HTTPException(409, getattr(error, "code", None) or code) from None
 
 
 Database = Annotated[Session, Depends(_database, scope="function")]

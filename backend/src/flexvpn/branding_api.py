@@ -37,8 +37,9 @@ def _database(session: AdminDatabase) -> Iterator[Session]:
         raise HTTPException(409, "stale") from None
     except IdempotencyConflict:
         raise HTTPException(409, "idempotency_conflict") from None
-    except ValueError:
-        raise HTTPException(409, "invalid") from None
+    except ValueError as error:
+        # Issue #93: the Admin explains `internal_name`; other values stay generic.
+        raise HTTPException(409, getattr(error, "code", None) or "invalid") from None
 
 
 Database = Annotated[Session, Depends(_database, scope="function")]

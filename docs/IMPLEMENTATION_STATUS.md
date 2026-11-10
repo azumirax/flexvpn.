@@ -20,6 +20,11 @@ Owner directive of 2026-11-10 (P0). Audit and evidence: [P5_PART3_BRAND_AUDIT.md
   (`test_issue93_bot_crawl.py`), guard/regression/legacy/cleanup (`test_issue93_brand_guard.py`),
   `scripts/installer/tests/test_visible_text.py`, Admin and payment web tests. IDs: Q01, F09.
   Open: real Telegram client display check; the owner decides on cleaning stored data.
+- Owner clarification (exact Admin names): plan/TestOffer field on service screens (also test
+  services), automatic labels follow Admin renames (customer-chosen labels kept, history
+  versions unchanged), new Admin names/texts naming the project refused with `internal_name`
+  (catalog, TestOffers, bank names, bot texts, templates, support/guides/channels, maintenance,
+  broadcasts incl. the bot's copy preview). Tests: `test_issue93_exact_names.py`.
 
 ## Bot Home image (Stage 6D) — owner-approved graphite design (spec §1.5) — IMPLEMENTED on branch; PR open for Issue #89; not merged, not deployed
 

@@ -26,6 +26,10 @@ from __future__ import annotations
 import re
 import unicodedata
 from html import escape
+from typing import Any
+
+# API error code (HTTP 409) of a refused new Admin value; the Admin explains it in Persian.
+INTERNAL_NAME_CODE = "internal_name"
 
 # Shown where a brand would stand when none (or only the internal name) is configured.
 NEUTRAL_BRAND = "فروشگاه"
@@ -217,3 +221,36 @@ def clean_name(name: str | None, brand: str | None) -> str | None:
     if not cleaned or not any(unicodedata.category(c)[0] in "LN" for c in cleaned):
         return shown
     return cleaned
+
+
+class InternalNameError(ValueError):
+    """A new visible Admin name or text names the project (Issue #93); never saved."""
+
+    code = INTERNAL_NAME_CODE
+
+    def __init__(self) -> None:
+        super().__init__(INTERNAL_NAME_CODE)
+
+
+def refuse_internal(value: Any) -> Any:
+    """Input validator: a new name or text with any spelling or fragment is refused."""
+    if isinstance(value, str) and contains_internal(value, strict=True):
+        raise InternalNameError()
+    return value
+
+
+def refuse_internal_in(value: Any, key: str = "") -> None:
+    """Refuse a whole new configuration (dicts, lists, models) that names the project in any
+    visible text. Link targets (`…url` fields, http(s) values) are not visible text."""
+    if hasattr(value, "model_dump"):
+        value = value.model_dump(mode="json")
+    if isinstance(value, dict):
+        for name, item in value.items():
+            refuse_internal_in(item, str(name))
+    elif isinstance(value, list | tuple):
+        for item in value:
+            refuse_internal_in(item, key)
+    elif isinstance(value, str) and not (
+        key.endswith("url") or value.startswith(("https://", "http://", "tg://"))
+    ):
+        refuse_internal(value)
