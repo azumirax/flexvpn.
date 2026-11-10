@@ -26,7 +26,7 @@ import {
   type Audiences,
   type BroadcastPage,
 } from "../../lib/communications";
-import { dateTime } from "../../lib/format";
+import { dateTime, ratio } from "../../lib/format";
 import { ago } from "../../lib/operations";
 import { errorMessage } from "../../lib/permissions";
 import { routeFor } from "../../lib/routes";
@@ -40,7 +40,7 @@ function History() {
     <section className="stack">
       <div className="section-head">
         <h2>ارسال‌های اخیر</h2>
-        <button type="button" className="button ghost small" onClick={list.reload} disabled={list.status === "loading"}>
+        <button type="button" className="btn ghost sm" onClick={list.reload} disabled={list.status === "loading"}>
           <Icon name="refresh" size={16} /> به‌روزرسانی
         </button>
       </div>
@@ -65,9 +65,9 @@ function History() {
                   <span className="tr-chips">
                     <StatusChip tone={phaseTone(item)}>{PHASE_LABELS[broadcastPhase(item)]}</StatusChip>
                     <span className="muted">
-                      ارسال‌شده {item.sent.toLocaleString("fa-IR")} · ناموفق {item.failed.toLocaleString("fa-IR")}
-                      {item.uncertain ? ` · نامشخص ${item.uncertain.toLocaleString("fa-IR")}` : ""} · ردشده {item.skipped.toLocaleString("fa-IR")} · در صف {item.pending.toLocaleString("fa-IR")}
-                      {share !== null ? ` · ${Math.round(share * 100).toLocaleString("fa-IR")}٪ نهایی‌شده` : ""}
+                      ارسال‌شده {item.sent.toLocaleString("fa-IR-u-nu-latn")} · ناموفق {item.failed.toLocaleString("fa-IR-u-nu-latn")}
+                      {item.uncertain ? ` · نامشخص ${item.uncertain.toLocaleString("fa-IR-u-nu-latn")}` : ""} · ردشده {item.skipped.toLocaleString("fa-IR-u-nu-latn")} · در صف {item.pending.toLocaleString("fa-IR-u-nu-latn")}
+                      {share !== null ? ` · ${Math.round(share * 100).toLocaleString("fa-IR-u-nu-latn")}٪ نهایی‌شده` : ""}
                     </span>
                   </span>
                 </Link>
@@ -95,7 +95,7 @@ function Handoff() {
         <li>پیش‌نمایش را بررسی و «کپی» یا «فوروارد اصل پیام» را تأیید کنید. پیشرفت همین‌جا در «سابقهٔ ارسال» دیده می‌شود.</li>
       </ol>
       {inTelegram ? (
-        <button type="button" className="button ghost small" onClick={() => closeToBot()}>
+        <button type="button" className="btn ghost sm" onClick={() => closeToBot()}>
           <Icon name="telegram" size={16} /> بازگشت به چت ربات
         </button>
       ) : null}
@@ -165,7 +165,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
                 <strong>{AUDIENCES[key].title}</strong>
                 <span className="muted">{AUDIENCES[key].text}</span>
               </span>
-              <span className="count" aria-label="تعداد فعلی">{counts.data ? counts.data[key].toLocaleString("fa-IR") : counts.status === "error" ? "—" : "…"}</span>
+              <span className="count" aria-label="تعداد فعلی">{counts.data ? counts.data[key].toLocaleString("fa-IR-u-nu-latn") : counts.status === "error" ? "—" : "…"}</span>
             </label>
           ))}
         </div>
@@ -173,7 +173,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
           {counts.data ? `شمارش در ${ago(counts.data.observed_at)}؛ ` : ""}
           تعداد نهایی هنگام ثبت ثابت می‌شود و کاربران مسدود یا غیرمجاز هنگام ارسال کنار گذاشته می‌شوند.
           {counts.status === "error" ? " شمارش دریافت نشد." : ""}{" "}
-          <button type="button" className="button quiet small" onClick={counts.reload}>شمارش دوباره</button>
+          <button type="button" className="btn quiet sm" onClick={counts.reload}>شمارش دوباره</button>
         </p>
       </fieldset>
       <div className="field">
@@ -189,13 +189,13 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
             placeholder="متن اطلاعیه…"
           />
         </label>
-        <span className="counter" data-over={length > MAX_BROADCAST}>{length.toLocaleString("fa-IR")} / {MAX_BROADCAST.toLocaleString("fa-IR")}</span>
+        <span className="counter" data-over={length > MAX_BROADCAST}>{ratio(length, MAX_BROADCAST)}</span>
         <FieldError id={errorId} message={message.length > 0 ? problem : null} />
         <span className="muted">متن ساده ارسال می‌شود؛ قالب‌بندی (پررنگ، لینک‌دار و …) و رسانه از اینجا پشتیبانی نمی‌شود. نشانی‌های اینترنتی را تلگرام خودش قابل‌کلیک می‌کند.</span>
       </div>
       {error && !confirming ? <Notice>{error}</Notice> : null}
       <div className="row end">
-        <button type="submit" className="button" disabled={Boolean(problem) || busy}>
+        <button type="submit" className="btn" disabled={Boolean(problem) || busy}>
           <Icon name="send" size={18} /> بررسی و ارسال
         </button>
       </div>
@@ -220,7 +220,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
             <>
               <p>
                 این پیام برای <strong>{AUDIENCES[audience].title}</strong>
-                {count !== null ? <> (حدود <strong>{count.toLocaleString("fa-IR")}</strong> نفر در آخرین شمارش)</> : null} ارسال می‌شود.
+                {count !== null ? <> (حدود <strong>{count.toLocaleString("fa-IR-u-nu-latn")}</strong> نفر در آخرین شمارش)</> : null} ارسال می‌شود.
               </p>
               <div className="tg-preview"><div className="tg-message" dir="auto">{message.length > 600 ? `${message.slice(0, 600)}…` : message}</div></div>
               <p className="muted">ارسال در پس‌زمینه و با رعایت محدودیت تلگرام انجام می‌شود و پس از ثبت قابل لغو نیست.</p>

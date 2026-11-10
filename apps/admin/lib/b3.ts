@@ -44,7 +44,7 @@ export interface TopCustomers { items: TopCustomer[]; page: number; page_size: n
 export const TOP_PERIODS: readonly { key: "all" | "month" | "30d"; label: string }[] = [
   { key: "all", label: "همهٔ زمان‌ها" },
   { key: "month", label: "ماه جاری (شمسی)" },
-  { key: "30d", label: "۳۰ روز اخیر" },
+  { key: "30d", label: "30 روز اخیر" },
 ];
 
 export const toman = (rials: number): string => formatTomanExact(rials);
@@ -54,7 +54,7 @@ export function change(current: number, previous: number): { text: string; tone:
   if (previous === 0) return current === 0 ? null : { text: "جدید", tone: "good" };
   const percent = Math.round(((current - previous) / previous) * 100);
   if (percent === 0) return { text: "بدون تغییر", tone: "neutral" };
-  return { text: `${percent > 0 ? "+" : "−"}${Math.abs(percent).toLocaleString("fa-IR")}٪`, tone: percent > 0 ? "good" : "bad" };
+  return { text: `${percent > 0 ? "+" : "−"}${Math.abs(percent).toLocaleString("fa-IR-u-nu-latn")}٪`, tone: percent > 0 ? "good" : "bad" };
 }
 
 // Bar geometry for an inline SVG chart; integer heights, never negative, zero-safe.
@@ -80,8 +80,8 @@ export function signedBars(values: readonly number[], height: number): { baselin
 }
 
 export function seriesLabel(point: SeriesPoint, granularity: "day" | "month"): string {
-  if (granularity === "month") return point.key.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
-  return new Date(point.start).toLocaleDateString("fa-IR", { timeZone: "Asia/Tehran", month: "short", day: "numeric" });
+  if (granularity === "month") return point.key;
+  return new Date(point.start).toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "Asia/Tehran", month: "short", day: "numeric" });
 }
 
 // ---------------------------------------------------------------- reports
@@ -123,15 +123,15 @@ export function exportBody(format: "csv" | "xlsx", filters: ReportFilters): Reco
 export function cellText(column: ReportColumn, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (column.kind === "money" && typeof value === "number") return formatTomanExact(value);
-  if (column.kind === "int" && typeof value === "number") return value.toLocaleString("fa-IR");
+  if (column.kind === "int" && typeof value === "number") return value.toLocaleString("fa-IR-u-nu-latn");
   if (column.kind === "bool") return value ? "بله" : "خیر";
   if (column.kind === "datetime" && typeof value === "string") {
     const date = new Date(value);
-    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString("fa-IR", { timeZone: "Asia/Tehran" });
+    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleString("fa-IR-u-nu-latn", { timeZone: "Asia/Tehran" });
   }
   if (column.kind === "date" && typeof value === "string") {
     const date = new Date(`${value}T00:00:00Z`);
-    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleDateString("fa-IR", { timeZone: "UTC" });
+    return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" });
   }
   if (column.kind === "enum") return column.labels[String(value)] ?? String(value);
   if (column.kind === "id") return String(value).slice(0, 8);
@@ -200,9 +200,9 @@ export const EXCLUDED: Record<string, string> = {
 export function backupPolicyProblems(policy: BackupPolicy): Record<string, string> {
   const problems: Record<string, string> = {};
   const within = (value: number, [min, max]: readonly [number, number]) => Number.isInteger(value) && value >= min && value <= max;
-  if (!within(policy.interval_hours, BACKUP_LIMITS.interval)) problems.interval_hours = "بین ۱ تا ۱۶۸ ساعت.";
-  if (!within(policy.retention_count, BACKUP_LIMITS.retention)) problems.retention_count = "بین ۱ تا ۶۰ نسخه.";
-  if (!within(policy.receipt_images, BACKUP_LIMITS.receipts)) problems.receipt_images = "بین ۰ تا ۲۰۰ تصویر.";
+  if (!within(policy.interval_hours, BACKUP_LIMITS.interval)) problems.interval_hours = "بین 1 تا 168 ساعت.";
+  if (!within(policy.retention_count, BACKUP_LIMITS.retention)) problems.retention_count = "بین 1 تا 60 نسخه.";
+  if (!within(policy.receipt_images, BACKUP_LIMITS.receipts)) problems.receipt_images = "بین 0 تا 200 تصویر.";
   return problems;
 }
 
@@ -215,16 +215,16 @@ export function bytesText(bytes: number | null | undefined): string {
     value /= 1024;
     unit += 1;
   }
-  return `${(unit === 0 ? value : Math.round(value * 10) / 10).toLocaleString("fa-IR")} ${units[unit]}`;
+  return `${(unit === 0 ? value : Math.round(value * 10) / 10).toLocaleString("fa-IR-u-nu-latn")} ${units[unit]}`;
 }
 
 export function ageText(iso: string | null, now = Date.now()): string {
   if (!iso) return "هرگز";
   const minutes = Math.max(0, Math.round((now - new Date(iso).valueOf()) / 60000));
-  if (minutes < 60) return `${minutes.toLocaleString("fa-IR")} دقیقه پیش`;
+  if (minutes < 60) return `${minutes.toLocaleString("fa-IR-u-nu-latn")} دقیقه پیش`;
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours.toLocaleString("fa-IR")} ساعت پیش`;
-  return `${Math.round(hours / 24).toLocaleString("fa-IR")} روز پیش`;
+  if (hours < 48) return `${hours.toLocaleString("fa-IR-u-nu-latn")} ساعت پیش`;
+  return `${Math.round(hours / 24).toLocaleString("fa-IR-u-nu-latn")} روز پیش`;
 }
 
 // A backup is overdue when scheduling is on and the last success is older than 2 intervals.
@@ -260,18 +260,18 @@ export function httpUrl(value: string): boolean {
 
 export function channelProblems(config: ChannelConfig): string[] {
   const problems: string[] = [];
-  if (!config.message.trim() || config.message.length > 2000) problems.push("متن پیام عضویت باید ۱ تا ۲۰۰۰ نویسه باشد.");
-  if (config.channels.length > 20) problems.push("حداکثر ۲۰ کانال.");
+  if (!config.message.trim() || config.message.length > 2000) problems.push("متن پیام عضویت باید 1 تا 2000 نویسه باشد.");
+  if (config.channels.length > 20) problems.push("حداکثر 20 کانال.");
   const ids = new Set<number>();
   for (const [index, channel] of config.channels.entries()) {
-    const n = (index + 1).toLocaleString("fa-IR");
+    const n = (index + 1).toLocaleString("fa-IR-u-nu-latn");
     if (!Number.isSafeInteger(channel.chat_id) || channel.chat_id >= 0) problems.push(`کانال ${n}: شناسهٔ عددی کانال باید منفی باشد (مثل ‎-100…).`);
     if (ids.has(channel.chat_id)) problems.push(`کانال ${n}: شناسهٔ تکراری.`);
     ids.add(channel.chat_id);
     if (!channel.title.trim() || channel.title.length > 200) problems.push(`کانال ${n}: عنوان لازم است.`);
     if (!httpUrl(channel.join_url)) problems.push(`کانال ${n}: لینک عضویت باید https باشد.`);
   }
-  if (!Number.isInteger(config.cache_seconds) || config.cache_seconds < 0 || config.cache_seconds > 120) problems.push("مدت نگه‌داری نتیجهٔ بررسی بین ۰ تا ۱۲۰ ثانیه است.");
+  if (!Number.isInteger(config.cache_seconds) || config.cache_seconds < 0 || config.cache_seconds > 120) problems.push("مدت نگه‌داری نتیجهٔ بررسی بین 0 تا 120 ثانیه است.");
   return problems;
 }
 
@@ -293,7 +293,7 @@ export function guideProblems(config: GuideConfig): string[] {
       if (app.instructions.length > 10000) problems.push(`${name}: راهنمای «${app.name}» طولانی است.`);
       if ((app.import_template ?? "").length > 2048) problems.push(`${name}: قالب ایمپورت طولانی است.`);
     }
-    if (guide.alternatives.length > 10) problems.push(`${name}: حداکثر ۱۰ برنامهٔ جایگزین.`);
+    if (guide.alternatives.length > 10) problems.push(`${name}: حداکثر 10 برنامهٔ جایگزین.`);
   }
   return problems;
 }
@@ -325,7 +325,7 @@ const PLACEHOLDER = /\{\{emoji:([a-z][a-z0-9_]{0,63})\}\}/g;
 
 // Mirrors the server rule: only known {{emoji:key}} placeholders; any other brace is refused.
 export function contentProblem(text: string, maxLength: number, emojiKeys: readonly string[]): string | null {
-  if (text.length > maxLength) return `حداکثر ${maxLength.toLocaleString("fa-IR")} نویسه.`;
+  if (text.length > maxLength) return `حداکثر ${maxLength.toLocaleString("fa-IR-u-nu-latn")} نویسه.`;
   const unknown = [...text.matchAll(PLACEHOLDER)].map((m) => m[1]).filter((key) => !emojiKeys.includes(key));
   if (unknown.length) return `ایموجی ناشناخته: ${unknown.join("، ")}`;
   if (/[{}]/.test(text.replace(PLACEHOLDER, "").replaceAll("{{brand}}", ""))) return "فقط {{emoji:نام}} و {{brand}} (نام برند) مجاز است؛ متغیر یا قالب دیگری پذیرفته نمی‌شود.";
@@ -344,8 +344,8 @@ export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
 
 export const CONTENT_ERRORS: Record<string, string> = {
   asset_type_unsupported: "فقط تصویر PNG، JPEG یا WebP پذیرفته می‌شود.",
-  asset_too_large: "حجم تصویر بیش از حد مجاز است (بنر ۵ مگابایت، آیکون بانک ۵۱۲ کیلوبایت).",
-  asset_dimensions_invalid: "ابعاد تصویر مناسب نیست (بنر: ضلع ۲۰۰ تا ۲۵۶۰ پیکسل و نسبت حداکثر ۴؛ آیکون: ۳۲ تا ۱۰۲۴ پیکسل و تقریباً مربع).",
+  asset_too_large: "حجم تصویر بیش از حد مجاز است (بنر 5 مگابایت، آیکون بانک 512 کیلوبایت).",
+  asset_dimensions_invalid: "ابعاد تصویر مناسب نیست (بنر: ضلع 200 تا 2560 پیکسل و نسبت حداکثر 4؛ آیکون: 32 تا 1024 پیکسل و تقریباً مربع).",
   asset_in_use: "این تصویر در حال استفاده است؛ اول جایگزینش کنید.",
   asset_unavailable: "این تصویر برای این کار قابل استفاده نیست.",
   asset_label_invalid: "عنوان تصویر لازم است.",

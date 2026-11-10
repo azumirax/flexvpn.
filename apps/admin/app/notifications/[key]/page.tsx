@@ -23,6 +23,7 @@ import {
   type TemplateCatalog,
 } from "../../../lib/communications";
 import { errorMessage } from "../../../lib/permissions";
+import { ratio } from "../../../lib/format";
 
 export default function TemplateEditor() {
   const { key } = useParams<{ key: string }>();
@@ -164,7 +165,7 @@ export default function TemplateEditor() {
               aria-describedby={errorId}
             />
           </label>
-          <span className="counter" data-over={draft.length > MAX_TEMPLATE}>{draft.length.toLocaleString("fa-IR")} / {MAX_TEMPLATE.toLocaleString("fa-IR")}</span>
+          <span className="counter" data-over={draft.length > MAX_TEMPLATE}>{ratio(draft.length, MAX_TEMPLATE)}</span>
           <FieldError id={errorId} message={problem} />
         </div>
         </div>
@@ -177,7 +178,7 @@ export default function TemplateEditor() {
       {manage ? (
         <>
           {override && (override.text || override.enabled === false) ? (
-            <button type="button" className="button ghost small" onClick={() => setConfirmReset(true)} disabled={busy}>
+            <button type="button" className="btn ghost sm" onClick={() => setConfirmReset(true)} disabled={busy}>
               <Icon name="refresh" size={16} /> بازگردانی به پیش‌فرض
             </button>
           ) : null}

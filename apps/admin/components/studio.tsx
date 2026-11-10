@@ -103,11 +103,11 @@ export function StickyActions({
         </span>
       ) : null}
       {onCancel ? (
-        <button type="button" className="button ghost" onClick={onCancel} disabled={busy || !dirty}>
+        <button type="button" className="btn ghost" onClick={onCancel} disabled={busy || !dirty}>
           بازگردانی
         </button>
       ) : null}
-      <button type="submit" className="button" disabled={busy || disabled || !dirty} aria-busy={busy || undefined}>
+      <button type="submit" className="btn" disabled={busy || disabled || !dirty} aria-busy={busy || undefined}>
         {busy ? <><span className="spinner" aria-hidden="true" />در حال ذخیره…</> : saveLabel}
       </button>
     </div>

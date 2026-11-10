@@ -5,7 +5,8 @@ import { useState } from "react";
 import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
+import { Fig, Masthead, Pill, SaveBar, SettingGroup, SettingRow, Switch } from "../../components/console";
+import { ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
 import { formatTomanExact } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
 import {
@@ -20,7 +21,7 @@ import {
 } from "../../lib/wallet";
 
 function OnOff({ on }: { on: boolean }) {
-  return on ? <Badge tone="good">فعال</Badge> : <Badge>خاموش</Badge>;
+  return on ? <Pill tone="good">فعال</Pill> : <Pill>خاموش</Pill>;
 }
 
 function WalletSection() {
@@ -46,84 +47,91 @@ function WalletSection() {
     }
   };
   const example = built?.ok && built.payload.topup_max_rial ? built.payload.topup_max_rial : null;
+  const num = (value: string, set: (v: string) => void, labelText: string) => (
+    <input dir="ltr" inputMode="numeric" aria-label={labelText} value={value} onChange={(e) => set(e.target.value)} />
+  );
   return (
     <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
       {data && form ? (
-        <section className="card stack">
-          <div className="section-head">
-            <h2>
-              شارژ، پاداش و انتقال کیف پول{" "}
-              <HelpTip
-                title="کیف پول"
-                text="هر ذخیره نسخهٔ جدیدی می‌سازد. درخواست‌های شارژ ثبت‌شده پاداش زمان ثبت خود را نگه می‌دارند. اعتبار هدیه فقط برای خرید سرویس است و قابل انتقال یا برداشت نیست."
-              />
-            </h2>
-          </div>
+        <>
           {saved && !draft ? <Notice tone="good">ذخیره شد و از این پس اعمال می‌شود.</Notice> : null}
-
-          <fieldset className="stack">
-            <legend>شارژ مستقیم <OnOff on={form.topupEnabled} /></legend>
-            <label className="check">
-              <input type="checkbox" checked={form.topupEnabled} onChange={(e) => set({ topupEnabled: e.target.checked })} /> مشتری بتواند کیف پول را با کارت‌به‌کارت شارژ کند
-            </label>
-            <div className="field-grid">
-              <Field label="حداقل مبلغ شارژ (تومان)"><input dir="ltr" inputMode="numeric" value={form.topupMin} onChange={(e) => set({ topupMin: e.target.value })} /></Field>
-              <Field label="حداکثر مبلغ شارژ (تومان)"><input dir="ltr" inputMode="numeric" value={form.topupMax} onChange={(e) => set({ topupMax: e.target.value })} /></Field>
-              <Field label="مبالغ پیشنهادی (تومان، جدا با ویرگول)" help={{ title: "مبالغ پیشنهادی", text: "حداکثر شش دکمهٔ آماده در ربات؛ مشتری می‌تواند مبلغ دلخواه هم وارد کند." }}>
-                <input dir="ltr" value={form.presets} onChange={(e) => set({ presets: e.target.value })} />
-              </Field>
+          <SettingGroup
+            title="شارژ مستقیم"
+            status={<OnOff on={form.topupEnabled} />}
+            text="موجودی فقط پس از تأیید پرداخت (پیامک بانکی یا بررسی دستی) اضافه می‌شود؛ ارسال رسید به‌تنهایی شارژ نیست."
+          >
+            <div className="setrow inline">
+              <div className="setrow-label"><span>شارژ کیف پول با کارت‌به‌کارت</span><small>مشتری بتواند کیف پول را با کارت‌به‌کارت شارژ کند</small></div>
+              <Switch label="مشتری بتواند کیف پول را با کارت‌به‌کارت شارژ کند" checked={form.topupEnabled} onChange={(on) => set({ topupEnabled: on })} />
             </div>
-            <p className="muted">موجودی فقط پس از تأیید پرداخت (پیامک بانکی یا بررسی دستی) اضافه می‌شود؛ ارسال رسید به‌تنهایی شارژ نیست.</p>
-          </fieldset>
+            <SettingRow label="حداقل مبلغ شارژ" hint="تومان">{num(form.topupMin, (v) => set({ topupMin: v }), "حداقل مبلغ شارژ (تومان)")}</SettingRow>
+            <SettingRow label="حداکثر مبلغ شارژ" hint="تومان">{num(form.topupMax, (v) => set({ topupMax: v }), "حداکثر مبلغ شارژ (تومان)")}</SettingRow>
+            <SettingRow label="مبالغ پیشنهادی" hint="تومان، جدا با ویرگول؛ حداکثر شش دکمهٔ آماده در ربات. مشتری می‌تواند مبلغ دلخواه هم وارد کند.">
+              <input dir="ltr" aria-label="مبالغ پیشنهادی (تومان، جدا با ویرگول)" value={form.presets} onChange={(e) => set({ presets: e.target.value })} />
+            </SettingRow>
+          </SettingGroup>
 
-          <fieldset className="stack">
-            <legend>پاداش پلکانی شارژ <OnOff on={form.bonusEnabled} /></legend>
-            <label className="check">
-              <input type="checkbox" checked={form.bonusEnabled} onChange={(e) => set({ bonusEnabled: e.target.checked })} /> پس از تأیید شارژ، پاداش به‌صورت اعتبار هدیه داده شود
-            </label>
-            <p className="muted">فقط بالاترین پلهٔ قابل‌اعمال محاسبه می‌شود (پله‌ها جمع نمی‌شوند). پاداش به پایین گرد می‌شود و در صورت تعیین سقف، از سقف بیشتر نمی‌شود.</p>
+          <SettingGroup
+            title="پاداش پلکانی شارژ"
+            status={<OnOff on={form.bonusEnabled} />}
+            text="فقط بالاترین پلهٔ قابل‌اعمال محاسبه می‌شود (پله‌ها جمع نمی‌شوند). پاداش به پایین گرد می‌شود و در صورت تعیین سقف، از سقف بیشتر نمی‌شود. درخواست‌های شارژ ثبت‌شده پاداش زمان ثبت خود را نگه می‌دارند. اعتبار هدیه فقط برای خرید سرویس است و قابل انتقال یا برداشت نیست."
+          >
+            <div className="setrow inline">
+              <div className="setrow-label"><span>پاداش به‌صورت اعتبار هدیه</span><small>پس از تأیید شارژ، پاداش داده شود</small></div>
+              <Switch label="پس از تأیید شارژ، پاداش به‌صورت اعتبار هدیه داده شود" checked={form.bonusEnabled} onChange={(on) => set({ bonusEnabled: on })} />
+            </div>
             {form.tiers.map((tier, index) => (
-              <div key={index} className="field-grid">
-                <Field label={`پلهٔ ${(index + 1).toLocaleString("fa-IR")}: از مبلغ (تومان)`}><input dir="ltr" inputMode="numeric" value={tier.minToman} onChange={(e) => setTier(index, { minToman: e.target.value })} /></Field>
-                <Field label="درصد پاداش"><input dir="ltr" inputMode="decimal" value={tier.percent} onChange={(e) => setTier(index, { percent: e.target.value })} /></Field>
-                <Field label="سقف پاداش (تومان، اختیاری)"><input dir="ltr" inputMode="numeric" value={tier.capToman} onChange={(e) => setTier(index, { capToman: e.target.value })} /></Field>
-                <div className="row"><button type="button" className="button ghost small" onClick={() => set({ tiers: form.tiers.filter((_, i) => i !== index) })}>حذف پله</button></div>
+              <div key={index} className="setrow wide">
+                <div className="setrow-label"><span>پلهٔ <Fig>{index + 1}</Fig></span></div>
+                <div className="tier-grid">
+                  <Field label="از مبلغ (تومان)"><input dir="ltr" inputMode="numeric" value={tier.minToman} onChange={(e) => setTier(index, { minToman: e.target.value })} /></Field>
+                  <Field label="درصد پاداش"><input dir="ltr" inputMode="decimal" value={tier.percent} onChange={(e) => setTier(index, { percent: e.target.value })} /></Field>
+                  <Field label="سقف پاداش (تومان، اختیاری)"><input dir="ltr" inputMode="numeric" value={tier.capToman} onChange={(e) => setTier(index, { capToman: e.target.value })} /></Field>
+                  <button type="button" className="btn risk sm" onClick={() => set({ tiers: form.tiers.filter((_, i) => i !== index) })}>حذف پله</button>
+                </div>
               </div>
             ))}
             {form.tiers.length < 10 ? (
-              <div className="row"><button type="button" className="button ghost small" onClick={() => set({ tiers: [...form.tiers, { minToman: "", percent: "", capToman: "" }] })}>افزودن پله</button></div>
+              <div className="setrow wide">
+                <div><button type="button" className="btn ghost sm" onClick={() => set({ tiers: [...form.tiers, { minToman: "", percent: "", capToman: "" }] })}>افزودن پله</button></div>
+              </div>
             ) : null}
-            <Field label="انقضای اعتبار پاداش (روز، خالی = بدون انقضا)"><input dir="ltr" inputMode="numeric" value={form.bonusExpiryDays} onChange={(e) => set({ bonusExpiryDays: e.target.value })} /></Field>
+            <SettingRow label="انقضای اعتبار پاداش" hint="روز؛ خالی یعنی بدون انقضا">{num(form.bonusExpiryDays, (v) => set({ bonusExpiryDays: v }), "انقضای اعتبار پاداش (روز، خالی = بدون انقضا)")}</SettingRow>
             {built?.ok && example ? (
-              <p className="muted">نمونه: شارژ {formatTomanExact(example)} ← پاداش {formatTomanExact(bonusPreview(built.payload, example))}</p>
+              <div className="setrow wide"><p className="muted" style={{ margin: 0 }}>نمونه: شارژ {formatTomanExact(example)} ← پاداش {formatTomanExact(bonusPreview(built.payload, example))}</p></div>
             ) : null}
-          </fieldset>
+          </SettingGroup>
 
-          <fieldset className="stack">
-            <legend>انتقال موجودی بین کاربران <OnOff on={form.transferEnabled} /></legend>
-            <label className="check">
-              <input type="checkbox" checked={form.transferEnabled} onChange={(e) => set({ transferEnabled: e.target.checked })} /> انتقال موجودی نقدی با شناسهٔ عددی تلگرام گیرنده
-            </label>
-            <div className="field-grid">
-              <Field label="حداقل هر انتقال (تومان)"><input dir="ltr" inputMode="numeric" value={form.transferMin} onChange={(e) => set({ transferMin: e.target.value })} /></Field>
-              <Field label="حداکثر هر انتقال (تومان)"><input dir="ltr" inputMode="numeric" value={form.transferMax} onChange={(e) => set({ transferMax: e.target.value })} /></Field>
-              <Field label="تعداد مجاز در ۲۴ ساعت"><input dir="ltr" inputMode="numeric" value={form.transferDailyCount} onChange={(e) => set({ transferDailyCount: e.target.value })} /></Field>
-              <Field label="سقف مجموع در ۲۴ ساعت (تومان، اختیاری)"><input dir="ltr" inputMode="numeric" value={form.transferDailyMax} onChange={(e) => set({ transferDailyMax: e.target.value })} /></Field>
+          <SettingGroup
+            title="انتقال موجودی بین کاربران"
+            status={<OnOff on={form.transferEnabled} />}
+            text="فقط موجودی نقدی قابل انتقال است. برگشت یک انتقال فقط از «شارژ و انتقال کیف پول» و فقط وقتی گیرنده هنوز همان مبلغ را دارد ممکن است."
+          >
+            <div className="setrow inline">
+              <div className="setrow-label"><span>انتقال موجودی نقدی</span><small>با شناسهٔ عددی تلگرام گیرنده</small></div>
+              <Switch label="انتقال موجودی نقدی با شناسهٔ عددی تلگرام گیرنده" checked={form.transferEnabled} onChange={(on) => set({ transferEnabled: on })} />
             </div>
-            <p className="muted">فقط موجودی نقدی قابل انتقال است. برگشت یک انتقال فقط از «شارژ و انتقال کیف پول» و فقط وقتی گیرنده هنوز همان مبلغ را دارد ممکن است.</p>
-          </fieldset>
+            <SettingRow label="حداقل هر انتقال" hint="تومان">{num(form.transferMin, (v) => set({ transferMin: v }), "حداقل هر انتقال (تومان)")}</SettingRow>
+            <SettingRow label="حداکثر هر انتقال" hint="تومان">{num(form.transferMax, (v) => set({ transferMax: v }), "حداکثر هر انتقال (تومان)")}</SettingRow>
+            <SettingRow label="تعداد مجاز در 24 ساعت">{num(form.transferDailyCount, (v) => set({ transferDailyCount: v }), "تعداد مجاز در 24 ساعت")}</SettingRow>
+            <SettingRow label="سقف مجموع در 24 ساعت" hint="تومان، اختیاری">{num(form.transferDailyMax, (v) => set({ transferDailyMax: v }), "سقف مجموع در 24 ساعت (تومان، اختیاری)")}</SettingRow>
+          </SettingGroup>
 
-          {built && !built.ok ? <Notice>{built.error}</Notice> : null}
           {draft ? (
-            <div className="row">
-              <button type="button" className="button small" disabled={!built?.ok || action.busy} onClick={() => setConfirm(true)}>ذخیرهٔ نسخهٔ جدید</button>
-              <button type="button" className="button ghost small" onClick={() => setDraft(null)}>انصراف</button>
-            </div>
+            <SaveBar
+              text="تنظیمات کیف پول تغییر کرده است؛ هر ذخیره نسخهٔ جدیدی می‌سازد."
+              problem={built && !built.ok ? built.error : null}
+              saveLabel="ذخیرهٔ نسخهٔ جدید"
+              busy={action.busy}
+              disabled={!built?.ok}
+              onSave={() => setConfirm(true)}
+              onReset={() => setDraft(null)}
+            />
           ) : null}
           {confirm && built?.ok ? (
             <ConfirmDialog
               title="ذخیرهٔ تنظیمات کیف پول"
-              summary={`شارژ ${built.payload.topup_enabled ? "فعال" : "خاموش"} · پاداش ${built.payload.bonus_enabled ? `فعال با ${built.payload.bonus_tiers.length.toLocaleString("fa-IR")} پله` : "خاموش"} · انتقال ${built.payload.transfer_enabled ? "فعال" : "خاموش"}. درخواست‌های ثبت‌شده تغییر نمی‌کنند.`}
+              summary={`شارژ ${built.payload.topup_enabled ? "فعال" : "خاموش"} · پاداش ${built.payload.bonus_enabled ? `فعال با ${built.payload.bonus_tiers.length.toLocaleString("fa-IR-u-nu-latn")} پله` : "خاموش"} · انتقال ${built.payload.transfer_enabled ? "فعال" : "خاموش"}. درخواست‌های ثبت‌شده تغییر نمی‌کنند.`}
               confirmLabel="ذخیره"
               busy={action.busy}
               error={action.error}
@@ -131,7 +139,7 @@ function WalletSection() {
               onCancel={() => { setConfirm(false); action.clear(); }}
             />
           ) : null}
-        </section>
+        </>
       ) : null}
     </LoadGate>
   );
@@ -156,27 +164,32 @@ function CheckoutSection() {
   return (
     <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
       {data && form ? (
-        <section className="card stack">
-          <h2>
-            مکث مطالعه پیش از پرداخت{" "}
-            <HelpTip title="مکث مطالعه" text="در صفحهٔ پرداخت، دکمهٔ «متوجه شدم» تا پایان این مدت غیرفعال است و زمان آن در سرور کنترل می‌شود. این مکث تأیید پرداخت نیست و شرط تسویه هم نیست." />
-          </h2>
-          <div className="field-grid">
-            <Field label="مدت مکث (ثانیه، ۰ = خاموش)"><input dir="ltr" inputMode="numeric" value={form.seconds} onChange={(e) => setDraft({ ...form, seconds: e.target.value })} /></Field>
-            <Field label="تا چند پرداخت موفق نمایش داده شود (۰ = خاموش)" help={{ title: "پرداخت موفق", text: "فقط پرداخت‌های بانکی تأییدشده شمرده می‌شوند؛ رسید ارسالی، رد شده یا لغوشده شمرده نمی‌شود." }}>
-              <input dir="ltr" inputMode="numeric" value={form.threshold} onChange={(e) => setDraft({ ...form, threshold: e.target.value })} />
-            </Field>
-          </div>
-          {built && !built.ok ? <Notice>{built.error}</Notice> : null}
+        <>
+          <SettingGroup
+            title="مکث مطالعه پیش از پرداخت"
+            text="در صفحهٔ پرداخت، دکمهٔ «متوجه شدم» تا پایان این مدت غیرفعال است و زمان آن در سرور کنترل می‌شود. این مکث تأیید پرداخت نیست و شرط تسویه هم نیست."
+          >
+            <SettingRow label="مدت مکث" hint="ثانیه؛ 0 یعنی خاموش">
+              <input dir="ltr" inputMode="numeric" aria-label="مدت مکث (ثانیه، 0 = خاموش)" value={form.seconds} onChange={(e) => setDraft({ ...form, seconds: e.target.value })} />
+            </SettingRow>
+            <SettingRow label="تا چند پرداخت موفق نمایش داده شود" hint="0 یعنی خاموش. فقط پرداخت‌های بانکی تأییدشده شمرده می‌شوند؛ رسید ارسالی، رد شده یا لغوشده شمرده نمی‌شود.">
+              <input dir="ltr" inputMode="numeric" aria-label="تا چند پرداخت موفق نمایش داده شود (0 = خاموش)" value={form.threshold} onChange={(e) => setDraft({ ...form, threshold: e.target.value })} />
+            </SettingRow>
+          </SettingGroup>
           {saved && !draft ? <Notice tone="good">ذخیره شد.</Notice> : null}
           {action.error ? <Notice>{action.error}</Notice> : null}
           {draft ? (
-            <div className="row">
-              <button type="button" className="button small" disabled={!built?.ok || action.busy} onClick={() => void submit()}>ذخیره</button>
-              <button type="button" className="button ghost small" onClick={() => setDraft(null)}>انصراف</button>
-            </div>
+            <SaveBar
+              text="مکث مطالعه تغییر کرده است."
+              problem={built && !built.ok ? built.error : null}
+              saveLabel="ذخیره"
+              busy={action.busy}
+              disabled={!built?.ok}
+              onSave={() => void submit()}
+              onReset={() => setDraft(null)}
+            />
           ) : null}
-        </section>
+        </>
       ) : null}
     </LoadGate>
   );
@@ -187,10 +200,8 @@ export default function WalletSettingsPage() {
   const help = routeFor("/wallet-settings")?.help;
   return (
     <>
-      <div className="section-head">
-        <h1>تنظیمات کیف پول {help ? <HelpTip title={help.title} text={help.text} /> : null}</h1>
-      </div>
-      <div className="stack">
+      <Masthead title="تنظیمات کیف پول" help={help} lede="شارژ، پاداش و انتقال کیف پول مشتری و مکث مطالعهٔ صفحهٔ پرداخت. تغییرات فقط پس از تأیید ذخیره می‌شوند." />
+      <div className="settings-page">
         {can("wallet_settings.manage") ? <WalletSection /> : null}
         {can("payments.manage") ? <CheckoutSection /> : null}
       </div>

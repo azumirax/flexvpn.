@@ -79,9 +79,9 @@ export default function InventoryDetail() {
             <section className="card">
               <dl className="facts">
                 <dt>نوع موجودی</dt><dd>{view.data.enabled ? <Badge>محدود</Badge> : <Badge>نامحدود</Badge>}</dd>
-                <dt>قابل فروش</dt><dd>{view.data.available.toLocaleString("fa-IR")}</dd>
-                <dt>در حال رزرو</dt><dd>{view.data.reserved.toLocaleString("fa-IR")}</dd>
-                <dt>مصرف‌شده</dt><dd>{view.data.consumed.toLocaleString("fa-IR")}</dd>
+                <dt>قابل فروش</dt><dd>{view.data.available.toLocaleString("fa-IR-u-nu-latn")}</dd>
+                <dt>در حال رزرو</dt><dd>{view.data.reserved.toLocaleString("fa-IR-u-nu-latn")}</dd>
+                <dt>مصرف‌شده</dt><dd>{view.data.consumed.toLocaleString("fa-IR-u-nu-latn")}</dd>
               </dl>
             </section>
             {canManage ? (
@@ -103,7 +103,7 @@ export default function InventoryDetail() {
                   تمدید هم از موجودی کم کند
                 </label>
                 <p className="muted">پیش‌فرض خاموش است: فقط خرید جدید (و ساخت دستی) یک واحد مصرف می‌کند. در صورت روشن‌بودن، تمدید عادی، هدیه و خودکار هم می‌شمارند.</p>
-                <button type="submit" className="button" disabled={!valid || action.busy}>بررسی و ثبت</button>
+                <button type="submit" className="btn" disabled={!valid || action.busy}>بررسی و ثبت</button>
               </form>
             ) : null}
             <section className="card list">
@@ -111,8 +111,8 @@ export default function InventoryDetail() {
               <ul>
                 {history.data?.map((event) => (
                   <li key={event.id}>
-                    <strong>{KINDS[event.kind] ?? event.kind}{event.added ? ` (${event.added > 0 ? "+" : "−"}${Math.abs(event.added).toLocaleString("fa-IR")})` : ""}</strong>
-                    <span className="muted">قابل فروش {event.available.toLocaleString("fa-IR")} · رزرو {event.reserved.toLocaleString("fa-IR")} · مصرف {event.consumed.toLocaleString("fa-IR")}</span>
+                    <strong>{KINDS[event.kind] ?? event.kind}{event.added ? ` (${event.added > 0 ? "+" : "−"}${Math.abs(event.added).toLocaleString("fa-IR-u-nu-latn")})` : ""}</strong>
+                    <span className="muted">قابل فروش {event.available.toLocaleString("fa-IR-u-nu-latn")} · رزرو {event.reserved.toLocaleString("fa-IR-u-nu-latn")} · مصرف {event.consumed.toLocaleString("fa-IR-u-nu-latn")}</span>
                     <time dateTime={event.created_at}>{dateTime(event.created_at)}</time>
                   </li>
                 ))}
@@ -127,7 +127,7 @@ export default function InventoryDetail() {
           title="ثبت تنظیمات موجودی"
           summary={
             <>
-              <p>{form.enabled ? `موجودی محدود${add ? ` و ${add.toLocaleString("fa-IR")} واحد به موجودی اضافه می‌شود` : ""}${remove ? ` و ${remove.toLocaleString("fa-IR")} واحد از موجودی قابل‌فروش کم می‌شود` : ""}.` : "موجودی نامحدود می‌شود و شمارش انجام نمی‌شود."}</p>
+              <p>{form.enabled ? `موجودی محدود${add ? ` و ${add.toLocaleString("fa-IR-u-nu-latn")} واحد به موجودی اضافه می‌شود` : ""}${remove ? ` و ${remove.toLocaleString("fa-IR-u-nu-latn")} واحد از موجودی قابل‌فروش کم می‌شود` : ""}.` : "موجودی نامحدود می‌شود و شمارش انجام نمی‌شود."}</p>
               <p>{form.enabled && form.renewals ? "تمدیدها هم از موجودی کم می‌کنند." : "تمدیدها از موجودی کم نمی‌کنند."}</p>
             </>
           }

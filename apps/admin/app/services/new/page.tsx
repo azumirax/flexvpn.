@@ -77,12 +77,12 @@ export default function NewService() {
       </h1>
       <div className="stack">
         <section className="card stack">
-          <h2>۱. کاربر</h2>
+          <h2>1. کاربر</h2>
           <form className="row" onSubmit={(event) => { event.preventDefault(); void resolve(); }}>
             <Field label="شناسهٔ عددی تلگرام کاربر" hint="کاربر باید قبلاً ربات فروشگاه را استارت کرده باشد.">
               <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); setMissing(false); }} />
             </Field>
-            <button type="submit" className="button small" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی کاربر</button>
+            <button type="submit" className="btn sm" disabled={lookup.busy || telegramIdValue(digits) === null}>بررسی کاربر</button>
           </form>
           {missing ? (
             <Notice tone="warn">
@@ -101,7 +101,7 @@ export default function NewService() {
           ) : null}
         </section>
         <section className="card stack">
-          <h2>۲. پلن</h2>
+          <h2>2. پلن</h2>
           <LoadGate status={options.status === "ready" && !options.data ? "loading" : options.status} onRetry={options.reload}>
             {options.data && options.data.length === 0 ? (
               <StateCard title="پلن قابل فروشی نیست" text="پلنی با پروفایل معتبر و گروه فعال برای ساخت سرویس وجود ندارد." />
@@ -115,8 +115,8 @@ export default function NewService() {
                     <option value="">انتخاب کنید…</option>
                     {options.data?.map((option) => (
                       <option key={option.product_id} value={option.product_id} disabled={option.stock_limited && option.stock_available === 0}>
-                        {option.category_name} / {option.plan_name} — {formatBytes(option.traffic_bytes)}، {option.duration_days.toLocaleString("fa-IR")} روز
-                        {option.stock_limited ? `، موجودی ${option.stock_available.toLocaleString("fa-IR")}` : ""}
+                        {option.category_name} / {option.plan_name} — {formatBytes(option.traffic_bytes)}، {option.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز
+                        {option.stock_limited ? `، موجودی ${option.stock_available.toLocaleString("fa-IR-u-nu-latn")}` : ""}
                       </option>
                     ))}
                   </select>
@@ -129,7 +129,7 @@ export default function NewService() {
                       {chosen.group_name}{" "}
                       {isStale(chosen.group_verified_at) ? <Badge tone="warn">تأیید قدیمی</Badge> : <Badge tone="good">تأییدشده</Badge>}
                     </dd>
-                    <dt>موجودی</dt><dd>{chosen.stock_limited ? `${chosen.stock_available.toLocaleString("fa-IR")} عدد` : "نامحدود"}</dd>
+                    <dt>موجودی</dt><dd>{chosen.stock_limited ? `${chosen.stock_available.toLocaleString("fa-IR-u-nu-latn")} عدد` : "نامحدود"}</dd>
                   </dl>
                 ) : null}
                 {chosen && isStale(chosen.group_verified_at) ? (
@@ -140,11 +140,11 @@ export default function NewService() {
           </LoadGate>
         </section>
         <section className="card stack">
-          <h2>۳. دلیل</h2>
+          <h2>3. دلیل</h2>
           <Field label="دلیل ساخت (برای ثبت در لاگ)">
             <textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
           </Field>
-          <button type="button" className="button" disabled={!ready} onClick={() => setConfirming(true)}>
+          <button type="button" className="btn" disabled={!ready} onClick={() => setConfirming(true)}>
             بررسی و تأیید نهایی
           </button>
         </section>
@@ -156,7 +156,7 @@ export default function NewService() {
             <>
               <p>
                 برای کاربر <strong dir="ltr">{telegramLabel(customer.username, customer.telegram_id)}</strong> یک سرویس «{chosen.plan_name}»
-                ({formatBytes(chosen.traffic_bytes)}، {chosen.duration_days.toLocaleString("fa-IR")} روز) ساخته می‌شود.
+                ({formatBytes(chosen.traffic_bytes)}، {chosen.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز) ساخته می‌شود.
               </p>
               <p>هیچ مبلغی از کیف پول کاربر کم نمی‌شود و سفارش پرداختی ثبت نمی‌شود.{chosen.stock_limited ? " یک واحد از موجودی پلن کم می‌شود." : ""}</p>
               <p>اعتبار از اولین اتصال کاربر شروع می‌شود.</p>

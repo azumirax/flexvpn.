@@ -39,7 +39,7 @@ export default function Refunds() {
           بازپرداخت‌ها{" "}
           <HelpTip title="بازپرداخت" text="بازپرداخت کیف‌پولی خودکار اصلاح می‌شود؛ بخش بانکی پس از تأیید، دستی و خارج از سامانه به کارت مبدأ واریز و سپس اینجا ثبت می‌شود." />
         </h1>
-        {can("refunds.read") ? <Link className="button ghost small" href="/finance-settings">سیاست بازپرداخت</Link> : null}
+        {can("refunds.read") ? <Link className="btn ghost sm" href="/finance-settings">سیاست بازپرداخت</Link> : null}
       </div>
       <form className="card filters" onSubmit={(event) => { event.preventDefault(); if (searchOk) setView({ ...view, search: searchValue, offset: 0 }); }}>
         <div className="field-grid">
@@ -53,7 +53,7 @@ export default function Refunds() {
             <input dir="ltr" value={draft} onChange={(e) => setDraft(e.target.value)} />
           </Field>
         </div>
-        <div className="row"><button type="submit" className="button small" disabled={!searchOk}>جست‌وجو</button></div>
+        <div className="row"><button type="submit" className="btn sm" disabled={!searchOk}>جست‌وجو</button></div>
       </form>
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data && data.length === 0 && view.offset === 0 ? (
@@ -74,9 +74,9 @@ export default function Refunds() {
               ))}
             </ul>
             <div className="pager">
-              <button type="button" className="button ghost" disabled={view.offset === 0} onClick={() => setView({ ...view, offset: Math.max(0, view.offset - PAGE) })}>قبلی</button>
-              <span>صفحهٔ {(view.offset / PAGE + 1).toLocaleString("fa-IR")}</span>
-              <button type="button" className="button ghost" disabled={data.length < PAGE} onClick={() => setView({ ...view, offset: view.offset + PAGE })}>بعدی</button>
+              <button type="button" className="btn ghost" disabled={view.offset === 0} onClick={() => setView({ ...view, offset: Math.max(0, view.offset - PAGE) })}>قبلی</button>
+              <span>صفحهٔ {(view.offset / PAGE + 1).toLocaleString("fa-IR-u-nu-latn")}</span>
+              <button type="button" className="btn ghost" disabled={data.length < PAGE} onClick={() => setView({ ...view, offset: view.offset + PAGE })}>بعدی</button>
             </div>
           </section>
         ) : null}

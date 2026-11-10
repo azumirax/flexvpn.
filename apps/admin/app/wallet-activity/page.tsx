@@ -92,7 +92,7 @@ function Transfers() {
                   {row.reversed_at ? (
                     <Badge>برگشت‌خورده {row.reversal_reason ? `· ${row.reversal_reason}` : ""}</Badge>
                   ) : can("wallet_admin.adjust") ? (
-                    <button type="button" className="button ghost small" onClick={() => { setTarget(row); setReason(""); action.clear(); }}>
+                    <button type="button" className="btn ghost sm" onClick={() => { setTarget(row); setReason(""); action.clear(); }}>
                       برگشت انتقال
                     </button>
                   ) : null}

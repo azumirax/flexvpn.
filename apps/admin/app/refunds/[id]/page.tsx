@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { EmptyLine, Region } from "../../../components/console";
 import { BackLink, Money, useCan } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useUnsavedGuard } from "../../../components/studio";
@@ -58,8 +59,8 @@ function Review({ refund, onDone }: { refund: RefundDetail; onDone: () => void }
     <section className="card stack">
       <h2>بررسی درخواست</h2>
       <div className="row">
-        <button type="button" className="button small" onClick={() => setMode("approve")}>تأیید بازپرداخت</button>
-        <button type="button" className="button ghost small danger" onClick={() => setMode("reject")}>رد درخواست</button>
+        <button type="button" className="btn sm" onClick={() => setMode("approve")}>تأیید بازپرداخت</button>
+        <button type="button" className="btn sm risk" onClick={() => setMode("reject")}>رد درخواست</button>
       </div>
       {mode ? (
         <ConfirmDialog
@@ -107,7 +108,7 @@ function Payout({ refund, onDone }: { refund: RefundDetail; onDone: () => void }
     <section className="card stack">
       <h2>واریز بانکی</h2>
       <p>مبلغ <strong><Money rial={refund.bank_rial} /></strong> باید دستی و خارج از سامانه به کارت مبدأ تأییدشده واریز شود.</p>
-      <div className="row"><button type="button" className="button small" onClick={() => setOpen(true)}>ثبت انجام واریز</button></div>
+      <div className="row"><button type="button" className="btn sm" onClick={() => setOpen(true)}>ثبت انجام واریز</button></div>
       {open ? (
         <ConfirmDialog
           title="ثبت واریز بانکی بازپرداخت"
@@ -141,7 +142,7 @@ function ClaimedCard({ refundId }: { refundId: string }) {
   if (card) return <code dir="ltr">{card}</code>;
   return (
     <>
-      <button type="button" className="button ghost small" onClick={() => setOpen(true)}>نمایش کامل کارت</button>
+      <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>نمایش کامل کارت</button>
       {open ? (
         <ConfirmDialog
           title="نمایش شمارهٔ کامل کارت"
@@ -154,6 +155,42 @@ function ClaimedCard({ refundId }: { refundId: string }) {
         />
       ) : null}
     </>
+  );
+}
+
+// G12: the refunded order's original payment receipts, through the private no-store relay
+// (/api/refund-receipts/…; the backend requires refunds.read and payment_review.read and that the
+// receipt belongs to this refund's order).
+function ReceiptImage({ refundId, receiptId, index }: { refundId: string; receiptId: string; index: number }) {
+  const [image, setImage] = useState(true);
+  const src = `/api/refund-receipts/${refundId}/${receiptId}`;
+  return (
+    <figure className="receipt-view">
+      {/* Private evidence must not pass through the cached next/image optimizer. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {image ? <img src={src} alt={`رسید پرداخت ${index + 1} این سفارش`} onError={() => setImage(false)} /> : <p className="muted">پیش‌نمایش تصویری ندارد (مثلاً PDF).</p>}
+      <figcaption>
+        <span>رسید <bdi dir="ltr">{index + 1}</bdi></span>
+        <a className="btn ghost sm" href={src} target="_blank" rel="noopener noreferrer">باز کردن فایل</a>
+      </figcaption>
+    </figure>
+  );
+}
+
+function RefundReceipts({ refundId }: { refundId: string }) {
+  const receipts = useLoad<string[]>(`/api/admin/refunds/${refundId}/receipts`);
+  if (receipts.status === "forbidden") return null;
+  return (
+    <Region title="رسیدهای پرداخت این سفارش" help={{ title: "رسیدهای اصلی", text: "رسیدهایی که مشتری هنگام پرداخت همین سفارش فرستاده بود؛ فقط برای بررسی بازپرداخت و بدون ذخیره در مرورگر نمایش داده می‌شوند." }}>
+      <LoadGate status={receipts.status === "ready" && !receipts.data ? "loading" : receipts.status} onRetry={receipts.reload}>
+        {receipts.data?.length === 0 ? <EmptyLine glyph="dot">برای پرداخت این سفارش رسیدی ثبت نشده است (مثلاً پرداخت از کیف پول یا تأیید با پیامک).</EmptyLine> : null}
+        {receipts.data?.length ? (
+          <div className="receipt-grid">
+            {receipts.data.map((receipt, index) => <ReceiptImage key={receipt} refundId={refundId} receiptId={receipt} index={index} />)}
+          </div>
+        ) : null}
+      </LoadGate>
+    </Region>
   );
 }
 
@@ -203,6 +240,7 @@ export default function RefundPage() {
                 </dl>
               </section>
             </div>
+            {can("refunds.read") && can("payment_review.read") ? <RefundReceipts refundId={data.id} /> : null}
             {data.state === "PENDING_REVIEW" && can("refunds.review") ? <Review refund={data} onDone={reload} /> : null}
             {data.state === "BANK_PAYOUT_PENDING" && can("refunds.payout") ? <Payout refund={data} onDone={reload} /> : null}
             {data.payout ? (

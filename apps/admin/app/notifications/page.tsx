@@ -30,7 +30,7 @@ function Catalog() {
         <div className="stack">
           <div className="row between">
             <p className="muted">
-              {rows.length.toLocaleString("fa-IR")} اعلان ثبت‌شده در سامانه · {customized.toLocaleString("fa-IR")} مورد تغییر یافته
+              {rows.length.toLocaleString("fa-IR-u-nu-latn")} اعلان ثبت‌شده در سامانه · {customized.toLocaleString("fa-IR-u-nu-latn")} مورد تغییر یافته
               {load.data.updated_at ? ` · آخرین ذخیره ${dateTime(load.data.updated_at)}` : " · همه با متن پیش‌فرض"}
             </p>
             <input

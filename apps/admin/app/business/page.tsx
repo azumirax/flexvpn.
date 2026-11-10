@@ -10,10 +10,10 @@ import {
   change, seriesLabel, signedBars, TOP_PERIODS, toman,
   type Dashboard, type Period, type Series, type SeriesPoint, type TopCustomers,
 } from "../../lib/b3";
-import { dateTime, telegramLabel } from "../../lib/format";
+import { dateTime, ratio, telegramLabel } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
 
-const fa = (value: number) => value.toLocaleString("fa-IR");
+const fa = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
 
 function Kpi({ label, value, hint, delta }: { label: string; value: string; hint?: string; delta?: ReturnType<typeof change> }) {
   return (
@@ -36,7 +36,7 @@ function PeriodBreakdown({ title, period, compare, compareLabel }: { title: stri
       <div className="kpi-grid">
         <Kpi label="فروش تسویه‌شده (تعداد)" value={fa(sales.count)} delta={change(sales.count, compare.sales.count)} />
         <Kpi label="مبلغ خالص سرویس" value={toman(sales.net_service_rial)} delta={change(sales.net_service_rial, compare.sales.net_service_rial)} />
-        <Kpi label="خرید / تمدید" value={`${fa(sales.purchases)} / ${fa(sales.renewals)}`} hint={sales.gifts ? `${fa(sales.gifts)} مورد هدیه (به نام خریدار)` : "بدون خرید هدیه"} />
+        <Kpi label="خرید / تمدید" value={ratio(sales.purchases, sales.renewals)} hint={sales.gifts ? `${fa(sales.gifts)} مورد هدیه (به نام خریدار)` : "بدون خرید هدیه"} />
         <Kpi label="تخفیف داده‌شده" value={toman(sales.discount_rial)} hint={`قیمت فهرست: ${toman(sales.gross_list_rial)}`} />
       </div>
       <dl className="facts stacked">
@@ -78,8 +78,8 @@ function SalesChart() {
             <button type="button" role="tab" aria-selected={metric === "profit"} onClick={() => setMetric("profit")}>سود</button>
           </div>
           <div className="tabs" role="tablist" aria-label="بازهٔ نمودار">
-            <button type="button" role="tab" aria-selected={granularity === "day"} onClick={() => setGranularity("day")}>۳۰ روز</button>
-            <button type="button" role="tab" aria-selected={granularity === "month"} onClick={() => setGranularity("month")}>۱۲ ماه شمسی</button>
+            <button type="button" role="tab" aria-selected={granularity === "day"} onClick={() => setGranularity("day")}>30 روز</button>
+            <button type="button" role="tab" aria-selected={granularity === "month"} onClick={() => setGranularity("month")}>12 ماه شمسی</button>
           </div>
         </div>
       </div>
@@ -206,7 +206,7 @@ export default function BusinessDashboard() {
         title="داشبورد کسب‌وکار"
         help={routeFor("/business")?.help}
         subtitle="فروش و سود از رکوردهای قطعی و تغییرناپذیر سفارش، تسویه، بازپرداخت و دفتر کل. صف‌های پرداخت و سرویس‌های رو به اتمام در «مرکز عملیات» هستند."
-        actions={<button type="button" className="button ghost" onClick={load.reload} disabled={load.status === "loading"}>به‌روزرسانی</button>}
+        actions={<button type="button" className="btn ghost" onClick={load.reload} disabled={load.status === "loading"}>به‌روزرسانی</button>}
       />
       <LoadGate status={load.status === "ready" && !data ? "loading" : load.status} onRetry={load.reload}>
         {data ? (
@@ -224,7 +224,7 @@ export default function BusinessDashboard() {
               </div>
             </section>
             <PeriodBreakdown title="امروز (به وقت تهران)" period={data.today} compare={data.yesterday} compareLabel="کل دیروز" />
-            <PeriodBreakdown title={`ماه جاری ${data.month.label.replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)])}`} period={data.month} compare={data.previous_month_same_span} compareLabel="همین تعداد روز از ماه قبل" />
+            <PeriodBreakdown title={`ماه جاری ${data.month.label}`} period={data.month} compare={data.previous_month_same_span} compareLabel="همین تعداد روز از ماه قبل" />
             <ProfitStatement title="سود و زیان امروز" period={data.today} compare={data.yesterday} compareLabel="کل دیروز" />
             <ProfitStatement title="سود و زیان ماه جاری" period={data.month} compare={data.previous_month_same_span} compareLabel="همین تعداد روز از ماه قبل" />
             <section className="card stack">

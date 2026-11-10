@@ -79,7 +79,7 @@ export function clearGrants(items: RegistryItem[], picked: Record<string, string
 export function selectedCount(picked: Record<string, string>, items: RegistryItem[]): string {
   const total = items.length;
   const chosen = items.filter((item) => item.code in picked).length;
-  return `${chosen.toLocaleString("fa-IR")} مجوز از ${total.toLocaleString("fa-IR")} انتخاب شده`;
+  return `${chosen.toLocaleString("fa-IR-u-nu-latn")} مجوز از ${total.toLocaleString("fa-IR-u-nu-latn")} انتخاب شده`;
 }
 
 export function scopeLabel(scope: string): string {
@@ -110,7 +110,7 @@ const MESSAGES: Record<string, string> = {
   reseller_price_above_list: "قیمت نماینده نمی‌تواند از قیمت عادی همان نسخهٔ پلن بیشتر باشد.",
   reseller_discount_unavailable: "کد تخفیف روی قیمت ویژهٔ نمایندگان اعمال نمی‌شود.",
   ticket_closed: "این تیکت بسته شده است؛ برای پاسخ ابتدا آن را دوباره باز کنید.",
-  attachment_rejected: "فایل پذیرفته نشد. فقط تصویر JPEG/PNG/WebP یا PDF تا ۱۰ مگابایت مجاز است.",
+  attachment_rejected: "فایل پذیرفته نشد. فقط تصویر JPEG/PNG/WebP یا PDF تا 10 مگابایت مجاز است.",
   idempotency_conflict: "این درخواست با درخواست قبلی هم‌خوان نیست. صفحه را تازه کنید.",
   in_progress: "درخواست قبلی هنوز در حال انجام است. چند لحظه بعد دوباره بررسی کنید.",
   mandatory_template: "این اعلان اجباری است و غیرفعال نمی‌شود.",
@@ -133,13 +133,13 @@ const MESSAGES: Record<string, string> = {
   retryable_read: "خواندن از پنل موقتاً ممکن نشد؛ کمی بعد دوباره تلاش کنید.",
   unsupported: "این کار با قرارداد پنل انجام‌پذیر نیست. «بررسی سازگاری API» را بزنید تا علت دقیق دیده شود.",
   // Issue #83: one specific, sanitized cause per provider failure (never panel text or keys).
-  missing_scope: "کلید API پنل برای این بخش مجوز ندارد (۴۰۳). مجوز کلید را در پاسارگارد بررسی کنید؛ محدودیت کلید دور زده نمی‌شود.",
+  missing_scope: "کلید API پنل برای این بخش مجوز ندارد (403). مجوز کلید را در پاسارگارد بررسی کنید؛ محدودیت کلید دور زده نمی‌شود.",
   permission_denied: "کلید API پنل برای این کار مجوز ندارد. مجوزهای کلید را در پاسارگارد بررسی کنید.",
   schema_incompatible: "ساختار پاسخ پنل با قرارداد یکی نیست (احتمالاً پس از به‌روزرسانی پاسارگارد). برای حفظ امنیت از آن استفاده نشد.",
   unexpected_status: "پنل پاسخ غیرمنتظره داد (مثلاً تغییر مسیر یا درخواست نامعتبر). نشانی پنل و پراکسی جلوی آن را بررسی کنید.",
-  endpoint_not_found: "این بخش API در پنل پیدا نشد (۴۰۴). نسخهٔ پنل یا نشانی آن را بررسی کنید.",
+  endpoint_not_found: "این بخش API در پنل پیدا نشد (404). نسخهٔ پنل یا نشانی آن را بررسی کنید.",
   identity_mismatch: "حساب نمونهٔ پنل با اطلاعات ثبت‌شده در ربات یکی نیست؛ چیزی تغییر داده نشد.",
-  rate_limited: "پنل یا پراکسی جلوی آن محدودیت تعداد درخواست اعمال کرد (۴۲۹)؛ کمی بعد دوباره تلاش کنید. بررسی خودکار هم با فاصله تکرار می‌شود.",
+  rate_limited: "پنل یا پراکسی جلوی آن محدودیت تعداد درخواست اعمال کرد (429)؛ کمی بعد دوباره تلاش کنید. بررسی خودکار هم با فاصله تکرار می‌شود.",
   panel_unreachable: "پنل در دسترس نبود یا پاسخ نداد (شبکه، DNS، گواهی HTTPS یا خطای داخلی). این به‌معنای ناسازگاری نیست؛ دوباره تلاش کنید.",
   version_changed: "نسخهٔ گزارش‌شدهٔ پنل تغییر کرده است؛ نتایج قبلی تا بررسی دوباره قدیمی حساب می‌شوند.",
   capability_restricted: "این عملیات روی همین پنل پس از یک خطای واقعی موقتاً متوقف است؛ درخواستی فرستاده نشد. سایر عملیات و پنل‌ها عادی کار می‌کنند.",
@@ -157,7 +157,9 @@ const MESSAGES: Record<string, string> = {
   evidence_required: "پیامک بانکی مرتبط را انتخاب کنید، یا «بدون پیامک» را با نوشتن دلیل بررسی مستقیم حساب بانکی انتخاب کنید.",
   evidence_unavailable: "فقط پیامک واریز واقعی و استفاده‌نشدهٔ همین بررسی قابل انتخاب است.",
   exact_amount_required: "مبلغ باید دقیقاً برابر مبلغ سفارش باشد؛ برای مبلغ متفاوت «واریز به کیف پول نقدی» را انتخاب کنید.",
-  exclusion_reason_required: "برای کنار گذاشتن رسید تکراری، دلیل (دست‌کم ۱۰ نویسه) لازم است.",
+  // Byte-identical to backend payment_reasons.DECISION_ERRORS (tests/test_payment_decisions.py);
+  // the display layer (components/latin-digits.tsx) shows its digits as 0-9.
+  exclusion_reason_required: "برای کنار گذاشتن رسید تکراری، دلیل (دست‌کم ۱۰ نویسه) لازم است.", // backend-exact
   order_already_paid: "این سفارش قبلاً با پرداخت دیگری تسویه شده است؛ برای این واریز «واریز به کیف پول نقدی» یا «رد» را انتخاب کنید.",
   plan_sold_out: "موجودی این پلن تمام شده است و سفارش تسویه نشد. موجودی را افزایش دهید و دوباره تأیید کنید، یا مبلغ را به کیف پول نقدی مشتری واریز کنید.",
   receipt_already_used: "فایل رسید این پرداخت قبلاً برای پرداخت دیگری استفاده شده است. پس از بررسی مستقیم حساب بانکی، رسید تکراری را با ذکر دلیل از پنل وب کنار بگذارید.",
@@ -174,7 +176,7 @@ const MESSAGES: Record<string, string> = {
   already_stopped: "این ارسال همگانی قبلاً متوقف شده است.",
   remove_exceeds_available: "بیش از موجودی قابل‌فروش نمی‌توان کم کرد؛ واحدهای رزروشده و فروخته‌شده دست نمی‌خورند.",
   // Cards and SMS routes (G1, G2; Stage 6 items 1–3).
-  card_format: "شمارهٔ کارت باید دقیقاً ۱۶ رقم باشد (شمارهٔ موبایل، حساب یا شبا پذیرفته نمی‌شود).",
+  card_format: "شمارهٔ کارت باید دقیقاً 16 رقم باشد (شمارهٔ موبایل، حساب یا شبا پذیرفته نمی‌شود).",
   card_checksum: "رقم کنترل شمارهٔ کارت درست نیست؛ شماره را دوباره بررسی کنید.",
   same_number: "این همان شمارهٔ کارت فعلی است؛ برای تغییر نام صاحب کارت از «اصلاح نام صاحب کارت» استفاده کنید.",
   already_replaced: "این کارت قبلاً جایگزین شده است.",
@@ -219,6 +221,14 @@ const MESSAGES: Record<string, string> = {
   legacy_renewal_closed: "پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.",
   category_archived: "دستهٔ این پلن بایگانی است؛ ابتدا دسته را بازیابی کنید یا دستهٔ دیگری انتخاب کنید.",
   product_archived: "این پلن بایگانی است؛ ابتدا آن را بازیابی کنید.",
+  // G5: refused wallet-credit reversals.
+  already_reversed: "این اعتبار قبلاً برگشت خورده است.",
+  grant_expired: "این اعتبار منقضی شده است و قابل برگشت نیست.",
+  grant_used: "بخشی از این اعتبار خرج یا برای سفارشی رزرو شده است؛ برگشت کامل ممکن نیست.",
+  insufficient_balance: "موجودی فعلی برای برگشت کامل این اعتبار کافی نیست.",
+  adjustment_unavailable: "این رویداد اعتبار دستیِ قابل برگشت نیست.",
+  // G9: media library.
+  asset_label_invalid: "عنوان تصویر باید 1 تا 200 نویسه باشد.",
 };
 
 export function errorMessage(code: string | undefined, fallback = "عملیات انجام نشد. دوباره تلاش کنید."): string {

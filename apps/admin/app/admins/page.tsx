@@ -21,7 +21,7 @@ export default function Admins() {
     <>
       <div className="section-head">
         <h1>ادمین‌ها <HelpTip title="ادمین" text="افزودن ادمین فقط برای کسی ممکن است که قبلاً ربات فروشگاه را استارت کرده باشد؛ شناسهٔ عددی به‌تنهایی احراز هویت نیست." /></h1>
-        {profile.permissions.includes("admins.manage") ? <Link className="button small" href="/admins/new">افزودن ادمین</Link> : null}
+        {profile.permissions.includes("admins.manage") ? <Link className="btn sm" href="/admins/new">افزودن ادمین</Link> : null}
       </div>
       <div className="card filters">
         <div className="field-grid">

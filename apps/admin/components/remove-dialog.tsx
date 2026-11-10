@@ -85,7 +85,8 @@ export function RemoveDialog({
       }
       confirmLabel={current?.outcome === "archive" ? "بایگانی شود" : "حذف شود"}
       danger
-      busy={action.busy || !ready}
+      busy={action.busy}
+      disabled={!ready}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -141,7 +142,8 @@ export function RestoreDialog({
       title={title}
       summary={summary}
       confirmLabel="بازیابی"
-      busy={action.busy || problem !== null || !valid}
+      busy={action.busy}
+      disabled={problem !== null || !valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -156,10 +158,13 @@ export function RestoreDialog({
 
 export function ArchiveFilterSelect({ value, onChange, label = "نمایش" }: { value: ArchiveFilter; onChange: (value: ArchiveFilter) => void; label?: string }) {
   return (
-    <Field label={label}>
-      <select value={value} onChange={(e) => onChange(e.target.value as ArchiveFilter)}>
-        {ARCHIVE_FILTERS.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-      </select>
-    </Field>
+    <div className="field filter-field">
+      <span className="field-label">{label}</span>
+      <div className="segmented" role="tablist" aria-label={label}>
+        {ARCHIVE_FILTERS.map(([key, text]) => (
+          <button key={key} type="button" role="tab" aria-selected={value === key} onClick={() => onChange(key)}>{text}</button>
+        ))}
+      </div>
+    </div>
   );
 }

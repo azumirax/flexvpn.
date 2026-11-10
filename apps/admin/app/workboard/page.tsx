@@ -56,7 +56,7 @@ function Lane({
       {status === "forbidden" ? <p className="muted">برای این ستون دسترسی ندارید.</p> : null}
       {status === "ready" ? children : null}
       {note}
-      <Link href={href} className="button ghost small">
+      <Link href={href} className="btn ghost sm">
         مشاهدهٔ صف <Icon name="chevron" size={16} />
       </Link>
     </section>
@@ -66,7 +66,7 @@ function Lane({
 function OrderLane({ step, status: orderStatus, hint }: { step: string; status: string; hint: string }) {
   const load = useLoad<Paged<OrderRow>>(`/api/admin/orders?page=1&page_size=5&status=${orderStatus}`);
   return (
-    <Lane step={step} title={label(ORDER_STATUS, orderStatus)} count={load.data ? load.data.total.toLocaleString("fa-IR") : null} href={`/orders?status=${orderStatus}`} status={load.status === "ready" && !load.data ? "loading" : load.status}>
+    <Lane step={step} title={label(ORDER_STATUS, orderStatus)} count={load.data ? load.data.total.toLocaleString("fa-IR-u-nu-latn") : null} href={`/orders?status=${orderStatus}`} status={load.status === "ready" && !load.data ? "loading" : load.status}>
       {load.data?.items.length ? (
         load.data.items.map((order) => (
           <Link key={order.id} href={`/orders/${order.id}`} className="flow-item">
@@ -86,7 +86,7 @@ function OrderLane({ step, status: orderStatus, hint }: { step: string; status: 
 function ServiceLane({ step, state }: { step: string; state: string }) {
   const load = useLoad<Paged<ServiceRow>>(`/api/admin/services?page=1&page_size=5&state=${state}`);
   return (
-    <Lane step={step} title={`سرویس‌های ${label(SERVICE_STATES, state)}`} count={load.data ? load.data.total.toLocaleString("fa-IR") : null} href={`/services?state=${state}`} status={load.status === "ready" && !load.data ? "loading" : load.status}>
+    <Lane step={step} title={`سرویس‌های ${label(SERVICE_STATES, state)}`} count={load.data ? load.data.total.toLocaleString("fa-IR-u-nu-latn") : null} href={`/services?state=${state}`} status={load.status === "ready" && !load.data ? "loading" : load.status}>
       {load.data?.items.length ? (
         load.data.items.map((service) => (
           <Link key={service.id} href={`/services/${service.id}`} className="flow-item">
@@ -104,7 +104,7 @@ function ServiceLane({ step, state }: { step: string; state: string }) {
 function ReviewLane() {
   const load = useLoad<Paged<ReviewRow>>("/api/admin/payments/reviews?page=1&page_size=5&state=pending");
   return (
-    <Lane step="۳ · تصمیم ادمین" title="بررسی پرداخت" count={load.data ? load.data.total.toLocaleString("fa-IR") : null} href="/payments" status={load.status === "ready" && !load.data ? "loading" : load.status}>
+    <Lane step="3 · تصمیم ادمین" title="بررسی پرداخت" count={load.data ? load.data.total.toLocaleString("fa-IR-u-nu-latn") : null} href="/payments" status={load.status === "ready" && !load.data ? "loading" : load.status}>
       {load.data?.items.length ? (
         load.data.items.map((review) => (
           <Link key={review.id} href={`/payments/${review.id}`} className="flow-item">
@@ -124,7 +124,7 @@ function RefundLane() {
   const { data } = useOverview();
   const signal = data?.signals.find((item) => item.key === "refunds_pending_review");
   return (
-    <Lane step="پس از تسویه" title="درخواست بازپرداخت" count={signal ? countLabel(signal) : load.data ? `${load.data.length.toLocaleString("fa-IR")}${load.data.length === 5 ? "+" : ""}` : null} href="/refunds?state=PENDING_REVIEW" status={load.status === "ready" && !load.data ? "loading" : load.status}>
+    <Lane step="پس از تسویه" title="درخواست بازپرداخت" count={signal ? countLabel(signal) : load.data ? `${load.data.length.toLocaleString("fa-IR-u-nu-latn")}${load.data.length === 5 ? "+" : ""}` : null} href="/refunds?state=PENDING_REVIEW" status={load.status === "ready" && !load.data ? "loading" : load.status}>
       {load.data?.length ? (
         load.data.map((refund) => (
           <Link key={refund.id} href={`/refunds/${refund.id}`} className="flow-item">
@@ -143,11 +143,11 @@ function RefundLane() {
 function SupportLane() {
   const load = useLoad<TicketPage>("/api/admin/support/tickets?queue=waiting&page=1&page_size=5");
   return (
-    <Lane step="پشتیبانی" title="تیکت‌های در انتظار پاسخ" count={load.data ? load.data.total.toLocaleString("fa-IR") : null} href="/support?queue=waiting" status={load.status === "ready" && !load.data ? "loading" : load.status}>
+    <Lane step="پشتیبانی" title="تیکت‌های در انتظار پاسخ" count={load.data ? load.data.total.toLocaleString("fa-IR-u-nu-latn") : null} href="/support?queue=waiting" status={load.status === "ready" && !load.data ? "loading" : load.status}>
       {load.data?.items.length ? (
         load.data.items.map((ticket) => (
           <Link key={ticket.id} href={`/support/${ticket.id}`} className="flow-item">
-            <strong>#{ticket.number.toLocaleString("fa-IR", { useGrouping: false })} · {label(CATEGORIES, ticket.category)}{ticket.priority === "high" ? " · فوری" : ""}</strong>
+            <strong>#{ticket.number.toLocaleString("fa-IR-u-nu-latn", { useGrouping: false })} · {label(CATEGORIES, ticket.category)}{ticket.priority === "high" ? " · فوری" : ""}</strong>
             <span className="muted"><bdi dir="ltr">{telegramLabel(ticket.customer.username, ticket.customer.telegram_id)}</bdi> · {ago(ticket.last_message_at)}</span>
           </Link>
         ))
@@ -185,24 +185,24 @@ export default function Workboard() {
     <>
       <PageHeader title="کارتابل" help={help} subtitle="مسیر واقعی سفارش تا سرویس و صف پشتیبانی، بر اساس وضعیت‌های ثبت‌شده در سرور. برای اقدام، مورد را باز کنید." />
       <div className="flow">
-        {orders ? <OrderLane step="۱ · ثبت سفارش" status="pending" hint="سفارشی در انتظار تأمین نیست." /> : null}
-        {orders ? <OrderLane step="۲ · کارت‌به‌کارت" status="reserved" hint="سفارشی در انتظار پرداخت نیست." /> : null}
+        {orders ? <OrderLane step="1 · ثبت سفارش" status="pending" hint="سفارشی در انتظار تأمین نیست." /> : null}
+        {orders ? <OrderLane step="2 · کارت‌به‌کارت" status="reserved" hint="سفارشی در انتظار پرداخت نیست." /> : null}
         {can("payment_review.read") ? <ReviewLane /> : null}
         {orders ? (
           <section className="flow-lane" aria-label="تسویه و تحویل">
             <header>
               <span>
-                <span className="flow-step">۴ · تسویه و تحویل</span>
+                <span className="flow-step">4 · تسویه و تحویل</span>
                 <br />
                 <strong>پرداخت‌شده</strong>
               </span>
             </header>
             <FulfillmentNote />
             <p className="muted">سفارش پرداخت‌شده پس از تسویه برای ساخت یا تمدید سرویس به سرویس‌دهنده ارسال می‌شود.</p>
-            <Link href="/orders?status=paid" className="button ghost small">سفارش‌های پرداخت‌شده <Icon name="chevron" size={16} /></Link>
+            <Link href="/orders?status=paid" className="btn ghost sm">سفارش‌های پرداخت‌شده <Icon name="chevron" size={16} /></Link>
           </section>
         ) : null}
-        {can("subscriptions.read") ? <ServiceLane step="۵ · ساخت سرویس" state="provisioning" /> : null}
+        {can("subscriptions.read") ? <ServiceLane step="5 · ساخت سرویس" state="provisioning" /> : null}
         {can("subscriptions.read") ? <ServiceLane step="نیازمند پیگیری" state="error" /> : null}
         {can("refunds.read") ? <RefundLane /> : null}
         {can("support_tickets.read") ? <SupportLane /> : null}

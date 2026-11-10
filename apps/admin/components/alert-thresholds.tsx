@@ -109,7 +109,7 @@ export function AlertThresholds() {
               </div>
             ))}
             {manage && draft.usage.length < MAX_THRESHOLDS ? (
-              <button type="button" className="button ghost small" onClick={() => set({ ...draft, usage: [...draft.usage, { value: "", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ مصرف</button>
+              <button type="button" className="btn ghost sm" onClick={() => set({ ...draft, usage: [...draft.usage, { value: "", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ مصرف</button>
             ) : null}
           </section>
           <section className="card stack tight">
@@ -134,12 +134,12 @@ export function AlertThresholds() {
               </div>
             ))}
             {manage && draft.time.length < MAX_THRESHOLDS ? (
-              <button type="button" className="button ghost small" onClick={() => set({ ...draft, time: [...draft.time, { value: "", unit: "hour", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ زمان</button>
+              <button type="button" className="btn ghost sm" onClick={() => set({ ...draft, time: [...draft.time, { value: "", unit: "hour", enabled: true }] })}><Icon name="plus" size={16} /> افزودن آستانهٔ زمان</button>
             ) : null}
           </section>
           <section className="card soft">
             <p className="muted">
-              ذخیرهٔ فعلی: مصرف {load.data.settings.usage.filter((t) => t.enabled).map((t) => `${t.percentage.toLocaleString("fa-IR")}٪`).join("، ") || "—"} · زمان {load.data.settings.time.filter((t) => t.enabled).map((t) => durationLabel(t.seconds)).join("، ") || "—"}
+              ذخیرهٔ فعلی: مصرف {load.data.settings.usage.filter((t) => t.enabled).map((t) => `${t.percentage.toLocaleString("fa-IR-u-nu-latn")}٪`).join("، ") || "—"} · زمان {load.data.settings.time.filter((t) => t.enabled).map((t) => durationLabel(t.seconds)).join("، ") || "—"}
               {load.data.version ? "" : " (پیش‌فرض سامانه)"}
             </p>
             <p className="muted">اعلان‌های «پایان حجم» و «پایان اعتبار» همیشه ارسال می‌شوند و به این آستانه‌ها وابسته نیستند. تغییر در دورهٔ جاری فقط برای آستانه‌هایی که هنوز ارسال نشده‌اند اثر دارد.</p>

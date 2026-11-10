@@ -161,8 +161,9 @@ acknowledgement rules and every non-visual rule are unchanged.
   status «در انتظار بررسی پرداخت», the same in both payment modes. The pre-payment warning is
   titled «قبل از واریز، این نکته‌ها رو بخون» with its four points in the owner's wording and the
   confirmation «خوندم، متوجه شدم». A receipt is never presented as approval.
-- **Order of work.** The payment Mini App is implemented first (Stage 6A); the Admin follows in
-  Stage 6B and keeps its current look and digits until then.
+- **Order of work.** The payment Mini App is implemented first (Stage 6A, merged); the Admin
+  follows in Stage 6B: the console layout approved on representative screens (2026-11-09) is
+  rolled out to every route.
 
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.

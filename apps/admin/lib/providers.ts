@@ -17,7 +17,7 @@ export function slotRef(slot: number | null | undefined): string {
 // services the bot stops managing when there are any. Deleting an unused one needs none.
 export function archivePhrase(outcome: string, services: number): string | null {
   if (outcome !== "archive") return null;
-  return services > 0 ? `${services.toLocaleString("fa-IR")} سرویس دیگر از ربات مدیریت نمی‌شود` : "بایگانی اتصال";
+  return services > 0 ? `${services.toLocaleString("fa-IR-u-nu-latn")} سرویس دیگر از ربات مدیریت نمی‌شود` : "بایگانی اتصال";
 }
 
 export interface SecretSlot { slot: number; configured: boolean; origin: string | null; connection_id: string | null }
@@ -44,7 +44,7 @@ export interface ConnectionForm {
 // credentials, query or fragment; the adapter adds the API paths itself.
 export function connectionProblem(form: ConnectionForm): string | null {
   if (!form.name.trim()) return "نام اتصال لازم است.";
-  if (form.name.trim().length > 200) return "نام اتصال حداکثر ۲۰۰ نویسه است.";
+  if (form.name.trim().length > 200) return "نام اتصال حداکثر 200 نویسه است.";
   const value = form.endpoint.trim();
   if (!value) return "نشانی پنل لازم است.";
   if (value.length > 2048 || /\s|@/.test(value)) return "نشانی پنل معتبر نیست.";
@@ -78,7 +78,7 @@ export const CUTOVER_COUNTS: Record<string, string> = {
 };
 
 export function cutoverLines(counts: Record<string, number>): string[] {
-  return Object.entries(counts).map(([key, value]) => `${CUTOVER_COUNTS[key] ?? key}: ${value.toLocaleString("fa-IR")}`);
+  return Object.entries(counts).map(([key, value]) => `${CUTOVER_COUNTS[key] ?? key}: ${value.toLocaleString("fa-IR-u-nu-latn")}`);
 }
 
 export const HOLD_STATE: Record<string, string> = { held: "منتظر تصمیم مدیر", delivered: "روی پنل جدید تحویل شد", released: "به مسیر بازپرداخت رفت" };
@@ -167,7 +167,7 @@ export const COMPAT_DETAIL: Record<string, string> = {
   no_sample: "نمونه‌ای برای آزمایش وجود ندارد.",
   sample_missing: "حساب نمونه در پنل پیدا نشد.",
   missing_group: "گروه نمونه در پنل وجود ندارد (حذف گروه، نه ناسازگاری API).",
-  request_rejected: "پنل درخواست را رد کرد (۴۰۰/۴۲۲)؛ چیزی ساخته یا تغییر داده نشد.",
+  request_rejected: "پنل درخواست را رد کرد (400/422)؛ چیزی ساخته یا تغییر داده نشد.",
   capability_restricted: "این عملیات روی این پنل موقتاً متوقف است.",
   missing_scope: "کلید API این مجوز را ندارد.",
   auth_configuration: "کلید یا تنظیم سرور پذیرفته نشد.",

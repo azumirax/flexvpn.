@@ -372,10 +372,10 @@ function LeaveDialog({ message, scoped, onStay, onLeave }: { message: string; sc
         <h2 id={titleId}>تغییرات ذخیره نشده</h2>
         <p className="dialog-body">{message}</p>
         <div className="row end">
-          <button type="button" className="button ghost" data-autofocus onClick={onStay}>
+          <button type="button" className="btn ghost" data-autofocus onClick={onStay}>
             ماندن و ادامهٔ ویرایش
           </button>
-          <button type="button" className="button danger" onClick={onLeave}>
+          <button type="button" className="btn danger" onClick={onLeave}>
             {scoped ? "بستن بدون ذخیره" : "خروج بدون ذخیره"}
           </button>
         </div>

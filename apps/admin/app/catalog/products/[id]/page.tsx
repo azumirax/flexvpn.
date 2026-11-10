@@ -119,14 +119,14 @@ export default function ProductPage() {
               <h1>{product.data.name} <Badge>{label(AVAILABILITY, product.data.state)}</Badge></h1>
               {profile.permissions.includes("catalog.manage") && product.data.state !== "archived" ? (
                 name === null ? (
-                  <button type="button" className="button ghost small" onClick={() => setName(product.data?.name ?? "")}>ویرایش نام نمایشی</button>
+                  <button type="button" className="btn ghost sm" onClick={() => setName(product.data?.name ?? "")}>ویرایش نام نمایشی</button>
                 ) : (
                   <form className="row" onSubmit={(event) => { event.preventDefault(); void saveName(); }}>
                     <Field label="نام نمایشی پلن" help={{ title: "نام نمایشی", text: "فقط متن نمایش به مشتری است (مثلاً «نامحدود یک ماهه»). حجم واقعی همیشه از نسخهٔ پلن خوانده می‌شود، نه از نام." }}>
                       <input value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
                     </Field>
-                    <button type="submit" className="button small" disabled={rename.busy || !name.trim()}>ذخیره</button>
-                    <button type="button" className="button ghost small" onClick={() => setName(null)}>انصراف</button>
+                    <button type="submit" className="btn sm" disabled={rename.busy || !name.trim()}>ذخیره</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setName(null)}>انصراف</button>
                   </form>
                 )
               ) : null}
@@ -145,26 +145,26 @@ export default function ProductPage() {
                   {versions.data?.slice().reverse().map((version) => (
                     <li key={version.id} className="row-item">
                       <span>
-                        <strong>نسخه {version.version_number.toLocaleString("fa-IR")}</strong>{" "}
+                        <strong>نسخه {version.version_number.toLocaleString("fa-IR-u-nu-latn")}</strong>{" "}
                         {version.is_current ? <Badge tone="good">فعلی</Badge> : null}
                         {version.availability === "archived" ? <Badge>بایگانی</Badge> : null}
                         <span className="muted"> · {dateTime(version.created_at)}</span>
                       </span>
-                      <span>{formatBytes(version.traffic_bytes)} · {version.duration_days.toLocaleString("fa-IR")} روز</span>
+                      <span>{formatBytes(version.traffic_bytes)} · {version.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز</span>
                       <span>فروش: {formatTomanExact(version.selling_price_rials)}</span>
                       <span className="muted">هزینه/{unitLabel(version.traffic_unit_bytes)}: {formatTomanExact(version.cost_per_gb_rials)}</span>
-                      {version.traffic_unit_bytes === DECIMAL_GB ? <Badge tone="warn">واحد قدیمی: {(version.traffic_bytes / DECIMAL_GB).toLocaleString("fa-IR")} GB اعشاری</Badge> : null}
+                      {version.traffic_unit_bytes === DECIMAL_GB ? <Badge tone="warn">واحد قدیمی: {(version.traffic_bytes / DECIMAL_GB).toLocaleString("fa-IR-u-nu-latn")} GB اعشاری</Badge> : null}
                       {canPublish && version.is_current && version.traffic_unit_bytes === DECIMAL_GB && product.data?.state !== "archived" ? (
-                        <button type="button" className="button ghost small" onClick={() => republish(version)}>بازانتشار با GiB…</button>
+                        <button type="button" className="btn ghost sm" onClick={() => republish(version)}>بازانتشار با GiB…</button>
                       ) : null}
                       {canPublish && !version.is_current && version.availability === "available" && product.data?.state !== "archived" ? (
-                        <button type="button" className="button ghost small" onClick={() => setSelecting(version)}>انتخاب به‌عنوان نسخهٔ فعلی</button>
+                        <button type="button" className="btn ghost sm" onClick={() => setSelecting(version)}>انتخاب به‌عنوان نسخهٔ فعلی</button>
                       ) : null}
                       {canPublish && version.availability === "archived" && product.data?.state !== "archived" ? (
-                        <button type="button" className="button ghost small" onClick={() => republish(version)}>انتشار نسخهٔ جدید با همین مشخصات…</button>
+                        <button type="button" className="btn ghost sm" onClick={() => republish(version)}>انتشار نسخهٔ جدید با همین مشخصات…</button>
                       ) : null}
                       {canPublish && version.availability !== "archived" ? (
-                        <button type="button" className="button ghost small danger" onClick={() => setRemoving(version)}>حذف نسخه</button>
+                        <button type="button" className="btn sm risk" onClick={() => setRemoving(version)}>حذف نسخه</button>
                       ) : null}
                     </li>
                   ))}
@@ -175,7 +175,7 @@ export default function ProductPage() {
               <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (built.ok) setConfirming(true); }}>
                 <h2>انتشار نسخهٔ جدید</h2>
                 <div className="field-grid">
-                  <Field label="حجم (گیگ = GiB)" hint="مثال: ۵۰ یا ۱۰.۵ — همان عددی که PasarGuard و برنامه‌ها نشان می‌دهند"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
+                  <Field label="حجم (گیگ = GiB)" hint="مثال: 50 یا 10.5 — همان عددی که PasarGuard و برنامه‌ها نشان می‌دهند"><input dir="ltr" inputMode="decimal" value={form.trafficGb} onChange={(e) => setForm({ ...form, trafficGb: e.target.value })} /></Field>
                   <Field label="مدت (روز)"><input dir="ltr" inputMode="numeric" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} /></Field>
                   <Field label="قیمت فروش (تومان)" help={{ title: "قیمت فروش", text: "مبلغی که مشتری برای این پلن می‌پردازد." }}>
                     <input dir="ltr" inputMode="numeric" value={form.priceToman} onChange={(e) => setForm({ ...form, priceToman: e.target.value })} />
@@ -202,9 +202,9 @@ export default function ProductPage() {
                   <Notice tone="warn">برای انتخاب پروفایل به دسترسی «مشاهدهٔ سرویس‌دهنده» نیاز دارید.</Notice>
                 ) : null}
                 {built.ok ? (
-                  <p className="muted">مقدار ذخیره‌شده: {built.payload.selling_price_rials.toLocaleString("fa-IR")} ریال، {built.payload.traffic_bytes.toLocaleString("fa-IR")} بایت.</p>
+                  <p className="muted">مقدار ذخیره‌شده: {built.payload.selling_price_rials.toLocaleString("fa-IR-u-nu-latn")} ریال، {built.payload.traffic_bytes.toLocaleString("fa-IR-u-nu-latn")} بایت.</p>
                 ) : (form.trafficGb || form.priceToman) ? <p className="muted">{built.error}</p> : null}
-                <button type="submit" className="button" disabled={!built.ok || publish.busy}>بررسی و انتشار</button>
+                <button type="submit" className="btn" disabled={!built.ok || publish.busy}>بررسی و انتشار</button>
               </form>
             ) : null}
           </div>
@@ -212,10 +212,10 @@ export default function ProductPage() {
       </LoadGate>
       {confirming && built.ok && product.data ? (
         <ConfirmDialog
-          title={`انتشار نسخهٔ ${next.toLocaleString("fa-IR")} پلن «${product.data.name}»`}
+          title={`انتشار نسخهٔ ${next.toLocaleString("fa-IR-u-nu-latn")} پلن «${product.data.name}»`}
           summary={
             <>
-              <p>{formatBytes(built.payload.traffic_bytes)} · {built.payload.duration_days.toLocaleString("fa-IR")} روز · فروش {formatTomanExact(built.payload.selling_price_rials)} · هزینه/گیگ {formatTomanExact(built.payload.cost_per_gb_rials)}</p>
+              <p>{formatBytes(built.payload.traffic_bytes)} · {built.payload.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز · فروش {formatTomanExact(built.payload.selling_price_rials)} · هزینه/گیگ {formatTomanExact(built.payload.cost_per_gb_rials)}</p>
               <p>{built.payload.availability === "available" ? "این نسخه نسخهٔ فعلی پلن می‌شود." : "پلن از فروش خارج می‌شود."} نسخه‌ها و سفارش‌های قبلی تغییر نمی‌کنند و موجودی دست‌نخورده می‌ماند.</p>
               {built.payload.availability === "available" && product.data.state === "available" ? <p>پلن هم‌اکنون «در دسترس» است؛ سفارش‌های جدید با همین نسخه ثبت می‌شوند.</p> : null}
               {built.payload.availability === "available" && product.data.state === "disabled" && profile.permissions.includes("catalog.manage") ? (
@@ -238,8 +238,8 @@ export default function ProductPage() {
       ) : null}
       {removing ? (
         <RemoveDialog
-          title={`حذف نسخهٔ ${removing.version_number.toLocaleString("fa-IR")}`}
-          subject={`${formatBytes(removing.traffic_bytes)} · ${removing.duration_days.toLocaleString("fa-IR")} روز · ${formatTomanExact(removing.selling_price_rials)}`}
+          title={`حذف نسخهٔ ${removing.version_number.toLocaleString("fa-IR-u-nu-latn")}`}
+          subject={`${formatBytes(removing.traffic_bytes)} · ${removing.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز · ${formatTomanExact(removing.selling_price_rials)}`}
           planPath={`/api/admin/catalog/versions/${removing.id}/removal`}
           removePath={`/api/admin/catalog/versions/${removing.id}/remove`}
           reasonRequired={false}
@@ -249,8 +249,8 @@ export default function ProductPage() {
       ) : null}
       {selecting ? (
         <ConfirmDialog
-          title={`انتخاب نسخهٔ ${selecting.version_number.toLocaleString("fa-IR")}`}
-          summary={`از این پس سفارش‌های جدید با شرایط همین نسخه ثبت می‌شوند: ${formatBytes(selecting.traffic_bytes)}، ${selecting.duration_days.toLocaleString("fa-IR")} روز، ${formatTomanExact(selecting.selling_price_rials)}. سفارش‌ها و سرویس‌های قبلی تغییری نمی‌کنند.`}
+          title={`انتخاب نسخهٔ ${selecting.version_number.toLocaleString("fa-IR-u-nu-latn")}`}
+          summary={`از این پس سفارش‌های جدید با شرایط همین نسخه ثبت می‌شوند: ${formatBytes(selecting.traffic_bytes)}، ${selecting.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز، ${formatTomanExact(selecting.selling_price_rials)}. سفارش‌ها و سرویس‌های قبلی تغییری نمی‌کنند.`}
           confirmLabel="انتخاب نسخه"
           busy={select.busy}
           error={select.error}

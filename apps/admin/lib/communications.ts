@@ -47,7 +47,7 @@ export function codePoints(text: string): number {
 
 export function broadcastProblem(text: string): string | null {
   if (!text.trim()) return "متن پیام خالی است.";
-  if (codePoints(text) > MAX_BROADCAST) return `متن پیام حداکثر ${MAX_BROADCAST.toLocaleString("fa-IR")} نویسه است.`;
+  if (codePoints(text) > MAX_BROADCAST) return `متن پیام حداکثر ${MAX_BROADCAST.toLocaleString("fa-IR-u-nu-latn")} نویسه است.`;
   return null;
 }
 
@@ -172,22 +172,22 @@ export const TEMPLATE_INFO: Record<string, { group: string; title: string; help:
 export const VARIABLE_INFO: Record<string, { title: string; sample: string }> = {
   customer_name: { title: "نام کاربری مشتری", sample: "@flex_customer" },
   brand: { title: "نام برند فروشگاه", sample: "Azumi VPN" },
-  amount: { title: "مبلغ (تومان)", sample: "۲۵۰٬۰۰۰" },
-  plan: { title: "نام پلن", sample: "پلن طلایی ۳۰ روزه" },
+  amount: { title: "مبلغ (تومان)", sample: "250,000" },
+  plan: { title: "نام پلن", sample: "پلن طلایی 30 روزه" },
   service: { title: "نام سرویس", sample: "سرویس شخصی" },
-  expiry: { title: "پایان اعتبار", sample: "۱۴۰۵/۰۸/۲۰ ساعت ۱۸:۰۰" },
-  percent: { title: "درصد مصرف", sample: "۸۰" },
-  remaining: { title: "حجم باقی‌مانده", sample: "۲۰ گیگابایت" },
-  left: { title: "زمان باقی‌مانده", sample: "۲۴ ساعت" },
+  expiry: { title: "پایان اعتبار", sample: "1405/08/20 ساعت 18:00" },
+  percent: { title: "درصد مصرف", sample: "80" },
+  remaining: { title: "حجم باقی‌مانده", sample: "20 گیگابایت" },
+  left: { title: "زمان باقی‌مانده", sample: "24 ساعت" },
   status: { title: "متن وضعیت", sample: "هدیهٔ شما ارسال شد." },
   sender: { title: "فرستندهٔ هدیه", sample: "@gift_sender" },
-  traffic: { title: "حجم", sample: "۵۰ گیگابایت" },
-  days: { title: "تعداد روز", sample: "۳۰" },
-  detail: { title: "جزئیات", sample: "۵۰٬۰۰۰ تومان پورسانت ثبت شد." },
-  count: { title: "تعداد در این یک ساعت", sample: "۳" },
-  total: { title: "جمع پورسانت واریزی (تومان)", sample: "۱۲٬۵۰۰" },
-  ticket: { title: "شمارهٔ تیکت", sample: "۱۰۴۲" },
-  bonus: { title: "سطر پاداش شارژ (در صورت وجود)", sample: "\n🎁 پاداش شارژ: ۲۵٬۰۰۰ تومان اعتبار هدیه" },
+  traffic: { title: "حجم", sample: "50 گیگابایت" },
+  days: { title: "تعداد روز", sample: "30" },
+  detail: { title: "جزئیات", sample: "50,000 تومان پورسانت ثبت شد." },
+  count: { title: "تعداد در این یک ساعت", sample: "3" },
+  total: { title: "جمع پورسانت واریزی (تومان)", sample: "12,500" },
+  ticket: { title: "شمارهٔ تیکت", sample: "1042" },
+  bonus: { title: "سطر پاداش شارژ (در صورت وجود)", sample: "\n🎁 پاداش شارژ: 25,000 تومان اعتبار هدیه" },
   title: { title: "عنوان پرداخت", sample: "شارژ کیف پول" },
   reason: { title: "دلیل رد", sample: "مبلغ رسید با مبلغ سفارش یکسان نیست." },
 };
@@ -263,7 +263,7 @@ export function parseTemplate(text: string): Token[] | null {
 
 export function templateProblem(text: string, allowed: readonly string[]): string | null {
   if (!text.trim()) return "متن اعلان خالی است.";
-  if (text.length > MAX_TEMPLATE) return `متن اعلان حداکثر ${MAX_TEMPLATE.toLocaleString("fa-IR")} نویسه است.`;
+  if (text.length > MAX_TEMPLATE) return `متن اعلان حداکثر ${MAX_TEMPLATE.toLocaleString("fa-IR-u-nu-latn")} نویسه است.`;
   const tokens = parseTemplate(text);
   if (!tokens) return "آکولاد نامعتبر است. متغیرها را فقط به شکل {نام} بنویسید؛ برای خود آکولاد {{ یا }} بنویسید.";
   const unknown = tokens.filter((token): token is { kind: "var"; name: string } => token.kind === "var" && !allowed.includes(token.name));
@@ -322,16 +322,16 @@ export function splitSeconds(seconds: number): { value: number; unit: TimeUnit }
 
 export function durationLabel(seconds: number): string {
   const split = splitSeconds(seconds);
-  return split ? `${split.value.toLocaleString("fa-IR")} ${UNIT_LABELS[split.unit]}` : `${seconds.toLocaleString("fa-IR")} ثانیه`;
+  return split ? `${split.value.toLocaleString("fa-IR-u-nu-latn")} ${UNIT_LABELS[split.unit]}` : `${seconds.toLocaleString("fa-IR-u-nu-latn")} ثانیه`;
 }
 
 export function thresholdProblem(settings: AlertSettings): string | null {
-  if (settings.usage.length > MAX_THRESHOLDS || settings.time.length > MAX_THRESHOLDS) return "حداکثر ۱۰ آستانه برای هر نوع مجاز است.";
+  if (settings.usage.length > MAX_THRESHOLDS || settings.time.length > MAX_THRESHOLDS) return "حداکثر 10 آستانه برای هر نوع مجاز است.";
   for (const item of settings.usage) {
-    if (!Number.isInteger(item.percentage) || item.percentage < 1 || item.percentage > 99) return "درصد مصرف باید عددی صحیح بین ۱ تا ۹۹ باشد.";
+    if (!Number.isInteger(item.percentage) || item.percentage < 1 || item.percentage > 99) return "درصد مصرف باید عددی صحیح بین 1 تا 99 باشد.";
   }
   for (const item of settings.time) {
-    if (!Number.isInteger(item.seconds) || item.seconds < 1 || item.seconds > 31_536_000) return "زمان باقی‌مانده باید بین ۱ دقیقه تا ۳۶۵ روز باشد.";
+    if (!Number.isInteger(item.seconds) || item.seconds < 1 || item.seconds > 31_536_000) return "زمان باقی‌مانده باید بین 1 دقیقه تا 365 روز باشد.";
   }
   if (new Set(settings.usage.map((t) => t.percentage)).size !== settings.usage.length) return "درصد تکراری مجاز نیست.";
   if (new Set(settings.time.map((t) => t.seconds)).size !== settings.time.length) return "زمان تکراری مجاز نیست.";
@@ -353,8 +353,8 @@ export const SUPPORT_LIMITS = { label: 200, message: 4000, url: 2048 } as const;
 export function supportProblems(config: SupportConfig): Partial<Record<keyof SupportConfig, string>> {
   const problems: Partial<Record<keyof SupportConfig, string>> = {};
   if (!config.label.trim()) problems.label = "عنوان دکمه لازم است.";
-  else if (config.label.length > SUPPORT_LIMITS.label) problems.label = "عنوان حداکثر ۲۰۰ نویسه است.";
-  if (config.message.length > SUPPORT_LIMITS.message) problems.message = "پیام حداکثر ۴۰۰۰ نویسه است.";
+  else if (config.label.length > SUPPORT_LIMITS.label) problems.label = "عنوان حداکثر 200 نویسه است.";
+  if (config.message.length > SUPPORT_LIMITS.message) problems.message = "پیام حداکثر 4000 نویسه است.";
   if (config.contact_url) {
     let ok = false;
     try {

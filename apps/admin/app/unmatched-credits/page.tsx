@@ -61,12 +61,13 @@ function NoteDialog({ credit, onDone, onCancel }: { credit: Credit; onDone: () =
       title="یادداشت برای این واریز"
       summary={<>یادداشت‌ها پاک یا ویرایش نمی‌شوند و در تاریخچه می‌مانند. <Money rial={credit.amount_rial} /></>}
       confirmLabel="ثبت یادداشت"
-      busy={action.busy || note.trim().length < 3}
+      busy={action.busy}
+      disabled={note.trim().length < 3}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
     >
-      <Field label="یادداشت (دست‌کم ۳ نویسه)">
+      <Field label="یادداشت (دست‌کم 3 نویسه)">
         <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <label className="row">
@@ -109,13 +110,14 @@ function ReconcileDialog({ credit, onDone, onCancel }: { credit: Credit; onDone:
       title="واریز به کیف پول نقدی مشتری"
       summary={
         <>
-          این واریز <strong><Money rial={credit.amount_rial} /></strong> ({credit.amount_rial?.toLocaleString("fa-IR")} ریال) به کارت{" "}
+          این واریز <strong><Money rial={credit.amount_rial} /></strong> ({credit.amount_rial?.toLocaleString("fa-IR-u-nu-latn")} ریال) به کارت{" "}
           <span dir="ltr">{credit.number_masked ?? "—"}</span> فقط یک‌بار و فقط به کیف پول <strong>نقدی</strong> یک مشتری واریز می‌شود؛ هیچ سفارشی تسویه نمی‌شود و این پیامک دیگر برای هیچ پرداختی قابل استفاده نیست.
         </>
       }
       confirmLabel="واریز به کیف پول نقدی"
       danger
-      busy={action.busy || !ready}
+      busy={action.busy}
+      disabled={!ready}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -123,7 +125,7 @@ function ReconcileDialog({ credit, onDone, onCancel }: { credit: Credit; onDone:
       <Field label="شناسهٔ عددی تلگرام مشتری">
         <span className="row">
           <input dir="ltr" inputMode="numeric" value={telegram} onChange={(e) => { setTelegram(e.target.value); setCustomer(null); }} />
-          <button type="button" className="button ghost small" onClick={() => void find()}>یافتن</button>
+          <button type="button" className="btn ghost sm" onClick={() => void find()}>یافتن</button>
         </span>
       </Field>
       {lookup ? <Notice>{lookup}</Notice> : null}
@@ -131,7 +133,7 @@ function ReconcileDialog({ credit, onDone, onCancel }: { credit: Credit; onDone:
       <Field label="مبلغ دقیق واریز به ریال، همان‌طور که در صورت‌حساب بانک دیده‌اید" hint={rial && rial !== credit.amount_rial ? "با مبلغ پیامک بانک برابر نیست." : rial ? formatTomanExact(rial) : undefined}>
         <input dir="ltr" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
       </Field>
-      <Field label="دلیل و شرح بررسی بانک (دست‌کم ۱۰ نویسه)">
+      <Field label="دلیل و شرح بررسی بانک (دست‌کم 10 نویسه)">
         <textarea value={reason} maxLength={2000} onChange={(e) => setReason(e.target.value)} />
       </Field>
       <label className="row">
@@ -206,7 +208,7 @@ export default function UnmatchedCredits() {
                 <li key={credit.event_id} className="stack">
                   <div className="row">
                     <strong><Money rial={credit.amount_rial} /></strong>
-                    <span className="muted">{credit.amount_rial?.toLocaleString("fa-IR")} ریال</span>
+                    <span className="muted">{credit.amount_rial?.toLocaleString("fa-IR-u-nu-latn")} ریال</span>
                     <Badge tone={credit.consumed ? "neutral" : credit.reviewed ? "good" : "warn"}>
                       {credit.reconciliation ? "واریز شد به کیف پول" : credit.consumed ? "استفاده‌شده" : credit.reviewed ? "بررسی‌شده" : "بررسی‌نشده"}
                     </Badge>
@@ -216,7 +218,7 @@ export default function UnmatchedCredits() {
                     <dt>بانک و کارت</dt><dd>{credit.bank_name ?? "—"} <span dir="ltr">{credit.number_masked ?? "حساب نگاشت‌نشده"}</span></dd>
                     <dt>زمان واریز در پیامک بانک</dt><dd>{credit.bank_at ? `${dateTime(credit.bank_at)} (دقت دقیقه)` : "در پیامک نیست"}</dd>
                     <dt>رسیدن به سرور</dt><dd>{dateTime(credit.received_at)}</dd>
-                    <dt>گوشی / سیم</dt><dd>{credit.device_label} · سیم {credit.sim_number?.toLocaleString("fa-IR") ?? "—"}</dd>
+                    <dt>گوشی / سیم</dt><dd>{credit.device_label} · سیم {credit.sim_number?.toLocaleString("fa-IR-u-nu-latn") ?? "—"}</dd>
                     <dt>علت</dt><dd>{credit.reasons.map((r) => label(REVIEW_REASONS, r)).join("، ") || "—"}</dd>
                     {credit.reconciliation ? (<><dt>واریز به کیف پول</dt><dd>{dateTime(credit.reconciliation.created_at)}</dd></>) : null}
                   </dl>
@@ -227,10 +229,10 @@ export default function UnmatchedCredits() {
                   ) : null}
                   <div className="row">
                     {can("payment_review.reject") ? (
-                      <button type="button" className="button ghost small" onClick={() => setNoting(credit)}>یادداشت / بررسی شد</button>
+                      <button type="button" className="btn ghost sm" onClick={() => setNoting(credit)}>یادداشت / بررسی شد</button>
                     ) : null}
                     {can("payment_review.cash_credit") && credit.reconcilable && credit.amount_rial ? (
-                      <button type="button" className="button small" onClick={() => setCrediting(credit)}>واریز به کیف پول نقدی مشتری</button>
+                      <button type="button" className="btn sm" onClick={() => setCrediting(credit)}>واریز به کیف پول نقدی مشتری</button>
                     ) : null}
                   </div>
                 </li>

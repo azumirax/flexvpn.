@@ -1,5 +1,12 @@
 # Admin controls waiting for stage 6 screens
 
+> **Status (Issue #89, Stage 6B branch `claude/stage6b-admin-redesign`, not merged):** items 5–11
+> below now have Admin UI on that branch — G5 on `/wallets/[id]`, G8 in the customer trial tab, G9
+> in the banner and bank-icon media library, G12 on `/refunds/[id]`, `/providers` and
+> `/services/[id]`, G13 on the new `/gifts` and `/gifts/[id]`, 5E in Bot Settings, the bank key in
+> the bank form — each verified in a real browser by `apps/admin/tests/stage6b-workflows.mjs`
+> against the synthetic backend. Evidence per route: [ADMIN_STAGE6B_COVERAGE.md](ADMIN_STAGE6B_COVERAGE.md).
+
 Stage 5 (spec §6.2, §6.3; PRs #69–#75 and the supplement) built the backend, API and BFF for every
 row of [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md). This list is the stage 6 contract
 for the rows marked "6": what each screen calls, who may use it, how it behaves and when it is
@@ -69,10 +76,14 @@ and R11 (logical admin removal). See
 ## 8. Refund receipts and provider-operation history (G12)
 
 - **API:** `GET refunds/{id}/receipts` (ids); image relay `/api/refund-receipts/{refund}/{receipt}`;
-  `GET providers/operations/{id}/history`.
+  `GET providers/operations?status=…&subscription_id=…&limit=…&offset=…` (status is one of the
+  backend's `OperationStatus` values, or omitted for all); `GET providers/operations/{id}/history`.
 - **Permission:** `refunds.read` + `payment_review.read`; `providers.read`.
 - **Accept when:** the refund page shows the order's receipts as private previews (no download
-  link cached, no-store), and a provider operation opens its event history.
+  link cached, no-store); `/providers` lists operations of any status (uncertain by default,
+  failed, running, pending, succeeded, refunded, all) and the service page lists that service's
+  operations, each opening its event history. The API offers no other filter (no provider,
+  operation type or date range), so the Admin offers none.
 
 ## 9. Gift orders (G13)
 
