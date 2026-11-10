@@ -31,7 +31,7 @@ export default function Services() {
     <>
       <div className="section-head">
         <h1>سرویس‌ها</h1>
-        {canCreate ? <Link className="button small" href="/services/new">ساخت سرویس دستی</Link> : null}
+        {canCreate ? <Link className="btn sm" href="/services/new">ساخت سرویس دستی</Link> : null}
       </div>
       <form className="card filters" onSubmit={(event) => { event.preventDefault(); setFilters({ ...draft, page: 1 }); }}>
         <Field label="شناسهٔ تلگرام کاربر">
@@ -51,8 +51,8 @@ export default function Services() {
           </select>
         </Field>
         <div className="row">
-          <button type="submit" className="button">اعمال فیلتر</button>
-          <button type="button" className="button ghost" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); }}>پاک‌کردن</button>
+          <button type="submit" className="btn">اعمال فیلتر</button>
+          <button type="button" className="btn ghost" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); }}>پاک‌کردن</button>
         </div>
       </form>
       {query === null ? (

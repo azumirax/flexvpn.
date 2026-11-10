@@ -161,8 +161,9 @@ acknowledgement rules and every non-visual rule are unchanged.
   status «در انتظار بررسی پرداخت», the same in both payment modes. The pre-payment warning is
   titled «قبل از واریز، این نکته‌ها رو بخون» with its four points in the owner's wording and the
   confirmation «خوندم، متوجه شدم». A receipt is never presented as approval.
-- **Order of work.** The payment Mini App is implemented first (Stage 6A); the Admin follows in
-  Stage 6B and keeps its current look and digits until then.
+- **Order of work.** The payment Mini App is implemented first (Stage 6A, merged); the Admin
+  follows in Stage 6B: the console layout approved on representative screens (2026-11-09) is
+  rolled out to every route.
 
 ### 1.5 Owner amendment 2026-11-10: approved dynamic Home image
 Approved by the owner in the conversation of 2026-11-10, with an approved reference render

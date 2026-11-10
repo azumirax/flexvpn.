@@ -78,18 +78,18 @@ export default function AdminDetail() {
               <dl className="facts">
                 <dt>شناسهٔ تلگرام</dt><dd dir="ltr">{data.telegram_id}</dd>
                 <dt>وضعیت</dt><dd>{data.removed_at ? <Badge>حذف‌شده</Badge> : data.is_active ? <Badge tone="good">فعال</Badge> : <Badge tone="bad">غیرفعال</Badge>} {data.is_owner ? <Badge tone="warn">مالک سامانه</Badge> : null}</dd>
-                <dt>کاربران ارجاع‌شده</dt><dd>{data.assigned_customers.toLocaleString("fa-IR")}</dd>
+                <dt>کاربران ارجاع‌شده</dt><dd>{data.assigned_customers.toLocaleString("fa-IR-u-nu-latn")}</dd>
               </dl>
               {data.is_owner ? <Notice tone="warn">حساب مالک سامانه محافظت‌شده است و از اینجا قابل تغییر نیست.</Notice> : null}
               {removedNow ? <Notice tone="good">ادمین حذف شد؛ دسترسی‌ها، نقش‌ها و نشست‌هایش باطل و مشتریان و تیکت‌هایش آزاد شدند.</Notice> : null}
               {data.removed_at ? <Notice tone="warn">این ادمین حذف شده است. برای برگرداندن، او را از «افزودن ادمین» دوباره اضافه کنید؛ نقش‌های قبلی برنمی‌گردند.</Notice> : null}
               {canManage && !data.is_owner && !data.removed_at ? (
                 <div className="row">
-                  <button type="button" className={`button small${data.is_active ? " danger" : ""}`} onClick={() => setToggle(true)}>
+                  <button type="button" className={`btn sm${data.is_active ? " risk" : ""}`} onClick={() => setToggle(true)}>
                     {data.is_active ? "غیرفعال‌سازی ادمین" : "فعال‌سازی ادمین"}
                   </button>
                   {/* The backend blocks removing oneself, the owner or a stronger admin; the dialog says so. */}
-                  <button type="button" className="button ghost small danger" onClick={() => setRemoving(true)}>حذف ادمین</button>
+                  <button type="button" className="btn sm risk" onClick={() => setRemoving(true)}>حذف ادمین</button>
                 </div>
               ) : null}
             </section>
@@ -107,7 +107,7 @@ export default function AdminDetail() {
                       {role.name}
                     </label>
                   ))}
-                  <button type="button" className="button small" disabled={draft === null} onClick={() => setConfirming(true)}>ذخیرهٔ نقش‌ها</button>
+                  <button type="button" className="btn sm" disabled={draft === null} onClick={() => setConfirming(true)}>ذخیرهٔ نقش‌ها</button>
                 </>
               ) : (
                 <p>{data.roles.map((role) => role.name).join("، ") || "بدون نقش"}</p>

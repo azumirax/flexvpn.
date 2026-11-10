@@ -82,17 +82,17 @@ export default function Channels() {
         <Field label="پیام دعوت به عضویت">
           <textarea rows={3} dir="auto" value={draft.message} onChange={(e) => setDraft({ ...draft, message: e.target.value })} />
         </Field>
-        <Field label="مدت اعتبار نتیجهٔ بررسی (ثانیه)" hint="۰ تا ۱۲۰. عدد کمتر یعنی بررسی دقیق‌تر ولی درخواست بیشتر به تلگرام.">
+        <Field label="مدت اعتبار نتیجهٔ بررسی (ثانیه)" hint="0 تا 120. عدد کمتر یعنی بررسی دقیق‌تر ولی درخواست بیشتر به تلگرام.">
           <input inputMode="numeric" dir="ltr" value={Number.isNaN(draft.cache_seconds) ? "" : draft.cache_seconds} onChange={(e) => setDraft({ ...draft, cache_seconds: /^\d{1,3}$/.test(e.target.value) ? Number(e.target.value) : Number.NaN })} />
         </Field>
       </section>
       {draft.channels.map((channel, index) => (
         <section key={index} className="card stack">
           <div className="section-head">
-            <h2>کانال {(index + 1).toLocaleString("fa-IR")}</h2>
+            <h2>کانال {(index + 1).toLocaleString("fa-IR-u-nu-latn")}</h2>
             <div className="row">
-              <button type="button" className="button ghost" onClick={() => move(index, -1)} disabled={index === 0} aria-label="بالاتر">↑</button>
-              <button type="button" className="button ghost" onClick={() => move(index, 1)} disabled={index === draft.channels.length - 1} aria-label="پایین‌تر">↓</button>
+              <button type="button" className="btn ghost" onClick={() => move(index, -1)} disabled={index === 0} aria-label="بالاتر">↑</button>
+              <button type="button" className="btn ghost" onClick={() => move(index, 1)} disabled={index === draft.channels.length - 1} aria-label="پایین‌تر">↓</button>
             </div>
           </div>
           <div className="field-grid">
@@ -108,7 +108,7 @@ export default function Channels() {
           </div>
         </section>
       ))}
-      <button type="button" className="button ghost" disabled={draft.channels.length >= 20} onClick={() => { setDraft({ ...draft, channels: [...draft.channels, blank(draft.channels.length)] }); setIds([...ids, ""]); }}>افزودن کانال</button>
+      <button type="button" className="btn ghost" disabled={draft.channels.length >= 20} onClick={() => { setDraft({ ...draft, channels: [...draft.channels, blank(draft.channels.length)] }); setIds([...ids, ""]); }}>افزودن کانال</button>
       {problems.length ? <Notice tone="warn">{problems.join(" ")}</Notice> : null}
       {emptyGate ? <Notice tone="warn">عضویت اجباری بدون هیچ کانال فعالی ذخیره نمی‌شود؛ یک کانال فعال اضافه کنید یا عضویت اجباری را خاموش کنید.</Notice> : null}
       {action.error ? <Notice>{action.error}</Notice> : null}
@@ -121,7 +121,7 @@ export default function Channels() {
           confirmLabel="روشن شود"
           onCancel={() => setConfirming(false)}
           onConfirm={() => void save()}
-          summary={<p>از این لحظه هر کاربر برای دیدن منو باید عضو {activeChannels(next!).toLocaleString("fa-IR")} کانال فعال باشد. اگر ربات در کانالی ادمین نباشد، بررسی ناموفق می‌شود و کاربر پشت دروازه می‌ماند (به‌جای عبور بدون بررسی). مطمئن شوید ربات در همهٔ کانال‌ها ادمین است.</p>}
+          summary={<p>از این لحظه هر کاربر برای دیدن منو باید عضو {activeChannels(next!).toLocaleString("fa-IR-u-nu-latn")} کانال فعال باشد. اگر ربات در کانالی ادمین نباشد، بررسی ناموفق می‌شود و کاربر پشت دروازه می‌ماند (به‌جای عبور بدون بررسی). مطمئن شوید ربات در همهٔ کانال‌ها ادمین است.</p>}
         />
       ) : null}
     </form>

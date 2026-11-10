@@ -146,6 +146,8 @@ const QUERY_KEYS = new Set([
   "outcome", "fulfillment", "queue", "category", "priority", "before",
   "granularity", "length", "period", "date_from", "date_to", "purpose", "include_archived",
   "bank_id", "destination_id", "amount_toman", "purchaser_user_id", "beneficiary_user_id",
+  // G12: provider operations of one service.
+  "subscription_id",
 ]);
 const QUERY_VALUE = /^[A-Za-z0-9_.@:-]{0,64}$/;
 // Spotlight text may be Persian; letters/digits/marks and a few separators only, bounded.

@@ -51,7 +51,7 @@ export function AssetUploader({ purpose, onUploaded }: { purpose: "banner" | "ba
         </Field>
       </div>
       {error ? <Notice>{error}</Notice> : null}
-      <div className="row"><button type="button" className="button ghost" disabled={!file || !label.trim() || busy} onClick={() => void upload()}>{busy ? "در حال بارگذاری…" : "بارگذاری"}</button></div>
+      <div className="row"><button type="button" className="btn ghost" disabled={!file || !label.trim() || busy} onClick={() => void upload()}>{busy ? "در حال بارگذاری…" : "بارگذاری"}</button></div>
     </div>
   );
 }

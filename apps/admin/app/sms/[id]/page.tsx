@@ -48,7 +48,7 @@ export default function SmsDetailPage() {
                 <dt>قالب</dt><dd>{data.parser?.parser_key ? `${label(PARSER_KEYS, data.parser.parser_key)} (نسخهٔ ${data.parser.parser_version ?? 1})` : "—"}</dd>
                 <dt>نوع تشخیص‌داده‌شده</dt><dd>{label(SMS_CATEGORY, data.parser?.category ?? "UNKNOWN")}</dd>
                 <dt>مبلغ</dt><dd>{typeof data.parser?.amount_rial === "number" ? <Money rial={data.parser.amount_rial} /> : "—"}</dd>
-                <dt>سفارش‌های هم‌خوان</dt><dd>{data.candidates.length.toLocaleString("fa-IR")}</dd>
+                <dt>سفارش‌های هم‌خوان</dt><dd>{data.candidates.length.toLocaleString("fa-IR-u-nu-latn")}</dd>
                 <dt>علت‌ها</dt><dd>{data.reasons.length ? data.reasons.map((reason) => label(REVIEW_REASONS, reason)).join("، ") : "—"}</dd>
               </dl>
               <p className="muted">متن خام پیامک در فضای خصوصی نگهداری می‌شود و در این صفحه نمایش داده نمی‌شود.</p>

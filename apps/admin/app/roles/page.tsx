@@ -23,7 +23,7 @@ function RoleState({ role, onDone }: { role: Role; onDone: () => void }) {
   };
   return (
     <>
-      <button type="button" className={`button ghost small${archived ? "" : " danger"}`} disabled={!archived && role.admin_count > 0} title={!archived && role.admin_count > 0 ? "ابتدا نقش را از ادمین‌هایش بگیرید" : undefined} onClick={() => { action.clear(); setOpen(true); }}>
+      <button type="button" className={`btn sm${archived ? " ghost" : " risk"}`} disabled={!archived && role.admin_count > 0} title={!archived && role.admin_count > 0 ? "ابتدا نقش را از ادمین‌هایش بگیرید" : undefined} onClick={() => { action.clear(); setOpen(true); }}>
         {archived ? "بازیابی" : "بایگانی"}
       </button>
       {open ? (
@@ -52,7 +52,7 @@ export default function Roles() {
     <>
       <div className="section-head">
         <h1>نقش‌ها <HelpTip title="نقش" text="هر نقش مجموعه‌ای از دسترسی‌هاست. می‌توانید دسترسی را به «همهٔ کاربران» یا «فقط کاربران من» محدود کنید. نقشی که به هیچ ادمینی داده نشده قابل بایگانی است." /></h1>
-        {manage ? <Link className="button small" href="/roles/new">نقش جدید</Link> : null}
+        {manage ? <Link className="btn sm" href="/roles/new">نقش جدید</Link> : null}
       </div>
       <div className="card filters">
         <div className="field-grid">
@@ -73,8 +73,8 @@ export default function Roles() {
                 <Link className="item-link" href={`/roles/${role.id}`}>
                   <strong>{role.name}</strong>
                 </Link>
-                <span>{role.permission_count.toLocaleString("fa-IR")} دسترسی</span>
-                <span>{role.admin_count.toLocaleString("fa-IR")} ادمین</span>
+                <span>{role.permission_count.toLocaleString("fa-IR-u-nu-latn")} دسترسی</span>
+                <span>{role.admin_count.toLocaleString("fa-IR-u-nu-latn")} ادمین</span>
                 <span>{role.is_system ? <Badge tone="warn">سیستمی</Badge> : role.archived_at ? <Badge>بایگانی</Badge> : null}</span>
                 {manage && !role.is_system ? <RoleState role={role} onDone={reload} /> : null}
               </li>

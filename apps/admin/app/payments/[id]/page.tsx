@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Fragment, useState } from "react";
 
-import { BackLink, CustomerName, Money, ShortId, useCan, type CustomerRef } from "../../../components/finance";
+import { DotGlyph, EmptyLine, Facts, Fig, Ledger, Pill, Region, Row } from "../../../components/console";
+import { CustomerName, Money, ShortId, useCan, type CustomerRef } from "../../../components/finance";
+import { Icon } from "../../../components/icons";
+import { ReviewQueue } from "../../../components/review-queue";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useDirtyGuard } from "../../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
+import { ConfirmDialog, Field, LoadGate, Notice } from "../../../components/ui";
 import { ATTEMPT_STATUS, DECISIONS, DEVICE_HEALTH, ORDER_KIND, REVIEW_REASONS, SMS_CATEGORY, buildDecision, type DecisionForm } from "../../../lib/finance";
 import { dateTime, label } from "../../../lib/format";
 import { exactTomanToRials, formatTomanExact, wholeToman } from "../../../lib/money";
@@ -62,6 +65,8 @@ interface OrderContext {
 }
 type Action = DecisionForm["action"];
 
+const n = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
+
 const ACTIONS: { action: Action; permission: string; title: string; text: string }[] = [
   { action: "ACCEPT", permission: "payment_review.accept", title: "تأیید پرداخت برای سفارش", text: "مبلغ دقیق سفارش واریز شده است؛ سفارش تسویه و سرویس تحویل می‌شود." },
   { action: "CASH_CREDIT", permission: "payment_review.cash_credit", title: "واریز دستی به کیف پول نقدی", text: "مبلغ واقعی واریزشده به کیف پول نقدی اضافه می‌شود؛ سفارش تسویه نمی‌شود." },
@@ -72,13 +77,13 @@ function ReceiptPreview({ reviewId, receiptId, at }: { reviewId: string; receipt
   const [image, setImage] = useState(true);
   const src = `/api/receipts/${reviewId}/${receiptId}`;
   return (
-    <figure className="receipt-frame">
+    <figure className="receipt-view">
       {/* Private evidence must not pass through the cached next/image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {image ? <img src={src} alt={`رسید ارسال‌شده در ${dateTime(at)}`} onError={() => setImage(false)} /> : null}
-      <figcaption className="row">
-        <span className="muted">{dateTime(at)}</span>
-        <a className="button ghost small" href={src} target="_blank" rel="noopener noreferrer">باز کردن فایل</a>
+      <figcaption>
+        <span>ارسال‌شده {dateTime(at)}</span>
+        <a className="btn ghost sm" href={src} target="_blank" rel="noopener noreferrer">باز کردن فایل</a>
       </figcaption>
     </figure>
   );
@@ -160,13 +165,14 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
   const caution = noSms ? " بدون پیامک بانکی: فقط اگر همین واریز را مستقیم در حساب بانکی دیده‌اید تأیید کنید." : "";
 
   return (
-    <section className="card stack">
-      <h2>تصمیم</h2>
-      <div className="choice-grid" role="radiogroup" aria-label="نوع تصمیم">
+    <section className="decision" id="decision" aria-labelledby="decision-title">
+      <h2 id="decision-title">تصمیم</h2>
+      <div className="decision-options" role="radiogroup" aria-label="نوع تصمیم">
         {allowed.map((item) => (
-          <label key={item.action} className="choice" data-selected={form.action === item.action}>
+          <label key={item.action} className="decision-option" data-selected={form.action === item.action} data-risk={item.action === "REJECT"}>
             <input type="radio" name="decision" checked={form.action === item.action} onChange={() => { setForm({ ...form, action: item.action, amount: "", overrideReason: "" }); setProblem(null); }} />
-            <span><strong>{item.title}</strong><span className="muted">{item.text}</span></span>
+            <DotGlyph name={form.action === item.action ? "dot" : "ring"} size={16} />
+            <span><strong>{item.title}</strong><small>{item.text}</small></span>
           </label>
         ))}
       </div>
@@ -217,7 +223,7 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
                 );
               })}
               {excluded.length ? (
-                <Field label="دلیل کنار گذاشتن رسید تکراری (لازم، دست‌کم ۱۰ نویسه)">
+                <Field label="دلیل کنار گذاشتن رسید تکراری (لازم، دست‌کم 10 نویسه)">
                   <input value={form.exclusionReason ?? ""} maxLength={2000} onChange={(e) => setForm({ ...form, exclusionReason: e.target.value })} />
                 </Field>
               ) : null}
@@ -232,8 +238,8 @@ function DecisionPanel({ review, onDone }: { review: Review; onDone: (chosen: Ac
         <textarea value={form.note} maxLength={2000} rows={2} onChange={(e) => setForm({ ...form, note: e.target.value })} />
       </Field>
       {problem ? <Notice>{problem}</Notice> : null}
-      <div className="row">
-        <button type="button" className={`button${form.action === "REJECT" ? " danger" : ""}`} disabled={action.busy} onClick={open}>
+      <div className="decision-actions">
+        <button type="button" className={`btn${form.action === "REJECT" ? " reject" : ""}`} disabled={action.busy} onClick={open}>
           {choice.title}
         </button>
       </div>
@@ -263,139 +269,162 @@ export default function ReviewDetail() {
   );
   const [chosen, setChosen] = useState<Action | null>(null);
   const finishedByOther = chosen && data?.decision && data.decision !== chosen;
+  const usable = data ? data.sms.filter((sms) => sms.selectable).length : 0;
   return (
-    <>
-      <BackLink href="/payments">بازگشت به بررسی پرداخت‌ها</BackLink>
-      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
-        {data ? (
-          <div className="stack">
-            <div className="section-head">
-              <h1>بررسی پرداخت <Money rial={data.expected_amount_rial} /></h1>
-              {data.decision ? <Badge tone={data.decision === "REJECT" ? "neutral" : "good"}>{label(DECISIONS, data.decision)}</Badge> : <Badge tone="warn">در انتظار تصمیم</Badge>}
-            </div>
-            {finishedByOther ? <Notice tone="warn">این مورد پیش‌تر با تصمیم «{label(DECISIONS, data.decision)}» بسته شده بود؛ تصمیم شما اعمال نشد.</Notice> : null}
-            {chosen && !finishedByOther ? <Notice tone="good">تصمیم ثبت شد.</Notice> : null}
-            <div className="split">
-              <div className="stack">
-                <section className="card">
-                  <dl className="facts">
-                    <dt>مشتری</dt><dd>
-                      {order.data ? <CustomerName customer={order.data.purchaser} /> : can("users.read") ? <Link href={`/customers/${data.customer_id}`}>مشاهدهٔ کاربر</Link> : <ShortId id={data.customer_id} />}
-                    </dd>
-                    <dt>{data.topup_id ? "نوع" : "سفارش"}</dt>
-                    <dd>
-                      {data.topup_id ? (
-                        <Badge tone="neutral">شارژ کیف پول</Badge>
-                      ) : data.order_id && can("orders.read") ? (
-                        <Link href={`/orders/${data.order_id}`}>{order.data ? `${label(ORDER_KIND, order.data.kind)} · ${order.data.product_name ?? ""}` : "مشاهدهٔ سفارش"}</Link>
-                      ) : data.order_id ? <ShortId id={data.order_id} /> : null}
-                    </dd>
-                    <dt>مبلغ دقیق مورد انتظار</dt><dd><strong><Money rial={data.expected_amount_rial} /></strong></dd>
-                    <dt>مهلت پرداخت</dt><dd>{dateTime(data.deadline)}</dd>
-                    {data.late_claim_at ? (<><dt>ادعای دیرهنگام</dt><dd>{dateTime(data.late_claim_at)}</dd></>) : null}
-                    <dt>علت ثبت‌شده <HelpTip title="سابقهٔ علت" text="هر علت با زمانی که نخستین بار ثبت شد نمایش داده می‌شود و بعداً تغییر نمی‌کند؛ وضعیت فعلی جداگانه در زیر آمده است." /></dt>
-                    <dd>
-                      {data.reasons.length ? (
-                        <ul className="list-plain">
-                          {data.reasons.map((reason) => (
-                            <li key={reason}>
-                              {label(REVIEW_REASONS, reason)}
-                              {data.reason_seen_at?.[reason] ? <span className="muted"> · {dateTime(data.reason_seen_at[reason])}</span> : null}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : "بررسی دستی"}
-                    </dd>
-                  </dl>
-                </section>
-                <section className="card">
-                  <h2>وضعیت فعلی</h2>
-                  <dl className="facts">
-                    {data.attempt_created_at ? (<><dt>ثبت سفارش پرداخت</dt><dd>{dateTime(data.attempt_created_at)}</dd></>) : null}
-                    {data.attempt_status ? (<><dt>وضعیت پرداخت</dt><dd>{label(ATTEMPT_STATUS, data.attempt_status)}</dd></>) : null}
-                    <dt>گوشی پیامک این کارت</dt>
-                    <dd>{data.device_health?.length ? data.device_health.map((health) => label(DEVICE_HEALTH, health)).join("، ") : "گوشی‌ای به این کارت متصل نیست"}</dd>
-                  </dl>
-                  {data.unlinked_credits ? (
-                    <Notice tone="warn">{data.unlinked_credits} پیامک واریز با همین مبلغ روی همین کارت در بازهٔ این پرداخت رسیده که به این بررسی پیوست نشده است؛ پیش از تصمیم، صفحهٔ پیامک‌ها را بررسی کنید.</Notice>
-                  ) : null}
-                </section>
-                <section className="card stack">
-                  <h2>
-                    پیامک‌های بانکی هم‌مبلغ <HelpTip title="شواهد پیامک" text="فقط واریز واقعی با دقیقاً همین مبلغ روی همین کارت شاهد این پرداخت است. پیامک به‌تنهایی اثبات پرداخت نیست؛ برداشت، خرید، رمز، موجودی و پیامک آزمایشی هرگز قابل استفاده نیستند." />
-                  </h2>
-                  {data.sms.length === 0 ? <p className="muted">پیامک هم‌مبلغی به این مورد پیوست نشده است.</p> : null}
-                  <ul className="list-plain">
-                    {data.sms.map((sms) => (
-                      <li key={sms.event_id} className="row">
-                        <Badge tone={sms.is_test ? "neutral" : sms.parsed?.category === "CREDIT" ? "good" : "bad"}>
-                          {sms.is_test ? "آزمایشی" : label(SMS_CATEGORY, sms.parsed?.category)}
-                        </Badge>
-                        {sms.consumed ? <Badge tone="neutral">استفاده‌شده</Badge> : null}
-                        <span>{typeof sms.parsed?.amount_rial === "number" ? formatTomanExact(sms.parsed.amount_rial) : "بدون مبلغ"}</span>
-                        {sms.bank_at ? <span className="muted">زمان بانک: {dateTime(sms.bank_at)}</span> : null}
-                        <span className="muted">رسیدن: {dateTime(sms.device_received_at ?? sms.ingested_at)}</span>
-                        {can("sms.read") ? <Link href={`/sms/${sms.event_id}`}>جزئیات</Link> : null}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-                {data.other_credits?.length ? (
-                  <section className="card stack">
-                    <h2>
-                      واریزهای دیگر همین کارت (مبلغ متفاوت) <HelpTip title="فقط برای آگاهی" text="این واریزها مبلغ این سفارش را ندارند، پس شاهد آن نیستند و قابل انتخاب نیستند. اگر یکی از آن‌ها پول همین مشتری است، پس از بررسی حساب بانکی از صفحهٔ «واریزهای بدون سفارش همخوان» به کیف پول نقدی او واریز کنید." />
-                    </h2>
-                    <Notice tone="warn">فقط‌خواندنی؛ هیچ‌کدام برای تصمیم این سفارش قابل استفاده نیست.</Notice>
-                    <ul className="list-plain">
-                      {data.other_credits.map((credit) => (
-                        <li key={credit.event_id} className="row">
-                          <span><Money rial={credit.amount_rial} /></span>
-                          {credit.bank_at ? <span className="muted">زمان بانک: {dateTime(credit.bank_at)}</span> : null}
-                          <span className="muted">رسیدن: {dateTime(credit.ingested_at)}</span>
-                          {credit.consumed ? <Badge tone="neutral">استفاده‌شده</Badge> : null}
-                          {credit.linked_by_old_rule ? <Badge tone="warn">پیوست‌شده با قاعدهٔ قدیمی</Badge> : null}
-                          {can("sms.read") ? <Link href="/unmatched-credits">واریزهای بدون سفارش</Link> : null}
+    <div className="desk with-queue">
+      <aside className="desk-queue" aria-label="صف بررسی">
+        <ReviewQueue selected={id} compact />
+      </aside>
+      <div className="stack">
+        <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
+          {data ? (
+            <div className="stack">
+              <section className="case-slab" aria-labelledby="case-title">
+                <div className="case-slab-top">
+                  <div>
+                    <small id="case-title">{data.topup_id ? "بررسی شارژ کیف پول" : "بررسی پرداخت سفارش"} · مبلغ دقیق مورد انتظار</small>
+                    <div className="case-amount">{formatTomanExact(data.expected_amount_rial).replace(/\s*تومان$/, "")}<span>تومان</span></div>
+                  </div>
+                  {data.decision ? <Pill tone={data.decision === "REJECT" ? "neutral" : "good"}>{label(DECISIONS, data.decision)}</Pill> : <Pill tone="warn">در انتظار تصمیم</Pill>}
+                </div>
+                <Facts
+                  columns={4}
+                  items={[
+                    ["مشتری", order.data ? <CustomerName customer={order.data.purchaser} /> : can("users.read") ? <Link href={`/customers/${data.customer_id}`}>مشاهدهٔ کاربر</Link> : <ShortId id={data.customer_id} />],
+                    [data.topup_id ? "نوع" : "سفارش", data.topup_id ? "شارژ کیف پول" : data.order_id && can("orders.read") ? (
+                      <Link href={`/orders/${data.order_id}`}>{order.data ? `${label(ORDER_KIND, order.data.kind)} · ${order.data.product_name ?? ""}` : "مشاهدهٔ سفارش"}</Link>
+                    ) : data.order_id ? <ShortId id={data.order_id} /> : "—"],
+                    ["مهلت پرداخت", dateTime(data.deadline)],
+                    data.late_claim_at ? ["ادعای دیرهنگام", dateTime(data.late_claim_at)] : ["ثبت پرداخت", data.attempt_created_at ? dateTime(data.attempt_created_at) : "—"],
+                  ]}
+                />
+              </section>
+              {finishedByOther ? <Notice tone="warn">این مورد پیش‌تر با تصمیم «{label(DECISIONS, data.decision)}» بسته شده بود؛ تصمیم شما اعمال نشد.</Notice> : null}
+              {chosen && !finishedByOther ? <Notice tone="good">تصمیم ثبت شد.</Notice> : null}
+              <nav className="case-jump" aria-label="بخش‌های این بررسی">
+                <a href="#receipts">رسید <Fig>{data.receipt_ids.length}</Fig></a>
+                <a href="#sms">پیامک <Fig>{data.sms.length}</Fig></a>
+                <a href="#decision">{data.decision ? "تصمیم ثبت‌شده" : "تصمیم"}</a>
+              </nav>
+              <div className="case-grid">
+                <div className="case-evidence">
+                  <Region
+                    title="علت ثبت برای بررسی"
+                    help={{ title: "سابقهٔ علت", text: "هر علت با زمانی که نخستین بار ثبت شد نمایش داده می‌شود و بعداً تغییر نمی‌کند؛ وضعیت فعلی جداگانه در زیر آمده است." }}
+                  >
+                    <ul className="reasons">
+                      {data.reasons.length ? data.reasons.map((reason) => (
+                        <li key={reason}>
+                          <DotGlyph name="alert" size={14} />
+                          <span>{label(REVIEW_REASONS, reason)}</span>
+                          {data.reason_seen_at?.[reason] ? <small>{dateTime(data.reason_seen_at[reason])}</small> : null}
                         </li>
-                      ))}
+                      )) : <li><DotGlyph name="dot" size={14} /><span>بررسی دستی</span></li>}
                     </ul>
-                  </section>
-                ) : null}
-                {data.decision ? (
-                  <section className="card">
-                    <h2>تصمیم ثبت‌شده</h2>
-                    <dl className="facts">
-                      <dt>نتیجه</dt><dd>{label(DECISIONS, data.decision)}</dd>
-                      <dt>زمان</dt><dd>{dateTime(data.decided_at)}</dd>
-                      {data.actual_amount_rial ? (<><dt>مبلغ</dt><dd><Money rial={data.actual_amount_rial} /></dd></>) : null}
-                      {data.note ? (<><dt>توضیح</dt><dd>{data.note}</dd></>) : null}
-                      <dt>ثبت‌کننده</dt><dd>{data.actor_admin_id ? "ادمین" : "سیستم"}</dd>
-                      {data.receipt_exclusions?.map((item) => (
-                        <Fragment key={item.receipt_id}>
-                          <dt>رسید تکراری کنارگذاشته</dt>
-                          <dd>{item.reason} <span className="muted">· {dateTime(item.created_at)}</span></dd>
-                        </Fragment>
+                  </Region>
+                  <Region title="رسیدهای ارسالی" id="receipts" aside={<Fig>{data.receipt_ids.length}</Fig>}>
+                    {data.receipt_ids.length === 0 ? <EmptyLine glyph="dot">رسیدی ارسال نشده است.</EmptyLine> : null}
+                    <div className="stack">
+                      {data.receipt_ids.map((receipt, index) => (
+                        <div key={receipt} className="stack tight">
+                          {data.receipt_reused?.includes(receipt) ? <Pill tone="bad">فایل تکراری: قبلاً برای پرداخت دیگری استفاده شده</Pill> : null}
+                          {data.receipt_types?.[index] === "late" ? <Pill tone="warn">رسید دیرهنگام</Pill> : null}
+                          <ReceiptPreview reviewId={data.id} receiptId={receipt} at={data.receipt_times[index]} />
+                        </div>
                       ))}
-                    </dl>
+                    </div>
+                  </Region>
+                  <Region
+                    title="پیامک‌های بانکی هم‌مبلغ"
+                    id="sms"
+                    help={{ title: "شواهد پیامک", text: "فقط واریز واقعی با دقیقاً همین مبلغ روی همین کارت شاهد این پرداخت است. پیامک به‌تنهایی اثبات پرداخت نیست؛ برداشت، خرید، رمز، موجودی و پیامک آزمایشی هرگز قابل استفاده نیستند." }}
+                    aside={<span>{n(usable)} قابل استفاده</span>}
+                  >
+                    {data.sms.length === 0 ? <EmptyLine glyph="dot">پیامک هم‌مبلغی به این مورد پیوست نشده است.</EmptyLine> : (
+                      <Ledger label="پیامک‌های هم‌مبلغ">
+                        {data.sms.map((sms) => (
+                          <Row
+                            key={sms.event_id}
+                            href={can("sms.read") ? `/sms/${sms.event_id}` : undefined}
+                            tone={sms.consumed || sms.is_test ? "quiet" : undefined}
+                            lead={<Icon name="sms" size={18} />}
+                            title={typeof sms.parsed?.amount_rial === "number" ? formatTomanExact(sms.parsed.amount_rial) : "بدون مبلغ"}
+                            sub={<>{sms.bank_at ? <>زمان بانک {dateTime(sms.bank_at)} · </> : null}رسیدن {dateTime(sms.device_received_at ?? sms.ingested_at)}</>}
+                            status={
+                              <>
+                                <Pill tone={sms.is_test ? "neutral" : sms.parsed?.category === "CREDIT" ? "good" : "bad"}>{sms.is_test ? "آزمایشی" : label(SMS_CATEGORY, sms.parsed?.category)}</Pill>
+                                {sms.consumed ? <Pill>استفاده‌شده</Pill> : null}
+                              </>
+                            }
+                          />
+                        ))}
+                      </Ledger>
+                    )}
+                  </Region>
+                  <Region title="وضعیت فعلی">
+                    <Facts
+                      items={[
+                        data.attempt_status ? ["وضعیت پرداخت", label(ATTEMPT_STATUS, data.attempt_status)] : null,
+                        ["گوشی پیامک این کارت", data.device_health?.length ? data.device_health.map((health) => label(DEVICE_HEALTH, health)).join("، ") : "گوشی‌ای به این کارت متصل نیست"],
+                      ]}
+                    />
+                    {data.unlinked_credits ? (
+                      <Notice tone="warn">{data.unlinked_credits} پیامک واریز با همین مبلغ روی همین کارت در بازهٔ این پرداخت رسیده که به این بررسی پیوست نشده است؛ پیش از تصمیم، صفحهٔ پیامک‌ها را بررسی کنید.</Notice>
+                    ) : null}
+                  </Region>
+                  {data.other_credits?.length ? (
+                    <Region
+                      title="واریزهای دیگر همین کارت (مبلغ متفاوت)"
+                      help={{ title: "فقط برای آگاهی", text: "این واریزها مبلغ این سفارش را ندارند، پس شاهد آن نیستند و قابل انتخاب نیستند. اگر یکی از آن‌ها پول همین مشتری است، پس از بررسی حساب بانکی از صفحهٔ «واریزهای بدون سفارش همخوان» به کیف پول نقدی او واریز کنید." }}
+                      aside={<Pill tone="warn">فقط‌خواندنی</Pill>}
+                    >
+                      <Ledger label="واریزهای دیگر">
+                        {data.other_credits.map((credit) => (
+                          <Row
+                            key={credit.event_id}
+                            tone="quiet"
+                            lead={<Icon name="bank" size={18} />}
+                            title={<Money rial={credit.amount_rial} />}
+                            sub={<>{credit.bank_at ? <>زمان بانک {dateTime(credit.bank_at)} · </> : null}رسیدن {dateTime(credit.ingested_at)}</>}
+                            status={
+                              <>
+                                {credit.consumed ? <Pill>استفاده‌شده</Pill> : null}
+                                {credit.linked_by_old_rule ? <Pill tone="warn">پیوست‌شده با قاعدهٔ قدیمی</Pill> : null}
+                              </>
+                            }
+                            trail={can("sms.read") ? <Link className="btn ghost sm" href="/unmatched-credits">واریزهای بدون سفارش</Link> : null}
+                          />
+                        ))}
+                      </Ledger>
+                    </Region>
+                  ) : null}
+                </div>
+                {data.decision ? (
+                  <section className="decision decided" id="decision" aria-labelledby="decided-title">
+                    <h2 id="decided-title">تصمیم ثبت‌شده</h2>
+                    <Facts
+                      items={[
+                        ["نتیجه", label(DECISIONS, data.decision)],
+                        ["زمان", dateTime(data.decided_at)],
+                        data.actual_amount_rial ? ["مبلغ", <Money key="m" rial={data.actual_amount_rial} />] : null,
+                        ["ثبت‌کننده", data.actor_admin_id ? "ادمین" : "سیستم"],
+                      ]}
+                    />
+                    {data.note ? <p className="muted">{data.note}</p> : null}
+                    {data.receipt_exclusions?.map((item) => (
+                      <Fragment key={item.receipt_id}>
+                        <p className="muted">رسید تکراری کنارگذاشته: {item.reason} · {dateTime(item.created_at)}</p>
+                      </Fragment>
+                    ))}
                   </section>
                 ) : (
                   <DecisionPanel review={data} onDone={(action) => { setChosen(action); reload(); }} />
                 )}
               </div>
-              <section className="card stack">
-                <h2>رسیدهای ارسالی</h2>
-                {data.receipt_ids.length === 0 ? <p className="muted">رسیدی ارسال نشده است.</p> : null}
-                {data.receipt_ids.map((receipt, index) => (
-                  <div key={receipt} className="stack">
-                    {data.receipt_reused?.includes(receipt) ? <Badge tone="bad">فایل تکراری: قبلاً برای پرداخت دیگری استفاده شده</Badge> : null}
-                    {data.receipt_types?.[index] === "late" ? <Badge tone="warn">رسید دیرهنگام</Badge> : null}
-                    <ReceiptPreview reviewId={data.id} receiptId={receipt} at={data.receipt_times[index]} />
-                  </div>
-                ))}
-              </section>
             </div>
-          </div>
-        ) : null}
-      </LoadGate>
-    </>
+          ) : null}
+        </LoadGate>
+      </div>
+    </div>
   );
 }

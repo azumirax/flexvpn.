@@ -1,17 +1,31 @@
 "use client";
 
+// Flex OS console shell (Issue #89, Stage 6B «Signal»). Desktop: a workspace rail and a
+// context panel that lists only the selected workspace's pages, with the page on a quiet stage.
+// Phones: a compact header and a floating graphite dock (خانه، کارتابل، جست‌وجو، منو) with a
+// full workspace navigator. Routes, permissions, Back rules and Spotlight are unchanged.
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { actionItems } from "../lib/operations";
-import { backTarget, canOpen, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute } from "../lib/routes";
+import { backTarget, canOpen, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute, type WorkspaceKey } from "../lib/routes";
+import { BrandMark } from "./brand-mark";
 import { BackButton, Sheet, useLayers } from "./layers";
 import { OverviewProvider, useOverview } from "./overview";
 import { useAdmin } from "./session";
 import { Spotlight } from "./spotlight";
 import { ThemeSwitcher, useTheme } from "./theme";
 import { Icon, Kbd, StateCard, STATES } from "./ui";
+
+// Short rail labels; the full workspace titles head the context panel and the navigator.
+const SHORT: Record<WorkspaceKey, string> = {
+  business: "گزارش", operations: "عملیات", customers: "مشتریان", commerce: "مالی",
+  support: "پشتیبانی", catalog: "پلن‌ها", settings: "تنظیمات", system: "سیستم",
+};
+
+const n = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
 
 function useIsMac(): boolean {
   const [mac, setMac] = useState(false);
@@ -22,10 +36,19 @@ function useIsMac(): boolean {
   return mac;
 }
 
-// Pending items that need a person: drives the کارتابل badge (presentation only).
+// Pending items that need a person: drives the کارتابل count (presentation only).
 function useWaiting(): number {
   const { data } = useOverview();
   return actionItems(data).reduce((total, item) => total + (item.urgency === "clear" ? 0 : item.count), 0);
+}
+
+function Count({ value, label }: { value: number; label: string }) {
+  if (!value) return null;
+  return (
+    <span className="ncount" aria-label={`${n(value)} ${label}`}>
+      {value > 99 ? "99+" : n(value)}
+    </span>
+  );
 }
 
 function Frame({ children }: { children: ReactNode }) {
@@ -47,13 +70,18 @@ function Frame({ children }: { children: ReactNode }) {
   const parent = parentPath(pathname);
   const parentRoute = parent ? routeFor(parent) : undefined;
   const name = profile.username ? `@${profile.username}` : "مدیر";
-  const moreActive = !tabs.some((route) => isActive(route, pathname));
   const { panels } = useLayers();
   // Back on every page except Home (and while an in-page editor is open, which Back closes first).
-  // Without earlier Admin history it goes to the parent list, or Home for a top-level section.
   const fallback = backTarget(pathname);
   const backLabel = panels > 0 ? "بازگشت" : `بازگشت به ${parent ? (parentRoute?.title ?? "فهرست") : "خانه"}`;
   const showBack = fallback !== null || panels > 0;
+  // The context panel follows the current page; a rail click previews another workspace until
+  // the route changes.
+  const [pick, setPick] = useState<{ path: string; key: WorkspaceKey } | null>(null);
+  const shownKey = pick && pick.path === pathname ? pick.key : (space?.key ?? groups[0]?.key);
+  const shown = groups.find((group) => group.key === shownKey) ?? groups[0];
+  const home = !current || current.path === "/";
+  const workboard = tabs.find((route) => route.path === "/workboard");
 
   // Desktop: Ctrl/Cmd+K, or "/" outside text fields, opens Spotlight.
   useEffect(() => {
@@ -71,104 +99,145 @@ function Frame({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", key);
   }, []);
 
-  const link = (route: AdminRoute, badge?: number) => (
-    <Link key={route.path} href={route.path} className="nav-link" aria-current={isActive(route, pathname) ? "page" : undefined}>
-      <Icon name={route.icon} />
-      <span>{route.path === "/" ? "خانه" : route.title}</span>
-      {badge ? (
-        <span className="nav-count" aria-label={`${badge.toLocaleString("fa-IR")} مورد در انتظار`}>
-          {badge > 99 ? "۹۹+" : badge.toLocaleString("fa-IR")}
-        </span>
-      ) : null}
-    </Link>
-  );
-
   return (
-    <div className="shell">
+    <div className="console">
       <a href="#main" className="visually-hidden">پرش به محتوا</a>
-      <header className="topbar">
-        {showBack ? (
-          <BackButton fallback={fallback ?? undefined} label={backLabel} className="icon-button mobile-only" />
-        ) : (
-          <span className="brand mobile-only" aria-hidden="true">
-            <span className="brand-mark"><Icon name="spark" size={18} /></span>
-          </span>
-        )}
-        <span className="topbar-title">
-          <strong>{!current || current.path === "/" ? brand : current.title}</strong>
-          <span>{!current || current.path === "/" ? "مرکز عملیات" : parent ? "جزئیات" : (space?.title ?? `مدیریت ${brand}`)}</span>
-        </span>
-        <Link href="/" className="brand desktop-only">
-          <span className="brand-mark"><Icon name="spark" size={18} /></span>
-          <span>{brand} <small>مدیریت</small></span>
+
+      <aside className="rail" aria-label="فضاهای کاری">
+        <Link href="/" className="rail-mark" aria-label={`${brand} — خانه`}>
+          <BrandMark />
         </Link>
-        <span className="topbar-spacer desktop-only" />
-        <button type="button" className="search-trigger" onClick={() => setSearch(true)} aria-haspopup="dialog">
-          <Icon name="search" size={18} />
-          <span>جست‌وجو و فرمان…</span>
-          <Kbd>{mac ? "⌘ K" : "Ctrl K"}</Kbd>
+        <div className="rail-spaces">
+          {groups.map((group) => {
+            const here = space?.key === group.key;
+            return (
+              <button
+                key={group.key}
+                type="button"
+                className="rail-item"
+                aria-pressed={shown?.key === group.key}
+                aria-current={here ? "true" : undefined}
+                aria-controls="navpanel"
+                title={group.title}
+                onClick={() => setPick({ path: pathname, key: group.key })}
+              >
+                <span className="rail-icon"><Icon name={group.icon} size={20} /></span>
+                <span className="rail-label">{SHORT[group.key]}</span>
+                {group.key === "operations" && waiting ? <span className="rail-dot" aria-hidden="true" /> : null}
+              </button>
+            );
+          })}
+        </div>
+        <div className="rail-foot">
+          <button type="button" className="rail-tool" aria-label="ظاهر برنامه" title="ظاهر برنامه" aria-haspopup="dialog" onClick={() => setAppearance(true)}>
+            <Icon name={theme === "dark" ? "moon" : "sun"} size={20} />
+          </button>
+          <button type="button" className="rail-tool" aria-label="خروج" title="خروج" onClick={() => void logout()}>
+            <Icon name="logout" size={20} />
+          </button>
+        </div>
+      </aside>
+
+      <nav className="navpanel" id="navpanel" aria-label="ناوبری اصلی">
+        <div className="navpanel-brand">
+          <strong>{brand}</strong>
+          <span>مدیریت</span>
+        </div>
+        <button type="button" className="cmdk" onClick={() => setSearch(true)} aria-haspopup="dialog">
+          <Icon name="search" size={17} />
+          <span>جست‌وجو یا فرمان</span>
+          <Kbd>{mac ? "⌘K" : "Ctrl K"}</Kbd>
         </button>
-        <span className="topbar-spacer desktop-only" />
-        <span className="who desktop-only" title={name}>
-          <span className="role-chip">{profile.is_owner ? "مالک" : "ادمین"}</span>
-          <span dir="ltr">{name}</span>
-        </span>
-        <button type="button" className="icon-button desktop-only" aria-label="ظاهر برنامه" title="ظاهر برنامه" aria-haspopup="dialog" onClick={() => setAppearance(true)}>
-          <Icon name={theme === "dark" ? "moon" : "sun"} />
-        </button>
-        <button type="button" className="icon-button desktop-only" aria-label="خروج" title="خروج" onClick={() => void logout()}>
-          <Icon name="logout" />
-        </button>
-      </header>
-      <nav className="sidebar" aria-label="ناوبری اصلی">
-        {groups.map((group) => (
-          <div key={group.key} className="sidebar-group" role="group" aria-labelledby={`ws-${group.key}`}>
-            <h2 id={`ws-${group.key}`}>{group.title}</h2>
-            {group.routes.map((route) => link(route, route.path === "/workboard" ? waiting : undefined))}
+        {shown ? (
+          <div className="navpanel-group" role="group" aria-labelledby="navpanel-title">
+            <h2 id="navpanel-title">{shown.title}</h2>
+            <ul>
+              {shown.routes.map((route) => (
+                <li key={route.path}>
+                  <Link href={route.path} className="navlink" aria-current={isActive(route, pathname) ? "page" : undefined}>
+                    <span>{route.path === "/" ? "خانه" : route.title}</span>
+                    {route.path === "/workboard" ? <Count value={waiting} label="مورد در انتظار" /> : null}
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </div>
-        ))}
+        ) : null}
+        <div className="navpanel-who">
+          <span className="who-avatar" aria-hidden="true">{(profile.username ?? "م").slice(0, 1).toUpperCase()}</span>
+          <span className="who-text">
+            <bdi dir="ltr">{name}</bdi>
+            <small>{profile.is_owner ? "مالک" : "ادمین"}</small>
+          </span>
+        </div>
       </nav>
-      <main id="main" className="content" tabIndex={-1}>
-        {current && current.path !== "/" ? (
-          <nav className="page-context" aria-label="مسیر صفحه">
-            {showBack ? <BackButton fallback={fallback ?? undefined} label={backLabel} className="context-back" /> : null}
-            {space && space.title !== current.title ? (
-              <>
-                <span>{space.title}</span>
-                <Icon name="chevron" size={14} />
-              </>
-            ) : null}
-            {parent ? <Link href={parent}>{parentRoute?.title}</Link> : <span aria-current="page">{current.title}</span>}
+
+      <header className="mhead">
+        {showBack ? (
+          <BackButton fallback={fallback ?? undefined} label={backLabel} className="mhead-btn" />
+        ) : (
+          <Link href="/" className="mhead-mark" aria-label="خانه"><BrandMark /></Link>
+        )}
+        <span className="mhead-title">
+          <strong>{home ? brand : current.title}</strong>
+          {!home && space ? <small>{parent ? `${space.title} · جزئیات` : space.title}</small> : <small>مدیریت</small>}
+        </span>
+      </header>
+
+      <main id="main" className="stage" tabIndex={-1}>
+        {!home ? (
+          <nav className="crumbs" aria-label="مسیر صفحه">
+            {showBack ? <BackButton fallback={fallback ?? undefined} label={backLabel} className="crumbs-back" /> : null}
+            {space ? <span>{space.title}</span> : null}
             {parent ? (
               <>
-                <Icon name="chevron" size={14} />
+                <span className="crumbs-sep" aria-hidden="true">/</span>
+                <Link href={parent}>{parentRoute?.title}</Link>
+                <span className="crumbs-sep" aria-hidden="true">/</span>
                 <span aria-current="page">جزئیات</span>
+              </>
+            ) : space?.title !== current.title ? (
+              <>
+                <span className="crumbs-sep" aria-hidden="true">/</span>
+                <span aria-current="page">{current.title}</span>
               </>
             ) : null}
           </nav>
         ) : null}
         {allowed ? children : <StateCard {...STATES.forbidden} />}
       </main>
-      <nav className="bottom-nav" aria-label="ناوبری موبایل">
-        {tabs.map((route) => link(route, route.path === "/workboard" ? waiting : undefined))}
-        <button type="button" className="nav-link" aria-haspopup="dialog" onClick={() => setSearch(true)}>
-          <Icon name="search" />
+
+      <nav className="dock" aria-label="ناوبری موبایل">
+        <Link href="/" className="dock-item" aria-current={pathname === "/" ? "page" : undefined}>
+          <Icon name="home" size={21} />
+          <span>خانه</span>
+        </Link>
+        {workboard ? (
+          <Link href="/workboard" className="dock-item" aria-current={isActive(workboard, pathname) ? "page" : undefined}>
+            <Icon name={workboard.icon} size={21} />
+            <span>کارتابل</span>
+            <Count value={waiting} label="مورد در انتظار" />
+          </Link>
+        ) : null}
+        <button type="button" className="dock-item" aria-haspopup="dialog" onClick={() => setSearch(true)}>
+          <Icon name="search" size={21} />
           <span>جست‌وجو</span>
         </button>
         <button
           type="button"
-          className="nav-link nav-more"
+          className="dock-item"
           aria-haspopup="dialog"
           aria-expanded={more}
-          aria-current={moreActive && !more ? "page" : undefined}
+          aria-current={!more && pathname !== "/" && !(workboard && isActive(workboard, pathname)) ? "page" : undefined}
           onClick={() => setMore(true)}
         >
-          <Icon name="menu" />
-          <span>بیشتر</span>
+          <Icon name="menu" size={21} />
+          <span>منو</span>
         </button>
       </nav>
-      <Sheet open={more} title="فضاهای کاری" onClose={() => setMore(false)}>
-        <MoreSheet onNavigate={() => setMore(false)} />
+
+      <Sheet open={more} title="همهٔ بخش‌ها" onClose={() => setMore(false)}>
+        <Navigator onNavigate={() => setMore(false)} />
       </Sheet>
       <Spotlight open={search} onClose={() => setSearch(false)} />
       <Sheet open={appearance} title="ظاهر برنامه" onClose={() => setAppearance(false)}>
@@ -178,51 +247,54 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-function MoreSheet({ onNavigate }: { onNavigate: () => void }) {
+// Phone navigator: every workspace as an index of its pages.
+function Navigator({ onNavigate }: { onNavigate: () => void }) {
   const { profile, logout } = useAdmin();
   const pathname = usePathname();
   const groups = workspaces(profile.permissions);
-  // Close the sheet once a launcher link has changed the route.
+  // Close the sheet once a link has changed the route.
   const [start] = useState(pathname);
   useEffect(() => {
     if (pathname !== start) onNavigate();
   }, [pathname, start, onNavigate]);
+  const link = (route: AdminRoute) => (
+    // replace: the sheet's own history entry becomes the destination, so Back returns to the
+    // page the sheet was opened from.
+    <Link
+      key={route.path}
+      href={route.path}
+      replace
+      className="navigator-link"
+      aria-current={isActive(route, pathname) ? "page" : undefined}
+      onClick={(event) => {
+        if (route.path === pathname) {
+          event.preventDefault();
+          onNavigate();
+        }
+      }}
+    >
+      <Icon name={route.icon} size={18} />
+      <span>{route.path === "/" ? "خانه" : route.title}</span>
+    </Link>
+  );
   return (
-    <div className="launcher">
+    <div className="navigator">
       {groups.map((group) => (
-        <section key={group.key} aria-labelledby={`more-${group.key}`}>
-          <h3 id={`more-${group.key}`}>{group.title}</h3>
-          <div className="launcher-grid">
-            {group.routes.map((route) => (
-              // replace: the sheet's own history entry becomes the destination, so Back returns
-              // to the page the sheet was opened from.
-              <Link
-                key={route.path}
-                href={route.path}
-                replace
-                className="launcher-item"
-                aria-current={isActive(route, pathname) ? "page" : undefined}
-                onClick={(event) => {
-                  if (route.path === pathname) {
-                    event.preventDefault();
-                    onNavigate();
-                  }
-                }}
-              >
-                <Icon name={route.icon} />
-                <span>{route.path === "/" ? "خانه" : route.title}</span>
-              </Link>
-            ))}
-          </div>
+        <section key={group.key} aria-labelledby={`nav-${group.key}`}>
+          <h3 id={`nav-${group.key}`}>
+            {group.title}
+            <span className="fig">{n(group.routes.length)}</span>
+          </h3>
+          <div className="navigator-grid">{group.routes.map(link)}</div>
         </section>
       ))}
       <ThemeSwitcher />
-      <div className="launcher-foot">
-        <span className="who">
-          <span className="role-chip">{profile.is_owner ? "مالک" : "ادمین"}</span>
-          <span dir="ltr">{profile.username ? `@${profile.username}` : "مدیر"}</span>
+      <div className="navigator-foot">
+        <span className="who-text">
+          <bdi dir="ltr">{profile.username ? `@${profile.username}` : "مدیر"}</bdi>
+          <small>{profile.is_owner ? "مالک" : "ادمین"}</small>
         </span>
-        <button type="button" className="button ghost small" onClick={() => void logout()}>
+        <button type="button" className="btn ghost" onClick={() => void logout()}>
           <Icon name="logout" size={18} />
           خروج
         </button>

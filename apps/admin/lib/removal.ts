@@ -94,7 +94,7 @@ export const BLOCKER_TEXT: Record<string, string> = {
 export function countLines(plan: RemovalPlan): string[] {
   return Object.entries(plan.counts)
     .filter(([, value]) => value > 0)
-    .map(([key, value]) => `${value.toLocaleString("fa-IR")} ${COUNT_LABELS[key] ?? key}`);
+    .map(([key, value]) => `${value.toLocaleString("fa-IR-u-nu-latn")} ${COUNT_LABELS[key] ?? key}`);
 }
 
 export function effectLines(plan: RemovalPlan): string[] {
@@ -104,7 +104,7 @@ export function effectLines(plan: RemovalPlan): string[] {
 export function reasonProblem(reason: string, required: boolean): string | null {
   const text = reason.trim();
   if (required && !text) return "دلیل را بنویسید.";
-  if (text.length > 1000) return "دلیل حداکثر ۱۰۰۰ نویسه است.";
+  if (text.length > 1000) return "دلیل حداکثر 1000 نویسه است.";
   return null;
 }
 

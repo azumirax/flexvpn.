@@ -9,6 +9,7 @@ import { useToast } from "../../components/toast";
 import { Field, LoadGate, Notice, PageHeader } from "../../components/ui";
 import { normalizeSupport, SUPPORT_LIMITS, supportProblems, type SupportConfig } from "../../lib/communications";
 import { routeFor } from "../../lib/routes";
+import { ratio } from "../../lib/format";
 
 const PATH = "/api/admin/customer-controls/configuration/support";
 const same = (a: SupportConfig, b: SupportConfig) => a.label === b.label && a.message === b.message && (a.contact_url ?? "") === (b.contact_url ?? "");
@@ -58,7 +59,7 @@ export default function SupportSettings() {
         </Field>
         <Field label="پیام پشتیبانی (اختیاری)" help={{ title: "پیام پشتیبانی", text: "توضیح کوتاه دربارهٔ ساعت پاسخ‌گویی یا روش پیگیری. به‌صورت متن ساده نمایش داده می‌شود." }}>
           <textarea value={draft.message} rows={5} dir="auto" maxLength={SUPPORT_LIMITS.message + 50} onChange={(event) => setDraft({ ...draft, message: event.target.value })} aria-invalid={Boolean(problems.message)} aria-describedby={ids.message} />
-          <span className="counter">{draft.message.length.toLocaleString("fa-IR")} / {SUPPORT_LIMITS.message.toLocaleString("fa-IR")}</span>
+          <span className="counter">{ratio(draft.message.length, SUPPORT_LIMITS.message)}</span>
           <FieldError id={ids.message} message={problems.message} />
         </Field>
         <Field label="نشانی تماس (اختیاری)" help={{ title: "نشانی تماس", text: "یک نشانی کامل http یا https مثل https://t.me/your_support. خالی بگذارید تا لینک خارجی نمایش داده نشود." }}>

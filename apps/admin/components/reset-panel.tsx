@@ -2,9 +2,13 @@
 
 import { useEffect, useState } from "react";
 
-import { useAction } from "./hooks";
+import { EmptyLine, Ledger, Pill, Region, Row } from "./console";
+import { useAction, useLoad } from "./hooks";
+import { Icon } from "./icons";
 import { useAdmin } from "./session";
-import { ConfirmDialog, HelpTip, Notice, Skeleton } from "./ui";
+import { ConfirmDialog, LoadGate, Notice, Skeleton } from "./ui";
+import { dateTime } from "../lib/format";
+import { formatBytes } from "../lib/money";
 
 interface Offer {
   id: string;
@@ -29,6 +33,7 @@ export function ResetPanel({ userId }: { userId: string }) {
   const [target, setTarget] = useState<OfferRow | "all" | null>(null);
   const [reason, setReason] = useState("");
   const [done, setDone] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
   const canManage = profile.is_owner || profile.permissions.includes("trials.manage");
 
   useEffect(() => {
@@ -63,33 +68,38 @@ export function ResetPanel({ userId }: { userId: string }) {
         : `/api/admin/test-offers/${target.id}/users/${userId}/reset`;
     const result = await action.run("POST", path, { reason: reason.trim() });
     if (result.ok) {
+      setGeneration((value) => value + 1);
       setDone(target === "all" ? "همهٔ پلن‌های تست برای این کاربر دوباره فعال شد." : `پلن «${target.name}» دوباره برای کاربر فعال شد.`);
       close();
     }
   };
 
+  const names = new Map((offers ?? []).map((offer) => [offer.id, offer.name]));
   return (
-    <section className="card stack">
-      <h2>
-        ریست کانفیگ تست کاربر
-        <HelpTip title="ریست کانفیگ تست" text="با این گزینه کاربر می‌تواند دوباره از پلن تست انتخاب‌شده استفاده کند. سابقهٔ تست‌های قبلی حفظ می‌شود." />
-      </h2>
-      {done ? <Notice tone="good">{done}</Notice> : null}
-      {failed ? <Notice>دریافت پلن‌های تست ممکن نبود.</Notice> : offers === null ? <Skeleton lines={2} /> : offers.length === 0 ? (
-        <p className="muted">هنوز پلن تستی تعریف نشده است.</p>
-      ) : (
-        <ul className="list-plain">
-          {offers.map((offer) => (
-            <li key={offer.id} className="row">
-              <span>{offer.name}</span>
-              {canManage ? <button type="button" className="button ghost small" onClick={() => setTarget(offer)}>ریست</button> : null}
-            </li>
-          ))}
-        </ul>
-      )}
-      {canManage && offers && offers.length > 1 ? (
-        <button type="button" className="button ghost small" onClick={() => setTarget("all")}>ریست همهٔ تست‌ها</button>
-      ) : null}
+    <div className="stack">
+      <Region
+        title="ریست کانفیگ تست کاربر"
+        help={{ title: "ریست کانفیگ تست", text: "با این گزینه کاربر می‌تواند دوباره از پلن تست انتخاب‌شده استفاده کند. سابقهٔ تست‌های قبلی حفظ می‌شود." }}
+        aside={canManage && offers && offers.length > 1 ? <button type="button" className="btn ghost sm" onClick={() => setTarget("all")}>ریست همهٔ تست‌ها</button> : null}
+      >
+        {done ? <Notice tone="good">{done}</Notice> : null}
+        {failed ? <Notice>دریافت پلن‌های تست ممکن نبود.</Notice> : offers === null ? <Skeleton lines={2} /> : offers.length === 0 ? (
+          <EmptyLine glyph="dot">هنوز پلن تستی تعریف نشده است.</EmptyLine>
+        ) : (
+          <Ledger label="پلن‌های تست">
+            {offers.map((offer) => (
+              <Row
+                key={offer.id}
+                lead={<Icon name="test" size={18} />}
+                title={offer.name}
+                status={offer.enabled ? <Pill tone="good">فعال</Pill> : <Pill>غیرفعال</Pill>}
+                trail={canManage ? <button type="button" className="btn ghost sm" onClick={() => setTarget(offer)}>ریست</button> : null}
+              />
+            ))}
+          </Ledger>
+        )}
+      </Region>
+      <TrialHistory key={generation} userId={userId} names={names} />
       {target ? (
         <ConfirmDialog
           title={target === "all" ? "ریست همهٔ تست‌های کاربر" : `ریست تست «${target.name}»`}
@@ -111,6 +121,70 @@ export function ResetPanel({ userId }: { userId: string }) {
           </label>
         </ConfirmDialog>
       ) : null}
-    </section>
+    </div>
   );
+}
+
+interface TestGrant {
+  id: string;
+  offer_id: string;
+  traffic_bytes: number;
+  duration_seconds: number;
+  reset_generation: number;
+  created_at: string;
+}
+interface TestReset { id: string; offer_id: string | null; actor_admin_id: string; reason: string; created_at: string }
+
+// G8: read-only history next to the reset actions — every test grant the customer received and
+// every reset an admin recorded (GET test-grants?user_id, GET test-offer-resets/{user}).
+function TrialHistory({ userId, names }: { userId: string; names: Map<string, string> }) {
+  const grants = useLoad<TestGrant[]>(`/api/admin/test-grants?user_id=${userId}&limit=100`);
+  const resets = useLoad<TestReset[]>(`/api/admin/test-offer-resets/${userId}?limit=100`);
+  const offer = (id: string | null) => (id ? (names.get(id) ?? "پلن تست") : "همهٔ پلن‌های تست");
+  return (
+    <>
+      <Region title="سابقهٔ تست‌های دریافتی" aside={<span>فقط‌خواندنی</span>}>
+        <LoadGate status={grants.status === "ready" && !grants.data ? "loading" : grants.status} onRetry={grants.reload}>
+          {grants.data?.length === 0 ? <EmptyLine glyph="dot">این کاربر هنوز سرویس تستی دریافت نکرده است.</EmptyLine> : null}
+          {grants.data?.length ? (
+            <Ledger label="تست‌های دریافتی">
+              {grants.data.map((grant) => (
+                <Row
+                  key={grant.id}
+                  lead={<Icon name="test" size={18} />}
+                  title={offer(grant.offer_id)}
+                  sub={<><bdi dir="ltr">{formatBytes(grant.traffic_bytes)}</bdi> · {durationText(grant.duration_seconds)} · {dateTime(grant.created_at)}</>}
+                  status={<Pill>دورهٔ ریست <bdi dir="ltr">{grant.reset_generation}</bdi></Pill>}
+                />
+              ))}
+            </Ledger>
+          ) : null}
+        </LoadGate>
+      </Region>
+      <Region title="سابقهٔ ریست تست" aside={<span>فقط‌خواندنی</span>}>
+        <LoadGate status={resets.status === "ready" && !resets.data ? "loading" : resets.status} onRetry={resets.reload}>
+          {resets.data?.length === 0 ? <EmptyLine glyph="dot">ریستی برای این کاربر ثبت نشده است.</EmptyLine> : null}
+          {resets.data?.length ? (
+            <Ledger label="ریست‌های تست">
+              {resets.data.map((reset) => (
+                <Row
+                  key={reset.id}
+                  lead={<Icon name="refresh" size={18} />}
+                  title={`ریست ${offer(reset.offer_id)}`}
+                  sub={`${reset.reason} · ${dateTime(reset.created_at)}`}
+                  status={<Pill>ادمین <bdi dir="ltr">{reset.actor_admin_id.slice(0, 8)}</bdi></Pill>}
+                />
+              ))}
+            </Ledger>
+          ) : null}
+        </LoadGate>
+      </Region>
+    </>
+  );
+}
+
+function durationText(seconds: number): string {
+  if (seconds % 86_400 === 0) return `${(seconds / 86_400).toLocaleString("fa-IR-u-nu-latn")} روز`;
+  if (seconds % 3600 === 0) return `${(seconds / 3600).toLocaleString("fa-IR-u-nu-latn")} ساعت`;
+  return `${Math.round(seconds / 60).toLocaleString("fa-IR-u-nu-latn")} دقیقه`;
 }

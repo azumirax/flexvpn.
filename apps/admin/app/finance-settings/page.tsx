@@ -2,10 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 
+import { Masthead, Pill, SettingGroup } from "../../components/console";
 import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
+import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
 import { MAX_UPLIFT_TOMAN, RECEIPT_TYPES, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
 import { bpsToPercent, exactTomanToRials, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
@@ -36,17 +37,28 @@ function Setting({ title, help, version, editable, saved, children, editor }: {
   // An open editor holds an unpublished draft: warn before leaving (Studio foundation).
   useUnsavedGuard(open, "ویرایش این تنظیم هنوز منتشر نشده است. از این صفحه خارج می‌شوید؟");
   return (
-    <section className="card stack">
-      <div className="section-head">
-        <h2>{title} <HelpTip title={title} text={help} /></h2>
-        {editable ? null : <Badge>فقط مشاهده</Badge>}
+    <section className="setgroup">
+      <div className="setgroup-intro">
+        <h2>{title}</h2>
+        <div className="setgroup-status">
+          {editable ? null : <Pill>فقط مشاهده</Pill>}
+          {version === undefined ? null : <Pill tone={version ? "info" : "neutral"}>{version ? <>نسخهٔ {dateTime(version)}</> : "پیش‌فرض سرور"}</Pill>}
+        </div>
+        <p>{help}</p>
       </div>
-      {children}
-      {version === undefined ? null : (
-        <p className="muted">{version ? `آخرین نسخه: ${dateTime(version)}` : "هنوز نسخه‌ای منتشر نشده؛ مقادیر پیش‌فرض سرور فعال است."}</p>
-      )}
-      {saved ? <Notice tone="good">ذخیره شد و از این پس اعمال می‌شود.</Notice> : null}
-      {editable ? (open ? editor(() => setOpen(false)) : <div className="row"><button type="button" className="button ghost small" onClick={() => setOpen(true)}>ویرایش</button></div>) : null}
+      <div className="setgroup-body">
+        <div className="setfacts">{children}</div>
+        {saved ? <div className="setrow wide"><Notice tone="good">ذخیره شد و از این پس اعمال می‌شود.</Notice></div> : null}
+        {version === null ? <div className="setrow wide"><p className="muted" style={{ margin: 0 }}>هنوز نسخه‌ای منتشر نشده؛ مقادیر پیش‌فرض سرور فعال است.</p></div> : null}
+        {editable ? (
+          open ? <div className="setgroup-editor">{editor(() => setOpen(false))}</div> : (
+            <div className="setrow inline">
+              <div className="setrow-label"><small>هر انتشار نسخهٔ جدیدی می‌سازد و فقط روی موارد بعدی اثر دارد.</small></div>
+              <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>ویرایش</button>
+            </div>
+          )
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -67,7 +79,7 @@ function Publish({ title, summary, path, payload, error, onDone }: {
   return (
     <>
       {error ? <Notice>{error}</Notice> : null}
-      <div className="row"><button type="button" className="button small" disabled={!payload || action.busy} onClick={() => setConfirm(true)}>انتشار نسخهٔ جدید</button></div>
+      <div className="row"><button type="button" className="btn sm" disabled={!payload || action.busy} onClick={() => setConfirm(true)}>انتشار نسخهٔ جدید</button></div>
       {confirm ? (
         <ConfirmDialog
           title={title}
@@ -122,7 +134,7 @@ function PaymentSettings() {
                   <input dir="ltr" inputMode="numeric" value={current.initialUplift} onChange={(e) => set({ initialUplift: e.target.value })} />
                 </Field>
                 <Field label="گام افزایش (تومان)"><input dir="ltr" inputMode="numeric" value={current.step} onChange={(e) => set({ step: e.target.value })} /></Field>
-                <Field label="سقف افزایش (تومان)" help={{ title: "سقف افزایش", text: "حداکثر مجاز ۱٬۵۰۰ تومان. پیشنهاد: شروع ۱، گام ۱، سقف ۱٬۵۰۰؛ تا برای هر کارت مبلغ‌های یکتای کافی و غیرپشت‌سرهم وجود داشته باشد.", warning: "سقف کوچک‌تر یعنی مبلغ‌های کمتر؛ اگر همه در حال استفاده باشند، مشتری پیام «موقتاً در دسترس نیست» می‌بیند." }}>
+                <Field label="سقف افزایش (تومان)" help={{ title: "سقف افزایش", text: "حداکثر مجاز 1,500 تومان. پیشنهاد: شروع 1، گام 1، سقف 1,500؛ تا برای هر کارت مبلغ‌های یکتای کافی و غیرپشت‌سرهم وجود داشته باشد.", warning: "سقف کوچک‌تر یعنی مبلغ‌های کمتر؛ اگر همه در حال استفاده باشند، مشتری پیام «موقتاً در دسترس نیست» می‌بیند." }}>
                   <input dir="ltr" inputMode="numeric" value={current.maxUplift} onChange={(e) => set({ maxUplift: e.target.value })} />
                 </Field>
                 <Field label="حداکثر حجم رسید (مگابایت)"><input dir="ltr" inputMode="numeric" value={current.receiptMb} onChange={(e) => set({ receiptMb: e.target.value })} /></Field>
@@ -134,7 +146,7 @@ function PaymentSettings() {
                   </label>
                 ))}
               </div>
-              {data.max_uplift_toman > MAX_UPLIFT_TOMAN ? <Notice tone="warn">سیاست فعلی سقفی بالاتر از ۱٬۵۰۰ تومان دارد؛ مبلغ‌ها حداکثر تا ۱٬۵۰۰ تومان پیشنهاد می‌شوند. برای انتشار نسخهٔ جدید، سقف را اصلاح کنید.</Notice> : null}
+              {data.max_uplift_toman > MAX_UPLIFT_TOMAN ? <Notice tone="warn">سیاست فعلی سقفی بالاتر از 1,500 تومان دارد؛ مبلغ‌ها حداکثر تا 1,500 تومان پیشنهاد می‌شوند. برای انتشار نسخهٔ جدید، سقف را اصلاح کنید.</Notice> : null}
               <Publish
                 title="انتشار سیاست پرداخت"
                 summary="از این پس پرداخت‌های جدید با این مقادیر ساخته می‌شوند؛ پرداخت‌های در جریان تغییر نمی‌کنند."
@@ -180,7 +192,7 @@ function RefundSettings() {
               <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setDraft({ ...form, enabled: e.target.checked })} /> درخواست بازپرداخت توسط خود مشتری</label>
               <div className="field-grid">
                 <Field label="مهلت از تسویه (ساعت)"><input dir="ltr" inputMode="numeric" value={form.hours} onChange={(e) => setDraft({ ...form, hours: e.target.value })} /></Field>
-                <Field label="سقف مصرف (مگابایت)" help={{ title: "سقف مصرف", text: "مگابایت دهدهی: ۲۰۰ مگابایت = ۲۰۰٬۰۰۰٬۰۰۰ بایت." }}>
+                <Field label="سقف مصرف (مگابایت)" help={{ title: "سقف مصرف", text: "مگابایت دهدهی: 200 مگابایت = 200,000,000 بایت." }}>
                   <input dir="ltr" inputMode="numeric" value={form.trafficMb} onChange={(e) => setDraft({ ...form, trafficMb: e.target.value })} />
                 </Field>
               </div>
@@ -199,7 +211,7 @@ function RefundSettings() {
           <dl className="facts">
             <dt>درخواست توسط مشتری</dt><dd>{data.enabled ? <Badge tone="good">فعال</Badge> : <Badge>غیرفعال</Badge>}</dd>
             <dt>مهلت از تسویه</dt><dd>{formatDuration(data.time_seconds)}</dd>
-            <dt>سقف مصرف</dt><dd>{(data.traffic_bytes / 1_000_000).toLocaleString("fa-IR")} مگابایت دهدهی ({formatBytes(data.traffic_bytes)})</dd>
+            <dt>سقف مصرف</dt><dd>{(data.traffic_bytes / 1_000_000).toLocaleString("fa-IR-u-nu-latn")} مگابایت دهدهی ({formatBytes(data.traffic_bytes)})</dd>
           </dl>
         </Setting>
       ) : null}
@@ -225,7 +237,7 @@ function ReferralSettings() {
           saved={saved}
           editor={(close) => (
             <div className="stack">
-              <Field label="درصد (۰ تا ۱۰۰، تا دو رقم اعشار)"><input dir="ltr" inputMode="decimal" value={value} onChange={(e) => setDraft(e.target.value)} /></Field>
+              <Field label="درصد (0 تا 100، تا دو رقم اعشار)"><input dir="ltr" inputMode="decimal" value={value} onChange={(e) => setDraft(e.target.value)} /></Field>
               <Publish
                 title="انتشار نرخ پورسانت"
                 summary={`نرخ پورسانت از این پس ${bps === null ? "—" : bpsToPercent(bps)}٪ خواهد بود.`}
@@ -265,7 +277,7 @@ function SmsSettings() {
       recent: positiveInt(form.recent, 1440), min: exactTomanToRials(form.min), max: exactTomanToRials(form.max),
     };
     if (Object.values(numbers).some((value) => value === null)) error = "همهٔ مقادیر باید عدد مثبت و در محدودهٔ مجاز باشند.";
-    else if (numbers.stale! < 30 || numbers.offline! < 60) error = "آستانهٔ مشکوک حداقل ۳۰ و قطع استنباطی حداقل ۶۰ ثانیه است.";
+    else if (numbers.stale! < 30 || numbers.offline! < 60) error = "آستانهٔ مشکوک حداقل 30 و قطع استنباطی حداقل 60 ثانیه است.";
     else if (numbers.stale! >= numbers.offline!) error = "آستانهٔ قطع استنباطی باید بیشتر از آستانهٔ مشکوک باشد.";
     else if (numbers.min! > numbers.max!) error = "بازهٔ مبلغ اعلان نامعتبر است.";
     else payload = {
@@ -293,13 +305,13 @@ function SmsSettings() {
                 </select>
               </Field>
               <div className="field-grid">
-                <Field label="بازهٔ پذیرش امضا (ثانیه)" help={{ title: "ضد تکرار", text: "درخواست پیامکی که زمان امضای آن قدیمی‌تر باشد پذیرفته نمی‌شود (۳۰ تا ۳۶۰۰ ثانیه)." }}>
+                <Field label="بازهٔ پذیرش امضا (ثانیه)" help={{ title: "ضد تکرار", text: "درخواست پیامکی که زمان امضای آن قدیمی‌تر باشد پذیرفته نمی‌شود (30 تا 3600 ثانیه)." }}>
                   <input dir="ltr" inputMode="numeric" value={form.replay} onChange={(e) => set("replay", e.target.value)} />
                 </Field>
-                <Field label="اتصال مشکوک گوشی پس از (ثانیه)" help={{ title: "اتصال مشکوک", text: "اگر این مدت هیچ Ping یا پیامک امضاشده‌ای نرسد، گوشی «مشکوک» نشان داده می‌شود؛ اعلانی ارسال نمی‌شود. برای Ping ثابت ۴۵ ثانیه‌ای مقدار اولیه ۷۰ است." }}>
+                <Field label="اتصال مشکوک گوشی پس از (ثانیه)" help={{ title: "اتصال مشکوک", text: "اگر این مدت هیچ Ping یا پیامک امضاشده‌ای نرسد، گوشی «مشکوک» نشان داده می‌شود؛ اعلانی ارسال نمی‌شود. برای Ping ثابت 45 ثانیه‌ای مقدار اولیه 70 است." }}>
                   <input dir="ltr" inputMode="numeric" value={form.stale} onChange={(e) => set("stale", e.target.value)} />
                 </Field>
-                <Field label="قطع استنباطی گوشی پس از (ثانیه)" help={{ title: "قطع استنباطی", text: "اگر این مدت هیچ ارتباط امضاشده‌ای نرسد، سرور قطع را استنباط و به مدیران اعلام می‌کند. برای Ping ثابت ۴۵ ثانیه‌ای مقدار اولیه ۱۱۵ است (حدود دو Ping ازدست‌رفته). بازهٔ Ping خود گوشی از اینجا تغییر نمی‌کند و بر تأیید پرداخت اثری ندارد." }}>
+                <Field label="قطع استنباطی گوشی پس از (ثانیه)" help={{ title: "قطع استنباطی", text: "اگر این مدت هیچ ارتباط امضاشده‌ای نرسد، سرور قطع را استنباط و به مدیران اعلام می‌کند. برای Ping ثابت 45 ثانیه‌ای مقدار اولیه 115 است (حدود دو Ping ازدست‌رفته). بازهٔ Ping خود گوشی از اینجا تغییر نمی‌کند و بر تأیید پرداخت اثری ندارد." }}>
                   <input dir="ltr" inputMode="numeric" value={form.offline} onChange={(e) => set("offline", e.target.value)} />
                 </Field>
                 <Field label="حداقل نمونه برای تعلیق قالب"><input dir="ltr" inputMode="numeric" value={form.samples} onChange={(e) => set("samples", e.target.value)} /></Field>
@@ -323,7 +335,7 @@ function SmsSettings() {
           <dl className="facts">
             <dt>روش تأیید</dt><dd>{data.verification_mode === "MANUAL" ? "فقط بررسی دستی" : "با کمک پیامک"}</dd>
             <dt>اتصال گوشی</dt><dd>مشکوک پس از {formatDuration(data.heartbeat_stale_seconds)}، قطع استنباطی پس از {formatDuration(data.heartbeat_offline_seconds)} (فقط گزارش؛ بر تأیید پرداخت اثر ندارد)</dd>
-            <dt>تعلیق قالب</dt><dd>{data.drift_unknown_percent.toLocaleString("fa-IR")}٪ ناشناخته از حداقل {data.drift_min_samples.toLocaleString("fa-IR")} پیامک در {formatDuration(data.drift_window_seconds)}</dd>
+            <dt>تعلیق قالب</dt><dd>{data.drift_unknown_percent.toLocaleString("fa-IR-u-nu-latn")}٪ ناشناخته از حداقل {data.drift_min_samples.toLocaleString("fa-IR-u-nu-latn")} پیامک در {formatDuration(data.drift_window_seconds)}</dd>
             <dt>اعلان واریز نامرتبط</dt><dd>{formatTomanExact(data.unmatched_min_rial)} تا {formatTomanExact(data.unmatched_max_rial)}</dd>
           </dl>
         </Setting>
@@ -344,17 +356,20 @@ export default function FinanceSettings() {
   const help = routeFor("/finance-settings")?.help;
   return (
     <>
-      <h1>تنظیمات مالی {help ? <HelpTip title={help.title} text={help.text} /> : null}</h1>
-      <div className="stack">
+      <Masthead title="تنظیمات مالی" help={help} lede="سیاست پرداخت کارت‌به‌کارت، تأیید با پیامک، بازپرداخت و پورسانت معرفی. هر بخش مقدار فعلی را نشان می‌دهد و با «ویرایش» نسخهٔ تازه منتشر می‌شود." />
+      <div className="settings-page">
         {can("payments.manage") ? <PaymentSettings /> : null}
         {can("sms.read") ? <SmsSettings /> : null}
         {can("refunds.read") ? <RefundSettings /> : null}
         {can("referral.read") ? <ReferralSettings /> : null}
-        <section className="card">
-          <h2>هنوز در سرور قابل تنظیم نیست</h2>
-          <p className="muted">این موارد در مشخصات تأییدشده آمده‌اند ولی سرور هنوز تنظیم ذخیره‌شده‌ای برای آن‌ها ندارد؛ بنابراین اینجا فرم ذخیره ندارند.</p>
-          <ul className="list-plain">{UNSUPPORTED.map((item) => <li key={item}>{item}</li>)}</ul>
-        </section>
+        <SettingGroup
+          title="هنوز در سرور قابل تنظیم نیست"
+          text="این موارد در مشخصات تأییدشده آمده‌اند ولی سرور هنوز تنظیم ذخیره‌شده‌ای برای آن‌ها ندارد؛ بنابراین اینجا فرم ذخیره ندارند."
+        >
+          {UNSUPPORTED.map((item) => (
+            <div key={item} className="setrow wide"><div className="setrow-label"><span>{item}</span></div></div>
+          ))}
+        </SettingGroup>
       </div>
     </>
   );

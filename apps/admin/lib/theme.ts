@@ -1,4 +1,4 @@
-// Appearance: Light (default), Graphite Dark, or System. Pure helpers plus the self-contained
+// Appearance: Light (default, warm paper), Graphite Dark, or System. Pure helpers plus the self-contained
 // boot script that sets `data-theme` before first paint (no flash). Presentation only; the
 // preference is a non-sensitive per-device setting kept in localStorage.
 
@@ -12,7 +12,7 @@ export const THEME_LABELS: Record<ThemeMode, string> = { light: "روشن", dark
 
 // Page background per theme: also handed to Telegram's header/background and the browser's
 // theme-color so system bars match the app.
-export const THEME_BACKGROUND: Record<Theme, string> = { light: "#F5F9FC", dark: "#0D1116" };
+export const THEME_BACKGROUND: Record<Theme, string> = { light: "#FAF9F6", dark: "#151515" };
 
 export function parseMode(value: unknown): ThemeMode {
   return value === "dark" || value === "system" ? value : "light";
