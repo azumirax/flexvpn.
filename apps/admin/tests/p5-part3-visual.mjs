@@ -117,8 +117,9 @@ async function overflow(tab) {
   const errors = [];
   tab.on("pageerror", (error) => errors.push(error.message));
   await tab.goto(`${origin}/catalog`, { waitUntil: "load" });
-  await tab.getByRole("button", { name: /پلن یک ماهه/ }).click();
-  await tab.getByText("در ربات دیده نمی‌شود").waitFor();
+  // Stage 6B: categories are tabs of the catalog desk; the reason also shows as a pill.
+  await tab.getByRole("tab", { name: /پلن یک ماهه/ }).click();
+  await tab.getByText("در ربات دیده نمی‌شود").first().waitFor();
   assert.ok((await tab.locator("body").innerText()).includes("خود پلن غیرفعال است"));
   assert.ok((await overflow(tab)) <= 1, "no horizontal scroll at 320 px");
   await tab.screenshot({ path: `${SHOTS}/catalog-disabled-320.png`, fullPage: true });
@@ -161,7 +162,7 @@ for (const width of [320, 390, 1440]) {
     await tab.screenshot({ path: `${SHOTS}/branding-synced-390.png`, fullPage: true });
     // The Admin home header (session profile) and the page title (server metadata) show the brand.
     await tab.goto(`${origin}/`, { waitUntil: "load" });
-    await tab.locator(".topbar-title strong").getByText("Azumi VPN").waitFor();
+    await tab.locator(".mhead-title strong").getByText("Azumi VPN").waitFor();
     assert.equal(await tab.title(), "Azumi VPN · مدیریت");
   }
   await ctx.close();

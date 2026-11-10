@@ -68,8 +68,8 @@ export default function Orders() {
           </Field>
         </div>
         <div className="row">
-          <button type="submit" className="button">اعمال فیلتر</button>
-          <button type="button" className="button ghost" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); }}>پاک‌کردن</button>
+          <button type="submit" className="btn">اعمال فیلتر</button>
+          <button type="button" className="btn ghost" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); }}>پاک‌کردن</button>
         </div>
       </form>
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>

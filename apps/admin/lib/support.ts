@@ -186,7 +186,7 @@ export type TimelineRow =
 
 function dayLabel(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.valueOf()) ? "" : date.toLocaleDateString("fa-IR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return Number.isNaN(date.valueOf()) ? "" : date.toLocaleDateString("fa-IR-u-nu-latn", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 
 // Chronological thread with system events. Events older than the oldest loaded message are held
@@ -234,8 +234,8 @@ export function isImage(type: string | null | undefined): boolean {
 export function replyProblem(body: string, file: { size: number } | null): string | null {
   const text = body.trim();
   if (!text && !file) return "متن پاسخ یا یک فایل لازم است.";
-  if (text.length > MAX_BODY) return `متن پاسخ حداکثر ${MAX_BODY.toLocaleString("fa-IR")} نویسه است.`;
-  if (file && (file.size <= 0 || file.size > MAX_ATTACHMENT_BYTES)) return "حجم فایل باید حداکثر ۱۰ مگابایت باشد.";
+  if (text.length > MAX_BODY) return `متن پاسخ حداکثر ${MAX_BODY.toLocaleString("fa-IR-u-nu-latn")} نویسه است.`;
+  if (file && (file.size <= 0 || file.size > MAX_ATTACHMENT_BYTES)) return "حجم فایل باید حداکثر 10 مگابایت باشد.";
   return null;
 }
 
@@ -253,7 +253,7 @@ export const SUPPORT_ERRORS: Record<string, string> = {
   stale: "این تیکت همین حالا تغییر کرده است (پیام یا اقدام جدید). نسخهٔ تازه بارگذاری شد؛ دوباره بررسی و ارسال کنید.",
   ticket_closed: "این تیکت بسته شده است؛ برای پاسخ ابتدا آن را دوباره باز کنید.",
   assignee_unavailable: "ادمین انتخاب‌شده فعال نیست یا دسترسی مشاهدهٔ تیکت ندارد.",
-  attachment_rejected: "فایل پذیرفته نشد. فقط تصویر JPEG/PNG/WebP یا PDF تا ۱۰ مگابایت مجاز است.",
+  attachment_rejected: "فایل پذیرفته نشد. فقط تصویر JPEG/PNG/WebP یا PDF تا 10 مگابایت مجاز است.",
   idempotency_conflict: "این درخواست با درخواست قبلی هم‌خوان نیست. صفحه را تازه کنید.",
   in_progress: "درخواست قبلی هنوز در حال انجام است. چند لحظه بعد دوباره بررسی کنید.",
 };

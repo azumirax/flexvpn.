@@ -100,6 +100,10 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   },
   { path: "/services", title: "سرویس‌ها", icon: "services", group: "customers", permissions: ["subscriptions.read"], order: 30, keywords: ["اشتراک", "subscription"] },
   {
+    path: "/gifts", title: "سفارش‌های هدیه", icon: "orders", group: "commerce", permissions: ["gifts.read"], order: 32.5, keywords: ["gift", "هدیه", "گیرنده"],
+    help: { title: "سفارش‌های هدیه", text: "خریدهایی که برای کاربر دیگری هدیه شده‌اند: خریدار، گیرنده، وضعیت پرداخت، تحویل و بازپرداخت. فقط‌خواندنی است." },
+  },
+  {
     path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
     help: { title: "سفارش‌ها", text: "سفارش‌های خرید و تمدید با قیمت ثبت‌شده، تلاش‌های پرداخت، تسویه و تحویل. فقط‌خواندنی است؛ تصمیم پرداخت در «بررسی پرداخت‌ها» گرفته می‌شود." },
   },
@@ -171,7 +175,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     help: { title: "تنظیمات سامانه", text: "فهرست همهٔ تنظیمات واقعی که سرور ذخیره و اجرا می‌کند، فقط آن‌هایی که دسترسی‌شان را دارید." },
   },
   {
-    path: "/bot-settings", title: "تنظیمات ربات", icon: "power", group: "settings", permissions: ["maintenance.manage", "auto_renew.read", "subscriptions.read"], order: 79.2,
+    path: "/bot-settings", title: "تنظیمات ربات", icon: "power", group: "settings", permissions: ["maintenance.manage", "auto_renew.read", "subscriptions.read", "notification_settings.read"], order: 79.2,
     keywords: ["نگهداری", "خاموش", "maintenance", "تمدید خودکار", "اعتبار سرویس"],
     help: { title: "تنظیمات ربات", text: "حالت نگهداری ربات کاربران، تمدید خودکار و قواعد شروع اعتبار سرویس." },
   },

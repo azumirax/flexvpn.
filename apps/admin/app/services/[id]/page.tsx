@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { ProviderOperations } from "../../../components/provider-operations";
 import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useAdmin } from "../../../components/session";
@@ -68,7 +69,7 @@ function AutoRenewCard({ subscriptionId, canManage }: { subscriptionId: string; 
             </dl>
             {canManage && data.desired_enabled ? (
               <div className="row">
-                <button type="button" className={`button small${paused ? "" : " ghost"}`} onClick={() => setConfirm(true)}>
+                <button type="button" className={`btn sm${paused ? "" : " ghost"}`} onClick={() => setConfirm(true)}>
                   {paused ? "ادامهٔ تمدید خودکار" : "توقف تمدید خودکار"}
                 </button>
               </div>
@@ -161,8 +162,8 @@ export default function ServiceDetail() {
               </dl>
               {canManage && (data.can_disable || data.can_enable) ? (
                 <div className="row">
-                  {data.can_disable ? <button type="button" className="button danger small" onClick={() => open("disable")}>غیرفعال‌سازی سرویس</button> : null}
-                  {data.can_enable ? <button type="button" className="button small" onClick={() => open("enable")}>فعال‌سازی مجدد</button> : null}
+                  {data.can_disable ? <button type="button" className="btn danger sm" onClick={() => open("disable")}>غیرفعال‌سازی سرویس</button> : null}
+                  {data.can_enable ? <button type="button" className="btn sm" onClick={() => open("enable")}>فعال‌سازی مجدد</button> : null}
                 </div>
               ) : null}
               {data.pending_operation ? <Notice tone="warn">یک عملیات روی این سرویس در حال انجام است؛ تا پایان آن عملیات جدیدی ثبت نمی‌شود.</Notice> : null}
@@ -180,6 +181,9 @@ export default function ServiceDetail() {
               </ul>
               {history.data && history.data.length === 0 ? <p className="muted">رویدادی ثبت نشده است.</p> : null}
             </section>
+            {profile.is_owner || profile.permissions.includes("providers.read") ? (
+              <ProviderOperations title="عملیات سرویس‌دهندهٔ این سرویس" defaultFilter="all" subscriptionId={id} />
+            ) : null}
             {profile.permissions.includes("auto_renew.read") ? (
               <AutoRenewCard subscriptionId={id} canManage={profile.permissions.includes("auto_renew.manage")} />
             ) : null}

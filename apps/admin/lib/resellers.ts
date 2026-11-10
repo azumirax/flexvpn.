@@ -33,10 +33,10 @@ export function rialToTomanInput(rial: number): string {
 
 // Basis-point saving relative to the list price, floored; display only.
 export function savingPercent(listRial: number, priceRial: number): string {
-  if (listRial <= 0 || priceRial >= listRial) return "۰٪";
+  if (listRial <= 0 || priceRial >= listRial) return "0٪";
   const bps = Math.floor(((listRial - priceRial) * 10_000) / listRial);
   const whole = Math.floor(bps / 100);
   const fraction = bps % 100;
   const text = fraction ? `${whole}.${String(fraction).padStart(2, "0").replace(/0$/, "")}` : String(whole);
-  return `${Number(text).toLocaleString("fa-IR")}٪`;
+  return `${Number(text).toLocaleString("fa-IR-u-nu-latn")}٪`;
 }

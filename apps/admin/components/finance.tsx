@@ -5,7 +5,6 @@ import type { ReactNode } from "react";
 
 import { label, telegramLabel } from "../lib/format";
 import { formatTomanExact } from "../lib/money";
-import { useLayers } from "./layers";
 import { useAdmin } from "./session";
 import { Badge } from "./ui";
 
@@ -51,7 +50,7 @@ export function StateBadge({ table, value, tone }: { table: Record<string, strin
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
   return (
-    <div className="tabs" role="tablist">
+    <div className="segmented" role="tablist">
       {tabs.map(([key, text]) => (
         <button key={key} type="button" role="tab" aria-selected={value === key} onClick={() => onChange(key)}>
           {text}
@@ -61,26 +60,11 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: readon
   );
 }
 
-// In-page Back: the same history-aware action as the topbar, browser and Telegram Back (never a
-// new entry, so Back cannot loop); `href` is the destination for a page opened directly.
-export function BackLink({ href, children }: { href: string; children: ReactNode }) {
-  const layers = useLayers();
-  return (
-    <p>
-      <a
-        href={href}
-        data-back=""
-        className="muted"
-        onClick={(event) => {
-          if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-          event.preventDefault();
-          layers.back(href);
-        }}
-      >
-        → {children}
-      </a>
-    </p>
-  );
+// In-page Back moved to the console shell (header Back on phones, breadcrumb Back on desktop),
+// which uses the same history-aware action; kept as a no-op so pages need no change.
+export function BackLink(props: { href: string; children: ReactNode }) {
+  void props;
+  return null;
 }
 
 export function ShortId({ id }: { id: string | null | undefined }) {

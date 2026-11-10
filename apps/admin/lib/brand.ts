@@ -36,12 +36,12 @@ const INVISIBLE = /[\u0000-\u001f\u007f-\u009f​‍-‏‪-‮⁠-⁤⁦-⁯﻿
 export function brandProblem(form: BrandForm): string | null {
   const name = form.name.trim();
   if (!name) return "نام تجاری را وارد کنید.";
-  if (name.length > 32) return "نام تجاری حداکثر ۳۲ نویسه است.";
+  if (name.length > 32) return "نام تجاری حداکثر 32 نویسه است.";
   if (/[<>{}"`\\]/.test(name) || INVISIBLE.test(name)) return "نام تجاری نویسهٔ نامجاز دارد.";
   if (!/[\p{L}\p{N}]/u.test(name)) return "نام تجاری باید حرف یا عدد داشته باشد.";
-  if (form.latinWordmark && !WORDMARK.test(form.latinWordmark)) return "نشان لاتین: حداکثر ۱۶ حرف بزرگ لاتین، عدد، فاصله، نقطه یا خط تیره.";
-  if (form.shortDescription.length > 120) return "توضیح کوتاه حداکثر ۱۲۰ نویسه است.";
-  if (form.description.length > 512) return "توضیح حداکثر ۵۱۲ نویسه است.";
+  if (form.latinWordmark && !WORDMARK.test(form.latinWordmark)) return "نشان لاتین: حداکثر 16 حرف بزرگ لاتین، عدد، فاصله، نقطه یا خط تیره.";
+  if (form.shortDescription.length > 120) return "توضیح کوتاه حداکثر 120 نویسه است.";
+  if (form.description.length > 512) return "توضیح حداکثر 512 نویسه است.";
   for (const text of [form.description, form.shortDescription]) {
     if (/[<>{}]/.test(text) || INVISIBLE.test(text.replaceAll("\n", ""))) return "توضیح نویسهٔ نامجاز دارد.";
   }

@@ -54,15 +54,15 @@ export default function Wallets() {
           <input dir="ltr" inputMode="numeric" value={lookup} onChange={(e) => { setLookup(e.target.value); setLookupError(null); }} />
         </Field>
         {lookupError ? <Notice>{lookupError}</Notice> : null}
-        <div className="row"><button type="submit" className="button small">باز کردن</button></div>
+        <div className="row"><button type="submit" className="btn sm">باز کردن</button></div>
       </form>
       <form className="card filters" onSubmit={(event) => { event.preventDefault(); if (usernameOk) setView({ search: username, cursors: [] }); }}>
         <Field label="جست‌وجو در کیف‌پول‌های دارای موجودی (نام کاربری یا شناسه)">
           <input dir="ltr" value={draft} onChange={(e) => setDraft(e.target.value)} />
         </Field>
         <div className="row">
-          <button type="submit" className="button small" disabled={!usernameOk}>جست‌وجو</button>
-          <button type="button" className="button ghost small" onClick={() => { setDraft(""); setView({ search: "", cursors: [] }); }}>پاک‌کردن</button>
+          <button type="submit" className="btn sm" disabled={!usernameOk}>جست‌وجو</button>
+          <button type="button" className="btn ghost sm" onClick={() => { setDraft(""); setView({ search: "", cursors: [] }); }}>پاک‌کردن</button>
         </div>
       </form>
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
@@ -84,11 +84,11 @@ export default function Wallets() {
               ))}
             </ul>
             <div className="pager">
-              <button type="button" className="button ghost" disabled={!view.cursors.length} onClick={() => setView({ ...view, cursors: view.cursors.slice(0, -1) })}>قبلی</button>
-              <span>صفحهٔ {(view.cursors.length + 1).toLocaleString("fa-IR")}</span>
+              <button type="button" className="btn ghost" disabled={!view.cursors.length} onClick={() => setView({ ...view, cursors: view.cursors.slice(0, -1) })}>قبلی</button>
+              <span>صفحهٔ {(view.cursors.length + 1).toLocaleString("fa-IR-u-nu-latn")}</span>
               <button
                 type="button"
-                className="button ghost"
+                className="btn ghost"
                 disabled={data.length < 25}
                 onClick={() => setView({ ...view, cursors: [...view.cursors, data[data.length - 1].user_id] })}
               >

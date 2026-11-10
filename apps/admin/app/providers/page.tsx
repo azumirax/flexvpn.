@@ -3,21 +3,22 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
+import { DotGlyph, EmptyLine, Facts, Fig, Ledger, Masthead, Pill, Region, Row } from "../../components/console";
 import { useAction, useLoad } from "../../components/hooks";
+import { Icon } from "../../components/icons";
 import { Panel } from "../../components/layers";
 import { CutoverHolds, EndpointDialog, PlanCopyDialog, PrimaryDialog, type CutoverConnection } from "../../components/provider-cutover";
+import { ProviderOperations } from "../../components/provider-operations";
 import { RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useAdmin } from "../../components/session";
 import { useDirtyGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
+import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
 import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
 import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, readStatus, setupSteps, writeStatus, type Compatibility, type ConnectionForm, type SecretSlot } from "../../lib/providers";
 
 type Connection = CutoverConnection;
-interface Operation { id: string; subscription_id: string; operation_type: string; status: string; created_at: string; error_code: string | null }
 
-const OPERATION_TYPES: Record<string, string> = { provision: "ساخت سرویس", renew: "تمدید", disable: "غیرفعال‌سازی", enable: "فعال‌سازی", rotate_link: "تعویض لینک" };
 interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null }
 interface Profile { id: string; label: string; enabled: boolean; provider_connection_id: string; provider_group_id: string | null; display_order: number }
 
@@ -48,60 +49,71 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
     if (result.ok) { setClearing(null); onChecked(); }
   };
   return (
-    <details className="stack" open={restricted.length > 0 || undefined}>
-      <summary className="row">
-        <strong>بررسی سازگاری API</strong>
-        <Badge tone={headline.tone}>{headline.text}</Badge>
-        {view?.observed_version ? <span className="muted">نسخهٔ گزارش‌شده: <bdi dir="ltr">{view.observed_version}</bdi></span> : null}
-      </summary>
-      <div className="row">
-        <span className="muted">آخرین تلاش: {dateTime(view?.checked_at)}</span>
-        <span className="muted">آخرین بررسی بدون خطا: {dateTime(view?.completed_at)}</span>
-        {view?.stale ? <Badge tone="warn">قدیمی</Badge> : null}
-        {canManage && connection.enabled ? (
-          <button type="button" className="button ghost small" onClick={() => void check()} disabled={action.busy} aria-busy={action.busy || undefined}>
+    <Region
+      title="بررسی سازگاری API"
+      help={{ title: "بررسی سازگاری API", text: "فقط چند درخواست خواندنی (نسخه، صفحهٔ اول گروه‌ها، یک گروه از همان فهرست و در صورت وجود یک حساب ساخته‌شده توسط همین ربات) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود و فهرست ذخیره‌شدهٔ گروه‌ها هم تغییر نمی‌کند. بررسی خودکار جداگانه برای هر اتصال، با فاصله و پس از تغییر نسخه یا کلید زودتر انجام می‌شود." }}
+      aside={
+        canManage && connection.enabled ? (
+          <button type="button" className="btn ghost sm" onClick={() => void check()} disabled={action.busy} aria-busy={action.busy || undefined}>
             {action.busy ? "در حال بررسی…" : "بررسی سازگاری API"}
           </button>
+        ) : null
+      }
+    >
+      <div className="stack">
+        <div className="idband-pills">
+          <Pill tone={headline.tone}>{headline.text}</Pill>
+          {view?.observed_version ? <Pill>نسخهٔ گزارش‌شده <bdi dir="ltr">{view.observed_version}</bdi></Pill> : null}
+          {view?.stale ? <Pill tone="warn">قدیمی</Pill> : null}
+          <span className="muted" style={{ fontSize: 12.5 }}>آخرین تلاش: {dateTime(view?.checked_at)} · آخرین بررسی بدون خطا: {dateTime(view?.completed_at)}</span>
+        </div>
+        {view?.version_changed_at ? (
+          <Notice tone="warn">نسخهٔ پنل از <bdi dir="ltr">{view.previous_version ?? "—"}</bdi> به <bdi dir="ltr">{view.observed_version ?? "—"}</bdi> تغییر کرد ({dateTime(view.version_changed_at)}). این فقط اطلاع است و خرید و تمدید را متوقف نمی‌کند؛ نتایج قبل از این زمان قدیمی حساب می‌شوند.</Notice>
         ) : null}
-        <HelpTip title="بررسی سازگاری API" text="فقط چند درخواست خواندنی (نسخه، صفحهٔ اول گروه‌ها، یک گروه از همان فهرست و در صورت وجود یک حساب ساخته‌شده توسط همین ربات) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود و فهرست ذخیره‌شدهٔ گروه‌ها هم تغییر نمی‌کند. بررسی خودکار جداگانه برای هر اتصال، با فاصله و پس از تغییر نسخه یا کلید زودتر انجام می‌شود." />
+        {restricted.length ? (
+          <Notice tone="warn">فقط عملیات زیر روی همین پنل پس از خطای واقعی متوقف است؛ درخواست تکراری فرستاده نمی‌شود. سفارش‌های پرداخت‌شده در صف می‌مانند و پول دوباره کسر نمی‌شود؛ سایر عملیات، پلن‌ها و پنل‌ها عادی کار می‌کنند.</Notice>
+        ) : null}
+        {action.error ? <Notice>{action.error}</Notice> : null}
+        <div className="compat-cols">
+          <div>
+            <h3>خواندن</h3>
+            <Ledger label="توانایی‌های خواندن">
+              {(view?.reads ?? []).map((item) => (
+                <Row
+                  key={item.capability}
+                  lead={<DotGlyph name={item.status === "compatible" ? "check" : item.status === "not_tested" ? "wait" : "alert"} size={14} />}
+                  title={capabilityLabel(item.capability)}
+                  sub={[compatDetail(item.error_code), item.checked_at ? `تلاش: ${dateTime(item.checked_at)}` : "", item.last_success_at ? `موفق: ${dateTime(item.last_success_at)}` : ""].filter(Boolean).join(" · ")}
+                  status={<Pill tone={readStatus(item.status).tone}>{readStatus(item.status).text}</Pill>}
+                />
+              ))}
+            </Ledger>
+          </div>
+          <div>
+            <h3>نوشتن</h3>
+            <Ledger label="توانایی‌های نوشتن">
+              {(view?.writes ?? []).map((item) => (
+                <Row
+                  key={item.capability}
+                  tone={item.status === "restricted" ? "attention" : undefined}
+                  lead={<DotGlyph name={item.status === "restricted" ? "alert" : "check"} size={14} />}
+                  title={capabilityLabel(item.capability)}
+                  sub={
+                    <>
+                      {[item.status === "restricted" ? compatDetail(item.error_code) : "", item.restricted_at ? `از: ${dateTime(item.restricted_at)}` : "", item.last_success_at ? `موفق: ${dateTime(item.last_success_at)}` : ""].filter(Boolean).join(" · ")}
+                      {item.status === "restricted" && item.restricted_plans.length ? <><br />پلن مشکل‌دار: {item.restricted_plans.join("، ")} (سایر پلن‌های همان گروه فروخته می‌شوند)</> : null}
+                      {item.blocked_plans.length ? <><br />فروش این پلن‌ها روی این پنل متوقف است: {item.blocked_plans.join("، ")}</> : null}
+                    </>
+                  }
+                  status={<Pill tone={writeStatus(item.status).tone}>{writeStatus(item.status).text}</Pill>}
+                  trail={canManage && item.status === "restricted" ? <button type="button" className="btn ghost sm" onClick={() => setClearing(item.capability)}>رفع محدودیت</button> : null}
+                />
+              ))}
+            </Ledger>
+          </div>
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>نسخهٔ پنل هیچ عملیاتی را متوقف نمی‌کند. هر عملیات نوشتنی با محافظ‌های همیشگی (شناسهٔ ثابت، قفل، جلوگیری از تکرار و بررسی نتیجه با خواندن دوباره) انجام می‌شود و فقط خطای واقعی همان عملیات روی همین پنل آن را موقتاً متوقف می‌کند.</p>
       </div>
-      {view?.version_changed_at ? (
-        <Notice tone="warn">نسخهٔ پنل از <bdi dir="ltr">{view.previous_version ?? "—"}</bdi> به <bdi dir="ltr">{view.observed_version ?? "—"}</bdi> تغییر کرد ({dateTime(view.version_changed_at)}). این فقط اطلاع است و خرید و تمدید را متوقف نمی‌کند؛ نتایج قبل از این زمان قدیمی حساب می‌شوند.</Notice>
-      ) : null}
-      {restricted.length ? (
-        <Notice tone="warn">فقط عملیات زیر روی همین پنل پس از خطای واقعی متوقف است؛ درخواست تکراری فرستاده نمی‌شود. سفارش‌های پرداخت‌شده در صف می‌مانند و پول دوباره کسر نمی‌شود؛ سایر عملیات، پلن‌ها و پنل‌ها عادی کار می‌کنند.</Notice>
-      ) : null}
-      {action.error ? <Notice>{action.error}</Notice> : null}
-      <h3>خواندن</h3>
-      <ul className="list-plain">
-        {(view?.reads ?? []).map((item) => (
-          <li key={item.capability} className="row">
-            <span>{capabilityLabel(item.capability)}</span>
-            <Badge tone={readStatus(item.status).tone}>{readStatus(item.status).text}</Badge>
-            {compatDetail(item.error_code) ? <span className="muted">{compatDetail(item.error_code)}</span> : null}
-            {item.checked_at ? <span className="muted">تلاش: {dateTime(item.checked_at)}</span> : null}
-            {item.last_success_at ? <span className="muted">موفق: {dateTime(item.last_success_at)}</span> : null}
-          </li>
-        ))}
-      </ul>
-      <h3>نوشتن</h3>
-      <ul className="list-plain">
-        {(view?.writes ?? []).map((item) => (
-          <li key={item.capability} className="stack">
-            <span className="row">
-              <span>{capabilityLabel(item.capability)}</span>
-              <Badge tone={writeStatus(item.status).tone}>{writeStatus(item.status).text}</Badge>
-              {item.status === "restricted" && compatDetail(item.error_code) ? <span className="muted">{compatDetail(item.error_code)}</span> : null}
-              {item.restricted_at ? <span className="muted">از: {dateTime(item.restricted_at)}</span> : null}
-              {item.last_success_at ? <span className="muted">موفق: {dateTime(item.last_success_at)}</span> : null}
-              {canManage && item.status === "restricted" ? <button type="button" className="button ghost small" onClick={() => setClearing(item.capability)}>رفع محدودیت</button> : null}
-            </span>
-            {item.status === "restricted" && item.restricted_plans.length ? <span className="muted">پلن مشکل‌دار: {item.restricted_plans.join("، ")} (سایر پلن‌های همان گروه فروخته می‌شوند)</span> : null}
-            {item.blocked_plans.length ? <span className="muted">فروش این پلن‌ها روی این پنل متوقف است: {item.blocked_plans.join("، ")}</span> : null}
-          </li>
-        ))}
-      </ul>
-      <p className="muted">نسخهٔ پنل هیچ عملیاتی را متوقف نمی‌کند. هر عملیات نوشتنی با محافظ‌های همیشگی (شناسهٔ ثابت، قفل، جلوگیری از تکرار و بررسی نتیجه با خواندن دوباره) انجام می‌شود و فقط خطای واقعی همان عملیات روی همین پنل آن را موقتاً متوقف می‌کند.</p>
       {clearing ? (
         <ConfirmDialog
           title={`رفع محدودیت «${capabilityLabel(clearing)}»`}
@@ -113,7 +125,7 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
           onCancel={() => { setClearing(null); action.clear(); }}
         />
       ) : null}
-    </details>
+    </Region>
   );
 }
 
@@ -131,80 +143,98 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
     // A failed sync is recorded with its own time and error; reload either way so the stored state is labeled.
     onRefreshed();
   };
+  const state = connectionState(connection.state);
   return (
-    <section className="card stack">
-      <div className="section-head">
-        <h2>{connection.name}</h2>
-        <span className="row">
-          <Badge tone={connectionState(connection.state).tone}>{connectionState(connection.state).text}</Badge>
-          {connection.slot ? <Badge>اسلات کلید {connection.slot.toLocaleString("fa-IR")}{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Badge> : null}
-          {canManage && !connection.archived_at ? <button type="button" className="button ghost small" onClick={onEdit}>ویرایش اتصال</button> : null}
-        </span>
+    <section className="stack" role="tabpanel" aria-label={connection.name}>
+      <div className="bank-head">
+        <h2>{connection.name} <code dir="ltr">{host(connection.endpoint)}</code></h2>
+        <div className="idband-pills">
+          <Pill tone={state.tone}>{state.text}</Pill>
+          {connection.slot ? <Pill tone={connection.slot_configured ? "neutral" : "warn"}>اسلات کلید <bdi dir="ltr">{connection.slot}</bdi>{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Pill> : null}
+        </div>
+        {canManage ? (
+          <div className="form-actions">
+            {connection.archived_at ? (
+              <button type="button" className="btn ghost sm" onClick={() => onAction("restore")}>بازیابی</button>
+            ) : (
+              <>
+                {connection.enabled && !connection.new_services ? <button type="button" className="btn sm" onClick={() => onAction("primary")}>انتخاب برای سرویس‌های جدید</button> : null}
+                <button type="button" className="btn ghost sm" onClick={onEdit}>ویرایش اتصال</button>
+                {connection.enabled ? <button type="button" className="btn ghost sm" onClick={() => onAction("endpoint")}>تغییر آدرس پنل</button> : null}
+                {connection.enabled ? <button type="button" className="btn ghost sm" onClick={() => onAction("copy")}>کپی پلن‌ها به این پنل</button> : null}
+                <button type="button" className="btn sm risk" onClick={() => onAction("remove")}>حذف</button>
+              </>
+            )}
+          </div>
+        ) : null}
       </div>
-      <p className="muted" dir="ltr">{host(connection.endpoint)}</p>
-      {connection.services ? <p className="muted">{connection.services.toLocaleString("fa-IR")} سرویس مشتری روی این پنل</p> : null}
+      <Facts
+        columns={4}
+        items={[
+          ["سرویس مشتری روی این پنل", <Fig key="s">{connection.services ?? 0}</Fig>],
+          ["گروه در پنل", compat?.sync.count != null && !syncError ? <Fig key="g">{compat.sync.count}</Fig> : "—"],
+          ["آخرین همگام‌سازی موفق", dateTime(latest)],
+          ["آخرین بررسی API", dateTime(compat?.checked_at)],
+        ]}
+      />
       {connection.state === "legacy" ? <Notice tone="warn">این پنل دیگر سرویس جدید نمی‌گیرد و سرویس‌هایش تمدید نمی‌شوند؛ لینک، مصرف و مدیریت مجاز سرویس‌های فعلی‌اش از ربات ادامه دارد.</Notice> : null}
       {connection.slot_origin_mismatch ? (
         <Notice tone="warn">آدرس پنل در تنظیمات سرور با این اتصال یکی نیست؛ تا «تغییر آدرس پنل» انجام نشود مدیریت سرویس‌ها از ربات خطا می‌دهد (VPN مشتریان قطع نمی‌شود).</Notice>
       ) : null}
-      {canManage ? (
-        <div className="row">
-          {connection.archived_at ? (
-            <button type="button" className="button ghost small" onClick={() => onAction("restore")}>بازیابی</button>
+      {connection.enabled && !connection.archived_at ? <CompatibilityPanel connection={connection} view={compat} canManage={canManage} onChecked={onRefreshed} /> : null}
+      <Region
+        title="همگام‌سازی گروه‌ها"
+        help={{ title: "همگام‌سازی گروه‌ها", text: "همهٔ صفحه‌های فهرست گروه‌ها از پنل گرفته، اعتبارسنجی و فقط در صورت کامل بودن یک‌جا ذخیره می‌شود. اگر ناموفق باشد گروه‌های ذخیره‌شده دست‌نخورده می‌مانند. گروهی که در همگام‌سازی کامل دیگر نیست از فهرست و انتخابگرها حذف و فقط پلن‌های همان گروه از فروش خارج می‌شوند؛ سابقه، سرویس‌ها و سفارش‌ها حفظ می‌شوند. نسخهٔ پنل فقط ثبت می‌شود." }}
+        aside={
+          canManage && connection.enabled ? (
+            <button type="button" className="btn ghost sm" onClick={() => void refresh()} disabled={action.busy} aria-busy={action.busy || undefined}>
+              {action.busy ? "در حال همگام‌سازی…" : "همگام‌سازی گروه‌ها"}
+            </button>
+          ) : null
+        }
+      >
+        <div className="stack">
+          <div className="idband-pills">
+            <span className="muted" style={{ fontSize: 12.5 }}>آخرین همگام‌سازی کامل و موفق: {dateTime(latest)}</span>
+            {isStale(latest) ? <Pill tone="warn">قدیمی</Pill> : null}
+            {snapshot.attemptAt ? <span className="muted" style={{ fontSize: 12.5 }}>آخرین تلاش: {dateTime(snapshot.attemptAt)}</span> : null}
+            {syncError ? <Pill tone="bad">ناموفق</Pill> : null}
+          </div>
+          {syncError ? <Notice>{compatDetail(syncError) ?? "همگام‌سازی ناموفق بود."} گروه‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
+          {action.error ? <Notice>{action.error} داده‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
+          {snapshot.note && active.length ? <Notice tone="warn">{snapshot.note}</Notice> : null}
+          {!connection.enabled ? <EmptyLine glyph="dot">اتصال غیرفعال است؛ برای دریافت گروه‌ها و ساخت سرویس ابتدا آن را فعال کنید.</EmptyLine> : null}
+          {active.length ? (
+            <Ledger label={`گروه‌های ${connection.name}`}>
+              {active.map((group) => (
+                <Row
+                  key={group.id}
+                  lead={<Icon name="providers" size={18} />}
+                  title={group.name}
+                  sub={<bdi dir="ltr">#{group.external_id}</bdi>}
+                  status={<Pill tone={group.enabled ? (snapshot.confirmed ? "good" : "neutral") : "warn"}>{group.enabled ? (snapshot.confirmed ? "فعال" : "فعال (ذخیره‌شده، تأییدنشده)") : "غیرفعال در پنل"}</Pill>}
+                />
+              ))}
+            </Ledger>
           ) : (
-            <>
-              {connection.enabled ? <button type="button" className="button ghost small" onClick={() => onAction("endpoint")}>تغییر آدرس پنل</button> : null}
-              {connection.enabled && !connection.new_services ? <button type="button" className="button small" onClick={() => onAction("primary")}>انتخاب برای سرویس‌های جدید</button> : null}
-              {connection.enabled ? <button type="button" className="button ghost small" onClick={() => onAction("copy")}>کپی پلن‌ها به این پنل</button> : null}
-              <button type="button" className="button ghost small danger" onClick={() => onAction("remove")}>حذف</button>
-            </>
+            <EmptyLine glyph="dot">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «همگام‌سازی گروه‌ها» را بزنید."}</EmptyLine>
           )}
         </div>
-      ) : null}
-      {connection.enabled && !connection.archived_at ? <CompatibilityPanel connection={connection} view={compat} canManage={canManage} onChecked={onRefreshed} /> : null}
-      <h3>همگام‌سازی گروه‌ها</h3>
-      <div className="row">
-        <span className="muted">آخرین همگام‌سازی کامل و موفق: {dateTime(latest)} {isStale(latest) ? <Badge tone="warn">قدیمی</Badge> : null}</span>
-        {snapshot.attemptAt ? <span className="muted">آخرین تلاش: {dateTime(snapshot.attemptAt)}</span> : null}
-        {syncError ? <Badge tone="bad">ناموفق</Badge> : null}
-        {compat?.sync.count != null && !syncError ? <span className="muted">{compat.sync.count.toLocaleString("fa-IR")} گروه در پنل</span> : null}
-        {canManage && connection.enabled ? (
-          <button type="button" className="button ghost small" onClick={() => void refresh()} disabled={action.busy} aria-busy={action.busy || undefined}>
-            {action.busy ? "در حال همگام‌سازی…" : "همگام‌سازی گروه‌ها"}
-          </button>
-        ) : null}
-        <HelpTip title="همگام‌سازی گروه‌ها" text="همهٔ صفحه‌های فهرست گروه‌ها از پنل گرفته، اعتبارسنجی و فقط در صورت کامل بودن یک‌جا ذخیره می‌شود. اگر ناموفق باشد گروه‌های ذخیره‌شده دست‌نخورده می‌مانند. گروهی که در همگام‌سازی کامل دیگر نیست از فهرست و انتخابگرها حذف و فقط پلن‌های همان گروه از فروش خارج می‌شوند؛ سابقه، سرویس‌ها و سفارش‌ها حفظ می‌شوند. نسخهٔ پنل فقط ثبت می‌شود." />
-      </div>
-      {syncError ? <Notice>{compatDetail(syncError) ?? "همگام‌سازی ناموفق بود."} گروه‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
-      {action.error ? <Notice>{action.error} داده‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
-      {snapshot.note && active.length ? <Notice tone="warn">{snapshot.note}</Notice> : null}
-      {!connection.enabled ? <p className="muted">اتصال غیرفعال است؛ برای دریافت گروه‌ها و ساخت سرویس ابتدا آن را فعال کنید.</p> : null}
-      <ul className="list-plain">
-        {active.map((group) => (
-          <li key={group.id} className="row">
-            <strong>{group.name}</strong>
-            <span className="muted" dir="ltr">#{group.external_id}</span>
-            <Badge tone={group.enabled ? (snapshot.confirmed ? "good" : "neutral") : "warn"}>{group.enabled ? (snapshot.confirmed ? "فعال" : "فعال (ذخیره‌شده، تأییدنشده)") : "غیرفعال در پنل"}</Badge>
-          </li>
-        ))}
-      </ul>
-      {active.length === 0 ? <p className="muted">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «همگام‌سازی گروه‌ها» را بزنید."}</p> : null}
+      </Region>
       {removed.length ? (
-        <details className="stack">
-          <summary className="row"><strong>حذف‌شده از پنل</strong><Badge tone="warn">{removed.length.toLocaleString("fa-IR")}</Badge></summary>
-          <ul className="list-plain">
+        <Region title="حذف‌شده از پنل" aside={<Pill tone="warn"><bdi dir="ltr">{removed.length}</bdi> گروه</Pill>}>
+          <Ledger label="گروه‌های حذف‌شده از پنل">
             {removed.map((group) => (
-              <li key={group.id} className="stack">
-                <span className="row">
-                  <strong>{group.name}</strong>
-                  <span className="muted" dir="ltr">#{group.external_id}</span>
-                  <span className="muted">از {dateTime(group.removed_at)}</span>
-                </span>
-                <span className="muted">{group.plans.length ? `دیگر قابل فروش نیست چون این گروه در پنل حذف شده: ${group.plans.join("، ")}` : "پلن فعالی به این گروه وصل نیست."}</span>
-              </li>
+              <Row
+                key={group.id}
+                tone="quiet"
+                lead={<DotGlyph name="alert" size={14} className="accent" />}
+                title={<>{group.name} <bdi dir="ltr" className="muted">#{group.external_id}</bdi></>}
+                sub={<>از {dateTime(group.removed_at)} · {group.plans.length ? `دیگر قابل فروش نیست چون این گروه در پنل حذف شده: ${group.plans.join("، ")}` : "پلن فعالی به این گروه وصل نیست."}</>}
+              />
             ))}
-          </ul>
-        </details>
+          </Ledger>
+        </Region>
       ) : null}
     </section>
   );
@@ -246,7 +276,7 @@ function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initi
           }}>
             {slots.map((slot) => (
               <option key={slot.slot} value={slot.slot}>
-                اسلات {slot.slot.toLocaleString("fa-IR")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
+                اسلات {slot.slot.toLocaleString("fa-IR-u-nu-latn")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
               </option>
             ))}
           </select>
@@ -262,8 +292,8 @@ function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initi
       {chosen && !chosen.configured ? <Notice tone="warn">این اسلات روی سرور تنظیم نشده است؛ پیش از استفاده با <code dir="ltr">sudo flexvpn config set-pasarguard --slot {chosen.slot}</code> آن را تنظیم کنید.</Notice> : null}
       {initial ? <p className="muted">نشانی اتصالی که سرویس یا گروه دارد از اینجا تغییر نمی‌کند؛ از «تغییر آدرس پنل» استفاده کنید.</p> : null}
       <div className="row">
-        <button type="submit" className="button small" disabled={action.busy || Boolean(problem) || Boolean(blocking)}>ذخیره</button>
-        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+        <button type="submit" className="btn sm" disabled={action.busy || Boolean(problem) || Boolean(blocking)}>ذخیره</button>
+        <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
       {confirming ? (
         <ConfirmDialog
@@ -299,46 +329,19 @@ function SetupPath({ connections, groups, profiles, canManage, onConnect }: { co
         {steps.map((step, index) => (
           <li key={step.key} className="row">
             <Badge tone={step.done ? "good" : "warn"}>{step.done ? "انجام شده" : "لازم"}</Badge>
-            <span>{(index + 1).toLocaleString("fa-IR")}. {text[step.key]}</span>
+            <span>{(index + 1).toLocaleString("fa-IR-u-nu-latn")}. {text[step.key]}</span>
           </li>
         ))}
         <li className="row">
           <Badge>بعد</Badge>
-          <span>۴. انتخاب پروفایل در <Link href="/catalog">نسخهٔ پلن</Link> یا <Link href="/test-offers">پلن تست</Link></span>
+          <span>4. انتخاب پروفایل در <Link href="/catalog">نسخهٔ پلن</Link> یا <Link href="/test-offers">پلن تست</Link></span>
         </li>
       </ol>
-      {!steps[0].done && canManage ? <div className="row"><button type="button" className="button small" onClick={onConnect}>افزودن اتصال</button></div> : null}
+      {!steps[0].done && canManage ? <div className="row"><button type="button" className="btn sm" onClick={onConnect}>افزودن اتصال</button></div> : null}
     </section>
   );
 }
 
-function UncertainOperations() {
-  const { status, data, reload } = useLoad<Operation[]>("/api/admin/providers/operations?status=uncertain&limit=50");
-  return (
-    <section className="card list" id="operations" aria-labelledby="ops-title">
-      <div className="section-head">
-        <h2 id="ops-title">عملیات نامطمئن روی پنل <HelpTip title="عملیات نامطمئن" text="نتیجهٔ این عملیات روی پنل معلوم نیست؛ تا بررسی و تطبیق، تکرار نمی‌شوند و سرویس در همان وضعیت قبلی می‌ماند." /></h2>
-        <button type="button" className="button ghost small" onClick={reload} disabled={status === "loading"}>تازه‌سازی</button>
-      </div>
-      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
-        {data && data.length === 0 ? <p className="muted">عملیات نامطمئنی وجود ندارد.</p> : (
-          <ul>
-            {data?.map((operation) => (
-              <li key={operation.id} className="row-item">
-                <Link className="item-link" href={`/services/${operation.subscription_id}`}>
-                  <strong>{OPERATION_TYPES[operation.operation_type] ?? operation.operation_type}</strong>
-                  <span className="muted">سرویس مربوط</span>
-                </Link>
-                <span className="muted">{dateTime(operation.created_at)}</span>
-                {operation.error_code ? <code dir="ltr">{operation.error_code}</code> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </LoadGate>
-    </section>
-  );
-}
 
 function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { initial?: Profile; connections: Connection[]; groups: Group[]; onSaved: () => void; onCancel: () => void }) {
   const action = useAction();
@@ -381,8 +384,8 @@ function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { init
       <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> فعال برای ساخت سرویس جدید</label>
       <Field label="ترتیب نمایش"><input dir="ltr" inputMode="numeric" value={form.order} onChange={(e) => setForm({ ...form, order: e.target.value })} /></Field>
       <div className="row">
-        <button type="submit" className="button small" disabled={action.busy || !form.label.trim() || !form.group || order === null}>ذخیره</button>
-        <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+        <button type="submit" className="btn sm" disabled={action.busy || !form.label.trim() || !form.group || order === null}>ذخیره</button>
+        <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
       {confirming ? (
         <ConfirmDialog
@@ -411,6 +414,8 @@ export default function Providers() {
   const [editing, setEditing] = useState<Profile | "new" | null>(null);
   const [connectionEditing, setConnectionEditing] = useState<Connection | "new" | null>(null);
   const canManage = profile.permissions.includes("providers.manage");
+  const [selected, setSelected] = useState<string | null>(null);
+  const current = connections.data?.find((item) => item.id === selected) ?? connections.data?.find((item) => item.state === "primary") ?? connections.data?.[0];
   const removedGroups = new Set((compatibility.data ?? []).flatMap((item) => item.removed_groups.map((group) => group.id)));
 
   const loadGroups = useCallback(async (items: Connection[]) => {
@@ -424,7 +429,16 @@ export default function Providers() {
 
   return (
     <>
-      <h1>سرویس‌دهنده (پاسارگارد)</h1>
+      <Masthead
+        title="سرویس‌دهنده (پاسارگارد)"
+        lede="پنل‌های پاسارگارد، سازگاری API و گروه‌های هر پنل، پروفایل‌های ساخت سرویس و عملیات روی پنل. کلید API هرگز در این صفحه وارد یا نمایش داده نمی‌شود."
+        actions={canManage && connectionEditing === null && connections.data?.length ? (
+          <>
+            <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> نمایش اتصال‌های بایگانی</label>
+            <button type="button" className="btn" onClick={() => setConnectionEditing("new")}><Icon name="plus" size={18} />افزودن اتصال دیگر (پنل جدید)</button>
+          </>
+        ) : null}
+      />
       <LoadGate status={connections.status === "ready" && !connections.data ? "loading" : connections.status} onRetry={connections.reload}>
         <div className="stack">
           {connections.data && profiles.data ? (
@@ -442,12 +456,6 @@ export default function Providers() {
                 onCancel={() => setConnectionEditing(null)}
               />
             </Panel>
-          ) : null}
-          {canManage && connectionEditing === null && connections.data?.length ? (
-            <div className="row">
-              <button type="button" className="button ghost small" onClick={() => setConnectionEditing("new")}>افزودن اتصال دیگر (پنل جدید)</button>
-              <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> نمایش اتصال‌های بایگانی</label>
-            </div>
           ) : null}
           {acting?.action === "endpoint" ? (
             <EndpointDialog connection={acting.connection} slots={slots.data ?? []} onDone={() => { setActing(null); connections.reload(); }} onCancel={() => setActing(null)} />
@@ -478,43 +486,62 @@ export default function Providers() {
               onCancel={() => setActing(null)}
             />
           ) : null}
-          {connections.data?.map((connection) => (
+          {current ? (
+            <div className="bankdesk">
+              <div className="bank-index" role="tablist" aria-label="پنل‌های پاسارگارد">
+                {(connections.data ?? []).map((connection) => (
+                  <button key={connection.id} type="button" role="tab" className="bank-tab" aria-selected={connection.id === current.id} onClick={() => setSelected(connection.id)}>
+                    <strong><span className={`state-dot${connection.state === "primary" ? "" : " off"}`} aria-hidden="true" />{connection.name}</strong>
+                    <small>{connectionState(connection.state).text}</small>
+                  </button>
+                ))}
+              </div>
             <GroupsBlock
-              key={connection.id}
-              connection={connection}
-              groups={groups.filter((group) => group.provider_connection_id === connection.id)}
-              compat={compatibility.data?.find((item) => item.connection_id === connection.id)}
+              key={current.id}
+              connection={current}
+              groups={groups.filter((group) => group.provider_connection_id === current.id)}
+              compat={compatibility.data?.find((item) => item.connection_id === current.id)}
               canManage={canManage}
               onRefreshed={() => { if (connections.data) void loadGroups(connections.data); compatibility.reload(); }}
-              onEdit={() => setConnectionEditing(connection)}
-              onAction={(action) => setActing({ connection, action })}
+              onEdit={() => setConnectionEditing(current)}
+              onAction={(action) => setActing({ connection: current, action })}
             />
-          ))}
-          {canManage ? <CutoverHolds canDecide={profile.permissions.includes("subscriptions.manage")} /> : null}
-          <section className="card stack">
-            <div className="section-head">
-              <h2>پروفایل‌های ساخت سرویس</h2>
-              {canManage && connections.data?.length ? <button type="button" className="button small" onClick={() => setEditing("new")}>پروفایل جدید</button> : null}
             </div>
+          ) : null}
+          {canManage ? <CutoverHolds canDecide={profile.permissions.includes("subscriptions.manage")} /> : null}
+          <Region title="پروفایل‌های ساخت سرویس" aside={canManage && connections.data?.length ? <button type="button" className="btn sm" onClick={() => setEditing("new")}>پروفایل جدید</button> : null}>
             <LoadGate status={profiles.status === "ready" && !profiles.data ? "loading" : profiles.status} onRetry={profiles.reload}>
-              <ul className="list-plain">
-                {profiles.data?.map((item) => {
-                  const group = groups.find((entry) => entry.id === item.provider_group_id);
-                  return (
-                    <li key={item.id} className="row">
-                      <strong>{item.label}</strong>
-                      <span className="muted">{group ? group.name : "بدون گروه"}</span>
-                      {group && removedGroups.has(group.id) ? <Badge tone="warn">گروه در پنل حذف شده</Badge> : null}
-                      <Badge tone={item.enabled ? "good" : "warn"}>{item.enabled ? "فعال" : "غیرفعال"}</Badge>
-                      {canManage ? <button type="button" className="button ghost small" onClick={() => setEditing(item)}>ویرایش</button> : null}
-                    </li>
-                  );
-                })}
-              </ul>
-              {profiles.data?.length === 0 ? <p className="muted">پروفایلی ساخته نشده است.</p> : null}
+              {profiles.data?.length ? (
+                <Ledger label="پروفایل‌های ساخت سرویس">
+                  {profiles.data.map((item) => {
+                    const group = groups.find((entry) => entry.id === item.provider_group_id);
+                    const panel = connections.data?.find((entry) => entry.id === item.provider_connection_id);
+                    return (
+                      <Row
+                        key={item.id}
+                        lead={<Icon name="services" size={18} />}
+                        title={item.label}
+                        sub={`${panel ? `${panel.name} · ` : ""}${group ? group.name : "بدون گروه"}`}
+                        status={
+                          <>
+                            {group && removedGroups.has(group.id) ? <Pill tone="warn">گروه در پنل حذف شده</Pill> : null}
+                            <Pill tone={item.enabled ? "good" : "warn"}>{item.enabled ? "فعال" : "غیرفعال"}</Pill>
+                          </>
+                        }
+                        trail={canManage ? <button type="button" className="btn ghost sm" onClick={() => setEditing(item)}>ویرایش</button> : null}
+                      />
+                    );
+                  })}
+                </Ledger>
+              ) : null}
+              {profiles.data?.length === 0 ? <EmptyLine glyph="dot">پروفایلی ساخته نشده است.</EmptyLine> : null}
             </LoadGate>
-          </section>
-          <UncertainOperations />
+          </Region>
+          <ProviderOperations
+            id="operations"
+            title="عملیات روی پنل"
+            help={{ title: "عملیات نامطمئن", text: "هر عملیات روی پنل (ساخت، تمدید، غیرفعال/فعال‌سازی، تعویض لینک) با وضعیتش. نتیجهٔ عملیات «نامطمئن» روی پنل معلوم نیست؛ تا بررسی و تطبیق تکرار نمی‌شود و سرویس در همان وضعیت قبلی می‌ماند. «سابقهٔ رویدادها» مراحل هر عملیات را نشان می‌دهد." }}
+          />
           {editing && connections.data ? (
             <Panel onClose={() => setEditing(null)}>
             <ProfileForm

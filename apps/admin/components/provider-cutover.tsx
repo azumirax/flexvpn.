@@ -57,7 +57,8 @@ export function EndpointDialog({ connection, slots, onDone, onCancel }: { connec
         </>
       }
       confirmLabel="بررسی و تغییر آدرس"
-      busy={action.busy || !valid}
+      busy={action.busy}
+      disabled={!valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -109,7 +110,8 @@ export function PrimaryDialog({ connection, onDone, onCancel }: { connection: Cu
       }
       confirmLabel="انتخاب برای سرویس‌های جدید"
       danger
-      busy={action.busy || !ready}
+      busy={action.busy}
+      disabled={!ready}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -160,7 +162,8 @@ export function PlanCopyDialog({ connection, profiles, onCancel }: { connection:
         </>
       }
       confirmLabel="کپی پلن‌های انتخاب‌شده"
-      busy={action.busy || !profileId || picked.length === 0}
+      busy={action.busy}
+      disabled={!profileId || picked.length === 0}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -182,9 +185,9 @@ export function PlanCopyDialog({ connection, profiles, onCancel }: { connection:
                   <input type="checkbox" disabled={already} checked={picked.includes(item.product_id)} onChange={(e) => toggle(item.product_id, e.target.checked)} />
                   <strong>{item.name}</strong> <span className="muted">{item.category}</span>
                 </label>
-                <span className="muted">{formatBytes(item.traffic_bytes)} · {item.duration_days.toLocaleString("fa-IR")} روز · {formatTomanExact(item.selling_price_rials)}</span>
+                <span className="muted">{formatBytes(item.traffic_bytes)} · {item.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز · {formatTomanExact(item.selling_price_rials)}</span>
                 {already ? <Badge>قبلاً کپی شده: {item.copied_to.join("، ")}</Badge> : null}
-                {item.reseller_prices ? <Badge tone="warn">{item.reseller_prices.toLocaleString("fa-IR")} قیمت نماینده کپی نمی‌شود</Badge> : null}
+                {item.reseller_prices ? <Badge tone="warn">{item.reseller_prices.toLocaleString("fa-IR-u-nu-latn")} قیمت نماینده کپی نمی‌شود</Badge> : null}
                 {item.stock_managed ? <Badge tone="warn">موجودی کپی نمی‌شود</Badge> : null}
               </li>
             );
@@ -232,13 +235,14 @@ function HoldDecision({ hold, onDone, onCancel }: { hold: Hold; onDone: () => vo
       title={`تصمیم دربارهٔ سفارش «${hold.plan}»`}
       summary={
         <>
-          <p>این سفارش پیش از تعویض پنل روی «{hold.connection}» ثبت و پرداخت شده ولی تحویل نشده است: {formatBytes(hold.traffic_bytes)} · {hold.duration_days.toLocaleString("fa-IR")} روز · {formatTomanExact(hold.amount_rial)}{hold.kind !== "purchase" ? " (تمدید سرویس قبلی)" : ""}.</p>
+          <p>این سفارش پیش از تعویض پنل روی «{hold.connection}» ثبت و پرداخت شده ولی تحویل نشده است: {formatBytes(hold.traffic_bytes)} · {hold.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز · {formatTomanExact(hold.amount_rial)}{hold.kind !== "purchase" ? " (تمدید سرویس قبلی)" : ""}.</p>
           <p className="muted">تحویل فقط یک بار و به‌صورت یک سرویس جدید روی پنل فعلی انجام می‌شود؛ پرداخت، قیمت و سوابق سفارش اصلی تغییر نمی‌کنند و هزینهٔ دیگری گرفته نمی‌شود.</p>
         </>
       }
       confirmLabel={release ? "ارسال به مسیر بازپرداخت" : "تحویل روی پنل جدید"}
       danger={release}
-      busy={action.busy || !valid}
+      busy={action.busy}
+      disabled={!valid}
       error={action.error}
       onConfirm={() => void submit()}
       onCancel={onCancel}
@@ -251,7 +255,7 @@ function HoldDecision({ hold, onDone, onCancel }: { hold: Hold; onDone: () => vo
               <option value="">انتخاب کنید…</option>
               {options.data?.map((item) => (
                 <option key={`${item.product_id}:${item.profile_id}`} value={`${item.product_id}:${item.profile_id}`}>
-                  {item.category_name} · {item.plan_name} · {formatBytes(item.traffic_bytes)} · {item.duration_days.toLocaleString("fa-IR")} روز · {item.profile_label}
+                  {item.category_name} · {item.plan_name} · {formatBytes(item.traffic_bytes)} · {item.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز · {item.profile_label}
                 </option>
               ))}
             </select>
@@ -296,7 +300,7 @@ export function CutoverHolds({ canDecide }: { canDecide: boolean }) {
               {hold.kind !== "purchase" ? <Badge tone="warn">تمدید</Badge> : null}
               <Badge tone={hold.state === "held" ? "warn" : "neutral"}>{HOLD_STATE[hold.state] ?? hold.state}</Badge>
               {hold.subscription_id ? <Link href={`/services/${hold.subscription_id}`}>سرویس تحویل‌شده</Link> : null}
-              {canDecide && hold.state === "held" ? <button type="button" className="button small" onClick={() => setDeciding(hold)}>تصمیم</button> : null}
+              {canDecide && hold.state === "held" ? <button type="button" className="btn sm" onClick={() => setDeciding(hold)}>تصمیم</button> : null}
             </li>
           ))}
         </ul>

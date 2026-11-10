@@ -42,12 +42,12 @@ export default function Inventory() {
                   </Link>
                   <span>
                     {row.limited ? (
-                      <Badge tone={row.available === 0 ? "bad" : "good"}>{row.available === 0 ? "تمام شده" : `موجود: ${row.available.toLocaleString("fa-IR")}`}</Badge>
+                      <Badge tone={row.available === 0 ? "bad" : "good"}>{row.available === 0 ? "تمام شده" : `موجود: ${row.available.toLocaleString("fa-IR-u-nu-latn")}`}</Badge>
                     ) : (
                       <Badge>نامحدود</Badge>
                     )}
                   </span>
-                  <span className="muted">رزرو {row.reserved.toLocaleString("fa-IR")} · مصرف‌شده {row.consumed.toLocaleString("fa-IR")}</span>
+                  <span className="muted">رزرو {row.reserved.toLocaleString("fa-IR-u-nu-latn")} · مصرف‌شده {row.consumed.toLocaleString("fa-IR-u-nu-latn")}</span>
                   <span className="muted">{row.limited && row.count_renewals ? "تمدید هم می‌شمارد" : ""}</span>
                 </li>
               ))}

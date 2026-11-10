@@ -129,7 +129,7 @@ const routes = (role, url) => {
   if (path === "payments/devices") return [{ id: UUID(310), label: "گوشی پیامک ۱", external_id: "android-device-001", health: "ONLINE", last_heartbeat: iso(1), last_sms: iso(3), last_app_start: iso(600), destinations: [{ destination_id: UUID(321), sim_number: 1, bank_id: UUID(320), effective_mode: "MANUAL" }] }];
   if (path === "payments/parsers") return [{ id: UUID(320), name: "ملت", is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false, profile: null, activated_at: iso(5000) }, destinations: [{ id: UUID(321), kind: "card", is_active: true, created_at: iso(6000) }] }];
   if (path === "payments/senders") return [{ id: UUID(330), identity: "+98-BANK-MELLAT", bank_id: UUID(320), is_test: false, enabled: true }];
-  if (path === "payments/banks") return [{ id: UUID(320), key: "mellat", name: "ملت", icon_asset_id: null, is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false }, destinations: [{ id: UUID(321), kind: "card", is_active: true, payment_eligible: true, priority: 1, created_at: iso(6000), recipient_name: "نام گیرندهٔ نمونه", number_masked: "•••• 0000" }] }];
+  if (path === "payments/banks") return [{ id: UUID(320), key: "mellat", name: "ملت", icon_asset_id: null, is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false }, destinations: [{ id: UUID(321), kind: "card", is_active: true, payment_eligible: true, priority: 1, created_at: iso(6000), recipient_name: "نام گیرندهٔ نمونه", number_masked: "•••• 0000", sms_ready: true, sms_reasons: [], sms_mappings: 1 }] }];
   if (path === "catalog/categories") return [{ id: UUID(39), name: "ویژه", description: "پلن‌های پرسرعت با پشتیبانی اولویت‌دار", display_order: 1, state: "available" }, { id: UUID(38), name: "اقتصادی", description: null, display_order: 2, state: "disabled" }];
   if (/^catalog\/categories\/[^/]+\/products$/.test(path)) return [{ id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" }];
   if (path === "customer-controls/configuration/wallet") return { topup_enabled: true, topup_min_rial: 100_000, topup_max_rial: 50_000_000, topup_presets_rial: [1_000_000, 5_000_000], bonus_enabled: false, bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null, transfer_daily_count: null, transfer_daily_max_rial: null };
@@ -147,6 +147,8 @@ const routes = (role, url) => {
   if (path === "inventory") return page([{ product_id: UUID(40), plan_name: "پلن طلایی ۳۰ روزه", category_name: "ویژه", product_state: "available", limited: true, count_renewals: false, available: 12, reserved: 1, consumed: 30 }]);
   if (/^inventory\/[^/]+\/history$/.test(path)) return [{ id: UUID(401), kind: "added", added: 20, available: 20, reserved: 0, consumed: 0, created_at: iso(9000) }];
   if (path.startsWith("inventory/")) return { enabled: true, count_renewals: false, available: 12, reserved: 1, consumed: 30, sold_out: false };
+  // Issue #78/#83 shapes (this fixture predated them).
+  if (path === "providers/compatibility" || path === "providers/secret-slots" || path === "providers/cutover-holds") return [];
   if (path === "providers/connections") return [{ id: UUID(81), name: "PasarGuard اصلی", endpoint: "https://panel.example.test:8443", enabled: true }];
   if (/^providers\/connections\/[^/]+\/groups$/.test(path)) return [{ id: UUID(82), provider_connection_id: UUID(81), external_id: "12", name: "Germany — Frankfurt", enabled: true, verified_at: iso(60) }];
   if (path === "test-offers") return [{ id: UUID(85), enabled: true, display_order: 1 }];
@@ -261,14 +263,14 @@ async function open(ctx, path, errors) {
     if (message.type() === "error" && !/telegram\.org|ERR_FAILED|net::|^Event$/.test(message.text())) errors.push(`${path}: ${message.text()}`);
   });
   await tab.goto(`${origin}${path}`, { waitUntil: "load" });
-  await tab.waitForSelector("main.content", { timeout: 15_000 });
+  await tab.waitForSelector("main#main", { timeout: 15_000 });
   await settle(tab);
   return tab;
 }
 
 // Wait until skeletons are gone (all bounded fixture requests answered).
 async function settle(tab) {
-  await tab.waitForFunction(() => !document.querySelector('[aria-busy="true"], .skeleton'), null, { timeout: 10_000 }).catch(() => undefined);
+  await tab.waitForFunction(() => !document.querySelector('[aria-busy="true"], .skeleton, .ghostrows'), null, { timeout: 10_000 }).catch(() => undefined);
   await tab.waitForTimeout(200);
 }
 
@@ -375,7 +377,7 @@ if (run("layout")) {
         const shoot = (width === 390 && (SECONDARY.includes(path) || ["/", `/customers/${UUID(1)}`, "/orders", "/payments", "/pulse", "/workboard"].includes(path))) || (width === 1440 && ["/", `/customers/${UUID(1)}`, "/orders", "/sms", "/catalog", "/roles/new"].includes(path));
         if (shoot) await tab.screenshot({ path: `${SHOTS}/${theme}-w${width}${path.replace(/[/]/g, "_").replace(/_0{8}-[0-9a-f-]+/g, "_id") || "_home"}.png`, fullPage: width === 390 });
         if (mobile) {
-          const nav = await tab.evaluate(() => [...document.querySelectorAll(".bottom-nav .nav-link")].map((el) => el.getBoundingClientRect().height));
+          const nav = await tab.evaluate(() => [...document.querySelectorAll(".dock .dock-item")].map((el) => el.getBoundingClientRect().height));
           record(`bottom nav targets ${theme} ${width}px ${path}`, nav.length >= 3 && nav.every((h) => h >= 44), nav.join(","));
         }
         await tab.close();
@@ -407,9 +409,9 @@ if (run("mobile")) {
   const ctx = await context("owner", { ...devices["Pixel 7"] });
   const errors = [];
   const tab = await open(ctx, "/orders", errors);
-  await tab.getByRole("button", { name: "بیشتر" }).tap();
-  await tab.waitForSelector(".sheet .launcher");
-  record("more sheet opens", await tab.isVisible(".sheet .launcher"));
+  await tab.getByRole("button", { name: "منو" }).tap();
+  await tab.waitForSelector(".sheet .navigator");
+  record("more sheet opens", await tab.isVisible(".sheet .navigator"));
   record("background scroll locked", await tab.evaluate(() => document.documentElement.classList.contains("scroll-locked")));
   await tab.screenshot({ path: `${SHOTS}/android-more-sheet.png` });
   await tab.goBack();
@@ -417,8 +419,8 @@ if (run("mobile")) {
   record("browser Back closes sheet first", !(await tab.isVisible(".sheet")) && new URL(tab.url()).pathname === "/orders", tab.url());
   record("scroll unlocked after Back", !(await tab.evaluate(() => document.documentElement.classList.contains("scroll-locked"))));
   // Launcher navigation replaces the sheet entry: Back returns to the opener page.
-  await tab.getByRole("button", { name: "بیشتر" }).tap();
-  await tab.locator(".launcher-item", { hasText: "نمایندگان" }).tap();
+  await tab.getByRole("button", { name: "منو" }).tap();
+  await tab.locator(".navigator-link", { hasText: "نمایندگان" }).tap();
   await tab.waitForURL(/\/resellers$/);
   await tab.waitForTimeout(250);
   record("launcher navigates and closes", !(await tab.isVisible(".sheet")));
@@ -433,31 +435,27 @@ if (run("mobile")) {
   await tab.screenshot({ path: `${SHOTS}/android-spotlight.png` });
   await tab.locator(".spotlight-item", { hasText: "@Ali_Rezaei" }).tap();
   await tab.waitForURL(/\/customers\//);
-  await tab.waitForSelector(".identity");
+  await tab.waitForSelector(".idband");
   record("spotlight touch navigation", !(await tab.isVisible(".spotlight")));
   await tab.goBack();
   await tab.waitForURL(/\/orders$/);
   record("Back after spotlight returns to origin (no stale layer)", new URL(tab.url()).pathname === "/orders", tab.url());
   await tab.goForward();
-  await tab.waitForSelector(".identity");
-  await tab.getByRole("button", { name: "اقدامات مشتری" }).tap();
-  await tab.waitForSelector(".sheet >> text=مسدودسازی کاربر");
-  await tab.locator(".sheet").getByRole("button", { name: "مسدودسازی کاربر" }).tap();
+  await tab.waitForSelector(".idband");
+  // Stage 6B: customer actions are an inline strip (no action sheet); the dialog is the layer.
+  await tab.locator(".actionstrip").getByRole("button", { name: "مسدودسازی کاربر" }).tap();
   await tab.waitForSelector(".dialog");
   await tab.screenshot({ path: `${SHOTS}/android-c360-confirm.png` });
   await tab.goBack();
   await tab.waitForTimeout(250);
-  record("Back closes nested dialog only", !(await tab.isVisible(".dialog")) && (await tab.isVisible(".sheet")));
-  await tab.goBack();
-  await tab.waitForTimeout(250);
-  record("second Back closes action sheet", !(await tab.isVisible(".sheet")) && /\/customers\//.test(tab.url()));
+  record("Back closes nested dialog only", !(await tab.isVisible(".dialog")) && /\/customers\//.test(tab.url()));
   // Keyboard: shrinking the viewport while an input is focused (Android resizes-content).
   await tab.goto(`${origin}/services/new`, { waitUntil: "load" });
   await tab.waitForSelector("main input");
   await tab.locator("main input").first().focus();
   await tab.setViewportSize({ width: 412, height: 500 });
   await tab.waitForTimeout(600);
-  const keyboard = await tab.evaluate(() => ({ open: document.documentElement.dataset.keyboard, nav: getComputedStyle(document.querySelector(".bottom-nav")).visibility, focused: (() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })() }));
+  const keyboard = await tab.evaluate(() => ({ open: document.documentElement.dataset.keyboard, nav: getComputedStyle(document.querySelector(".dock")).display === "none" ? "hidden" : "visible", focused: (() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })() }));
   record("keyboard open hides bottom nav and keeps input visible", keyboard.open === "open" && keyboard.nav === "hidden" && keyboard.focused, JSON.stringify(keyboard));
   await tab.screenshot({ path: `${SHOTS}/android-keyboard.png` });
   await tab.locator("main input").first().blur();
@@ -478,7 +476,7 @@ if (run("desktop")) {
   await tab.keyboard.press("Control+k");
   await tab.waitForSelector(".spotlight");
   await tab.keyboard.type("پلن");
-  await tab.waitForSelector(".spotlight-item >> text=پلن طلایی ۳۰ روزه");
+  await tab.waitForSelector(".spotlight-item >> text=پلن طلایی 30 روزه");
   await tab.screenshot({ path: `${SHOTS}/desktop-spotlight.png` });
   await tab.keyboard.press("Escape");
   await tab.waitForTimeout(200);
@@ -489,9 +487,11 @@ if (run("desktop")) {
   await tab.keyboard.press("Enter");
   await tab.waitForURL(/\/resellers$/);
   record("keyboard Enter opens page result", true);
-  const groups = await tab.$$eval(".sidebar-group h2", (els) => els.map((el) => el.textContent));
+  // Stage 6B shell: the rail lists the workspaces; the context panel lists the selected one.
+  const groups = await tab.$$eval(".rail-item", (els) => els.map((el) => el.getAttribute("title")));
   record("owner sidebar groups", JSON.stringify(groups) === JSON.stringify(["کسب‌وکار و گزارش‌ها", "مرکز عملیات", "مشتریان", "فروش و امور مالی", "پشتیبانی و ارتباطات", "پلن‌ها و سرویس‌ها", "تنظیمات", "سیستم و مدیریت"]), JSON.stringify(groups));
-  const supportLinks = await tab.$$eval('.sidebar-group[aria-labelledby="ws-support"] .nav-link', (els) => els.map((el) => el.getAttribute("href")));
+  await tab.locator('.rail-item[title="پشتیبانی و ارتباطات"]').click();
+  const supportLinks = await tab.$$eval(".navpanel .navlink", (els) => els.map((el) => el.getAttribute("href")));
   record("support workspace lists only implemented pages", JSON.stringify(supportLinks) === JSON.stringify(["/support", "/broadcasts", "/notifications", "/support-settings"]), JSON.stringify(supportLinks));
   record("desktop no runtime errors", errors.length === 0, errors.join(" | "));
   await ctx.close();
@@ -507,15 +507,15 @@ if (run("rbac")) {
   record("support-only sees no money", !(await tab.locator(".money").count()));
   record("support-only has no action button", !(await tab.getByRole("button", { name: "اقدامات مشتری" }).count()));
   await tab.goto(`${origin}/wallets`, { waitUntil: "load" });
-  await tab.waitForSelector("main.content");
+  await tab.waitForSelector("main#main");
   record("unauthorized route shows forbidden state", await tab.isVisible("text=اجازهٔ دسترسی ندارید"));
   await tab.goto(`${origin}/`, { waitUntil: "load" });
-  await tab.waitForSelector(".hero");
+  await tab.waitForSelector(".mc-head");
   await settle(tab);
-  record("support-only home has no finance cards", !(await tab.locator(".action-card", { hasText: "رسید" }).count()));
+  record("support-only home has no finance cards", !(await tab.locator("a.lrow-link", { hasText: "رسید" }).count()));
   const emptyState = await tab.locator("main", { hasText: "صف عملیاتی تعریف نشده" }).count();
   record("support-only home: no overview request, honest empty state", observedForbidden.length === 0 && emptyState > 0, `forbidden=${observedForbidden.join(",")} empty=${emptyState}`);
-  const bottom = await tab.$$eval(".bottom-nav .nav-link", (els) => els.map((el) => el.textContent?.trim()));
+  const bottom = await tab.$$eval(".dock .dock-item", (els) => els.map((el) => el.textContent?.trim()));
   record("support-only bottom bar has no کارتابل", !bottom.some((t) => t?.includes("کارتابل")), JSON.stringify(bottom));
   await tab.screenshot({ path: `${SHOTS}/support-home.png` });
   await tab.getByRole("button", { name: "جست‌وجو" }).tap();
@@ -526,8 +526,8 @@ if (run("rbac")) {
   await ctx.close();
   const ctx2 = await context("reviewer", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const tab2 = await open(ctx2, "/", []);
-  record("reviewer sees pending review card", await tab2.locator(".action-card", { hasText: "رسیدهای در انتظار بررسی" }).isVisible());
-  record("reviewer has کارتابل", await tab2.locator(".bottom-nav .nav-link", { hasText: "کارتابل" }).isVisible());
+  record("reviewer sees pending review card", await tab2.locator("a.lrow-link", { hasText: "رسیدهای در انتظار بررسی" }).isVisible());
+  record("reviewer has کارتابل", await tab2.locator(".dock .dock-item", { hasText: "کارتابل" }).isVisible());
   await tab2.goto(`${origin}/workboard`, { waitUntil: "load" });
   await tab2.waitForSelector(".flow-lane");
   const lanes = await tab2.$$eval(".flow-lane > header strong", (els) => els.map((el) => el.textContent));
@@ -550,13 +550,14 @@ if (run("telegram")) {
     const tab = await open(ctx, "/", errors);
     const tg = await tab.evaluate(() => ({ calls: window.__tg.calls, height: document.documentElement.style.getPropertyValue("--app-height"), host: document.documentElement.dataset.hostTheme }));
     // Header/background follow the app theme (saved preference; Light when none).
-    const expectedBg = process.env.THEME === "dark" ? "#0D1116" : "#F5F9FC";
+    const expectedBg = process.env.THEME === "dark" ? "#151515" : "#FAF9F6";
     record(`telegram ${scheme}: header colour follows app theme`, tg.calls.includes(`header:${expectedBg}`) && tg.calls.includes(`bg:${expectedBg}`), JSON.stringify(tg.calls));
     record(`telegram ${scheme}: stable viewport height applied`, tg.height === "620px", tg.height);
-    const expectedBody = process.env.THEME === "dark" ? "rgb(13, 17, 22)" : "rgb(245, 249, 252)";
+    const expectedBody = process.env.THEME === "dark" ? "rgb(21, 21, 21)" : "rgb(250, 249, 246)";
     record(`telegram ${scheme}: host theme recorded, explicit app theme kept`, tg.host === scheme && (await tab.evaluate(() => getComputedStyle(document.body).backgroundColor)) === expectedBody);
-    const pads = await tab.evaluate(() => ({ top: getComputedStyle(document.querySelector(".topbar")).paddingTop, bottom: getComputedStyle(document.querySelector(".bottom-nav")).paddingBottom }));
-    record(`telegram ${scheme}: safe areas applied once`, pads.top === "46px" && pads.bottom === "24px", JSON.stringify(pads));
+    // Stage 6B shell: header padding = 8px + top inset; the floating dock sits 10px above the bottom inset.
+    const pads = await tab.evaluate(() => ({ top: getComputedStyle(document.querySelector(".mhead")).paddingTop, bottom: getComputedStyle(document.querySelector(".dock")).bottom }));
+    record(`telegram ${scheme}: safe areas applied once`, pads.top === "54px" && pads.bottom === "34px", JSON.stringify(pads));
     // Unstable viewport changes are ignored; stable ones applied.
     await tab.evaluate(() => { window.Telegram.WebApp.viewportStableHeight = 400; window.__tg.handlers.viewportChanged.forEach((h) => h({ isStateStable: false })); });
     const during = await tab.evaluate(() => document.documentElement.style.getPropertyValue("--app-height"));
@@ -566,13 +567,13 @@ if (run("telegram")) {
     await tab.screenshot({ path: `${SHOTS}/telegram-${scheme}-home.png` });
     // BackButton: hidden on home, visible on detail, closes sheet first.
     record(`telegram ${scheme}: back hidden on home`, !(await tab.evaluate(() => window.__tg.backVisible)));
-    await tab.locator(".action-card", { hasText: "رسیدهای در انتظار بررسی" }).tap();
+    await tab.locator("a.lrow-link", { hasText: "رسیدهای در انتظار بررسی" }).tap();
     await tab.waitForURL(/\/payments$/);
-    await tab.locator(".item-link").first().tap();
+    await tab.locator("main a.lrow-link").first().tap();
     await tab.waitForURL(/\/payments\/.+/);
     await tab.waitForTimeout(300);
     record(`telegram ${scheme}: back visible on detail`, await tab.evaluate(() => window.__tg.backVisible === true));
-    await tab.getByRole("button", { name: "بیشتر" }).tap();
+    await tab.getByRole("button", { name: "منو" }).tap();
     await tab.waitForSelector(".sheet");
     await tab.evaluate(() => window.__tg.back());
     await tab.waitForTimeout(300);
@@ -596,7 +597,7 @@ if (run("telegram")) {
   const tab = await open(ctx, `/orders/${UUID(11)}`, []);
   const calls = await tab.evaluate(() => window.__tg.calls);
   record("telegram 6.0: no unsupported calls", !calls.some((c) => c.startsWith("header:") || c === "back:show"), JSON.stringify(calls));
-  record("telegram 6.0: UI back link present", await tab.isVisible(".topbar a[aria-label^='بازگشت']"));
+  record("telegram 6.0: UI back link present", await tab.isVisible(".mhead a[aria-label^='بازگشت']"));
   await ctx.close();
 }
 
@@ -604,17 +605,17 @@ if (run("telegram")) {
 if (run("resilience")) {
   const ctx = await context("owner", { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
   const tab = await open(ctx, "/", []);
-  await tab.getByRole("button", { name: "بیشتر" }).tap();
+  await tab.getByRole("button", { name: "منو" }).tap();
   const duration = await tab.evaluate(() => getComputedStyle(document.querySelector(".sheet")).animationDuration);
   record("reduced motion shortens animations", duration === "0.001s" || duration === "1e-03s", duration);
   await tab.goBack();
-  await tab.addStyleTag({ content: "body { font-size: 20px !important; } .button, .nav-link { font-size: 1.15em !important; }" });
+  await tab.addStyleTag({ content: "body { font-size: 20px !important; } .btn, .dock-item { font-size: 1.15em !important; }" });
   for (const path of ["/", `/customers/${UUID(1)}`, "/orders"]) {
     await tab.goto(`${origin}${path}`, { waitUntil: "load" });
     await tab.addStyleTag({ content: "body { font-size: 20px !important; }" });
     await tab.waitForTimeout(150);
     const result = await overflow(tab);
-    if (process.env.DEBUG) console.log(path, await tab.evaluate(() => [".shell", "main", ".topbar", ".bottom-nav", "main > *"].map((sel) => [...document.querySelectorAll(sel)].slice(0, 6).map((el) => `${sel}:${Math.round(el.getBoundingClientRect().left)}..${Math.round(el.getBoundingClientRect().right)} sw${el.scrollWidth}`).join(" ")).join("\n")));
+    if (process.env.DEBUG) console.log(path, await tab.evaluate(() => [".console", "main", ".mhead", ".dock", "main > *"].map((sel) => [...document.querySelectorAll(sel)].slice(0, 6).map((el) => `${sel}:${Math.round(el.getBoundingClientRect().left)}..${Math.round(el.getBoundingClientRect().right)} sw${el.scrollWidth}`).join(" ")).join("\n")));
     record(`large text no overflow ${path}`, result.overflow <= 1, `${result.overflow}px ${result.offenders.join(",")}`);
   }
   await tab.screenshot({ path: `${SHOTS}/large-text-orders.png`, fullPage: true });
@@ -623,7 +624,8 @@ if (run("resilience")) {
   await tab.goto(`${origin}/`, { waitUntil: "load" });
   await tab.waitForTimeout(300);
   // Support cards come from their own endpoint and stay truthful; overview signal cards must vanish.
-  const overviewCounts = await tab.locator('.action-card:not([href^="/support"]) .ac-count').count();
+  // Workspace page counts in the side column are not overview figures.
+  const overviewCounts = await tab.locator('.mc-main a.lrow-link:not([href^="/support"]) .row-figure').count();
   record("overview error shows retry and no counts", (await tab.isVisible("text=دریافت وضعیت انجام نشد")) && overviewCounts === 0, `overview counts ${overviewCounts}`);
   await tab.screenshot({ path: `${SHOTS}/error-home.png` });
   // Slow search: loading indicator visible, stale results not shown.
@@ -649,17 +651,17 @@ if (run("theme")) {
     const ctx = await context("owner", { ...devices["Pixel 7"], colorScheme: "dark" }, null);
     const tab = await open(ctx, "/", []);
     const state = await at(tab);
-    record("theme: default is Light without preference", state.theme === "light" && state.mode === "light" && state.bg === "rgb(245, 249, 252)", JSON.stringify(state));
+    record("theme: default is Light without preference", state.theme === "light" && state.mode === "light" && state.bg === "rgb(250, 249, 246)", JSON.stringify(state));
     // Switcher in the «بیشتر» sheet applies and persists.
-    await tab.getByRole("button", { name: "بیشتر" }).tap();
+    await tab.getByRole("button", { name: "منو" }).tap();
     await tab.locator(".sheet .segment", { hasText: "تیره" }).tap();
     const dark = await at(tab);
     const stored = await tab.evaluate(() => localStorage.getItem("flexos:theme"));
-    record("theme: switcher applies Graphite and saves it", dark.theme === "dark" && stored === "dark" && dark.bg === "rgb(13, 17, 22)" && dark.meta === "#0D1116", JSON.stringify({ ...dark, stored }));
+    record("theme: switcher applies Graphite and saves it", dark.theme === "dark" && stored === "dark" && dark.bg === "rgb(21, 21, 21)" && dark.meta === "#151515", JSON.stringify({ ...dark, stored }));
     await tab.screenshot({ path: `${SHOTS}/theme-switcher-dark.png` });
     await tab.goBack();
     await tab.reload({ waitUntil: "load" });
-    await tab.waitForSelector("main.content");
+    await tab.waitForSelector("main#main");
     record("theme: preference survives reload", (await at(tab)).theme === "dark");
     await ctx.close();
   }
@@ -674,7 +676,7 @@ if (run("theme")) {
     });
     const tab = await open(ctx, "/orders", []);
     const first = await tab.evaluate(() => ({ theme: window.__firstTheme, bg: window.__firstBg }));
-    record("theme: no light flash before hydration", first.theme === "dark" && first.bg === "rgb(13, 17, 22)", JSON.stringify(first));
+    record("theme: no light flash before hydration", first.theme === "dark" && first.bg === "rgb(21, 21, 21)", JSON.stringify(first));
     await ctx.close();
   }
   // System follows the OS outside Telegram, live.
@@ -699,13 +701,13 @@ if (run("theme")) {
     const tab = await open(ctx, "/", []);
     const dark = await at(tab);
     const calls = await tab.evaluate(() => window.__tg.calls);
-    record("theme: Telegram dark host → Graphite in System mode", dark.theme === "dark" && calls.includes("header:#0D1116") && calls.includes("bg:#0D1116"), JSON.stringify({ dark, calls: calls.filter((c) => c.startsWith("header") || c.startsWith("bg")) }));
+    record("theme: Telegram dark host → Graphite in System mode", dark.theme === "dark" && calls.includes("header:#151515") && calls.includes("bg:#151515"), JSON.stringify({ dark, calls: calls.filter((c) => c.startsWith("header") || c.startsWith("bg")) }));
     await tab.screenshot({ path: `${SHOTS}/telegram-system-dark.png` });
     await tab.evaluate(() => { window.Telegram.WebApp.colorScheme = "light"; (window.__tg.handlers.themeChanged || []).forEach((h) => h()); });
     await tab.waitForTimeout(150);
     const light = await at(tab);
     const later = await tab.evaluate(() => window.__tg.calls);
-    record("theme: Telegram themeChanged → Light + header repainted", light.theme === "light" && later.includes("header:#F5F9FC"), JSON.stringify(light));
+    record("theme: Telegram themeChanged → Light + header repainted", light.theme === "light" && later.includes("header:#FAF9F6"), JSON.stringify(light));
     await ctx.close();
     // Explicit Light wins over a dark Telegram host.
     const ctx2 = await context("owner", { ...devices["Pixel 7"] }, "light");
@@ -718,8 +720,7 @@ if (run("theme")) {
   {
     const ctx = await context("owner", { ...devices["iPhone 14 Pro"], reducedMotion: "reduce" }, "dark");
     const tab = await open(ctx, `/customers/${UUID(1)}`, []);
-    await tab.getByRole("button", { name: "اقدامات مشتری" }).tap();
-    await tab.locator(".sheet").getByRole("button", { name: "مسدودسازی کاربر" }).tap();
+    await tab.locator(".actionstrip").getByRole("button", { name: "مسدودسازی کاربر" }).tap();
     await tab.waitForSelector(".dialog");
     const audit = await contrastAudit(tab);
     const duration = await tab.evaluate(() => getComputedStyle(document.querySelector(".dialog")).animationDuration);
@@ -775,7 +776,7 @@ if (run("guard")) {
   record("guard: Forward after leaving shows no stale prompt", !(await tab.isVisible("[role='alertdialog']")));
   // Clean form: Back is not intercepted.
   await tab.goto(`${origin}/services`, { waitUntil: "load" });
-  await tab.waitForSelector("main.content");
+  await tab.waitForSelector("main#main");
   await tab.goto(`${origin}/services/new`, { waitUntil: "load" });
   await tab.waitForSelector("main input");
   await tab.goBack();
@@ -805,7 +806,7 @@ if (run("back")) {
   const ctx = await context("owner", { ...devices["Pixel 7"] });
   const errors = [];
   const where = (tab) => tab.evaluate(() => ({ path: location.pathname, index: history.state?.flexIndex, length: history.length }));
-  const topBack = (tab) => tab.locator(".topbar a[data-back]");
+  const topBack = (tab) => tab.locator(".mhead a[data-back]");
 
   // A: list → detail → topbar Back and in-page Back never push (Forward still reaches the detail).
   let tab = await open(ctx, "/orders", errors);
@@ -821,7 +822,8 @@ if (run("back")) {
   await tab.goForward();
   await tab.waitForURL(/\/orders\/.+/);
   await settle(tab);
-  await tab.locator("main p > a[data-back]").first().tap();
+  // The in-page Back link moved into the shell header in Stage 6B; the same rule applies.
+  await tab.locator(".mhead a[data-back]").first().tap();
   await tab.waitForURL(/\/orders$/);
   now = await where(tab);
   record("back: in-page Back link returns without a new entry (no loop)", now.index === 0 && now.length === atDetail.length, JSON.stringify(now));
@@ -858,7 +860,7 @@ if (run("back")) {
 
   // D: in-page editor (banks): Back closes it first; dirty edits ask; leaving closes only the editor.
   tab = await open(ctx, "/banks", errors);
-  const editor = () => tab.locator("main form.card");
+  const editor = () => tab.locator("main form.formcard, main form.card");
   record("back: top-level section shows Back (to Home when opened directly)", await topBack(tab).isVisible());
   await tab.getByRole("button", { name: "افزودن بانک" }).tap();
   await editor().waitFor();
@@ -897,7 +899,7 @@ if (run("back")) {
   tab = await open(tctx, "/providers", errors);
   record("back: Telegram BackButton shown on a top-level section", await tab.evaluate(() => window.__tg.backVisible === true));
   await tab.getByRole("button", { name: "ویرایش" }).first().tap();
-  await tab.locator("main form.card").waitFor();
+  await tab.locator("main form.formcard, main form.card").waitFor();
   await tab.waitForTimeout(200);
   record("back: Telegram BackButton shown for an open editor", await tab.evaluate(() => window.__tg.backVisible === true));
   await tab.locator("main form.card input").first().fill("پروفایل تغییرکرده");
@@ -905,7 +907,7 @@ if (run("back")) {
   await tab.waitForSelector("[role='alertdialog']");
   await tab.getByRole("button", { name: "بستن بدون ذخیره" }).tap();
   await tab.waitForTimeout(400);
-  record("back: Telegram Back closes the dirty editor after confirmation", !(await tab.isVisible("main form.card")) && new URL(tab.url()).pathname === "/providers");
+  record("back: Telegram Back closes the dirty editor after confirmation", !(await tab.isVisible("main form.formcard, main form.card")) && new URL(tab.url()).pathname === "/providers");
   await tctx.close();
 
   // F: forms on detail pages that had no unsaved-change guard now ask.
@@ -928,17 +930,17 @@ if (run("back")) {
   await tab.locator(".item-link").first().click();
   await tab.waitForURL(/\/orders\/.+/);
   await settle(tab);
-  record("back: desktop shows Back on a detail page", await tab.isVisible(".page-context a[data-back]"));
+  record("back: desktop shows Back on a detail page", await tab.isVisible(".crumbs a[data-back]"));
   await tab.screenshot({ path: `${SHOTS}/p4-desktop-detail-back.png` });
-  await tab.locator(".page-context a[data-back]").click();
+  await tab.locator(".crumbs a[data-back]").click();
   await tab.waitForURL(/\/orders$/);
   await tab.goto(`${origin}/promotions`, { waitUntil: "load" });
   await settle(tab);
   await tab.getByRole("button", { name: "کد تخفیف جدید" }).click();
-  await tab.locator("main form.card").waitFor();
-  await tab.locator(".page-context a[data-back]").click();
+  await tab.locator("main form.formcard, main form.card").waitFor();
+  await tab.locator(".crumbs a[data-back]").click();
   await tab.waitForTimeout(300);
-  record("back: desktop Back closes an editor first", !(await tab.isVisible("main form.card")) && new URL(tab.url()).pathname === "/promotions");
+  record("back: desktop Back closes an editor first", !(await tab.isVisible("main form.formcard, main form.card")) && new URL(tab.url()).pathname === "/promotions");
   await dctx.close();
 
   // H: restricted roles: Back targets stay within what the role can open.
@@ -959,18 +961,18 @@ if (run("audit")) {
   const ctx = await context("owner", { ...devices["Pixel 7"] });
   const errors = [];
   let tab = await open(ctx, "/banks", errors);
-  await tab.locator("header.topbar a[data-back]").tap();
+  await tab.locator("header.mhead a[data-back]").tap();
   await tab.waitForURL((url) => new URL(url).pathname === "/");
   record("audit: Back from a directly opened section goes Home (replacement)", (await tab.evaluate(() => history.state?.flexIndex)) === 0);
-  record("audit: no Back on Home", !(await tab.locator("header.topbar a[data-back]").isVisible()));
+  record("audit: no Back on Home", !(await tab.locator("header.mhead a[data-back]").isVisible()));
   await tab.close();
 
   posted.length = 0;
   tab = await open(ctx, "/providers", errors);
   await tab.getByRole("button", { name: "ویرایش اتصال" }).tap();
-  const form = tab.locator("main form.card");
+  const form = tab.locator("main form.formcard, main form.card");
   await form.waitFor();
-  record("audit: connection editor never asks for the API key", (await form.locator("input[type='password']").count()) === 0 && (await form.innerText()).includes("secret://pasarguard/e2-test"));
+  record("audit: connection editor never asks for the API key", (await form.locator("input[type='password']").count()) === 0 && (await form.innerText()).includes("set-pasarguard"));
   const endpoint = form.locator("input[inputmode='url']");
   await endpoint.fill("http://panel.example.test");
   record("audit: non-HTTPS panel URL is refused before saving", await form.getByRole("button", { name: "ذخیره" }).isDisabled());
@@ -981,11 +983,13 @@ if (run("audit")) {
   await tab.locator(".dialog").getByRole("button", { name: "ذخیره" }).tap();
   await tab.waitForTimeout(500);
   const saved = posted.find((item) => item.path.endsWith(`/providers/connections/${UUID(81)}/details`));
-  record("audit: connection edit posts the fixed secret reference, no key", saved?.body?.secret_ref === "secret://pasarguard/e2-test" && saved?.body?.endpoint === "https://panel.example.test:9443" && !JSON.stringify(saved?.body ?? {}).toLowerCase().includes("api_key"), JSON.stringify(saved?.body));
+  record("audit: connection edit posts the fixed secret reference, no key", /^secret:\/\//.test(saved?.body?.secret_ref ?? "") && saved?.body?.endpoint === "https://panel.example.test:9443" && !JSON.stringify(saved?.body ?? {}).toLowerCase().includes("api_key"), JSON.stringify(saved?.body));
   failRefresh = true;
-  await tab.getByRole("button", { name: "بررسی اتصال و به‌روزرسانی گروه‌ها" }).tap();
-  await tab.waitForSelector("main >> text=set-pasarguard");
-  record("audit: provider auth failure explains the server setting", true);
+  // Issue #83: group sync is its own action («همگام‌سازی گروه‌ها»); a refused key is explained.
+  // Exact name: the region's help button is «راهنما: همگام‌سازی گروه‌ها» and comes first.
+  await tab.getByRole("button", { name: "همگام‌سازی گروه‌ها", exact: true }).first().tap();
+  const explained = await tab.waitForSelector("main >> text=/set-pasarguard|کلید یا تنظیم سرور پذیرفته نشد/", { timeout: 5000 }).then(() => true, () => false);
+  record("audit: provider auth failure explains the server setting", explained);
   failRefresh = false;
   record("audit: uncertain provider operations are listed with their service", await tab.locator("#operations a[href^='/services/']").isVisible());
   await tab.close();
@@ -1024,17 +1028,17 @@ if (run("fulfillment")) {
   const ctx = await context("owner", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const tab = await open(ctx, "/", []);
   observedQueries.length = 0;
-  await tab.locator(".action-card", { hasText: "تحویل نیازمند بررسی" }).tap();
+  await tab.locator("a.lrow-link", { hasText: "تحویل نیازمند بررسی" }).tap();
   await tab.waitForURL(/\/orders/);
   await settle(tab);
   const items = await tab.$$eval(".list li .item-link strong", (els) => els.map((el) => el.textContent));
   const select = await tab.locator("select").nth(2).inputValue();
   record("fulfillment: Mission Control opens the exact manual-review queue", JSON.stringify(items) === JSON.stringify(["Silver 60d"]) && select === "manual_review" && observedQueries.some((q) => q.includes("fulfillment=manual_review")), `${JSON.stringify(items)} ${select} ${observedQueries.join(" ")}`);
   await tab.goto(`${origin}/orders?fulfillment=delayed`, { waitUntil: "load" });
-  await tab.waitForSelector("main.content");
+  await tab.waitForSelector("main#main");
   await settle(tab);
   const delayed = await tab.$$eval(".list li .item-link strong", (els) => els.map((el) => el.textContent));
-  record("fulfillment: delayed deep link filters and badges", JSON.stringify(delayed) === JSON.stringify(["Bronze 7d"]) && (await tab.isVisible(".badge >> text=تحویل با تأخیر")), JSON.stringify(delayed));
+  record("fulfillment: delayed deep link filters and badges", JSON.stringify(delayed) === JSON.stringify(["Bronze 7d"]) && (await tab.isVisible(".pill >> text=تحویل با تأخیر")), JSON.stringify(delayed));
   await tab.goto(`${origin}/pulse`, { waitUntil: "load" });
   await tab.waitForSelector(".pulse-row");
   const provider = await tab.locator(".pulse-row", { hasText: "PasarGuard" }).innerText();

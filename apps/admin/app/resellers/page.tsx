@@ -87,7 +87,7 @@ function EligibilityButton({ row, onDone }: { row: ResellerRow; onDone: (row: Re
   };
   return (
     <>
-      <button type="button" className={`button small${enable ? "" : " ghost"}`} onClick={() => setOpen(true)}>
+      <button type="button" className={`btn sm${enable ? "" : " ghost"}`} onClick={() => setOpen(true)}>
         {enable ? "فعال‌کردن نمایندگی" : "لغو نمایندگی"}
       </button>
       {open ? (
@@ -132,7 +132,7 @@ function Resellers() {
           <Field label="شناسهٔ عددی تلگرام یا ‎@username">
             <input dir="ltr" value={query} maxLength={40} onChange={(e) => setQuery(e.target.value)} />
           </Field>
-          <button type="submit" className="button" disabled={lookup.busy}>{lookup.busy ? "در حال جست‌وجو…" : "جست‌وجو"}</button>
+          <button type="submit" className="btn" disabled={lookup.busy}>{lookup.busy ? "در حال جست‌وجو…" : "جست‌وجو"}</button>
         </div>
         {lookup.problem ? <Notice>{lookup.problem}</Notice> : null}
         {found ? (
@@ -192,8 +192,8 @@ function PriceEditor({ plan, clear, onDone, onCancel }: { plan: PlanPrice; clear
     if (result.ok) onDone();
   };
   const summary = clear
-    ? `قیمت ویژهٔ نسخهٔ ${plan.version_number.toLocaleString("fa-IR")} حذف می‌شود و نمایندگان از این پس قیمت عادی (${formatTomanExact(plan.list_price_rial)}) می‌پردازند.`
-    : `قیمت نماینده برای نسخهٔ ${plan.version_number.toLocaleString("fa-IR")} از ${current ? formatTomanExact(current) : "«بدون قیمت ویژه»"} به ${typed ? formatTomanExact(typed) : "—"} (${typed ? typed.toLocaleString("fa-IR") : "—"} ریال) تغییر می‌کند.`;
+    ? `قیمت ویژهٔ نسخهٔ ${plan.version_number.toLocaleString("fa-IR-u-nu-latn")} حذف می‌شود و نمایندگان از این پس قیمت عادی (${formatTomanExact(plan.list_price_rial)}) می‌پردازند.`
+    : `قیمت نماینده برای نسخهٔ ${plan.version_number.toLocaleString("fa-IR-u-nu-latn")} از ${current ? formatTomanExact(current) : "«بدون قیمت ویژه»"} به ${typed ? formatTomanExact(typed) : "—"} (${typed ? typed.toLocaleString("fa-IR-u-nu-latn") : "—"} ریال) تغییر می‌کند.`;
   return (
     <form className="stack" onSubmit={(event) => { event.preventDefault(); open(); }}>
       {clear ? null : (
@@ -202,12 +202,12 @@ function PriceEditor({ plan, clear, onDone, onCancel }: { plan: PlanPrice; clear
             <input dir="ltr" inputMode="decimal" value={toman} onChange={(e) => setToman(e.target.value)} />
           </Field>
           <p className="muted">
-            {typed ? <>معادل {typed.toLocaleString("fa-IR")} ریال · قیمت عادی {formatTomanExact(plan.list_price_rial)} · کاهش {savingPercent(plan.list_price_rial, typed)}</> : "مبلغ معتبر وارد نشده است."}
+            {typed ? <>معادل {typed.toLocaleString("fa-IR-u-nu-latn")} ریال · قیمت عادی {formatTomanExact(plan.list_price_rial)} · کاهش {savingPercent(plan.list_price_rial, typed)}</> : "مبلغ معتبر وارد نشده است."}
           </p>
           {problem ? <Notice>{problem}</Notice> : null}
           <div className="row">
-            <button type="submit" className="button small" disabled={action.busy}>ذخیره</button>
-            <button type="button" className="button ghost small" onClick={onCancel}>انصراف</button>
+            <button type="submit" className="btn sm" disabled={action.busy}>ذخیره</button>
+            <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
           </div>
         </>
       )}
@@ -236,7 +236,7 @@ function History({ productId }: { productId: string }) {
         <ul className="list-plain">
           {data.map((row) => (
             <li key={row.id} className="muted">
-              نسخهٔ {row.version_number.toLocaleString("fa-IR")} · بازنگری {row.revision.toLocaleString("fa-IR")} ·{" "}
+              نسخهٔ {row.version_number.toLocaleString("fa-IR-u-nu-latn")} · بازنگری {row.revision.toLocaleString("fa-IR-u-nu-latn")} ·{" "}
               {row.price_rial === null ? "حذف قیمت ویژه" : <Money rial={row.price_rial} />} · {dateTime(row.created_at)}
               {row.is_current ? " · جاری" : ""}
             </li>
@@ -260,19 +260,19 @@ function PlanCard({ plan, manage, onChanged }: { plan: PlanPrice; manage: boolea
         <strong>{plan.product_name}</strong>
         <span className="row">
           <Badge>{plan.category_name}</Badge>
-          <Badge>نسخهٔ {plan.version_number.toLocaleString("fa-IR")}</Badge>
+          <Badge>نسخهٔ {plan.version_number.toLocaleString("fa-IR-u-nu-latn")}</Badge>
           {plan.selectable ? null : <Badge tone="warn">فعلاً قابل خرید نیست</Badge>}
         </span>
       </div>
       <dl className="facts">
         <dt>حجم و مدت</dt><dd>{formatBytes(plan.traffic_bytes)} · {formatDuration(plan.duration_days * 86400)}</dd>
-        <dt>قیمت عادی</dt><dd><Money rial={plan.list_price_rial} /> <span className="muted">({plan.list_price_rial.toLocaleString("fa-IR")} ریال)</span></dd>
+        <dt>قیمت عادی</dt><dd><Money rial={plan.list_price_rial} /> <span className="muted">({plan.list_price_rial.toLocaleString("fa-IR-u-nu-latn")} ریال)</span></dd>
         <dt>قیمت نماینده</dt>
         <dd>
           {price === null ? (
             <span className="muted">تعیین نشده — نمایندگان قیمت عادی را می‌پردازند</span>
           ) : (
-            <><Money rial={price} /> <span className="muted">({price.toLocaleString("fa-IR")} ریال · کاهش {savingPercent(plan.list_price_rial, price)})</span></>
+            <><Money rial={price} /> <span className="muted">({price.toLocaleString("fa-IR-u-nu-latn")} ریال · کاهش {savingPercent(plan.list_price_rial, price)})</span></>
           )}
         </dd>
       </dl>
@@ -280,9 +280,9 @@ function PlanCard({ plan, manage, onChanged }: { plan: PlanPrice; manage: boolea
         <PriceEditor key={`${plan.version_id}:${plan.reseller?.revision ?? 0}`} plan={plan} clear={mode === "clear"} onDone={done} onCancel={() => setMode("view")} />
       ) : (
         <div className="row">
-          {manage ? <button type="button" className="button small" onClick={() => setMode("edit")}>{price === null ? "تعیین قیمت نماینده" : "ویرایش قیمت"}</button> : null}
-          {manage && price !== null ? <button type="button" className="button ghost small" onClick={() => setMode("clear")}>حذف قیمت ویژه</button> : null}
-          <button type="button" className="button ghost small" aria-expanded={mode === "history"} onClick={() => setMode(mode === "history" ? "view" : "history")}>تاریخچه</button>
+          {manage ? <button type="button" className="btn sm" onClick={() => setMode("edit")}>{price === null ? "تعیین قیمت نماینده" : "ویرایش قیمت"}</button> : null}
+          {manage && price !== null ? <button type="button" className="btn ghost sm" onClick={() => setMode("clear")}>حذف قیمت ویژه</button> : null}
+          <button type="button" className="btn ghost sm" aria-expanded={mode === "history"} onClick={() => setMode(mode === "history" ? "view" : "history")}>تاریخچه</button>
         </div>
       )}
       {mode === "history" ? <History productId={plan.product_id} /> : null}
@@ -342,7 +342,7 @@ function PreviewTab() {
         <Field label="خریدار (شناسهٔ تلگرام یا ‎@username)">
           <input dir="ltr" value={query} maxLength={40} onChange={(e) => { setQuery(e.target.value); setCustomer(null); setPreview(null); }} />
         </Field>
-        <button type="button" className="button ghost" disabled={lookup.busy} onClick={() => void lookup.resolve(query).then(setCustomer)}>یافتن</button>
+        <button type="button" className="btn ghost" disabled={lookup.busy} onClick={() => void lookup.resolve(query).then(setCustomer)}>یافتن</button>
       </div>
       {lookup.problem ? <Notice>{lookup.problem}</Notice> : null}
       {customer ? <p className="row"><CustomerName customer={customer} /> <StatusBadge row={customer} /></p> : null}
@@ -352,7 +352,7 @@ function PreviewTab() {
           {plans.data?.items.map((plan) => <option key={plan.product_id} value={plan.product_id}>{plan.category_name} · {plan.product_name}</option>)}
         </select>
       </Field>
-      <div className="row"><button type="submit" className="button" disabled={!customer || !productId}>محاسبهٔ قیمت</button></div>
+      <div className="row"><button type="submit" className="btn" disabled={!customer || !productId}>محاسبهٔ قیمت</button></div>
       {problem ? <Notice>{problem}</Notice> : null}
       {preview ? (
         preview.available && preview.price_rial !== null ? (

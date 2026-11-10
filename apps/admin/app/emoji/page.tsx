@@ -36,8 +36,8 @@ function Row({ item, onChanged }: { item: EmojiItem; onChanged: () => void }) {
           <label className="check"><input type="checkbox" checked={item.enabled} disabled={action.busy} onChange={(e) => void save({ enabled: e.target.checked })} />فعال</label>
           <label className="check"><input type="checkbox" checked={item.message_available} disabled={action.busy} onChange={(e) => void save({ message_available: e.target.checked })} />در متن پیام‌ها</label>
           <label className="check"><input type="checkbox" checked={item.button_available} disabled={action.busy} onChange={(e) => void save({ button_available: e.target.checked })} />روی دکمه‌ها</label>
-          {item.has_custom ? <button type="button" className="button ghost" disabled={action.busy} onClick={() => void save({ remove_custom: true })}>حذف ایموجی پرمیوم</button> : null}
-          <button type="button" className="button ghost" disabled={action.busy} onClick={() => void reset()}>بازگردانی پیش‌فرض</button>
+          {item.has_custom ? <button type="button" className="btn ghost" disabled={action.busy} onClick={() => void save({ remove_custom: true })}>حذف ایموجی پرمیوم</button> : null}
+          <button type="button" className="btn ghost" disabled={action.busy} onClick={() => void reset()}>بازگردانی پیش‌فرض</button>
         </div>
       )}
       {action.error ? <Notice>{action.error}</Notice> : null}
@@ -73,7 +73,7 @@ export default function Emoji() {
                 شناسهٔ ایموجی پرمیوم از وب قابل ورود نیست چون اینجا نمی‌توان معتبر بودنش را بررسی کرد. برای تنظیم یا تغییر آن در ربات تلگرام
                 «پنل مدیریت ← ظاهر ربات ← ایموجی‌ها» را باز کنید و خود ایموجی را بفرستید. نمایش نهایی به نسخهٔ تلگرام کاربر و پشتیبانی Bot API بستگی دارد.
               </p>
-              <div className="row"><button type="button" className="button" disabled={action.busy} onClick={() => setConfirm(!load.data?.premium_enabled)}>{load.data.premium_enabled ? "خاموش کردن" : "روشن کردن"}</button></div>
+              <div className="row"><button type="button" className="btn" disabled={action.busy} onClick={() => setConfirm(!load.data?.premium_enabled)}>{load.data.premium_enabled ? "خاموش کردن" : "روشن کردن"}</button></div>
             </section>
             <section className="card list"><ul>{load.data.items.map((item) => <Row key={item.key} item={item} onChanged={load.reload} />)}</ul></section>
             {confirm !== null ? (

@@ -92,7 +92,7 @@ export function buildWallet(form: WalletForm): Built {
     const rate = percentToBps(tier.percent);
     const cap = optionalRial(tier.capToman);
     if (min === null || rate === null || rate < 1 || cap === undefined) {
-      return { ok: false, error: "هر پلهٔ پاداش به حداقل مبلغ (تومان)، درصد بین ۰٫۰۱ تا ۱۰۰ و سقف اختیاری نیاز دارد." };
+      return { ok: false, error: "هر پلهٔ پاداش به حداقل مبلغ (تومان)، درصد بین 0.01 تا 100 و سقف اختیاری نیاز دارد." };
     }
     tiers.push({ min_amount_rial: min, rate_bps: rate, max_bonus_rial: cap });
   }
@@ -101,7 +101,7 @@ export function buildWallet(form: WalletForm): Built {
   let expiry: number | null = null;
   if (form.bonusExpiryDays.trim()) {
     expiry = positiveInt(form.bonusExpiryDays, 3650);
-    if (expiry === null) return { ok: false, error: "انقضای پاداش باید بین ۱ تا ۳۶۵۰ روز باشد یا خالی بماند." };
+    if (expiry === null) return { ok: false, error: "انقضای پاداش باید بین 1 تا 3650 روز باشد یا خالی بماند." };
   }
   const transferMin = optionalRial(form.transferMin);
   const transferMax = optionalRial(form.transferMax);
@@ -110,7 +110,7 @@ export function buildWallet(form: WalletForm): Built {
   let dailyCount: number | null = null;
   if (form.transferDailyCount.trim()) {
     dailyCount = positiveInt(form.transferDailyCount, 100);
-    if (dailyCount === null) return { ok: false, error: "تعداد انتقال روزانه باید بین ۱ تا ۱۰۰ باشد." };
+    if (dailyCount === null) return { ok: false, error: "تعداد انتقال روزانه باید بین 1 تا 100 باشد." };
   }
   if (form.transferEnabled && (transferMin === null || transferMax === null || dailyCount === null)) {
     return { ok: false, error: "برای فعال‌کردن انتقال، حداقل، حداکثر و تعداد مجاز روزانه را وارد کنید." };
@@ -153,8 +153,8 @@ export interface CheckoutSettings {
 export function buildCheckout(seconds: string, threshold: string): { ok: true; payload: CheckoutSettings } | { ok: false; error: string } {
   const s = seconds.trim() === "0" ? 0 : positiveInt(seconds, 60);
   const t = threshold.trim() === "0" ? 0 : positiveInt(threshold, 1000);
-  if (s === null) return { ok: false, error: "مدت مکث باید بین ۰ تا ۶۰ ثانیه باشد." };
-  if (t === null) return { ok: false, error: "تعداد پرداخت موفق باید بین ۰ تا ۱۰۰۰ باشد." };
+  if (s === null) return { ok: false, error: "مدت مکث باید بین 0 تا 60 ثانیه باشد." };
+  if (t === null) return { ok: false, error: "تعداد پرداخت موفق باید بین 0 تا 1000 باشد." };
   return { ok: true, payload: { acknowledgement_seconds: s, acknowledgement_success_threshold: t } };
 }
 
