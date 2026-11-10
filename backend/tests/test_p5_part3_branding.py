@@ -434,7 +434,8 @@ def test_two_installations_keep_separate_brands(engine, phase2_owner, second_ins
         one, two = branding.current_brand(first), branding.current_brand(second)
     assert (one.name, one.wordmark) == ("Azumi VPN", "AZUMI VPN")
     assert (two.name, two.wordmark) == ("آزومی", "")
-    assert pixels(render_png(STATS, one.wordmark)) != pixels(render_png(STATS, two.wordmark))
+    # The Home image title is the brand name of each installation.
+    assert pixels(render_png(STATS, one.name)) != pixels(render_png(STATS, two.name))
 
 
 @pytest.mark.integration
