@@ -724,6 +724,9 @@ def render_png(stats: DashboardStats, brand: str = "") -> bytes:
 
 
 def render_preview_svg(stats: DashboardStats, brand: str = "FlexVPN") -> str:
+    """Historical Phase 4A London Blue sketch, kept only as the frozen artifact
+    `docs/phase4a_dashboard_preview.svg` (checked by its test). It is not the bot image and
+    nothing at runtime calls it; `render_png` is the Home image."""
     values = (
         ("زیرمجموعه‌ها", f"{stats.referrals:,}"),
         ("سرویس فعال", f"{stats.active_services:,}"),

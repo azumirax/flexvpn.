@@ -1,6 +1,6 @@
 # Implementation status
 
-## Bot Home image — owner-approved graphite design (spec §1.5) — IMPLEMENTED on branch; not merged, not deployed
+## Bot Home image (Stage 6D) — owner-approved graphite design (spec §1.5) — IMPLEMENTED on branch; PR open for Issue #89; not merged, not deployed
 
 Owner request of 2026-11-10: implement the attached approved reference as the real Home image,
 text about 5–8% larger. Branch `claude/jolly-darwin-ojm3nz`.
@@ -20,7 +20,14 @@ text about 5–8% larger. Branch `claude/jolly-darwin-ojm3nz`.
 - Tests: re-approved pixel goldens and CPU bound (`test_p1_performance.py`), Latin digits /
   hollow zero / HarfBuzz shaping / bidi runs (`test_p2_telegram_ux.py`), brand title and
   internal-name fallback (`test_p5_part3_branding.py`), brand audit allowlist. IDs: Q05, F04,
-  F12 (Home image part). Not done: real Telegram iOS/Android display check (Stage 7).
+  F12 (Home image part). Stage 6D is complete with this change; open: only the real Telegram
+  iOS/Android display check (Stage 7).
+- Integration and packaging checks: branch merged with `main` (Admin Stage 6B, #91); the CI
+  installed-wheel step now renders a Home image outside the checkout (proves the bundled fonts
+  ship). `Dockerfile` needs no change (`uv sync --frozen` installs the new dependencies from
+  `uv.lock`; Pillow and uharfbuzz ship manylinux wheels, no system fonts or libraries).
+  `docs/phase4a_dashboard_preview.svg` and `render_preview_svg` are the historical London Blue
+  Phase 4A artifact: unused at runtime, kept frozen and labelled, not restyled.
 
 ## Issue #89 — Stage 6B (Admin redesign and missing Stage 6 controls) — IMPLEMENTED on branch `claude/stage6b-admin-redesign`; PR open; not merged, not deployed
 
