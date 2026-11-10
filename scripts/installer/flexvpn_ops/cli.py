@@ -40,6 +40,17 @@ ERROR_PATTERN = re.compile(r"error|critical|fatal|traceback|exception|panic|refu
 TOKEN_PATTERN = re.compile(r"\b\d{5,20}:[A-Za-z0-9_-]{30,}\b")
 CARD_PATTERN = re.compile(r"(?<!\d)(?:\d[ -]?){12,15}(\d{4})(?!\d)")
 URL_CREDENTIALS = re.compile(r"(\w+(?:\+\w+)?://)[^/\s:@]+:[^/\s@]+@")
+# Issue #93: Telegram messages of the manager never name the internal project (telegram.py
+# refuses any that do); they say what they are, without a product name.
+TEST_MESSAGE = "Server manager test message: the bot can reach you."
+SWITCH_TEST_MESSAGE = "Server manager test message: the new bot can reach you."
+# The Admin shows backend backup archives without the stored technical prefix (Issue #93).
+ADMIN_ARCHIVE = re.compile(r"backup-\d{8}T\d{6}Z-[0-9a-f]{8}\.zip")
+
+
+def stored_archive_name(name: str) -> str:
+    """The file name in the backups volume for a name shown in the Admin (either form)."""
+    return f"flexvpn-{name}" if ADMIN_ARCHIVE.fullmatch(name) else name
 
 
 class Exit(Exception):
@@ -649,7 +660,7 @@ def cmd_bot(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance
             instance.save()
         return 0 if ok else 3
     owner = int(settings["owner_telegram_id"])
-    result = telegram.send_message(token, owner, "FlexVPN server manager test message: the bot can reach you.")
+    result = telegram.send_message(token, owner, TEST_MESSAGE)
     if result.ok:
         settings["owner_message_verified"] = manifest.now()
         instance.save()
@@ -751,7 +762,7 @@ def _switch_bot(args: argparse.Namespace, ui: UI, compose: Compose, instance: In
         return 1
     username = str(me.data.get("username") or "")
     owner = int(settings["owner_telegram_id"])
-    sent = telegram.send_message(new, owner, "FlexVPN server manager test message: the new bot can reach you.")
+    sent = telegram.send_message(new, owner, SWITCH_TEST_MESSAGE)
     if not sent.ok:
         ui.fail(telegram.explain(sent, action="Test message") + " Nothing was changed.")
         ui.info(f"Open @{username} in Telegram with the owner account, press START (/start), then run this again.")
@@ -961,6 +972,7 @@ def cmd_backup(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         if not re.fullmatch(r"[A-Za-z0-9._-]+\.zip", args.archive):
             ui.fail("Give the archive file name as shown in the Admin's Backups page.")
             return 2
+        archive = stored_archive_name(args.archive)
         result = compose.run(
             "exec",
             "-T",
@@ -969,7 +981,7 @@ def cmd_backup(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             "-m",
             "flexvpn.backup_cli",
             "verify",
-            f"/var/lib/flexvpn/backups/{args.archive}",
+            f"/var/lib/flexvpn/backups/{archive}",
             check=False,
             timeout=1800,
         )

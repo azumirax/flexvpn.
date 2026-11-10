@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode, has_permission
 from flexvpn.customer_controls import delivery_allowed, latest_configuration
 from flexvpn.models import (
@@ -176,8 +177,14 @@ def render(session: Session, key: str, context: Context) -> Message | None:
         from flexvpn.branding import current_brand
 
         values["brand"] = current_brand(session).name
-    rendered = text.format_map(values)[:4000]
-    return Message(rendered, tuple(tuple(row) for row in context.buttons if row), key)
+    rendered = text.format_map(values)
+    if brand_guard.contains_internal(rendered):
+        # Issue #93: an older custom template, plan or service name that still spells the
+        # internal project name shows the brand instead (links and @usernames untouched).
+        from flexvpn.branding import current_brand
+
+        rendered = brand_guard.scrub(rendered, current_brand(session).name)
+    return Message(rendered[:4000], tuple(tuple(row) for row in context.buttons if row), key)
 
 
 def _customer_name(session: Session, user_id: UUID) -> str:

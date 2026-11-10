@@ -138,10 +138,16 @@ export function cellText(column: ReportColumn, value: unknown): string {
   return String(value);
 }
 
-// Server Content-Disposition is trusted only in this exact shape.
+// Server Content-Disposition is trusted only in this exact shape. The downloaded name never
+// carries the internal project name (Issue #93), also when an older backend still sends it.
 export function exportFilename(disposition: string | null): string | null {
-  const match = /^attachment; filename="(flexvpn-[a-z]{1,32}-\d{8}-\d{6}\.(?:csv|xlsx))"$/.exec(disposition ?? "");
-  return match ? match[1] : null;
+  const match = /^attachment; filename="(?:flexvpn|report)-([a-z]{1,32}-\d{8}-\d{6}\.(?:csv|xlsx))"$/.exec(disposition ?? "");
+  return match ? `report-${match[1]}` : null;
+}
+
+// Backup archives are shown and downloaded without the stored technical prefix (Issue #93).
+export function archiveLabel(name: string): string {
+  return name.replace(/^flexvpn-/, "");
 }
 
 // ---------------------------------------------------------------- backups

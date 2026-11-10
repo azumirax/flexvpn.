@@ -185,6 +185,32 @@ outside this amendment» and the Stage 6D note «Persian text stays in the capti
   a brand the face cannot draw is never drawn and the neutral «داشبورد» is used instead. The
   Telegram caption is unchanged.
 
+### 1.6 Owner directive 2026-11-10 (Issue #93): no internal project name in visible output
+Directed by the owner in Issue #93 and the conversation of 2026-11-10. It supersedes, for every
+visible surface, the §1 «Brand» bullet, the P5-U14 default brand «FlexVPN» and every earlier
+brand-audit exemption for visible copy.
+- **Rule.** The internal project name, in any case, spacing, hyphenation, Unicode look-alike or
+  Persian spelling, never appears in anything a customer, an admin or the owner can see: every
+  Telegram bot screen, button, popup, notification, caption, file name and the bot profile,
+  the Admin, the payment Mini App, and every Telegram message of the server installer and
+  manager, including examples, help texts, test messages, defaults and error messages.
+- **Brand.** Visible copy uses the installation's configured commercial brand. Without one (or
+  when an older release saved the internal name) the bot, notifications and Admin header show
+  the neutral «فروشگاه», the Home image and its title «داشبورد», the payment page «پرداخت» and
+  the Admin title «مدیریت». The internal name can never be saved as a brand (also not by the
+  installer), and the Telegram profile sync refuses it.
+- **Stored data.** Older stored values (brand, custom texts, templates, plan, category and
+  TestOffer names, service labels, support/guide/channel/maintenance settings) are shown with
+  the brand, or without the name for short names («تست FlexVPN» → «تست»); the bot's Telegram
+  guard replaces anything a source missed. Stored rows are never rewritten silently: service
+  labels are renamed only by the owner-run `python -m flexvpn.brand_cleanup labels --apply`;
+  settings, plans and TestOffers are fixed in the Admin (versioned and audited). Links,
+  @usernames, e-mail addresses, code blocks, callback data, provider usernames and financial,
+  provider and audit records are never changed.
+- **Out of scope (technical identifiers, never rendered to customers or in the Admin):** the
+  server CLI command, Python packages, environment variables, headers, cookies, database,
+  Docker and file names, and the English server-console output of the installer/manager.
+
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
 - Test configurations follow the approved extensible Test Offer contract in §2.1: each verified customer may claim each individual offer once by default. This supersedes the former global one-trial-per-account rule. The existing Phase 2 lifetime allowance foundation remains historical evidence, not an implementation of TestOffer.

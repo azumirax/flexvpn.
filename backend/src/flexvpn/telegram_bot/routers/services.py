@@ -1284,7 +1284,7 @@ async def service_qr(
     # or cached (the image is the private link). A separate message: the link screen stays.
     image = await asyncio.to_thread(qr_png, link)
     sent = await message.answer_photo(
-        BufferedInputFile(image, filename="flexvpn-qr.png"),
+        BufferedInputFile(image, filename="qr.png"),
         caption=qr_caption(name),
         reply_markup=keyboard(
             [[button("حذف این تصویر", callback_data="svc-qr-x", style="danger", icon="trash")]]

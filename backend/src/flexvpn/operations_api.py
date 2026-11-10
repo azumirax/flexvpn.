@@ -41,6 +41,7 @@ from flexvpn.models import (
     TelegramIdentity,
 )
 from flexvpn.payment_matching import device_health
+from flexvpn.service_labels import shown_label
 
 router = APIRouter(prefix="/admin", tags=["admin operations"])
 
@@ -336,7 +337,7 @@ def _service_hits(session: Session, query: Select[Any]) -> list[SearchHit]:
         SearchHit(
             kind="service",
             id=sub_id,
-            title=label or kind,
+            title=shown_label(label) or kind,
             subtitle=str(telegram_id) if telegram_id else None,
             status=state,
         )

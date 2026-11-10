@@ -8,7 +8,7 @@ import { StickyActions, useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice, PageHeader, StateCard, StatusChip } from "../../components/ui";
 import {
-  ageText, BACKUP_ERRORS, backupOverdue, backupPolicyProblems, bytesText, DELIVERY, EXCLUDED, RUN_STATES, RUN_TRIGGERS,
+  ageText, archiveLabel, BACKUP_ERRORS, backupOverdue, backupPolicyProblems, bytesText, DELIVERY, EXCLUDED, RUN_STATES, RUN_TRIGGERS,
   type BackupPolicy, type BackupRun, type BackupStatus, type Verification,
 } from "../../lib/b3";
 import { dateTime, label } from "../../lib/format";
@@ -60,7 +60,7 @@ function PolicyEditor({ status, onSaved, canManage }: { status: BackupStatus; on
       </div>
       {toggle("include_support_attachments", "پیوست‌های تیکت پشتیبانی", "فایل‌هایی که مشتری یا پشتیبان در تیکت فرستاده است.")}
       {toggle("include_sms_raw", "متن خام پیامک‌های بانکی", "شواهد اصلی پیامک؛ اطلاعات پردازش‌شده همیشه در پایگاه‌داده هست.")}
-      {toggle("telegram_delivery", "ارسال به ربات پشتیبان تلگرام", status.telegram_destination_configured ? "مقصد اختصاصی روی سرور تنظیم شده است. فایل‌های بزرگ‌تر از 49 مگابایت ارسال نمی‌شوند." : "مقصد روی سرور تنظیم نشده (FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN و FLEXVPN_BACKUP_TELEGRAM_CHAT_ID)؛ تا آن زمان چیزی ارسال نمی‌شود.")}
+      {toggle("telegram_delivery", "ارسال به ربات پشتیبان تلگرام", status.telegram_destination_configured ? "مقصد اختصاصی روی سرور تنظیم شده است. فایل‌های بزرگ‌تر از 49 مگابایت ارسال نمی‌شوند." : "مقصد روی سرور تنظیم نشده است (فرمان config set-backup-bot در مدیر سرور)؛ تا آن زمان چیزی ارسال نمی‌شود.")}
       {action.error ? <Notice>{action.error}</Notice> : null}
       {dirty && canManage ? <StickyActions dirty={dirty} busy={action.busy} disabled={Object.keys(problems).length > 0} onCancel={() => setDraft(status.policy)} /> : null}
     </form>
@@ -98,7 +98,7 @@ function RunRow({ run, canManage, canRestore, newest, onChanged }: { run: Backup
       </div>
       {run.archive_name ? (
         <span className="muted">
-          <bdi dir="ltr" className="wrap-anywhere">{run.archive_name}</bdi> · {bytesText(run.byte_size)}
+          <bdi dir="ltr" className="wrap-anywhere">{archiveLabel(run.archive_name)}</bdi> · {bytesText(run.byte_size)}
           {run.file_count !== null ? ` · ${fa(run.file_count)} فایل خصوصی` : ""}
         </span>
       ) : null}
@@ -129,7 +129,7 @@ function RunRow({ run, canManage, canRestore, newest, onChanged }: { run: Backup
           confirmLabel="حذف دائمی"
           onCancel={() => setDeleting(false)}
           onConfirm={() => void remove()}
-          summary={<p>فایل <bdi dir="ltr">{run.archive_name}</bdi> برای همیشه از سرور حذف می‌شود. برای تأیید، نام کامل فایل را وارد کنید.</p>}
+          summary={<p>فایل <bdi dir="ltr">{archiveLabel(run.archive_name ?? "")}</bdi> برای همیشه از سرور حذف می‌شود. برای تأیید، نام کامل فایل را وارد کنید.</p>}
         >
           <input dir="ltr" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="نام فایل برای تأیید" />
         </ConfirmDialog>
@@ -195,8 +195,8 @@ export default function Backups() {
                 بازیابی هرگز با یک دکمه روی سرور اصلی انجام نمی‌شود. روال امن روی سرور و توسط اپراتور اجرا می‌شود:
               </p>
               <ol className="stack tight">
-                <li>«اعتبارسنجی برای بازیابی» یا <bdi dir="ltr">python -m flexvpn.backup_cli verify ARCHIVE</bdi>: چک‌سام همهٔ فایل‌ها، مسیرهای امن، نسخهٔ پایگاه‌داده و خوانا بودن نسخهٔ پایگاه‌داده.</li>
-                <li>تمرین بدون خطر: <bdi dir="ltr">python -m flexvpn.backup_cli drill ARCHIVE</bdi> در پایگاه‌دادهٔ موقت جدا بازیابی، تعداد ردیف‌ها، تراز دفتر کل و فایل‌ها را مقایسه و سپس پاک می‌کند.</li>
+                <li>«اعتبارسنجی برای بازیابی» یا فرمان <bdi dir="ltr">backup verify-app ARCHIVE</bdi> در مدیر سرور (با همین نام فایلی که این صفحه نشان می‌دهد): چک‌سام همهٔ فایل‌ها، مسیرهای امن، نسخهٔ پایگاه‌داده و خوانا بودن نسخهٔ پایگاه‌داده.</li>
+                <li>تمرین بدون خطر: ابزار پشتیبان سرویس worker (<bdi dir="ltr">backup_cli drill ARCHIVE</bdi>) در پایگاه‌دادهٔ موقت جدا بازیابی، تعداد ردیف‌ها، تراز دفتر کل و فایل‌ها را مقایسه و سپس پاک می‌کند.</li>
                 <li>آماده‌سازی: <bdi dir="ltr">stage ARCHIVE --database NEW --files-root EMPTY --confirm SHA256</bdi> ابتدا از وضعیت فعلی پشتیبان اضطراری می‌گیرد، سپس در پایگاه‌داده و پوشهٔ جدید بازیابی و بررسی می‌کند.</li>
                 <li>حالت نگهداری را روشن کنید، سرویس‌ها را متوقف کنید، تنظیم پایگاه‌داده و پوشهٔ فایل را به نسخهٔ جدید تغییر دهید و دوباره اجرا کنید. برای برگشت، تنظیم قبلی را برگردانید.</li>
               </ol>

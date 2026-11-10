@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from flexvpn import checkout_experience
 from flexvpn.bootstrap import load_config
-from flexvpn.branding import current_brand
+from flexvpn.brand_guard import scrub
+from flexvpn.branding import current_brand, public_name
 from flexvpn.customer_payment_sessions import (
     IssuedPaymentSession,
     PaymentAuthenticationRequired,
@@ -160,7 +161,7 @@ def checkout(
                 principal.checkout_token.get_secret_value(),
                 _files(request),
             )
-            brand_name = current_brand(session).name
+            brand = current_brand(session)
         acknowledgement = checkout_experience.AcknowledgementView(False, 0, 0, True)
         if view.normal_receipt_allowed:
             # The reading timer starts server-side the first time the open checkout is shown.
@@ -175,7 +176,10 @@ def checkout(
             **view.model_dump(exclude={"public_token", "bank_icon_asset_id"}),
             "bank_icon_available": view.bank_icon_asset_id is not None,
             "acknowledgement": acknowledgement.__dict__,
-            "brand_name": brand_name,
+            # Issue #93: "" without a commercial brand (the page shows «پرداخت»); a plan name
+            # that still spells the internal project name shows the brand instead.
+            "brand_name": public_name(brand),
+            "title": scrub(view.title, brand.name),
         }
     )
 

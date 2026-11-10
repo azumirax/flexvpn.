@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
@@ -134,8 +135,26 @@ def effective_text(session: Session, key: str) -> str:
     return content.texts.get(key, TEXTS[key].default)
 
 
-def render(text: str, emoji: dict[str, str], brand: str = "FlexVPN") -> str:
-    """Telegram HTML: escaped text with registry emoji (custom where configured) and brand."""
+# Issue #93: without a commercial brand, the untouched default title matches the Home image's
+# neutral title (spec §1.5) instead of «داشبورد <neutral label>».
+UNBRANDED_DEFAULTS = {"dashboard_title": "داشبورد"}
+
+
+def unbranded(key: str, text: str, configured: bool) -> str:
+    """The default text of `key` without a brand placeholder when no brand is configured."""
+    if not configured and key in TEXTS and text == TEXTS[key].default:
+        return UNBRANDED_DEFAULTS.get(key, text)
+    return text
+
+
+def render(text: str, emoji: dict[str, str], brand: str = brand_guard.NEUTRAL_BRAND) -> str:
+    """Telegram HTML: escaped text with registry emoji (custom where configured) and brand.
+
+    An older custom text that still spells the internal project name shows the brand instead
+    (Issue #93); the stored text is unchanged until the owner confirms the Brand page fix.
+    """
+    brand = brand_guard.display_brand(brand)
+    text = brand_guard.scrub(text, brand)
     parts, last = [], 0
     for match in PLACEHOLDER.finditer(text):
         parts.append(escape(text[last : match.start()], quote=False))
@@ -145,10 +164,11 @@ def render(text: str, emoji: dict[str, str], brand: str = "FlexVPN") -> str:
     return "".join(parts).replace(BRAND, escape(brand, quote=False))
 
 
-def plain_preview(text: str, brand: str = "FlexVPN") -> str:
+def plain_preview(text: str, brand: str = brand_guard.NEUTRAL_BRAND) -> str:
     """Unicode-fallback rendering for Admin previews (no HTML, no Telegram call)."""
+    brand = brand_guard.display_brand(brand)
     text = PLACEHOLDER.sub(lambda m: DEFAULT_EMOJIS.get(m.group(1), ("", ""))[0], text)
-    return text.replace(BRAND, brand)
+    return brand_guard.scrub(text, brand).replace(BRAND, brand)
 
 
 def _publish(

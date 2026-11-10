@@ -55,8 +55,10 @@ def test_brand_names_persian_english_and_wordmarks():
 def test_home_image_title_is_the_customer_brand_never_an_internal_name():
     fallback = pixels(render_png(STATS))
     assert customer_title("") == FALLBACK_TITLE == "داشبورد"
-    # The backend default and other internal names are never drawn (Issue #89 rule).
-    for internal in ("FlexVPN", "flex vpn", "FLEX-VPN", "Flex OS", "فلکس", "   "):
+    # Internal names are never drawn (Issue #89 rule), in any spelling or as part of a longer
+    # name (Issue #93): "FlexVPN Pro" or «تست فلکس» are not brands either.
+    internal_names = ("FlexVPN", "flex vpn", "FLEX-VPN", "Flex OS", "فلکس", "   ", "FlexVPN Pro")
+    for internal in (*internal_names, "تست فلکس", "ＦｌｅｘＶＰＮ", "Flеx"):
         assert customer_title(internal) == FALLBACK_TITLE
         assert pixels(render_png(STATS, internal)) == fallback
     persian, latin = pixels(render_png(STATS, "پرواز")), pixels(render_png(STATS, "Azumi VPN"))
@@ -84,7 +86,9 @@ def test_content_and_notification_templates_accept_the_brand_placeholder():
 def test_default_then_saved_brand_with_cas_idempotency_rbac_and_audit(engine, phase2_owner):
     with Session(engine) as s:
         brand = branding.current_brand(s)
-    assert (brand.name, brand.wordmark, brand.version) == ("FlexVPN", "FLEXVPN", None)
+    # Issue #93: no saved brand shows the neutral label, never the internal project name.
+    assert (brand.name, brand.wordmark, brand.version) == ("فروشگاه", "", None)
+    assert not brand.configured and branding.public_name(brand) == ""
     data = branding.BrandInput(name="Azumi VPN")
     with Session(engine) as s, s.begin():
         first = branding.save_brand(
@@ -179,7 +183,7 @@ class FakeProfile:
 
     def __init__(self, *, reject=(), flood=False, identity=None):
         self.calls: list[tuple[str, dict]] = []
-        self.remote = {"name": "Flex", "description": "", "short_description": ""}
+        self.remote = {"name": "Old Shop", "description": "", "short_description": ""}
         self.reject, self.flood, self.identity = set(reject), flood, identity
         self.closed = False
 
@@ -300,7 +304,7 @@ def test_profile_sync_is_owner_only_needs_saved_current_brand_and_survives_flood
         )
         assert record.status == "failed"
         assert record.result["name"]["error"] == "telegram.flood"
-        assert record.result["name"]["remote"] == "Flex"
+        assert record.result["name"]["remote"] == "Old Shop"
     with Session(engine) as s:
         assert s.scalar(select(BotProfileSync.status)) == "failed"
 
@@ -311,9 +315,13 @@ def test_brand_api_public_name_admin_view_and_confirmed_profile_sync(
 ):
     fake = FakeProfile()
     phase2_browser.app.state.profile_api_factory = lambda token: fake
-    assert phase2_browser.get("/public/brand").json() == {"name": "FlexVPN", "wordmark": "FLEXVPN"}
+    # Issue #93: without a saved brand nothing names the project; pages use their own neutral
+    # titles («پرداخت», «مدیریت»).
+    assert phase2_browser.get("/public/brand").json() == {"name": "", "wordmark": ""}
+    assert phase2_browser.get("/admin/me").json()["brand"] == ""
     view = phase2_browser.get("/admin/brand").json()
     assert view["is_default"] and view["can_sync_profile"] and view["last_sync"] is None
+    assert view["name"] == "" and view["internal_name_saved"] is False
     saved = phase2_browser.post(
         "/admin/brand",
         headers=key(),
@@ -475,13 +483,15 @@ def test_installer_brand_seeds_the_first_version_once(engine, bootstrap_config, 
 
 
 @pytest.mark.integration
-def test_install_without_brand_keeps_the_default(engine, bootstrap_config, tmp_path):
+def test_install_without_brand_shows_the_neutral_label(engine, bootstrap_config, tmp_path):
     from flexvpn.bootstrap import install
 
     assert bootstrap_config.brand_name is None  # older answers/bootstrap files have no brand
     install(engine, bootstrap_config, tmp_path / "private" / "bootstrap.json")
     with Session(engine) as s:
-        assert branding.current_brand(s).name == "FlexVPN"
+        brand = branding.current_brand(s)
+    # Issue #93: never the internal project name, also when nothing was configured.
+    assert (brand.name, brand.version, brand.configured) == ("فروشگاه", None, False)
 
 
 def test_bot_token_never_reaches_logs_or_error_codes(caplog):

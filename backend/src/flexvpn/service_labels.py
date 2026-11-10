@@ -1,4 +1,10 @@
-"""Durable FlexVPN-only service labels; provider usernames are never touched."""
+"""Durable, display-only service labels; provider usernames are never touched.
+
+Issue #93: no label is created from, or renamed to, the project's internal name. A plan or
+TestOffer name that still spells it gives a label without it («تست FlexVPN» → «تست»); labels an
+older release already stored are shown without it (`telegram_bot.domain.ServiceView`) and are
+fixed in the database only by the owner-run `python -m flexvpn.brand_cleanup labels`.
+"""
 
 import unicodedata
 from dataclasses import dataclass
@@ -8,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     Product,
@@ -27,6 +34,7 @@ from flexvpn.sms_config import now, pipeline_lock
 # Used only when a service has no readable commercial name (never random any more).
 GENERIC_LABEL = "سرویس"
 MAX_LABEL_LENGTH = 24
+INTERNAL_NAME_LABEL = "این نام قابل استفاده نیست؛ نام دیگری انتخاب کنید."
 
 
 @dataclass(frozen=True)
@@ -87,6 +95,14 @@ def normalize_label(value: str) -> tuple[str, str]:
         if unicodedata.category(character) != "Mn" and character not in JOINERS
     )
     return display, unicodedata.normalize("NFC", normalized)
+
+
+def shown_label(label: str | None) -> str | None:
+    """A stored label for display (Admin lists and search): without the internal project name,
+    or the generic name when nothing else is left. The stored row is unchanged (Issue #93)."""
+    if not label:
+        return label
+    return brand_guard.clean_name(label, None) or GENERIC_LABEL
 
 
 def _owned(session: Session, user_id: UUID, subscription_id: UUID) -> Subscription:
@@ -205,7 +221,8 @@ def ensure_label(
     current = session.get(ServicePresentation, subscription_id, populate_existing=True)
     if current is not None and current.released_at is None:
         return current
-    candidates = [_readable(commercial_name(session, subscription_id)), GENERIC_LABEL]
+    commercial = brand_guard.clean_name(commercial_name(session, subscription_id), None)
+    candidates = [_readable(commercial), GENERIC_LABEL]
     for requested in dict.fromkeys(name for name in candidates if name):
         try:
             label, normalized, _ = _available_label(
@@ -236,6 +253,8 @@ def propose_label(
     subscription_id: UUID,
     requested: str,
 ) -> LabelProposal:
+    if brand_guard.contains_internal(requested, strict=True):
+        raise ValueError(INTERNAL_NAME_LABEL)
     pipeline_lock(session)
     user_id = require_customer(session, actor)
     _owned(session, user_id, subscription_id)

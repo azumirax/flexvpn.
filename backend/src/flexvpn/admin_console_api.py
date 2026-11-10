@@ -116,11 +116,12 @@ def read_profile(principal: CurrentAdmin, session: AdminDatabase) -> AdminProfil
         .join(Admin, Admin.user_id == TelegramIdentity.user_id)
         .where(Admin.id == principal.admin_id)
     )
-    from flexvpn.branding import current_brand
+    from flexvpn.branding import current_brand, public_name
 
     return AdminProfile(
         username=username,
-        brand=current_brand(session).name,
+        # "" without a commercial brand; the console then shows its neutral title (Issue #93).
+        brand=public_name(current_brand(session)),
         is_owner=access.is_owner,
         permissions=sorted(code.value for code in access.permissions),
         scopes={code.value: scope.value for code, scope in sorted(access.scopes.items())},

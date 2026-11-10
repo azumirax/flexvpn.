@@ -74,7 +74,8 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="FlexVPN", version="0.1.0", lifespan=lifespan)
+    # Neutral OpenAPI title (Issue #93): no internal project name in any served page.
+    app = FastAPI(title="API", version="0.1.0", lifespan=lifespan)
     app.state.database_engine = engine
     app.state.settings = settings
     app.add_middleware(

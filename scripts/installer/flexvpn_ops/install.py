@@ -34,6 +34,8 @@ SOURCE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PREFIX = Path("/opt/flexvpn")
 BACKUP_PREFIX = Path(os.environ.get("FLEXVPN_OPS_BACKUP_PREFIX", "/var/backups/flexvpn"))
 STEPS = 5
+# Issue #93: the owner test message never names the internal project (telegram.py refuses it).
+INSTALL_TEST_MESSAGE = "Installation test: this bot can message you. Send /start to open the menu."
 PHASES = (
     "directories",
     "source",
@@ -61,7 +63,7 @@ class Answers:
     bot_token: str = ""
     owner_telegram_id: int = 0
     owner_username: str = ""
-    # Commercial brand for this instance (P5-U14); "" keeps the default "FlexVPN".
+    # Commercial brand for this instance (P5-U14); "" shows a neutral label until one is saved.
     brand_name: str = ""
     bot_username: str = ""
     proxy_mode: str = "manual"
@@ -548,7 +550,8 @@ def wizard_steps(ui: UI, answers: Answers, report: preflight.Report, wiz: wizard
             section="Brand",
             label="Commercial brand name",
             help="The name customers and admins see in the bot, the Home image, the Admin and the "
-            "payment page, for example 'Azumi VPN' (Persian is fine). Leave empty for 'FlexVPN'. "
+            "payment page, for example 'Azumi VPN' (Persian is fine). Leave empty to show a neutral "
+            "label until a brand is saved. "
             "It can be changed later in the Admin (Settings > Brand). The bot's Telegram profile "
             "name is changed there separately, only when you confirm it.",
             parse=config.brand_name,
@@ -1090,9 +1093,7 @@ def _offer_test_message(ui: UI, instance: Instance, token: str) -> None:
     if not ui.confirm("  Send the test message now?", default=True):
         return
     owner = int(instance.settings["owner_telegram_id"])
-    result = telegram.send_message(
-        token, owner, "FlexVPN installation test: this bot can message you. Send /start to open the menu."
-    )
+    result = telegram.send_message(token, owner, INSTALL_TEST_MESSAGE)
     if result.ok:
         ui.ok("Test message delivered. Check Telegram.")
         instance.settings["owner_message_verified"] = manifest.now()

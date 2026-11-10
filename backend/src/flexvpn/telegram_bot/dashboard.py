@@ -14,7 +14,6 @@ for the pinned dependency versions. Every visible digit is Latin 0-9.
 
 import math
 import random
-import re
 import threading
 import unicodedata
 from collections.abc import Callable, Sequence
@@ -27,6 +26,8 @@ from typing import Any
 
 import uharfbuzz as hb
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from flexvpn import brand_guard
 
 Color = tuple[int, int, int]
 Point = tuple[float, float]
@@ -67,10 +68,9 @@ ON_DARK: Color = (242, 239, 233)
 QUIET_ON_DARK: Color = (222, 218, 212)
 HAIRLINE: Color = (150, 147, 142)
 
-# Customer-facing title: the configured brand, never an internal project name (Issue #89 rule,
-# same comparison as apps/payment/app/brand-name.ts).
+# Customer-facing title: the configured brand, never the internal project name in any
+# spelling or fragment (Issue #89 rule, extended by Issue #93; `flexvpn.brand_guard`).
 FALLBACK_TITLE = "داشبورد"
-INTERNAL_BRANDS = re.compile(r"flex(?:vpn|os|360)?|فلکس(?:ویپیان)?")
 SUBTITLE = "پنل مدیریت سرویس‌های شما"
 
 
@@ -532,11 +532,10 @@ def customer_title(brand: str) -> str:
         str(unicodedata.digit(char)) if unicodedata.category(char) == "Nd" else char
         for char in name
     )
-    compact = re.sub(r"[\s.\-_‌‍]", "", unicodedata.normalize("NFKC", name).lower())
     if (
         not name
         or len(name) > 64
-        or INTERNAL_BRANDS.fullmatch(compact)
+        or brand_guard.contains_internal(name, strict=True)
         or not any(unicodedata.category(char)[0] in "LN" for char in name)
         or any(unicodedata.category(char) in ("Cc", "Cs", "Co", "Cn") for char in name)
         or not drawable(name)
@@ -723,10 +722,12 @@ def render_png(stats: DashboardStats, brand: str = "") -> bytes:
     return output.getvalue()
 
 
-def render_preview_svg(stats: DashboardStats, brand: str = "FlexVPN") -> str:
+def render_preview_svg(stats: DashboardStats, brand: str = "") -> str:
     """Historical Phase 4A London Blue sketch, kept only as the frozen artifact
     `docs/phase4a_dashboard_preview.svg` (checked by its test). It is not the bot image and
     nothing at runtime calls it; `render_png` is the Home image."""
+    shown = brand_guard.configured_brand(brand)
+    title = f"داشبورد نمونهٔ {shown}" if shown else "داشبورد نمونه"
     values = (
         ("زیرمجموعه‌ها", f"{stats.referrals:,}"),
         ("سرویس فعال", f"{stats.active_services:,}"),
@@ -747,7 +748,7 @@ def render_preview_svg(stats: DashboardStats, brand: str = "FlexVPN") -> str:
  viewBox="0 0 960 320" direction="rtl">
 <rect width="960" height="320" fill="#F5F9FC"/><rect width="960" height="16" fill="#164B69"/>
 <rect x="48" y="42" width="864" height="44" rx="22" fill="#D7E9F4"/>
-<text x="480" y="71" text-anchor="middle" class="title">داشبورد نمونهٔ {escape(brand)}</text>
+<text x="480" y="71" text-anchor="middle" class="title">{escape(title)}</text>
 {"".join(cards)}
 <style>
 .title{{font:700 19px sans-serif;fill:#164B69}}

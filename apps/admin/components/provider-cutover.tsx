@@ -51,7 +51,7 @@ export function EndpointDialog({ connection, slots, onDone, onCancel }: { connec
       title={`تغییر آدرس پنل «${connection.name}»`}
       summary={
         <>
-          <p>فقط وقتی همان پنل پاسارگارد به آدرس دیگری رفته است. ابتدا روی سرور آدرس (و در صورت تغییر، کلید) همین اسلات را با <code dir="ltr">sudo flexvpn config set-pasarguard --slot {connection.slot ?? 1}</code> ذخیره کنید.</p>
+          <p>فقط وقتی همان پنل پاسارگارد به آدرس دیگری رفته است. ابتدا روی سرور آدرس (و در صورت تغییر، کلید) همین اسلات را با فرمان <code dir="ltr">config set-pasarguard --slot {connection.slot ?? 1}</code> در مدیر سرور ذخیره کنید.</p>
           <p>سرور پیش از تغییر بررسی می‌کند که پنل در آدرس جدید همان پنل قبلی است (گروه‌ها و حساب‌های ساخته‌شده). سفارش‌ها، تمدیدها، لینک‌ها و کارهای در صف مثل قبل ادامه پیدا می‌کنند.</p>
           <p className="muted">اگر پنل جدیدی است، از «افزودن اتصال دیگر» و «انتخاب برای سرویس‌های جدید» استفاده کنید.</p>
         </>
@@ -77,7 +77,7 @@ interface Preview { current_primary_id: string | null; current_primary_name: str
 const BLOCKERS: Record<string, string> = {
   already_primary: "این اتصال هم‌اکنون برای سرویس‌های جدید انتخاب شده است.",
   connection_unavailable: "این اتصال خاموش یا بایگانی است.",
-  secret_slot_unconfigured: "اسلات کلید این پنل روی سرور تنظیم نشده است (sudo flexvpn config set-pasarguard --slot N).",
+  secret_slot_unconfigured: "اسلات کلید این پنل روی سرور تنظیم نشده است (فرمان config set-pasarguard --slot N در مدیر سرور).",
   no_sellable_plan: "این پنل هنوز هیچ پلن آمادهٔ فروشی ندارد. ابتدا پلن‌ها را به این پنل کپی و فعال کنید.",
 };
 

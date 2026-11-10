@@ -258,7 +258,8 @@ def test_dashboard_preview_is_deterministic():
     assert png.startswith(b"\x89PNG") and len(png) > 1000
     assert png == render_png(DashboardStats(12_500_000, 3, 12))
     svg = render_preview_svg(DashboardStats(12_500_000, 3, 12))
-    assert "داشبورد نمونهٔ FlexVPN" in svg and "#F5F9FC" in svg
+    # Issue #93: the historical sketch never names the internal project (neutral title).
+    assert "داشبورد نمونه<" in svg and "#F5F9FC" in svg
     artifact = Path(__file__).parents[2] / "docs" / "phase4a_dashboard_preview.svg"
     assert artifact.read_text(encoding="utf-8").strip() == svg.strip()
 

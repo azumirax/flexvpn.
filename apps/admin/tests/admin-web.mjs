@@ -36,6 +36,40 @@ import {
   STUDIO_ERRORS, supportProblems, TEMPLATE_INFO, templateProblem, templateRows, thresholdProblem, VARIABLE_INFO,
 } from "../lib/communications.ts";
 
+// --- Issue #93: the project's internal name never appears in the Admin (any spelling).
+const names = await import("../lib/internal-name.ts");
+{
+  const brand = await import("../lib/brand.ts");
+  const { vectors } = JSON.parse(readFileSync(new URL("../../../backend/tests/internal_name_vectors.json", import.meta.url), "utf8"));
+  assert.ok(vectors.length > 60);
+  for (const vector of vectors) {
+    assert.equal(names.containsInternalName(vector.text), vector.word, vector.text);
+    assert.equal(names.containsInternalName(vector.text, true), vector.strict, vector.text);
+  }
+  assert.equal(names.showableBrand(" Azumi  VPN "), "Azumi VPN");
+  for (const bad of ["Flex" + "VPN", "Flex" + "VPN Pro", "\u0641\u0644\u06a9\u0633", "Flexi", "", "  ", null, 42]) {
+    assert.equal(names.showableBrand(bad), null, String(bad));
+  }
+  const form = { name: "Azumi", latinWordmark: "", description: "", shortDescription: "" };
+  assert.equal(brand.brandProblem(form), null);
+  for (const field of ["name", "description", "shortDescription"]) {
+    assert.equal(brand.brandProblem({ ...form, [field]: "Flex" + " vpn" }), brand.INTERNAL_NAME_PROBLEM, field);
+  }
+  assert.equal(brand.brandProblem({ ...form, latinWordmark: "FLEX OS" }), brand.INTERNAL_NAME_PROBLEM);
+  assert.equal(names.containsInternalName(brand.INTERNAL_NAME_PROBLEM, true), false);
+  // Screenshot 1 regression: the Brand page help said «مثلاً «Flex»» and its dialog named the
+  // project; no line of the page (help, hints, previews, dialogs) may name it again.
+  const page = readFileSync(new URL("../app/branding/page.tsx", import.meta.url), "utf8");
+  const code = page.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
+  assert.equal(names.containsInternalName(code, true), false);
+  assert.match(page, /internal_name_saved/);
+  // The console shell and page title fall back to neutral wording, never a default brand.
+  const shell = readFileSync(new URL("../components/shell.tsx", import.meta.url), "utf8");
+  assert.match(shell, /showableBrand\(profile\.brand\) \?\? NEUTRAL_BRAND/);
+  const server = readFileSync(new URL("../lib/brand-server.ts", import.meta.url), "utf8");
+  assert.match(server, /return name \? `\$\{name\} · مدیریت` : "مدیریت";/);
+}
+
 // --- Phase 6 wallet settings: tomans/percents ↔ rials/bps, explicit values, no stacking.
 {
   const off = walletForm({
@@ -568,7 +602,11 @@ for (const [method, path] of [
   assert.deepEqual(b3.change(150, 100), { text: "+50٪", tone: "good" });
   assert.equal(b3.reportFilterProblem({ ...b3.EMPTY_REPORT_FILTERS, date_from: "2026-10-12", date_to: "2026-10-11" }) !== null, true);
   assert.equal(b3.reportQuery("sales", { ...b3.EMPTY_REPORT_FILTERS, kind: "renewal" }, 2), "/api/admin/reports/sales?page=2&page_size=25&kind=renewal");
-  assert.equal(b3.exportFilename('attachment; filename="flexvpn-sales-20261011-120000.xlsx"'), "flexvpn-sales-20261011-120000.xlsx");
+  // Issue #93: downloads never carry the internal name, also from an older backend.
+  assert.equal(b3.exportFilename('attachment; filename="report-sales-20261011-120000.xlsx"'), "report-sales-20261011-120000.xlsx");
+  assert.equal(b3.exportFilename('attachment; filename="flexvpn-sales-20261011-120000.xlsx"'), "report-sales-20261011-120000.xlsx");
+  assert.equal(b3.archiveLabel("flexvpn-backup-20261011T120000Z-0123abcd.zip"), "backup-20261011T120000Z-0123abcd.zip");
+  assert.equal(b3.archiveLabel("backup-20261011T120000Z-0123abcd.zip"), "backup-20261011T120000Z-0123abcd.zip");
   assert.equal(b3.exportFilename('attachment; filename="../x.csv"'), null);
   assert.equal(b3.cellText({ key: "a", label: "", kind: "money", labels: {} }, 5_000_005), "500,000.5 تومان");
   assert.equal(b3.cellText({ key: "a", label: "", kind: "enum", labels: { paid: "پولی" } }, "paid"), "پولی");
@@ -678,7 +716,7 @@ assert.equal(safeQuery(new URLSearchParams(`status=succeeded&subscription_id=${u
   assert.match(templateProblem("{service!r}", allowed), /آکولاد/);
   assert.equal(templateProblem("   ", allowed), "متن اعلان خالی است.");
   assert.match(templateProblem("x".repeat(1501), allowed), /حداکثر/);
-  assert.equal(renderPreview("«{service}» برای {customer_name} {{ok}}", allowed), "«سرویس شخصی» برای @flex_customer {ok}");
+  assert.equal(renderPreview("«{service}» برای {customer_name} {{ok}}", allowed), "«سرویس شخصی» برای @sample_customer {ok}");
   // Sample values are plain text; markup-looking text stays literal.
   assert.equal(renderPreview("<b>{service}</b>", allowed), "<b>سرویس شخصی</b>");
   assert.deepEqual(insertAt("ab", 1, 1, "{service}"), { text: "a{service}b", caret: 10 });
@@ -1663,7 +1701,7 @@ try {
     assert.equal((await exportCall({ ...same, Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" })).status, 403);
     const csv = await exportCall();
     assert.equal(csv.status, 200);
-    assert.equal(csv.headers.get("content-disposition"), 'attachment; filename="flexvpn-sales-20261011-120000.csv"');
+    assert.equal(csv.headers.get("content-disposition"), 'attachment; filename="report-sales-20261011-120000.csv"');
     assert.equal(csv.headers.get("cache-control"), "no-store");
     assert.equal(csv.headers.get("set-cookie"), null);
     assert.equal(csv.headers.get("x-flexvpn-rows"), "2");
@@ -1681,6 +1719,8 @@ try {
     const zip = await fetch(`${origin}/api/backups/${uuid}/download`, { headers: { Cookie: cookie } });
     assert.equal(zip.status, 200);
     assert.equal(zip.headers.get("content-type"), "application/zip");
+    // Issue #93: an older backend's stored archive name is downloaded without the internal name.
+    assert.equal(zip.headers.get("content-disposition"), 'attachment; filename="backup-20261011T120000Z-0123abcd.zip"');
     assert.equal(zip.headers.get("cache-control"), "no-store");
     assert.equal((await fetch(`${origin}/api/backups/not-a-uuid/download`, { headers: { Cookie: cookie } })).status, 404);
     b3Mode = "csv";
@@ -1720,6 +1760,11 @@ try {
   assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors 'self' https:\/\/web\.telegram\.org/);
   const html = await page.text();
   assert.match(html, /dir="rtl"/);
+  // Issue #93: without a showable brand the served title is neutral, and no rendered text or
+  // attribute names the project (scripts and styles hold framework data and storage keys only).
+  assert.match(html, /<title>مدیریت<\/title>/);
+  const rendered = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ");
+  assert.equal(names.containsInternalName(rendered, true), false);
   assert.equal(html.includes(credential), false);
   console.log("admin web: logic and BFF security passed");
 } finally {
