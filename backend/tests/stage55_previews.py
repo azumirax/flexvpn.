@@ -49,7 +49,7 @@ from flexvpn.telegram_bot.ui import button, keyboard
 ACTOR = SimpleNamespace(user_id=uuid4())
 WIDTHS = (320, 375, 414)
 STYLE_COLOURS = {"primary": "#3390ec", "success": "#31b545", "danger": "#e53935", None: "#5b6b7a"}
-WORDMARK = "AZUMI VPN"  # synthetic brand; the bot draws the installation's configured one
+BRAND = "Azumi VPN"  # synthetic brand; the bot draws the installation's configured one
 
 
 def _service(**values) -> ServiceView:
@@ -232,13 +232,13 @@ PAGE = (
 def screens() -> dict[str, str]:
     emoji = p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS)
     stats = DashboardStats(1_250_005, 2, 7)
-    view = DashboardView(stats, False, False, topup_enabled=True, wordmark=WORDMARK)
-    admin = DashboardView(stats, False, True, True, "https://admin.example.test", True, WORDMARK)
+    view = DashboardView(stats, False, False, topup_enabled=True, brand=BRAND)
+    admin = DashboardView(stats, False, True, True, "https://admin.example.test", True, BRAND)
     out: dict[str, str] = {}
     caption = home_caption(view, {"dashboard_title": "داشبورد", "welcome": ""}, first=False)
     out["home"] = _bubble(
         text=caption,
-        image=render_png(stats, WORDMARK),
+        image=render_png(stats, BRAND),
         markup=keyboard(main_menu_rows(view, emoji)),
     )
     for name, dash in (("more-customer", view), ("more-admin", admin)):

@@ -201,11 +201,11 @@ async def show_dashboard(
         domain.home_screen, actor, (), ("welcome", "dashboard_title")
     )
     rows = main_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
-    # The key is every rendered value plus the design version and the brand wordmark: a cached
+    # The key is every rendered value plus the design version and the brand name: a cached
     # image or Telegram file ID is never stale, also after a brand change.
     image = Photo(
-        ("dashboard", DASHBOARD_VERSION, view.wordmark, view.stats),
-        partial(render_png, view.stats, view.wordmark),
+        ("dashboard", DASHBOARD_VERSION, view.brand, view.stats),
+        partial(render_png, view.stats, view.brand),
     )
     await dashboard_message(
         event,

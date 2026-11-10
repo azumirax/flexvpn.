@@ -1,5 +1,27 @@
 # Implementation status
 
+## Bot Home image — owner-approved graphite design (spec §1.5) — IMPLEMENTED on branch; not merged, not deployed
+
+Owner request of 2026-11-10: implement the attached approved reference as the real Home image,
+text about 5–8% larger. Branch `claude/jolly-darwin-ojm3nz`.
+- Renderer `backend/src/flexvpn/telegram_bot/dashboard.py` (`DASHBOARD_VERSION` 3): 1280×720
+  PNG, geometry in the reference's pixels, text ×1.06. Persian text is shaped with HarfBuzz
+  (`uharfbuzz`) and rasterized by Pillow (`pillow`), both new backend dependencies, with the
+  bundled Vazirmatn UI Regular/Bold (`telegram_bot/assets/`, OFL, converted from the payment
+  Mini App's v33.0.3 files). Latin digits only.
+- Data unchanged: wallet (toman, exact), active services and referrals from
+  `BotDomain._dashboard`. The reference's weekly referrals, near-renewal count, monthly usage
+  and nearest renewal are not read; those rows point to «سرویس‌ها» instead. The image title is
+  `DashboardView.brand` (the configured brand name; internal or undrawable names show
+  «داشبورد»), part of the Photo cache key. Caption and menu unchanged.
+- Docs: spec §1.5, `DESIGN.md` «Bot Home image», reference
+  `docs/assets/telegram/dashboard-reference-20261110.png`, samples `dashboard-*.png` and the
+  Stage 5.5 Home previews regenerated, `TELEGRAM_PRESENTATION.md`, brand audit.
+- Tests: re-approved pixel goldens and CPU bound (`test_p1_performance.py`), Latin digits /
+  hollow zero / HarfBuzz shaping / bidi runs (`test_p2_telegram_ux.py`), brand title and
+  internal-name fallback (`test_p5_part3_branding.py`), brand audit allowlist. IDs: Q05, F04,
+  F12 (Home image part). Not done: real Telegram iOS/Android display check (Stage 7).
+
 ## Issue #89 — design «Signal», Latin digits and the payment Mini App redesign — IMPLEMENTED on branch; PR open, not merged, not deployed
 
 Owner decisions of 2026-11-09 in Issue #89: design B «Signal» approved (D3), Latin digits `0-9`

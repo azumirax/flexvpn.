@@ -305,3 +305,12 @@ Don't:
 - Show the amount or card behind an unacknowledged warning.
 - Put dot-matrix on Persian text, or add eyebrows, section numbers or nested cards.
 - Change money, payment, permission or audit behaviour for a visual reason.
+
+## Bot Home image
+The Telegram Home photo follows its own approved reference (spec §1.5, 2026-11-10):
+`docs/assets/telegram/dashboard-reference-20261110.png`; the renderer is
+`backend/src/flexvpn/telegram_bot/dashboard.py`, whose coordinates are the reference's pixels.
+It shares the Signal family (graphite, warm white, Signal red, dot fields, Vazirmatn UI, Latin
+digits) but, unlike the Mini Apps, it is an image: the active-services card carries one red
+panel, and the textured ground with its red and stone discs is part of the approved look. Do not
+restyle it without a new owner-approved reference.
