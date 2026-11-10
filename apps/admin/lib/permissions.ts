@@ -157,7 +157,9 @@ const MESSAGES: Record<string, string> = {
   evidence_required: "پیامک بانکی مرتبط را انتخاب کنید، یا «بدون پیامک» را با نوشتن دلیل بررسی مستقیم حساب بانکی انتخاب کنید.",
   evidence_unavailable: "فقط پیامک واریز واقعی و استفاده‌نشدهٔ همین بررسی قابل انتخاب است.",
   exact_amount_required: "مبلغ باید دقیقاً برابر مبلغ سفارش باشد؛ برای مبلغ متفاوت «واریز به کیف پول نقدی» را انتخاب کنید.",
-  exclusion_reason_required: "برای کنار گذاشتن رسید تکراری، دلیل (دست‌کم 10 نویسه) لازم است.",
+  // Byte-identical to backend payment_reasons.DECISION_ERRORS (tests/test_payment_decisions.py);
+  // the display layer (components/latin-digits.tsx) shows its digits as 0-9.
+  exclusion_reason_required: "برای کنار گذاشتن رسید تکراری، دلیل (دست‌کم ۱۰ نویسه) لازم است.", // backend-exact
   order_already_paid: "این سفارش قبلاً با پرداخت دیگری تسویه شده است؛ برای این واریز «واریز به کیف پول نقدی» یا «رد» را انتخاب کنید.",
   plan_sold_out: "موجودی این پلن تمام شده است و سفارش تسویه نشد. موجودی را افزایش دهید و دوباره تأیید کنید، یا مبلغ را به کیف پول نقدی مشتری واریز کنید.",
   receipt_already_used: "فایل رسید این پرداخت قبلاً برای پرداخت دیگری استفاده شده است. پس از بررسی مستقیم حساب بانکی، رسید تکراری را با ذکر دلیل از پنل وب کنار بگذارید.",

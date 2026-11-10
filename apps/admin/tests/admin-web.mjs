@@ -1218,7 +1218,9 @@ let b3Mode = "csv";
   const NORMALIZER = /۰-۹|۰۱۲۳۴۵۶۷۸۹|٠-٩|٠١٢٣٤٥٦٧٨٩|\[,٬|replace\("٫"/;
   for (const file of sources) {
     readFileSync(file, "utf8").split("\n").forEach((line, index) => {
-      if (/^\s*(\/\/|\*)/.test(line) || NORMALIZER.test(line)) return;
+      // Strings mirrored byte-for-byte from the backend (checked by backend tests) keep the
+      // backend's digits in source; the display layer shows them as 0-9.
+      if (/^\s*(\/\/|\*)/.test(line) || NORMALIZER.test(line) || /\/\/ backend-exact$/.test(line)) return;
       assert.doesNotMatch(line, NON_LATIN, `${file}:${index + 1} shows a non-Latin digit`);
       assert.doesNotMatch(line, /"fa-IR"/, `${file}:${index + 1} uses fa-IR digits; use fa-IR-u-nu-latn`);
     });
@@ -1228,6 +1230,8 @@ let b3Mode = "csv";
   assert.equal(latinDigits("پلن ۳۰ روزه — ۱۰۰ گیگ"), "پلن 30 روزه — 100 گیگ");
   assert.equal(latinDigits("١٬٢٣٤ ٥٫٦"), "1,234 5.6");
   assert.equal(latinDigits("ABC-123 ٪"), "ABC-123 ٪");
+  // Backend-exact messages keep their source digits and are displayed with 0-9.
+  assert.match(latinDigits(errorMessage("exclusion_reason_required")), /دست‌کم 10 نویسه/);
   assert.equal((1234567).toLocaleString("fa-IR-u-nu-latn"), "1,234,567");
   assert.match(new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" }), /^1405\/\d+\/\d+$/);
 }
