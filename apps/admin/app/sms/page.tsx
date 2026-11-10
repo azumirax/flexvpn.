@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { Money, Tabs, useCan, type Paged } from "../../components/finance";
+import { EmptyLine, Facts, Ledger, Masthead, Pill, Region, Row } from "../../components/console";
 import { useAction, useLoad, usePersistedState } from "../../components/hooks";
+import { Icon } from "../../components/icons";
 import { Panel } from "../../components/layers";
 import { ArchiveFilterSelect, RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useDirtyGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, Pager, StateCard } from "../../components/ui";
+import { ConfirmDialog, Field, HelpTip, LoadGate, Notice, Pager, StateCard } from "../../components/ui";
 import {
   CONNECTIVITY, DESTINATION_KIND, HEALTH_CHECKS, PARSER_KEYS, PARSER_MODE, PING_STATUS, SMS_CATEGORY, SMS_OUTCOMES, connectivityTone, pageQuery,
 } from "../../lib/finance";
@@ -107,7 +109,7 @@ function Events() {
   );
   return (
     <>
-      <div className="card filters">
+      <div className="filters">
         <div className="field-grid">
           <Field label="نوع پیامک">
             <select value={view.kind} onChange={(e) => setView({ ...view, kind: e.target.value, page: 1 })}>
@@ -128,25 +130,27 @@ function Events() {
         {data && data.items.length === 0 ? (
           <StateCard title="پیامکی پیدا نشد" />
         ) : data ? (
-          <section className="card list">
-            <ul>
+          <>
+            <Ledger label="پیامک‌های دریافتی" busy={status === "loading"}>
               {data.items.map((sms) => (
-                <li key={sms.id} className="row-item">
-                  <Link className="item-link" href={`/sms/${sms.id}`}>
-                    <strong>{sms.amount_rial !== null ? <Money rial={sms.amount_rial} /> : label(SMS_CATEGORY, sms.category ?? "UNKNOWN")}</strong>
-                    <span className="muted">{sms.device_label} · {dateTime(sms.device_received_at ?? sms.ingested_at)}</span>
-                  </Link>
-                  <span className="row">
-                    <Badge tone={sms.category === "CREDIT" ? "good" : "neutral"}>{label(SMS_CATEGORY, sms.category ?? "UNKNOWN")}</Badge>
-                    {sms.is_test ? <Badge>آزمایشی</Badge> : null}
-                  </span>
-                  <span>{label(SMS_OUTCOMES, sms.outcome)}</span>
-                  <span className="muted">{label(PARSER_MODE, sms.mode)}</span>
-                </li>
+                <Row
+                  key={sms.id}
+                  href={`/sms/${sms.id}`}
+                  tone={sms.is_test ? "quiet" : undefined}
+                  lead={<Icon name="sms" size={18} />}
+                  title={sms.amount_rial !== null ? <Money rial={sms.amount_rial} /> : label(SMS_CATEGORY, sms.category ?? "UNKNOWN")}
+                  sub={<>{sms.device_label} · {dateTime(sms.device_received_at ?? sms.ingested_at)} · {label(SMS_OUTCOMES, sms.outcome)} · {label(PARSER_MODE, sms.mode)}</>}
+                  status={
+                    <>
+                      <Pill tone={sms.category === "CREDIT" ? "good" : "neutral"}>{label(SMS_CATEGORY, sms.category ?? "UNKNOWN")}</Pill>
+                      {sms.is_test ? <Pill>آزمایشی</Pill> : null}
+                    </>
+                  }
+                />
               ))}
-            </ul>
+            </Ledger>
             <Pager page={data.page} total={data.total} pageSize={data.page_size} busy={status === "loading"} onPage={(page) => setView({ ...view, page })} />
-          </section>
+          </>
         ) : null}
       </LoadGate>
     </>
@@ -334,46 +338,59 @@ function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devi
   };
   const subject = (item: Mapping) => `${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · ${item.bank_name} ${item.number_masked ?? ""}`;
   return (
-    <section className="card stack">
-      <div className="section-head">
-        <h2>
-          اتصال‌های پیامک <HelpTip title="اتصال‌ها" text="هر ردیف یک اتصال «گوشی + سیم‌کارت + حساب» به یک کارت است. اتصال غیرفعال هیچ پیامکی را به آن کارت وصل نمی‌کند؛ سابقه حذف نمی‌شود. اتصال‌های کارت یا گوشی بایگانی‌شده فقط با فیلتر «بایگانی» دیده می‌شوند." />
-        </h2>
-        <ArchiveFilterSelect value={filter} onChange={setFilter} label="اتصال‌ها" />
-      </div>
+    <Region
+      title="اتصال‌های پیامک"
+      help={{ title: "اتصال‌ها", text: "هر ردیف یک اتصال «گوشی + سیم‌کارت + حساب» به یک کارت است. اتصال غیرفعال هیچ پیامکی را به آن کارت وصل نمی‌کند؛ سابقه حذف نمی‌شود. اتصال‌های کارت یا گوشی بایگانی‌شده فقط با فیلتر «بایگانی» دیده می‌شوند." }}
+      aside={<ArchiveFilterSelect value={filter} onChange={setFilter} label="اتصال‌ها" />}
+    >
       <LoadGate status={mappings.status === "ready" && !mappings.data ? "loading" : mappings.status} onRetry={mappings.reload}>
-        {rows?.length === 0 ? <p className="muted">اتصالی در این فیلتر نیست.</p> : null}
-        <ul className="list-plain">
-          {rows?.map((item) => (
-            <li key={item.id} className="row">
-              <span>{item.device_label} · سیم {item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · {item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <span dir="ltr">{item.number_masked ?? "—"}</span></span>
-              {item.archived_at ? <Badge>بایگانی</Badge> : <Badge tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "اتصال پیامک فعال" : "اتصال پیامک غیرفعال"}</Badge>}
-              {item.enabled ? <Badge tone={item.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, item.effective_mode)}</Badge> : null}
-              {item.destination_archived ? <Badge tone="warn">کارت بایگانی شده است</Badge> : null}
-              {item.device_id_archived ? <Badge tone="warn">گوشی بایگانی شده است</Badge> : null}
-              {/* #43: the card's own state, never merged with the mapping's. */}
-              {!item.destination_archived && (!item.destination_active || !item.payment_eligible) ? (
-                <Badge tone="warn">{item.destination_active ? "کارت برای پرداخت جدید غیرفعال است" : "کارت برای پرداخت جدید غیرفعال شده است"}</Badge>
-              ) : null}
-              {!item.destination_archived && (!item.destination_active || !item.payment_eligible) && can("payments.manage") ? (
-                <Link className="btn ghost sm" href={`/banks#destination-${item.destination_id}`}>فعال‌سازی همین کارت</Link>
-              ) : null}
-              {item.ambiguous ? <Badge tone="bad">چند اتصال فعال برای یک حساب و سیم‌کارت</Badge> : null}
-              {manage && !item.archived_at ? (
-                <>
-                  {!item.destination_archived && !item.device_id_archived ? (
-                    <button type="button" className={`btn sm${item.enabled ? " risk" : " ghost"}`} onClick={() => { action.clear(); setTarget(item); }}>
-                      {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
-                    </button>
-                  ) : null}
-                  <button type="button" className="btn ghost sm" onClick={() => setCopying(item)}>انتقال/کپی نگاشت</button>
-                  <button type="button" className="btn sm risk" onClick={() => setRemoving(item)}>حذف</button>
-                </>
-              ) : null}
-              {manage && item.archived_at ? <span className="muted">برای بازیابی، همین کارت، گوشی، سیم و حساب را دوباره از «اتصال مقصد به گوشی» ثبت کنید.</span> : null}
-            </li>
-          ))}
-        </ul>
+        {rows?.length === 0 ? <EmptyLine glyph="dot">اتصالی در این فیلتر نیست.</EmptyLine> : null}
+        {rows?.length ? (
+          <Ledger label="اتصال‌های پیامک">
+            {rows.map((item) => (
+              <Row
+                key={item.id}
+                tone={item.archived_at || !item.enabled ? "quiet" : item.ambiguous ? "attention" : undefined}
+                lead={<Icon name="sms" size={18} />}
+                title={<>{item.device_label} · سیم <bdi dir="ltr">{item.sim_number}</bdi></>}
+                sub={<>{item.bank_name} · {label(DESTINATION_KIND, item.destination_kind)} <bdi dir="ltr">{item.number_masked ?? "—"}</bdi>{manage && item.archived_at ? <><br />برای بازیابی، همین کارت، گوشی، سیم و حساب را دوباره از «اتصال مقصد به گوشی» ثبت کنید.</> : null}</>}
+                status={
+                  <>
+                    {item.archived_at ? <Pill>بایگانی</Pill> : <Pill tone={item.enabled ? "good" : "neutral"}>{item.enabled ? "اتصال پیامک فعال" : "اتصال پیامک غیرفعال"}</Pill>}
+                    {item.enabled ? <Pill tone={item.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, item.effective_mode)}</Pill> : null}
+                    {item.destination_archived ? <Pill tone="warn">کارت بایگانی شده است</Pill> : null}
+                    {item.device_id_archived ? <Pill tone="warn">گوشی بایگانی شده است</Pill> : null}
+                    {/* #43: the card's own state, never merged with the mapping's. */}
+                    {!item.destination_archived && (!item.destination_active || !item.payment_eligible) ? (
+                      <Pill tone="warn">{item.destination_active ? "کارت برای پرداخت جدید غیرفعال است" : "کارت برای پرداخت جدید غیرفعال شده است"}</Pill>
+                    ) : null}
+                    {item.ambiguous ? <Pill tone="bad">چند اتصال فعال برای یک حساب و سیم‌کارت</Pill> : null}
+                  </>
+                }
+                trail={
+                  (manage && !item.archived_at) || (!item.destination_archived && (!item.destination_active || !item.payment_eligible) && can("payments.manage")) ? (
+                    <>
+                      {!item.destination_archived && (!item.destination_active || !item.payment_eligible) && can("payments.manage") ? (
+                        <Link className="btn ghost sm" href={`/banks#destination-${item.destination_id}`}>فعال‌سازی همین کارت</Link>
+                      ) : null}
+                      {manage && !item.archived_at ? (
+                        <>
+                          {!item.destination_archived && !item.device_id_archived ? (
+                            <button type="button" className={`btn sm${item.enabled ? " risk" : " ghost"}`} onClick={() => { action.clear(); setTarget(item); }}>
+                              {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
+                            </button>
+                          ) : null}
+                          <button type="button" className="btn ghost sm" onClick={() => setCopying(item)}>انتقال/کپی نگاشت</button>
+                          <button type="button" className="btn sm risk" onClick={() => setRemoving(item)}>حذف</button>
+                        </>
+                      ) : null}
+                    </>
+                  ) : null
+                }
+              />
+            ))}
+          </Ledger>
+        ) : null}
       </LoadGate>
       {target ? (
         <ConfirmDialog
@@ -398,7 +415,7 @@ function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devi
           onCancel={() => setRemoving(null)}
         />
       ) : null}
-    </section>
+    </Region>
   );
 }
 
@@ -424,10 +441,30 @@ function Devices() {
     devices.reload();
   };
   const observed = devices.data?.[0]?.observed_at ?? null;
+  const [selected, setSelected] = useState<string | null>(null);
+  const current = shown?.find((device) => device.id === selected) ?? shown?.[0];
   return (
     <>
-      <div className="card filters">
-        <div className="field-grid"><ArchiveFilterSelect value={filter} onChange={setFilter} label="گوشی‌ها" /></div>
+      <div className="filters">
+        <div className="bank-tools">
+          <ArchiveFilterSelect value={filter} onChange={setFilter} label="گوشی‌ها" />
+          {manage && editing === null && !mapping ? (
+            <div className="form-actions">
+              <button type="button" className="btn sm" onClick={() => setEditing("new")}>افزودن گوشی</button>
+              {live.length && banks.data?.some((bank) => bank.destinations.length) ? (
+                <button type="button" className="btn ghost sm" onClick={() => setMapping(true)}>اتصال مقصد به گوشی</button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <div className="bank-tools">
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            مشاهدهٔ سرور: {tehranTime(observed)} · تازه‌سازی صفحه: {tehranTime(refreshed)} (وقت تهران). این دکمه از گوشی Ping تازه نمی‌خواهد؛ آخرین وضعیت ثبت‌شده در سرور را می‌خواند.
+          </span>
+          <button type="button" className="btn ghost sm" disabled={devices.status === "loading"} onClick={() => { devices.reload(); setRefreshed(new Date().toISOString()); }}>
+            تازه‌سازی وضعیت اتصال
+          </button>
+        </div>
       </div>
       {removing ? (
         <RemoveDialog
@@ -458,22 +495,6 @@ function Devices() {
           onCancel={() => { setRestoring(null); setNewKey(""); }}
         />
       ) : null}
-      <div className="card row">
-        <button type="button" className="btn ghost sm" disabled={devices.status === "loading"} onClick={() => { devices.reload(); setRefreshed(new Date().toISOString()); }}>
-          تازه‌سازی وضعیت اتصال
-        </button>
-        <span className="muted">
-          مشاهدهٔ سرور: {tehranTime(observed)} · تازه‌سازی صفحه: {tehranTime(refreshed)} (وقت تهران). این دکمه از گوشی Ping تازه نمی‌خواهد؛ آخرین وضعیت ثبت‌شده در سرور را می‌خواند.
-        </span>
-      </div>
-      {manage && editing === null && !mapping ? (
-        <div className="row">
-          <button type="button" className="btn sm" onClick={() => setEditing("new")}>افزودن گوشی</button>
-          {live.length && banks.data?.some((bank) => bank.destinations.length) ? (
-            <button type="button" className="btn ghost sm" onClick={() => setMapping(true)}>اتصال مقصد به گوشی</button>
-          ) : null}
-        </div>
-      ) : null}
       {editing ? (
         <Panel onClose={() => setEditing(null)}>
           <DeviceForm key={editing === "new" ? "new" : editing.id} device={editing === "new" ? undefined : editing} onDone={done} onCancel={() => setEditing(null)} />
@@ -488,34 +509,55 @@ function Devices() {
         {shown && shown.length === 0 ? (
           filter === "archived" ? <StateCard title="گوشی بایگانی‌شده‌ای نیست" /> : <StateCard title="گوشی پیامکی ثبت نشده" text="بدون گوشی متصل، همهٔ پرداخت‌ها به بررسی دستی می‌روند." />
         ) : (
-          <div className="stack">
-            {shown?.map((device) => (
-              <section key={device.id} className="card stack">
-                <div className="section-head">
-                  <h2>{device.label}</h2>
-                  {device.archived_at ? <Badge>بایگانی</Badge> : <Badge tone={connectivityTone(device.connectivity)}>{label(CONNECTIVITY, device.connectivity)}</Badge>}
+          <div className="bankdesk">
+            <div className="bank-index" role="tablist" aria-label="گوشی‌های پیامک">
+              {shown?.map((device) => (
+                <button key={device.id} type="button" role="tab" className="bank-tab" aria-selected={device.id === current?.id} onClick={() => setSelected(device.id)}>
+                  <strong><span className={`state-dot${!device.archived_at && connectivityTone(device.connectivity) === "good" ? "" : " off"}`} aria-hidden="true" />{device.label}</strong>
+                  <small>{device.archived_at ? "بایگانی" : label(CONNECTIVITY, device.connectivity)}</small>
+                </button>
+              ))}
+            </div>
+            {current ? ((device) => (
+              <section className="stack" role="tabpanel" aria-label={device.label}>
+                <div className="bank-head">
+                  <h2>{device.label} <code dir="ltr">{device.external_id}</code></h2>
+                  <div className="idband-pills">
+                    {device.archived_at ? <Pill>بایگانی</Pill> : <Pill tone={connectivityTone(device.connectivity)}>{label(CONNECTIVITY, device.connectivity)}</Pill>}
+                    {device.health_checks && Object.keys(device.health_checks).length
+                      ? Object.entries(device.health_checks).map(([key, check]) => (
+                          <Pill key={key} tone={check.status === "pass" ? "neutral" : check.status === "warn" ? "warn" : "bad"}>
+                            {label(HEALTH_CHECKS, key)}: {checkValue(key, check)}
+                          </Pill>
+                        ))
+                      : null}
+                  </div>
+                  {manage ? (
+                    <div className="form-actions">
+                      {device.archived_at ? (
+                        <button type="button" className="btn ghost sm" onClick={() => { setNewKey(""); setNewLabel(device.label); setRestoring(device); }}>ثبت دوباره با کلید جدید</button>
+                      ) : (
+                        <>
+                          <button type="button" className="btn ghost sm" onClick={() => setEditing(device)}>ویرایش</button>
+                          <button type="button" className="btn sm risk" onClick={() => setRemoving(device)}>حذف</button>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
-                <dl className="facts">
-                  <dt>آخرین ارتباط احرازشده</dt>
-                  <dd>{tehranTime(device.contact_at)}{device.contact_age_seconds !== null ? ` (${seconds(device.contact_age_seconds)} پیش)` : ""}</dd>
-                  <dt>آخرین Ping دریافتی</dt>
-                  <dd>{tehranTime(device.last_ping_received_at)}{device.ping_status ? ` · گزارش گوشی: ${label(PING_STATUS, device.ping_status)}` : ""}</dd>
-                  <dt>بازهٔ مشاهده‌شدهٔ Ping</dt><dd>{seconds(device.observed_interval_seconds)}</dd>
-                  <dt>آستانه‌ها</dt><dd>مشکوک پس از {seconds(device.suspect_after_seconds)}، قطع استنباطی پس از {seconds(device.offline_after_seconds)}</dd>
-                  <dt>آخرین پیامک</dt><dd>{tehranTime(device.last_sms)}</dd>
-                  <dt>آخرین اجرای برنامه</dt><dd>{tehranTime(device.last_app_start)}</dd>
-                </dl>
+                <Facts
+                  columns={3}
+                  items={[
+                    ["آخرین ارتباط احرازشده", <>{tehranTime(device.contact_at)}{device.contact_age_seconds !== null ? ` (${seconds(device.contact_age_seconds)} پیش)` : ""}</>],
+                    ["آخرین Ping دریافتی", <>{tehranTime(device.last_ping_received_at)}{device.ping_status ? ` · گزارش گوشی: ${label(PING_STATUS, device.ping_status)}` : ""}</>],
+                    ["بازهٔ مشاهده‌شدهٔ Ping", seconds(device.observed_interval_seconds)],
+                    ["آستانه‌ها", <>مشکوک پس از {seconds(device.suspect_after_seconds)}، قطع استنباطی پس از {seconds(device.offline_after_seconds)}</>],
+                    ["آخرین پیامک", tehranTime(device.last_sms)],
+                    ["آخرین اجرای برنامه", tehranTime(device.last_app_start)],
+                  ]}
+                />
                 {device.observed_interval_seconds !== null && device.observed_interval_seconds * 2 + 25 > device.offline_after_seconds ? (
                   <Notice tone="warn">آستانهٔ قطع استنباطی برای بازهٔ Ping این گوشی کوتاه است و ممکن است تأخیر کوتاه شبکه قطع نشان داده شود؛ در «تنظیمات مالی» آن را بیشتر کنید.</Notice>
-                ) : null}
-                {device.health_checks && Object.keys(device.health_checks).length ? (
-                  <div className="row">
-                    {Object.entries(device.health_checks).map(([key, check]) => (
-                      <Badge key={key} tone={check.status === "pass" ? "neutral" : check.status === "warn" ? "warn" : "bad"}>
-                        {label(HEALTH_CHECKS, key)}: {checkValue(key, check)}
-                      </Badge>
-                    ))}
-                  </div>
                 ) : null}
                 {device.incident ? (
                   <Notice tone={device.incident.state === "OFFLINE" ? "bad" : "warn"}>
@@ -525,31 +567,23 @@ function Devices() {
                     {device.incident.stable_at ? ` · بسته‌شدن دوره در صورت پایداری: ${tehranTime(device.incident.stable_at)}` : ""}
                   </Notice>
                 ) : null}
-                <p className="muted">وضعیت اتصال فقط گزارش است: تأیید خودکار پرداخت به آن وابسته نیست و پیامک امضاشده از گوشی فعال، با همهٔ کنترل‌های خودش بررسی می‌شود.</p>
-                {device.destinations.length ? (
-                  <ul className="list-plain">
-                    {device.destinations.map((d) => (
-                      <li key={`${d.destination_id}-${d.sim_number}`} className="row">
-                        <span>{bankName(d.bank_id)} · سیم {d.sim_number.toLocaleString("fa-IR-u-nu-latn")}</span>
-                        <Badge tone={d.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, d.effective_mode)}</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                ) : <p className="muted">به هیچ مقصد واریزی وصل نیست.</p>}
-                {manage ? (
-                  <div className="row">
-                    {device.archived_at ? (
-                      <button type="button" className="btn ghost sm" onClick={() => { setNewKey(""); setNewLabel(device.label); setRestoring(device); }}>ثبت دوباره با کلید جدید</button>
-                    ) : (
-                      <>
-                        <button type="button" className="btn ghost sm" onClick={() => setEditing(device)}>ویرایش</button>
-                        <button type="button" className="btn sm risk" onClick={() => setRemoving(device)}>حذف</button>
-                      </>
-                    )}
-                  </div>
-                ) : null}
+                <Region title="مقصدهای این گوشی">
+                  {device.destinations.length ? (
+                    <Ledger label={`مقصدهای ${device.label}`}>
+                      {device.destinations.map((d) => (
+                        <Row
+                          key={`${d.destination_id}-${d.sim_number}`}
+                          lead={<Icon name="bank" size={18} />}
+                          title={<>{bankName(d.bank_id)} · سیم <bdi dir="ltr">{d.sim_number}</bdi></>}
+                          status={<Pill tone={d.effective_mode === "AUTO" ? "good" : "neutral"}>حالت مؤثر: {label(PARSER_MODE, d.effective_mode)}</Pill>}
+                        />
+                      ))}
+                    </Ledger>
+                  ) : <EmptyLine glyph="dot">به هیچ مقصد واریزی وصل نیست.</EmptyLine>}
+                </Region>
+                <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>وضعیت اتصال فقط گزارش است: تأیید خودکار پرداخت به آن وابسته نیست و پیامک امضاشده از گوشی فعال، با همهٔ کنترل‌های خودش بررسی می‌شود.</p>
               </section>
-            ))}
+            ))(current) : null}
           </div>
         )}
       </LoadGate>
@@ -720,30 +754,41 @@ function Parsers() {
     <LoadGate status={banks.status === "ready" && !banks.data ? "loading" : banks.status} onRetry={banks.reload}>
       <div className="stack">
         {banks.data?.length === 0 ? <StateCard title="بانکی ثبت نشده" text="ابتدا در «بانک‌ها و کارت‌ها» بانک اضافه کنید." /> : null}
-        {banks.data?.map((bank) => (
-          <section key={bank.id} className="card stack">
-            <div className="section-head">
-              <h2>{bank.name}</h2>
-              {bank.parser?.archived_at ? (
-                <Badge>تحلیل‌گر بایگانی‌شده (خاموش)</Badge>
-              ) : bank.parser ? (
-                <Badge tone={bank.parser.suspended ? "bad" : bank.parser.mode === "AUTO" ? "good" : "neutral"}>
-                  {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق به‌دلیل پیامک‌های ناشناخته" : label(PARSER_MODE, bank.parser.mode)}
-                </Badge>
-              ) : <Badge>تنظیم نشده</Badge>}
-            </div>
-            {manage ? (
-              open === bank.id ? <ParserForm bank={bank} onDone={() => { setOpen(null); banks.reload(); }} /> : (
-                <div className="row">
-                  <button type="button" className="btn ghost sm" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی تحلیل‌گر" : "تنظیم تحلیل‌گر"}</button>
-                  {bank.parser && !bank.parser.archived_at ? (
-                    <button type="button" className="btn sm risk" onClick={() => setRemoving(bank)}>حذف تحلیل‌گر</button>
-                  ) : null}
-                </div>
-              )
-            ) : null}
-          </section>
-        ))}
+        {banks.data?.length ? (
+          <Region title="تحلیل‌گر پیامک هر بانک">
+            <Ledger label="تحلیل‌گرهای پیامک">
+              {banks.data.map((bank) => (
+                <Row
+                  key={bank.id}
+                  tone={bank.parser && !bank.parser.archived_at ? undefined : "quiet"}
+                  lead={<Icon name="bank" size={18} />}
+                  title={bank.name}
+                  status={
+                    bank.parser?.archived_at ? (
+                      <Pill>تحلیل‌گر بایگانی‌شده (خاموش)</Pill>
+                    ) : bank.parser ? (
+                      <Pill tone={bank.parser.suspended ? "bad" : bank.parser.mode === "AUTO" ? "good" : "neutral"}>
+                        {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق به‌دلیل پیامک‌های ناشناخته" : label(PARSER_MODE, bank.parser.mode)}
+                      </Pill>
+                    ) : <Pill>تنظیم نشده</Pill>
+                  }
+                  trail={
+                    manage ? (
+                      open === bank.id ? <div className="stack" style={{ width: "100%" }}><ParserForm bank={bank} onDone={() => { setOpen(null); banks.reload(); }} /></div> : (
+                        <>
+                          <button type="button" className="btn ghost sm" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی تحلیل‌گر" : "تنظیم تحلیل‌گر"}</button>
+                          {bank.parser && !bank.parser.archived_at ? (
+                            <button type="button" className="btn sm risk" onClick={() => setRemoving(bank)}>حذف تحلیل‌گر</button>
+                          ) : null}
+                        </>
+                      )
+                    ) : null
+                  }
+                />
+              ))}
+            </Ledger>
+          </Region>
+        ) : null}
         {removing ? (
           <RemoveDialog
             title={`حذف تحلیل‌گر پیامک ${removing.name}`}
@@ -755,22 +800,30 @@ function Parsers() {
           />
         ) : null}
         {manage && banks.data?.length ? <SenderForm banks={banks.data.filter((bank) => bank.parser)} onDone={senders.reload} /> : null}
-        <section className="card list">
-          <h2>فرستنده‌های مجاز</h2>
+        <Region title="فرستنده‌های مجاز">
           {senders.status === "error" ? <Notice>دریافت فرستنده‌ها ممکن نبود.</Notice> : null}
-          {senders.data?.length === 0 ? <p className="muted">فرستنده‌ای ثبت نشده است.</p> : null}
-          <ul className="list-plain">
-            {senders.data?.map((sender) => (
-              <li key={sender.id} className="row">
-                <strong dir="ltr">{sender.identity}</strong>
-                <span>{bankName(sender.bank_id)}</span>
-                {sender.is_test ? <Badge>آزمایشی</Badge> : null}
-                <Badge tone={sender.enabled ? "good" : "neutral"}>{sender.enabled ? "فعال" : "غیرفعال"}</Badge>
-                {manage ? <SenderToggle sender={sender} onDone={senders.reload} /> : null}
-              </li>
-            ))}
-          </ul>
-        </section>
+          {senders.data?.length === 0 ? <EmptyLine glyph="dot">فرستنده‌ای ثبت نشده است.</EmptyLine> : null}
+          {senders.data?.length ? (
+            <Ledger label="فرستنده‌های مجاز">
+              {senders.data.map((sender) => (
+                <Row
+                  key={sender.id}
+                  tone={sender.enabled ? undefined : "quiet"}
+                  lead={<Icon name="sms" size={18} />}
+                  title={<bdi dir="ltr">{sender.identity}</bdi>}
+                  sub={bankName(sender.bank_id)}
+                  status={
+                    <>
+                      {sender.is_test ? <Pill>آزمایشی</Pill> : null}
+                      <Pill tone={sender.enabled ? "good" : "neutral"}>{sender.enabled ? "فعال" : "غیرفعال"}</Pill>
+                    </>
+                  }
+                  trail={manage ? <SenderToggle sender={sender} onDone={senders.reload} /> : null}
+                />
+              ))}
+            </Ledger>
+          ) : null}
+        </Region>
       </div>
     </LoadGate>
   );
@@ -780,10 +833,11 @@ export default function Sms() {
   const [tab, setTab] = usePersistedState<Tab>("sms-tab", "events");
   return (
     <>
-      <h1>
-        پیامک بانکی{" "}
-        <HelpTip title="پیامک بانکی" text="گوشی دریافت پیامک، قالب‌های بانک و پیامک‌های دریافتی. فقط پیامک «واریز» واقعی می‌تواند پرداخت را تأیید کند؛ برداشت، خرید، رمز پویا، موجودی و پیامک آزمایشی هرگز اثر مالی ندارند." />
-      </h1>
+      <Masthead
+        title="پیامک بانکی"
+        help={{ title: "پیامک بانکی", text: "گوشی دریافت پیامک، قالب‌های بانک و پیامک‌های دریافتی. فقط پیامک «واریز» واقعی می‌تواند پرداخت را تأیید کند؛ برداشت، خرید، رمز پویا، موجودی و پیامک آزمایشی هرگز اثر مالی ندارند." }}
+        lede="پیامک‌های دریافتی و نتیجهٔ پردازش آن‌ها، گوشی‌های گیرنده و اتصالشان به کارت‌ها، و قالب‌ها و فرستنده‌های هر بانک."
+      />
       <Tabs tabs={[["events", "پیامک‌های دریافتی"], ["devices", "گوشی‌ها"], ["parsers", "قالب‌ها و فرستنده‌ها"]] as const} value={tab} onChange={setTab} />
       {tab === "events" ? <Events /> : tab === "devices" ? <Devices /> : <Parsers />}
     </>

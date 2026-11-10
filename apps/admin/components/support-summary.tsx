@@ -14,7 +14,11 @@ const n = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
 export function SupportQueue() {
   const load = useLoad<SupportSummary>("/api/admin/support/summary");
   if (load.status === "forbidden") return null;
-  const data = load.data;
+  // An unexpected body (older backend, proxy error page) is treated as a failed read, never as
+  // numbers; one bad response must not take Mission Control down.
+  const valid = (queue: unknown) => typeof queue === "object" && queue !== null && typeof (queue as { count?: unknown }).count === "number";
+  const data = load.data && valid(load.data.waiting) && valid(load.data.mine_waiting) && valid(load.data.unassigned) ? load.data : null;
+  const malformed = load.status === "ready" && load.data !== null && data === null;
   const queues = data
     ? [
         { key: "waiting", title: "تیکت‌های در انتظار پاسخ", queue: data.waiting, href: "/support?queue=waiting", extra: data.waiting_high ? `${n(data.waiting_high)} با اولویت فوری` : "" },
@@ -34,7 +38,7 @@ export function SupportQueue() {
         </>
       }
     >
-      {load.status === "error" ? <p className="muted" role="alert">دریافت صف پشتیبانی انجام نشد؛ عددی نمایش داده نمی‌شود.</p> : null}
+      {load.status === "error" || malformed ? <p className="muted" role="alert">دریافت صف پشتیبانی انجام نشد؛ عددی نمایش داده نمی‌شود.</p> : null}
       {!data && load.status === "loading" ? <EmptyLine glyph="wait">در حال دریافت…</EmptyLine> : null}
       {data ? (
         <Ledger label="صف‌های پشتیبانی">

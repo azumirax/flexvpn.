@@ -771,3 +771,36 @@ html[data-keyboard="open"] .stage { padding-bottom: 12px; }
 /* A ledger inside a legacy .list region keeps its own row layout. */
 .ledger > li.lrow, .stage .list .ledger > li.lrow { display: block; padding: 0; min-height: 0; grid-template-columns: none; gap: 0; }
 .stage .list .ledger > li.lrow:hover { background: transparent; }
+
+/* Settings group body: current values as a fact list and the editor inside the same box. */
+.setgroup-body .setfacts dl.facts { border-top: 0; margin: 0; padding: 4px 16px; }
+.setgroup-body .setfacts dl.facts > dt, .setgroup-body .setfacts dl.facts > dd { border-bottom: 1px solid var(--line); }
+.setgroup-body .setfacts { border-bottom: 1px solid var(--line); }
+.setgroup-body .setfacts:last-child { border-bottom: 0; }
+.setgroup-status { display: flex; flex-wrap: wrap; gap: 6px; }
+.setgroup-editor { padding: 16px; display: grid; gap: 12px; }
+.setgroup-editor > .card, .setgroup-editor form.card { border: 0; padding: 0; margin: 0; background: transparent; }
+@media (min-width: 720px) { .setgroup-body .setfacts dl.facts { padding: 4px 20px; } }
+/* Ledger tables: first column bold, figures tabular, a quiet header band. */
+.stage .ledger-table thead th { background: var(--soft-2); }
+.stage .ledger-table tbody td:first-child { font-weight: 600; }
+.stage .ledger-table td.num { font-feature-settings: "tnum" 1, "lnum" 1; white-space: nowrap; }
+.bank-head .bank-tools { gap: 10px; }
+/* Provider desk: read and write capabilities side by side on wide screens. */
+.compat-cols { display: grid; gap: 18px; }
+.compat-cols h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+@media (min-width: 1280px) { .compat-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; } }
+.bank-head h2 code { font-size: 12.5px; }
+
+/* Support inbox: the ticket list is a ledger; the conversation is the boxed detail. */
+.stage .ticket-list { gap: 0; border-top: 1px solid var(--line); }
+.stage .ticket-row { position: relative; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 12px 18px 12px 8px; box-shadow: none; display: grid; gap: 4px; }
+.stage .ticket-row:hover { background: var(--soft-2); border-color: var(--line); }
+.stage .ticket-row[aria-current="page"] { background: var(--soft); box-shadow: none; border-color: var(--line); }
+.stage .ticket-row[aria-current="page"]::after { content: ""; position: absolute; inset-inline-start: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--signal); }
+.stage .ticket-row[data-waiting]::before { inset-inline-start: 6px; top: 19px; bottom: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
+.stage .ticket-row .tr-top strong { font-size: 15px; }
+.stage .inbox-head { background: var(--soft-2); border-radius: 20px; padding: 12px; }
+.stage .inbox-head .tabs { margin-bottom: 0; }
+.stage .conversation { border-radius: 22px; border-color: var(--line-strong); }
+.stage .inbox-empty.statebox { border: 1px dashed var(--line-strong); border-radius: 22px; padding: 28px 22px; }

@@ -75,85 +75,91 @@ export default function Reports() {
         {reports.length === 0 ? (
           <StateCard title="گزارشی در دسترس نیست" text="هیچ‌کدام از دسترسی‌های گزارش برای حساب شما فعال نیست." />
         ) : info ? (
-          <div className="stack">
-            <div className="tabs" role="tablist" aria-label="نوع گزارش">
+          <div className="bankdesk">
+            <div className="bank-index" role="tablist" aria-label="نوع گزارش">
               {reports.map((item) => (
-                <button key={item.key} type="button" role="tab" aria-selected={item.key === info.key} onClick={() => choose(item.key)}>
-                  {item.title}
+                <button key={item.key} type="button" role="tab" className="bank-tab" aria-selected={item.key === info.key} onClick={() => choose(item.key)}>
+                  <strong>{item.title}</strong>
+                  <small>{item.can_export ? "قابل خروجی" : "فقط مشاهده"}{item.date_note ? ` · ${item.date_note}` : ""}</small>
                 </button>
               ))}
             </div>
-            <form className="card filters" onSubmit={(event) => { event.preventDefault(); if (!problem) setState({ ...state, report: info.key, filters: draft, page: 1 }); }}>
-              <div className="field-grid">
-                {info.date_note ? (
-                  <>
-                    <Field label={`از تاریخ (${info.date_note})`}><input type="date" dir="ltr" value={draft.date_from} onChange={(e) => setDraft({ ...draft, date_from: e.target.value })} /></Field>
-                    <Field label="تا تاریخ"><input type="date" dir="ltr" value={draft.date_to} onChange={(e) => setDraft({ ...draft, date_to: e.target.value })} /></Field>
-                  </>
-                ) : null}
-                {kinds.length ? (
-                  <Field label={info.key === "audit" ? "رویداد" : "نوع"}>
-                    <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
-                      <option value="">همه</option>
-                      {kinds.map((value) => <option key={value} value={value}>{kindLabel(value)}</option>)}
-                    </select>
-                  </Field>
-                ) : null}
-                {info.states.length ? (
-                  <Field label="وضعیت">
-                    <select value={draft.state} onChange={(e) => setDraft({ ...draft, state: e.target.value })}>
-                      <option value="">همه</option>
-                      {info.states.map((value) => <option key={value} value={value}>{stateLabel(value)}</option>)}
-                    </select>
-                  </Field>
-                ) : null}
-              </div>
-              {problem ? <Notice tone="warn">{problem}</Notice> : null}
-              <div className="row between">
-                <div className="row">
-                  <button type="submit" className="btn" disabled={Boolean(problem)}>اعمال فیلتر</button>
-                  <button type="button" className="btn ghost" onClick={() => choose(info.key)}>پاک‌کردن</button>
+            <section className="stack" role="tabpanel" aria-label={info.title}>
+              <div className="bank-head">
+                <h2>{info.title}</h2>
+                <div className="bank-tools">
+                  <span className="muted">{rows.data ? <>{fa(rows.data.total)} ردیف · جدیدترین اول</> : "در حال دریافت…"}</span>
+                  {info.can_export ? (
+                    <div className="form-actions">
+                      <button type="button" className="btn ghost sm" disabled={Boolean(exporting)} aria-busy={exporting === "xlsx" || undefined} onClick={() => void download("xlsx")}>
+                        {exporting === "xlsx" ? "در حال ساخت…" : "خروجی Excel"}
+                      </button>
+                      <button type="button" className="btn ghost sm" disabled={Boolean(exporting)} aria-busy={exporting === "csv" || undefined} onClick={() => void download("csv")}>
+                        {exporting === "csv" ? "در حال ساخت…" : "خروجی CSV"}
+                      </button>
+                    </div>
+                  ) : <span className="muted">خروجی فایل نیاز به دسترسی «خروجی گرفتن از گزارش‌ها» دارد.</span>}
                 </div>
-                {info.can_export ? (
-                  <div className="row">
-                    <button type="button" className="btn ghost" disabled={Boolean(exporting)} aria-busy={exporting === "xlsx" || undefined} onClick={() => void download("xlsx")}>
-                      {exporting === "xlsx" ? "در حال ساخت…" : "خروجی Excel"}
-                    </button>
-                    <button type="button" className="btn ghost" disabled={Boolean(exporting)} aria-busy={exporting === "csv" || undefined} onClick={() => void download("csv")}>
-                      {exporting === "csv" ? "در حال ساخت…" : "خروجی CSV"}
-                    </button>
-                  </div>
-                ) : <span className="muted">خروجی فایل نیاز به دسترسی «خروجی گرفتن از گزارش‌ها» دارد.</span>}
+                {exportError ? <Notice>{exportError}</Notice> : null}
+                {info.can_export ? <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>خروجی همین فیلتر اعمال‌شده را دارد، در لاگ فعالیت‌ها ثبت می‌شود و اگر از سقف مجاز سرور بیشتر باشد ساخته نمی‌شود (بدون برش پنهان).</p> : null}
               </div>
-              {exportError ? <Notice>{exportError}</Notice> : null}
-              {info.can_export ? <p className="muted">خروجی همین فیلتر اعمال‌شده را دارد، در لاگ فعالیت‌ها ثبت می‌شود و اگر از سقف مجاز سرور بیشتر باشد ساخته نمی‌شود (بدون برش پنهان).</p> : null}
-            </form>
-            <LoadGate status={rows.status === "ready" && !rows.data ? "loading" : rows.status} onRetry={rows.reload}>
-              {rows.data && rows.data.items.length === 0 ? (
-                <StateCard title="ردیفی پیدا نشد" text="با این فیلتر داده‌ای ثبت نشده است." />
-              ) : rows.data ? (
-                <section className="card" aria-busy={rows.status === "loading"}>
-                  <p className="muted">{fa(rows.data.total)} ردیف · جدیدترین اول</p>
-                  <div className="table-scroll">
-                    <table className="data-table">
-                      <thead><tr>{info.columns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}</tr></thead>
-                      <tbody>
-                        {rows.data.items.map((row, index) => (
-                          <tr key={index}>
-                            {info.columns.map((column) => (
-                              <td key={column.key} className={column.kind === "money" || column.kind === "int" ? "num" : undefined} dir={column.kind === "id" ? "ltr" : undefined}>
-                                {cellText(column, row[column.key])}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+              <form className="filters" onSubmit={(event) => { event.preventDefault(); if (!problem) setState({ ...state, report: info.key, filters: draft, page: 1 }); }}>
+                <div className="field-grid">
+                  {info.date_note ? (
+                    <>
+                      <Field label={`از تاریخ (${info.date_note})`}><input type="date" dir="ltr" value={draft.date_from} onChange={(e) => setDraft({ ...draft, date_from: e.target.value })} /></Field>
+                      <Field label="تا تاریخ"><input type="date" dir="ltr" value={draft.date_to} onChange={(e) => setDraft({ ...draft, date_to: e.target.value })} /></Field>
+                    </>
+                  ) : null}
+                  {kinds.length ? (
+                    <Field label={info.key === "audit" ? "رویداد" : "نوع"}>
+                      <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
+                        <option value="">همه</option>
+                        {kinds.map((value) => <option key={value} value={value}>{kindLabel(value)}</option>)}
+                      </select>
+                    </Field>
+                  ) : null}
+                  {info.states.length ? (
+                    <Field label="وضعیت">
+                      <select value={draft.state} onChange={(e) => setDraft({ ...draft, state: e.target.value })}>
+                        <option value="">همه</option>
+                        {info.states.map((value) => <option key={value} value={value}>{stateLabel(value)}</option>)}
+                      </select>
+                    </Field>
+                  ) : null}
+                </div>
+                {problem ? <Notice tone="warn">{problem}</Notice> : null}
+                <div className="form-actions">
+                  <button type="submit" className="btn sm" disabled={Boolean(problem)}>اعمال فیلتر</button>
+                  <button type="button" className="btn ghost sm" onClick={() => choose(info.key)}>پاک‌کردن</button>
+                </div>
+              </form>
+              <LoadGate status={rows.status === "ready" && !rows.data ? "loading" : rows.status} onRetry={rows.reload}>
+                {rows.data && rows.data.items.length === 0 ? (
+                  <StateCard title="ردیفی پیدا نشد" text="با این فیلتر داده‌ای ثبت نشده است." />
+                ) : rows.data ? (
+                  <div aria-busy={rows.status === "loading" || rows.refreshing}>
+                    <div className="table-scroll ledger-table">
+                      <table className="data-table">
+                        <thead><tr>{info.columns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}</tr></thead>
+                        <tbody>
+                          {rows.data.items.map((row, index) => (
+                            <tr key={index}>
+                              {info.columns.map((column) => (
+                                <td key={column.key} className={column.kind === "money" || column.kind === "int" ? "num" : undefined} dir={column.kind === "id" ? "ltr" : undefined}>
+                                  {cellText(column, row[column.key])}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pager page={rows.data.page} total={rows.data.total} pageSize={rows.data.page_size} busy={rows.status === "loading"} onPage={(page) => setState({ ...state, report: info.key, page })} />
                   </div>
-                  <Pager page={rows.data.page} total={rows.data.total} pageSize={rows.data.page_size} busy={rows.status === "loading"} onPage={(page) => setState({ ...state, report: info.key, page })} />
-                </section>
-              ) : null}
-            </LoadGate>
+                ) : null}
+              </LoadGate>
+            </section>
           </div>
         ) : null}
       </LoadGate>

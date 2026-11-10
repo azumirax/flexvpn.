@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { Masthead } from "./console";
 import { useCan } from "./finance";
 import { linkedValue, useLoad, usePersistedState } from "./hooks";
 import { Icon } from "./icons";
@@ -888,17 +889,24 @@ export function SupportWorkspace({ ticketId }: { ticketId: string | null }) {
   }, [ticketId, router]);
   if (!can("support_tickets.read")) return <StateCard {...STATES.forbidden} />;
   return (
-    <div className="inbox" data-open={ticketId ? "conversation" : "list"}>
-      <TicketList activeId={ticketId} />
-      {ticketId ? (
-        <Conversation key={ticketId} ticketId={ticketId} />
-      ) : (
-        <div className="inbox-empty desktop-only card state compact">
-          <span className="state-icon"><Icon name="chat" size={28} /></span>
-          <h2>یک تیکت را انتخاب کنید</h2>
-          <p>گفت‌وگو، سابقه و اقدامات تیکت اینجا نمایش داده می‌شود.</p>
-        </div>
+    <>
+      {ticketId ? null : (
+        <Masthead title="صندوق پشتیبانی" lede="تیکت‌های مشتری‌ها به ترتیب صف. یک تیکت را باز کنید؛ گفت‌وگو، سابقه و اقدامات آن کنار فهرست نمایش داده می‌شود." />
       )}
-    </div>
+      <div className="inbox" data-open={ticketId ? "conversation" : "list"}>
+        <TicketList activeId={ticketId} />
+        {ticketId ? (
+          <Conversation key={ticketId} ticketId={ticketId} />
+        ) : (
+          <div className="inbox-empty desktop-only statebox" role="status">
+            <span className="statebox-icon"><Icon name="chat" size={24} /></span>
+            <div className="statebox-text">
+              <h2>یک تیکت را انتخاب کنید</h2>
+              <p>گفت‌وگو، سابقه و اقدامات تیکت اینجا نمایش داده می‌شود.</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </>
   );
 }

@@ -1,7 +1,8 @@
 {
  "*": {},
  "/catalog": {
-  "دسته‌ها": "The archive filter select became the segmented filter «فعال و غیرفعال / فعال / غیرفعال / بایگانی» (same four values, components/remove-dialog.tsx ArchiveFilterSelect)."
+  "دسته‌ها": "The archive filter select became the segmented filter «فعال و غیرفعال / فعال / غیرفعال / بایگانی» (same four values, components/remove-dialog.tsx ArchiveFilterSelect).",
+  "تغییر وضعیت دسته اقتصادی": "The catalog is a category desk: each category's state control is in its own panel, shown when the category is selected in the index (same StateControl and API)."
  },
  "/banks": {
   "کارت‌ها": "The card archive filter select became the segmented filter with the same four values."
@@ -14,5 +15,14 @@
   "راهنما: مکث مطالعه": "Help text is now the setting group's description.",
   "راهنما: پرداخت موفق": "Help text is now shown inline under the setting.",
   "راهنما: کیف پول": "Help text is now the setting group's description."
+ },
+ "/providers": {
+  "انتخاب برای سرویس‌های جدید": "The providers page is a panel desk: this action is in the selected non-primary panel's header (select «PasarGuard قدیمی» in the index); exercised by stage6b-regressions «panels: cutover»."
+ },
+ "/finance-settings": {
+  "راهنما: تأیید پرداخت با پیامک": "Help text is now the settings group's description, shown beside the values instead of behind a help button.",
+  "راهنما: سیاست بازپرداخت": "Help text is now the settings group's description, shown beside the values instead of behind a help button.",
+  "راهنما: سیاست پرداخت کارت‌به‌کارت": "Help text is now the settings group's description, shown beside the values instead of behind a help button.",
+  "راهنما: نرخ پورسانت معرفی": "Help text is now the settings group's description, shown beside the values instead of behind a help button."
  }
 }

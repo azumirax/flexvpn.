@@ -117,8 +117,9 @@ async function overflow(tab) {
   const errors = [];
   tab.on("pageerror", (error) => errors.push(error.message));
   await tab.goto(`${origin}/catalog`, { waitUntil: "load" });
-  await tab.getByRole("button", { name: /پلن یک ماهه/ }).click();
-  await tab.getByText("در ربات دیده نمی‌شود").waitFor();
+  // Stage 6B: categories are tabs of the catalog desk; the reason also shows as a pill.
+  await tab.getByRole("tab", { name: /پلن یک ماهه/ }).click();
+  await tab.getByText("در ربات دیده نمی‌شود").first().waitFor();
   assert.ok((await tab.locator("body").innerText()).includes("خود پلن غیرفعال است"));
   assert.ok((await overflow(tab)) <= 1, "no horizontal scroll at 320 px");
   await tab.screenshot({ path: `${SHOTS}/catalog-disabled-320.png`, fullPage: true });

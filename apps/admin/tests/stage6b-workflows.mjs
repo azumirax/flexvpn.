@@ -209,15 +209,19 @@ await check("Bank key is editable and validated; save sends the new key", async 
 
 await check("Issue #78/#83 provider actions present; API check and group sync are separate calls", async () => {
   const tab = await open(desk, "/providers", errors);
-  for (const name of ["بررسی سازگاری API", "همگام‌سازی گروه‌ها", "تغییر آدرس پنل", "انتخاب برای سرویس‌های جدید", "کپی پلن‌ها به این پنل", "رفع محدودیت"]) {
-    assert.ok(await tab.getByRole("button", { name }).count() > 0, name);
+  // The primary panel shows its own actions; «انتخاب برای سرویس‌های جدید» belongs to the legacy one.
+  await tab.getByRole("tab", { name: /PasarGuard قدیمی/ }).click();
+  assert.ok(await tab.getByRole("button", { name: "انتخاب برای سرویس‌های جدید" }).count() > 0);
+  await tab.getByRole("tab", { name: /PasarGuard اصلی/ }).click();
+  for (const name of ["بررسی سازگاری API", "همگام‌سازی گروه‌ها", "تغییر آدرس پنل", "کپی پلن‌ها به این پنل", "رفع محدودیت"]) {
+    assert.ok(await tab.getByRole("button", { name, exact: true }).count() > 0, name);
   }
   assert.ok(await tab.getByText("حذف‌شده از پنل", { exact: false }).count() > 0);
   const before = posted.length;
-  await tab.getByRole("button", { name: "بررسی سازگاری API" }).first().click();
+  await tab.getByRole("button", { name: "بررسی سازگاری API", exact: true }).first().click();
   await tab.waitForTimeout(500);
   const check1 = posted.slice(before).map((p) => p.path);
-  await tab.getByRole("button", { name: "همگام‌سازی گروه‌ها" }).first().click();
+  await tab.getByRole("button", { name: "همگام‌سازی گروه‌ها", exact: true }).first().click();
   await tab.waitForTimeout(500);
   const both = posted.slice(before).map((p) => p.path);
   assert.equal(check1.length, 1, `one call for the API check: ${check1}`);

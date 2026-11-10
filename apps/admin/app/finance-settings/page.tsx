@@ -2,10 +2,11 @@
 
 import { useState, type ReactNode } from "react";
 
+import { Masthead, Pill, SettingGroup } from "../../components/console";
 import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
+import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
 import { MAX_UPLIFT_TOMAN, RECEIPT_TYPES, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
 import { bpsToPercent, exactTomanToRials, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
@@ -36,17 +37,28 @@ function Setting({ title, help, version, editable, saved, children, editor }: {
   // An open editor holds an unpublished draft: warn before leaving (Studio foundation).
   useUnsavedGuard(open, "ویرایش این تنظیم هنوز منتشر نشده است. از این صفحه خارج می‌شوید؟");
   return (
-    <section className="card stack">
-      <div className="section-head">
-        <h2>{title} <HelpTip title={title} text={help} /></h2>
-        {editable ? null : <Badge>فقط مشاهده</Badge>}
+    <section className="setgroup">
+      <div className="setgroup-intro">
+        <h2>{title}</h2>
+        <div className="setgroup-status">
+          {editable ? null : <Pill>فقط مشاهده</Pill>}
+          {version === undefined ? null : <Pill tone={version ? "info" : "neutral"}>{version ? <>نسخهٔ {dateTime(version)}</> : "پیش‌فرض سرور"}</Pill>}
+        </div>
+        <p>{help}</p>
       </div>
-      {children}
-      {version === undefined ? null : (
-        <p className="muted">{version ? `آخرین نسخه: ${dateTime(version)}` : "هنوز نسخه‌ای منتشر نشده؛ مقادیر پیش‌فرض سرور فعال است."}</p>
-      )}
-      {saved ? <Notice tone="good">ذخیره شد و از این پس اعمال می‌شود.</Notice> : null}
-      {editable ? (open ? editor(() => setOpen(false)) : <div className="row"><button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>ویرایش</button></div>) : null}
+      <div className="setgroup-body">
+        <div className="setfacts">{children}</div>
+        {saved ? <div className="setrow wide"><Notice tone="good">ذخیره شد و از این پس اعمال می‌شود.</Notice></div> : null}
+        {version === null ? <div className="setrow wide"><p className="muted" style={{ margin: 0 }}>هنوز نسخه‌ای منتشر نشده؛ مقادیر پیش‌فرض سرور فعال است.</p></div> : null}
+        {editable ? (
+          open ? <div className="setgroup-editor">{editor(() => setOpen(false))}</div> : (
+            <div className="setrow inline">
+              <div className="setrow-label"><small>هر انتشار نسخهٔ جدیدی می‌سازد و فقط روی موارد بعدی اثر دارد.</small></div>
+              <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>ویرایش</button>
+            </div>
+          )
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -344,17 +356,20 @@ export default function FinanceSettings() {
   const help = routeFor("/finance-settings")?.help;
   return (
     <>
-      <h1>تنظیمات مالی {help ? <HelpTip title={help.title} text={help.text} /> : null}</h1>
-      <div className="stack">
+      <Masthead title="تنظیمات مالی" help={help} lede="سیاست پرداخت کارت‌به‌کارت، تأیید با پیامک، بازپرداخت و پورسانت معرفی. هر بخش مقدار فعلی را نشان می‌دهد و با «ویرایش» نسخهٔ تازه منتشر می‌شود." />
+      <div className="settings-page">
         {can("payments.manage") ? <PaymentSettings /> : null}
         {can("sms.read") ? <SmsSettings /> : null}
         {can("refunds.read") ? <RefundSettings /> : null}
         {can("referral.read") ? <ReferralSettings /> : null}
-        <section className="card">
-          <h2>هنوز در سرور قابل تنظیم نیست</h2>
-          <p className="muted">این موارد در مشخصات تأییدشده آمده‌اند ولی سرور هنوز تنظیم ذخیره‌شده‌ای برای آن‌ها ندارد؛ بنابراین اینجا فرم ذخیره ندارند.</p>
-          <ul className="list-plain">{UNSUPPORTED.map((item) => <li key={item}>{item}</li>)}</ul>
-        </section>
+        <SettingGroup
+          title="هنوز در سرور قابل تنظیم نیست"
+          text="این موارد در مشخصات تأییدشده آمده‌اند ولی سرور هنوز تنظیم ذخیره‌شده‌ای برای آن‌ها ندارد؛ بنابراین اینجا فرم ذخیره ندارند."
+        >
+          {UNSUPPORTED.map((item) => (
+            <div key={item} className="setrow wide"><div className="setrow-label"><span>{item}</span></div></div>
+          ))}
+        </SettingGroup>
       </div>
     </>
   );

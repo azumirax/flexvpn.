@@ -186,7 +186,7 @@ await check("SMS mapping: read-only role sees no mapping actions", async () => {
 // ---------------------------------------------------------------- catalog (R6–R8/G11)
 await check("catalog: «تغییر دسته» confirms and sends the expected category; stale is accepted as a reload", async () => {
   const tab = await open(owner, "/catalog", errors);
-  await tab.getByRole("button", { name: /ویژه/ }).first().click();
+  await tab.getByRole("tab", { name: /ویژه/ }).first().click();
   await tab.getByRole("button", { name: "تغییر دسته" }).click();
   const box = dialog(tab);
   await box.getByRole("button", { name: "انتقال" }).click();
@@ -199,7 +199,7 @@ await check("catalog: «تغییر دسته» confirms and sends the expected ca
 
 await check("catalog: plan removal follows the backend plan; restore returns to disabled, never to sale", async () => {
   const tab = await open(owner, "/catalog", errors);
-  await tab.getByRole("button", { name: /ویژه/ }).first().click();
+  await tab.getByRole("tab", { name: /ویژه/ }).first().click();
   await tab.getByRole("listitem").filter({ hasText: /پلن طلایی/ }).getByRole("button", { name: "حذف", exact: true }).click();
   let box = dialog(tab);
   await box.getByText("با همهٔ سوابقش در بایگانی می‌ماند", { exact: false }).waitFor();
@@ -221,7 +221,7 @@ await check("catalog: plan removal follows the backend plan; restore returns to 
 
 await check("catalog: read-only role sees no removal, move or state actions", async () => {
   const tab = await open(auditor, "/catalog", errors);
-  await tab.getByRole("button", { name: /ویژه/ }).first().click();
+  await tab.getByRole("tab", { name: /ویژه/ }).first().click();
   await tab.waitForTimeout(300);
   for (const name of ["حذف", "تغییر دسته", "دستهٔ جدید", "پلن جدید"]) assert.equal(await tab.getByRole("button", { name, exact: true }).count(), 0, name);
   await tab.close();
@@ -269,6 +269,7 @@ await check("roles: «انتخاب همه» stays within the admin's own authori
 // ---------------------------------------------------------------- PasarGuard panels (R9, Issue #83)
 await check("panels: cutover needs the preview, a reason and the typed panel name; stale reloads the preview", async () => {
   const tab = await open(owner, "/providers", errors);
+  await tab.getByRole("tab", { name: /PasarGuard قدیمی/ }).click();
   await tab.getByRole("button", { name: "انتخاب برای سرویس‌های جدید" }).first().click();
   const box = dialog(tab);
   await box.getByRole("textbox", { name: "دلیل (الزامی)" }).waitFor();
@@ -292,8 +293,8 @@ await check("panels: cutover needs the preview, a reason and the typed panel nam
 
 await check("panels: plan copy to a panel uses its verified profile and reports each copy", async () => {
   const tab = await open(owner, "/providers", errors);
-  const copy = tab.getByRole("button", { name: "کپی پلن‌ها به این پنل" });
-  await copy.nth((await copy.count()) - 1).click();
+  await tab.getByRole("tab", { name: /PasarGuard قدیمی/ }).click();
+  await tab.getByRole("button", { name: "کپی پلن‌ها به این پنل" }).click();
   const box = dialog(tab);
   await box.getByRole("checkbox").first().check();
   await box.getByRole("button", { name: "کپی پلن‌های انتخاب‌شده" }).click();
@@ -323,6 +324,19 @@ await check("panels: read-only role sees status but no cutover, copy or clearing
     assert.equal(await tab.getByRole("button", { name, exact: true }).count(), 0, name);
   }
   await tab.close();
+});
+
+// ---------------------------------------------------------------- Mission Control resilience
+await check("home: an unexpected support-summary body shows the read error, never crashes the page", async () => {
+  const ctx = await context("owner", { viewport: { width: 1440, height: 900 } }, "light");
+  // Shaped like a paged list (what an older backend or the p5 fake returns), not a summary.
+  await ctx.route(/\/api\/admin\/support\/summary/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], page: 1, page_size: 25, total: 0 }) }));
+  const crashes = [];
+  const tab = await open(ctx, "/", crashes);
+  await tab.getByText("دریافت صف پشتیبانی انجام نشد؛ عددی نمایش داده نمی‌شود.").waitFor({ timeout: 5_000 });
+  assert.deepEqual(crashes.filter((line) => !/status of/.test(line)), [], "no client crash");
+  assert.notEqual(await tab.title(), "", "streamed <title> survives");
+  await ctx.close();
 });
 
 await check("phone: the same card correction flow works at 390 px in the dark theme", async () => {

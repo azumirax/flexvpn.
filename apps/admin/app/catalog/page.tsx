@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { EmptyLine, Ledger, Masthead, Pill, Row } from "../../components/console";
 import { useAction, useLoad, usePersistedState } from "../../components/hooks";
+import { Icon } from "../../components/icons";
 import { Panel } from "../../components/layers";
 import { ArchiveFilterSelect, RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useAdmin } from "../../components/session";
 import { useDirtyGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
+import { ConfirmDialog, Field, LoadGate, Notice, StateCard } from "../../components/ui";
 import { AVAILABILITY, label } from "../../lib/format";
 import { NOTES, REASONS, sortOrder } from "../../lib/catalog";
 import { archiveQuery, matchesArchiveFilter, type ArchiveFilter } from "../../lib/removal";
@@ -133,7 +135,8 @@ function MoveProduct({ product, category, categories, onDone, onCancel }: { prod
 }
 
 function CategoryBlock({ category, categories, canManage, readiness, onChanged, onReadiness }: { category: Category; categories: Category[]; canManage: boolean; readiness: Record<string, Readiness>; onChanged: () => void; onReadiness: () => void }) {
-  const [open, setOpen] = useState(false);
+  // In the catalog desk one category is shown at a time, so its plans load right away.
+  const open = true;
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -156,13 +159,15 @@ function CategoryBlock({ category, categories, canManage, readiness, onChanged, 
     }
   };
   return (
-    <section className="card stack">
-      <div className="section-head">
-        <button type="button" className="tabs-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <strong>{category.name}</strong> <Badge tone={tone(category.state)}>{label(AVAILABILITY, category.state)}</Badge>
-        </button>
+    <section className="stack" role="tabpanel" aria-label={category.name}>
+      <div className="bank-head">
+        <h2>{category.name}</h2>
+        <div className="idband-pills">
+          <Pill tone={tone(category.state)}>{label(AVAILABILITY, category.state)}</Pill>
+          {category.description ? <span className="muted" style={{ fontSize: 13 }}>{category.description}</span> : null}
+        </div>
         {canManage ? (
-          <div className="row">
+          <div className="form-actions">
             {archived ? (
               <button type="button" className="btn ghost sm" onClick={() => setRestoring({ kind: "category", id: category.id, name: category.name })}>بازیابی</button>
             ) : (
@@ -206,39 +211,50 @@ function CategoryBlock({ category, categories, canManage, readiness, onChanged, 
       ) : null}
       {open ? (
         <LoadGate status={products.status === "ready" && !products.data ? "loading" : products.status} onRetry={products.reload}>
-          <div className="field-grid"><ArchiveFilterSelect value={filter} onChange={setFilter} label="پلن‌ها" /></div>
-          <ul className="list-plain">
-            {shown?.map((product) => (
-              <li key={product.id} className="stack product-row">
-                <div className="row">
-                  <Link href={`/catalog/products/${product.id}`}><strong>{product.name}</strong></Link>
-                  <Badge tone={tone(product.state)}>{label(AVAILABILITY, product.state)}</Badge>
-                  {readiness[product.id]?.sellable ? <Badge tone="good">در ربات قابل خرید</Badge> : null}
-                  {canManage && product.state === "archived" ? (
-                    <button type="button" className="btn ghost sm" onClick={() => setRestoring({ kind: "product", id: product.id, name: product.name })}>بازیابی</button>
-                  ) : null}
-                  {canManage && product.state !== "archived" ? (
-                    <>
-                      <StateControl
-                        path={`/api/admin/catalog/products/${product.id}/state`}
-                        name={product.name}
-                        state={product.state}
-                        kind="پلن"
-                        onDone={() => { products.reload(); onReadiness(); }}
-                      />
-                      <button type="button" className="btn ghost sm" onClick={() => setMoving(product)}>تغییر دسته</button>
-                      <button type="button" className="btn sm risk" onClick={() => setRemoving({ kind: "product", id: product.id, name: product.name })}>حذف</button>
-                    </>
-                  ) : null}
-                </div>
-                {readiness[product.id] && !readiness[product.id].sellable && product.state !== "archived" ? (
-                  <Notice tone="warn">در ربات دیده نمی‌شود: {readiness[product.id].reasons.map((code) => REASONS[code] ?? code).join("؛ ")}</Notice>
-                ) : null}
-                {readiness[product.id]?.notes.map((code) => <p key={code} className="muted">{NOTES[code] ?? code}</p>)}
-              </li>
-            ))}
-          </ul>
-          {shown && shown.length === 0 ? <p className="muted">پلنی در این فیلتر نیست.</p> : null}
+          <div className="bank-tools"><ArchiveFilterSelect value={filter} onChange={setFilter} label="پلن‌ها" /></div>
+          {shown?.length ? (
+            <Ledger label={`پلن‌های ${category.name}`}>
+              {shown.map((product) => {
+                const ready = readiness[product.id];
+                return (
+                  <Row
+                    key={product.id}
+                    tone={product.state === "archived" ? "quiet" : undefined}
+                    lead={<Icon name="catalog" size={18} />}
+                    title={<Link href={`/catalog/products/${product.id}`}>{product.name}</Link>}
+                    sub={ready && !ready.sellable && product.state !== "archived" ? <>در ربات دیده نمی‌شود: {ready.reasons.map((code) => REASONS[code] ?? code).join("؛ ")}</> : ready?.notes.length ? ready.notes.map((code) => NOTES[code] ?? code).join("؛ ") : null}
+                    status={
+                      <>
+                        <Pill tone={tone(product.state)}>{label(AVAILABILITY, product.state)}</Pill>
+                        {ready?.sellable ? <Pill tone="good">در ربات قابل خرید</Pill> : null}
+                        {ready && !ready.sellable && product.state !== "archived" ? <Pill tone="warn">در ربات دیده نمی‌شود</Pill> : null}
+                      </>
+                    }
+                    trail={
+                      canManage ? (
+                        product.state === "archived" ? (
+                          <button type="button" className="btn ghost sm" onClick={() => setRestoring({ kind: "product", id: product.id, name: product.name })}>بازیابی</button>
+                        ) : (
+                          <>
+                            <StateControl
+                              path={`/api/admin/catalog/products/${product.id}/state`}
+                              name={product.name}
+                              state={product.state}
+                              kind="پلن"
+                              onDone={() => { products.reload(); onReadiness(); }}
+                            />
+                            <button type="button" className="btn ghost sm" onClick={() => setMoving(product)}>تغییر دسته</button>
+                            <button type="button" className="btn sm risk" onClick={() => setRemoving({ kind: "product", id: product.id, name: product.name })}>حذف</button>
+                          </>
+                        )
+                      ) : null
+                    }
+                  />
+                );
+              })}
+            </Ledger>
+          ) : null}
+          {shown && shown.length === 0 ? <EmptyLine glyph="dot">پلنی در این فیلتر نیست.</EmptyLine> : null}
           {canManage && !archived ? (
             adding ? (
               <form className="row" onSubmit={(event) => { event.preventDefault(); void addProduct(); }}>
@@ -264,35 +280,46 @@ export default function Catalog() {
   const shown = categories.data?.filter((category) => matchesArchiveFilter(filter, { archived: category.state === "archived", active: category.state === "available" })) ?? null;
   const readiness = useLoad<Readiness[]>("/api/admin/catalog/readiness");
   const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = usePersistedState<string | null>("catalog-selected", null);
   const canManage = profile.permissions.includes("catalog.manage");
   // Diagnostics are advisory: an older backend or unexpected body never breaks the catalog.
   const byProduct = Object.fromEntries((Array.isArray(readiness.data) ? readiness.data : []).map((item) => [item.product_id, item]));
   const reload = () => { categories.reload(); readiness.reload(); };
+  const selectedCategory = shown?.find((category) => category.id === selected) ?? shown?.[0];
   return (
     <>
-      <div className="section-head">
-        <h1>
-          پلن‌ها و قیمت{" "}
-          <HelpTip title="دسته و پلن" text="هر پلن به یک دسته تعلق دارد. برای نمایش در ربات: دسته «در دسترس»، پلن «در دسترس» و یک نسخهٔ فعلی قابل‌فروش با پروفایل سرویس‌دهندهٔ معتبر لازم است. پلن تازه غیرفعال ساخته می‌شود. شرایط تجاری (حجم، مدت، قیمت) با انتشار «نسخهٔ جدید» تغییر می‌کند و نسخه‌های قبلی ثابت می‌مانند." />
-        </h1>
-        {canManage ? <button type="button" className="btn sm" onClick={() => setCreating(true)}>دستهٔ جدید</button> : null}
-      </div>
+      <Masthead
+        title="پلن‌ها و قیمت"
+        help={{ title: "دسته و پلن", text: "هر پلن به یک دسته تعلق دارد. برای نمایش در ربات: دسته «در دسترس»، پلن «در دسترس» و یک نسخهٔ فعلی قابل‌فروش با پروفایل سرویس‌دهندهٔ معتبر لازم است. پلن تازه غیرفعال ساخته می‌شود. شرایط تجاری (حجم، مدت، قیمت) با انتشار «نسخهٔ جدید» تغییر می‌کند و نسخه‌های قبلی ثابت می‌مانند." }}
+        lede="دسته‌ها و پلن‌های فروش ربات. یک دسته را انتخاب کنید؛ پلن‌های آن با وضعیت و دلیل نمایش‌نیافتن در ربات کنارش آمده‌اند."
+        actions={canManage ? <button type="button" className="btn" onClick={() => setCreating(true)}><Icon name="plus" size={18} />دستهٔ جدید</button> : null}
+      />
       {creating ? (
         <Panel onClose={() => setCreating(false)}>
           <CategoryForm onSaved={() => { setCreating(false); reload(); }} onCancel={() => setCreating(false)} />
         </Panel>
       ) : null}
-      <div className="card filters"><div className="field-grid"><ArchiveFilterSelect value={filter} onChange={setFilter} label="دسته‌ها" /></div></div>
       <LoadGate status={categories.status === "ready" && !categories.data ? "loading" : categories.status} onRetry={categories.reload}>
-        {shown && shown.length === 0 ? (
-          filter === "current" ? <StateCard title="هنوز دسته‌ای ساخته نشده" text={canManage ? "با «دستهٔ جدید» شروع کنید." : "دسته‌ای ثبت نشده است."} /> : <StateCard title="دسته‌ای در این فیلتر نیست" />
-        ) : (
-          <div className="stack">
-            {shown?.map((category) => (
-              <CategoryBlock key={category.id} category={category} categories={categories.data ?? []} canManage={canManage} readiness={byProduct} onChanged={reload} onReadiness={readiness.reload} />
-            ))}
+        <div className="bankdesk">
+          <div className="stack tight">
+            <ArchiveFilterSelect value={filter} onChange={setFilter} label="دسته‌ها" />
+            {shown && shown.length ? (
+              <div className="bank-index" role="tablist" aria-label="دسته‌های فروش">
+                {shown.map((category) => (
+                  <button key={category.id} type="button" role="tab" className="bank-tab" aria-selected={category.id === selectedCategory?.id} onClick={() => setSelected(category.id)}>
+                    <strong><span className={`state-dot${category.state === "available" ? "" : " off"}`} aria-hidden="true" />{category.name}</strong>
+                    <small>{label(AVAILABILITY, category.state)}</small>
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
-        )}
+          {shown && shown.length === 0 ? (
+            filter === "current" ? <StateCard title="هنوز دسته‌ای ساخته نشده" text={canManage ? "با «دستهٔ جدید» شروع کنید." : "دسته‌ای ثبت نشده است."} /> : <StateCard title="دسته‌ای در این فیلتر نیست" />
+          ) : selectedCategory ? (
+            <CategoryBlock key={selectedCategory.id} category={selectedCategory} categories={categories.data ?? []} canManage={canManage} readiness={byProduct} onChanged={reload} onReadiness={readiness.reload} />
+          ) : null}
+        </div>
       </LoadGate>
     </>
   );
