@@ -3,23 +3,20 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
-import { DotGlyph, EmptyLine, Ledger, Pill, Row } from "../../components/console";
 import { useAction, useLoad } from "../../components/hooks";
-import { Icon } from "../../components/icons";
-import { Panel, Sheet } from "../../components/layers";
+import { Panel } from "../../components/layers";
 import { CutoverHolds, EndpointDialog, PlanCopyDialog, PrimaryDialog, type CutoverConnection } from "../../components/provider-cutover";
+import { ProviderOperations } from "../../components/provider-operations";
 import { RemoveDialog, RestoreDialog } from "../../components/remove-dialog";
 import { useAdmin } from "../../components/session";
 import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../components/ui";
-import { dateTime, isStale, label } from "../../lib/format";
+import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
 import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, readStatus, setupSteps, writeStatus, type Compatibility, type ConnectionForm, type SecretSlot } from "../../lib/providers";
 
 type Connection = CutoverConnection;
-interface Operation { id: string; subscription_id: string; operation_type: string; status: string; created_at: string; error_code: string | null }
 
-const OPERATION_TYPES: Record<string, string> = { provision: "ساخت سرویس", renew: "تمدید", disable: "غیرفعال‌سازی", enable: "فعال‌سازی", rotate_link: "تعویض لینک" };
 interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null }
 interface Profile { id: string; label: string; enabled: boolean; provider_connection_id: string; provider_group_id: string | null; display_order: number }
 
@@ -314,72 +311,6 @@ function SetupPath({ connections, groups, profiles, canManage, onConnect }: { co
   );
 }
 
-interface OperationEvent { id: string; operation_id: string; status: string; evidence_ref: string | null; error_code: string | null; created_at: string }
-const OPERATION_STATUS: Record<string, string> = {
-  pending: "در صف", running: "در حال انجام", succeeded: "موفق", failed: "ناموفق", uncertain: "نامطمئن", refunded: "بازپرداخت‌شده",
-};
-const operationTone = (state: string) => (state === "succeeded" ? "good" : state === "failed" ? "bad" : state === "uncertain" ? "warn" : "neutral");
-
-// G12: one provider operation's own event history (GET providers/operations/{id}/history).
-function OperationHistory({ operation, onClose }: { operation: Operation; onClose: () => void }) {
-  const history = useLoad<OperationEvent[]>(`/api/admin/providers/operations/${operation.id}/history`);
-  return (
-    <Sheet open title={`سابقهٔ ${OPERATION_TYPES[operation.operation_type] ?? operation.operation_type}`} onClose={onClose}>
-      <LoadGate status={history.status === "ready" && !history.data ? "loading" : history.status} onRetry={history.reload}>
-        {history.data?.length === 0 ? <EmptyLine glyph="dot">رویدادی برای این عملیات ثبت نشده است.</EmptyLine> : null}
-        {history.data?.length ? (
-          <Ledger label="رویدادهای عملیات">
-            {history.data.map((event) => (
-              <Row
-                key={event.id}
-                lead={<DotGlyph name={event.status === "succeeded" ? "check" : event.status === "failed" || event.status === "uncertain" ? "alert" : "dot"} size={16} />}
-                title={label(OPERATION_STATUS, event.status)}
-                sub={<>{dateTime(event.created_at)}{event.error_code ? <> · <code dir="ltr">{event.error_code}</code></> : null}{event.evidence_ref ? <> · شاهد <code dir="ltr">{event.evidence_ref}</code></> : null}</>}
-                status={<Pill tone={operationTone(event.status)}>{label(OPERATION_STATUS, event.status)}</Pill>}
-              />
-            ))}
-          </Ledger>
-        ) : null}
-      </LoadGate>
-    </Sheet>
-  );
-}
-
-function UncertainOperations() {
-  const { status, data, reload } = useLoad<Operation[]>("/api/admin/providers/operations?status=uncertain&limit=50");
-  const [open, setOpen] = useState<Operation | null>(null);
-  return (
-    <section className="card list" id="operations" aria-labelledby="ops-title">
-      <div className="section-head">
-        <h2 id="ops-title">عملیات نامطمئن روی پنل <HelpTip title="عملیات نامطمئن" text="نتیجهٔ این عملیات روی پنل معلوم نیست؛ تا بررسی و تطبیق، تکرار نمی‌شوند و سرویس در همان وضعیت قبلی می‌ماند." /></h2>
-        <button type="button" className="btn ghost sm" onClick={reload} disabled={status === "loading"}>تازه‌سازی</button>
-      </div>
-      <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
-        {data && data.length === 0 ? <EmptyLine glyph="check">عملیات نامطمئنی وجود ندارد.</EmptyLine> : (
-          <Ledger label="عملیات نامطمئن">
-            {data?.map((operation) => (
-              <Row
-                key={operation.id}
-                tone="attention"
-                lead={<Icon name="providers" size={18} />}
-                title={OPERATION_TYPES[operation.operation_type] ?? operation.operation_type}
-                sub={<>{dateTime(operation.created_at)}{operation.error_code ? <> · <code dir="ltr">{operation.error_code}</code></> : null}</>}
-                status={<Pill tone={operationTone(operation.status)}>{label(OPERATION_STATUS, operation.status)}</Pill>}
-                trail={
-                  <>
-                    <button type="button" className="btn ghost sm" onClick={() => setOpen(operation)} aria-haspopup="dialog">سابقهٔ رویدادها</button>
-                    <Link className="btn quiet sm" href={`/services/${operation.subscription_id}`}>سرویس مربوط</Link>
-                  </>
-                }
-              />
-            ))}
-          </Ledger>
-        )}
-      </LoadGate>
-      {open ? <OperationHistory operation={open} onClose={() => setOpen(null)} /> : null}
-    </section>
-  );
-}
 
 function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { initial?: Profile; connections: Connection[]; groups: Group[]; onSaved: () => void; onCancel: () => void }) {
   const action = useAction();
@@ -555,7 +486,11 @@ export default function Providers() {
               {profiles.data?.length === 0 ? <p className="muted">پروفایلی ساخته نشده است.</p> : null}
             </LoadGate>
           </section>
-          <UncertainOperations />
+          <ProviderOperations
+            id="operations"
+            title="عملیات روی پنل"
+            help={{ title: "عملیات نامطمئن", text: "هر عملیات روی پنل (ساخت، تمدید، غیرفعال/فعال‌سازی، تعویض لینک) با وضعیتش. نتیجهٔ عملیات «نامطمئن» روی پنل معلوم نیست؛ تا بررسی و تطبیق تکرار نمی‌شود و سرویس در همان وضعیت قبلی می‌ماند. «سابقهٔ رویدادها» مراحل هر عملیات را نشان می‌دهد." }}
+          />
           {editing && connections.data ? (
             <Panel onClose={() => setEditing(null)}>
             <ProfileForm

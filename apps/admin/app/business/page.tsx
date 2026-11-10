@@ -10,7 +10,7 @@ import {
   change, seriesLabel, signedBars, TOP_PERIODS, toman,
   type Dashboard, type Period, type Series, type SeriesPoint, type TopCustomers,
 } from "../../lib/b3";
-import { dateTime, telegramLabel } from "../../lib/format";
+import { dateTime, ratio, telegramLabel } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
 
 const fa = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
@@ -36,7 +36,7 @@ function PeriodBreakdown({ title, period, compare, compareLabel }: { title: stri
       <div className="kpi-grid">
         <Kpi label="فروش تسویه‌شده (تعداد)" value={fa(sales.count)} delta={change(sales.count, compare.sales.count)} />
         <Kpi label="مبلغ خالص سرویس" value={toman(sales.net_service_rial)} delta={change(sales.net_service_rial, compare.sales.net_service_rial)} />
-        <Kpi label="خرید / تمدید" value={`${fa(sales.purchases)} / ${fa(sales.renewals)}`} hint={sales.gifts ? `${fa(sales.gifts)} مورد هدیه (به نام خریدار)` : "بدون خرید هدیه"} />
+        <Kpi label="خرید / تمدید" value={ratio(sales.purchases, sales.renewals)} hint={sales.gifts ? `${fa(sales.gifts)} مورد هدیه (به نام خریدار)` : "بدون خرید هدیه"} />
         <Kpi label="تخفیف داده‌شده" value={toman(sales.discount_rial)} hint={`قیمت فهرست: ${toman(sales.gross_list_rial)}`} />
       </div>
       <dl className="facts stacked">

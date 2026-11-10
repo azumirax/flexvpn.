@@ -26,7 +26,7 @@ import {
   type Audiences,
   type BroadcastPage,
 } from "../../lib/communications";
-import { dateTime } from "../../lib/format";
+import { dateTime, ratio } from "../../lib/format";
 import { ago } from "../../lib/operations";
 import { errorMessage } from "../../lib/permissions";
 import { routeFor } from "../../lib/routes";
@@ -189,7 +189,7 @@ function Composer({ onCreated }: { onCreated: (id: string) => void }) {
             placeholder="متن اطلاعیه…"
           />
         </label>
-        <span className="counter" data-over={length > MAX_BROADCAST}>{length.toLocaleString("fa-IR-u-nu-latn")} / {MAX_BROADCAST.toLocaleString("fa-IR-u-nu-latn")}</span>
+        <span className="counter" data-over={length > MAX_BROADCAST}>{ratio(length, MAX_BROADCAST)}</span>
         <FieldError id={errorId} message={message.length > 0 ? problem : null} />
         <span className="muted">متن ساده ارسال می‌شود؛ قالب‌بندی (پررنگ، لینک‌دار و …) و رسانه از اینجا پشتیبانی نمی‌شود. نشانی‌های اینترنتی را تلگرام خودش قابل‌کلیک می‌کند.</span>
       </div>

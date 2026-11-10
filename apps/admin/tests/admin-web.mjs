@@ -5,7 +5,7 @@ import http from "node:http";
 import { AUDIT_ACTIONS, actionLabel, actorLabel, auditQuery } from "../lib/audit.ts";
 import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
-import { isStale, label, latinDigits, SERVICE_STATES } from "../lib/format.ts";
+import { isStale, label, latinDigits, ratio, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
@@ -381,11 +381,11 @@ for (const bad of ["", "0", "1.2345", "-1", "1e3", "x", "1000000"]) assert.equal
 assert.equal(bytesToGb(32_212_254_720), "30");
 assert.equal(bytesToGb(536_870_912), "0.5");
 assert.equal(bytesToGb(30_000_000_000), "");
-assert.equal(formatBytes(32_212_254_720), "30 GiB");
+assert.equal(formatBytes(32_212_254_720), "\u206630 GiB\u2069"); // bidi-isolated size
 // A legacy decimal 30 GB entitlement is shown truthfully, never as 30.
-assert.equal(formatBytes(30_000_000_000), "27.94 GiB");
-assert.equal(formatBytes(1_000_000_000), "0.93 GiB");
-assert.equal(formatBytes(52_428_800), "50 MiB");
+assert.equal(formatBytes(30_000_000_000), "\u206627.94 GiB\u2069");
+assert.equal(formatBytes(1_000_000_000), "\u20660.93 GiB\u2069");
+assert.equal(formatBytes(52_428_800), "\u206650 MiB\u2069");
 assert.equal(unitLabel(1_000_000_000), "GB اعشاری (قدیمی)");
 assert.equal(unitLabel(1_073_741_824), "GiB");
 assert.equal(durationToSeconds("2", "hour"), 7200);
@@ -602,6 +602,7 @@ for (const [method, path] of [
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams(`queue=waiting&category=payment&priority=high&before=${uuid}&search=1042`)), `queue=waiting&category=payment&priority=high&before=${uuid}&search=1042`);
 assert.equal(safeQuery(new URLSearchParams("search=%231042")), null);
+assert.equal(safeQuery(new URLSearchParams(`status=succeeded&subscription_id=${uuid}&limit=25&offset=25`)), `status=succeeded&subscription_id=${uuid}&limit=25&offset=25`);
 
 // --- Support Inbox logic: exact search normalization, paging merge, timeline, validation.
 {
@@ -1230,6 +1231,7 @@ let b3Mode = "csv";
   assert.equal(latinDigits("پلن ۳۰ روزه — ۱۰۰ گیگ"), "پلن 30 روزه — 100 گیگ");
   assert.equal(latinDigits("١٬٢٣٤ ٥٫٦"), "1,234 5.6");
   assert.equal(latinDigits("ABC-123 ٪"), "ABC-123 ٪");
+  assert.equal(ratio(64, 1000), "\u206664 / 1,000\u2069"); // counters read as one LTR unit
   // Backend-exact messages keep their source digits and are displayed with 0-9.
   assert.match(latinDigits(errorMessage("exclusion_reason_required")), /دست‌کم 10 نویسه/);
   assert.equal((1234567).toLocaleString("fa-IR-u-nu-latn"), "1,234,567");

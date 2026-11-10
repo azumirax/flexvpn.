@@ -39,6 +39,8 @@ const PROFILES = {
   support: { username: "support_agent", is_owner: false, permissions: ["users.read"], scopes: { "users.read": "own" }, session_expires_at: iso(-600) },
   reviewer: { username: null, is_owner: false, permissions: ["payment_review.read", "payment_review.accept"], scopes: {}, session_expires_at: iso(-600) },
   // Reads without the matching manage/grant permissions (Stage 6B RBAC checks).
+  // Service desk: services without provider access (G12 visibility check).
+  desk: { username: "service_desk", is_owner: false, permissions: ["users.read", "subscriptions.read"], scopes: {}, session_expires_at: iso(-600) },
   viewer: { username: "read_only_admin", is_owner: false, permissions: ["users.read", "wallet_admin.read", "promotional.read", "trials.read", "gifts.read", "notification_settings.read", "refunds.read", "providers.read", "content.manage"], scopes: {}, session_expires_at: iso(-600) },
 };
 const credentialFor = (role) => `fvas_${`${role}-`.padEnd(43, "0")}`;
@@ -189,7 +191,14 @@ const routes = (role, url) => {
   if (path === "customer-controls/configuration/checkout") return { acknowledgement_seconds: 5, acknowledgement_success_threshold: 3 };
   if (path === "wallet-topups") return [{ id: UUID(97), customer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), amount_rial: 1_000_000, bonus_rate_bps: 0, bonus_rial: 0, status: "pending", payment_state: "awaiting_evidence", created_at: iso(15) }];
   if (path === "wallet-transfers") return [{ id: UUID(98), sender: customer(1, "Ali_Rezaei_Very_Long_Username_32"), recipient: customer(2, null), amount_rial: 500_000, created_at: iso(60), reversed_at: null, reversal_reason: null }];
-  if (path === "providers/operations") return q.get("status") === "uncertain" ? [{ id: UUID(87), subscription_id: UUID(21), business_key: UUID(88), term_id: UUID(89), operation_type: "renew", status: "uncertain", created_at: iso(40), started_at: iso(40), completed_at: null, evidence_ref: null, error_code: "provider.timeout" }] : [];
+  if (path === "providers/operations") {
+    const ops = [
+      { id: UUID(87), subscription_id: UUID(21), business_key: UUID(88), term_id: UUID(89), operation_type: "renew", status: "uncertain", created_at: iso(40), started_at: iso(40), completed_at: null, evidence_ref: null, error_code: "provider.timeout" },
+      { id: UUID(91), subscription_id: UUID(21), business_key: UUID(92), term_id: UUID(89), operation_type: "provision", status: "succeeded", created_at: iso(1000), started_at: iso(1000), completed_at: iso(999), evidence_ref: "acct:Ab12Cd34", error_code: null },
+      { id: UUID(93), subscription_id: UUID(22), business_key: UUID(94), term_id: null, operation_type: "provision", status: "failed", created_at: iso(500), started_at: iso(500), completed_at: iso(499), evidence_ref: null, error_code: "request_rejected" },
+    ];
+    return ops.filter((op) => (!q.get("status") || op.status === q.get("status")) && (!q.get("subscription_id") || op.subscription_id === q.get("subscription_id")));
+  }
   if (path.startsWith("auto-renew/")) return { subscription_id: UUID(21), user_id: UUID(1), desired_enabled: true, admin_paused: false, operational_state: "ACTIVE", reason: null, last_evaluated_at: iso(30), attempts: [], history: [] };
   if (/^catalog\/products\/[^/]+\/versions$/.test(path)) return [{ id: UUID(43), version_number: 2, duration_days: 30, traffic_bytes: 80e9, selling_price_rials: 2_000_000, cost_per_gb_rials: 15_000, availability: "available", is_current: false, created_at: iso(9000) }, { id: UUID(41), version_number: 3, duration_days: 30, traffic_bytes: 100e9, selling_price_rials: 2_500_000, cost_per_gb_rials: 15_000, availability: "available", is_current: true, created_at: iso(5000) }];
   if (path.startsWith("catalog/products/")) return { id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" };

@@ -8,7 +8,7 @@ import { useAdmin } from "../../components/session";
 import { StickyActions, useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
 import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "../../components/ui";
-import { dateTime } from "../../lib/format";
+import { dateTime, ratio } from "../../lib/format";
 import { bytesToGb, formatBytes, gbToBytes, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
 import { buildRetention, minutesText, RETENTION_KEYS, RETENTION_LABELS, retentionForm, SOURCE_LABELS, type ChatRetention, type RetentionForm } from "../../lib/chat-retention";
@@ -57,7 +57,7 @@ function MaintenanceSection() {
               در حالت نگهداری، کاربران عادی فقط پیام زیر را می‌بینند و خرید، تمدید و بقیهٔ بخش‌ها بسته است. پشتیبانی و پیگیری پرداخت‌های قبلی باز می‌ماند،
               شارژ تمدید خودکار متوقف می‌شود ولی انتخاب کاربر حفظ می‌شود، سفارش‌ها لغو نمی‌شوند و پیامی برای کسی ارسال نمی‌شود. ادمین‌ها همچنان به ربات و این پنل دسترسی دارند.
             </p>
-            <Field label="پیام نگهداری" hint={`${message.length.toLocaleString("fa-IR-u-nu-latn")} / 1000 · متن ساده؛ آکولاد { } مجاز نیست.`}>
+            <Field label="پیام نگهداری" hint={`${ratio(message.length, 1000)} · متن ساده؛ آکولاد { } مجاز نیست.`}>
               <textarea rows={3} dir="auto" value={message} onChange={(e) => setMessage(e.target.value)} aria-invalid={invalid} />
             </Field>
             {data.updated_at ? <span className="stamp">آخرین تغییر: {dateTime(data.updated_at)}</span> : null}

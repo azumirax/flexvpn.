@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useRef, useState } from "react";
 
+import { ProviderOperations } from "../../../components/provider-operations";
 import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useAdmin } from "../../../components/session";
@@ -180,6 +181,9 @@ export default function ServiceDetail() {
               </ul>
               {history.data && history.data.length === 0 ? <p className="muted">رویدادی ثبت نشده است.</p> : null}
             </section>
+            {profile.is_owner || profile.permissions.includes("providers.read") ? (
+              <ProviderOperations title="عملیات سرویس‌دهندهٔ این سرویس" defaultFilter="all" subscriptionId={id} />
+            ) : null}
             {profile.permissions.includes("auto_renew.read") ? (
               <AutoRenewCard subscriptionId={id} canManage={profile.permissions.includes("auto_renew.manage")} />
             ) : null}

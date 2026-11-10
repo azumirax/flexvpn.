@@ -17,7 +17,7 @@ import { useAdmin, type ApiResult } from "./session";
 import { useToast } from "./toast";
 import { Badge, ConfirmDialog, Notice, Pager, Skeleton, StateCard, STATES, StatusChip } from "./ui";
 import { formatTomanExact } from "../lib/money";
-import { dateTime, label, SERVICE_STATES, telegramLabel } from "../lib/format";
+import { dateTime, label, ratio, SERVICE_STATES, telegramLabel } from "../lib/format";
 import { ORDER_STATUS } from "../lib/finance";
 import { ago } from "../lib/operations";
 import { errorMessage } from "../lib/permissions";
@@ -451,7 +451,7 @@ function Composer({
         </button>
       </div>
       <span id={hint} className="composer-hint muted">
-        {body.length > MAX_BODY - 300 ? `${body.length.toLocaleString("fa-IR-u-nu-latn")} / ${MAX_BODY.toLocaleString("fa-IR-u-nu-latn")} · ` : ""}
+        {body.length > MAX_BODY - 300 ? `${ratio(body.length, MAX_BODY)} · ` : ""}
         پیش‌نویس فقط در همین زبانه نگه داشته می‌شود · Ctrl+Enter برای ارسال
       </span>
     </form>

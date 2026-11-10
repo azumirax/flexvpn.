@@ -9,7 +9,7 @@ import { useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
 import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "../../components/ui";
 import { contentProblem, type Asset, type ContentState, type TextSlot } from "../../lib/b3";
-import { dateTime } from "../../lib/format";
+import { dateTime, isolate, ratio } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
 
 function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; revision: string | null; emojiKeys: string[]; onSaved: () => void }) {
@@ -42,7 +42,7 @@ function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; re
         <StatusChip tone={slot.override === null ? "neutral" : "info"}>{slot.override === null ? "پیش‌فرض" : "ویرایش‌شده"}</StatusChip>
       </div>
       <p className="muted">{slot.surface} · {slot.help}</p>
-      <Field label="متن" hint={`${text.length.toLocaleString("fa-IR-u-nu-latn")} / ${slot.max_length.toLocaleString("fa-IR-u-nu-latn")} · ایموجی: {{emoji:gift}}`}>
+      <Field label="متن" hint={`${ratio(text.length, slot.max_length)} · ایموجی: {{emoji:gift}}`}>
         <textarea rows={slot.max_length > 1000 ? 8 : 3} dir="auto" value={text} onChange={(e) => { setText(e.target.value); setPreview(null); }} aria-invalid={Boolean(problem)} />
       </Field>
       {problem ? <Notice tone="warn">{problem}</Notice> : null}
@@ -89,7 +89,7 @@ function Banners({ state, onChanged }: { state: ContentState; onChanged: () => v
         <Field key={slot} label={title}>
           <select value={state.banners[slot] ?? ""} disabled={action.busy} onChange={(e) => void choose(slot, e.target.value || null)}>
             <option value="">بدون بنر</option>
-            {(assets.data ?? []).map((asset) => <option key={asset.id} value={asset.id}>{asset.label} ({asset.width}×{asset.height})</option>)}
+            {(assets.data ?? []).map((asset) => <option key={asset.id} value={asset.id}>{asset.label} ({isolate(`${asset.width}×${asset.height}`)})</option>)}
           </select>
         </Field>
       ))}

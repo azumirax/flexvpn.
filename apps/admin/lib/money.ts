@@ -49,10 +49,13 @@ export function bytesToGb(bytes: number): string {
   return gbToBytes(text) === bytes ? text : "";
 }
 
+// A size reads as one left-to-right unit inside Persian text (bidi isolate, as dateTime does), so
+// «0.47 GiB · 1 ساعت» never reorders into «1 ساعت GiB 0.47». Display only; form fields use
+// bytesToGb().
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined) return "—";
-  if (bytes === 0 || bytes >= GIB / 10) return `${Number((bytes / GIB).toFixed(2)).toLocaleString("fa-IR-u-nu-latn")} GiB`;
-  return `${Math.round(bytes / MIB).toLocaleString("fa-IR-u-nu-latn")} MiB`;
+  if (bytes === 0 || bytes >= GIB / 10) return `\u2066${Number((bytes / GIB).toFixed(2)).toLocaleString("fa-IR-u-nu-latn")} GiB\u2069`;
+  return `\u2066${Math.round(bytes / MIB).toLocaleString("fa-IR-u-nu-latn")} MiB\u2069`;
 }
 
 // Unit label of a catalog version's commercial "gig" (legacy versions sold decimal GB).

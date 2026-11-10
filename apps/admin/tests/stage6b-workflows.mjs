@@ -114,8 +114,11 @@ await check("G12 refund receipts shown through the private relay; hidden without
   await limited.close();
 });
 
-await check("G12 provider operation opens its event history; Escape closes the sheet", async () => {
+await check("G12 provider operations of every status open their event history; per-service list", async () => {
   const tab = await open(desk, "/providers", errors);
+  // Default view is the uncertain queue (Mission Control's link); other statuses are one tap away.
+  await tab.getByRole("list", { name: "عملیات سرویس‌دهنده" }).locator("li").first().waitFor();
+  assert.equal(await tab.getByRole("list", { name: "عملیات سرویس‌دهنده" }).locator("li").count(), 1);
   await tab.getByRole("button", { name: "سابقهٔ رویدادها" }).click();
   const sheet = dialog(tab);
   await sheet.getByRole("list", { name: "رویدادهای عملیات" }).waitFor();
@@ -123,7 +126,30 @@ await check("G12 provider operation opens its event history; Escape closes the s
   assert.ok(requested.some((url) => url === `/admin/providers/operations/${UUID(87)}/history`));
   await tab.keyboard.press("Escape");
   await sheet.waitFor({ state: "detached" });
+  for (const [filter, id] of [["موفق", UUID(91)], ["ناموفق", UUID(93)]]) {
+    await tab.getByRole("tab", { name: filter, exact: true }).click();
+    await tab.waitForTimeout(400);
+    await tab.getByRole("button", { name: "سابقهٔ رویدادها" }).first().click();
+    await dialog(tab).getByRole("list", { name: "رویدادهای عملیات" }).waitFor();
+    assert.ok(requested.some((url) => url === `/admin/providers/operations/${id}/history`), filter);
+    await tab.keyboard.press("Escape");
+    await dialog(tab).waitFor({ state: "detached" });
+  }
+  assert.ok(requested.some((url) => url.startsWith("/admin/providers/operations?") && url.includes("status=succeeded")));
+  await tab.getByRole("tab", { name: "همه", exact: true }).click();
+  await tab.waitForTimeout(400);
+  assert.equal(await tab.getByRole("list", { name: "عملیات سرویس‌دهنده" }).locator("li").count(), 3);
   await tab.close();
+  const service = await open(desk, `/services/${UUID(21)}`, errors);
+  await service.getByRole("list", { name: "عملیات سرویس‌دهنده" }).locator("li").first().waitFor();
+  assert.equal(await service.getByRole("list", { name: "عملیات سرویس‌دهنده" }).locator("li").count(), 2);
+  assert.ok(requested.some((url) => url.includes(`subscription_id=${UUID(21)}`)));
+  await service.close();
+  const deskOnly = await context("desk", { viewport: { width: 1440, height: 900 } });
+  const hidden = await open(deskOnly, `/services/${UUID(21)}`, errors);
+  await hidden.getByText("تاریخچهٔ وضعیت").waitFor();
+  assert.equal(await hidden.getByText("عملیات سرویس‌دهندهٔ این سرویس").count(), 0, "no provider list without providers.read");
+  await deskOnly.close();
 });
 
 await check("G13 gifts: list, detail links, purchaser deep link and RBAC route", async () => {

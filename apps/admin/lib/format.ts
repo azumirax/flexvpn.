@@ -18,8 +18,15 @@ export function label(table: Record<string, string>, key: string | null | undefi
 
 // A date and time read as one left-to-right unit inside right-to-left text (bidi isolate), so the
 // comma and the two numbers never reorder.
-function ltr(text: string): string {
+export function isolate(text: string): string {
   return `\u2066${text}\u2069`;
+}
+const ltr = isolate;
+
+// «64 / 1000», «12 / 0»: a pair of numbers read as one left-to-right unit inside Persian text
+// (without the isolate, bidi shows «1000 / 64»).
+export function ratio(part: number, whole: number): string {
+  return isolate(`${part.toLocaleString("fa-IR-u-nu-latn")} / ${whole.toLocaleString("fa-IR-u-nu-latn")}`);
 }
 
 export function dateTime(value: string | null | undefined): string {
