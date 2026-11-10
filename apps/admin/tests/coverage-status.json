@@ -1,12 +1,14 @@
 {
  "/": {
   "redesign": "redesigned (bespoke composition)",
-  "composition": "Mission Control: dot-matrix waiting slab, urgency-ordered queue ledger, support queue ledger, system status column, shortcuts",
+  "composition": "Mission Control: dot-matrix waiting slab, urgency-ordered queue ledger, support queue ledger, system status column, shortcuts; an unexpected support-summary body shows the read-error line instead of crashing the page",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
    "b2b-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -15,7 +17,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -24,7 +27,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -33,7 +37,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -42,7 +47,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -51,7 +57,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -61,7 +68,8 @@
   "suites": [
    "b3-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -69,9 +77,11 @@
   "redesign": "redesigned (bespoke composition)",
   "composition": "Bank index + selected-bank desk, card ledger with every card action, segmented archive filter, editable bank key",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -81,7 +91,8 @@
   "suites": [
    "b3-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -90,7 +101,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "p5-part3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -100,7 +112,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -110,7 +123,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -119,17 +133,20 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/catalog": {
-  "redesign": "redesigned (console language)",
-  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Catalog desk: category index tabs with archive filter + selected-category panel; product ledger with state, «تغییر دسته», remove and restore in the row trail",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
    "p5-part3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -138,7 +155,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -147,7 +165,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -157,7 +176,8 @@
   "suites": [
    "b3-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -167,7 +187,8 @@
   "suites": [
    "flex-os-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -178,7 +199,8 @@
    "flex-os-visual",
    "b2b-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -187,7 +209,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -196,16 +219,18 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/finance-settings": {
-  "redesign": "redesigned (console language)",
-  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Setting groups: each policy has its intro (title, read-only/version pills, help) beside its facts and editor; unsupported settings listed as a group",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -214,7 +239,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -223,7 +249,8 @@
   "composition": "New (G13): gift ledger with purchaser/beneficiary filters",
   "suites": [
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -232,7 +259,8 @@
   "composition": "New (G13): gift facts and links to order, both customers and the delivered service",
   "suites": [
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -241,7 +269,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -250,7 +279,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -259,7 +289,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -269,7 +300,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -279,7 +311,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -288,7 +321,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -297,7 +331,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -306,7 +341,8 @@
   "composition": "Review queue ledger with segmented state and receipt/SMS pills",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -315,7 +351,8 @@
   "composition": "Case desk: inverted amount slab with facts, evidence column (reasons, receipts, SMS, other credits), sticky decision panel; queue beside it at ≥1600 px",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -324,7 +361,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -333,17 +371,20 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/providers": {
-  "redesign": "redesigned (console language + new controls)",
-  "composition": "Console language; G12 operation history sheet and ledger of uncertain operations",
+  "redesign": "redesigned (bespoke composition + new controls)",
+  "composition": "Panel desk: panel index tabs + selected-panel view (endpoint, facts, compatibility read/write ledgers with «رفع محدودیت», groups, removed-from-panel); profile ledger; G12 operations by every API status with event history; held orders",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -352,7 +393,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -361,7 +403,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -370,7 +413,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -380,16 +424,18 @@
   "suites": [
    "flex-os-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/reports": {
-  "redesign": "redesigned (console language)",
-  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Report desk: report-type index tabs; panel head with row count and Excel/CSV export; filter band; ledger table; pager",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -398,7 +444,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -407,7 +454,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -415,8 +463,10 @@
   "redesign": "redesigned (console language)",
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -424,8 +474,10 @@
   "redesign": "redesigned (console language)",
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -434,16 +486,19 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/services/[id]": {
-  "redesign": "redesigned (console language)",
-  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "redesign": "redesigned (console language + new controls)",
+  "composition": "Console shell; service facts and actions; G12 provider operations of this service (subscription_id) with event history, shown with providers.read",
   "suites": [
+   "stage6b-workflows",
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -452,7 +507,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -461,16 +517,19 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "b3-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/sms": {
-  "redesign": "redesigned (console language)",
-  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "SMS desk: event ledger with filter band; phone index tabs + selected-phone panel (facts, incident notice, its destinations); mapping, parser and sender ledgers with row actions",
   "suites": [
+   "stage6b-regressions",
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -479,17 +538,19 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
  "/support": {
-  "redesign": "redesigned (console language)",
-  "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
+  "redesign": "redesigned (bespoke composition)",
+  "composition": "Support inbox: masthead, queue filters, ticket ledger rows (status, priority, age), empty state; ticket view unchanged from the console language",
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -499,7 +560,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -509,7 +571,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -518,7 +581,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -527,7 +591,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -535,7 +600,8 @@
   "redesign": "redesigned (console language)",
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -544,7 +610,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -553,7 +620,8 @@
   "composition": "Settings groups with switches, inline hints and a sticky save bar",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -562,7 +630,8 @@
   "composition": "Console shell; shared primitives and structure rules: masthead, filter band, ledger rows, fact strips, stat tiles, pill buttons, sheet/centred dialogs",
   "suites": [
    "flex-os-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -572,7 +641,8 @@
   "suites": [
    "flex-os-visual",
    "stage6b-workflows",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  },
@@ -582,7 +652,8 @@
   "suites": [
    "flex-os-visual",
    "b2b-visual",
-   "stage6b-shots (8 widths × 2 themes; 4 roles)",
+   "stage6b-shots (owner: 8 widths × 2 themes; 6 restricted roles at 390/1440)",
+   "stage6b-bidi",
    "stage6b-inventory"
   ]
  }
