@@ -9,25 +9,40 @@ direction approved at the design gate the same day, then the full rollout reques
   mastheads, ledgers, fact strips, segmented views, settings groups with a sticky save bar,
   master–detail desks, one inverted slab per screen (`components/shell.tsx`,
   `components/console.tsx`, `app/console.css`). Bespoke compositions: `/`, `/payments`,
-  `/payments/[id]`, `/customers/[id]`, `/banks`, `/wallet-settings`, `/wallets/[id]`, `/gifts*`;
+  `/payments/[id]`, `/customers/[id]`, `/banks`, `/wallet-settings`, `/wallets/[id]`, `/gifts*`,
+  and after review `/sms`, `/providers`, `/catalog`, `/support`, `/reports`, `/finance-settings`
+  (index tabs + panel desks, ledgers, setting groups; requests and permissions unchanged);
   every other page renders its existing structure through the shared primitives and structure
   rules. Old shell CSS removed. Status per route: `apps/admin/tests/coverage-status.json`.
 - **Latin digits in data:** `latinDigits()` + a display-only DOM layer (`components/latin-digits.tsx`)
   show Persian/Arabic-Indic digits inside plan names, customer and backend text as 0-9; form
-  fields and stored values are untouched.
+  fields, stored values and backend-checked source strings (`// backend-exact` in
+  `lib/permissions.ts`, `backend/tests/test_payment_decisions.py`) are untouched.
+- **RTL numbers:** sizes (`formatBytes`, GiB/MiB), dates (`dateTime`) and counters/pairs (`ratio`)
+  are wrapped in Unicode isolates; payloads and stored data unchanged. `tests/stage6b-bidi.mjs`
+  scans every page at 1440 and 390 px: 0 findings.
 - **Missing Stage 6 controls (existing APIs only):** G5 wallet-credit reversal, G8 trial grant and
   reset history, G9 media archive filter / restore / inline rename, G12 refund receipts and
-  provider-operation history, G13 gift orders (route `/gifts`, `gifts.read`), 5E chat retention,
+  provider operations by every API status with event history (`/providers`, per service on
+  `/services/[id]`), G13 gift orders (route `/gifts`, `gifts.read`), 5E chat retention,
   editable bank key. Dialogs now separate "not ready" from "in progress" (`ConfirmDialog.disabled`).
+- **Fixes found by the review round:** reloading the same resource keeps an open dialog mounted
+  (`useLoad` `refreshing`; the stale-409 explanation was hidden, also on `main`); Mission Control
+  shows a read error instead of crashing on an unexpected support-summary body.
 - **Verification (local, Chromium against the production build and a synthetic backend; not a
   real device or Telegram client):** action inventory vs the old `main` build — 61/61 old pages,
-  0 baseline actions missing, 7 explained moves (`tests/stage6b-inventory-*.json`);
-  `stage6b-workflows` 12/12; `flex-os-visual` 1726/1726; `b2b-visual` 274/274; `b3-visual` and
-  `p5-part3-visual` pass; layout sweep 1008 renders (63 pages × 320/360/375/390/430/1024/1280/1440 ×
-  light/dark) with no overflow or console error; RBAC sweep for support, reviewer and a read-only
-  role (378 renders). `npm run test --workspace=@flexvpn/admin`, lint, typecheck and build pass.
-  Backend unchanged; backend suites not rerun for this frontend-only change.
-- **Not verified:** real Android/iOS Telegram clients and physical devices (Stage 7).
+  0 baseline actions missing, 13 explained moves (`tests/stage6b-inventory-*.json`);
+  `stage6b-workflows` 12/12; `stage6b-regressions` 18/18 (cards, SMS mappings, catalog, roles,
+  panels: confirmations, exact payloads, CSRF/Idempotency-Key, stale 409s, read-only roles);
+  `stage6b-bidi` 0 findings; `flex-os-visual` 1726/1726; `b2b-visual` 274/274; `b3-visual`,
+  `p5-part3-visual` and `stage6b-gate` pass; layout sweep 1134 renders (63 pages ×
+  320/360/375/390/430/768/1024/1280/1440 × light/dark) and 756 renders for six restricted roles
+  (390/1440), no overflow or console error. `npm run test --workspace=@flexvpn/admin`,
+  `test:bff` (payment), lint, typecheck, build and the docs link check pass. Backend unchanged;
+  `test_payment_decisions.py` (admin/backend string parity) passes locally and in CI.
+  Per-control evidence and what is only present, not exercised: `docs/ADMIN_STAGE6B_COVERAGE.md`.
+- **Not verified:** real Android/iOS Telegram clients and physical devices (Stage 7); real
+  PasarGuard panels, SMS devices and bank data (never touched; synthetic backend only).
 
 ## Issue #89 — design «Signal», Latin digits and the payment Mini App redesign — MERGED (PR #90, `main` `e63e23a`); not deployed
 

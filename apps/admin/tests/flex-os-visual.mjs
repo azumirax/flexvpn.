@@ -986,7 +986,8 @@ if (run("audit")) {
   record("audit: connection edit posts the fixed secret reference, no key", /^secret:\/\//.test(saved?.body?.secret_ref ?? "") && saved?.body?.endpoint === "https://panel.example.test:9443" && !JSON.stringify(saved?.body ?? {}).toLowerCase().includes("api_key"), JSON.stringify(saved?.body));
   failRefresh = true;
   // Issue #83: group sync is its own action («همگام‌سازی گروه‌ها»); a refused key is explained.
-  await tab.getByRole("button", { name: "همگام‌سازی گروه‌ها" }).first().tap();
+  // Exact name: the region's help button is «راهنما: همگام‌سازی گروه‌ها» and comes first.
+  await tab.getByRole("button", { name: "همگام‌سازی گروه‌ها", exact: true }).first().tap();
   const explained = await tab.waitForSelector("main >> text=/set-pasarguard|کلید یا تنظیم سرور پذیرفته نشد/", { timeout: 5000 }).then(() => true, () => false);
   record("audit: provider auth failure explains the server setting", explained);
   failRefresh = false;
