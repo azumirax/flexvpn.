@@ -16,6 +16,8 @@ dependencies = [
   "jdatetime>=5.2,<6",
   "httpx>=0.28,<1",
   "segno>=1.6,<2",
+  "pillow>=11,<13",
+  "uharfbuzz>=0.45,<1",
 ]
 
 [dependency-groups]
@@ -41,7 +43,7 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "jdatetime"]
+module = ["celery", "celery.*", "jdatetime", "uharfbuzz"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

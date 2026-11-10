@@ -146,6 +146,9 @@ jobs:
           from sqlalchemy import create_engine
           from flexvpn.api import dependency_probe
           from flexvpn.settings import Settings
+          from flexvpn.telegram_bot.dashboard import DashboardStats, render_png
+          # The Home image needs the bundled Vazirmatn files inside the installed wheel.
+          assert render_png(DashboardStats(1_250_000, 3, 12), "Azumi").startswith(b"\x89PNG")
           settings = Settings()
           engine = create_engine(settings.database_url.get_secret_value())
           try:

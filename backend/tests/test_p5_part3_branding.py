@@ -1,12 +1,13 @@
 """P5-U14: per-installation brand everywhere, and the owner-confirmed Telegram profile sync."""
 
-import zlib
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
+from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
@@ -19,16 +20,20 @@ from flexvpn.access import PermissionDenied
 from flexvpn.customer_controls import StaleConfiguration
 from flexvpn.models import AdminAuditLog, BotProfileSync
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
-from flexvpn.telegram_bot.dashboard import DashboardStats, render_png
+from flexvpn.telegram_bot.dashboard import (
+    FALLBACK_TITLE,
+    DashboardStats,
+    customer_title,
+    render_png,
+)
 
 STATS = DashboardStats(12_500_000, 3, 12)
 
 
 def pixels(png: bytes) -> bytes:
-    """Decoded scanlines of the renderer's own PNG (IDAT is a single zlib stream)."""
-    start = png.index(b"IDAT") + 4
-    length = int.from_bytes(png[start - 8 : start - 4], "big")
-    return zlib.decompress(png[start : start + length])
+    """Decoded pixels of the renderer's PNG."""
+    with Image.open(BytesIO(png)) as image:
+        return image.tobytes()
 
 
 def test_brand_names_persian_english_and_wordmarks():
@@ -47,18 +52,20 @@ def test_brand_names_persian_english_and_wordmarks():
         branding.BrandInput(name="X", short_description="x" * 121)
 
 
-def test_home_image_draws_the_configured_wordmark_or_none():
-    default = render_png(STATS)
-    assert render_png(STATS, "FLEXVPN") == default  # existing installs unchanged
-    azumi = render_png(STATS, "AZUMI VPN")
-    blank = render_png(STATS, "")
-    assert len({pixels(default), pixels(azumi), pixels(blank)}) == 3
-    # Every Latin capital can be drawn: no partially drawn brand.
-    alphabet = render_png(STATS, "ABCDEFGHIJKLMNOP")
-    assert pixels(alphabet) != pixels(blank)
-    assert pixels(render_png(STATS, "QRSTUVWXYZ 0-9.")) != pixels(blank)
-    # An undrawable mark (never accepted by validation) degrades to no wordmark at all.
-    assert pixels(render_png(STATS, "AZUMI_VPN")) == pixels(blank)
+def test_home_image_title_is_the_customer_brand_never_an_internal_name():
+    fallback = pixels(render_png(STATS))
+    assert customer_title("") == FALLBACK_TITLE == "داشبورد"
+    # The backend default and other internal names are never drawn (Issue #89 rule).
+    for internal in ("FlexVPN", "flex vpn", "FLEX-VPN", "Flex OS", "فلکس", "   "):
+        assert customer_title(internal) == FALLBACK_TITLE
+        assert pixels(render_png(STATS, internal)) == fallback
+    persian, latin = pixels(render_png(STATS, "پرواز")), pixels(render_png(STATS, "Azumi VPN"))
+    assert len({fallback, persian, latin}) == 3
+    assert customer_title("  آزومی   وی‌پی‌ان ") == "آزومی وی‌پی‌ان"
+    assert customer_title("برند ۱۲۳") == "برند 123"  # Latin digits in the image
+    # A name the bundled face cannot draw is never drawn partially.
+    assert customer_title("漢字 VPN") == FALLBACK_TITLE
+    assert pixels(render_png(STATS, "漢字 VPN")) == fallback
 
 
 def test_content_and_notification_templates_accept_the_brand_placeholder():
@@ -427,7 +434,8 @@ def test_two_installations_keep_separate_brands(engine, phase2_owner, second_ins
         one, two = branding.current_brand(first), branding.current_brand(second)
     assert (one.name, one.wordmark) == ("Azumi VPN", "AZUMI VPN")
     assert (two.name, two.wordmark) == ("آزومی", "")
-    assert pixels(render_png(STATS, one.wordmark)) != pixels(render_png(STATS, two.wordmark))
+    # The Home image title is the brand name of each installation.
+    assert pixels(render_png(STATS, one.name)) != pixels(render_png(STATS, two.name))
 
 
 @pytest.mark.integration

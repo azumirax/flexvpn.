@@ -33,8 +33,8 @@ ALLOWED = {
     ("backend/src/flexvpn/branding.py", "FLEXVPN"),
     ("backend/src/flexvpn/branding.py", "flex"),
     ("backend/src/flexvpn/bot_content.py", 'brand: str = "FlexVPN"'),
-    ("backend/src/flexvpn/telegram_bot/domain.py", 'wordmark: str = "FLEXVPN"'),
-    ("backend/src/flexvpn/telegram_bot/dashboard.py", 'wordmark: str = "FLEXVPN"'),
+    # Home image: the detector that keeps internal names out of the drawn title.
+    ("backend/src/flexvpn/telegram_bot/dashboard.py", "INTERNAL_BRANDS = re.compile("),
     ("backend/src/flexvpn/telegram_bot/dashboard.py", 'brand: str = "FlexVPN"'),
     ("apps/admin/components/shell.tsx", 'profile.brand || "FlexVPN"'),
     ("apps/admin/lib/brand-server.ts", 'DEFAULT_BRAND = "FlexVPN"'),
