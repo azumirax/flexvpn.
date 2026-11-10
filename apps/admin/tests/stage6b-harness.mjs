@@ -39,6 +39,10 @@ const PROFILES = {
   support: { username: "support_agent", is_owner: false, permissions: ["users.read"], scopes: { "users.read": "own" }, session_expires_at: iso(-600) },
   reviewer: { username: null, is_owner: false, permissions: ["payment_review.read", "payment_review.accept"], scopes: {}, session_expires_at: iso(-600) },
   // Reads without the matching manage/grant permissions (Stage 6B RBAC checks).
+  // Read-only on SMS, catalog, providers and roles (no manage buttons expected).
+  auditor: { username: "auditor", is_owner: false, permissions: ["sms.read", "catalog.read", "pricing.read", "providers.read", "roles.read"], scopes: {}, session_expires_at: iso(-600) },
+  // A role manager who holds users.read only for their own customers (R10 authority check).
+  rolemgr: { username: "role_manager", is_owner: false, permissions: ["roles.read", "roles.manage", "users.read"], scopes: { "users.read": "own" }, session_expires_at: iso(-600) },
   // Service desk: services without provider access (G12 visibility check).
   desk: { username: "service_desk", is_owner: false, permissions: ["users.read", "subscriptions.read"], scopes: {}, session_expires_at: iso(-600) },
   viewer: { username: "read_only_admin", is_owner: false, permissions: ["users.read", "wallet_admin.read", "promotional.read", "trials.read", "gifts.read", "notification_settings.read", "refunds.read", "providers.read", "content.manage"], scopes: {}, session_expires_at: iso(-600) },
@@ -105,7 +109,16 @@ const WALLET_EVENTS = [
   { id: UUID(603), action: "grant_reversal", reason: "ثبت اشتباه", details: { amount_rial: 200_000, reverses_event_id: UUID(602), source: "promotional", journal_entry_id: UUID(62) }, actor_admin_id: UUID(900), created_at: iso(1000), reversed_by_event_id: null },
 ];
 const GIFT = { order_id: UUID(12), recipient: { telegram_id: 7_000_000_002, username: "gift_receiver" }, kind: "purchase", product_version_id: UUID(41), traffic_bytes: 50e9, duration_days: 30, amount_rial: 1_100_000, payment_status: "paid", fulfillment_status: "succeeded", refund_status: null, confirmed_at: iso(290), purchaser_user_id: UUID(1), beneficiary_user_id: UUID(2), subscription_id: UUID(21) };
+const MAPPING = (n, extra) => ({ id: UUID(n), enabled: true, device_label: "گوشی پیامک ۱", sim_number: 1, destination_kind: "card", number_masked: "•••• 0000", bank_name: "ملت", destination_id: UUID(321), destination_active: true, payment_eligible: true, ambiguous: false, effective_mode: "MANUAL", device_id: UUID(310), bank_id: UUID(320), archived_at: null, destination_archived: false, device_id_archived: false, ...extra });
+const DEVICE = (n, extra) => ({ id: UUID(n), label: n === 310 ? "گوشی پیامک ۱" : "گوشی پیامک ۲", external_id: `android-device-${n}`, enabled: true, archived_at: null, observed_at: iso(0), connectivity: "online", health: "ONLINE", suspect_after_seconds: 300, offline_after_seconds: 900, contact_at: iso(1), contact_age_seconds: 60, last_ping_received_at: iso(1), ping_status: "ok", last_heartbeat: iso(1), observed_interval_seconds: 60, health_checks: null, last_sms: iso(3), last_app_start: iso(600), incident: null, destinations: n === 310 ? [{ destination_id: UUID(321), sim_number: 1, bank_id: UUID(320), effective_mode: "MANUAL" }] : [], ...extra });
 const gateRoute = (path, q) => {
+  if (/\/removal$/.test(path)) return { outcome: "archive", counts: {}, effects: [], blocker: null };
+  if (path === "payments/mappings") return q?.get("include_archived") ? [MAPPING(340), MAPPING(341, { archived_at: iso(900), enabled: false, sim_number: 2 })] : [MAPPING(340)];
+  if (path === "payments/devices") return q?.get("include_archived") ? [DEVICE(310), DEVICE(311), DEVICE(312, { archived_at: iso(5000), enabled: false })] : [DEVICE(310), DEVICE(311)];
+  if (path === "payments/parsers") return [{ id: UUID(320), name: "ملت", is_active: true, parser: { parser_key: "mellat", mode: "SHADOW", suspended: false, profile: null, activated_at: iso(5000), archived_at: null }, destinations: [{ id: UUID(321), kind: "card", is_active: true, created_at: iso(6000) }, { id: UUID(322), kind: "card", is_active: true, created_at: iso(3000) }] }];
+  if (path === "catalog/categories") return [{ id: UUID(39), name: "ویژه", description: "پلن‌های پرسرعت", display_order: 1, state: "available" }, { id: UUID(38), name: "اقتصادی", description: null, display_order: 2, state: "disabled" }, ...(q?.get("include_archived") ? [{ id: UUID(37), name: "دستهٔ قدیمی", description: null, display_order: 3, state: "archived" }] : [])];
+  if (/^catalog\/categories\/[^/]+\/products$/.test(path)) return [{ id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" }, ...(q?.get("include_archived") ? [{ id: UUID(45), name: "پلن قدیمی", state: "archived" }] : [])];
+  if (path === "provisioning-profiles") return [{ id: UUID(80), label: "Default — DE", enabled: true, provider_connection_id: UUID(81), provider_group_id: UUID(82), display_order: 1 }, { id: UUID(96), label: "Old — DE", enabled: true, provider_connection_id: UUID(83), provider_group_id: UUID(86), display_order: 2 }];
   if (/^wallets\/[^/]+$/.test(path) && path !== "wallets/resolve") return { customer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), cash: { posted_rial: 5_000_000, held_rial: 0, available_rial: 5_000_000 }, promotional: { posted_rial: 120_000, held_rial: 20_000, available_rial: 100_000 }, holds: [{ order_id: UUID(11), source: "cash", amount_rial: 250_000, created_at: iso(30) }], events: WALLET_EVENTS };
   if (path === "test-grants") return [{ id: UUID(610), user_id: UUID(1), offer_id: UUID(85), version_id: UUID(86), profile_id: UUID(80), provider_connection_id: UUID(81), provider_group_id: UUID(82), traffic_bytes: 500e6, duration_seconds: 3600, policy: {}, source_id: UUID(611), reset_generation: 1, created_at: iso(5000) }, { id: UUID(612), user_id: UUID(1), offer_id: UUID(85), version_id: UUID(86), profile_id: UUID(80), provider_connection_id: UUID(81), provider_group_id: UUID(82), traffic_bytes: 500e6, duration_seconds: 3600, policy: {}, source_id: UUID(613), reset_generation: 0, created_at: iso(9000) }];
   if (/^test-offer-resets\//.test(path)) return [{ id: UUID(614), user_id: UUID(1), offer_id: UUID(85), actor_admin_id: UUID(900), reason: "درخواست پشتیبانی برای تست دوباره", created_at: iso(6000) }];
@@ -127,7 +140,7 @@ const gateRoute = (path, q) => {
   if (path === "payments/mappings") return [{ destination_id: UUID(321), bank_name: "ملت", number_masked: "•••• 0000" }];
   if (path === "brand") return { name: "FlexVPN", latin_wordmark: "FLEXVPN", description: "", short_description: "", revision: null, is_default: true, suggested_wordmark: "FLEXVPN", literal_texts: [], can_sync_profile: true, profile_in_sync: null, last_sync: null };
   if (path !== "payments/banks" && keyed in B3) return B3[keyed];
-  if (path === "payments/banks") return BANKS;
+  if (path === "payments/banks") return q?.get("include_archived") ? [{ ...BANKS[0], destinations: [...BANKS[0].destinations, DEST(325, { priority: 9, is_active: false, payment_eligible: false, number_masked: "•••• •••• •••• 3333", archived_at: iso(4000), sms_ready: false, sms_reasons: ["NO_MAPPING"], sms_mappings: 0 })] }, BANKS[1]] : BANKS;
   if (/^payments\/reviews\/[^/]+$/.test(path)) return GATE_REVIEW;
   return undefined;
 };
@@ -249,6 +262,15 @@ const backend = http.createServer((request, response) => {
     request.on("data", (chunk) => { body += chunk; });
     request.on("end", () => {
       posted.push({ path: url.pathname, body: body ? JSON.parse(body) : null, csrf: request.headers["x-flexvpn-csrf"] ?? null, key: request.headers["idempotency-key"] ?? null, role });
+      if (url.pathname.endsWith("/remove") && !postFailures.some((item) => item.test.test(url.pathname))) {
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ outcome: JSON.parse(body || "{}").expected_outcome === "delete" ? "deleted" : "archived" }));
+        return;
+      }
+      if (url.pathname.endsWith("/providers/plan-copies") && !postFailures.some((item) => item.test.test(url.pathname))) {
+        const items = JSON.parse(body || "{}").items ?? [];
+        response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(items.map((item, index) => ({ source_product_id: item.product_id, product_id: UUID(970 + index) }))));
+        return;
+      }
       const failure = postFailures.findIndex((item) => item.test.test(url.pathname));
       if (failure >= 0) {
         const [item] = postFailures.splice(failure, 1);

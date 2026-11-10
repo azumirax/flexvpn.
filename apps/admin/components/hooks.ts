@@ -8,32 +8,40 @@ import { useAdmin, type ApiResult, type Method } from "./session";
 export type LoadStatus = "loading" | "ready" | "error" | "forbidden" | "missing";
 
 // GET a resource; `path` null means "not yet". Reload is explicit so screens never poll.
+// Reloading the same resource keeps it on screen (`refreshing`): open dialogs and in-place
+// editors stay mounted, so a stale (409) message or a form draft is not lost. A different path
+// (another filter or page) shows loading until its own data arrives.
 export function useLoad<T>(path: string | null): {
   status: LoadStatus;
   data: T | null;
+  refreshing: boolean;
   reload: () => void;
 } {
   const { api } = useAdmin();
-  const [state, setState] = useState<{ status: LoadStatus; data: T | null }>({ status: "loading", data: null });
+  const [state, setState] = useState<{ status: LoadStatus; data: T | null; path: string | null; refreshing: boolean }>({ status: "loading", data: null, path: null, refreshing: false });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (path === null) return;
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- show loading before each fetch
-    setState((previous) => ({ status: "loading", data: previous.data }));
+    setState((previous) =>
+      previous.path === path && previous.status === "ready" && previous.data !== null
+        ? { ...previous, refreshing: true }
+        : { status: "loading", data: previous.data, path: previous.path, refreshing: false },
+    );
     void api<T>(path).then((result) => {
       if (!live) return;
-      if (result.ok) setState({ status: "ready", data: result.data });
-      else if (result.reason === "forbidden") setState({ status: "forbidden", data: null });
-      else if (result.reason === "not_found") setState({ status: "missing", data: null });
-      else if (result.reason !== "unauthenticated") setState((previous) => ({ status: "error", data: previous.data }));
+      if (result.ok) setState({ status: "ready", data: result.data, path, refreshing: false });
+      else if (result.reason === "forbidden") setState({ status: "forbidden", data: null, path, refreshing: false });
+      else if (result.reason === "not_found") setState({ status: "missing", data: null, path, refreshing: false });
+      else if (result.reason !== "unauthenticated") setState((previous) => ({ status: "error", data: previous.data, path, refreshing: false }));
     });
     return () => {
       live = false;
     };
   }, [api, path, attempt]);
   const reload = useCallback(() => setAttempt((value) => value + 1), []);
-  return { ...state, reload };
+  return { status: state.status, data: state.data, refreshing: state.refreshing, reload };
 }
 
 export interface ActionState {
