@@ -1,5 +1,5 @@
 # FlexVPN — Product & Engineering Specification
-Version: 1.14 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3; 2026-11-03: §6.4; 2026-11-09: §1.4) | Updated: 2026-11-09
+Version: 1.15 (owner amendments of 2026-11-01: §1.2, §4.5, §4.6, §6.2; 2026-11-02: §4.8, §6.3; 2026-11-03: §6.4; 2026-11-09: §1.4; 2026-11-10: §1.5) | Updated: 2026-11-10
 Status: user-confirmed product choices. This is the source of truth for product scope.
 The exit-audit decisions below supersede older wording. Customer, payment, economics,
 admin UI and backup behavior remains planned for later phases. Scoped backend evidence is
@@ -164,6 +164,26 @@ acknowledgement rules and every non-visual rule are unchanged.
 - **Order of work.** The payment Mini App is implemented first (Stage 6A, merged); the Admin
   follows in Stage 6B: the console layout approved on representative screens (2026-11-09) is
   rolled out to every route.
+
+### 1.5 Owner amendment 2026-11-10: approved dynamic Home image
+Approved by the owner in the conversation of 2026-11-10, with an approved reference render
+(`docs/assets/telegram/dashboard-reference-20261110.png`, synthetic values). It supersedes, for
+the bot's Home image only, the §1.4 sentence «Native bot messages and the dynamic image are
+outside this amendment» and the Stage 6D note «Persian text stays in the caption»
+(`docs/ROADMAP_20261101.md`).
+- **Look.** Textured graphite ground, a red disc top left and a stone disc bottom right, dot
+  fields, the brand title with the 3×3 dot mark (one red dot) over «پنل مدیریت سرویس‌های شما»,
+  three warm-white cards and a lower outlined strip. The active-services card holds the image's
+  one red panel and is the focal point; the wallet amount sits on an inverted graphite slab.
+  Text and figures are about 6% larger than the reference for phone readability.
+- **Data.** Only the three existing real values: wallet RIGHT (toman, exact), active services
+  CENTER, referrals LEFT. The reference's weekly referrals, services near renewal, monthly usage
+  and nearest renewal are not shown as data; those rows say where the details live in the bot.
+  No «آخرین فعالیت» or other activity panel.
+- **Text.** Persian labels are drawn in the image (Vazirmatn UI, OFL, shaped with HarfBuzz) and
+  every digit is Latin `0-9`. The title is the configured brand; the internal project name or
+  a brand the face cannot draw is never drawn and the neutral «داشبورد» is used instead. The
+  Telegram caption is unchanged.
 
 ## 2. Products, PasarGuard and lifecycle
 - Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.

@@ -119,8 +119,9 @@ class DashboardView:
     admin_panel: bool = False
     admin_app_url: str | None = None
     topup_enabled: bool = False
-    # Latin wordmark drawn in the Home image ("" = none); part of the image cache key.
-    wordmark: str = "FLEXVPN"
+    # Configured brand name, the Home image title (internal names are never drawn); part of
+    # the image cache key.
+    brand: str = ""
 
 
 @dataclass(frozen=True)
@@ -406,7 +407,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             # Button visibility is UX only; the Mini App re-authorizes server-side.
             f"{self.config.admin_url}/" if access and access.permissions else None,
             customer_wallet.wallet_configuration(session)[1].topup_enabled,
-            current_brand(session).wordmark,
+            current_brand(session).name,
         )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:

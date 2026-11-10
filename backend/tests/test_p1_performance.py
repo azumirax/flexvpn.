@@ -3,12 +3,11 @@
 
 import asyncio
 import hashlib
-import struct
 import threading
 import time
-import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -16,6 +15,7 @@ import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, Chat, Message, TelegramObject
 from aiogram.types import User as TelegramUser
+from PIL import Image
 from sqlalchemy import event, func, select, text, update
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data  # noqa: F401
@@ -85,27 +85,22 @@ def _ingress(engine, username="phase_user"):
 
 # -- renderer -----------------------------------------------------------------------------
 
-# Hashes of the decoded pixels of the P2 renderer output, approved after inspecting the
-# rendered images (Latin digits, oval zero, unit labels); they equal the pixels of the
-# originally approved PNGs, so a compression change (P5-U09) is proven invisible. Any visual
+# Hashes of the decoded pixels of the Home image. Re-approved on 2026-11-10 for the
+# owner-approved graphite design (DASHBOARD_VERSION 3, Vazirmatn shaped by HarfBuzz), after
+# inspecting the renders of these values (no brand configured: neutral title). Any visual
 # change must be inspected and re-approved.
 GOLDEN_DASHBOARD = {
-    (0, 0, 0): "f176eb737a61b0a9",
-    (12_500_000, 3, 12): "aa49ef4b561a4b8e",
-    (9_999_999_995, 1234, 56789): "1a8e0f63fd229760",
-    (5, 1, 0): "51a786fc0bf4c132",
-    (123_456_789_012_345, 99_999, 1): "f83ab74c7618007e",
+    (0, 0, 0): "d57dcf4e74ad0fd1",
+    (12_500_000, 3, 12): "0ea59a1d0179cc6e",
+    (9_999_999_995, 1234, 56789): "639777d2bf00abf2",
+    (5, 1, 0): "d6d3859f45fbbbe4",
+    (123_456_789_012_345, 99_999, 1): "a1de4efcbf20b33f",
 }
 
 
 def _pixels(png: bytes) -> bytes:
-    position, data = 8, b""
-    while position < len(png):
-        (size,) = struct.unpack(">I", png[position : position + 4])
-        if png[position + 4 : position + 8] == b"IDAT":
-            data += png[position + 8 : position + 8 + size]
-        position += 12 + size
-    return zlib.decompress(data)
+    with Image.open(BytesIO(png)) as image:
+        return image.tobytes()
 
 
 def test_renderer_output_is_deterministic_and_cheap():
@@ -116,7 +111,8 @@ def test_renderer_output_is_deterministic_and_cheap():
     started = time.process_time()
     for _ in range(5):
         render_png(DashboardStats(12_500_000, 3, 12))
-    # The pre-P1 renderer needed ~0.9s CPU per image; P2 measures ~35-80ms. Loose bound.
+    # The pre-P1 renderer needed ~0.9s CPU per image; v3 measures ~0.1s (1280x720, static layer
+    # cached per title). Loose bound.
     assert (time.process_time() - started) / 5 < 0.3
 
 

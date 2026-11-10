@@ -235,14 +235,22 @@ opts out, at any time. The preference is stored per customer
 
 ## Images (U10)
 
-Built-in vector stroke face with clear Latin digits (the zero is a full oval), glyph masks
-cached per size, static layers drawn once. Home: wallet right, active services centre, invited
-users left. Cache keys include every value and the design version (`DASHBOARD_VERSION`,
-`CARD_VERSION`); the service card is now also cached by Telegram file ID.
+Home (spec §1.5, owner-approved 2026-11-10): the approved reference
+`assets/telegram/dashboard-reference-20261110.png` reproduced by
+`backend/src/flexvpn/telegram_bot/dashboard.py` at 1280×720, text about 6% larger. Wallet
+right, active services centre (the focal red panel), referrals left; the brand is the title
+(«داشبورد» without a showable brand). Persian labels are drawn with the bundled Vazirmatn UI
+(OFL) shaped by HarfBuzz and rasterized by Pillow; every digit is Latin. The value-independent
+layer is drawn once per title; cache keys include every value, the brand and
+`DASHBOARD_VERSION` (3). The lower strip and the two card rows say where usage and renewal
+details live: the image reads only wallet, active services and referrals. Samples below are
+real renderer output with synthetic values.
 
-| Home, new account | Home, typical | Home, large values |
+| Home, no brand, new account | Home, Persian brand, typical | Home, Latin brand, large values |
 | --- | --- | --- |
 | ![Empty dashboard](assets/telegram/dashboard-empty.png) | ![Typical dashboard](assets/telegram/dashboard-typical.png) | ![Large values](assets/telegram/dashboard-large.png) |
+
+The service cards below are historical (the per-service image was removed in P5 Part 2).
 
 | Service card, active | Low traffic and time | Not yet known |
 | --- | --- | --- |

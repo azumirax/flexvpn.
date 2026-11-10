@@ -18,10 +18,12 @@ from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot import ui
 from flexvpn.telegram_bot.dashboard import (
     DASHBOARD_VERSION,
-    GLYPHS,
     DashboardStats,
-    _glyph_mask,
+    _face,
+    _shape,
+    _text_mask,
     render_png,
+    visual_runs,
 )
 from flexvpn.telegram_bot.media_cache import Photo, PhotoCache
 from flexvpn.telegram_bot.preferences import modes
@@ -513,19 +515,29 @@ def test_destructive_and_confirming_actions_use_matching_colours(monkeypatch):
 # -- U10: dashboard digits are clear Latin numerals -----------------------------------------
 
 
-def test_zero_is_a_full_oval_and_never_a_dot():
-    size, weight = 64, 8.0
-    _, _, width, zero = _glyph_mask("0", size, weight)
-    _, _, _, dot = _glyph_mask(".", size, weight)
-    height = len(zero) // width
-    ink = sum(1 for value in zero if value > 128)
-    assert height >= size * 0.95  # full cap height, not a small mark
-    assert ink > 6 * sum(1 for value in dot if value > 128)
-    centre = zero[(height // 2) * width + width // 2]
-    assert centre == 0  # hollow centre: an oval ring
-    masks = {char: _glyph_mask(char, size, weight)[3] for char in "0123456789"}
-    assert len(set(masks.values())) == 10
-    assert all(char in GLYPHS for char in "0123456789,.")
+def test_dashboard_digits_are_latin_and_zero_is_a_hollow_oval():
+    def ink(mask) -> int:
+        return sum(mask.histogram()[129:])
+
+    zero = _text_mask("0", "bold", 64.0).mask
+    left, top, right, bottom = zero.getbbox()
+    assert bottom - top >= 64 * 0.7  # full figure height, not a small mark
+    assert zero.getpixel(((left + right) // 2, (top + bottom) // 2)) == 0  # hollow centre
+    assert ink(zero) > 4 * ink(_text_mask(".", "bold", 64.0).mask)
+    assert len({_text_mask(d, "bold", 64.0).mask.tobytes() for d in "0123456789"}) == 10
+    # Figures are shaped from Latin code points, never Persian or Arabic-Indic digit glyphs.
+    latin = {glyph for glyph, _, _ in _shape("0123456789", "bold")[0]}
+    persian = {glyph for glyph, _, _ in _shape("۰۱۲۳۴۵۶۷۸۹", "bold")[0]}
+    assert len(latin) == 10 and not latin & persian
+
+
+def test_dashboard_persian_text_is_shaped_and_runs_are_ordered():
+    # Joined (contextual) letter forms, not isolated letters: HarfBuzz shaping is in effect.
+    nominal = {_face("bold").font.get_nominal_glyph(ord(char)) for char in "سرویس"}
+    assert {glyph for glyph, _, _ in _shape("سرویس", "bold")[0]} - nominal
+    assert visual_runs("پرواز VPN") == [("VPN", False), ("پرواز ", True)]
+    assert visual_runs("Azumi VPN") == [("Azumi VPN", False)]
+    assert visual_runs("سرویس 24") == [("24", False), ("سرویس ", True)]
 
 
 def test_dashboard_render_is_deterministic_and_cached_by_exact_values():
