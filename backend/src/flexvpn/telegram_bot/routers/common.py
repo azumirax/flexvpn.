@@ -1,14 +1,17 @@
 """Shared membership and dashboard rendering for Telegram routers."""
 
 import asyncio
+import inspect
 from collections.abc import Callable, Mapping
 from functools import partial
+from typing import Any
 
 from aiogram import Bot
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from flexvpn.bot_appearance import EffectiveEmoji
-from flexvpn.channel_membership import verify_telegram_membership
+from flexvpn.channel_membership import check_telegram_membership
+from flexvpn.customer_controls import MembershipRequired
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.dashboard import DASHBOARD_VERSION, render_png
@@ -39,6 +42,14 @@ MAIN_MENU_EMOJI_KEYS = (
 )
 MEMBERSHIP_ALERT = "برای استفاده از این بخش ابتدا در کانال‌های الزامی عضو شوید."
 MEMBERSHIP_PENDING = "عضویت شما هنوز تأیید نشده است؛ پس از عضویت در همهٔ کانال‌ها دوباره بزنید."
+MEMBERSHIP_UNAVAILABLE = "بررسی عضویت در این لحظه ممکن نشد؛ چند لحظه بعد دوباره تلاش کنید."
+
+
+class MembershipGated(Exception):
+    """The channel gate (or the retry notice) is already on screen; the handler just stops.
+
+    Deliberately not a PermissionError: handlers that turn refusals into their own error text
+    let it pass, and the router's error handler ends the update silently."""
 
 
 MenuItem = Callable[..., InlineKeyboardButton]
@@ -132,6 +143,20 @@ async def show_membership_gate(
     await edit_or_send(event, text, keyboard(rows))
 
 
+async def show_membership_unavailable(event: Event) -> None:
+    """Telegram could not answer: not a "join the channel" verdict (Issue #95). A button press
+    keeps its screen (the same button can be tried again); a typed message gets a way out."""
+    if isinstance(event, CallbackQuery):
+        await answer(event, MEMBERSHIP_UNAVAILABLE, show_alert=True)
+        return
+    rows = [
+        [button("بررسی دوباره", callback_data="membership:recheck", style="primary", icon="renew")],
+        [button("ارتباط با پشتیبانی", callback_data="menu:support", icon="support")],
+    ]
+    text = p.screen(p.Title("channel", "بررسی عضویت"), p.line(MEMBERSHIP_UNAVAILABLE)).html()
+    await edit_or_send(event, text, keyboard(rows))
+
+
 async def ensure_current_membership(
     event: Event,
     bot: Bot,
@@ -146,12 +171,51 @@ async def ensure_current_membership(
     `fresh=False` is for plain navigation only: it reuses a still-valid verified check
     within the Admin-configured cache window. Entry, recheck and every purchase, renewal,
     funding or mutation keep the default fresh Telegram check. The callback is not answered
-    before this decision, so a denial still owns the native popup.
+    before this decision, so a denial still owns the native popup. A Telegram failure fails
+    closed too, but is reported as a temporary failure, never as "not a member".
     """
-    verified = await verify_telegram_membership(domain.engine, actor, bot, fresh=fresh)
-    if not verified:
+    state = await check_telegram_membership(domain.engine, actor, bot, fresh=fresh)
+    if state == "unavailable":
+        await show_membership_unavailable(event)
+    elif state != "member":
         await show_membership_gate(event, domain, actor, alert=alert)
-    return verified
+    return state == "member"
+
+
+async def member_call(
+    event: Event,
+    bot: Bot | None,
+    domain: Any,
+    actor: VerifiedCustomerPrincipal,
+    call: Callable[..., Any],
+    *args: Any,
+    **kwargs: Any,
+) -> Any:
+    """Run a domain call (sync in a worker thread, or async) whose transaction requires a
+    current membership check (`require_membership`), the one shared membership path of every
+    customer action (Issue #95).
+
+    The domain trusts only a still-valid verified check. When that cache lapsed, Telegram is
+    asked once, only then, and the call is retried: a member simply continues. A non-member
+    sees the channel gate and a Telegram failure a retry notice; both raise MembershipGated so
+    the handler stops without an unrelated error. The first call failed before any effect,
+    so retrying it cannot repeat a purchase or payment.
+    """
+
+    async def run() -> Any:
+        if inspect.iscoroutinefunction(call):
+            return await call(actor, *args, **kwargs)
+        return await asyncio.to_thread(call, actor, *args, **kwargs)
+
+    try:
+        return await run()
+    except MembershipRequired:
+        if bot is None:  # only direct unit calls; aiogram always injects the bot
+            raise
+    assert bot is not None
+    if not await ensure_current_membership(event, bot, domain, actor, fresh=False):
+        raise MembershipGated
+    return await run()
 
 
 async def show_maintenance(event: Event, message: str) -> None:

@@ -180,6 +180,11 @@ def settle_order(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "reserved":
             raise ValueError("Only reserved unpaid orders may settle")
+        from flexvpn.renewal_codes import consume_for_order
+
+        # Issue #95: a gift-renewal code is consumed by the paid order only; another order that
+        # named the same code is refused here (ValueError -> manual review), never renewed twice.
+        consume_for_order(session, order)
         if attempt_id is None:
             from flexvpn.paid_checkout import require_verification
 

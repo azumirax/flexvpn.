@@ -1,6 +1,7 @@
 """Telegram adapter for the persisted multi-channel access policy; no UI or live polling."""
 
 import asyncio
+from typing import Literal
 
 from aiogram import Bot
 from aiogram.types import ChatMemberRestricted
@@ -9,20 +10,30 @@ from sqlalchemy.engine import Engine
 from flexvpn.customer_controls import MembershipPlan, plan_membership, record_membership
 from flexvpn.identity import VerifiedCustomerPrincipal
 
+MembershipState = Literal["member", "not_member", "unavailable"]
+
 
 async def verify_telegram_membership(
     engine: Engine, actor: VerifiedCustomerPrincipal, bot: Bot, *, fresh: bool = True
 ) -> bool:
+    return await check_telegram_membership(engine, actor, bot, fresh=fresh) == "member"
+
+
+async def check_telegram_membership(
+    engine: Engine, actor: VerifiedCustomerPrincipal, bot: Bot, *, fresh: bool = True
+) -> MembershipState:
     """Use authenticated bot ingress on entry/recheck/purchase/renewal checkpoints.
 
     Database work runs in worker threads with no transaction open across the Telegram
     requests, which are awaited on the bot's own event loop so no thread waits on the
     network. Errors/timeouts fail closed through the existing durable operational intent.
     With `fresh=False` a still-valid verified check is reused (never an unverified one).
+    "unavailable" (Telegram error/timeout) is still recorded as unverified, but callers can say
+    "try again" instead of "join the channel" (Issue #95).
     """
     plan = await asyncio.to_thread(plan_membership, engine, actor, reuse=not fresh)
     if not isinstance(plan, MembershipPlan):
-        return plan
+        return "member" if plan else "not_member"
 
     async def member(chat_id: int) -> bool:
         result = await bot.get_chat_member(
@@ -42,6 +53,9 @@ async def verify_telegram_membership(
                     break
     except Exception:
         verified, failed = False, True
-    return await asyncio.to_thread(
+    recorded = await asyncio.to_thread(
         record_membership, engine, actor, plan, verified=verified, failed=failed
     )
+    if recorded:
+        return "member"
+    return "unavailable" if failed else "not_member"

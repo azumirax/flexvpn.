@@ -14,7 +14,7 @@ from flexvpn.access import PermissionCode
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.orders import LegacyRenewalClosed
 from flexvpn.payment_config import UPLOAD_RECEIPT_TYPES
-from flexvpn.renewal_codes import MESSAGES
+from flexvpn.renewal_codes import MESSAGES, RenewalCodeConsumed
 from flexvpn.support import sniff
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
@@ -31,7 +31,7 @@ from flexvpn.telegram_bot.domain import (
 )
 from flexvpn.telegram_bot.formatting import bytes_text
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.common import ensure_current_membership, screen
+from flexvpn.telegram_bot.routers.common import ensure_current_membership, member_call, screen
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
@@ -101,6 +101,15 @@ def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboa
 def _retry_markup() -> InlineKeyboardMarkup:
     """Under an invalid typed answer: retry by typing again, or leave the step."""
     return keyboard(add_navigation([], Navigation(2, "menu:buy")))
+
+
+def _code_error(error: PermissionError) -> str:
+    """Persian refusal text of a renewal-code step; never an internal English message."""
+    from flexvpn.customer_controls import MembershipRequired
+
+    if isinstance(error, MembershipRequired):
+        return MESSAGES["unavailable"]
+    return str(error) or MESSAGES["invalid"]
 
 
 def _title(emoji: str, title: str, *lines: str) -> str:
@@ -447,8 +456,12 @@ async def checkout_choice(
     mode, use_wallet = FUNDING_CHOICES[parts[2]]
     try:
         me = await bot.me()
-        order, handoff = await bot_domain.accept_offer(
+        order, handoff = await member_call(
+            callback,
+            bot,
+            bot_domain,
             customer,
+            bot_domain.accept_offer,
             offer_id,
             mode=FundingMode(mode),
             use_wallet=use_wallet,
@@ -576,13 +589,20 @@ async def _pay(
     mode, use_wallet = FUNDING_CHOICES[choice]
     try:
         me = await bot.me()
-        handoff = await bot_domain.payment_handoff(
+        handoff = await member_call(
+            callback,
+            bot,
+            bot_domain,
             customer,
+            bot_domain.payment_handoff,
             order_id,
             mode=FundingMode(mode),
             use_wallet=use_wallet,
             bot_username=me.username,
         )
+    except RenewalCodeConsumed:
+        await answer(callback, MESSAGES["used"], show_alert=True)
+        return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
         return
@@ -846,11 +866,27 @@ async def gift_recipient(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     state: FSMContext,
+    bot: Bot | None = None,
 ) -> None:
+    from flexvpn.gifts import InvalidRecipientLookup, SelfGift
+
     lookup = (message.text or "").strip()
     try:
-        recipient = await asyncio.to_thread(bot_domain.resolve_gift, customer, lookup)
+        # Issue #95: the purchaser's own lapsed membership check is re-verified (or the gate is
+        # shown) first; it is never reported as a recipient problem.
+        recipient = await member_call(
+            message, bot, bot_domain, customer, bot_domain.resolve_gift, lookup
+        )
+    except (InvalidRecipientLookup, SelfGift) as error:
+        text = (
+            "امکان خرید هدیه برای حساب خودتان نیست؛ شناسهٔ گیرندهٔ دیگری را بفرستید."
+            if isinstance(error, SelfGift)
+            else "شناسهٔ عددی تلگرام (مثلاً 123456789) یا نام کاربری گیرنده را بفرستید."
+        )
+        await routine(message, f"{p.icon('warning')} {text}", reply_markup=_retry_markup())
+        return
     except (ValueError, LookupError, PermissionError):
+        # Unknown, inactive, blocked or ambiguous recipients stay one generic answer (spec §12).
         await routine(
             message,
             f"{p.icon('warning')} گیرنده پیدا نشد یا امکان دریافت هدیه ندارد.",
@@ -987,9 +1023,12 @@ async def gift_create(
         await session_expired(callback)
         return
     try:
-        gift = await asyncio.to_thread(
-            bot_domain.create_gift_order,
+        gift = await member_call(
+            callback,
+            bot,
+            bot_domain,
             customer,
+            bot_domain.create_gift_order,
             lookup,
             product_id,
             key=f"telegram-gift:{product_id}:{nonce}",
@@ -1019,13 +1058,14 @@ async def giftcode_resolve(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     state: FSMContext,
+    bot: Bot | None = None,
 ) -> None:
     try:
-        target = await asyncio.to_thread(
-            bot_domain.resolve_renewal_code, customer, message.text or ""
+        target = await member_call(
+            message, bot, bot_domain, customer, bot_domain.resolve_renewal_code, message.text or ""
         )
     except PermissionError as error:
-        await routine(message, str(error) or MESSAGES["invalid"], reply_markup=_retry_markup())
+        await routine(message, _code_error(error), reply_markup=_retry_markup())
         return
     except LegacyRenewalClosed as error:
         # Issue #78: the service's panel was replaced; it is not renewable by anyone.
@@ -1175,16 +1215,19 @@ async def giftcode_create(
     try:
         if code_id is None:
             raise ValueError("expired")
-        gift = await asyncio.to_thread(
-            bot_domain.create_code_renewal_order,
+        gift = await member_call(
+            callback,
+            bot,
+            bot_domain,
             customer,
+            bot_domain.create_code_renewal_order,
             code_id,
             product_id,
             key=f"telegram-giftrenew:{pack_uuid(code_id)}:{product_id}:{nonce}",
         )
     except PermissionError as error:
         await state.clear()
-        await answer(callback, str(error) or MESSAGES["invalid"], show_alert=True)
+        await answer(callback, _code_error(error), show_alert=True)
         return
     except (ValueError, LookupError):
         await answer(callback, MESSAGES["unavailable"], show_alert=True)

@@ -64,9 +64,14 @@ async def _admin_id(
             await answer(callback_or_message, "دسترسی ندارید.", show_alert=True)
         else:
             typed: Message = callback_or_message
-            await routine(typed, "دسترسی ندارید.")
+            await routine(typed, "دسترسی ندارید.", reply_markup=_home_markup())
         return None
     return admin_id
+
+
+def _home_markup() -> InlineKeyboardMarkup:
+    """Under a refused typed input: the way out (Issue #95)."""
+    return keyboard(add_navigation([], Navigation(1, "nav:home")))
 
 
 def _menu_data(
@@ -276,7 +281,7 @@ async def emoji_set_message(
         appearance.invalidate()
     except PermissionDenied:
         await state.clear()
-        await routine(message, "دسترسی ندارید.")
+        await routine(message, "دسترسی ندارید.", reply_markup=_home_markup())
         return
     except (ValueError, LookupError, PermissionError):
         await routine(

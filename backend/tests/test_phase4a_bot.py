@@ -182,7 +182,7 @@ def test_dynamic_main_menu_labels_conditional_test_and_admin_entry():
 
 
 def test_membership_checkpoint_rechecks_current_state(monkeypatch):
-    outcomes = iter((True, False))
+    outcomes = iter(("member", "not_member"))
     gates: list[object] = []
 
     async def verify(*_args, **_kwargs):
@@ -191,7 +191,7 @@ def test_membership_checkpoint_rechecks_current_state(monkeypatch):
     async def gate(event, *_args, **_kwargs):
         gates.append(event)
 
-    monkeypatch.setattr(common, "verify_telegram_membership", verify)
+    monkeypatch.setattr(common, "check_telegram_membership", verify)
     monkeypatch.setattr(common, "show_membership_gate", gate)
     event = object()
     domain = type("Domain", (), {"engine": object()})()
@@ -574,9 +574,11 @@ def test_start_first_then_later_and_membership_gate_events(monkeypatch, phase_da
 
 def test_membership_adapter_success_nonmember_and_error_fail_closed(monkeypatch, phase_data):
     gate = AsyncMock()
-    verifier = AsyncMock(side_effect=[True, False, False])
-    monkeypatch.setattr(common, "verify_telegram_membership", verifier)
+    unavailable = AsyncMock()
+    verifier = AsyncMock(side_effect=["member", "not_member", "unavailable"])
+    monkeypatch.setattr(common, "check_telegram_membership", verifier)
     monkeypatch.setattr(common, "show_membership_gate", gate)
+    monkeypatch.setattr(common, "show_membership_unavailable", unavailable)
 
     async def exercise():
         assert await common.ensure_current_membership(
@@ -585,13 +587,13 @@ def test_membership_adapter_success_nonmember_and_error_fail_closed(monkeypatch,
         assert not await common.ensure_current_membership(
             SimpleNamespace(), object(), phase_data.domain, phase_data.actor
         )
-        # Transport lookup errors are converted to False by the trusted membership adapter.
+        # Transport errors fail closed, but as "try again", never as "join the channel" (#95).
         assert not await common.ensure_current_membership(
             SimpleNamespace(), object(), phase_data.domain, phase_data.actor
         )
 
     asyncio.run(exercise())
-    assert gate.await_count == 2
+    assert gate.await_count == 1 and unavailable.await_count == 1
 
 
 def test_stale_test_offer_and_membership_actions_do_not_mutate(monkeypatch, phase_data):

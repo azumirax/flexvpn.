@@ -774,6 +774,17 @@ def save_notification_template(
     ).result_id
 
 
+class MembershipRequired(PermissionError):
+    """The customer's required-channel membership has no current verified check.
+
+    A PermissionError, so every existing caller still fails closed; Telegram ingress tells it
+    apart from other refusals to re-verify a lapsed check once or show the channel gate
+    instead of an unrelated error (Issue #95)."""
+
+    def __init__(self) -> None:
+        super().__init__("Membership verification required")
+
+
 def require_membership(session: Session, user_id: UUID) -> None:
     row = latest_configuration(session, "channels")
     if row is None:
@@ -799,7 +810,7 @@ def require_membership(session: Session, user_id: UUID) -> None:
         .limit(1)
     )
     if check is None or latest is None or not latest.verified:
-        raise PermissionError("Membership verification required")
+        raise MembershipRequired()
 
 
 @dataclass(frozen=True)

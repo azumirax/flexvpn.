@@ -305,6 +305,9 @@ def create_attempt(
         funding = session.get(OrderFunding, order.id)
         if order.status != "reserved" or funding is None:
             raise ValueError("Reserved Phase 3-A funding required")
+        from flexvpn.renewal_codes import require_code_available
+
+        require_code_available(session, order)  # Issue #95: never pay for a used code
         base = funding.bank_base_remainder_rial
         if base == 0:
             raise ValueError("Fully wallet-funded order needs no bank attempt")

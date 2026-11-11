@@ -9,8 +9,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from flexvpn import brand_guard
-from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin
+from flexvpn.access import PermissionCode, permission_scope
+from flexvpn.admin_sessions import (
+    AdminActor,
+    AuthenticatedAdmin,
+    AuthenticationRequired,
+    TelegramAdmin,
+    telegram_admin,
+)
 from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.customer_controls import require_membership
 from flexvpn.idempotency import Outcome, execute_once
@@ -281,6 +287,54 @@ def claim(
         deduplication_key=f"test_grant:{grant.id}",
     )
     return grant
+
+
+SELF_TEST_REASON = "تست مستقل مدیر برای حساب خودش"
+
+
+def self_test_admin(session: Session, actor: VerifiedCustomerPrincipal) -> TelegramAdmin | None:
+    """The owner or an active admin allowed to manage trials (any scope: it is their own
+    account) may claim tests without the once-per-offer limit (Issue #95); else None."""
+    try:
+        admin = telegram_admin(session, actor)
+    except (AuthenticationRequired, PermissionError):
+        return None
+    if permission_scope(session, admin.admin_id, PermissionCode.TRIALS_MANAGE) is None:
+        return None
+    return admin
+
+
+def admin_self_claim(
+    session: Session, actor: VerifiedCustomerPrincipal, offer_id: UUID, *, source_id: UUID
+) -> TestGrant | None:
+    """One more independent test for an authorized admin's own account; None for others.
+
+    The same TestOffer terms, profile, policy and provisioning apply. When this offer was
+    already claimed, a fresh allowance generation is opened with an audited TestOfferReset
+    record (the existing mechanism; nothing is deleted, reset or reprovisioned), so every
+    earlier test and its service stay as they are. `source_id` makes a double tap one claim.
+    """
+    pipeline_lock(session)
+    user_id = require_customer(session, actor)
+    admin = self_test_admin(session, actor)
+    if admin is None:
+        return None
+    previous = session.scalar(select(TestGrant).where(TestGrant.source_id == source_id))
+    if previous is not None:
+        if previous.user_id != user_id or previous.offer_id != offer_id:
+            raise ValueError("Source already used")
+        return previous
+    if current_grant(session, user_id, offer_id) is not None:
+        record = TestOfferReset(
+            user_id=user_id,
+            offer_id=offer_id,
+            actor_admin_id=admin.admin_id,
+            reason=SELF_TEST_REASON,
+        )
+        session.add(record)
+        session.flush()
+        audit(session, admin, AuditAction.TEST_OFFER_RESET, AuditTarget.TEST_RESET, record.id)
+    return claim(session, actor, offer_id, source_id=source_id)
 
 
 def reset(

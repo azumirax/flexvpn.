@@ -85,6 +85,8 @@ FLOW_CALLBACKS = {
         "qfg:",
         "qx:",
         "qa:find:free",
+        # Issue #95: «انصراف» of the one-tap rejection reason must see its own draft.
+        "qkc:",
     ),
 }
 

@@ -559,7 +559,10 @@ def _review_completed(session: Session, claim: Claim) -> Resolved:
             "reason": review.customer_visible_reason() or "—",
         }
     )
-    context.buttons.append([("پشتیبانی", "menu:support", "callback")])
+    # Issue #95: support for the rejected receipt, and a way back to the main menu.
+    context.buttons.append(
+        [("پشتیبانی", "menu:support", "callback"), ("منوی اصلی", "nav:home", "callback")]
+    )
     return payer(session, attempt), "payment_rejected", context
 
 
