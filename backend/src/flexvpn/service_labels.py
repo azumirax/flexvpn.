@@ -1,5 +1,12 @@
-"""Durable FlexVPN-only service labels; provider usernames are never touched."""
+"""Durable, display-only service labels; provider usernames are never touched.
 
+Issue #93: no label is created from, or renamed to, the project's internal name. A plan or
+TestOffer name that still spells it gives a label without it («تست FlexVPN» → «تست»); labels an
+older release already stored are shown without it (`telegram_bot.domain.ServiceView`) and are
+fixed in the database only by the owner-run `python -m flexvpn.brand_cleanup labels`.
+"""
+
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import timedelta
@@ -8,6 +15,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     Product,
@@ -27,6 +35,7 @@ from flexvpn.sms_config import now, pipeline_lock
 # Used only when a service has no readable commercial name (never random any more).
 GENERIC_LABEL = "سرویس"
 MAX_LABEL_LENGTH = 24
+INTERNAL_NAME_LABEL = "این نام قابل استفاده نیست؛ نام دیگری انتخاب کنید."
 
 
 @dataclass(frozen=True)
@@ -87,6 +96,14 @@ def normalize_label(value: str) -> tuple[str, str]:
         if unicodedata.category(character) != "Mn" and character not in JOINERS
     )
     return display, unicodedata.normalize("NFC", normalized)
+
+
+def shown_label(label: str | None) -> str | None:
+    """A stored label for display (Admin lists and search): without the internal project name,
+    or the generic name when nothing else is left. The stored row is unchanged (Issue #93)."""
+    if not label:
+        return label
+    return brand_guard.clean_name(label, None) or GENERIC_LABEL
 
 
 def _owned(session: Session, user_id: UUID, subscription_id: UUID) -> Subscription:
@@ -152,9 +169,11 @@ def active_label(
 
 
 def commercial_name(session: Session, subscription_id: UUID) -> str | None:
-    """The plan (or TestOffer) name this service was first sold/granted as; display only.
+    """The exact current Admin name of the plan (or TestOffer) this service was first sold or
+    granted as; display only (Issue #93: the Admin's saved value, also after a rename).
 
-    Never the provider username, a link or another identifier; renewals keep the first name.
+    Never the provider username, a link or another identifier; renewals keep the first plan.
+    A TestOffer's name is its current version's name; older versions stay unchanged history.
     """
     term = session.scalar(
         select(SubscriptionTerm)
@@ -168,15 +187,87 @@ def commercial_name(session: Session, subscription_id: UUID) -> str | None:
             .join(ProductVersion, ProductVersion.product_id == Product.id)
             .where(ProductVersion.id == term.product_version_id)
         )
-    return session.scalar(
-        select(TestOfferVersion.display_name)
-        .join(TestGrant, TestGrant.version_id == TestOfferVersion.id)
+    offer = session.scalar(
+        select(TestGrant.offer_id)
         .join(TestGrantOperation, TestGrantOperation.grant_id == TestGrant.id)
         .join(ProviderOperation, ProviderOperation.id == TestGrantOperation.operation_id)
         .where(ProviderOperation.subscription_id == subscription_id)
         .order_by(ProviderOperation.created_at)
         .limit(1)
     )
+    if offer is None:
+        return None
+    return session.scalar(
+        select(TestOfferVersion.display_name)
+        .where(TestOfferVersion.offer_id == offer)
+        .order_by(TestOfferVersion.version_number.desc())
+        .limit(1)
+    )
+
+
+def _bases(name: str | None) -> set[str]:
+    """The label `ensure_label` makes from `name` (as stored by this or an older release)."""
+    found = {_readable(name), _readable(brand_guard.clean_name(name, None))}
+    return {base for base in found if base}
+
+
+def _derived(label: str, name: str | None) -> bool:
+    """Whether `label` is the automatic label of `name`, alone or with a per-customer suffix."""
+    bases = _bases(name)
+    if label in bases:
+        return True
+    match = re.fullmatch(r"(.+)-([0-9]{1,2})", label)
+    if not match:
+        return False
+    suffix = match.group(2)
+    for base in bases:
+        stem = base[: MAX_LABEL_LENGTH - len(suffix) - 1].rstrip()
+        try:
+            if normalize_label(f"{stem}-{suffix}")[0] == label:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def follow_rename(
+    session: Session, subscription_ids: list[UUID], old_name: str | None, new_name: str
+) -> int:
+    """Issue #93: after the Admin renames a plan or TestOffer, the automatic labels made from the
+    old name show the new name exactly (per-customer suffixes kept). Customer-chosen labels and
+    older labels that were not made from that name are never changed. Same transaction as the
+    Admin's audited save; returns the number of labels changed."""
+    if not subscription_ids or old_name is None or old_name == new_name:
+        return 0
+    new_base = _readable(brand_guard.clean_name(new_name, None))
+    if new_base is None:
+        return 0
+    pipeline_lock(session)
+    rows = session.scalars(
+        select(ServicePresentation)
+        .where(
+            ServicePresentation.subscription_id.in_(subscription_ids),
+            ServicePresentation.released_at.is_(None),
+        )
+        .with_for_update()
+    ).all()
+
+    def order(row: ServicePresentation) -> tuple[str, int]:
+        match = re.fullmatch(r".+-([0-9]{1,2})", row.label)
+        return str(row.user_id), int(match.group(1)) if match else 0
+
+    changed = 0
+    for row in sorted(rows, key=order):
+        if not _derived(row.label, old_name) or customer_chosen(session, row):
+            continue
+        label, normalized, _ = _available_label(
+            session, row.user_id, new_base, subscription_id=row.subscription_id
+        )
+        if label != row.label:
+            row.label, row.normalized_label = label, normalized
+            session.flush()
+            changed += 1
+    return changed
 
 
 def _readable(name: str | None) -> str | None:
@@ -205,7 +296,8 @@ def ensure_label(
     current = session.get(ServicePresentation, subscription_id, populate_existing=True)
     if current is not None and current.released_at is None:
         return current
-    candidates = [_readable(commercial_name(session, subscription_id)), GENERIC_LABEL]
+    commercial = brand_guard.clean_name(commercial_name(session, subscription_id), None)
+    candidates = [_readable(commercial), GENERIC_LABEL]
     for requested in dict.fromkeys(name for name in candidates if name):
         try:
             label, normalized, _ = _available_label(
@@ -236,6 +328,8 @@ def propose_label(
     subscription_id: UUID,
     requested: str,
 ) -> LabelProposal:
+    if brand_guard.contains_internal(requested, strict=True):
+        raise ValueError(INTERNAL_NAME_LABEL)
     pipeline_lock(session)
     user_id = require_customer(session, actor)
     _owned(session, user_id, subscription_id)

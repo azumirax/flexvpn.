@@ -251,7 +251,8 @@ def export_report(
         finally:
             stream.close()
 
-    filename = f"flexvpn-{spec.key}-{stamp}.{data.format}"
+    # Issue #93: the downloaded file is named without the internal project name.
+    filename = f"report-{spec.key}-{stamp}.{data.format}"
     return StreamingResponse(
         body(),
         media_type=MEDIA[data.format],

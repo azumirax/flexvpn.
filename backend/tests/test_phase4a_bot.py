@@ -258,7 +258,8 @@ def test_dashboard_preview_is_deterministic():
     assert png.startswith(b"\x89PNG") and len(png) > 1000
     assert png == render_png(DashboardStats(12_500_000, 3, 12))
     svg = render_preview_svg(DashboardStats(12_500_000, 3, 12))
-    assert "داشبورد نمونهٔ FlexVPN" in svg and "#F5F9FC" in svg
+    # Issue #93: the historical sketch never names the internal project (neutral title).
+    assert "داشبورد نمونه<" in svg and "#F5F9FC" in svg
     artifact = Path(__file__).parents[2] / "docs" / "phase4a_dashboard_preview.svg"
     assert artifact.read_text(encoding="utf-8").strip() == svg.strip()
 
@@ -429,7 +430,7 @@ def test_wallet_account_referral_guides_support_and_admin_visibility(
     phase_data, engine, phase2_owner
 ):
     support = SupportConfiguration(
-        label="پشتیبانی FlexVPN",
+        label="پشتیبانی فروشگاه",
         message="برای شارژ حساب پیام بدهید.",
         contact_url="https://t.me/flexvpn_support",
     )
@@ -458,7 +459,7 @@ def test_wallet_account_referral_guides_support_and_admin_visibility(
     assert [item.platform for item in phase_data.domain.guides(phase_data.actor).platforms] == [
         "android"
     ]
-    assert phase_data.domain.support(phase_data.actor).label == "پشتیبانی FlexVPN"
+    assert phase_data.domain.support(phase_data.actor).label == "پشتیبانی فروشگاه"
     assert not phase_data.domain.dashboard(phase_data.actor).emoji_admin
     assert phase_data.domain.dashboard(phase_data.owner_actor).emoji_admin
 

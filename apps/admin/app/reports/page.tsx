@@ -47,7 +47,7 @@ export default function Reports() {
         setExportError(errorMessage(detail?.code ?? detail?.error, "ساخت فایل انجام نشد."));
         return;
       }
-      const name = exportFilename(response.headers.get("content-disposition")) ?? `flexvpn-${info.key}.${format}`;
+      const name = exportFilename(response.headers.get("content-disposition")) ?? `report-${info.key}.${format}`;
       const url = URL.createObjectURL(await response.blob());
       const anchor = document.createElement("a");
       anchor.href = url;

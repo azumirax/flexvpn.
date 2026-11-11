@@ -1,0 +1,380 @@
+{
+ "_comment": "Issue #93: shared detector vectors for backend/src/flexvpn/brand_guard.py, scripts/installer/flexvpn_ops/visible_text.py, apps/admin/lib/internal-name.ts and apps/payment/app/brand-name.ts. word = the name as a word (runtime replacement); strict = also any fragment (brand validation, audits). Never relax an entry to make a detector pass.",
+ "vectors": [
+  {
+   "text": "\u0645\u062b\u0644\u0627\u064b \u00abFlex\u00bb",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "FlexVPN server manager test message: the bot can reach you.",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u062a\u0633\u062a FlexVPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "FlexVPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "flexvpn",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "FLEXVPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex VPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "flex-vpn",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex_VPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex.VPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex  VPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "FLEX",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex OS",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "FlexOS",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "flex-os",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex 360",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex360",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0644\u06a9\u0633",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0644\u0643\u0633",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0640\u0644\u0640\u06a9\u0640\u0633",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0650\u0644\u0650\u06a9\u0633",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0644\u06a9\u0633 \u0648\u06cc \u067e\u06cc \u0627\u0646",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0644\u06a9\u0633\u200c\u0648\u06cc\u200c\u067e\u06cc\u200c\u0627\u0646",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u067e\u0634\u062a\u06cc\u0628\u0627\u0646\u06cc \u0641\u0644\u06a9\u0633",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641\u0644\u06a9\u0633\u200c\u0647\u0627",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0633\u0631\u0648\u06cc\u0633\u200c\u0647\u0627\u06cc \u0641\u0644\u06a9\u0633 VPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\uff26\uff4c\uff45\uff58\uff36\uff30\uff2e",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\ud835\udc05\ud835\udc25\ud835\udc1e\ud835\udc31",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u24bb\u24db\u24d4\u24e7",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Fl\u00e9x",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Fl\u0435x",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Fl\u0435\u0445",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "F\u0399ex",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "F\u200blex",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Fl\u00adex",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex\u200cVPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "f.l.e.x",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "F l e x",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "fl3x",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "f1ex",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u062f\u0627\u0634\u0628\u0648\u0631\u062f FlexVPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0628\u0647 FlexVPN \u062e\u0648\u0634 \u0622\u0645\u062f\u06cc\u062f",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "@flex_customer",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "Flex)",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "(flex)",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "FlexVPNBot",
+   "word": false,
+   "strict": true
+  },
+  {
+   "text": "Flexible",
+   "word": false,
+   "strict": true
+  },
+  {
+   "text": "Reflex",
+   "word": false,
+   "strict": true
+  },
+  {
+   "text": "\u0631\u0641\u0644\u06a9\u0633",
+   "word": false,
+   "strict": true
+  },
+  {
+   "text": "FlexiNet",
+   "word": false,
+   "strict": true
+  },
+  {
+   "text": "flexbox",
+   "word": false,
+   "strict": true
+  },
+  {
+   "text": "Azumi VPN",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u067e\u0631\u0648\u0627\u0632",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u0622\u0632\u0648\u0645\u06cc",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u0641\u0631\u0648\u0634\u06af\u0627\u0647",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u062f\u0627\u0634\u0628\u0648\u0631\u062f",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u0646\u062a\u200c\u06cc\u0627\u0631",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "VPN",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "Server manager test message: the bot can reach you.",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "Installation test: this bot can message you. Send /start to open the menu.",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u062a\u0633\u062a",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u0633\u0631\u0648\u06cc\u0633",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "Felix",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u0641\u0644\u06cc\u06a9\u0633",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "flax",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "fleet",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "lex",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "\u0642\u0641\u0644 \u06a9\u0633\u06cc",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "half lexicon",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "if lex",
+   "word": false,
+   "strict": false
+  },
+  {
+   "text": "FIex",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u0641 \u0644 \u06a9 \u0633",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "F-L-E-X VPN",
+   "word": true,
+   "strict": true
+  },
+  {
+   "text": "\u06f3\u06f6\u06f0 \u0641\u0644\u06a9\u0633",
+   "word": true,
+   "strict": true
+  }
+ ]
+}

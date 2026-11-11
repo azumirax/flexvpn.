@@ -4,10 +4,11 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin
 from flexvpn.audit import AuditAction, AuditTarget
@@ -17,8 +18,10 @@ from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     ProviderConnection,
     ProviderGroup,
+    ProviderOperation,
     ProvisioningProfile,
     TestGrant,
+    TestGrantOperation,
     TestOffer,
     TestOfferReset,
     TestOfferVersion,
@@ -49,6 +52,9 @@ class Policy(Input):
 class TermsInput(Input):
     display_name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=1000)
+
+    # Issue #93: the TestOffer name and description are shown exactly as saved.
+    _visible = field_validator("display_name", "description")(brand_guard.refuse_internal)
     emoji_key: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
     profile_id: UUID
     traffic_bytes: int = Field(strict=True, gt=0, le=2**63 - 1)
@@ -130,6 +136,11 @@ def publish_terms(
         )
         or 0
     )
+    previous = session.scalar(
+        select(TestOfferVersion.display_name).where(
+            TestOfferVersion.offer_id == offer_id, TestOfferVersion.version_number == number
+        )
+    )
     version = TestOfferVersion(
         offer_id=offer_id,
         version_number=number + 1,
@@ -138,6 +149,19 @@ def publish_terms(
     )
     session.add(version)
     session.flush()
+    if previous is not None and previous != data.display_name:
+        # Issue #93: test services named after this offer show its new name exactly; the
+        # earlier versions stay unchanged history.
+        from flexvpn.service_labels import follow_rename
+
+        services = session.scalars(
+            select(ProviderOperation.subscription_id)
+            .join(TestGrantOperation, TestGrantOperation.operation_id == ProviderOperation.id)
+            .join(TestGrant, TestGrant.id == TestGrantOperation.grant_id)
+            .where(TestGrant.offer_id == offer_id, ProviderOperation.subscription_id.is_not(None))
+            .distinct()
+        ).all()
+        follow_rename(session, [s for s in services if s is not None], previous, data.display_name)
     audit(session, actor, AuditAction.TEST_OFFER_SAVED, AuditTarget.TEST_OFFER, offer_id)
     return version
 

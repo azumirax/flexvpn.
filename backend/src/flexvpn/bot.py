@@ -1,4 +1,4 @@
-"""Executable aiogram polling runtime for the native FlexVPN customer bot."""
+"""Executable aiogram polling runtime for the native customer bot."""
 
 import asyncio
 import contextlib
@@ -24,6 +24,7 @@ from flexvpn.telegram_bot.middleware import (
 from flexvpn.telegram_bot.presentation import PresentationMiddleware
 from flexvpn.telegram_bot.routers import build_router
 from flexvpn.telegram_bot.ui import configure_cleanup
+from flexvpn.telegram_bot.visible_guard import database_brand, install
 from flexvpn.telegram_delivery import AiogramSender, run_forever
 
 # Handlers run updates concurrently and do their database work in worker threads. The default
@@ -62,6 +63,9 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
         token=config.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    # Issue #93: every request of this bot (handlers, outbox delivery, cleanup) passes the
+    # visible-text guard, so the internal project name never reaches a Telegram chat.
+    install(bot, database_brand(engine))
     # Conversation steps survive a bot restart (P5-X04); see telegram_bot/fsm.py.
     dispatcher = Dispatcher(storage=redis_storage(settings.redis_url.get_secret_value()))
     router = build_router()

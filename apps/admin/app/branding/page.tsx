@@ -7,6 +7,7 @@ import { useUnsavedGuard } from "../../components/studio";
 import { useToast } from "../../components/toast";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice, PageHeader } from "../../components/ui";
 import { brandProblem, PROFILE_FIELDS, type BrandForm, type BrandView, type ProfileField } from "../../lib/brand";
+import { NEUTRAL_BRAND } from "../../lib/internal-name";
 import { dateTime } from "../../lib/format";
 
 const SYNC_STATUS: Record<string, string> = { succeeded: "اعمال و تأیید شد", partial: "بخشی اعمال شد", failed: "اعمال نشد" };
@@ -84,7 +85,7 @@ export default function Branding() {
         subtitle="نام تجاری همین نصب؛ در ربات، تصویر خانه، اعلان‌ها، پنل مدیریت و صفحهٔ پرداخت"
         help={{
           title: "برند",
-          text: "هر نصب برند جداگانهٔ خودش را دارد. نام‌های فنی (دستور flexvpn، پایگاه‌داده، متغیرها) تغییر نمی‌کنند. نام بالای چت تلگرام فقط با «اعمال روی پروفایل تلگرام» عوض می‌شود و نام کاربری @ ربات هرگز تغییر نمی‌کند.",
+          text: "هر نصب برند جداگانهٔ خودش را دارد. نام‌های فنی روی سرور (دستور مدیر سرور، پایگاه‌داده، متغیرها) تغییر نمی‌کنند و هیچ‌جا به کاربران نشان داده نمی‌شوند. نام بالای چت تلگرام فقط با «اعمال روی پروفایل تلگرام» عوض می‌شود و نام کاربری @ ربات هرگز تغییر نمی‌کند.",
         }}
       />
       <LoadGate status={brand.status === "ready" && !data ? "loading" : brand.status} onRetry={brand.reload}>
@@ -93,8 +94,11 @@ export default function Branding() {
             <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (!problem && dirty) setConfirming(true); }}>
               <div className="section-head">
                 <h2>نام و نشان</h2>
-                {data.is_default ? <Badge>پیش‌فرض</Badge> : <Badge tone="good">ذخیره‌شده</Badge>}
+                {data.is_default || data.internal_name_saved ? <Badge>پیش‌فرض</Badge> : <Badge tone="good">ذخیره‌شده</Badge>}
               </div>
+              {data.is_default || data.internal_name_saved ? (
+                <Notice tone="warn">هنوز نام تجاری ثبت نشده است؛ تا آن زمان ربات، اعلان‌ها و پنل به‌جای نام برند «{NEUTRAL_BRAND}» و صفحهٔ پرداخت «پرداخت» نشان می‌دهند.</Notice>
+              ) : null}
               <div className="field-grid">
                 <Field label="نام تجاری (فارسی یا انگلیسی)" hint="حداکثر 32 نویسه، مثلاً «Azumi VPN» یا «آزومی»">
                   <input value={form.name} maxLength={32} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -111,9 +115,9 @@ export default function Branding() {
               </div>
               <div className="card soft stack" aria-label="پیش‌نمایش">
                 <strong>پیش‌نمایش</strong>
-                <span>عنوان خانهٔ ربات: داشبورد {form.name || "—"}</span>
+                <span>عنوان خانهٔ ربات: {form.name ? `داشبورد ${form.name}` : "داشبورد"}</span>
                 <span>تصویر خانه: {form.latinWordmark ? <bdi dir="ltr">{form.latinWordmark}</bdi> : "بدون نشان (فقط سه کارت آمار)"}</span>
-                <span>سربرگ پنل و صفحهٔ پرداخت: {form.name || "—"}</span>
+                <span>سربرگ پنل و صفحهٔ پرداخت: {form.name || `${NEUTRAL_BRAND} / پرداخت`}</span>
               </div>
               {problem ? <Notice tone="warn">{problem}</Notice> : null}
               {save.error ? <Notice>{save.error}</Notice> : null}
@@ -128,7 +132,7 @@ export default function Branding() {
                 <h2>پروفایل ربات در تلگرام</h2>
                 {data.profile_in_sync === true ? <Badge tone="good">هماهنگ با برند فعلی</Badge> : data.last_sync ? <Badge tone="warn">ناهماهنگ</Badge> : <Badge>هنوز اعمال نشده</Badge>}
               </div>
-              <p className="muted">نامی که بالای چت دیده می‌شود (مثلاً «Flex») جداگانه و فقط با تأیید مالک عوض می‌شود. ذخیرهٔ برند به‌تنهایی پروفایل تلگرام را تغییر نمی‌دهد. عکس پروفایل دست نمی‌خورد.</p>
+              <p className="muted">نامی که بالای چت تلگرام دیده می‌شود (نام نمایشی ربات) جداگانه و فقط با تأیید مالک عوض می‌شود. ذخیرهٔ برند به‌تنهایی پروفایل تلگرام را تغییر نمی‌دهد. عکس پروفایل دست نمی‌خورد.</p>
               {data.last_sync ? (
                 <div className="stack">
                   <span>آخرین اعمال: {dateTime(data.last_sync.created_at)} — {SYNC_STATUS[data.last_sync.status] ?? data.last_sync.status}</span>
@@ -155,18 +159,18 @@ export default function Branding() {
               <div className="row">
                 <button type="button" className="btn ghost sm" disabled={remote.busy} onClick={() => void readRemote()}>خواندن وضعیت فعلی از تلگرام</button>
                 {data.can_sync_profile ? (
-                  <button type="button" className="btn sm" disabled={data.is_default || dirty || sync.busy} onClick={() => setSyncing(true)}>اعمال روی پروفایل تلگرام…</button>
+                  <button type="button" className="btn sm" disabled={data.is_default || data.internal_name_saved || dirty || sync.busy} onClick={() => setSyncing(true)}>اعمال روی پروفایل تلگرام…</button>
                 ) : (
                   <span className="muted">فقط مالک نصب می‌تواند پروفایل تلگرام را تغییر دهد.</span>
                 )}
               </div>
-              {data.is_default ? <p className="muted">ابتدا برند را ذخیره کنید.</p> : dirty ? <p className="muted">ابتدا تغییرات برند را ذخیره کنید.</p> : null}
+              {data.is_default || data.internal_name_saved ? <p className="muted">ابتدا برند را ذخیره کنید.</p> : dirty ? <p className="muted">ابتدا تغییرات برند را ذخیره کنید.</p> : null}
             </section>
 
             {data.literal_texts.length ? (
               <section className="card stack">
-                <h2>متن‌های سفارشی که نام قدیمی را مستقیم نوشته‌اند</h2>
-                <p className="muted">این متن‌ها را خودتان ویرایش کرده‌اید و خودکار عوض نمی‌شوند. با تأیید شما فقط نام برند داخل همان متن با <bdi dir="ltr">{"{{brand}}"}</bdi> جایگزین می‌شود؛ بقیهٔ متن دست نمی‌خورد.</p>
+                <h2>متن‌های سفارشی که نام داخلی پروژه را مستقیم نوشته‌اند</h2>
+                <p className="muted">این متن‌ها را خودتان ویرایش کرده‌اید و ذخیرهٔ آن‌ها خودکار عوض نمی‌شود؛ ربات همین حالا هم به‌جای آن نام، نام برند را نشان می‌دهد. با تأیید شما فقط همان نام داخل متن با <bdi dir="ltr">{"{{brand}}"}</bdi> جایگزین می‌شود؛ بقیهٔ متن دست نمی‌خورد.</p>
                 <ul className="list-plain">
                   {data.literal_texts.map((item) => (
                     <li key={`${item.kind}:${item.key}`} className="row">
@@ -218,7 +222,7 @@ export default function Branding() {
       {fixing ? (
         <ConfirmDialog
           title="جایگزینی نام در متن سفارشی"
-          summary={`در «${fixing.label}» فقط نوشته‌های FlexVPN/فلکس با نام برند جایگزین می‌شوند. نسخهٔ قبلی متن در تاریخچه می‌ماند.`}
+          summary={`در «${fixing.label}» فقط نوشته‌های نام داخلی پروژه با نام برند جایگزین می‌شوند. نسخهٔ قبلی متن در تاریخچه می‌ماند.`}
           confirmLabel="جایگزینی"
           busy={fix.busy}
           error={fix.error}

@@ -175,6 +175,14 @@ python3 -I scripts/docs/check_links.py
     in native bot flows. Flex OS follows `docs/FLEX_OS_MASTER_PLAN.md`, except its visual
     identity, which spec §1.2 supersedes; no restyle before the owner approves a direction
     recorded in `DESIGN.md`.
+21. No visible output names the internal project in any spelling (spec §1.6, Issue #93): bot,
+    notifications, Admin, payment Mini App and the server tools' Telegram messages use the
+    configured brand or neutral wording, also for examples, help and errors. Detect with
+    `brand_guard` (mirrored in `apps/admin/lib/internal-name.ts`, `apps/payment/app/brand-name.ts`,
+    `scripts/installer/flexvpn_ops/visible_text.py`; shared vectors in
+    `backend/tests/internal_name_vectors.json`); keep the bot's Telegram guard
+    (`telegram_bot/visible_guard.py`) installed. Never add an exemption for visible copy to
+    `test_p5_part3_brand_audit.py`; technical identifiers (CLI, packages, env vars) stay.
 
 ## Validation
 - Integration fixtures migrate the target database, truncate every table and create and drop

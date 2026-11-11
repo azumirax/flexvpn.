@@ -121,7 +121,7 @@ for (const theme of ["light", "dark"]) {
   await tab.goto(`${origin}/reports`, { waitUntil: "load" });
   const download = tab.waitForEvent("download");
   await tab.getByRole("button", { name: "خروجی CSV" }).click();
-  assert.equal((await download).suggestedFilename(), "flexvpn-sales-20261011-120000.csv");
+  assert.equal((await download).suggestedFilename(), "report-sales-20261011-120000.csv");
   assert.equal(posts.filter((p) => p.path === "reports/sales/export").length, 1);
   await tab.goto(`${origin}/backups`, { waitUntil: "load" });
   await tab.getByRole("button", { name: "اعتبارسنجی برای بازیابی" }).click();

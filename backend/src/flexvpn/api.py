@@ -3,13 +3,16 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 from alembic.runtime.migration import MigrationContext
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis import Redis
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
+from flexvpn import brand_guard
 from flexvpn.admin_auth import router as admin_session_router
 from flexvpn.admin_console_api import router as admin_console_router
 from flexvpn.admin_management_api import router as admin_management_router
@@ -74,9 +77,21 @@ def create_app(probe: Callable[[], dict[str, bool]] | None = None) -> FastAPI:
         yield
         engine.dispose()
 
-    app = FastAPI(title="FlexVPN", version="0.1.0", lifespan=lifespan)
+    # Neutral OpenAPI title (Issue #93): no internal project name in any served page.
+    app = FastAPI(title="API", version="0.1.0", lifespan=lifespan)
     app.state.database_engine = engine
     app.state.settings = settings
+
+    @app.exception_handler(RequestValidationError)
+    async def refused_names(request: Request, error: RequestValidationError) -> Response:
+        # Issue #93: a new name or text that names the project gets the explained 409 code
+        # `internal_name` (the Admin shows what to change); other validation errors are unchanged.
+        if any(
+            brand_guard.INTERNAL_NAME_CODE in str(item.get("msg", "")) for item in error.errors()
+        ):
+            return JSONResponse({"detail": brand_guard.INTERNAL_NAME_CODE}, status_code=409)
+        return await request_validation_exception_handler(request, error)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.admin_session_origins),

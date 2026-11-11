@@ -44,6 +44,7 @@ from flexvpn.settings import Settings
 FORMAT = "flexvpn-backup"
 FORMAT_VERSION = 1
 NAME = re.compile(r"^flexvpn-backup-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.zip$")
+STORED_PREFIX = "flexvpn-"
 FILE_ENTRY = re.compile(r"^files/[0-9a-f]{32}$")
 FIXED_ENTRIES = frozenset({"manifest.json", "database.dump", "config/restore.json"})
 LEASE = timedelta(hours=2)
@@ -51,6 +52,14 @@ RETRY_AFTER_FAILURE = timedelta(minutes=30)
 MAX_ENTRIES = 200_000
 CHUNK = 1024 * 1024
 TELEGRAM_DOCUMENT_LIMIT = 49 * 1024 * 1024
+
+
+def display_archive_name(name: str) -> str:
+    """Issue #93: the name people see (Telegram document, Admin download): the stored archive
+    name without the technical product prefix. Stored names, files and checks are unchanged."""
+    return name.removeprefix(STORED_PREFIX)
+
+
 # Row counts recorded in the manifest and re-checked after an isolated restore.
 COUNTED_TABLES = (
     "users",
@@ -1086,7 +1095,8 @@ def deliver_pending(engine: Engine, settings: Settings, sender: Sender | None) -
             try:
                 assert run.archive_name is not None
                 with BackupDirectory(settings.backup_root).open_archive(run.archive_name) as file:
-                    sender(file, run.archive_name, f"FlexVPN backup {run.archive_name}")
+                    shown = display_archive_name(run.archive_name)
+                    sender(file, shown, f"Backup {shown}")
                 state = "sent"
                 sent += 1
             except Exception:
@@ -1177,7 +1187,8 @@ def run_view(run: BackupRun) -> BackupRunView:
         state=run.state,
         started_at=run.started_at,
         finished_at=run.finished_at,
-        archive_name=run.archive_name,
+        # Display name (Issue #93); the stored name stays internal to the server.
+        archive_name=display_archive_name(run.archive_name) if run.archive_name else None,
         byte_size=run.byte_size,
         checksum_sha256=run.checksum_sha256,
         error_code=run.error_code,

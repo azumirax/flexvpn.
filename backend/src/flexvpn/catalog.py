@@ -3,11 +3,12 @@
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
@@ -17,6 +18,7 @@ from flexvpn.models import (
     ProductCategory,
     ProductCopy,
     ProductVersion,
+    SubscriptionTerm,
 )
 from flexvpn.removal import RemovalPlan, check_expected, count, guarded_delete, history_free
 from flexvpn.traffic_units import NEW_UNIT
@@ -34,10 +36,16 @@ class CategoryInput(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
     display_order: int = Field(default=0, strict=True, ge=0, le=2**31 - 1)
 
+    # Issue #93: customers see category names and descriptions exactly as saved here.
+    _visible = field_validator("name", "description")(brand_guard.refuse_internal)
+
 
 class ProductInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=200)
+
+    # Issue #93: the plan name is shown exactly as saved (bot, service screens, notifications).
+    _visible = field_validator("name")(brand_guard.refuse_internal)
 
 
 class VersionInput(BaseModel):
@@ -157,8 +165,19 @@ def update_product(
     product = _product(session, product_id)
     if product.state == Availability.ARCHIVED:
         raise ValueError("Archived product is read-only")
-    product.name = data.name
+    previous, product.name = product.name, data.name
     session.flush()
+    if previous != data.name:
+        # Issue #93: services named after this plan show the Admin's new name exactly.
+        from flexvpn.service_labels import follow_rename
+
+        services = session.scalars(
+            select(SubscriptionTerm.subscription_id)
+            .join(ProductVersion, ProductVersion.id == SubscriptionTerm.product_version_id)
+            .where(ProductVersion.product_id == product.id)
+            .distinct()
+        ).all()
+        follow_rename(session, list(services), previous, data.name)
     _event(session, actor, AuditAction.PRODUCT_UPDATED, AuditTarget.PRODUCT, product.id)
     return product
 

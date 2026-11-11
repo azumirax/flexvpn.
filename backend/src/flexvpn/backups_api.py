@@ -152,7 +152,9 @@ def delete_backup(
 ) -> None:
     require_admin_permission(session, actor, PermissionCode.BACKUPS_MANAGE)
     run = session.get(BackupRun, run_id)
-    if run is None or run.archive_name != data.confirm_name:
+    # The shown (display) name or the stored one; both name exactly this archive.
+    names = (run.archive_name, backups.display_archive_name(run.archive_name or "")) if run else ()
+    if run is None or not run.archive_name or data.confirm_name not in names:
         raise HTTPException(409, "confirmation_mismatch")
     backups.delete_backup(session, actor, request.app.state.settings, run_id)
 
@@ -191,7 +193,7 @@ def download(
         body(),
         media_type="application/zip",
         headers={
-            "Content-Disposition": f'attachment; filename="{name}"',
+            "Content-Disposition": (f'attachment; filename="{backups.display_archive_name(name)}"'),
             "Content-Length": str(size),
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
@@ -226,7 +228,7 @@ def verify(
             result = backups.verify_archive(file, settings, max_bytes=settings.backup_max_bytes)
     except backups.BackupError as error:
         view = VerificationView(
-            archive_name=name,
+            archive_name=backups.display_archive_name(name),
             valid=False,
             error_code=error.code,
             entries=None,
@@ -241,7 +243,7 @@ def verify(
     else:
         manifest = result.manifest
         view = VerificationView(
-            archive_name=name,
+            archive_name=backups.display_archive_name(name),
             valid=True,
             error_code=None,
             entries=result.entries,

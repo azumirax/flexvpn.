@@ -14,7 +14,7 @@ import {
   submittedCopy,
   WARNING_TITLE,
 } from "./amounts";
-import { displayBrand } from "./brand-name";
+import { displayBrand, visibleText } from "./brand-name";
 import { watchDeadline, windowClosing } from "./deadline";
 import { watchResume } from "./resume";
 import { BrandMark, DotRow, Glyph, Icon, type GlyphName } from "./signal";
@@ -838,7 +838,7 @@ export default function Home() {
           {done && (
             <dl className="facts">
               <dt>برای</dt>
-              <dd>{PURPOSE[checkout.purpose] ?? checkout.title}</dd>
+              <dd>{PURPOSE[checkout.purpose] ?? visibleText(checkout.title)}</dd>
               {amount && (
                 <>
                   <dt>مبلغ</dt>

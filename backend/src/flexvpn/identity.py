@@ -128,4 +128,4 @@ def require_verified_user(session: Session, user_id: UUID) -> None:
         )
         is None
     ):
-        raise PermissionError("An existing active verified FlexVPN user is required")
+        raise PermissionError("حساب کاربری فعال و تأییدشده‌ای برای این کار پیدا نشد.")

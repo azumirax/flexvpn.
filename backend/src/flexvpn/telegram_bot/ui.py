@@ -609,7 +609,7 @@ async def dashboard_message(
 ) -> Message | bool | None:
     """Send or replace a photo screen; a cached Telegram file ID avoids a repeated upload."""
     if not isinstance(image, Photo):
-        upload = BufferedInputFile(image, filename="flexvpn-dashboard.png")
+        upload = BufferedInputFile(image, filename="dashboard.png")
         return await _photo_message(event, upload, caption, reply_markup)
     file_id = photos.file_ids.get(image.key)
     if file_id is not None:

@@ -107,6 +107,8 @@ const MESSAGES: Record<string, string> = {
   unavailable: "این عملیات در وضعیت فعلی ممکن نیست.",
   conflict: "این عملیات با اطلاعات موجود هم‌خوان نیست.",
   invalid: "اطلاعات واردشده معتبر نیست.",
+  // Issue #93: a new visible name or text that names the project is refused by the backend.
+  internal_name: "این نام یا متن، نام داخلی پروژه را دارد و در بخش‌های قابل‌مشاهده مجاز نیست. نام تجاری خود فروشگاه را بنویسید؛ در متن‌های ربات از {{brand}} و در قالب اعلان‌ها از {brand} استفاده کنید.",
   reseller_price_above_list: "قیمت نماینده نمی‌تواند از قیمت عادی همان نسخهٔ پلن بیشتر باشد.",
   reseller_discount_unavailable: "کد تخفیف روی قیمت ویژهٔ نمایندگان اعمال نمی‌شود.",
   ticket_closed: "این تیکت بسته شده است؛ برای پاسخ ابتدا آن را دوباره باز کنید.",
@@ -125,7 +127,7 @@ const MESSAGES: Record<string, string> = {
   confirmation_mismatch: "نام فایل واردشده با پشتیبان انتخاب‌شده یکسان نیست.",
   insufficient_space: "فضای دیسک برای پشتیبان‌گیری کافی نیست.",
   // Provider (PasarGuard) failures relayed with their machine code.
-  auth_configuration: "پنل پاسارگارد ورود را نپذیرفت یا تنظیمات سرور با این اتصال یکی نیست. نشانی اتصال باید دقیقاً همان نشانی ثبت‌شده با «sudo flexvpn config set-pasarguard» باشد و کلید API روی سرور معتبر باشد.",
+  auth_configuration: "پنل پاسارگارد ورود را نپذیرفت یا تنظیمات سرور با این اتصال یکی نیست. نشانی اتصال باید دقیقاً همان نشانی ثبت‌شده با فرمان «config set-pasarguard» در مدیر سرور باشد و کلید API روی سرور معتبر باشد.",
   timeout: "پنل سرویس‌دهنده در زمان مجاز پاسخ نداد. اتصال سرور به پنل را بررسی و دوباره تلاش کنید.",
   network: "سرور به پنل سرویس‌دهنده دسترسی ندارد (شبکه، DNS یا گواهی HTTPS). دوباره تلاش کنید.",
   provider_unavailable: "پنل سرویس‌دهنده در دسترس نیست یا خطای داخلی داد.",
@@ -202,7 +204,7 @@ const MESSAGES: Record<string, string> = {
   admin_removed: "این ادمین حذف شده است؛ برای برگرداندن، او را از «افزودن ادمین» دوباره با نقش‌های جدید اضافه کنید.",
   // Issue #78 R9: PasarGuard connections, cutover and delivery review.
   panel_identity_unproven: "این پنل همان پنل قبلی تشخیص داده نشد؛ اگر پنل جدید است از «افزودن اتصال دیگر (پنل جدید)» استفاده کنید.",
-  slot_origin_mismatch: "آدرس واردشده با آدرس ذخیره‌شده برای این اسلات روی سرور یکی نیست؛ ابتدا روی سرور آن را با sudo flexvpn config set-pasarguard تنظیم کنید.",
+  slot_origin_mismatch: "آدرس واردشده با آدرس ذخیره‌شده برای این اسلات روی سرور یکی نیست؛ ابتدا روی سرور آن را با فرمان config set-pasarguard در مدیر سرور تنظیم کنید.",
   endpoint_change_requires_verification: "نشانی اتصالی که سرویس یا گروه دارد فقط با «تغییر آدرس پنل» و بررسی همان‌بودن پنل عوض می‌شود.",
   secret_slot_in_use: "این اسلات کلید را اتصال فعال دیگری استفاده می‌کند؛ برای هر پنل اسلات جداگانه‌ای روی سرور تنظیم کنید.",
   secret_slot_unconfigured: "اسلات کلید این پنل روی سرور تنظیم نشده است.",

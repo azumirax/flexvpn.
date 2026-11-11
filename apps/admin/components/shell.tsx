@@ -9,6 +9,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { NEUTRAL_BRAND, showableBrand } from "../lib/internal-name";
 import { actionItems } from "../lib/operations";
 import { backTarget, canOpen, isActive, mobileTabs, parentPath, routeFor, workspaceFor, workspaces, type AdminRoute, type WorkspaceKey } from "../lib/routes";
 import { BrandMark } from "./brand-mark";
@@ -53,7 +54,8 @@ function Count({ value, label }: { value: number; label: string }) {
 
 function Frame({ children }: { children: ReactNode }) {
   const { profile, logout } = useAdmin();
-  const brand = profile.brand || "FlexVPN";
+  // Issue #93: the configured brand, never the project's internal name; otherwise neutral.
+  const brand = showableBrand(profile.brand) ?? NEUTRAL_BRAND;
   const pathname = usePathname();
   const [more, setMore] = useState(false);
   const [search, setSearch] = useState(false);

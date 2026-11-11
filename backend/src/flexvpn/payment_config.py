@@ -13,11 +13,12 @@ import re
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from sqlalchemy import delete, exists, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
@@ -85,6 +86,9 @@ class BankInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     key: str = Field(pattern=r"^[a-z0-9_-]{1,64}$")
     name: str = Field(min_length=1, max_length=200)
+
+    # Issue #93: customers see the bank name on the payment page exactly as saved.
+    _visible = field_validator("name")(brand_guard.refuse_internal)
     icon_asset_id: UUID | None = None
     is_active: bool = Field(default=True, strict=True)
 

@@ -6,7 +6,7 @@ import { LatinDigits } from "../components/latin-digits";
 import { PlatformProvider } from "../components/platform";
 import { SessionProvider } from "../components/session";
 import { ThemeProvider } from "../components/theme";
-import { brandName } from "../lib/brand-server";
+import { adminTitle, brandName } from "../lib/brand-server";
 import { THEME_BOOT_SCRIPT } from "../lib/theme";
 import "./globals.css";
 import "./console.css";
@@ -24,11 +24,10 @@ const vazirmatn = localFont({
   fallback: ["Tahoma", "Segoe UI", "sans-serif"],
 });
 
-// The installation's own brand (P5-U14), read server-side per request; a backend that is not
-// reachable yet falls back to the default name rather than failing the page.
+// The installation's own brand (P5-U14), read server-side per request; without a showable brand
+// (not configured, unreachable backend, or the project's internal name) the title is «مدیریت».
 export async function generateMetadata(): Promise<Metadata> {
-  const name = await brandName();
-  return { title: `${name} · مدیریت`, robots: { index: false, follow: false } };
+  return { title: adminTitle(await brandName()), robots: { index: false, follow: false } };
 }
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#FAF9F6", interactiveWidget: "resizes-content" };
 
