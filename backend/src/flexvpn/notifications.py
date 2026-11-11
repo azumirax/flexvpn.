@@ -586,6 +586,8 @@ CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     "customer.fulfillment_delayed": lambda s, c: _order_customer(s, c, "fulfillment_delayed"),
     "customer.renewed_disabled": lambda s, c: _order_customer(s, c, "renewal_disabled"),
     "customer.test_ready": lambda s, c: _subscription_event(s, c, "test_ready", renew=False),
+    # Issue #95: an admin-granted free service, once the provider confirmed it.
+    "customer.manual_ready": lambda s, c: _subscription_event(s, c, "service_ready", renew=False),
     "subscription.activated": lambda s, c: _subscription_event(
         s, c, "service_activated", renew=False
     ),

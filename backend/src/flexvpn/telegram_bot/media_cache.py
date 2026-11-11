@@ -78,6 +78,8 @@ class PhotoCache:
     ) -> None:
         self.images: _Bounded[bytes] = _Bounded(images, max_bytes=image_bytes)
         self.file_ids: _Bounded[str] = _Bounded(file_ids)
+        # Issue #95: the file_unique_id of each image, to recognise a message already showing it.
+        self.unique_ids: _Bounded[str] = _Bounded(file_ids)
         # Rendering is GIL-bound, so one lock costs no throughput and stops duplicate
         # concurrent renders of the same image.
         self._render = threading.Lock()
@@ -98,6 +100,7 @@ class PhotoCache:
     def clear(self) -> None:
         self.images.clear()
         self.file_ids.clear()
+        self.unique_ids.clear()
 
 
 photos = PhotoCache()

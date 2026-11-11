@@ -561,7 +561,13 @@ async def _photo_message(
     photo: BufferedInputFile | str,
     caption: str,
     reply_markup: Markup,
+    *,
+    unique_id: str | None = None,
 ) -> Message | bool | None:
+    """`unique_id`: the image's Telegram file_unique_id when known; a photo screen that already
+    shows it only gets its caption and keyboard edited (editMessageCaption keeps the media), so
+    Telegram does not replace the photo in the chat."""
+
     async def send_to(target: Message, value: str | None, keys: Markup) -> Message:
         return await target.answer_photo(
             photo, caption=value, reply_markup=keys, show_caption_above_media=True
@@ -581,12 +587,23 @@ async def _photo_message(
         media = InputMediaPhoto(media=photo, caption=value, show_caption_above_media=True)
         return await message.edit_media(media, reply_markup=keys)
 
+    async def caption_only(value: str | None, keys: Markup) -> Message | bool:
+        return await message.edit_caption(
+            caption=value, reply_markup=keys, show_caption_above_media=True
+        )
+
+    photo_sizes = getattr(message, "photo", None)
+    shown = photo_sizes[-1] if photo_sizes else None
+    same = bool(unique_id) and getattr(shown, "file_unique_id", None) == unique_id
+
     async def update() -> Message | bool | None:
         async with _lock(message):
             if _message_key(message) in _superseded or not _claim(message, None):
                 return None
             try:
-                result: Message | bool = await _premium_safe(edit, caption, reply_markup)
+                result: Message | bool = await _premium_safe(
+                    caption_only if same else edit, caption, reply_markup
+                )
             except TelegramBadRequest as error:
                 if _message_unchanged(error):
                     return message
@@ -614,7 +631,9 @@ async def dashboard_message(
     file_id = photos.file_ids.get(image.key)
     if file_id is not None:
         try:
-            return await _photo_message(event, file_id, caption, reply_markup)
+            return await _photo_message(
+                event, file_id, caption, reply_markup, unique_id=photos.unique_ids.get(image.key)
+            )
         except TelegramBadRequest:
             # Both the edit and the replacement rejected the stored ID; upload it again.
             photos.file_ids.discard(image.key)
@@ -624,6 +643,9 @@ async def dashboard_message(
     )
     if isinstance(sent, Message) and sent.photo:
         photos.file_ids.put(image.key, sent.photo[-1].file_id)
+        unique = getattr(sent.photo[-1], "file_unique_id", None)
+        if isinstance(unique, str):
+            photos.unique_ids.put(image.key, unique)
     return sent
 
 

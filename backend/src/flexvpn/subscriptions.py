@@ -12,6 +12,7 @@ from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_scope
 from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.models import (
+    ManualService,
     ProductProviderMapping,
     ProductVersion,
     ProviderBinding,
@@ -660,9 +661,9 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
             raise ValueError("Provisioning entitlement required")
         subscription.provider_account_id, subscription.confirmed_term_id = external_id, term.id
         _transition(session, subscription, SubscriptionState.ON_HOLD, when, reference)
-        if subscription.kind == SubscriptionKind.TRIAL:
-            from flexvpn.outbox import enqueue
+        from flexvpn.outbox import enqueue
 
+        if subscription.kind == SubscriptionKind.TRIAL:
             enqueue(
                 session,
                 event_type="customer.test_ready",
@@ -670,6 +671,21 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
                 aggregate_id=subscription.id,
                 payload={},
                 deduplication_key=f"customer.test_ready.{subscription.id}",
+            )
+        elif (
+            session.scalar(
+                select(ManualService.id).where(ManualService.subscription_id == subscription.id)
+            )
+            is not None
+        ):
+            # Issue #95: an admin-granted service tells its customer once the panel confirmed it.
+            enqueue(
+                session,
+                event_type="customer.manual_ready",
+                aggregate_type="subscription",
+                aggregate_id=subscription.id,
+                payload={},
+                deduplication_key=f"customer.manual_ready.{subscription.id}",
             )
     elif operation.operation_type == "renew":
         if (
