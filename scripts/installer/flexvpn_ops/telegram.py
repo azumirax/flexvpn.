@@ -15,6 +15,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from flexvpn_ops import visible_text
+
 DEFAULT_API = "https://api.telegram.org"
 
 
@@ -66,7 +68,15 @@ def webhook_info(token: str) -> Result:
     return _call(token, "getWebhookInfo")
 
 
+class InternalNameError(ValueError):
+    """Issue #93: a Telegram message of the server tools named the internal project."""
+
+
 def send_message(token: str, chat_id: int, text: str) -> Result:
+    # Every Telegram message the installer and manager send passes here; the project's internal
+    # name (any spelling) never reaches a chat. A developer mistake fails loudly, nothing is sent.
+    if visible_text.contains_internal(text, strict=True):
+        raise InternalNameError("Refusing to send a Telegram message that names the internal project.")
     return _call(token, "sendMessage", {"chat_id": chat_id, "text": text})
 
 

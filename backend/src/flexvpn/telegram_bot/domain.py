@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from flexvpn import (
     auto_renew,
+    brand_guard,
     customer_wallet,
     gifts,
     orders,
@@ -25,7 +26,7 @@ from flexvpn import (
 from flexvpn.access import PermissionCode, effective_access, has_permission
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.bot_appearance import EffectiveEmoji, effective_many
-from flexvpn.branding import current_brand
+from flexvpn.branding import current_brand, public_name
 from flexvpn.catalog import (
     list_enabled_categories,
     list_selectable_products,
@@ -51,7 +52,6 @@ from flexvpn.models import (
     ProductVersion,
     ProviderConnection,
     ProviderGroup,
-    ProviderOperation,
     ProviderPoll,
     ProvisioningProfile,
     ReferralCommission,
@@ -65,15 +65,16 @@ from flexvpn.models import (
     TelegramCustomerState,
     TelegramIdentity,
     TestGrant,
-    TestGrantOperation,
     TestOffer,
     TestOfferReset,
     TestOfferVersion,
 )
 from flexvpn.reseller_pricing import quote
 from flexvpn.service_labels import (
+    GENERIC_LABEL,
     LabelProposal,
     active_label,
+    commercial_name,
     confirm_label,
     customer_chosen,
     ensure_label,
@@ -124,11 +125,35 @@ class DashboardView:
     brand: str = ""
 
 
+def _shown(name: str, fallback: str) -> str:
+    """Issue #93: a stored name that spells the internal project name is shown without it
+    («تست FlexVPN» → «تست»); the stored plan, offer or label is never changed here."""
+    return brand_guard.clean_name(name, None) or fallback
+
+
+def _prose(session: Session, text: str) -> str:
+    """Admin-written prose (offer and category descriptions) with the brand where an older
+    text spells the internal project name (Issue #93); the stored text is unchanged."""
+    if not brand_guard.contains_internal(text):
+        return text
+    return brand_guard.scrub(text, current_brand(session).name)
+
+
+def _clean_names(view: object, fallback: str, *fields: str) -> None:
+    for field in fields:
+        value = getattr(view, field)
+        if isinstance(value, str) and brand_guard.contains_internal(value):
+            object.__setattr__(view, field, _shown(value, fallback))
+
+
 @dataclass(frozen=True)
 class CategoryView:
     id: UUID
     name: str
     description: str | None
+
+    def __post_init__(self) -> None:
+        _clean_names(self, "خرید", "name")
 
 
 @dataclass(frozen=True)
@@ -138,6 +163,9 @@ class PlanView:
     traffic_bytes: int
     duration_days: int
     price_rial: int
+
+    def __post_init__(self) -> None:
+        _clean_names(self, GENERIC_LABEL, "name")
 
 
 @dataclass(frozen=True)
@@ -153,6 +181,9 @@ class TestOfferView:
     description: str
     traffic_bytes: int
     duration_seconds: int
+
+    def __post_init__(self) -> None:
+        _clean_names(self, "تست", "name")
 
 
 @dataclass(frozen=True)
@@ -180,6 +211,10 @@ class ServiceView:
     # Issue #78: a paid service of a legacy (replaced) panel connection is never renewed; the
     # bot offers a new plan instead of renewal, auto-renew or a renewal gift code (#86).
     renewal_closed: bool = False
+
+    def __post_init__(self) -> None:
+        # Issue #93: older labels and plan names («تست FlexVPN») are shown without the name.
+        _clean_names(self, GENERIC_LABEL, "label", "plan_name")
 
 
 @dataclass(frozen=True)
@@ -407,7 +442,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             # Button visibility is UX only; the Mini App re-authorizes server-side.
             f"{self.config.admin_url}/" if access and access.permissions else None,
             customer_wallet.wallet_configuration(session)[1].topup_enabled,
-            current_brand(session).name,
+            # "" without a commercial brand: the Home image then draws «داشبورد» (spec §1.5).
+            public_name(current_brand(session)),
         )
 
     def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:
@@ -476,7 +512,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 TestOfferView(
                     offer.id,
                     terms.display_name,
-                    terms.description,
+                    _prose(session, terms.description),
                     terms.traffic_bytes,
                     terms.duration_seconds,
                 )
@@ -544,7 +580,13 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             for category in list_enabled_categories(session):
                 plans = self._plans(session, category.id, group_id, user_id)
                 if plans:
-                    result.append(CategoryView(category.id, category.name, category.description))
+                    result.append(
+                        CategoryView(
+                            category.id,
+                            category.name,
+                            _prose(session, category.description) if category.description else None,
+                        )
+                    )
             return result
 
     def _plans(
@@ -1165,7 +1207,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             presentation.label,
             sub.kind,
             sub.state,
-            product.name if product else None,
+            # Issue #93: the exact current Admin name of the plan or TestOffer.
+            product.name if product else commercial_name(session, sub.id),
             usage.remaining_bytes if usage else None,
             term.resulting_bytes if term else None,
             sub.expiry_at,
@@ -1188,18 +1231,10 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             service = self._service(session, actor, subscription_id)
             presentation = active_label(session, require_customer(session, actor), service.id)
             if presentation is not None and customer_chosen(session, presentation):
-                return presentation.label
-            if service.plan_name:
-                return service.plan_name
-            trial = session.scalar(
-                select(TestOfferVersion.display_name)
-                .join(TestGrant, TestGrant.version_id == TestOfferVersion.id)
-                .join(TestGrantOperation, TestGrantOperation.grant_id == TestGrant.id)
-                .join(ProviderOperation, ProviderOperation.id == TestGrantOperation.operation_id)
-                .where(ProviderOperation.subscription_id == service.id)
-                .limit(1)
-            )
-            return trial or service.label
+                return service.label
+            # The exact current plan or TestOffer name (already shown without the internal
+            # name when an older stored value spells it).
+            return service.plan_name or service.label
 
     def service(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> ServiceView:
         with Session(self.engine) as session, session.begin():
@@ -1386,12 +1421,16 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
     def _texts(session: Session, keys: tuple[str, ...]) -> dict[str, str]:
         """Admin-edited (or default) texts as safe Telegram HTML with registry emoji."""
         from flexvpn.bot_appearance import DEFAULT_EMOJIS, message_markup
-        from flexvpn.bot_content import PLACEHOLDER, TEXTS, current_content, render
+        from flexvpn.bot_content import PLACEHOLDER, TEXTS, current_content, render, unbranded
         from flexvpn.branding import current_brand
 
         _, content = current_content(session)
-        brand = current_brand(session).name
-        raw = {key: content.texts.get(key, TEXTS[key].default) for key in keys}
+        current = current_brand(session)
+        brand = current.name
+        raw = {
+            key: unbranded(key, content.texts.get(key, TEXTS[key].default), current.configured)
+            for key in keys
+        }
         used = {name for text in raw.values() for name in PLACEHOLDER.findall(text)}
         known = [name for name in used if name in DEFAULT_EMOJIS]
         emoji = {
@@ -1421,7 +1460,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             return (
                 None
                 if content is None
-                else Photo(key, lambda: content, filename="flexvpn-banner", keep=False)
+                else Photo(key, lambda: content, filename="banner", keep=False)
             )
 
         def load() -> bytes:
@@ -1431,7 +1470,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 raise LookupError("Banner unavailable")
             return loaded
 
-        return Photo(key, load, filename="flexvpn-banner", keep=False)
+        return Photo(key, load, filename="banner", keep=False)
 
     def _banner_bytes(self, file_id: UUID) -> bytes | None:
         try:

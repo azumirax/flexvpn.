@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from flexvpn_ops import visible_text
 from flexvpn_ops.manifest import Instance
 
 INSTANCE_NAME = re.compile(r"^[a-z][a-z0-9-]{0,22}[a-z0-9]$")
@@ -131,7 +132,8 @@ _BRAND_PUNCTUATION = set(" .-_&+!'")
 
 
 def brand_name(value: str) -> str:
-    """Commercial brand shown to customers (P5-U14); empty keeps the default "FlexVPN".
+    """Commercial brand shown to customers (P5-U14); empty shows a neutral label until one is
+    saved. The project's internal name is never a brand (Issue #93).
 
     Same rules as the backend: letters (any script) or digits, a little punctuation, at most
     32 characters, no markup, placeholders or invisible characters except ZWNJ.
@@ -150,6 +152,8 @@ def brand_name(value: str) -> str:
         raise ValueError("Use letters, digits, spaces and . - _ & + ! ' only.")
     if not any(unicodedata.category(c)[0] in "LN" for c in name):
         raise ValueError("The brand needs at least one letter or digit.")
+    if visible_text.contains_internal(name, strict=True):
+        raise ValueError("Use your own commercial name; the project's internal name is not allowed.")
     return name
 
 

@@ -2,9 +2,14 @@
 
 Each installation owns one brand in its own database: versioned `customer_configurations`
 rows (kind `brand`), compare-and-set saves, idempotency and audit like every other setting.
-Without a saved row the brand is "FlexVPN", so existing installations look unchanged.
 
-Only commercial *display* copy uses it. Internal identifiers (the `flexvpn` CLI, packages,
+Issue #93 (owner directive): the project's internal name is never a brand. Without a saved row,
+or when an older row holds the internal name, every visible surface shows the neutral label
+(`brand_guard.NEUTRAL_BRAND`) and the Home image the neutral title; a new save of the internal
+name is refused. Stored rows are never rewritten: `Brand.name` is the display-safe value and
+`Brand.stored_name` the saved one (only for the owner's editor and audit).
+
+Only commercial *display* copy uses it. Internal identifiers (the server CLI, packages,
 environment variables, database names, headers, ownership markers) never change.
 
 The Telegram profile (the title above the chat, descriptions) is a separate, explicitly
@@ -26,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
@@ -33,8 +39,9 @@ from flexvpn.customer_controls import StaleConfiguration, latest_configuration
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import BotProfileSync, CustomerConfiguration
 
-DEFAULT_NAME = "FlexVPN"
-DEFAULT_WORDMARK = "FLEXVPN"
+# No brand saved yet: visible copy uses the neutral label, the Home image has no wordmark.
+DEFAULT_NAME = ""
+DEFAULT_WORDMARK = ""
 MAX_NAME = 32  # well inside Telegram's 64-character bot name
 # Telegram Bot API limits: setMyDescription 0-512, setMyShortDescription 0-120 characters.
 MAX_DESCRIPTION = 512
@@ -45,7 +52,6 @@ WORDMARK = re.compile(r"[A-Z0-9](?:[A-Z0-9 .-]{0,14}[A-Z0-9])?")
 NAME_PUNCTUATION = set(" .-_&+!'")
 ALLOWED_FORMAT = {"‌"}  # ZWNJ, needed in Persian words
 BRAND_PLACEHOLDER = "{{brand}}"
-LITERALS = re.compile(r"flex\s*vpn|فلکس", re.IGNORECASE)
 
 
 def _clean(value: str, *, maximum: int, allow_newlines: bool = False) -> str:
@@ -74,12 +80,20 @@ def validate_name(value: str) -> str:
             NAME_PUNCTUATION | ALLOWED_FORMAT
         ):
             raise ValueError("Brand name contains an unsupported character")
+    _refuse_internal(name)
     return name
+
+
+def _refuse_internal(text: str) -> str:
+    """Issue #93: no spelling or fragment of the internal project name in brand text."""
+    return str(brand_guard.refuse_internal(text))
 
 
 def suggested_wordmark(name: str) -> str | None:
     """An ASCII brand gives its own wordmark ("Azumi VPN" -> "AZUMI VPN"); Persian gives none."""
     candidate = " ".join(name.upper().replace("_", " ").split())[:16].strip()
+    if brand_guard.contains_internal(candidate, strict=True):
+        return None
     return candidate if WORDMARK.fullmatch(candidate) else None
 
 
@@ -104,17 +118,17 @@ class BrandInput(BaseModel):
         mark = " ".join(unicodedata.normalize("NFKC", value).upper().split())
         if mark and not WORDMARK.fullmatch(mark):
             raise ValueError("Wordmark: up to 16 Latin capitals, digits, spaces, dots or hyphens")
-        return mark
+        return _refuse_internal(mark)
 
     @field_validator("description")
     @classmethod
     def _description(cls, value: str) -> str:
-        return _clean(value, maximum=MAX_DESCRIPTION, allow_newlines=True)
+        return _refuse_internal(_clean(value, maximum=MAX_DESCRIPTION, allow_newlines=True))
 
     @field_validator("short_description")
     @classmethod
     def _short(cls, value: str) -> str:
-        return _clean(value, maximum=MAX_SHORT_DESCRIPTION)
+        return _refuse_internal(_clean(value, maximum=MAX_SHORT_DESCRIPTION))
 
 
 class BrandConfiguration(BaseModel):
@@ -127,26 +141,46 @@ class BrandConfiguration(BaseModel):
 
 @dataclass(frozen=True)
 class Brand:
+    """`name`, `wordmark` and the descriptions are display-safe (Issue #93); `stored_name` is
+    the saved value, which an older release may have saved as the internal project name."""
+
     name: str
     wordmark: str
     description: str
     short_description: str
     version: UUID | None
+    stored_name: str = ""
 
     @property
     def html(self) -> str:
         return escape(self.name, quote=False)
 
+    @property
+    def configured(self) -> bool:
+        """A commercial brand customers may see is saved (not missing, not internal)."""
+        return brand_guard.configured_brand(self.stored_name) is not None
+
+
+def public_name(brand: Brand) -> str:
+    """The brand for web clients and the Home image: the configured one, or "" so each surface
+    uses its own approved neutral wording («پرداخت», «داشبورد», ...)."""
+    return brand.name if brand.configured else ""
+
 
 def current_brand(session: Session) -> Brand:
     row = latest_configuration(session, "brand")
     config = BrandConfiguration.model_validate(row.settings) if row else BrandConfiguration()
+    name = brand_guard.display_brand(config.name)
+    wordmark = config.latin_wordmark
+    if brand_guard.contains_internal(wordmark, strict=True):
+        wordmark = ""
     return Brand(
-        config.name,
-        config.latin_wordmark,
-        config.description,
-        config.short_description,
+        name,
+        wordmark,
+        brand_guard.scrub(config.description, name),
+        brand_guard.scrub(config.short_description, name),
         row.id if row else None,
+        config.name,
     )
 
 
@@ -213,14 +247,15 @@ def history(session: Session, actor: AuthenticatedAdmin, limit: int = 20) -> lis
 
 
 def literal_brand_texts(session: Session) -> list[dict[str, str]]:
-    """Admin-edited texts that still spell the brand literally (never rewritten silently)."""
+    """Admin-edited texts that still spell the internal name (never rewritten silently; the
+    bot already shows the brand instead, see `brand_guard.scrub`)."""
     from flexvpn.bot_content import TEXTS, current_content
     from flexvpn.notification_templates import TEMPLATES
 
     found: list[dict[str, str]] = []
     row, content = current_content(session)
     for slot, text in sorted(content.texts.items()):
-        if slot in TEXTS and LITERALS.search(text):
+        if slot in TEXTS and brand_guard.contains_internal(text):
             found.append(
                 {
                     "kind": "content",
@@ -231,7 +266,7 @@ def literal_brand_texts(session: Session) -> list[dict[str, str]]:
             )
     notifications = latest_configuration(session, "notifications")
     for event, override in sorted(notification_overrides(session).items()):
-        if event in TEMPLATES and override.text and LITERALS.search(override.text):
+        if event in TEMPLATES and override.text and brand_guard.contains_internal(override.text):
             found.append(
                 {
                     "kind": "notification",
@@ -251,9 +286,9 @@ def notification_overrides(session: Session) -> dict[str, Any]:
 
 
 def replace_literal(text: str, kind: str) -> str:
-    """The guided replacement an Admin confirms: literal brand spellings → the placeholder."""
+    """The guided replacement an Admin confirms: internal-name spellings → the placeholder."""
     placeholder = BRAND_PLACEHOLDER if kind == "content" else "{brand}"
-    return LITERALS.sub(placeholder, text)
+    return brand_guard.replace_everywhere(text, placeholder)
 
 
 # ------------------------------------------------------------------ Telegram profile sync
@@ -324,6 +359,9 @@ def sync_profile(
     brand = current_brand(session)
     if brand.version is None or brand.version != expected_revision:
         raise StaleConfiguration("Save the brand before applying it to Telegram")
+    if not brand.configured:
+        # Issue #93: an older saved row holds the internal name; it never reaches Telegram.
+        raise brand_guard.InternalNameError()
     requested = profile_plan(brand, fields)
     outcome: dict[str, dict[str, object]] = {}
     for field, value in requested.items():

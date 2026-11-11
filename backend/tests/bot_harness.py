@@ -39,7 +39,7 @@ from flexvpn.telegram_bot.middleware import (
 from flexvpn.telegram_bot.presentation import PresentationMiddleware
 
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
-BOT_USER = User(id=42, is_bot=True, first_name="FlexVPN")
+BOT_USER = User(id=42, is_bot=True, first_name="Shop")
 
 
 ROUTER_MODULES = (

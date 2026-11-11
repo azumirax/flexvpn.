@@ -49,6 +49,7 @@ from flexvpn.models import (
     TelegramIdentity,
     User,
 )
+from flexvpn.service_labels import shown_label
 from flexvpn.storage import FileService, LocalPrivateStorage
 
 router = APIRouter(prefix="/admin/support", tags=["support inbox"])
@@ -446,7 +447,9 @@ def ticket(ticket_id: UUID, session: Database, actor: CurrentAdmin) -> TicketDet
     services = None
     if _visible(session, admin_id, PermissionCode.SUBSCRIPTIONS_READ, row.user_id):
         services = [
-            ServiceBrief(id=sub.id, label=label, state=sub.state, expiry_at=sub.expiry_at)
+            ServiceBrief(
+                id=sub.id, label=shown_label(label), state=sub.state, expiry_at=sub.expiry_at
+            )
             for sub, label in session.execute(
                 select(Subscription, ServicePresentation.label)
                 .outerjoin(

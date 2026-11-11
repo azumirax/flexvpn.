@@ -42,6 +42,7 @@ from flexvpn.models import (
     TelegramIdentity,
     UsageSnapshot,
 )
+from flexvpn.service_labels import shown_label
 
 router = APIRouter(prefix="/admin", tags=["admin management"])
 UNRESOLVED = ("pending", "running", "uncertain")
@@ -375,10 +376,10 @@ def _summary(row: tuple[Any, ...]) -> ServiceSummary:
         user_id=sub.user_id,
         telegram_id=row[1],
         username=row[2],
-        label=row[3],
+        label=shown_label(row[3]),
         kind=sub.kind,
         state=sub.state,
-        plan_name=row[4],
+        plan_name=shown_label(row[4]),
         traffic_bytes=row[5],
         activation_at=sub.activation_at,
         expiry_at=sub.expiry_at,

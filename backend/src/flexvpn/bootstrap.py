@@ -36,7 +36,7 @@ class BootstrapConfig(BaseModel):
     bot_token: SecretStr
     owner_telegram_id: Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]
     owner_username: str | None = None
-    # Optional commercial brand from the installer (P5-U14); None keeps "FlexVPN".
+    # Optional commercial brand from the installer (P5-U14); None shows a neutral label.
     brand_name: str | None = None
     payment_url: str
     admin_url: str
@@ -63,8 +63,13 @@ class BootstrapConfig(BaseModel):
     def brand_shape(cls, value: str | None) -> str | None:
         if not value or not value.strip():
             return None
+        from flexvpn.brand_guard import contains_internal
         from flexvpn.branding import validate_name
 
+        if contains_internal(value, strict=True):
+            # Issue #93: the internal project name is never a brand. An older config file that
+            # holds it still loads (the bot and API must start); visible copy stays neutral.
+            return None
         return validate_name(value)
 
     @field_validator("payment_url", "admin_url")
@@ -268,7 +273,7 @@ def _replace_token(path: Path, new_token: SecretStr, *, same_bot: bool) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="FlexVPN first-install wizard")
+    parser = argparse.ArgumentParser(description="First-install wizard")
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument(
         "--from-file", type=Path, help="Read an existing private config for unattended/recovery use"

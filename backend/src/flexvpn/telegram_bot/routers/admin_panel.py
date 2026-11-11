@@ -16,6 +16,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.customer_controls import BroadcastProgress
 from flexvpn.identity import VerifiedCustomerPrincipal
@@ -51,6 +52,10 @@ async def edit_or_send(
 
 DENIED = "دسترسی ندارید."
 STALE = "این تیکت هم‌زمان توسط ادمین دیگری تغییر کرده است؛ صفحه بروزرسانی شد."
+INTERNAL_NAME = (
+    "این پیام نام داخلی پروژه را دارد و برای مشتری‌ها ارسال نمی‌شود؛ "
+    "متن را با نام تجاری فروشگاه اصلاح کنید و دوباره بفرستید."
+)
 QUEUES = {
     "waiting": "در انتظار پاسخ",
     "mine": "ارجاع‌شده به من",
@@ -567,6 +572,11 @@ async def broadcast_preview(
         await routine(
             message, "این پیام محافظت‌شده است و قابل ارسال مجدد نیست.", reply_markup=_typed_markup()
         )
+        return
+    if brand_guard.contains_internal(message.text or message.caption, strict=True):
+        # Issue #93: Telegram copies this message verbatim to every customer; it is refused
+        # here and the step stays open for a corrected message.
+        await routine(message, INTERNAL_NAME, reply_markup=_typed_markup())
         return
     await state.update_data(broadcast_source=message.message_id, broadcast_chat=message.chat.id)
     # Preview is the exact Telegram copy recipients will receive.

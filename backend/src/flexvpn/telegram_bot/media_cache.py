@@ -20,7 +20,7 @@ class Photo:
 
     key: Hashable
     load: Callable[[], bytes]
-    filename: str = "flexvpn-dashboard.png"
+    filename: str = "dashboard.png"
     keep: bool = True
 
 

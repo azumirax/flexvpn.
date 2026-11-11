@@ -37,8 +37,9 @@ def _database(session: AdminDatabase) -> Iterator[Session]:
         raise HTTPException(409, "stale") from None
     except IdempotencyConflict:
         raise HTTPException(409, "idempotency_conflict") from None
-    except ValueError:
-        raise HTTPException(409, "invalid") from None
+    except ValueError as error:
+        # Issue #93: the Admin explains `internal_name`; other values stay generic.
+        raise HTTPException(409, getattr(error, "code", None) or "invalid") from None
 
 
 Database = Annotated[Session, Depends(_database, scope="function")]
@@ -64,6 +65,9 @@ class BrandView(BaseModel):
     short_description: str
     revision: UUID | None
     is_default: bool
+    # Issue #93: an older saved brand is the internal project name; it is never shown (also
+    # not here) and visible surfaces use the neutral label until a commercial name is saved.
+    internal_name_saved: bool
     suggested_wordmark: str | None
     literal_texts: list[dict[str, str]]
     can_sync_profile: bool
@@ -111,14 +115,16 @@ def _view(session: Session, actor: CurrentAdmin) -> BrandView:
             and last.status == "succeeded"
             and requested == last.requested
         )
+    name = branding.public_name(brand)
     return BrandView(
-        name=brand.name,
+        name=name,
         latin_wordmark=brand.wordmark,
         description=brand.description,
         short_description=brand.short_description,
         revision=brand.version,
         is_default=brand.version is None,
-        suggested_wordmark=branding.suggested_wordmark(brand.name),
+        internal_name_saved=brand.version is not None and not brand.configured,
+        suggested_wordmark=branding.suggested_wordmark(name) if name else None,
         literal_texts=branding.literal_brand_texts(session),
         can_sync_profile=effective_access(session, actor.admin_id).is_owner,
         last_sync=_sync_view(last),
@@ -131,7 +137,8 @@ def public_brand(request: Request, response: Response) -> PublicBrand:
     response.headers["Cache-Control"] = "public, max-age=30"
     with Session(request.app.state.database_engine) as session:
         brand = branding.current_brand(session)
-    return PublicBrand(name=brand.name, wordmark=brand.wordmark)
+    # "" without a commercial brand: each page shows its own neutral title (Issue #93).
+    return PublicBrand(name=branding.public_name(brand), wordmark=brand.wordmark)
 
 
 @router.get("/admin/brand", response_model=BrandView)

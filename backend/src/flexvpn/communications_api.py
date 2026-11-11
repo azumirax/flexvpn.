@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from flexvpn import brand_guard
 from flexvpn import customer_controls as controls
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
@@ -47,6 +48,8 @@ def communications_database(session: AdminDatabase) -> Iterator[Session]:
         raise HTTPException(409, "idempotency_conflict") from None
     except OperationInProgress:
         raise HTTPException(409, "in_progress") from None
+    except brand_guard.InternalNameError:
+        raise HTTPException(409, brand_guard.INTERNAL_NAME_CODE) from None  # Issue #93
     except (ValueError, PermissionError):
         raise HTTPException(409, "unavailable") from None
 
@@ -184,6 +187,8 @@ def save_template(
     if not data.enabled and template.mandatory:
         raise HTTPException(409, "mandatory_template")
     if data.text is not None:
+        if brand_guard.contains_internal(data.text, strict=True):
+            raise HTTPException(409, brand_guard.INTERNAL_NAME_CODE)  # Issue #93: use {brand}
         try:
             placeholders(data.text, template.variables)
         except ValueError:

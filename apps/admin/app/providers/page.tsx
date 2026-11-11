@@ -265,7 +265,7 @@ function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initi
     <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (!problem && !blocking) setConfirming(true); }}>
       <h2>{initial ? `ویرایش اتصال «${initial.name}»` : "اتصال پنل پاسارگارد"}</h2>
       <p className="muted">
-        کلید API در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد. هر پنل یک اسلات کلید روی سرور دارد که با <code dir="ltr">sudo flexvpn config set-pasarguard --slot N</code> تنظیم می‌شود
+        کلید API در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد. هر پنل یک اسلات کلید روی سرور دارد که با فرمان <code dir="ltr">config set-pasarguard --slot N</code> در مدیر سرور تنظیم می‌شود
         و این اتصال فقط مرجع امن همان اسلات را نگه می‌دارد. نشانی پنل باید دقیقاً همان نشانی ثبت‌شده در سرور باشد. پنل تازه تا «انتخاب برای سرویس‌های جدید» فقط آماده می‌شود و سرویس جدیدی نمی‌سازد.
       </p>
       <div className="field-grid">
@@ -289,7 +289,7 @@ function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initi
       <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> فعال</label>
       {form.endpoint && problem ? <Notice tone="warn">{problem}</Notice> : null}
       {blocking ? <Notice tone="warn">اسلات این کلید را اتصال فعال «{blocking.name}» استفاده می‌کند؛ برای پنل دیگر اسلات دیگری روی سرور تنظیم و انتخاب کنید.</Notice> : null}
-      {chosen && !chosen.configured ? <Notice tone="warn">این اسلات روی سرور تنظیم نشده است؛ پیش از استفاده با <code dir="ltr">sudo flexvpn config set-pasarguard --slot {chosen.slot}</code> آن را تنظیم کنید.</Notice> : null}
+      {chosen && !chosen.configured ? <Notice tone="warn">این اسلات روی سرور تنظیم نشده است؛ پیش از استفاده با فرمان <code dir="ltr">config set-pasarguard --slot {chosen.slot}</code> در مدیر سرور آن را تنظیم کنید.</Notice> : null}
       {initial ? <p className="muted">نشانی اتصالی که سرویس یا گروه دارد از اینجا تغییر نمی‌کند؛ از «تغییر آدرس پنل» استفاده کنید.</p> : null}
       <div className="row">
         <button type="submit" className="btn sm" disabled={action.busy || Boolean(problem) || Boolean(blocking)}>ذخیره</button>

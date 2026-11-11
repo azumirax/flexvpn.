@@ -39,7 +39,7 @@ DEFAULT_FLOW = [
     "",  # SMS gateway
     "",  # PasarGuard now
     "",  # backup bot now
-    "",  # commercial brand (optional; empty keeps FlexVPN)
+    "",  # commercial brand (optional; empty shows a neutral label)
     "n",  # Telegram check
 ]
 

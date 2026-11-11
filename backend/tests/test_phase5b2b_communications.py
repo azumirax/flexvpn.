@@ -861,7 +861,7 @@ def test_support_settings_persist_and_reach_the_bot(engine, browser, data):
             == 422
         ), invalid
     config = {
-        "label": "پشتیبانی FlexVPN",
+        "label": "پشتیبانی فروشگاه",
         "message": "پاسخ‌گویی ۹ تا ۲۱",
         "contact_url": "https://t.me/flex_support",
     }

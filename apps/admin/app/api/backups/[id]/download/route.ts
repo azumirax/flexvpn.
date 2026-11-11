@@ -6,7 +6,9 @@ import { SESSION_COOKIE, backendUrl, clearSession, credential, fail, privateHead
 export const runtime = "nodejs";
 
 type Context = { params: Promise<{ id: string }> };
-const NAME = /^attachment; filename="(flexvpn-backup-\d{8}T\d{6}Z-[0-9a-f]{8}\.zip)"$/;
+// The download is named without the internal project name (Issue #93), also when an older
+// backend still sends the stored archive name.
+const NAME = /^attachment; filename="(?:flexvpn-)?(backup-\d{8}T\d{6}Z-[0-9a-f]{8}\.zip)"$/;
 
 // Private archive relay: the backend re-checks backups.manage and audits the download; the bytes
 // are streamed with no-store and never cached or exposed through a public path.

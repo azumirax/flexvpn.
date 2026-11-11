@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import Exists
 
+from flexvpn import brand_guard
 from flexvpn.access import PermissionCode, require_telegram_admin
 from flexvpn.admin_sessions import (
     AdminActor,
@@ -676,6 +677,9 @@ def save_configuration(
 ) -> UUID:
     kind = next(k for k, cls in CONFIG_TYPES.items() if isinstance(data, cls))
     require_admin_permission(session, actor, CONFIG_PERMISSIONS[kind])
+    # Issue #93: support, guide, channel and notification texts are shown exactly as saved;
+    # a new one that names the project is refused (stored older versions still load).
+    brand_guard.refuse_internal_in(data)
 
     def effect() -> Outcome:
         config = CustomerConfiguration(
@@ -727,6 +731,7 @@ def save_notification_template(
         raise LookupError("Unknown notification template")
     if text is not None and not text.strip():
         raise ValueError("Template text is empty")
+    brand_guard.refuse_internal(text)  # Issue #93: use {brand}, never the project's name
 
     def effect() -> Outcome:
         session.execute(select(func.pg_advisory_xact_lock(func.hashtext("config:notifications"))))
@@ -949,6 +954,7 @@ def create_broadcast(
     if content_kind == "text":
         if message is None or not message.strip() or len(message) > 4096:
             raise ValueError("Valid audience and bounded message required")
+        brand_guard.refuse_internal(message)  # Issue #93: sent to every customer verbatim
         if source_chat_id is not None or source_message_id is not None:
             raise ValueError("Text broadcasts have no source message")
     else:

@@ -1,5 +1,31 @@
 # Implementation status
 
+## Issue #93 — zero internal-name leakage in visible output (spec §1.6) — IMPLEMENTED on branch `claude/issue-93-branding-audit-az9bpx`; PR open; not merged, not deployed
+
+Owner directive of 2026-11-10 (P0). Audit and evidence: [P5_PART3_BRAND_AUDIT.md](P5_PART3_BRAND_AUDIT.md).
+- Confirmed leaks fixed at their source: Admin Brand page help/dialog copy; server-manager
+  `bot test-message`/`switch-bot` and installation test messages (the only sender,
+  `telegram.send_message`, now refuses the name); service labels generated from a TestOffer or
+  plan name that spells it («تست FlexVPN» → «تست»), stored labels shown without it.
+- Display rule: no saved brand (or an older saved internal name) shows «فروشگاه» / «داشبورد» /
+  «پرداخت» / «مدیریت»; the name can no longer be saved as brand, wordmark or description (Admin,
+  API, installer); profile sync refuses it; older bootstrap files still load.
+- Shared detector `brand_guard.py` (+ Admin, payment and installer copies, 75 shared vectors);
+  bot Telegram guard `telegram_bot/visible_guard.py` on every request (also Rich messages);
+  scrubbed texts, templates, descriptions, checkout title, Admin lists; neutral Admin help,
+  download names and backup captions; owner-run `python -m flexvpn.brand_cleanup`.
+- Tests: source audit without visible-copy exemptions (`test_p5_part3_brand_audit.py`), rendered
+  crawls of every reachable bot route in Classic and Rich, customer and owner, unconfigured
+  (guard off) and legacy data (guard on), every handler's error/fallback states, gates
+  (`test_issue93_bot_crawl.py`), guard/regression/legacy/cleanup (`test_issue93_brand_guard.py`),
+  `scripts/installer/tests/test_visible_text.py`, Admin and payment web tests. IDs: Q01, F09.
+  Open: real Telegram client display check; the owner decides on cleaning stored data.
+- Owner clarification (exact Admin names): plan/TestOffer field on service screens (also test
+  services), automatic labels follow Admin renames (customer-chosen labels kept, history
+  versions unchanged), new Admin names/texts naming the project refused with `internal_name`
+  (catalog, TestOffers, bank names, bot texts, templates, support/guides/channels, maintenance,
+  broadcasts incl. the bot's copy preview). Tests: `test_issue93_exact_names.py`.
+
 ## Bot Home image (Stage 6D) — owner-approved graphite design (spec §1.5) — IMPLEMENTED on branch; PR open for Issue #89; not merged, not deployed
 
 Owner request of 2026-11-10: implement the attached approved reference as the real Home image,
