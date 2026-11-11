@@ -383,11 +383,37 @@ def test_manual_inventory_and_zero_wallet(engine, phase2_owner, prepared, outcom
         assert s.scalar(
             select(AdminAuditLog.id).where(AdminAuditLog.action == "subscription.manual_created")
         )
+        # Issue #95: the customer is told only after the panel confirmed the service.
+        assert _manual_ready(s) == (1 if outcome == "success" else 0)
     if outcome == "lost":
         asyncio.run(p.execute_operation(engine, op, panel.factory))
         with Session(engine) as s:
             assert s.get(ProductInventory, product_id).consumed == 1
+            assert _manual_ready(s) == 1
         assert panel.posts == 1
+    if outcome != "rejected":
+        from flexvpn import notifications
+        from flexvpn.models import OutboxEvent
+        from flexvpn.outbox import Claim
+
+        with Session(engine) as s:
+            event = s.scalar(
+                select(OutboxEvent).where(OutboxEvent.event_type == "customer.manual_ready")
+            )
+            claim = Claim(event.id, uuid4(), event.event_type, "subscription", sid, {}, 0)
+            recipient, key, context = notifications.CUSTOMER_EVENTS[event.event_type](s, claim)
+        assert (recipient, key) == (user, "service_ready")
+        assert context.buttons[0][0][0] == "مشاهده سرویس"
+
+
+def _manual_ready(session):
+    from flexvpn.models import OutboxEvent
+
+    return session.scalar(
+        select(func.count())
+        .select_from(OutboxEvent)
+        .where(OutboxEvent.event_type == "customer.manual_ready")
+    )
 
 
 def test_provider_success_local_failure_is_reconciled(engine, prepared, monkeypatch):

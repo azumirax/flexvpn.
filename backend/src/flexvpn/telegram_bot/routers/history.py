@@ -96,6 +96,28 @@ def _context(value: str) -> tuple[str, int]:
     return match.group(1), int(match.group(2))
 
 
+# Issue #95: every customer state falls in one scannable group with its status mark.
+GROUP_EMOJI = {"done": "success", "pending": "time", "action": "payment", "failed": "error"}
+GROUP_LABELS = {
+    "done": "موفق",
+    "pending": "در جریان",
+    "action": "نیازمند پرداخت",
+    "failed": "ناموفق",
+}
+
+
+def _group(item: HistoryItem) -> str:
+    if item.state in {"unpaid", "awaiting"}:
+        return "action"
+    if item.state in {"delivered", "cash_credited"} or (
+        item.source == "topup" and item.state == "paid"
+    ):
+        return "done"
+    if item.state in {"rejected", "expired", "closed", "lapsed"}:
+        return "failed"
+    return "pending"  # receipt in review, paid and being prepared, delivery under review
+
+
 def _state(item: HistoryItem | HistoryDetail) -> str:
     if item.source == "topup" and item.state == "paid":
         return TOPUP_PAID
@@ -152,23 +174,30 @@ async def render_list(
         return
     context = f"{kind_filter}{page}"
     first = page * PAGE_SIZE + 1
-    lines = [
-        p.line(
-            f"{index}) ",
-            jalali_date(item.created_at),
-            f" · {KINDS[item.kind]} · {toman(item.amount_rial)} تومان · {_state(item)}",
+    # Issue #95: one scannable line per item (status mark, kind, amount, date, state) and a
+    # compact numbered button per item, instead of repeating the same summary on buttons.
+    lines: list[p.Line] = []
+    for index, item in enumerate(items, start=first):
+        lines.append(
+            p.line(
+                p.Emoji(GROUP_EMOJI[_group(item)]),
+                " ",
+                p.Bold(f"{index}. {KINDS[item.kind]}"),
+                f" · {toman(item.amount_rial)} تومان",
+            )
+        )
+        lines.append(p.line(jalali_date(item.created_at), f" · {_state(item)}"))
+    numbered = [
+        button(
+            str(index),
+            callback_data=cb("oh-o" if item.source == "order" else "oh-t", item.id, context),
+            style="primary" if _group(item) == "action" else None,
+            icon=GROUP_EMOJI[_group(item)],
         )
         for index, item in enumerate(items, start=first)
     ]
     rows: list[list[InlineKeyboardButton]] = [
-        [
-            button(
-                f"{index}) {KINDS[item.kind]} — {_state(item)}",
-                callback_data=cb("oh-o" if item.source == "order" else "oh-t", item.id, context),
-                style="primary" if item.state in {"unpaid", "awaiting"} else None,
-            )
-        ]
-        for index, item in enumerate(items, start=first)
+        numbered[start : start + 4] for start in range(0, len(numbered), 4)
     ]
     pager = []
     if page > 0:
@@ -185,7 +214,17 @@ async def render_list(
     )
     content = p.screen(p.Title("history", "سفارش‌ها و پرداخت‌های من"))
     if lines:
-        content.add(*lines, p.note("برای جزئیات، رسید و نتیجهٔ بررسی، یک مورد را بزنید."))
+        content.add(
+            *lines,
+            p.note(
+                *(
+                    (p.Emoji(GROUP_EMOJI[group]), f" {label}  ")
+                    for group, label in GROUP_LABELS.items()
+                ),
+                f"· صفحه {page + 1}" if page or more else "",
+            ),
+            p.note("برای جزئیات، رسید و نتیجهٔ بررسی، شمارهٔ مورد را بزنید."),
+        )
     else:
         content.add(p.line("هنوز سفارش یا درخواست شارژی ثبت نکرده‌اید."))
     back = "menu:wallet" if kind_filter == "t" else "nav:home"

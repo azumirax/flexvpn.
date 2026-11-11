@@ -120,9 +120,42 @@ class DashboardView:
     admin_panel: bool = False
     admin_app_url: str | None = None
     topup_enabled: bool = False
-    # Configured brand name, the Home image title (internal names are never drawn); part of
-    # the image cache key.
+    # The Home title (image and caption; internal names are never drawn), part of the image
+    # cache key: see `home_title`. "" means the neutral «داشبورد».
     brand: str = ""
+    # The Admin saved its own «عنوان داشبورد»: the caption shows it with its emoji markup.
+    custom_title: bool = False
+
+
+def home_title(session: Session) -> tuple[str, bool]:
+    """Issue #95: the Home image title, and whether the Admin saved its own «عنوان داشبورد».
+
+    In order: the Admin-edited title, the one active required channel's name (several
+    channels never pick one at random), the configured brand; "" for the neutral title.
+    Each candidate must be drawable and free of the internal name, else the next one is used.
+    """
+    from flexvpn.bot_content import BRAND, PLACEHOLDER, TEXTS, current_content
+    from flexvpn.telegram_bot.dashboard import FALLBACK_TITLE, customer_title
+
+    brand = current_brand(session)
+    _, content = current_content(session)
+    custom = content.texts.get("dashboard_title")
+    custom = custom if custom and custom != TEXTS["dashboard_title"].default else None
+    row = latest_configuration(session, "channels")
+    config = ChannelConfiguration.model_validate(row.settings) if row else ChannelConfiguration()
+    active = [c for c in config.channels if c.enabled and not c.archived]
+    candidates = [
+        brand_guard.scrub(PLACEHOLDER.sub("", custom), brand.name).replace(BRAND, brand.name)
+        if custom
+        else "",
+        active[0].title if len(active) == 1 else "",
+        public_name(brand),
+    ]
+    for candidate in candidates:
+        title = customer_title(candidate) if candidate.strip() else FALLBACK_TITLE
+        if title != FALLBACK_TITLE:
+            return title, custom is not None
+    return "", custom is not None
 
 
 def _shown(name: str, fallback: str) -> str:
@@ -442,8 +475,8 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             # Button visibility is UX only; the Mini App re-authorizes server-side.
             f"{self.config.admin_url}/" if access and access.permissions else None,
             customer_wallet.wallet_configuration(session)[1].topup_enabled,
-            # "" without a commercial brand: the Home image then draws «داشبورد» (spec §1.5).
-            public_name(current_brand(session)),
+            # "" without any usable title: the Home image then draws «داشبورد» (spec §1.5).
+            *home_title(session),
         )
 
     def _available_test_offers(

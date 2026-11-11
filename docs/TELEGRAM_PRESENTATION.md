@@ -206,7 +206,7 @@ opts out, at any time. The preference is stored per customer
 (`telegram_presentation_preferences`, migrations `0025`, `0043`) and cached in the bot process.
 
 - Stage 5.5 Rich default for new customers (Issue #86), behind the rollout switch
-  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default `false`): after a genuinely new
+  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default `true` since Issue #95): after a genuinely new
   customer's first successful onboarding (membership gate passed, no stored preference), the
   bot stores Rich mode and claims the one-time preview in one atomic insert, shows Home, sends
   one real Rich sample (heading, table, text, quotation) and then a separate ordinary classic
