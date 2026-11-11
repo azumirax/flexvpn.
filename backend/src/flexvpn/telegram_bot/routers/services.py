@@ -38,7 +38,7 @@ from flexvpn.telegram_bot.routers.commerce import (
     session_expired,
     split_intent,
 )
-from flexvpn.telegram_bot.routers.common import ensure_current_membership, show_membership_gate
+from flexvpn.telegram_bot.routers.common import ensure_current_membership, member_call
 from flexvpn.telegram_bot.ui import (
     OLD_SCREEN,
     Recent,
@@ -367,12 +367,16 @@ async def _refresh_result(
 
 @router.callback_query(F.data.startswith("svc-rf:"))
 async def service_refresh(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    bot: Bot | None = None,
 ) -> None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        status = await asyncio.to_thread(
-            bot_domain.request_service_refresh, customer, subscription_id
+        # Issue #95: a lapsed membership check is re-verified here, not reported as "unavailable".
+        status = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.request_service_refresh, subscription_id
         )
     except RefreshThrottled:
         await answer(
@@ -397,8 +401,13 @@ async def service_refresh(
         if screen_version(message) != version:
             return  # the customer opened another screen; the result waits for «مشاهدهٔ نتیجه»
         try:
-            status = await asyncio.to_thread(
-                bot_domain.service_refresh_status, customer, subscription_id
+            status = await member_call(
+                callback,
+                bot,
+                bot_domain,
+                customer,
+                bot_domain.service_refresh_status,
+                subscription_id,
             )
         except (LookupError, PermissionError):
             return
@@ -411,12 +420,15 @@ async def service_refresh(
 
 @router.callback_query(F.data.startswith("svc-rf-st:"))
 async def service_refresh_check(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    bot: Bot | None = None,
 ) -> None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        status = await asyncio.to_thread(
-            bot_domain.service_refresh_status, customer, subscription_id
+        status = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.service_refresh_status, subscription_id
         )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
@@ -1002,8 +1014,14 @@ async def auto_set(
         if len(parts) != 3 or parts[2] not in {"0", "1"}:
             raise ValueError
         subscription_id = unpack_uuid(parts[1])
-        await asyncio.to_thread(
-            bot_domain.set_auto_renew, customer, subscription_id, parts[2] == "1"
+        await member_call(
+            callback,
+            bot,
+            bot_domain,
+            customer,
+            bot_domain.set_auto_renew,
+            subscription_id,
+            parts[2] == "1",
         )
         view = await asyncio.to_thread(bot_domain.auto_renew, customer, subscription_id)
     except (ValueError, LookupError, PermissionError):
@@ -1040,7 +1058,15 @@ async def auto_recovery(
                     callback, _auto_text(current), _auto_markup(current, subscription_id)
                 )
                 return
-        await bot_domain.confirm_auto_recovery(customer, subscription_id, accept)
+        await member_call(
+            callback,
+            bot,
+            bot_domain,
+            customer,
+            bot_domain.confirm_auto_recovery,
+            subscription_id,
+            accept,
+        )
     except ProviderUnavailable:
         await answer(
             callback, "بررسی وضعیت سرویس فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.", show_alert=True
@@ -1057,15 +1083,14 @@ async def auto_recovery(
 
 
 async def _link(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+    callback: CallbackQuery, bot: Bot, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
 ) -> tuple[UUID, SecretStr] | None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        link = await bot_domain.access_link(customer, subscription_id)
-    except PermissionError:
-        await show_membership_gate(callback, bot_domain, customer)
-        return None
-    except (ValueError, LookupError):
+        link = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.access_link, subscription_id
+        )
+    except (ValueError, LookupError, PermissionError):
         await answer(callback, "لینک این سرویس در دسترس نیست.", show_alert=True)
         return None
     except ProviderError:
@@ -1087,7 +1112,7 @@ async def service_link(
 ) -> None:
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    result = await _link(callback, customer, bot_domain)
+    result = await _link(callback, bot, customer, bot_domain)
     if result is None:
         return
     subscription_id, link = result
@@ -1148,12 +1173,11 @@ async def service_guide(
         if len(parts) != 3 or parts[2] not in PLATFORM_NAMES:
             raise ValueError("Malformed callback")
         subscription_id = unpack_uuid(parts[1])
-        link = await bot_domain.access_link(customer, subscription_id)
+        link = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.access_link, subscription_id
+        )
         config = await asyncio.to_thread(bot_domain.guides, customer)
-    except PermissionError:
-        await show_membership_gate(callback, bot_domain, customer)
-        return
-    except (ValueError, LookupError, ProviderError):
+    except (ValueError, LookupError, PermissionError, ProviderError):
         await answer(callback, "راهنمای این سرویس فعلاً در دسترس نیست.", show_alert=True)
         return
     if parts[2] not in guide_platforms(config):
@@ -1264,13 +1288,12 @@ async def service_qr(
     try:
         # The caption name is read while the provider answers; both recheck ownership.
         link, name = await asyncio.gather(
-            bot_domain.access_link(customer, subscription_id),
+            member_call(
+                callback, bot, bot_domain, customer, bot_domain.access_link, subscription_id
+            ),
             asyncio.to_thread(bot_domain.qr_name, customer, subscription_id),
         )
-    except PermissionError:
-        await show_membership_gate(callback, bot_domain, customer, alert=None)
-        return
-    except (ValueError, LookupError):
+    except (ValueError, LookupError, PermissionError):
         await _qr_failed(message, subscription_id, "لینک این سرویس در دسترس نیست.")
         return
     except ProviderError:
@@ -1358,7 +1381,9 @@ async def service_delete_confirm(
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
-        preview = await asyncio.to_thread(bot_domain.deletion_preview, customer, subscription_id)
+        preview = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.deletion_preview, subscription_id
+        )
     except ServiceBusy:
         await answer(callback, BUSY, show_alert=True)
         return
@@ -1409,7 +1434,9 @@ async def service_delete(
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        await asyncio.to_thread(bot_domain.delete_service, customer, subscription_id)
+        await member_call(
+            callback, bot, bot_domain, customer, bot_domain.delete_service, subscription_id
+        )
     except ServiceBusy:
         await answer(callback, BUSY, show_alert=True)
         return
@@ -1544,9 +1571,12 @@ async def rotation_request(
         (subscription_id,), nonce = split_intent(callback.data or "", "svc-rot-ok")
         # The nonce is minted per confirmation screen: double taps and redelivered updates are one
         # intent, while a later confirmation of the same service is a new rotation.
-        await asyncio.to_thread(
-            bot_domain.request_link_rotation,
+        await member_call(
+            callback,
+            bot,
+            bot_domain,
             customer,
+            bot_domain.request_link_rotation,
             subscription_id,
             f"telegram-rotate:{subscription_id}:{nonce}",
         )
@@ -1594,7 +1624,9 @@ async def gift_code_issue(
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        issued = await asyncio.to_thread(bot_domain.issue_renewal_code, customer, subscription_id)
+        issued = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.issue_renewal_code, subscription_id
+        )
     except LegacyRenewalClosed as error:
         await _legacy_renewal(callback, subscription_id, error)
         return
@@ -1632,10 +1664,13 @@ async def gift_code_revoke(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    bot: Bot | None = None,
 ) -> None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        revoked = await asyncio.to_thread(bot_domain.revoke_renewal_code, customer, subscription_id)
+        revoked = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.revoke_renewal_code, subscription_id
+        )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
         return

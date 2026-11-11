@@ -701,6 +701,25 @@ It adds to §6.2 and §6.3.
   to refund/credit; original payment and provider evidence is immutable. This overrides any older
   legacy-renewal statement.
 
+### 6.5 Owner amendment 2026-11-11: Issue #95 stage 1
+Approved by the owner in Issue #95 and its stage-1 task. It adds to §2, §11 and §12.
+- **Gift renewal code consumption.** A one-time gift-renewal code is consumed only by the
+  successful settlement of its renewal order. Previews, order creation, opening the payment
+  page, cancelling and an expired payment window never consume it. The code still names one
+  service of one owner; the renewal order fixes its plan and price. When several open orders name
+  one code, the first settlement binds it and every other order is refused before funding or a
+  new payment window; a payment that still arrives for it is not settled and goes to manual review
+  (cash credit). An order created while its code was valid may settle after the 48-hour code
+  window. Reissuing a code revokes the earlier unused one, including for unpaid orders naming it.
+- **Admin self-tests.** The owner and admins holding `trials.manage` (any scope) may claim any
+  number of independent tests of an enabled TestOffer for their own account, each with the
+  offer's own terms; every extra claim is an audited allowance record, earlier tests are never
+  deleted or reset, and one confirmation screen yields at most one test. Ordinary customers keep
+  each offer once (§2.1).
+- **Membership checkpoint.** A lapsed verified membership check is re-verified once at the next
+  action that needs it; a member continues, a non-member sees the gate, and a Telegram failure
+  fails closed as a temporary "try again", never as "not a member" or "recipient not found".
+
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.
 - One durable source of truth for orders, payment attempts, wallet entries, service lifecycle, settlements and idempotency keys. Use DB transactions/constraints; avoid relying on in-process locks for distributed flows.

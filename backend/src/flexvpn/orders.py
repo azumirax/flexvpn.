@@ -461,6 +461,9 @@ def reserve_funding(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "pending":
             raise ValueError("Only an unfunded pending order can reserve funding")
+        from flexvpn.renewal_codes import require_code_available
+
+        require_code_available(session, order)  # Issue #95: never fund a used code
         require_renewal_group(
             session,
             version_id=order.product_version_id,

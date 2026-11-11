@@ -3,6 +3,7 @@
 import logging
 
 from aiogram import Router
+from aiogram.exceptions import TelegramAPIError
 from aiogram.types import CallbackQuery, ErrorEvent, InlineKeyboardMarkup, Message
 
 from flexvpn.telegram_bot import presentation as p
@@ -13,9 +14,24 @@ router = Router(name="fallback")
 logger = logging.getLogger(__name__)
 
 
+EXIT_CALLBACKS = frozenset({"nav:home", "admin:menu"})
+
+
 @router.callback_query()
 async def stale_callback(callback: CallbackQuery) -> None:
     await answer(callback, "این گزینه دیگر معتبر نیست؛ از منوی اصلی ادامه دهید.", show_alert=True)
+    # Issue #95: a stale keyboard without a way home gets one; its other buttons stay.
+    message = getattr(callback, "message", None)
+    if not isinstance(message, Message):
+        return
+    rows = list(message.reply_markup.inline_keyboard) if message.reply_markup else []
+    if any(item.callback_data in EXIT_CALLBACKS for row in rows for item in row):
+        return
+    home = button("منوی اصلی", callback_data="nav:home", style="primary", icon="home")
+    try:
+        await message.edit_reply_markup(reply_markup=keyboard([*rows, [home]]))
+    except TelegramAPIError:
+        logger.info("Could not add a home button to stale message %s", message.message_id)
 
 
 def home_markup() -> InlineKeyboardMarkup:
@@ -35,6 +51,10 @@ async def unexpected_message(message: Message) -> None:
 
 
 async def unexpected_error(event: ErrorEvent) -> bool:
+    from flexvpn.telegram_bot.routers.common import MembershipGated
+
+    if isinstance(event.exception, MembershipGated):
+        return True  # the channel gate or its retry notice is already shown (Issue #95)
     logger.error(
         "Telegram update %s failed: %s",
         event.update.update_id,

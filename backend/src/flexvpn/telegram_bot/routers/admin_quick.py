@@ -1692,6 +1692,16 @@ def quick_buttons(review_id: UUID, *, notice: bool = True) -> list[list[InlineKe
     ]
 
 
+def decision_nav() -> InlineKeyboardMarkup:
+    """After a payment decision (Issue #95): the review queue and the management menu."""
+    return keyboard(
+        [
+            [button("صف بررسی پرداخت‌ها", callback_data="qp:0", style="primary")],
+            [button("منوی مدیریت", callback_data=HOME, icon="home")],
+        ]
+    )
+
+
 def _quick_error(error: Exception) -> str:
     if isinstance(error, IdempotencyConflict):
         # The same admin's earlier tap on this review already decided it differently.
@@ -1745,7 +1755,20 @@ async def quick_decision(
         await _render(target, QUICK_REASON_PROMPT, markup)
         return
     failure = await _quick_run(bot_domain, customer, review_id, action)
+    if notice and isinstance(callback.message, Message):
+        # The notice itself becomes the decided outcome without buttons (delivery); the result
+        # and the way on are a short message below it (Issue #95).
+        await answer(callback)
+        await callback.message.answer(failure or QUICK_DONE[action], reply_markup=decision_nav())
+        return
     await answer(callback, failure or QUICK_DONE[action], show_alert=failure is not None)
+    if notice:
+        return  # an inaccessible notice: nothing to render below it
+    try:
+        # The card shows the decided state with its queue / management navigation.
+        await show_review(callback, customer, bot_domain, review_id)
+    except _Stop:
+        return
 
 
 @router.callback_query(F.data.startswith("qkc:"))
@@ -1759,11 +1782,12 @@ async def quick_reason_cancel(callback: CallbackQuery, state: FSMContext) -> Non
     draft = (await state.get_data()).get("qk")
     if not isinstance(draft, dict) or draft.get("id") != nonce:
         await answer(callback, EXPIRED, show_alert=True)
+        await edit_or_send(callback, "این مرحله منقضی شده است؛ تصمیمی ثبت نشد.", decision_nav())
         return
     await state.set_state(None)
     await state.update_data(qk=None)
     await answer(callback)
-    await edit_or_send(callback, "لغو شد؛ تصمیمی ثبت نشد.", None)
+    await edit_or_send(callback, "لغو شد؛ تصمیمی ثبت نشد.", decision_nav())
 
 
 @router.message(AdminQuick.quick_reason)
@@ -1776,18 +1800,20 @@ async def quick_reason_text(
     draft = (await state.get_data()).get("qk")
     if not isinstance(draft, dict) or not isinstance(draft.get("review"), str):
         await state.set_state(None)
+        await message.answer(EXPIRED, reply_markup=decision_nav())  # never a silent dead end
         return
     review_id = UUID(draft["review"])
     failure = await _quick_run(
         bot_domain, customer, review_id, "REJECT_WITH_REASON", message.text or ""
     )
     if failure == QUICK_DECISION_ERRORS["reason_invalid"]:
-        # Still waiting for a usable reason for the same review.
-        await message.answer(failure)
+        # Still waiting for a usable reason for the same review; «انصراف» still leaves.
+        cancel = keyboard([[button("انصراف", callback_data=f"qkc:{draft.get('id', '')}")]])
+        await message.answer(failure, reply_markup=cancel)
         return
     await state.set_state(None)
     await state.update_data(qk=None)
-    await message.answer(failure or QUICK_DONE["REJECT_WITH_REASON"])
+    await message.answer(failure or QUICK_DONE["REJECT_WITH_REASON"], reply_markup=decision_nav())
 
 
 # ------------------------------------------------------------------ free service creation
@@ -2130,10 +2156,11 @@ async def text_input(
     draft = (await state.get_data()).get("qd")
     if not isinstance(draft, dict):
         await state.clear()
+        await _notify(message, EXPIRED)  # Issue #95: never a silent dead end
         return
     value = (message.text or "").strip()
     if not value:
-        await message.answer("فقط متن پذیرفته می‌شود.")
+        await _notify(message, "فقط متن پذیرفته می‌شود.")
         return
     await _apply_text(message, customer, bot_domain, state, dict(draft), value)
 

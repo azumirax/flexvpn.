@@ -212,9 +212,9 @@ def _membership(monkeypatch, verified: bool):
     from flexvpn.telegram_bot.routers import common
 
     async def verify(*_args, **_kwargs):
-        return verified
+        return "member" if verified else "not_member"
 
-    monkeypatch.setattr(common, "verify_telegram_membership", verify)
+    monkeypatch.setattr(common, "check_telegram_membership", verify)
     domain = SimpleNamespace(
         engine=None, channel_configuration=MagicMock(return_value=ChannelConfiguration())
     )
