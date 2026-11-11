@@ -19,6 +19,7 @@ NOTIFICATION_EVENTS = (
     "customer.cash_credited",
     "customer.credit_reconciled",
     "customer.fulfillment_delayed",
+    "customer.manual_ready",
     "customer.order_paid",
     "customer.renewed_disabled",
     "customer.service_ready",

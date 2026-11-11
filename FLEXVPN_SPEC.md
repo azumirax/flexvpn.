@@ -125,9 +125,9 @@ security rules are unchanged.
   the account setting stay available. Existing customers keep their stored choice. Rich covers
   information screens (account, wallet, referrals, guides, services, histories); purchase,
   payment and confirmation screens stay classic.
-- Rollout gate: the Rich default for new customers stays off in production
-  (`FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS=false`) until real iOS, Android and Desktop
-  clients, including older ones, have been checked; classic remains the temporary default.
+- Rollout gate: owner decision 2026-11-11 (Issue #95 item 9): the Rich default for new
+  customers is on by default (`FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS`, default `true`);
+  the one-time preview, classic fallback and opt-out above stay; `false` turns it off.
 
 ### 1.4 Owner amendment 2026-11-09: approved design «Signal» and Latin digits (Issue #89)
 Approved by the owner in Issue #89 on 2026-11-09 (design step D3). It supersedes, for these

@@ -14,7 +14,7 @@ from flexvpn.channel_membership import check_telegram_membership
 from flexvpn.customer_controls import MembershipRequired
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot import presentation as p
-from flexvpn.telegram_bot.dashboard import DASHBOARD_VERSION, render_png
+from flexvpn.telegram_bot.dashboard import DASHBOARD_VERSION, FALLBACK_TITLE, render_png
 from flexvpn.telegram_bot.domain import BotDomain, DashboardView
 from flexvpn.telegram_bot.media_cache import Photo
 from flexvpn.telegram_bot.ui import (
@@ -243,7 +243,11 @@ def home_caption(view: DashboardView, texts: Mapping[str, str], *, first: bool) 
     lead = [p.line(p.Html(texts["welcome"]))] if first and texts.get("welcome") else []
     return p.screen(
         *lead,
-        p.Title("star", p.Html(texts["dashboard_title"])),
+        # Issue #95: the Admin's own title, else the Home image title (channel or brand).
+        p.Title(
+            "star",
+            p.Html(texts["dashboard_title"]) if view.custom_title else view.brand or FALLBACK_TITLE,
+        ),
         p.fields(
             p.Field("کیف پول", f"{p.toman(stats.wallet_rial)} تومان", "wallet"),
             p.Field("سرویس فعال", stats.active_services, "service"),

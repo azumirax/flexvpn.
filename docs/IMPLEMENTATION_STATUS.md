@@ -1,6 +1,20 @@
 # Implementation status
 
-## Issue #95 stage 1 — membership, navigation, gifts, renewal codes, admin tests, refresh — IMPLEMENTED on branch `claude/focused-curie-pd3xui`; PR open; not merged, not deployed
+## Issue #95 stage 2 — ready notices, order history, Home title, Rich default, Home image — IMPLEMENTED on branch `claude/flexvpn-phase-two-msa4yd`; PR open; not merged, not deployed
+
+Evidence: `backend/tests/test_issue95_stage2.py`, `test_live_provisioning.py` (manual service).
+No migration, no new dependency.
+- Ready notices: purchase, renewal, gift (buyer without service details) and test were already
+  provider-confirmed outbox notices; an Admin-granted free service now sends
+  `customer.manual_ready` (service_ready copy, «مشاهده سرویس») once the panel confirmed it.
+- History list: one summary per item with a status mark (موفق / در جریان / نیازمند پرداخت /
+  ناموفق) and numbered detail buttons; paging, filters, details and way back unchanged.
+- Home title: Admin «عنوان داشبورد», else the one active required channel, else the brand,
+  else «داشبورد»; also the image title and cache key. Rich default for new customers on.
+- Home image: a Home screen already showing the identical image only edits caption/keyboard.
+- Not verified live (real Telegram clients).
+
+## Issue #95 stage 1 — membership, navigation, gifts, renewal codes, admin tests, refresh — merged (PR #96); not deployed
 
 Owner decisions recorded in spec §6.5. Evidence: `backend/tests/test_issue95_bot.py`,
 `backend/tests/test_renewal_codes.py`, existing bot suites. No migration, no new dependency.
@@ -18,7 +32,7 @@ Owner decisions recorded in spec §6.5. Evidence: `backend/tests/test_issue95_bo
   «صف بررسی پرداخت‌ها» and «منوی مدیریت»; the reason prompt's «انصراف» works (it used to be
   cleared by the navigation middleware and always said "expired"); stale keyboards without an
   exit get «منوی اصلی»; admin text steps never end silently. IDs: Q01 (channel gate), Q15, Q31, Q43, Q46.
-- Not verified live (real Telegram clients, production data). Stage 2 of #95 not started.
+- Not verified live (real Telegram clients, production data).
 
 ## Issue #93 — zero internal-name leakage in visible output (spec §1.6) — IMPLEMENTED on branch `claude/issue-93-branding-audit-az9bpx`; PR open; not merged, not deployed
 
@@ -206,8 +220,8 @@ prices, wallet, ledger, commission amounts, refunds, payments, PasarGuard or RBA
   delivery start transaction; the window message is edited, replaced once if deleted; claims
   serialize workers; crashes leave totals intact and never resend an uncertain message.
 - Rich first login (`first_login_preview`, `richpv:ok` / `richpv:classic`): behind
-  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default off, rollout gate). Durable claim and
-  decision columns on `telegram_presentation_preferences`; sample deleted after the decision;
+  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default on since Issue #95; `false` disables).
+  Durable claim and decision columns on `telegram_presentation_preferences`; sample deleted after the decision;
   rejection → classic at once; existing preferences untouched.
 - Evidence (local, loopback PostgreSQL 16, synthetic data): `backend/tests/test_stage55_bot_ux.py`
   plus the updated menu/presentation/service tests (`test_p5_part3_menu.py`,
