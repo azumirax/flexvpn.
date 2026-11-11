@@ -37,6 +37,20 @@ UNAVAILABLE = "گیرنده در حال حاضر امکان دریافت هدی�
 USERNAME_FRESHNESS = timedelta(hours=24)
 
 
+class InvalidRecipientLookup(PermissionError):
+    """The typed text is not a numeric Telegram ID or username at all (nothing was looked up)."""
+
+    def __init__(self) -> None:
+        super().__init__(UNAVAILABLE)
+
+
+class SelfGift(PermissionError):
+    """The purchaser named their own account; says nothing about any other customer."""
+
+    def __init__(self) -> None:
+        super().__init__(UNAVAILABLE)
+
+
 class RecipientView(BaseModel):
     model_config = ConfigDict(frozen=True)
     telegram_id: int
@@ -81,7 +95,8 @@ class CurrentGiftLink(Protocol):
     def consume(
         self, session: Session, target: VerifiedGiftRenewalTarget, order: ServiceOrder
     ) -> None:
-        """Atomically bind the target to the order; raise if it is no longer current."""
+        """At settlement, atomically bind the target to the paid order; raise if it is no
+        longer available (Issue #95: an unpaid order never consumes it)."""
         ...
 
 
@@ -136,7 +151,7 @@ def _buyer(session: Session, actor: VerifiedCustomerPrincipal) -> UUID:
 
 def _preview(session: Session, buyer: UUID, recipient: UUID, method: str) -> ResolvedGiftRecipient:
     if buyer == recipient:
-        raise PermissionError(UNAVAILABLE)
+        raise SelfGift()
     identity = _identity(session, recipient)
     return ResolvedGiftRecipient(
         buyer,
@@ -151,13 +166,13 @@ def resolve_recipient(
 ) -> ResolvedGiftRecipient:
     buyer = _buyer(session, actor)
     if not isinstance(lookup, str) or len(lookup) > 64:
-        raise PermissionError(UNAVAILABLE)
+        raise InvalidRecipientLookup()
     value = lookup.strip()
     # int handles Persian/Arabic decimal digits; signed/oversized IDs remain invalid.
     if value.isdecimal():
         number = int(value)
         if not 0 < number < 2**63:
-            raise PermissionError(UNAVAILABLE)
+            raise InvalidRecipientLookup()
         ids = list(
             session.scalars(select(TelegramIdentity).where(TelegramIdentity.telegram_id == number))
         )
@@ -167,7 +182,7 @@ def resolve_recipient(
 
         username = value.removeprefix("@")
         if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", username):
-            raise PermissionError(UNAVAILABLE)
+            raise InvalidRecipientLookup()
         ids = list(
             session.scalars(
                 select(TelegramIdentity).where(
@@ -266,8 +281,8 @@ def save_confirmation(session: Session, order: ServiceOrder, confirmation: Confi
         )
     )
     session.flush()
-    if confirmation.target is not None and confirmation.current_link is not None:
-        confirmation.current_link.consume(session, confirmation.target, order)
+    # The target was revalidated as current above; it is consumed only when this order settles
+    # (renewal_codes.consume_for_order), so an unpaid or cancelled order does not burn it.
     record_order_action(
         session,
         actor_user_id=order.purchaser_user_id,

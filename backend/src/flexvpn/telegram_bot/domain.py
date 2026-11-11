@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import Engine
@@ -446,7 +446,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             public_name(current_brand(session)),
         )
 
-    def _available_test_offers(self, session: Session, user_id: UUID) -> list[TestOfferView]:
+    def _available_test_offers(
+        self, session: Session, user_id: UUID, *, include_claimed: bool = False
+    ) -> list[TestOfferView]:
         # Account age is defined by User.created_at in claim(); load it without duplicating policy.
         from flexvpn.models import User
 
@@ -500,7 +502,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 )
                 or 0
             )
-            if session.scalar(
+            if not include_claimed and session.scalar(
                 select(TestGrant.id).where(
                     TestGrant.user_id == user_id,
                     TestGrant.offer_id == offer.id,
@@ -529,22 +531,45 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         """Stage 5.5 (#86): offers available now, else why not ("used" or "unavailable").
 
         Display only: availability is the same TestOffer policy as before, and a claim re-checks
-        it under the pipeline lock; this never grants anything.
+        it under the pipeline lock; this never grants anything. "unlimited" (Issue #95): an
+        authorized admin's own account, which may claim an offer again.
         """
         with Session(self.engine) as session:
             user_id = require_customer(session, actor)
-            offers = self._available_test_offers(session, user_id)
+            unlimited = test_offers.self_test_admin(session, actor) is not None
+            offers = self._available_test_offers(session, user_id, include_claimed=unlimited)
             if offers:
-                return offers, "available"
+                return offers, "unlimited" if unlimited else "available"
             used = session.scalar(select(TestGrant.id).where(TestGrant.user_id == user_id).limit(1))
             return [], "used" if used is not None else "unavailable"
 
-    def claim_test_offer(self, actor: VerifiedCustomerPrincipal, offer_id: UUID) -> TestClaim:
+    def claim_test_offer(
+        self, actor: VerifiedCustomerPrincipal, offer_id: UUID, nonce: str | None = None
+    ) -> TestClaim:
         """A repeated or concurrent tap returns the customer's existing grant (P5-X05): one
-        entitlement, one provider account, and never a contradictory "unavailable"."""
+        entitlement, one provider account, and never a contradictory "unavailable".
+
+        With the per-screen `nonce` of an authorized admin's own claim (Issue #95), each new
+        screen claims one more independent test; a double tap on one screen stays one claim.
+        """
         with Session(self.engine) as session, session.begin():
             pipeline_lock(session)  # serializes concurrent taps before the existence check
             user_id = require_customer(session, actor)
+            if nonce is not None:
+                source_id = uuid5(NAMESPACE_URL, f"admin-test:{user_id}:{offer_id}:{nonce}")
+                repeated = session.scalar(
+                    select(TestGrant.id).where(TestGrant.source_id == source_id)
+                )
+                if repeated is not None:
+                    return TestClaim(repeated, repeated=True)
+                offers = self._available_test_offers(session, user_id, include_claimed=True)
+                if offer_id in {item.id for item in offers}:
+                    grant = test_offers.admin_self_claim(
+                        session, actor, offer_id, source_id=source_id
+                    )
+                    if grant is not None:
+                        return TestClaim(grant.id, repeated=False)
+                # Not (or no longer) an authorized admin: the ordinary once-per-offer rule.
             existing = test_offers.current_grant(session, user_id, offer_id)
             if existing is not None:
                 return TestClaim(existing.id, repeated=True)

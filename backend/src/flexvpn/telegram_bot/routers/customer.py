@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import unpack_uuid
+from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, hours_text
 from flexvpn.telegram_bot.guides import (
@@ -23,6 +23,7 @@ from flexvpn.telegram_bot.preferences import modes
 from flexvpn.telegram_bot.routers.common import (
     MAIN_MENU_EMOJI_KEYS,
     ensure_current_membership,
+    member_call,
     more_menu_rows,
     screen,
 )
@@ -378,8 +379,18 @@ async def test_offers_screen(
             callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
         )
         return
+    # Issue #95: an authorized admin's own account claims a new independent test per screen;
+    # the per-screen nonce keeps a double tap to one claim.
+    extra = (new_nonce(),) if reason == "unlimited" else ()
     rows = [
-        [button(item.name, callback_data=cb("test-claim", item.id), style="success", icon="test")]
+        [
+            button(
+                item.name,
+                callback_data=cb("test-claim", item.id, *extra),
+                style="success",
+                icon="test",
+            )
+        ]
         for item in offers
     ]
     content = p.screen(p.Title("test", "تست رایگان"))
@@ -392,7 +403,14 @@ async def test_offers_screen(
             ),
             p.line(item.description) if item.description else None,
         )
-    content.add(p.note("هر تست یک بار قابل دریافت است و زمان آن از اولین اتصال شروع می‌شود."))
+    content.add(
+        p.note(
+            "به‌عنوان مدیر، هر درخواست یک تست مستقل جدید برای حساب شما می‌سازد؛ "
+            "تست‌های قبلی دست نمی‌خورند."
+            if reason == "unlimited"
+            else "هر تست یک بار قابل دریافت است و زمان آن از اولین اتصال شروع می‌شود."
+        )
+    )
     await edit_or_send(
         callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
     )
@@ -408,9 +426,15 @@ async def test_offer_claim(
     if not await ensure_current_membership(callback, bot, bot_domain, customer):
         return
     try:
-        offer_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        parts = (callback.data or "").split(":")
+        if len(parts) not in (2, 3):
+            raise ValueError("Malformed callback")
+        offer_id = unpack_uuid(parts[1])
+        nonce = valid_nonce(parts[2]) if len(parts) == 3 else None
         # The domain checks availability and returns the existing grant for a repeated tap.
-        result = await asyncio.to_thread(bot_domain.claim_test_offer, customer, offer_id)
+        result = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.claim_test_offer, offer_id, nonce
+        )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این تست دیگر در دسترس نیست.", show_alert=True)
         return

@@ -106,7 +106,9 @@ def test_gift_renewal_by_code_completes_once_and_survives_restart(
     asyncio.run(scenario())
     with Session(engine) as s:
         code = s.scalar(select(RenewalCode))
-        assert code is not None and code.bound_order_id is not None
+        # Issue #95 (spec §6.5): the unpaid order names the code but does not consume it;
+        # only its settlement does (test_renewal_codes.py).
+        assert code is not None and code.bound_order_id is None
 
 
 def test_cancel_words_and_commands_leave_any_input_step(

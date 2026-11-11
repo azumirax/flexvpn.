@@ -4,11 +4,16 @@ A code only names one service as the target of a gift renewal. It grants no acce
 service, its link/config, history or management. Only the SHA-256 digest is stored; the raw
 code (120 bits of entropy) is shown once to the owner at issuance and never logged.
 
-Lifecycle: active -> revoked | expired | bound. A code is *bound* (consumed) in the same
-transaction that creates the renewal order (`gifts.save_confirmation` -> `consume`), after
-every revalidation passed. Previews never consume it; two purchasers cannot both bind it
-because the pipeline lock serializes order creation and binding is a conditional UPDATE.
-An abandoned bound order does not release the code; the owner issues a fresh one.
+Lifecycle: active -> revoked | expired | bound. Owner decision (Issue #95): a code is *bound*
+(consumed) only by the successful settlement of its renewal order (`payment_settlement.
+settle_order` -> `consume_for_order`), never by previews, order creation, opening the payment
+page, cancellation or an expired payment window. Creating the order only names the code
+(`GiftConfirmation.locator_version`) after every revalidation passed, so an unpaid order leaves
+the code usable. The order fixes its plan and price; the code still names only the service and
+its owner. Several open orders may name one code: the first settlement binds it with a
+conditional UPDATE under the order lock, and any other settlement is refused as a ValueError,
+which the payment pipeline routes to manual review (cash credit) instead of a second renewal.
+A settled order replays its settlement, so a repeated settlement never binds twice.
 """
 
 import base64
@@ -177,6 +182,10 @@ def _target(code: RenewalCode) -> VerifiedGiftRenewalTarget:
     return VerifiedGiftRenewalTarget(code.subscription_id, code.beneficiary_user_id, code.id)
 
 
+class RenewalCodeConsumed(ValueError):
+    """The code was already used by another paid order, revoked or expired before this order."""
+
+
 class RenewalCodeRegistry:
     """CurrentGiftLink implementation: the target is current while its code is active."""
 
@@ -192,22 +201,76 @@ class RenewalCodeRegistry:
     def consume(
         self, session: Session, target: VerifiedGiftRenewalTarget, order: ServiceOrder
     ) -> None:
-        at = now(session)
+        """Bind at settlement. The code must have been active when the order was created (a late
+        payment of an order created in time still renews) and still be unbound and unrevoked;
+        an order created before this rule that already holds the code replays."""
+        code = session.get(RenewalCode, target.locator_version, populate_existing=True)
+        if code is not None and code.bound_order_id == order.id:
+            return
         result = session.execute(
             update(RenewalCode)
             .where(
                 RenewalCode.id == target.locator_version,
+                RenewalCode.subscription_id == order.target_subscription_id,
+                RenewalCode.beneficiary_user_id == order.beneficiary_user_id,
                 RenewalCode.revoked_at.is_(None),
                 RenewalCode.bound_order_id.is_(None),
-                RenewalCode.expires_at > at,
+                RenewalCode.expires_at > order.created_at,
             )
-            .values(bound_order_id=order.id, purchaser_user_id=order.purchaser_user_id, bound_at=at)
+            .values(
+                bound_order_id=order.id,
+                purchaser_user_id=order.purchaser_user_id,
+                bound_at=now(session),
+            )
         )
         if result.rowcount != 1:  # type: ignore[attr-defined]
-            raise RenewalCodeError("used")
+            raise RenewalCodeConsumed("Renewal code is no longer available for this order")
 
 
 REGISTRY = RenewalCodeRegistry()
+
+
+def _named_code(session: Session, order: ServiceOrder) -> RenewalCode | None:
+    """The renewal code a code-gift order names, or None for every other order.
+
+    Renewal codes are the only production CurrentGiftLink and are never deleted; a locator
+    that is not a renewal code belongs to another (synthetic) registry and is not ours."""
+    from flexvpn.models import GiftConfirmation
+
+    gift = session.get(GiftConfirmation, order.id)
+    if gift is None or gift.locator_version is None:
+        return None
+    return session.get(RenewalCode, gift.locator_version, populate_existing=True)
+
+
+def require_code_available(session: Session, order: ServiceOrder) -> None:
+    """Before funding or a new payment window: the order's code can still be bound by it.
+
+    Stops a customer from paying for an order whose code another order already used (or the
+    owner revoked); settlement re-checks atomically in `consume`."""
+    code = _named_code(session, order)
+    if code is None:
+        return
+    if (
+        code.bound_order_id not in (None, order.id)
+        or code.revoked_at is not None
+        or code.expires_at <= order.created_at
+    ):
+        raise RenewalCodeConsumed("Renewal code is no longer available for this order")
+
+
+def consume_for_order(session: Session, order: ServiceOrder) -> None:
+    """Settlement hook: bind the renewal code named by a code-gift order (no-op otherwise)."""
+    code = _named_code(session, order)
+    if code is None:
+        return
+    if order.target_subscription_id is None:
+        raise RenewalCodeConsumed("Renewal code is no longer available for this order")
+    REGISTRY.consume(
+        session,
+        VerifiedGiftRenewalTarget(order.target_subscription_id, order.beneficiary_user_id, code.id),
+        order,
+    )
 
 
 def resolve_code(

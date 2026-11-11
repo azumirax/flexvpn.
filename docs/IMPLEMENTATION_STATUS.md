@@ -1,5 +1,25 @@
 # Implementation status
 
+## Issue #95 stage 1 — membership, navigation, gifts, renewal codes, admin tests, refresh — IMPLEMENTED on branch `claude/focused-curie-pd3xui`; PR open; not merged, not deployed
+
+Owner decisions recorded in spec §6.5. Evidence: `backend/tests/test_issue95_bot.py`,
+`backend/tests/test_renewal_codes.py`, existing bot suites. No migration, no new dependency.
+- One membership path: `require_membership` raises `MembershipRequired`; every customer bot
+  action that reaches it runs through `routers/common.member_call`, which re-verifies a lapsed
+  check once (Telegram only then) and retries, shows the gate to non-members and a retry notice on
+  Telegram failure (`check_telegram_membership`, fail-closed). Covers buy/checkout/pay, gifts,
+  renewal codes, refresh, link/QR/guide, auto-renew, rotation, deletion, top-up, transfer, tests.
+- «بروزرسانی» works after cache expiry; ownership, throttle and coalescing unchanged.
+- Gift recipient: the buyer's membership is no longer reported as "recipient not found"; invalid
+  input and self-gift have their own messages; unknown/unavailable stay one generic answer.
+- Renewal codes consumed at settlement only; double payment refused (concurrency test).
+- Owner/`trials.manage` admins: unlimited independent self-tests (audited allowance records).
+- Navigation: rejected-payment notice has «منوی اصلی»; one-tap and reason decisions end with
+  «صف بررسی پرداخت‌ها» and «منوی مدیریت»; the reason prompt's «انصراف» works (it used to be
+  cleared by the navigation middleware and always said "expired"); stale keyboards without an
+  exit get «منوی اصلی»; admin text steps never end silently. IDs: Q01 (channel gate), Q15, Q31, Q43, Q46.
+- Not verified live (real Telegram clients, production data). Stage 2 of #95 not started.
+
 ## Issue #93 — zero internal-name leakage in visible output (spec §1.6) — IMPLEMENTED on branch `claude/issue-93-branding-audit-az9bpx`; PR open; not merged, not deployed
 
 Owner directive of 2026-11-10 (P0). Audit and evidence: [P5_PART3_BRAND_AUDIT.md](P5_PART3_BRAND_AUDIT.md).
@@ -1281,7 +1301,7 @@ head `0018_notify_support_lifecycle`. Details: [PHASE4B_CHECKPOINT.md](PHASE4B_C
 | Service link/QR/timeline/deletion | Verified locally with synthetic provider adapter | Owner-only link, purchaser denied, no state change on view, in-memory QR, safe timeline, deletion blockers/tombstone/history preservation, read-back reconciliation, foreign-account refusal (`test_phase4b_lifecycle.py`) |
 | Late payment in bot | Verified locally | Window/ownership gating, idempotent claim, late receipt for manual review (`test_phase4b_bot.py`) |
 | Link rotation | Verified locally with source-derived synthetic panel | `rotate_link` provider operation, pre-dispatch credential-digest baseline, single `revoke_sub` call, read-back reconciliation (mutated timeout → success, unmutated timeout → failure, mixed → uncertain/manual review), ownership mismatch, owner-only/duplicate/concurrent requests, entitlement unchanged (`test_phase4b_rotation.py`); not live-tested |
-| Gift renewal | Verified locally | One-time owner-issued renewal code (digest only, 48h, single use) selects the target; bound to the order at creation; existing order/payment/fulfillment path (`test_renewal_codes.py`); not live-tested |
+| Gift renewal | Verified locally | One-time owner-issued renewal code (digest only, 48h, single use) selects the target; consumed by the paid order's settlement only (Issue #95, spec §6.5; was: bound at order creation); existing order/payment/fulfillment path (`test_renewal_codes.py`); not live-tested |
 | Live Telegram / PasarGuard / deployment | Environment-unverified | Not exercised |
 
 Issues found and fixed during Phase 4-B: no consumer delivered any customer/admin outbox

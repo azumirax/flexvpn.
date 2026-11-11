@@ -16,7 +16,7 @@ from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, va
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import jalali
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.common import ensure_current_membership
+from flexvpn.telegram_bot.routers.common import ensure_current_membership, member_call
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
@@ -269,7 +269,9 @@ async def _topup_payment(
 ) -> None:
     me = await bot.me()
     try:
-        url = await asyncio.to_thread(bot_domain.topup_payment, customer, topup_id, me.username)
+        url = await member_call(
+            callback, bot, bot_domain, customer, bot_domain.topup_payment, topup_id, me.username
+        )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
         return
@@ -303,8 +305,14 @@ async def topup_create(
             raise ValueError("Malformed callback")
         amount = int(parts[1])
         nonce = valid_nonce(parts[2])
-        topup = await asyncio.to_thread(
-            bot_domain.create_topup, customer, amount, key=f"telegram-topup:{nonce}"
+        topup = await member_call(
+            callback,
+            bot,
+            bot_domain,
+            customer,
+            bot_domain.create_topup,
+            amount,
+            key=f"telegram-topup:{nonce}",
         )
     except PermissionError:
         await answer(
@@ -592,9 +600,12 @@ async def transfer_confirm(
                 callback, "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
             )
             return
-        view = await asyncio.to_thread(
-            bot_domain.create_transfer,
+        view = await member_call(
+            callback,
+            bot,
+            bot_domain,
             customer,
+            bot_domain.create_transfer,
             recipient,
             amount,
             key=f"telegram-transfer:{pack_uuid(customer.user_id)}:{nonce}",
