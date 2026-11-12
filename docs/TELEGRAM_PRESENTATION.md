@@ -256,6 +256,48 @@ The service cards below are historical (the per-service image was removed in P5 
 | --- | --- | --- |
 | ![Active service](assets/telegram/service-card-active.png) | ![Low values](assets/telegram/service-card-low.png) | ![Unknown values](assets/telegram/service-card-unknown.png) |
 
+## Success reactions (Issue #98)
+
+Five confirmed successes get Telegram's own message reaction via `setMessageReaction` with
+`is_big=True` (big animation), through one helper: `telegram_bot/reactions.py`. No extra message,
+sticker, toast, button change or text emoji is used instead, and nothing else reacts (no
+navigation, interim payment, error, deletion or other notice).
+
+| Event | Reaction | Target message | Trigger |
+| --- | --- | --- | --- |
+| Free test received | ❤ | `test_ready` notice | provider confirmed the new trial (`customer.test_ready`, once per subscription) |
+| Service ready | 🎉 | order status message (`service_ready`), or the Admin-granted `service_ready` notice | provider confirmed the service (`customer.service_ready`, `customer.manual_ready`) |
+| Purchase paid | ❤ | order status message (`payment_confirmed`) | wallet or bank settlement of a new purchase (`customer.order_paid`); never at order creation, checkout or a pending card payment; not renewals or gifts |
+| Referral reward | ❤ | referral commission window message (`referral_earned`) | commission actually credited (`referral.earned`); never joins or link visits |
+| Support ticket | 👍 | the customer's own message that opened the ticket | `create_ticket` stored it (`routers/support.ticket_message`); never replies, limits or rejected input |
+
+- Mapping: `notifications.SUCCESS_REACTIONS` for outbox notices; the support router for tickets.
+- Outbox notices react in `telegram_delivery.deliver` only after the delivery row is committed as
+  `sent`. The ledger sends each intent once per recipient, so redeliveries, retries and
+  `superseded`/`uncertain` rows never react again. An edited status message reacts on the same
+  message; a deleted one reacts on its one replacement. During a flood wait the reaction is
+  skipped.
+- Telegram keeps one bot reaction per message: a purchase's status message shows ❤ when paid
+  and then 🎉 when ready (the 🎉 replaces the ❤). A second commission within one referral window
+  edits the same message and attempts ❤ again (a new reward).
+- Best effort: one attempt, a 5-second limit, no retry. Every refusal (deleted message, a
+  message Telegram does not allow the bot to react to, blocked bot, flood, network) is swallowed
+  and logged without message content. Repeats of one event in a process are skipped. The ticket,
+  payment, delivery status, retention and cleanup never depend on it. Ticket reactions run in the
+  background after the ticket is stored.
+
+**Telegram limits (not live-verified).** The Bot API (aiogram 3.31 schema) states only that
+service messages of some types cannot be reacted to, bots cannot use paid reactions and a
+non-Premium bot sets at most one reaction per message. It does not say whether a bot may react
+to its own outgoing messages in a private chat. Four of the five targets are bot-authored
+notices; the ticket 👍 is on the customer's own message. Telegram was unreachable from the
+development sandbox, so this is unverified: if Telegram refuses reactions on bot messages, those
+four are skipped and logged at info level («Telegram reaction skipped (rejected): …»), and the
+notices still arrive. Whether and how each client (iOS, Android, Desktop) plays the big
+animation for a reaction made by the other side cannot be guaranteed by the Bot API. The owner
+verifies this on real clients: buy a test service, pay by wallet, open a ticket, and check each
+target message and the bot log.
+
 ## Screen coverage
 
 | Area | Premium emoji (title / fields / buttons) | Layout | Coloured actions | Rich |
