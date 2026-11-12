@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Protocol
@@ -355,6 +355,12 @@ class AiogramSender:
             item.text, chat_id=chat_id, message_id=message_id, parse_mode=None, reply_markup=markup
         )
 
+    async def react(self, chat_id: int, message_id: int, emoji: str, *, key: object) -> bool:
+        """Issue #98: the big-animation reaction on a delivered success notice (best effort)."""
+        from flexvpn.telegram_bot.reactions import react
+
+        return await react(self.bot, chat_id, message_id, emoji, key=key)
+
     async def clear_buttons(self, chat_id: int, message_id: int) -> None:
         from aiogram import Bot
         from aiogram.exceptions import TelegramBadRequest
@@ -439,6 +445,8 @@ class Started:
     can_replace: bool = False
     # Stage 5.5 (#86): the referral window this delivery claimed ("invite"/"commission").
     referral_kind: str | None = None
+    # Issue #98: the success reaction to set once this delivery is recorded as sent.
+    reaction: str | None = None
 
 
 def _claim_anchor(
@@ -530,6 +538,8 @@ def _start(engine: Engine, claim: Claim, delivery_id: UUID, files: object = None
             started = Started(chat_id, item, plan.edit_id, plan.can_replace)
         row.status, row.claim_until = "sending", at + SEND_LEASE
         row.attempt_count += 1
+        if isinstance(item, Message) and item.reaction is not None:
+            started = replace(started, reaction=item.reaction)
         return started
 
 
@@ -703,6 +713,22 @@ async def _transmit(sender: Sender, started: Started) -> tuple[int, bool, bool]:
     return await sender.send(started.chat_id, item), True, True
 
 
+async def _react(
+    sender: Sender, started: Started, message_id: int, key: UUID, gate: FloodGate | None
+) -> None:
+    """Issue #98: once per delivery row, after it is committed as sent; never retried and
+    never allowed to affect the delivery (the reaction helper swallows Telegram refusals)."""
+    react = getattr(sender, "react", None)
+    if started.reaction is None or react is None:
+        return
+    if gate is not None and gate.remaining() > 0:
+        return  # flood control: a cosmetic call never competes with notices
+    try:
+        await react(started.chat_id, message_id, started.reaction, key=key)
+    except Exception:  # noqa: BLE001 - cosmetic; the notice is already delivered
+        logger.debug("Telegram reaction for delivery %s failed", key, exc_info=True)
+
+
 def _settle_event(engine: Engine, claim: Claim, pause_until: datetime | None) -> None:
     with Session(engine) as session:
         open_rows = list(
@@ -824,7 +850,7 @@ async def deliver(
                 final = Cleanup(bot_id, chat_id, f"notice.{item.key}", delay)
             anchored = Anchored(stage, chat_id, new_message, replaced, final)
             cleanup = None  # the status message is scheduled only from its final state
-        await asyncio.to_thread(
+        status = await asyncio.to_thread(
             _finish,
             engine,
             delivery_id,
@@ -835,6 +861,8 @@ async def deliver(
             referral=referral,
         )
         result.sent += 1
+        if status == "sent":
+            await _react(sender, started, message_id, delivery_id, gate)
     await asyncio.to_thread(_settle_event, engine, claim, result.pause_until)
 
 

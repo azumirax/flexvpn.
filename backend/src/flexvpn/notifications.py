@@ -47,6 +47,7 @@ from flexvpn.telegram_bot.formatting import (
     ltr,
     toman,
 )
+from flexvpn.telegram_bot.reactions import HEART, PARTY
 
 GIFT_STATUS = {
     ("settled", "purchaser"): "پرداخت هدیه تأیید شد و سرویس گیرنده در حال آماده‌سازی است.",
@@ -99,6 +100,29 @@ ORDER_STAGES: dict[tuple[str, str], tuple[int, bool]] = {
 }
 
 
+# Issue #98: the Telegram reaction (big animation) on the delivered notice of a confirmed
+# success; no other notice reacts. Each intent is delivered once per recipient, so each new
+# event reacts once. A purchase's status message shows ❤ when paid, then 🎉 when ready (a bot
+# keeps one reaction per message). A test or service reacts only once the provider confirmed
+# it; a commission only once it was credited; a paid order only for a new purchase.
+SUCCESS_REACTIONS: dict[tuple[str, str], str] = {
+    ("customer.test_ready", "test_ready"): HEART,
+    ("customer.service_ready", "service_ready"): PARTY,
+    ("customer.manual_ready", "service_ready"): PARTY,
+    ("customer.order_paid", "payment_confirmed"): HEART,
+    ("referral.earned", "referral_earned"): HEART,
+}
+
+
+def success_reaction(session: Session, claim: Claim, key: str) -> str | None:
+    emoji = SUCCESS_REACTIONS.get((claim.event_type, key))
+    if emoji is not None and claim.event_type == "customer.order_paid":
+        order = session.get(ServiceOrder, claim.aggregate_id)
+        if order is None or order.kind != "purchase" or order.status != "paid":
+            return None
+    return emoji
+
+
 def order_stage(claim: Claim, key: str) -> OrderStage | None:
     stage = ORDER_STAGES.get((claim.event_type, key))
     if stage is None:
@@ -126,6 +150,8 @@ class Message:
     key: str | None = None
     order_stage: OrderStage | None = None
     referral: ReferralBatch | None = None
+    # Issue #98: reaction Telegram shows on this notice once it is delivered (None: none).
+    reaction: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1122,7 +1148,10 @@ def content(
     _, key, context = resolved
     context.values.setdefault("customer_name", _customer_name(session, user_id))
     message = render(session, key, context)
-    if message is not None and claim.event_type in REFERRAL_EVENTS:
+    if message is None:
+        return None
+    message = replace(message, reaction=success_reaction(session, claim, key))
+    if claim.event_type in REFERRAL_EVENTS:
         rate = claim.payload.get("rate_bps")
         amount = _credited_commission(session, claim) if key == "referral_earned" else 0
         batch = ReferralBatch(
@@ -1132,6 +1161,6 @@ def content(
         )
         return replace(message, referral=batch)
     stage = order_stage(claim, key)
-    if message is None or stage is None:
+    if stage is None:
         return message
     return replace(message, order_stage=stage)

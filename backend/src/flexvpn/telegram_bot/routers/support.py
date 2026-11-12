@@ -16,6 +16,7 @@ from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import jalali
 from flexvpn.telegram_bot.navigation import Navigation
+from flexvpn.telegram_bot.reactions import THUMBS_UP, react_soon
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
@@ -221,6 +222,9 @@ async def ticket_message(
         await routine(message, ERRORS["attachment"], reply_markup=_typed_markup())
         return
     await state.clear()
+    # Issue #98: 👍 on the customer's own message once the ticket is stored (in the background;
+    # a refusal never affects the ticket). Same message, same reaction: attempted once.
+    react_soon(bot, message.chat.id, message.message_id, THUMBS_UP)
     await message.answer(
         f"{p.icon('success')} تیکت شما ثبت شد. پاسخ پشتیبانی همین‌جا اطلاع داده می‌شود."
     )

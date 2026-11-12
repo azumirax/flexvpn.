@@ -1,5 +1,17 @@
 # Implementation status
 
+## Issue #98 — success reactions (free test, service ready, purchase, referral reward, ticket) — IMPLEMENTED on branch `claude/telegram-big-reactions-98-okh8hv`; PR open; not merged, not deployed
+
+Evidence: `backend/tests/test_issue98_reactions.py` (mocked Telegram, real PostgreSQL); design
+and limits in [TELEGRAM_PRESENTATION.md](TELEGRAM_PRESENTATION.md#success-reactions-issue-98).
+No migration, no new dependency, no business-logic change; no Q/F ID (UX refinement).
+- `setMessageReaction` with `is_big=True` once per new event: ❤ test ready, 🎉 service ready,
+  ❤ purchase paid, ❤ referral commission credited (all on the existing notice, after it is
+  recorded as sent), 👍 on the customer's new-ticket message after the ticket is stored.
+- Best effort: refusals, flood, timeouts and deleted messages never affect the operation.
+- Not verified live: whether Telegram accepts reactions on the bot's own messages in a private
+  chat (four of the five targets), and how iOS/Android render the big animation.
+
 ## Issue #95 stage 2 — ready notices, order history, Home title, Rich default, Home image — IMPLEMENTED on branch `claude/flexvpn-phase-two-msa4yd`; PR open; not merged, not deployed
 
 Evidence: `backend/tests/test_issue95_stage2.py`, `test_live_provisioning.py` (manual service).
