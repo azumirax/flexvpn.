@@ -935,7 +935,7 @@ for this checkpoint; the owner requested only inexpensive structural checks.
   created, read, mutated or deleted.** There are no known current-run owned provider IDs
   or subscription/config files to preserve, and no current-run provider cleanup due.
   Do not claim the remote panel has no other accounts; it has not been inspected here.
-- Approved test panel origin: `https://panel.example.com`, PasarGuard v5.4.1, X-Api-Key.
+- Approved test panel origin: `https://panel.example.com` (placeholder; the real test panel origin is kept private), PasarGuard v5.4.1, X-Api-Key.
   On resumption, freshly discover the unique active Group named **Test**. Never treat a
   historical Group ID (including ID 9 used in synthetic tests) as authorization.
 - The owner supplied a real temporary credential and authorized ephemeral direct

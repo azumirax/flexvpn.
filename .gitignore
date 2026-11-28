@@ -25,3 +25,44 @@ compose.production.yaml
 *.dump
 *.pgdump
 flexvpn-backup-*
+
+# Installer answer files, server state, logs and live-test output (may hold tokens or keys).
+*answers*.json
+installed-prerequisites.json
+*.log
+.e2e-live/
+live-run/
+# Database exports and archives.
+*.sql
+*.sql.gz
+*.sqlite
+*.sqlite3
+database.dump
+*.tar.gz
+*.tgz
+*.zip
+# Private keys, certificates and credential stores.
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.kdbx
+id_rsa*
+id_ecdsa*
+id_ed25519*
+.ssh/
+.netrc
+.pgpass
+credentials.json
+service-account*.json
+# Payment evidence and customer data never belong in the repository.
+/receipts/
+/customer-data/
+*.har
+# Local tool and agent state.
+.claude/settings.local.json
+.graphify/
+.idea/
+.vscode/
+.DS_Store

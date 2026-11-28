@@ -30,6 +30,8 @@ from flexvpn.models import (
 from flexvpn.provider_config import ConnectionInput, create_connection
 from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError, ProviderErrorCode
 
+# Placeholder. An operator running this harness pins their own approved *test* panel here in a
+# local, uncommitted change; PASARGUARD_E2_TEST_PANEL_ORIGIN must match it exactly.
 ORIGIN = "https://panel.example.com"
 
 

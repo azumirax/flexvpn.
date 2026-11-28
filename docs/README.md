@@ -7,6 +7,8 @@
 | Topic | English | فارسی |
 | --- | --- | --- |
 | Illustrated installation guide | [installation/README.md](installation/README.md) | [installation/README.fa.md](installation/README.fa.md) |
+| First real installation on Ubuntu 24.04 (checklist) | | [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md) |
+| Secret scanning and exceptions | [SECRET_SCANNING.md](SECRET_SCANNING.md) | |
 | Troubleshooting | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | [TROUBLESHOOTING.fa.md](TROUBLESHOOTING.fa.md) |
 | Frequently asked questions | [FAQ.md](FAQ.md) | [FAQ.fa.md](FAQ.fa.md) |
 | Configuration reference (files, keys, commands) | [CONFIGURATION.md](CONFIGURATION.md) | |

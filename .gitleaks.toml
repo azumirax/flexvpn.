@@ -1,0 +1,19 @@
+# Secret scanning configuration (gitleaks 8.x), used by .github/workflows/secret-scan.yml.
+# The full default rule set stays active. Exceptions are exact synthetic test lines, listed
+# line by line; document every new one in docs/SECRET_SCANNING.md.
+# Never add a path-wide, directory-wide or rule-wide exception.
+title = "Repository secret scanning"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Synthetic test lines that the generic-api-key rule misreads as secrets"
+# Each regex is one complete, exact source line; nothing else on any path is exempted.
+regexTarget = "line"
+regexes = [
+  '''^\s*signed_init_data\(bootstrap_config\.bot_token, 111\), token, max_age_seconds=300\s*$''',
+  '''^\s*SECRET_TEXT = "synthetic-sms-body-marker-7731"\s*$''',
+  '''^\s*session, data\.actor, key=key, amount_rial=20_000 \* TOMAN\s*$''',
+  '''^\s*"Idempotency-Key": "phase4-owner-receipt",\s*$''',
+]

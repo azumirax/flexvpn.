@@ -7,7 +7,23 @@ No release has been tagged yet.
 
 ## [Unreleased]
 
+### Security
+- Public-release audit (2026-11-28): the private PasarGuard *test*-panel hostname was replaced
+  by the reserved placeholder `panel.example.com` in `e2_live.py` and the Phase 3-E.3 checkpoint
+  (history rewrite prepared separately; see `docs/PUBLIC_RELEASE_CHECKPOINT.md` §7).
+- New `Secret scan` workflow: gitleaks (pinned, checksum-verified) over the full git history and
+  the working tree on every push and pull request; exceptions are exact synthetic test lines
+  only (`.gitleaks.toml`, `docs/SECRET_SCANNING.md`).
+- `.gitignore` also refuses installer answer files, logs, database exports, archives, private
+  keys and credential stores, payment evidence and local tool state.
+- Dependencies: Next.js 16.4.3 → 16.4.6 (seven moderate advisories, GHSA-mfr8-8qww-v76h and
+  others; `next build` refuses affected versions); aiohttp 3.14.3 → 3.14.5, certifi and
+  opentelemetry-api to patched releases (lockfile only).
+
 ### Added
+- `docs/installation/FIRST_INSTALL_UBUNTU_24.04.fa.md`: step-by-step Persian guide for the first
+  real installation (resources, DNS, firewall, anonymous clone check, every wizard question,
+  health checks, PasarGuard, SMS gateway, backup, test purchase and renewal, opening sales).
 - Issue #84 (owner decision 2026-11-09): `sudo flexvpn bot switch-bot` moves an installation to a
   different bot. The new token is read hidden and checked with `getMe` and a test message to the
   owner (the owner's only step is `/start` in the new bot; nothing changes if it fails). Only

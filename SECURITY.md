@@ -39,6 +39,13 @@ Out of scope: vulnerabilities in third-party software you run alongside FlexVPN 
 Xray, Caddy, Nginx, Docker), social engineering, denial of service by volume, and findings that
 require root access to the server.
 
+## Secret scanning
+
+Every push and pull request runs gitleaks over the full git history and the checked-out files
+(`.github/workflows/secret-scan.yml`); exceptions are exact synthetic test lines only. Details,
+the exception policy and the GitHub settings to enable are in
+[docs/SECRET_SCANNING.md](docs/SECRET_SCANNING.md).
+
 ## Operator guidance
 
 - Keep `instance.env`, the configuration volume, private file storage and backups private;

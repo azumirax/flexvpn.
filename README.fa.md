@@ -108,6 +108,8 @@ FlexVPN کسب‌وکار فروش اشتراک VPN را از داخل تلگر�
 راهنمای کامل تصویری: **[فارسی](docs/installation/README.fa.md)** ·
 **[English](docs/installation/README.md)**
 
+چک‌لیست گام‌به‌گام نخستین نصب واقعی: **[نصب روی Ubuntu 24.04](docs/installation/FIRST_INSTALL_UBUNTU_24.04.fa.md)**
+
 ### سرورهای دارای سرویس‌های دیگر
 
 اگر روی سرور Xray/3x-ui، PasarGuard/Marzban، Nginx، Caddy، Traefik، PostgreSQL یا کانتینرهای دیگر

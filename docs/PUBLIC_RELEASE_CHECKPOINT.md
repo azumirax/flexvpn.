@@ -83,12 +83,10 @@ files and receipt images.
 - **No credentials, private keys, real card or account numbers, receipts, dumps or backups
   were found.** Matches were synthetic test values (for example the CI token
   `123456789:AAsynthetic…`), UUID fixtures, lockfile hashes and commit IDs.
-- **Owner decision needed:** the hostname of the owner's PasarGuard *test* panel appears in
-  `backend/src/flexvpn/e2_live.py`, `docs/PHASE3E3_CHECKPOINT.md` and in
-  history since commit `a3d4490`. It is not a credential, but publishing reveals that server.
-  Options: accept it, replace it in the working tree (history still contains it), or rewrite
-  history before publication (coordinated force-push; never done silently). Moving the panel
-  or putting it behind access control removes the exposure regardless.
+- **Decided 2026-11-28 (owner: rewrite history before publication):** the hostname of the
+  owner's PasarGuard *test* panel, formerly in `backend/src/flexvpn/e2_live.py`,
+  `docs/PHASE3E3_CHECKPOINT.md` and history, is replaced by `panel.example.com` in the working
+  tree; the history rewrite is described in §7.
 - The provider adapter resolves credentials only for `secret://pasarguard/e2-test` with the
   matching origin (`PASARGUARD_E2_TEST_*`); operators must use that reference name. A neutral
   name is a future backend change, deliberately not made here.
@@ -124,3 +122,47 @@ Owner publication steps, in order:
 pull request. Publication itself remains blocked on the owner decisions above (licence,
 PasarGuard test hostname, visibility) and on live verification, none of which can be completed
 by development work.
+
+## 7. Public-release security audit (2026-11-28)
+
+Scope: every branch, every GitHub pull-request ref (88 refs, 411 commits, 4,336 distinct file
+versions, 1,414 paths ever committed), all commit messages and author identities, the working
+tree, 18 issues and 81 pull requests with all their comments, workflow definitions and
+artifacts, and every image (metadata, visible text, QR codes). Tools: gitleaks 8.28.0,
+TruffleHog 3.90.6 (later runs without network verification), git-filter-repo, and pattern
+searches for IP addresses, domains, e-mail addresses, Iranian mobile numbers, Luhn-valid card
+numbers, IBANs, Telegram tokens and IDs, VPN subscription links, private keys and AI-session
+links, followed by manual review of every hit.
+
+Findings (no values are reproduced here):
+
+| Area | Finding | Action |
+| --- | --- | --- |
+| Credentials | none: no token, key, password, private key or connection string with a real value in any version | — |
+| Infrastructure | the private test-panel hostname (2 files, history since `a3d4490`) | placeholder in the tree; history rewrite |
+| Identity | personal author e-mail addresses on 186 commits | history rewrite maps them to the GitHub `noreply` address |
+| Development sessions | private AI-session links in 256 commit messages and 50 pull-request descriptions | history rewrite removes the commit lines; PR descriptions need an owner edit |
+| Financial / personal data | none: card numbers are synthetic or fail the Luhn check, the IBAN is the public ISO example, phone numbers are placeholders | — |
+| Images | 47 PNG and 25 SVG versions are synthetic previews or illustrations; no metadata, no QR codes, no real identifiers | — |
+| Issues / PR comments / Actions | no secrets; no workflow uploads artifacts; run metadata keeps old commit messages | owner may delete old runs |
+
+The history rewrite (domain replacement, author mapping, session-line removal) was verified on a
+local copy: identical commit counts on every branch, identical final trees except the two
+replaced lines, and clean gitleaks/TruffleHog/pattern rescans. It is applied to GitHub only by a
+coordinated, owner-approved force-push; GitHub-managed `refs/pull/*` and cached views need a
+GitHub Support request.
+
+Code review found no Critical or High issue: of 282 API routes only six are unauthenticated by
+design (health, public brand, Telegram admin login, Mini App session from signed `initData`,
+HMAC-signed SMS webhook), all with server-side verification; the admin BFF is allow-listed;
+backup and restore archives are path-checked; the generated Compose override publishes no
+database or Redis port. Dependency advisories were fixed by patch updates (CHANGELOG
+"Security"). Remaining lower-severity items: Pillow 12.x advisories (fixed only in 13.x, outside
+the declared `<13` range; Pillow only draws server-generated images and never decodes uploads),
+moderate advisories in development-only lint tooling, and Redis without a password on the
+instance-internal network.
+
+**Status: NOT READY — VERIFICATION INCOMPLETE** until the owner approves and performs the
+force-push of the rewritten history, the old pull-request references are purged by GitHub
+Support, and the first real installation is verified. The step-by-step guide for that first
+installation is [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).

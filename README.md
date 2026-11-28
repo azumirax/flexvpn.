@@ -103,7 +103,8 @@ numeric Telegram ID. Docker and Compose are installed for you if missing — onl
 4. **Verify:** `sudo flexvpn status`, then send `/start` to your bot and open the Admin from it.
 
 Full illustrated guide: **[English](docs/installation/README.md)** ·
-**[فارسی](docs/installation/README.fa.md)**
+**[فارسی](docs/installation/README.fa.md)** · First real installation checklist (Persian):
+**[Ubuntu 24.04](docs/installation/FIRST_INSTALL_UBUNTU_24.04.fa.md)**
 
 ### Existing servers
 

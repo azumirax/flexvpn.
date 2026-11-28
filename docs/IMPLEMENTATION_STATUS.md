@@ -1,6 +1,20 @@
 # Implementation status
 
-## Issue #98 — success reactions (free test, service ready, purchase, referral reward, ticket) — IMPLEMENTED on branch `claude/telegram-big-reactions-98-okh8hv`; PR open; not merged, not deployed
+## Public-release security audit (2026-11-28) — on branch `claude/flexvpn-security-audit-public-release-dqc7lh`; not merged; history rewrite awaiting owner approval
+
+Evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md) §7,
+[SECRET_SCANNING.md](SECRET_SCANNING.md). No migration, no business-logic change; no Q/F ID
+(release hygiene). The status headings below were corrected to the merges on `main`
+(PRs #85, #87, #88, #91, #92, #94, #97, #99).
+- Private test-panel hostname replaced by `panel.example.com` (`e2_live.py`, Phase 3-E.3
+  checkpoint); full-history rewrite verified locally, not yet pushed.
+- `Secret scan` workflow (gitleaks, full history + tree), exact-line exceptions only.
+- Next.js 16.4.6 and patched aiohttp/certifi/opentelemetry-api.
+- First-install guide: [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).
+- Not verified: anonymous clone (repository still private), a real Ubuntu 24.04 server install,
+  live Telegram, PasarGuard, SMS or payments.
+
+## Issue #98 — success reactions (free test, service ready, purchase, referral reward, ticket) — merged (PR #99, `9641d1c`); not deployed
 
 Evidence: `backend/tests/test_issue98_reactions.py` (mocked Telegram, real PostgreSQL); design
 and limits in [TELEGRAM_PRESENTATION.md](TELEGRAM_PRESENTATION.md#success-reactions-issue-98).
@@ -12,7 +26,7 @@ No migration, no new dependency, no business-logic change; no Q/F ID (UX refinem
 - Not verified live: whether Telegram accepts reactions on the bot's own messages in a private
   chat (four of the five targets), and how iOS/Android render the big animation.
 
-## Issue #95 stage 2 — ready notices, order history, Home title, Rich default, Home image — IMPLEMENTED on branch `claude/flexvpn-phase-two-msa4yd`; PR open; not merged, not deployed
+## Issue #95 stage 2 — ready notices, order history, Home title, Rich default, Home image — merged (PR #97, `7dfa4ce`); not deployed
 
 Evidence: `backend/tests/test_issue95_stage2.py`, `test_live_provisioning.py` (manual service).
 No migration, no new dependency.
@@ -46,7 +60,7 @@ Owner decisions recorded in spec §6.5. Evidence: `backend/tests/test_issue95_bo
   exit get «منوی اصلی»; admin text steps never end silently. IDs: Q01 (channel gate), Q15, Q31, Q43, Q46.
 - Not verified live (real Telegram clients, production data).
 
-## Issue #93 — zero internal-name leakage in visible output (spec §1.6) — IMPLEMENTED on branch `claude/issue-93-branding-audit-az9bpx`; PR open; not merged, not deployed
+## Issue #93 — zero internal-name leakage in visible output (spec §1.6) — merged (PR #94, `43acda3`); not deployed
 
 Owner directive of 2026-11-10 (P0). Audit and evidence: [P5_PART3_BRAND_AUDIT.md](P5_PART3_BRAND_AUDIT.md).
 - Confirmed leaks fixed at their source: Admin Brand page help/dialog copy; server-manager
@@ -72,7 +86,7 @@ Owner directive of 2026-11-10 (P0). Audit and evidence: [P5_PART3_BRAND_AUDIT.md
   (catalog, TestOffers, bank names, bot texts, templates, support/guides/channels, maintenance,
   broadcasts incl. the bot's copy preview). Tests: `test_issue93_exact_names.py`.
 
-## Bot Home image (Stage 6D) — owner-approved graphite design (spec §1.5) — IMPLEMENTED on branch; PR open for Issue #89; not merged, not deployed
+## Bot Home image (Stage 6D) — owner-approved graphite design (spec §1.5) — merged (PR #92, `de2cc27`); not deployed
 
 Owner request of 2026-11-10: implement the attached approved reference as the real Home image,
 text about 5–8% larger. Branch `claude/jolly-darwin-ojm3nz`.
@@ -101,7 +115,7 @@ text about 5–8% larger. Branch `claude/jolly-darwin-ojm3nz`.
   `docs/phase4a_dashboard_preview.svg` and `render_preview_svg` are the historical London Blue
   Phase 4A artifact: unused at runtime, kept frozen and labelled, not restyled.
 
-## Issue #89 — Stage 6B (Admin redesign and missing Stage 6 controls) — IMPLEMENTED on branch `claude/stage6b-admin-redesign`; PR open; not merged, not deployed
+## Issue #89 — Stage 6B (Admin redesign and missing Stage 6 controls) — merged (PR #91, `2d2cf4b`); not deployed
 
 Owner: first attempt (a recolour over the old layout) rejected on 2026-11-09; the new console
 direction approved at the design gate the same day, then the full rollout requested.
@@ -187,7 +201,7 @@ deploy). Branch `claude/flexvpn-ui-redesign-d1-d2-tyu63n`.
   the existing acknowledgement). Not done: Admin (Stage 6B, keeps its current look and digits),
   dynamic image (6D), real Telegram iOS/Android device checks (Stage 7).
 
-## Issue #84 — switch the installed bot to a different bot from the CLI — IMPLEMENTED on branch; not merged, not deployed
+## Issue #84 — switch the installed bot to a different bot from the CLI — merged (PR #88, `cf0965e`); not deployed
 
 Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a real server).
 - `sudo flexvpn bot switch-bot` (`scripts/installer/flexvpn_ops/cli.py`) and backend
@@ -206,7 +220,7 @@ Owner decision of 2026-11-09 (implementation + PR; no deploy and no switch on a 
   `backend/tests/test_customer_payment_sessions.py` (Mini App initData signed by the new bot).
 - Not covered: restoring a backup made before the switch brings back the previous bot identity.
 
-## Issue #86 — Stage 5.5 native bot UX refresh and referral notices — IMPLEMENTED on branch; not committed, not merged, not deployed
+## Issue #86 — Stage 5.5 native bot UX refresh and referral notices — merged (PR #87, squash `a682a3a`); not deployed
 
 Owner-approved Issue #86 plus the owner's clarifications of 2026-11-08 (spec §1.3). Q04/Q07/Q08/
 Q43/F13 (native RTL screens, few edited messages, official button styles, buy on top), Q15
@@ -252,7 +266,7 @@ prices, wallet, ledger, commission amounts, refunds, payments, PasarGuard or RBA
   the Rich preview on iOS/Android/Desktop and older clients); the previews are approximations,
   not client screenshots. The Rich default must stay off in production until that check.
 
-## Issue #83 — PasarGuard compatibility without a version lock — IMPLEMENTED on branch; not merged, not deployed
+## Issue #83 — PasarGuard compatibility without a version lock — merged (PR #85, `2a5f02c`); not deployed
 
 Owner requests of 2026-11-04 (implementation + PR, then the owner revision of the issue that
 replaces the version allowlist; no merge, deploy, production setting or production panel action).
