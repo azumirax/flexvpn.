@@ -130,3 +130,16 @@ def test_protected_scan_is_not_quadratic(unit):
     brand_guard.scrub(text, "Shop", html=True)
     brand_guard.scrub(text, "Shop")
     assert time.perf_counter() - started < 2.0
+
+
+@pytest.mark.parametrize("unit", ["<code", "<pre", "<code<pre", "<CODE x"])
+def test_block_openers_before_one_bracket_are_linear(unit):
+    """Many `<code`/`<pre` openers before a single `>`: each opener used to search for the
+    same `>` again (seconds at this size); one scan must stay far below that."""
+    text = unit * (2_400_000 // len(unit)) + "></code></pre>"
+    started = time.perf_counter()
+    blocks = brand_guard._blocks(text)
+    assert time.perf_counter() - started < 2.0
+    first = re.match(r"<(code|pre)", text, re.IGNORECASE).group(1).lower()
+    close = text.index(f"</{first}>") + len(f"</{first}>")
+    assert blocks.next(0) == (0, close)  # what the reference alternation matches first

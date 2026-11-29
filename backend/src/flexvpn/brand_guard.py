@@ -360,9 +360,14 @@ def _blocks(text: str) -> _Starts:
         closes[match.group(1).lower()].append(match.span())
     starts = {name: [start for start, _ in items] for name, items in closes.items()}
     blocks: list[tuple[int, int]] = []
+    gt = -1
     for match in _OPEN.finditer(text):
         name = match.group(1).lower()
-        gt = text.find(">", match.end())
+        if gt < match.end():
+            # openers come in order, so the first `>` after an earlier opener is still the
+            # first one after this opener while it lies past it: each character is scanned
+            # once, even for many openers before one `>`
+            gt = text.find(">", match.end())
         if gt < 0:
             break  # no later opening tag can be closed either
         index = bisect_left(starts[name], gt + 1)
