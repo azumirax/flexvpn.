@@ -80,7 +80,7 @@ def test_scrub_equals_the_reference_scrub():
 
 
 def _skeleton_hit(character: str) -> bool:
-    folded, _ = brand_guard.fold(character)
+    folded = brand_guard._fold_character(character)
     return "f" in folded or "ف" in folded
 
 
@@ -100,9 +100,23 @@ def test_pre_check_never_changes_a_result():
         fragment = bool(brand_guard.INTERNAL_FRAGMENT.search(folded))
         assert brand_guard.contains_internal(text) is word, text
         assert brand_guard.contains_internal(text, strict=True) is (word or fragment), text
-    clean = "سلام 👋 موجودی کیف پول: ۱۲۰٬۰۰۰ تومان — plan 50 GB, 30 days"
+    clean = "سلام 👋 موجودی شما: ۱۲۰٬۰۰۰ تومان — plan 50 GB, 30 days"
     assert not brand_guard.may_name(clean)
     assert brand_guard.scrub(clean, "Shop") is clean
+    persian = "موجودی کیف پول شما کافی است"  # «ف» passes the pre-check; the skeleton decides
+    assert brand_guard.may_name(persian) and not brand_guard.contains_internal(persian)
+    assert brand_guard.scrub(persian, "Shop") is persian
+
+
+def test_skeleton_and_table_equal_the_character_fold():
+    rng = random.Random(11)
+    for size in [1, 5, 30] * 400:
+        text = generated(rng, size) + "".join(chr(rng.randrange(0x20, 0x2FFFF)) for _ in range(5))
+        folded, origin = brand_guard.fold(text)
+        assert brand_guard.skeleton(text) == folded
+        expected = [index for index, c in enumerate(text) for _ in brand_guard._fold_character(c)]
+        assert origin == expected
+    assert len(brand_guard._TABLE) <= brand_guard._FoldTable.MAX
 
 
 @pytest.mark.parametrize(

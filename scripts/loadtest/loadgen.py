@@ -23,7 +23,6 @@ import hashlib
 import hmac
 import itertools
 import json
-import os
 import random
 import re
 import statistics
@@ -105,7 +104,9 @@ class MockTelegram:
             return self.ok(BOT)
         if method == "getchatmember":
             user_id = int(params.get("user_id", 0))
-            return self.ok({"status": "member", "user": {"id": user_id, "is_bot": False, "first_name": "c"}})
+            return self.ok(
+                {"status": "member", "user": {"id": user_id, "is_bot": False, "first_name": "c"}}
+            )
         if method in VISIBLE or method.startswith("edit"):
             return self.ok(self.visible(method, params))
         return self.ok(True)
@@ -120,7 +121,9 @@ class MockTelegram:
         if not self.updates:
             self.new.clear()
             try:
-                await asyncio.wait_for(self.new.wait(), timeout=min(float(params.get("timeout") or 0), 25))
+                await asyncio.wait_for(
+                    self.new.wait(), timeout=min(float(params.get("timeout") or 0), 25)
+                )
             except TimeoutError:
                 return []
         batch = self.updates[:100]
@@ -164,7 +167,12 @@ class MockTelegram:
         }
         if photo:
             message["photo"] = [
-                {"file_id": f"ph-{message_id}", "file_unique_id": f"u{message_id}", "width": 1, "height": 1}
+                {
+                    "file_id": f"ph-{message_id}",
+                    "file_unique_id": f"u{message_id}",
+                    "width": 1,
+                    "height": 1,
+                }
             ]
             message["caption"] = str(params.get("caption") or "")
         else:
@@ -185,7 +193,9 @@ class Stats:
 
 
 class Customer:
-    def __init__(self, tg: MockTelegram, telegram_id: int, token: str | None, args: Any, http: ClientSession) -> None:
+    def __init__(
+        self, tg: MockTelegram, telegram_id: int, token: str | None, args: Any, http: ClientSession
+    ) -> None:
         self.tg = tg
         self.id = telegram_id
         self.token = token
@@ -193,7 +203,13 @@ class Customer:
         self.http = http
         self.rng = random.Random(telegram_id)
         self.chat = tg.chat(telegram_id)
-        self.user = {"id": telegram_id, "is_bot": False, "first_name": "کاربر", "username": f"u{telegram_id}", "language_code": "fa"}
+        self.user = {
+            "id": telegram_id,
+            "is_bot": False,
+            "first_name": "کاربر",
+            "username": f"u{telegram_id}",
+            "language_code": "fa",
+        }
 
     async def _await_reply(self, update: dict[str, Any]) -> float | None:
         loop = asyncio.get_running_loop()
@@ -218,7 +234,9 @@ class Customer:
             "text": value,
         }
         if value.startswith("/"):
-            message["entities"] = [{"type": "bot_command", "offset": 0, "length": len(value.split()[0])}]
+            message["entities"] = [
+                {"type": "bot_command", "offset": 0, "length": len(value.split()[0])}
+            ]
         return await self._await_reply({"message": message})
 
     async def press(self, data: str) -> float | None:
@@ -247,7 +265,11 @@ class Customer:
         values = {
             "auth_date": str(int(time.time())),
             "query_id": f"q-{self.id}-{time.time_ns()}",
-            "user": json.dumps({"id": self.id, "first_name": "کاربر", "username": f"u{self.id}"}, ensure_ascii=False, separators=(",", ":")),
+            "user": json.dumps(
+                {"id": self.id, "first_name": "کاربر", "username": f"u{self.id}"},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ),
         }
         check = "\n".join(f"{k}={values[k]}" for k in sorted(values))
         secret = hmac.new(b"WebAppData", self.args.bot_token.encode(), hashlib.sha256).digest()
@@ -327,14 +349,31 @@ class Sampler:
 
     def __init__(self, project: str) -> None:
         ids = subprocess.run(
-            ["docker", "ps", "-q", "--no-trunc", "--filter", f"label=com.docker.compose.project={project}"],
-            capture_output=True, text=True, check=True,
+            [
+                "docker",
+                "ps",
+                "-q",
+                "--no-trunc",
+                "--filter",
+                f"label=com.docker.compose.project={project}",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.split()
         self.names: dict[str, str] = {}
         for cid in ids:
             name = subprocess.run(
-                ["docker", "inspect", "-f", '{{index .Config.Labels "com.docker.compose.service"}}', cid],
-                capture_output=True, text=True, check=True,
+                [
+                    "docker",
+                    "inspect",
+                    "-f",
+                    '{{index .Config.Labels "com.docker.compose.service"}}',
+                    cid,
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
             ).stdout.strip()
             self.names[cid] = name
         self.samples: list[dict[str, Any]] = []
@@ -352,7 +391,10 @@ class Sampler:
                 cpu = int(self._read(f"/sys/fs/cgroup/cpuacct/docker/{cid}/cpuacct.usage"))
                 usage = int(self._read(f"/sys/fs/cgroup/memory/docker/{cid}/memory.usage_in_bytes"))
                 stat = dict(
-                    line.split() for line in self._read(f"/sys/fs/cgroup/memory/docker/{cid}/memory.stat").splitlines()
+                    line.split()
+                    for line in self._read(
+                        f"/sys/fs/cgroup/memory/docker/{cid}/memory.stat"
+                    ).splitlines()
                 )
                 inactive = int(stat.get("total_inactive_file", 0))
             except OSError:
@@ -377,7 +419,9 @@ def percentile(values: list[float], p: float) -> float | None:
     return ordered[lo] + (ordered[hi] - ordered[lo]) * (k - lo)
 
 
-def summarize(samples: list[dict[str, Any]], stats: Stats, seconds: float, cores: int) -> dict[str, Any]:
+def summarize(
+    samples: list[dict[str, Any]], stats: Stats, seconds: float, cores: int
+) -> dict[str, Any]:
     first, last = samples[0], samples[-1]
     span = last["t"] - first["t"]
     per: dict[str, Any] = {}
@@ -387,7 +431,7 @@ def summarize(samples: list[dict[str, Any]], stats: Stats, seconds: float, cores
         cpu_s = (last["cpu"][name] - first["cpu"][name]) / 1e9
         rates = [
             (b["cpu"][name] - a["cpu"][name]) / 1e9 / (b["t"] - a["t"]) * 100
-            for a, b in zip(samples, samples[1:])
+            for a, b in zip(samples, samples[1:], strict=False)
             if name in a["cpu"] and name in b["cpu"] and b["t"] > a["t"]
         ]
         mems = [s["mem"][name] for s in samples if name in s["mem"]]
@@ -401,7 +445,7 @@ def summarize(samples: list[dict[str, Any]], stats: Stats, seconds: float, cores
     totals = [sum(s["cpu"].values()) for s in samples]
     total_rates = [
         (b - a) / 1e9 / (samples[i + 1]["t"] - samples[i]["t"]) * 100
-        for i, (a, b) in enumerate(zip(totals, totals[1:]))
+        for i, (a, b) in enumerate(zip(totals, totals[1:], strict=False))
     ]
     mem_totals = [sum(s["mem"].values()) for s in samples]
     all_lat = [x for v in stats.latencies.values() for x in v]
@@ -431,7 +475,11 @@ def summarize(samples: list[dict[str, Any]], stats: Stats, seconds: float, cores
             "p99": round((percentile(all_lat, 0.99) or 0) * 1000, 1),
         },
         "per_action": {
-            a: {"n": len(v), "p50_ms": round((percentile(v, 0.5) or 0) * 1000, 1), "p95_ms": round((percentile(v, 0.95) or 0) * 1000, 1)}
+            a: {
+                "n": len(v),
+                "p50_ms": round((percentile(v, 0.5) or 0) * 1000, 1),
+                "p95_ms": round((percentile(v, 0.95) or 0) * 1000, 1),
+            }
             for a, v in sorted(stats.latencies.items())
         },
         "failures": stats.failures,
@@ -445,7 +493,9 @@ def counters(directory: Path) -> dict[str, Any]:
             data = json.loads(path.read_text())
         except ValueError:
             continue
-        service = total.setdefault(data["service"], {"brand_guard_cpu_ns": 0, "sql_statements": 0, "counts": {}})
+        service = total.setdefault(
+            data["service"], {"brand_guard_cpu_ns": 0, "sql_statements": 0, "counts": {}}
+        )
         service["brand_guard_cpu_ns"] += data["brand_guard_cpu_ns"]
         service["sql_statements"] += data["sql_statements"]
         for key, value in data["counts"].items():
@@ -458,7 +508,9 @@ def diff_counters(before: dict[str, Any], after: dict[str, Any]) -> dict[str, An
     for service, data in after.items():
         old = before.get(service, {"brand_guard_cpu_ns": 0, "sql_statements": 0, "counts": {}})
         out[service] = {
-            "brand_guard_cpu_ms": round((data["brand_guard_cpu_ns"] - old["brand_guard_cpu_ns"]) / 1e6, 1),
+            "brand_guard_cpu_ms": round(
+                (data["brand_guard_cpu_ns"] - old["brand_guard_cpu_ns"]) / 1e6, 1
+            ),
             "sql_statements": data["sql_statements"] - old["sql_statements"],
             "counts": {
                 k: v - old["counts"].get(k, 0)
@@ -499,7 +551,10 @@ async def main() -> None:
     if args.serve_only:
         await asyncio.Event().wait()
     sampler = Sampler(args.project)
-    results: dict[str, Any] = {"args": {k: v for k, v in vars(args).items() if k != "bot_token"}, "runs": []}
+    results: dict[str, Any] = {
+        "args": {k: v for k, v in vars(args).items() if k != "bot_token"},
+        "runs": [],
+    }
     ids = sorted(int(k) for k in seeded)
     async with ClientSession(timeout=ClientTimeout(total=args.timeout)) as http:
         for level in [int(x) for x in args.users.split(",")]:
@@ -533,12 +588,13 @@ async def main() -> None:
                     summary["counters"] = diff_counters(before, after)
                 results["runs"].append(summary)
                 Path(args.out).write_text(json.dumps(results, indent=1, ensure_ascii=False))
-                t = summary["total"]
+                t, lat = summary["total"], summary["latency_ms"]
                 print(
-                    f"users={level} rep={repeat} ok={summary['requests_ok']} fail={summary['requests_failed']} "
-                    f"rps={summary['rps']} cpu={t['cpu_mean_pct_of_one_core']}% cpu_ms/req={t['cpu_ms_per_ok_request']} "
-                    f"mem={t['mem_mean_mib']}MiB p50={summary['latency_ms']['p50']} p95={summary['latency_ms']['p95']} "
-                    f"p99={summary['latency_ms']['p99']}",
+                    f"users={level} rep={repeat} ok={summary['requests_ok']} "
+                    f"fail={summary['requests_failed']} rps={summary['rps']} "
+                    f"cpu={t['cpu_mean_pct_of_one_core']}% cpu_ms/req={t['cpu_ms_per_ok_request']} "
+                    f"mem={t['mem_mean_mib']}MiB p50={lat['p50']} p95={lat['p95']} "
+                    f"p99={lat['p99']}",
                     flush=True,
                 )
                 await asyncio.sleep(5)  # idle gap between runs

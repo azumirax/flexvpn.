@@ -112,27 +112,55 @@ def may_name(text: str) -> bool:
     return not TRIGGERS.isdisjoint(text)
 
 
+def _fold_character(character: str) -> str:
+    if character in _DROPPED or unicodedata.category(character) == "Cf":
+        return ""
+    out: list[str] = []
+    for part in unicodedata.normalize("NFKD", character):
+        if unicodedata.category(part) in ("Mn", "Me"):
+            continue
+        for lowered in part.casefold():
+            out.append(_LOOKALIKE.get(lowered, lowered))
+    return "".join(out)
+
+
+class _FoldTable(dict[int, str]):
+    """`str.translate` table of `_fold_character`, filled on first use of each character.
+
+    `fold` maps every character on its own, so the skeleton is `text.translate(_TABLE)` (C
+    speed). Bounded: past MAX entries a character is folded each time and not stored."""
+
+    MAX = 8192
+
+    def __missing__(self, code: int) -> str:
+        value = _fold_character(chr(code))
+        if len(self) < self.MAX:
+            self[code] = value
+        return value
+
+
+_TABLE = _FoldTable()
+
+
+def skeleton(text: str) -> str:
+    """The comparison skeleton alone (`fold(text)[0]`), without the origin positions."""
+    return text.translate(_TABLE)
+
+
 def fold(text: str) -> tuple[str, list[int]]:
     """Comparison skeleton of `text` and, per skeleton character, its index in `text`."""
     out: list[str] = []
     origin: list[int] = []
     for index, character in enumerate(text):
-        if character in _DROPPED or unicodedata.category(character) == "Cf":
-            continue
-        for part in unicodedata.normalize("NFKD", character):
-            if unicodedata.category(part) in ("Mn", "Me"):
-                continue
-            for lowered in part.casefold():
-                folded = _LOOKALIKE.get(lowered, lowered)
-                for item in folded:
-                    out.append(item)
-                    origin.append(index)
+        folded = _TABLE[ord(character)]
+        out.append(folded)
+        origin.extend([index] * len(folded))
     return "".join(out), origin
 
 
 def _spans(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
-    if not may_name(text):
-        return []
+    if not may_name(text) or pattern.search(skeleton(text)) is None:
+        return []  # the common case: no match, so no origin positions are needed
     folded, origin = fold(text)
     spans: list[tuple[int, int]] = []
     for match in pattern.finditer(folded):
@@ -150,7 +178,7 @@ def contains_internal(text: str | None, *, strict: bool = False) -> bool:
     """Whether `text` names the project (as a word; `strict` also catches any fragment)."""
     if not text or not may_name(text):
         return False
-    folded, _ = fold(text)
+    folded = skeleton(text)
     if INTERNAL_NAME.search(folded):
         return True
     return bool(strict and INTERNAL_FRAGMENT.search(folded))
@@ -397,7 +425,7 @@ def clean_name(name: str | None, brand: str | None) -> str | None:
     if not contains_internal(name):
         return name
     shown = configured_brand(brand)
-    cleaned = " ".join(_replace(name, f" {shown} " if shown else " ", None).split())
+    cleaned = " ".join(_replace(name, f" {shown} " if shown else " ", ()).split())
     cleaned = cleaned.strip(_EDGE)
     if not cleaned or not any(unicodedata.category(c)[0] in "LN" for c in cleaned):
         return shown

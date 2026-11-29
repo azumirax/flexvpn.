@@ -9,9 +9,10 @@ Run against a disposable `_test` database of the benchmark stack (never a real i
 It reuses the repository's own fixtures (installation, catalog, provider mapping, wallets,
 orders and payment attempts through the domain functions), then adds BENCH_LOAD_USERS
 customers with Telegram identities: the first BENCH_PAYMENT_USERS get one open card payment
-attempt, the others a funded wallet and an unpaid order; everyone has one active service. BENCH_OUT receives `bootstrap.json` (synthetic token),
-`users.json` (Telegram id -> checkout token), `ids.json` (fixture ids) and `private/` (the encrypted transfer details
-the API reads). The database keeps the data after the test (fixtures truncate on setup only).
+attempt, the others a funded wallet and an unpaid order; everyone has one active service.
+BENCH_OUT receives `bootstrap.json` (synthetic token), `users.json` (Telegram id -> checkout
+token), `ids.json` (fixture ids) and `private/` (the encrypted transfer details the API reads).
+The database keeps the data after the test (fixtures truncate on setup only).
 """
 
 import json
@@ -67,7 +68,9 @@ def test_seed_load_benchmark(engine, phase2_owner, phase_data, data, bootstrap_c
             session, phase2_owner.principal, BankInput(key="synthetic", name="Test Bank")
         )
         # A long window keeps the seeded attempts open for the whole benchmark.
-        publish_policy(session, phase2_owner.principal, PaymentPolicyInput(window_seconds=7 * 86400))
+        publish_policy(
+            session, phase2_owner.principal, PaymentPolicyInput(window_seconds=7 * 86400)
+        )
         create_destination(
             session,
             phase2_owner.principal,

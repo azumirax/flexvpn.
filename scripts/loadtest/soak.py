@@ -64,7 +64,8 @@ def system_sample(sampler: Sampler, log_marks: dict[str, str]) -> dict[str, Any]
     db = "docker compose -p fvbench exec -T db psql -U flexvpn -d flexvpn_test -Atc"
     query = (
         "select (select count(*) from pg_stat_activity where datname='flexvpn_test'),"
-        "(select count(*) from pg_stat_activity where datname='flexvpn_test' and state like 'idle in%'),"
+        "(select count(*) from pg_stat_activity where datname='flexvpn_test'"
+        " and state like 'idle in%'),"
         "pg_database_size('flexvpn_test'),"
         "(select coalesce(max(extract(epoch from now()-xact_start)),0) from pg_stat_activity "
         "where datname='flexvpn_test' and xact_start is not null)"
@@ -82,7 +83,9 @@ def system_sample(sampler: Sampler, log_marks: dict[str, str]) -> dict[str, Any]
         line.split(":", 1) for line in info.splitlines() if ":" in line and not line.startswith("#")
     )
     keys = sh("docker", "compose", "-p", PROJECT, "exec", "-T", "redis", "redis-cli", "DBSIZE")
-    queue = sh("docker", "compose", "-p", PROJECT, "exec", "-T", "redis", "redis-cli", "LLEN", "celery")
+    queue = sh(
+        "docker", "compose", "-p", PROJECT, "exec", "-T", "redis", "redis-cli", "LLEN", "celery"
+    )
     out["redis"] = {
         "used_memory": int(fields.get("used_memory", "0").strip() or 0),
         "keys": int(keys or 0),
@@ -97,17 +100,23 @@ def system_sample(sampler: Sampler, log_marks: dict[str, str]) -> dict[str, Any]
         since = log_marks.get(name)
         logs = subprocess.run(
             ["docker", "logs", "--since", since, cid] if since else ["docker", "logs", cid],
-            capture_output=True, text=True, check=False,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         text = logs.stdout + logs.stderr
         errors[name] = sum(
-            1 for line in text.splitlines() if "ERROR" in line or "Traceback" in line or "CRITICAL" in line
+            1
+            for line in text.splitlines()
+            if "ERROR" in line or "Traceback" in line or "CRITICAL" in line
         )
         log_marks[name] = str(int(row["t"]))
     out["log_errors"] = errors
     volumes = {}
     for volume in ("postgres", "redis", "private-files", "backups"):
-        size = sh("docker", "run", "--rm", "-v", f"{PROJECT}_{volume}:/v:ro", "alpine", "du", "-sb", "/v")
+        size = sh(
+            "docker", "run", "--rm", "-v", f"{PROJECT}_{volume}:/v:ro", "alpine", "du", "-sb", "/v"
+        )
         volumes[volume] = int(size.split()[0]) if size else None
     out["volumes"] = volumes
     return out
@@ -195,7 +204,7 @@ async def main() -> None:
                     active.pop(telegram_id)[1].set()
             print(f"stage {index}: {target} users for {minutes} min", flush=True)
             await asyncio.sleep(float(minutes) * 60)
-        for task, stop in active.values():
+        for _task, stop in active.values():
             stop.set()
         stage.update(users=0, name="idle")
         print(f"idle for {args.idle} min", flush=True)

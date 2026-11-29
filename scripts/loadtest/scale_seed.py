@@ -72,7 +72,9 @@ def main() -> None:
     ranges = [(a, min(a + step, args.last)) for a in range(args.first, args.last, step)]
     started = time.perf_counter()
     with ProcessPoolExecutor(args.processes) as pool:
-        done = sum(pool.map(_work, *zip(*[(args.url, args.ids, a, b) for a, b in ranges])))
+        done = sum(
+            pool.map(_work, *zip(*[(args.url, args.ids, a, b) for a, b in ranges], strict=True))
+        )
     print(f"added {done} customers in {time.perf_counter() - started:.0f}s")
 
 
