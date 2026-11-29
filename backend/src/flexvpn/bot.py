@@ -22,6 +22,7 @@ from flexvpn.telegram_bot.middleware import (
     TrustedIdentityMiddleware,
 )
 from flexvpn.telegram_bot.presentation import PresentationMiddleware
+from flexvpn.telegram_bot.response_types import pin_response_types
 from flexvpn.telegram_bot.routers import build_router
 from flexvpn.telegram_bot.ui import configure_cleanup
 from flexvpn.telegram_bot.visible_guard import database_brand, install
@@ -59,6 +60,7 @@ async def run(config: BootstrapConfig, settings: Settings) -> None:
         pool_timeout=10,
         connect_args={"connect_timeout": 10},
     )
+    pin_response_types()  # every Bot API reply is validated without rebuilding its model
     bot = Bot(
         token=config.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
