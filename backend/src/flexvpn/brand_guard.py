@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from html import escape
 from typing import Any
 
@@ -91,15 +92,59 @@ INTERNAL_NAME = re.compile(
 # Any fragment, for audits and for validating new input ("FlexVPNBot", "Flexi", "رفلکس").
 INTERNAL_FRAGMENT = re.compile(rf"{_LATIN_PART}|{_PERSIAN_STEM}")
 
-# Never rewritten: changing them would break a link, address, username or markup.
-_URL = r"(?:[a-z][a-z0-9+.\-]*://|www\.|t\.me/|telegram\.me/)[^\s<>\"']+"
-_EMAIL = r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+"
-_HANDLE = r"(?<![\w@])@[A-Za-z0-9_]{3,32}"
-PROTECTED_PLAIN = re.compile(rf"{_URL}|{_EMAIL}|{_HANDLE}", re.IGNORECASE)
-PROTECTED_HTML = re.compile(
-    rf"<(code|pre)\b[^>]*>.*?</\1\s*>|<[^>]*>|{_URL}|{_EMAIL}|{_HANDLE}",
-    re.IGNORECASE | re.DOTALL,
+# Every character whose `fold` contains "f" or "ف": each pattern above starts with one of the two
+# and `fold` maps characters one by one, so a text without any of these cannot name the project
+# and skips folding and matching (most visible text). Generated from the whole Unicode range;
+# `test_trigger_characters_cover_unicode` recomputes it, so a Unicode update cannot go unnoticed.
+TRIGGERS = frozenset(
+    "FfƑƒϜϝفᶠḞḟ℉ℱ℻⒡Ⓕⓕ"
+    "㎊㎋㎌㎙ꟳﬀﬁﬂﬃﬄﰭﰮﰯﰰﰱ"
+    "ﰲﱼﱽﲾﲿﳀﳁﵼﵽﷁﻑﻒﻓﻔＦ"
+    "ｆ\U0001d405\U0001d41f\U0001d439\U0001d453\U0001d46d\U0001d487\U0001d4bb\U0001d4d5"
+    "\U0001d4ef\U0001d509\U0001d523\U0001d53d\U0001d557\U0001d571\U0001d58b\U0001d5a5\U0001d5bf"
+    "\U0001d5d9\U0001d5f3\U0001d60d\U0001d627\U0001d641\U0001d65b\U0001d675\U0001d68f\U0001d7ca"
+    "\U0001d7cb\U0001ee10\U0001ee30\U0001ee70\U0001ee90\U0001eeb0\U0001f115\U0001f135"
 )
+
+
+def may_name(text: str) -> bool:
+    """False when `text` certainly does not name the project (no character folds to f/ف)."""
+    return not TRIGGERS.isdisjoint(text)
+
+
+def _fold_character(character: str) -> str:
+    if character in _DROPPED or unicodedata.category(character) == "Cf":
+        return ""
+    out: list[str] = []
+    for part in unicodedata.normalize("NFKD", character):
+        if unicodedata.category(part) in ("Mn", "Me"):
+            continue
+        for lowered in part.casefold():
+            out.append(_LOOKALIKE.get(lowered, lowered))
+    return "".join(out)
+
+
+class _FoldTable(dict[int, str]):
+    """`str.translate` table of `_fold_character`, filled on first use of each character.
+
+    `fold` maps every character on its own, so the skeleton is `text.translate(_TABLE)` (C
+    speed). Bounded: past MAX entries a character is folded each time and not stored."""
+
+    MAX = 8192
+
+    def __missing__(self, code: int) -> str:
+        value = _fold_character(chr(code))
+        if len(self) < self.MAX:
+            self[code] = value
+        return value
+
+
+_TABLE = _FoldTable()
+
+
+def skeleton(text: str) -> str:
+    """The comparison skeleton alone (`fold(text)[0]`), without the origin positions."""
+    return text.translate(_TABLE)
 
 
 def fold(text: str) -> tuple[str, list[int]]:
@@ -107,20 +152,15 @@ def fold(text: str) -> tuple[str, list[int]]:
     out: list[str] = []
     origin: list[int] = []
     for index, character in enumerate(text):
-        if character in _DROPPED or unicodedata.category(character) == "Cf":
-            continue
-        for part in unicodedata.normalize("NFKD", character):
-            if unicodedata.category(part) in ("Mn", "Me"):
-                continue
-            for lowered in part.casefold():
-                folded = _LOOKALIKE.get(lowered, lowered)
-                for item in folded:
-                    out.append(item)
-                    origin.append(index)
+        folded = _TABLE[ord(character)]
+        out.append(folded)
+        origin.extend([index] * len(folded))
     return "".join(out), origin
 
 
 def _spans(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
+    if not may_name(text) or pattern.search(skeleton(text)) is None:
+        return []  # the common case: no match, so no origin positions are needed
     folded, origin = fold(text)
     spans: list[tuple[int, int]] = []
     for match in pattern.finditer(folded):
@@ -136,9 +176,9 @@ def _spans(text: str, pattern: re.Pattern[str]) -> list[tuple[int, int]]:
 
 def contains_internal(text: str | None, *, strict: bool = False) -> bool:
     """Whether `text` names the project (as a word; `strict` also catches any fragment)."""
-    if not text:
+    if not text or not may_name(text):
         return False
-    folded, _ = fold(text)
+    folded = skeleton(text)
     if INTERNAL_NAME.search(folded):
         return True
     return bool(strict and INTERNAL_FRAGMENT.search(folded))
@@ -174,15 +214,18 @@ def display_brand(name: str | None) -> str:
     return configured_brand(name) or NEUTRAL_BRAND
 
 
-def _replace(text: str, replacement: str, protected: re.Pattern[str] | None) -> str:
+def _replace(text: str, replacement: str, protect: tuple[str, ...]) -> str:
     spans = _spans(text, INTERNAL_NAME)
     if not spans:
         return text
-    guarded = [match.span() for match in protected.finditer(text)] if protected else []
+    guarded = protected_spans(text, protect)
     parts: list[str] = []
     last = 0
+    index = 0  # both lists are sorted: one merge pass instead of comparing every pair
     for start, end in spans:
-        if start < last or any(start < g_end and g_start < end for g_start, g_end in guarded):
+        while index < len(guarded) and guarded[index][1] <= start:
+            index += 1
+        if start < last or (index < len(guarded) and guarded[index][0] < end):
             continue
         parts.append(text[last:start])
         parts.append(replacement)
@@ -196,13 +239,179 @@ def scrub(text: str, replacement: str = NEUTRAL_BRAND, *, html: bool = False) ->
     if not text:
         return text
     if html:
-        return _replace(text, escape(replacement, quote=False), PROTECTED_HTML)
-    return _replace(text, replacement, PROTECTED_PLAIN)
+        return _replace(text, escape(replacement, quote=False), PROTECT_HTML)
+    return _replace(text, replacement, PROTECT_PLAIN)
 
 
 def replace_everywhere(text: str, replacement: str) -> str:
     """Owner-confirmed rewrite of stored text (also inside handles; links stay untouched)."""
-    return _replace(text, replacement, re.compile(_URL, re.IGNORECASE))
+    return _replace(text, replacement, ("url",))
+
+
+# Never rewritten: changing them would break a link, address, username or markup. These are
+# the spans of the leftmost-first alternation, in this order (`re.IGNORECASE`, HTML adds the first
+# two with `re.DOTALL`):
+#   <(code|pre)\b[^>]*>.*?</\1\s*>  |  <[^>]*>  |
+#   (?:[a-z][a-z0-9+.\-]*://|www\.|t\.me/|telegram\.me/)[^\s<>"']+  |
+#   [\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+  |  (?<![\w@])@[A-Za-z0-9_]{3,32}
+# That expression, run as one regular expression, retries its unbounded parts from every start
+# position and is quadratic on long runs ("aaaa…", "<<<<…", "a.a.a.…"). `protected_spans` finds
+# the same spans in O(n log n): every piece below is a bounded or a run-at-once pattern, and
+# where an alternative can start is looked up instead of retried.
+PROTECT_PLAIN = ("url", "email", "handle")
+PROTECT_HTML = ("block", "tag", "url", "email", "handle")
+_RUN = re.compile(r"[^\s<>\"']+")  # a URL ends where this run ends
+_RUN_CHAR = re.compile(r"[^\s<>\"']")
+_SCHEME_RUN = re.compile(r"[a-z0-9+.\-]+", re.IGNORECASE)
+_SCHEME_START = re.compile(r"[a-z]", re.IGNORECASE)
+_FIXED = re.compile(r"(?=(?:www\.|t\.me/|telegram\.me/))", re.IGNORECASE)
+_FIXED_AT = re.compile(r"www\.|t\.me/|telegram\.me/", re.IGNORECASE)
+_LOCAL_RUN = re.compile(r"[\w.+\-]+", re.IGNORECASE)
+_DOMAIN = re.compile(r"@[\w\-]+(?:\.[\w\-]+)+", re.IGNORECASE)
+_HANDLE = re.compile(r"(?<![\w@])@[A-Za-z0-9_]{3,32}", re.IGNORECASE)
+_OPEN = re.compile(r"<(code|pre)\b", re.IGNORECASE)
+_CLOSE = re.compile(r"</(code|pre)\s*>", re.IGNORECASE)
+
+
+class _Starts:
+    """Sorted candidate (start, end) pairs; `next(pos)` is the first with start >= pos."""
+
+    def __init__(self, items: list[tuple[int, int]]) -> None:
+        self.items = items
+        self.keys = [start for start, _ in items]
+
+    def next(self, pos: int) -> tuple[int, int] | None:
+        index = bisect_left(self.keys, pos)
+        return self.items[index] if index < len(self.items) else None
+
+
+class _Runs:
+    """Runs (first, stop, end): a match may start anywhere in [first, stop) and ends at `end`."""
+
+    def __init__(self, items: list[tuple[int, int, int]]) -> None:
+        self.items = items
+        self.stops = [stop for _, stop, _ in items]
+
+    def next(self, pos: int) -> tuple[int, int] | None:
+        index = bisect_right(self.stops, pos)
+        if index == len(self.items):
+            return None
+        first, _, end = self.items[index]
+        return max(first, pos), end
+
+
+def _url(text: str) -> tuple[_Starts, _Runs]:
+    run_ends = [(m.start(), m.end()) for m in _RUN.finditer(text)]
+    run_starts = [start for start, _ in run_ends]
+
+    def run_end(position: int) -> int:
+        return run_ends[bisect_right(run_starts, position) - 1][1]
+
+    def has_tail(position: int) -> bool:
+        return _RUN_CHAR.match(text, position) is not None
+
+    fixed: list[tuple[int, int]] = []
+    for match in _FIXED.finditer(text):
+        prefix = _FIXED_AT.match(text, match.start())
+        if prefix is not None and has_tail(prefix.end()):
+            fixed.append((match.start(), run_end(match.start())))
+    letters = [m.start() for m in _SCHEME_START.finditer(text)]
+    scheme: list[tuple[int, int, int]] = []
+    for run in _SCHEME_RUN.finditer(text):
+        stop = run.end()
+        if text.startswith("://", stop) and has_tail(stop + 3):
+            # Any letter of the run can start the scheme; split the run at its first letter.
+            index = bisect_left(letters, run.start())
+            if index < len(letters) and letters[index] < stop:
+                scheme.append((letters[index], stop, run_end(stop)))
+    return _Starts(fixed), _SchemeRuns(scheme, letters)
+
+
+class _SchemeRuns(_Runs):
+    """A scheme starts at a letter (`[a-z]`), not at any character of its run."""
+
+    def __init__(self, items: list[tuple[int, int, int]], letters: list[int]) -> None:
+        super().__init__(items)
+        self.letters = letters
+
+    def next(self, pos: int) -> tuple[int, int] | None:
+        index = bisect_right(self.stops, pos)
+        while index < len(self.items):
+            first, stop, end = self.items[index]
+            letter = bisect_left(self.letters, max(first, pos))
+            if letter < len(self.letters) and self.letters[letter] < stop:
+                return self.letters[letter], end
+            index += 1
+        return None
+
+
+def _email(text: str) -> _Runs:
+    runs: list[tuple[int, int, int]] = []
+    for run in _LOCAL_RUN.finditer(text):
+        domain = _DOMAIN.match(text, run.end())
+        if domain is not None:
+            runs.append((run.start(), run.end(), domain.end()))
+    return _Runs(runs)
+
+
+def _blocks(text: str) -> _Starts:
+    closes: dict[str, list[tuple[int, int]]] = {"code": [], "pre": []}
+    for match in _CLOSE.finditer(text):
+        closes[match.group(1).lower()].append(match.span())
+    starts = {name: [start for start, _ in items] for name, items in closes.items()}
+    blocks: list[tuple[int, int]] = []
+    for match in _OPEN.finditer(text):
+        name = match.group(1).lower()
+        gt = text.find(">", match.end())
+        if gt < 0:
+            break  # no later opening tag can be closed either
+        index = bisect_left(starts[name], gt + 1)
+        if index < len(starts[name]):
+            blocks.append((match.start(), closes[name][index][1]))
+    return _Starts(blocks)
+
+
+def _tags(text: str) -> _Starts:
+    tags: list[tuple[int, int]] = []
+    gt = -1
+    for index, character in enumerate(text):
+        if character == "<":
+            if gt <= index:
+                gt = text.find(">", index + 1)
+                if gt < 0:
+                    break
+            tags.append((index, gt + 1))
+    return _Starts(tags)
+
+
+def protected_spans(text: str, kinds: tuple[str, ...]) -> list[tuple[int, int]]:
+    """Spans of links, e-mail addresses, @usernames (and with HTML, tags and code blocks), as
+    the leftmost-first alternation described above finds them."""
+    finders: list[Any] = []
+    for kind in kinds:
+        if kind == "url":
+            finders.extend(_url(text))  # one alternative: either prefix form ends the same
+        elif kind == "email":
+            finders.append(_email(text))
+        elif kind == "handle":
+            finders.append(_Starts([m.span() for m in _HANDLE.finditer(text)]))
+        elif kind == "block":
+            finders.append(_blocks(text))
+        elif kind == "tag":
+            finders.append(_tags(text))
+    spans: list[tuple[int, int]] = []
+    pos = 0
+    while pos < len(text):
+        best: tuple[int, int] | None = None
+        for finder in finders:
+            found = finder.next(pos)
+            if found is not None and (best is None or found[0] < best[0]):
+                best = found  # equal starts keep the earlier alternative
+        if best is None:
+            break
+        spans.append(best)
+        pos = best[1]
+    return spans
 
 
 _EDGE = " \t\n-–—|:·،,"
@@ -216,7 +425,7 @@ def clean_name(name: str | None, brand: str | None) -> str | None:
     if not contains_internal(name):
         return name
     shown = configured_brand(brand)
-    cleaned = " ".join(_replace(name, f" {shown} " if shown else " ", None).split())
+    cleaned = " ".join(_replace(name, f" {shown} " if shown else " ", ()).split())
     cleaned = cleaned.strip(_EDGE)
     if not cleaned or not any(unicodedata.category(c)[0] in "LN" for c in cleaned):
         return shown

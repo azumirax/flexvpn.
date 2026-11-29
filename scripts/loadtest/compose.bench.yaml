@@ -1,0 +1,85 @@
+# Benchmark override for the repository's compose.yaml (see README.md). Disposable project
+# `fvbench` only: own volumes, loopback ports, synthetic `flexvpn_test` database, mock Telegram.
+# The stack is pinned to CPUs ${BENCH_STACK_CPUS}; the load generator runs on the remaining CPU.
+x-bench-backend: &bench-backend
+  image: "fvbench-backend:${BENCH_TAG:?set BENCH_TAG}"
+  pull_policy: never
+  cpuset: "${BENCH_STACK_CPUS:-0-2}"
+  restart: unless-stopped
+  extra_hosts: ["host.docker.internal:host-gateway"]
+
+x-bench-env: &bench-env
+  FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@db:5432/flexvpn_test
+  FLEXVPN_REDIS_URL: redis://redis:6379/0
+  FLEXVPN_CONFIG_FILE: /run/flexvpn/bootstrap.json
+  FLEXVPN_PRIVATE_STORAGE_ROOT: /var/lib/flexvpn/private
+  FLEXVPN_BACKUP_ROOT: /var/lib/flexvpn/backups
+  PYTHONPATH: /bench
+  BENCH_COUNT: "${BENCH_COUNT:-0}"
+  BENCH_OUT_DIR: /bench-out
+
+services:
+  db:
+    cpuset: "${BENCH_STACK_CPUS:-0-2}"
+    ports: !override ["127.0.0.1:55432:5432"]
+    restart: unless-stopped
+  redis:
+    cpuset: "${BENCH_STACK_CPUS:-0-2}"
+    ports: !override ["127.0.0.1:56379:6379"]
+    restart: unless-stopped
+  migrate:
+    <<: *bench-backend
+    restart: "no"
+    environment: {<<: *bench-env, BENCH_SERVICE: migrate}
+  api:
+    <<: *bench-backend
+    environment:
+      <<: *bench-env
+      BENCH_SERVICE: api
+      FLEXVPN_ADMIN_SESSION_ORIGINS: '["https://admin.example.test"]'
+    ports: !override ["127.0.0.1:18000:8000"]
+    volumes: !override
+      - "private-files:/var/lib/flexvpn/private"
+      - "backups:/var/lib/flexvpn/backups"
+      - "${BENCH_DATA:?}/bootstrap.json:/run/flexvpn/bootstrap.json:ro"
+      - "${BENCH_HARNESS:?}:/bench:ro"
+      - "${BENCH_RESULTS:?}/counters:/bench-out"
+  worker:
+    <<: *bench-backend
+    environment: {<<: *bench-env, BENCH_SERVICE: worker}
+    volumes: !override
+      - "private-files:/var/lib/flexvpn/private"
+      - "backups:/var/lib/flexvpn/backups"
+      - "${BENCH_DATA:?}/bootstrap.json:/run/flexvpn/bootstrap.json:ro"
+      - "${BENCH_HARNESS:?}:/bench:ro"
+      - "${BENCH_RESULTS:?}/counters:/bench-out"
+  ops:
+    <<: *bench-backend
+    environment: {<<: *bench-env, BENCH_SERVICE: ops, FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "0"}
+    volumes: !override
+      - "${BENCH_HARNESS:?}:/bench:ro"
+      - "${BENCH_RESULTS:?}/counters:/bench-out"
+  bot:
+    <<: *bench-backend
+    profiles: !reset []
+    environment:
+      <<: *bench-env
+      BENCH_SERVICE: bot
+      BENCH_TELEGRAM_BASE: http://host.docker.internal:18081
+    volumes: !override
+      - "private-files:/var/lib/flexvpn/private"
+      - "${BENCH_DATA:?}/bootstrap.json:/run/flexvpn/bootstrap.json:ro"
+      - "${BENCH_HARNESS:?}:/bench:ro"
+      - "${BENCH_RESULTS:?}/counters:/bench-out"
+  admin:
+    image: "fvbench-web:${BENCH_TAG:?}"
+    pull_policy: never
+    cpuset: "${BENCH_STACK_CPUS:-0-2}"
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:13001:3001"]
+  payment:
+    image: "fvbench-web:${BENCH_TAG:?}"
+    pull_policy: never
+    cpuset: "${BENCH_STACK_CPUS:-0-2}"
+    restart: unless-stopped
+    ports: !override ["127.0.0.1:13002:3002"]
