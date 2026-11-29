@@ -47,6 +47,7 @@ from flexvpn.notification_templates import NotificationConfiguration
 from flexvpn.outbox import enqueue
 from flexvpn.payment_settlement import accounting_account
 from flexvpn.promotions import adjust_promotional, grant_remaining, now, promotional_available
+from flexvpn.transaction_memo import memo
 from flexvpn.wallet import balance, lock_wallets, spendable
 
 
@@ -664,11 +665,17 @@ CONFIG_PERMISSIONS = {
 
 
 def latest_configuration(session: Session, kind: str) -> CustomerConfiguration | None:
-    return session.scalar(
-        select(CustomerConfiguration)
-        .where(CustomerConfiguration.kind == kind)
-        .order_by(CustomerConfiguration.created_at.desc(), CustomerConfiguration.id.desc())
-        .limit(1)
+    """The newest published configuration of `kind` (append-only rows); inside a read-only
+    screen (`transaction_memo.display_reads`) read once per transaction."""
+    return memo(
+        session,
+        ("customer_configuration", kind),
+        lambda: session.scalar(
+            select(CustomerConfiguration)
+            .where(CustomerConfiguration.kind == kind)
+            .order_by(CustomerConfiguration.created_at.desc(), CustomerConfiguration.id.desc())
+            .limit(1)
+        ),
     )
 
 

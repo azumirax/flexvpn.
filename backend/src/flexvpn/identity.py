@@ -14,6 +14,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from flexvpn.models import CustomerBlock, TelegramIdentity, User
+from flexvpn.transaction_memo import memo
 
 if TYPE_CHECKING:  # the SDK's model set costs ~150 MB RSS; worker and ops never need it
     from aiogram.types import User as TelegramUser
@@ -111,8 +112,18 @@ class VerifiedCustomerPrincipal:
 
 
 def require_customer(session: Session, actor: VerifiedCustomerPrincipal) -> UUID:
+    """The actor's user id for an active, verified, unblocked customer, else an error.
+
+    Inside a read-only screen (`transaction_memo.display_reads`) a passed check is reused
+    within the same transaction until the session writes or rolls back; a refusal is never
+    reused, and every other caller and every new transaction checks again.
+    """
     if not isinstance(actor, VerifiedCustomerPrincipal):
         raise TypeError("Verified customer principal required")
+    return memo(session, ("customer", actor.user_id), lambda: _check_customer(session, actor))
+
+
+def _check_customer(session: Session, actor: VerifiedCustomerPrincipal) -> UUID:
     require_verified_user(session, actor.user_id)
     if session.scalar(select(CustomerBlock.blocked).where(CustomerBlock.user_id == actor.user_id)):
         raise PermissionError("Customer access unavailable")

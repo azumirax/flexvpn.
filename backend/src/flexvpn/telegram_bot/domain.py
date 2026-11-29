@@ -89,6 +89,7 @@ from flexvpn.telegram_bot.dashboard import DashboardStats
 from flexvpn.telegram_bot.media_cache import Photo, photos
 from flexvpn.telegram_bot.operations import OperationsMixin
 from flexvpn.telegram_bot.wallet_domain import WalletMixin
+from flexvpn.transaction_memo import display_reads
 
 
 def _sells_new_services(session: Session, version_id: UUID) -> bool:
@@ -419,7 +420,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         text_keys: tuple[str, ...],
     ) -> tuple[DashboardView, dict[str, EffectiveEmoji], dict[str, str]]:
         """Everything Home shows, read in one session and one worker-thread hop."""
-        with Session(self.engine) as session:
+        with Session(self.engine) as session, display_reads(session):
             return (
                 self._dashboard(session, actor),
                 effective_many(session, emoji_keys),
@@ -430,7 +431,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         user_id = require_customer(session, actor)
         balances = wallet.read_wallets(session, actor)
         total = sum(item.available_balance_rial for item in balances)
-        at = now(session)
+        # Display only (the active-service count): the database clock inside the count itself
+        # instead of a separate round trip for it
+        at = func.clock_timestamp()
         blocked = (
             select(SubscriptionRestriction.subscription_id)
             .where(

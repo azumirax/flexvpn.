@@ -26,7 +26,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 from uuid import UUID
 
-from sqlalchemy import and_, case, delete, func, or_, select, update
+from sqlalchemy import DateTime, and_, case, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -193,6 +193,12 @@ def _now(session: Session) -> datetime:
     return value
 
 
+def _clock() -> Any:
+    """The database clock evaluated inside the statement that uses it (no extra round trip);
+    for bookkeeping that only needs "now", not one value shared by several statements."""
+    return func.clock_timestamp(type_=DateTime(timezone=True))
+
+
 def track(
     session: Session,
     *,
@@ -210,7 +216,7 @@ def track(
     `delay` counts from now; `sent_at` (default now) is when Telegram accepted the message,
     which bounds the 48-hour delete limit — an edited message keeps its original time.
     """
-    at = _now(session)
+    at = _clock()
     session.execute(
         insert(BotMessage)
         .values(
@@ -219,7 +225,7 @@ def track(
             message_id=message_id,
             category=category,
             outgoing=outgoing,
-            sent_at=sent_at or at,
+            sent_at=sent_at if sent_at is not None else at,
             delete_after=None if delay is None else at + delay,
             notification_delivery_id=delivery_id,
         )
@@ -227,7 +233,7 @@ def track(
     )
 
 
-def _due_now(session: Session, bot_id: int, chat_id: int, message_id: int, at: datetime) -> None:
+def _due_now(session: Session, bot_id: int, chat_id: int, message_id: int, at: Any) -> None:
     """Mark one screen due now, whether or not it was tracked before (pending rows only)."""
     session.execute(
         insert(BotMessage)
@@ -261,7 +267,7 @@ def screen_shown(
         session.execute(
             select(func.pg_advisory_xact_lock(func.hashtextextended(f"chat:{bot_id}:{chat_id}", 0)))
         )
-        at = _now(session)
+        at = _clock()
         superseded = session.scalar(
             select(BotMessage.id)
             .where(
@@ -303,7 +309,7 @@ def screen_shown(
 def retire(engine: Engine, bot_id: int, chat_id: int, message_id: int) -> None:
     """A screen this process just replaced: due now, whether or not it was tracked before."""
     with Session(engine) as session, session.begin():
-        _due_now(session, bot_id, chat_id, message_id, _now(session))
+        _due_now(session, bot_id, chat_id, message_id, _clock())
 
 
 def schedule(
@@ -482,11 +488,15 @@ class Cleaner:
         *,
         policy: RetentionPolicy | None = None,
         idle: float = 15.0,
+        coalesce: float = 0.25,
     ) -> None:
         self.engine, self.bot = engine, bot
         self.bot_id = int(bot.id)
         self.policy = policy or Policy()
         self.idle = idle
+        # Every shown screen wakes the cleaner; a short pause after a wakeup lets the screens
+        # of the same moment share one claim round instead of one round (and connection) each.
+        self.coalesce = coalesce
         self.wake = asyncio.Event()
         self._background: set[asyncio.Task[None]] = set()
 
@@ -645,3 +655,5 @@ class Cleaner:
                 await asyncio.sleep(30)
                 continue
             await wait(self.wake, self.idle)
+            if self.wake.is_set() and self.coalesce > 0:
+                await asyncio.sleep(self.coalesce)
