@@ -77,6 +77,7 @@ class Chat:
     photo: bool = False
     waiter: asyncio.Future[float] | None = None
     waiting_for: int = 0  # the update the waiter answers
+    timed_out: bool = False  # the last request of this chat got no reply in time
 
 
 class MockTelegram:
@@ -90,7 +91,8 @@ class MockTelegram:
         self.offered: dict[int, float] = {}
         self.queued: dict[int, float] = {}
         self.callbacks: dict[str, int] = {}
-        self.late = 0  # visible replies with no request of that chat waiting for them
+        self.late = 0  # replies for a timed-out update, or before the current one was fetched
+        self.extra = 0  # further messages of an update whose first reply already counted
 
     def chat(self, chat_id: int) -> Chat:
         return self.chats.setdefault(chat_id, Chat())
@@ -171,10 +173,12 @@ class MockTelegram:
         waiter = chat.waiter
         if waiter is not None and not waiter.done() and chat.waiting_for in self.offered:
             waiter.set_result(time.perf_counter())
-        else:
+        elif waiter is not None or chat.timed_out:
             # an answer to an update that timed out (or to an earlier one, before the bot even
             # fetched the current update) must not complete the request now waiting
             self.late += 1
+        else:
+            self.extra += 1  # e.g. /start's second message, after its first one counted
         message: dict[str, Any] = {
             "message_id": message_id,
             "date": int(time.time()),
@@ -240,10 +244,12 @@ class Customer:
         self.tg.push(update)
         uid = update["update_id"]
         self.chat.waiting_for = uid
+        self.chat.timed_out = False
         self.queue_wait = None
         try:
             done = await asyncio.wait_for(waiter, timeout=self.args.timeout)
         except TimeoutError:
+            self.chat.timed_out = True
             return None
         finally:
             self.chat.waiter = None
@@ -560,6 +566,17 @@ def summarize(
     }
 
 
+async def prime(customers: list[Customer], concurrency: int = 20) -> None:
+    gate = asyncio.Semaphore(concurrency)
+    unmeasured: list[Stats] = [Stats()]
+
+    async def one(customer: Customer) -> None:
+        async with gate:
+            await customer.request("start", unmeasured, [False])
+
+    await asyncio.gather(*(one(c) for c in customers))
+
+
 async def arrivals(
     customers: list[Customer],
     rate: float,
@@ -663,6 +680,7 @@ async def main() -> None:
     }
     ids = sorted(int(k) for k in seeded)
     open_loop = bool(args.rates)
+    pool: dict[int, Customer] = {}
     levels = [float(x) for x in (args.rates or args.users).split(",")]
     async with ClientSession(timeout=ClientTimeout(total=args.timeout)) as http:
         for level in levels:
@@ -671,7 +689,16 @@ async def main() -> None:
                 stats_ref = [Stats()]
                 measuring = [False]
                 size = min(args.pool, len(ids)) if open_loop else int(level)
-                customers = [Customer(tg, i, seeded[str(i)], args, http) for i in ids[:size]]
+                if open_loop:
+                    # one pool for every rate: each customer's first /start (several messages)
+                    # happens once, before any measurement, never as a measured arrival
+                    customers = [
+                        pool.setdefault(i, Customer(tg, i, seeded[str(i)], args, http))
+                        for i in ids[:size]
+                    ]
+                    await prime([c for c in customers if not c.started])
+                else:
+                    customers = [Customer(tg, i, seeded[str(i)], args, http) for i in ids[:size]]
                 if open_loop:
                     tasks = [
                         asyncio.create_task(arrivals(customers, level, stop, stats_ref, measuring))
@@ -686,7 +713,7 @@ async def main() -> None:
                 sampler.sample()
                 sampling = asyncio.Event()
                 sampler_task = asyncio.create_task(sampler.run(sampling))
-                late_before = tg.late
+                late_before, extra_before = tg.late, tg.extra
                 measuring[0] = True
                 started = time.perf_counter()
                 await asyncio.sleep(args.measure)
@@ -712,6 +739,7 @@ async def main() -> None:
                         "rate": level if open_loop else None,
                         "repeat": repeat,
                         "late_replies": tg.late - late_before,
+                        "extra_messages": tg.extra - extra_before,
                         "unfinished": stats_ref[0].in_flight,
                     }
                 )

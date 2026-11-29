@@ -33,13 +33,16 @@ Latency is measured from the moment an update is queued for `getUpdates` until t
 first visible send/edit for that chat; the time it waited before the bot fetched it is also
 reported as `queue_wait_ms`. A reply that arrives for an update that already timed out, or
 before the bot fetched the current update, is counted in `late_replies` and never completes a
-later request. A request belongs to the window it started in: requests begun during the
-measurement are waited for after it ends, and warm-up requests are not counted. Customers only
-navigate; they never confirm purchases, payments or other changes.
+later request; further messages for an update whose first reply already counted (e.g. the
+second message of `/start`) are reported as `extra_messages`. A request belongs to the window
+it started in: requests begun during the measurement are waited for after it ends, and warm-up
+requests are not counted. Customers only navigate; they never confirm purchases, payments or
+other changes.
 
 `--rates 5,10,20` replaces the closed loop with an open-loop arrival process: Poisson arrivals at
 each rate (requests per second) over a pool of `--pool` customers, each request given to an idle
-customer. Arrivals do not wait for the bot, so a slow bot shows up as latency and as
+customer; every customer of the pool sends its first `/start` before the warm-up, never as a
+measured arrival. Arrivals do not wait for the bot, so a slow bot shows up as latency and as
 `open_loop_skipped` (arrivals that found every customer of the pool still waiting).
 
 ## Run
