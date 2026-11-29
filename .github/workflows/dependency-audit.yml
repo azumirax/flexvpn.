@@ -1,7 +1,6 @@
 name: Dependency audit
 on:
   push:
-    branches: [main]
   pull_request:
   schedule:
     # Weekly, so newly published advisories are noticed without a code change.

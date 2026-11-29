@@ -3,8 +3,21 @@ name: Installer lifecycle
 # operator runs it: anonymous `git clone` (no token, no SSH key), preflight, installer, every
 # manager operation and an update to the newest `main`. Synthetic owner/bot values and reserved
 # `.example` domains only; no Telegram, payment, SMS or PasarGuard service is contacted.
-# Run it manually on `main` before inviting real users or tagging a release.
+# Runs on every change of the installer, manager, images or lockfiles on `main`; run it manually
+# on `main` before inviting real users or tagging a release.
 on:
+  push:
+    branches:
+      - main
+      - claude/flexvpn-security-audit-public-release-dqc7lh  # TEMPORARY: removed after its run
+    paths:
+      - "scripts/**"
+      - "compose.yaml"
+      - "backend/Dockerfile"
+      - "apps/Dockerfile"
+      - "backend/uv.lock"
+      - "package-lock.json"
+      - ".github/workflows/installer-lifecycle.yml"
   workflow_dispatch:
     inputs:
       base_ref:
@@ -88,7 +101,7 @@ jobs:
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then
             # `flexvpn update` follows only the official main branch, so only a run on main can
             # install an older main commit and update it to the newest.
-            base=$(git rev-parse --verify "${{ inputs.base_ref }}^{commit}")
+            base=$(git rev-parse --verify "${{ inputs.base_ref || 'HEAD~1' }}^{commit}")
             git merge-base --is-ancestor "$base" "$target"
             test "$base" != "$target"
             update=1
