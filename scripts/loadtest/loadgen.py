@@ -6,7 +6,14 @@ One asyncio process (pin it to a CPU the stack does not use, e.g. `taskset -c 3`
 - runs N closed-loop customers: each sends /start once, then repeatedly picks an action
   (catalog, plans, services, wallet, orders, account, payment Mini App), waits for the bot's
   first visible reply (or the Mini App's HTTP responses), thinks THINK_MIN..THINK_MAX seconds
-  and goes on; latency is measured from the moment the update is offered to the bot;
+  and goes on; or, with --rates, an open-loop arrival process (Poisson, R requests per second
+  over a pool of idle customers) that does not slow down when the bot does;
+- latency runs from the moment the update is queued for getUpdates (what a customer waits),
+  and the time it waited before the bot fetched it is reported separately as queue_wait;
+  a reply that arrives for an update that timed out or was not fetched yet is counted as late
+  and never completes a later request;
+- a request belongs to the window it started in: requests begun during the measurement are
+  waited for (up to --timeout) after it ends, and requests begun during warm-up are not counted;
 - samples every container of the compose project from cgroup v1 files (CPU ns, memory) once
   per second, and reports per phase CPU-seconds, mean/peak CPU, mean/peak memory per
   container, requests per second, latency percentiles and failures.
@@ -69,6 +76,7 @@ class Chat:
     markup: list[str] = field(default_factory=list)
     photo: bool = False
     waiter: asyncio.Future[float] | None = None
+    waiting_for: int = 0  # the update the waiter answers
 
 
 class MockTelegram:
@@ -80,13 +88,16 @@ class MockTelegram:
         self.chats: dict[int, Chat] = {}
         self.calls: dict[str, int] = {}
         self.offered: dict[int, float] = {}
+        self.queued: dict[int, float] = {}
         self.callbacks: dict[str, int] = {}
+        self.late = 0  # visible replies with no request of that chat waiting for them
 
     def chat(self, chat_id: int) -> Chat:
         return self.chats.setdefault(chat_id, Chat())
 
     def push(self, update: dict[str, Any]) -> None:
         update["update_id"] = next(self.ids)
+        self.queued[update["update_id"]] = time.perf_counter()
         self.updates.append(update)
         self.new.set()
 
@@ -157,8 +168,13 @@ class MockTelegram:
             for data in chat.markup:
                 key = re.sub(r"[A-Za-z0-9_-]{16,}", "<id>", data)
                 self.callbacks[key] = self.callbacks.get(key, 0) + 1
-        if chat.waiter is not None and not chat.waiter.done():
-            chat.waiter.set_result(time.perf_counter())
+        waiter = chat.waiter
+        if waiter is not None and not waiter.done() and chat.waiting_for in self.offered:
+            waiter.set_result(time.perf_counter())
+        else:
+            # an answer to an update that timed out (or to an earlier one, before the bot even
+            # fetched the current update) must not complete the request now waiting
+            self.late += 1
         message: dict[str, Any] = {
             "message_id": message_id,
             "date": int(time.time()),
@@ -184,6 +200,9 @@ class MockTelegram:
 class Stats:
     latencies: dict[str, list[float]] = field(default_factory=dict)
     failures: dict[str, int] = field(default_factory=dict)
+    queue_waits: list[float] = field(default_factory=list)
+    in_flight: int = 0  # counted requests that have not finished yet
+    skipped: int = 0  # open-loop arrivals that found no idle customer
 
     def ok(self, action: str, seconds: float) -> None:
         self.latencies.setdefault(action, []).append(seconds)
@@ -203,6 +222,9 @@ class Customer:
         self.http = http
         self.rng = random.Random(telegram_id)
         self.chat = tg.chat(telegram_id)
+        self.busy = False
+        self.started = False
+        self.queue_wait: float | None = None
         self.user = {
             "id": telegram_id,
             "is_bot": False,
@@ -213,17 +235,24 @@ class Customer:
 
     async def _await_reply(self, update: dict[str, Any]) -> float | None:
         loop = asyncio.get_running_loop()
-        self.chat.waiter = loop.create_future()
+        waiter: asyncio.Future[float] = loop.create_future()
+        self.chat.waiter = waiter
         self.tg.push(update)
         uid = update["update_id"]
+        self.chat.waiting_for = uid
+        self.queue_wait = None
         try:
-            done = await asyncio.wait_for(self.chat.waiter, timeout=self.args.timeout)
+            done = await asyncio.wait_for(waiter, timeout=self.args.timeout)
         except TimeoutError:
             return None
         finally:
             self.chat.waiter = None
-        offered = self.tg.offered.pop(uid, None)
-        return done - offered if offered is not None else None
+            queued = self.tg.queued.pop(uid, None)
+            offered = self.tg.offered.pop(uid, None)
+        if queued is None or offered is None:
+            return None
+        self.queue_wait = offered - queued
+        return done - queued
 
     async def text(self, value: str) -> float | None:
         message = {
@@ -299,49 +328,88 @@ class Customer:
         actions = [(a, w) for a, w in HOME_ACTIONS if a != "miniapp" or self.token]
         return self.rng.choices([a for a, _ in actions], weights=[w for _, w in actions])[0]
 
-    async def step(self, stats: Stats, measuring: bool) -> None:
+    async def request(
+        self, action: str, stats_ref: list[Stats], measuring: list[bool], data: str | None = None
+    ) -> float | None:
+        """One request, counted in the window it starts in (whatever happens meanwhile)."""
+        stats, counted = stats_ref[0], measuring[0]
+        if counted:
+            stats.in_flight += 1
+        self.busy = True
+        latency: float | None = None
+        try:
+            if action == "miniapp":
+                self.queue_wait = None
+                latency = await self.miniapp()
+            elif action in ("home", "start"):
+                latency = await self.text("/start")
+                self.started = True
+            elif data is None and action == "back_home":
+                latency = await self.text("/start")
+            else:
+                latency = await self.press(data or action)
+        except Exception:  # noqa: BLE001 - a failed HTTP call is a recorded failure
+            action, latency = "error", None
+        finally:
+            self.busy = False
+            if counted:
+                stats.in_flight -= 1
+        record(stats, counted, action, latency, self.queue_wait)
+        return latency
+
+    async def step(self, stats_ref: list[Stats], measuring: list[bool]) -> None:
         action = self.pick_home()
-        if action == "miniapp":
-            latency = await self.miniapp()
-        elif action == "home":
-            latency = await self.text("/start")
-        else:
-            latency = await self.press(action)
-        record(stats, measuring, action, latency)
+        latency = await self.request(action, stats_ref, measuring)
         if latency is None or action in ("miniapp", "home"):
             return
         await self.think()
         deeper = [d for d in self.chat.markup if DEEPER.match(d) and not NEVER.search(d)]
         if deeper and self.rng.random() < 0.6:
-            latency = await self.press(self.rng.choice(deeper))
-            record(stats, measuring, "deeper", latency)
+            await self.request("deeper", stats_ref, measuring, self.rng.choice(deeper))
             await self.think()
         home = "nav:home" if "nav:home" in self.chat.markup else None
-        latency = await (self.press(home) if home else self.text("/start"))
-        record(stats, measuring, "back_home", latency)
+        await self.request("back_home", stats_ref, measuring, home)
+
+    async def once(self, stats_ref: list[Stats], measuring: list[bool]) -> None:
+        """Open loop: one action (the first is /start), no thinking, no follow-up."""
+        if not self.started:
+            await self.request("start", stats_ref, measuring)
+            return
+        action = self.pick_home()
+        if action not in ("miniapp", "home") and self.rng.random() < 0.4:
+            deeper = [d for d in self.chat.markup if DEEPER.match(d) and not NEVER.search(d)]
+            if deeper:
+                await self.request("deeper", stats_ref, measuring, self.rng.choice(deeper))
+                return
+        await self.request(action, stats_ref, measuring)
 
     async def think(self) -> None:
         await asyncio.sleep(self.rng.uniform(self.args.think_min, self.args.think_max))
 
     async def run(self, stop: asyncio.Event, stats_ref: list[Stats], measuring: list[bool]) -> None:
         await asyncio.sleep(self.rng.uniform(0, self.args.think_max))
-        latency = await self.text("/start")
-        record(stats_ref[0], measuring[0], "start", latency)
+        await self.request("start", stats_ref, measuring)
         while not stop.is_set():
             await self.think()
-            try:
-                await self.step(stats_ref[0], measuring[0])
-            except Exception:  # noqa: BLE001 - a failed HTTP call is a recorded failure
-                record(stats_ref[0], measuring[0], "error", None)
+            if not stop.is_set():
+                await self.step(stats_ref, measuring)
 
 
-def record(stats: Stats, measuring: bool, action: str, latency: float | None) -> None:
+def record(
+    stats: Stats,
+    measuring: bool,
+    action: str,
+    latency: float | None,
+    queue_wait: float | None = None,
+) -> None:
     if not measuring:
         return
     if latency is None:
         stats.fail(action)
     else:
         stats.ok(action, latency)
+        if queue_wait is not None:
+            stats.queue_waits.append(queue_wait)
 
 
 class Sampler:
@@ -467,7 +535,7 @@ def summarize(
         "containers": per,
         "requests_ok": ok,
         "requests_failed": failed,
-        "rps": round(ok / seconds, 2),
+        "rps": round(ok / seconds, 2),  # requests begun in the window that succeeded
         "latency_ms": {
             "mean": round(statistics.mean(all_lat) * 1000, 1) if all_lat else None,
             "p50": round((percentile(all_lat, 0.50) or 0) * 1000, 1),
@@ -482,8 +550,40 @@ def summarize(
             }
             for a, v in sorted(stats.latencies.items())
         },
+        "queue_wait_ms": {
+            "p50": round((percentile(stats.queue_waits, 0.50) or 0) * 1000, 1),
+            "p95": round((percentile(stats.queue_waits, 0.95) or 0) * 1000, 1),
+            "max": round(max(stats.queue_waits, default=0) * 1000, 1),
+        },
+        "open_loop_skipped": stats.skipped,
         "failures": stats.failures,
     }
+
+
+async def arrivals(
+    customers: list[Customer],
+    rate: float,
+    stop: asyncio.Event,
+    stats_ref: list[Stats],
+    measuring: list[bool],
+) -> None:
+    """Poisson arrivals at `rate`/s, each given to an idle customer (one request per chat at a
+    time, like a person); an arrival with no idle customer is counted, never delayed."""
+    rng = random.Random(102)
+    pending: set[asyncio.Task[None]] = set()
+    while not stop.is_set():
+        await asyncio.sleep(rng.expovariate(rate))
+        idle = [c for c in customers if not c.busy]
+        if not idle:
+            if measuring[0]:
+                stats_ref[0].skipped += 1
+            continue
+        customer = rng.choice(idle)
+        customer.busy = True  # taken now, not when its task first runs
+        task = asyncio.create_task(customer.once(stats_ref, measuring))
+        pending.add(task)
+        task.add_done_callback(pending.discard)
+    await asyncio.gather(*pending, return_exceptions=True)
 
 
 def counters(directory: Path) -> dict[str, Any]:
@@ -493,6 +593,8 @@ def counters(directory: Path) -> dict[str, Any]:
             data = json.loads(path.read_text())
         except ValueError:
             continue
+        if not isinstance(data, dict) or "service" not in data:
+            continue  # not (yet) a counter file
         service = total.setdefault(
             data["service"], {"brand_guard_cpu_ns": 0, "sql_statements": 0, "counts": {}}
         )
@@ -524,6 +626,10 @@ def diff_counters(before: dict[str, Any], after: dict[str, Any]) -> dict[str, An
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--users", default="1,10,50,100,250,500,1000")
+    parser.add_argument(
+        "--rates", help="open loop instead: comma-separated arrival rates (requests/s)"
+    )
+    parser.add_argument("--pool", type=int, default=500, help="open-loop customer pool")
     parser.add_argument("--warmup", type=float, default=20)
     parser.add_argument("--measure", type=float, default=60)
     parser.add_argument("--repeat", type=int, default=3)
@@ -556,45 +662,72 @@ async def main() -> None:
         "runs": [],
     }
     ids = sorted(int(k) for k in seeded)
+    open_loop = bool(args.rates)
+    levels = [float(x) for x in (args.rates or args.users).split(",")]
     async with ClientSession(timeout=ClientTimeout(total=args.timeout)) as http:
-        for level in [int(x) for x in args.users.split(",")]:
+        for level in levels:
             for repeat in range(args.repeat):
                 stop = asyncio.Event()
                 stats_ref = [Stats()]
                 measuring = [False]
-                customers = [Customer(tg, i, seeded[str(i)], args, http) for i in ids[:level]]
-                tasks = [asyncio.create_task(c.run(stop, stats_ref, measuring)) for c in customers]
+                size = min(args.pool, len(ids)) if open_loop else int(level)
+                customers = [Customer(tg, i, seeded[str(i)], args, http) for i in ids[:size]]
+                if open_loop:
+                    tasks = [
+                        asyncio.create_task(arrivals(customers, level, stop, stats_ref, measuring))
+                    ]
+                else:
+                    tasks = [
+                        asyncio.create_task(c.run(stop, stats_ref, measuring)) for c in customers
+                    ]
                 await asyncio.sleep(args.warmup)
                 before = counters(Path(args.counters)) if args.counters else {}
                 sampler.samples = []
                 sampler.sample()
                 sampling = asyncio.Event()
                 sampler_task = asyncio.create_task(sampler.run(sampling))
+                late_before = tg.late
                 measuring[0] = True
                 started = time.perf_counter()
                 await asyncio.sleep(args.measure)
                 measuring[0] = False
                 elapsed = time.perf_counter() - started
+                # requests begun in the window finish (or time out) before it is summarized;
+                # the CPU and counter windows stay the measurement window itself
                 sampling.set()
                 await sampler_task
                 sampler.sample()
                 await asyncio.sleep(2.5)  # counters are flushed every 2 s
                 after = counters(Path(args.counters)) if args.counters else {}
+                deadline = time.perf_counter() + args.timeout + 1
+                while stats_ref[0].in_flight and time.perf_counter() < deadline:
+                    await asyncio.sleep(0.1)
                 stop.set()
                 await asyncio.gather(*tasks, return_exceptions=True)
                 summary = summarize(sampler.samples, stats_ref[0], elapsed, args.cores)
-                summary.update({"users": level, "repeat": repeat})
+                summary.update(
+                    {
+                        "mode": "open" if open_loop else "closed",
+                        "users": size,
+                        "rate": level if open_loop else None,
+                        "repeat": repeat,
+                        "late_replies": tg.late - late_before,
+                        "unfinished": stats_ref[0].in_flight,
+                    }
+                )
                 if args.counters:
                     summary["counters"] = diff_counters(before, after)
                 results["runs"].append(summary)
                 Path(args.out).write_text(json.dumps(results, indent=1, ensure_ascii=False))
                 t, lat = summary["total"], summary["latency_ms"]
                 print(
-                    f"users={level} rep={repeat} ok={summary['requests_ok']} "
+                    f"{'rate' if open_loop else 'users'}={level:g} rep={repeat} "
+                    f"ok={summary['requests_ok']} "
                     f"fail={summary['requests_failed']} rps={summary['rps']} "
                     f"cpu={t['cpu_mean_pct_of_one_core']}% cpu_ms/req={t['cpu_ms_per_ok_request']} "
                     f"mem={t['mem_mean_mib']}MiB p50={lat['p50']} p95={lat['p95']} "
-                    f"p99={lat['p99']}",
+                    f"p99={lat['p99']} queue_p95={summary['queue_wait_ms']['p95']} "
+                    f"late={summary['late_replies']} skipped={summary['open_loop_skipped']}",
                     flush=True,
                 )
                 await asyncio.sleep(5)  # idle gap between runs
