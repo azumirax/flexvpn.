@@ -43,6 +43,9 @@ jobs:
       matrix:
         image: ["ubuntu:24.04", "ubuntu:22.04"]
     container: ${{ matrix.image }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Server tools from the guide, anonymous download
         run: |
@@ -143,14 +146,27 @@ jobs:
             '"payment_domain":"pay.flexvpn-ci.example","maintenance_on_start":true,"start_bot":false,' \
             "\"telegram_checks\":false,\"owner_started_bot\":true,\"proxy_mode\":\"$mode\"}" > "$ANSWERS"
           echo "proxy mode: $mode"
-      - name: Interrupted installation (stopped during the image build)
+      - name: Interrupted installation (Ctrl+C right after the database phase)
         working-directory: ${{ env.SRC }}
         run: |
           set -uo pipefail
-          sudo timeout --signal=INT 150 bash scripts/install.sh --non-interactive --answers "$ANSWERS" \
-            --accept-prerequisites --accept-plan --offline
-          code=$?; echo "interrupted install exit $code"; test "$code" != 0
-          sudo test -d "/opt/flexvpn/$I"
+          manifest="/opt/flexvpn/$I/state/manifest.json"
+          sudo bash scripts/install.sh --non-interactive --answers "$ANSWERS" \
+            --accept-prerequisites --accept-plan --offline > "$RUNNER_TEMP/first.txt" 2>&1 &
+          pid=$!
+          for _ in $(seq 1 900); do
+            if sudo test -f "$manifest" && sudo python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("phases",{}).get("database")!="done")' "$manifest"; then
+              break
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          sudo kill -INT "$pid" 2>/dev/null
+          wait "$pid"; code=$?
+          tail -n 25 "$RUNNER_TEMP/first.txt"
+          echo "interrupted install exit $code"
+          test "$code" != 0
+          sudo python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("status"), d.get("phases")); sys.exit(d.get("phases",{}).get("verify")=="done")' "$manifest"
       - name: Resume the installation
         working-directory: ${{ env.SRC }}
         run: |
@@ -311,8 +327,8 @@ jobs:
       - name: Logs on failure
         if: failure()
         run: |
-          sudo tail -n 300 "/opt/flexvpn/$I/state/flexvpn-ops.log" || true
+          sudo tail -n 80 "/opt/flexvpn/$I/state/flexvpn-ops.log" || true
           sudo docker ps -a || true
           for c in $(sudo docker ps -aq --filter "label=io.flexvpn.instance=$I"); do
-            sudo docker logs --tail 60 "$c" 2>&1 | sed "s/^/[$c] /" || true
+            sudo docker logs --tail 15 "$c" 2>&1 | sed "s/^/[$c] /" || true
           done
