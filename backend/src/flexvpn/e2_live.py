@@ -1,4 +1,8 @@
-"""Explicit, restartable E.2 harness. Never scheduled; only the approved test panel/Group."""
+"""Explicit, restartable E.2 harness. Never scheduled; only the approved test panel/Group.
+
+Requires a dedicated `flexvpn_e2_*_test` database, an existing private run directory and the same
+https origin in FLEXVPN_E2_APPROVED_TEST_ORIGIN and PASARGUARD_E2_TEST_PANEL_ORIGIN.
+"""
 
 import argparse
 import asyncio
@@ -6,6 +10,7 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
@@ -30,9 +35,41 @@ from flexvpn.models import (
 from flexvpn.provider_config import ConnectionInput, create_connection
 from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError, ProviderErrorCode
 
-# Placeholder. An operator running this harness pins their own approved *test* panel here in a
-# local, uncommitted change; PASARGUARD_E2_TEST_PANEL_ORIGIN must match it exactly.
-ORIGIN = "https://panel.example.com"
+# The harness-only approval of one *test* panel. The installer never writes it; the operator
+# sets it in the private environment of a dedicated run, next to the slot-1 adapter settings.
+APPROVED_ORIGIN_ENV = "FLEXVPN_E2_APPROVED_TEST_ORIGIN"
+# Slot 1 of the provider adapter (`flexvpn config set-pasarguard`); on a server it may name the
+# production panel, so it is never trusted on its own.
+SLOT_ORIGIN_ENV = "PASARGUARD_E2_TEST_PANEL_ORIGIN"
+
+
+def approved_origin() -> str:
+    """Return the approved test-panel origin, or refuse.
+
+    Two independent settings must agree exactly: the explicit harness approval and the slot the
+    adapter will use. A slot pointing at any other panel, a missing approval or anything but a
+    bare ``https://host[:port]`` origin stops the run before a database or panel is touched.
+    """
+    approved = os.environ.get(APPROVED_ORIGIN_ENV, "")
+    try:
+        parts = urlsplit(approved)
+        _ = parts.port  # raises ValueError for an invalid port
+    except ValueError:
+        raise ValueError("Approved test origin required") from None
+    if (
+        parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.path
+        or parts.query
+        or parts.fragment
+        or approved != f"https://{parts.netloc}"
+    ):
+        raise ValueError("Approved test origin required")
+    if os.environ.get(SLOT_ORIGIN_ENV) != approved:
+        raise ValueError("Approved test origin required")
+    return approved
 
 
 def _save(path: Path, value: str) -> None:
@@ -55,8 +92,7 @@ class LiveRun:
         database = engine.url.database or ""
         if not database.startswith("flexvpn_e2_") or not database.endswith("_test"):
             raise ValueError("Dedicated E.2 test database required")
-        if os.environ.get("PASARGUARD_E2_TEST_PANEL_ORIGIN") != ORIGIN:
-            raise ValueError("Approved test origin required")
+        self.origin = approved_origin()
         self.engine, self.directory, self.factory = engine, directory.resolve(), factory
         if not self.directory.is_dir() or self.directory.is_symlink():
             raise ValueError("Existing private run directory required")
@@ -68,7 +104,7 @@ class LiveRun:
         data = json.loads(self.manifest_path.read_text())
         if not isinstance(data, dict) or any(not isinstance(v, str) for v in data.values()):
             raise ValueError("Invalid run manifest")
-        if data.get("origin") != ORIGIN or not data.get("run_id"):
+        if data.get("origin") != self.origin or not data.get("run_id"):
             raise ValueError("Run origin mismatch")
         UUID(data["run_id"])
         return data
@@ -110,7 +146,9 @@ class LiveRun:
                 session,
                 actor,
                 ConnectionInput(
-                    name=f"E2 {run_id}", endpoint=ORIGIN, secret_ref="secret://pasarguard/e2-test"
+                    name=f"E2 {run_id}",
+                    endpoint=self.origin,
+                    secret_ref="secret://pasarguard/e2-test",
                 ),
             )
             groups = await provisioning.refresh_groups(session, actor, connection.id, self.factory)
@@ -148,7 +186,7 @@ class LiveRun:
             assert operation is not None
             data = {
                 "run_id": str(run_id),
-                "origin": ORIGIN,
+                "origin": self.origin,
                 "group_id": group.external_id,
                 "connection_id": str(connection.id),
                 "profile_id": str(profile.id),
@@ -179,7 +217,7 @@ class LiveRun:
                 or op.business_key != UUID(data["run_id"])
                 or op.subscription_id != sub.id
                 or sub.user_id != UUID(data["user_id"])
-                or connection.endpoint != ORIGIN
+                or connection.endpoint != self.origin
                 or not connection.enabled
                 or (unbound and sub.provider_connection_id != connection.id)
                 or (
@@ -188,7 +226,7 @@ class LiveRun:
                         binding is None
                         or binding.operation_id != op.id
                         or connection.id != binding.provider_connection_id
-                        or binding.endpoint != ORIGIN
+                        or binding.endpoint != self.origin
                         or binding.group_external_id != data["group_id"]
                     )
                 )
@@ -197,7 +235,7 @@ class LiveRun:
             account_id = sub.provider_account_id
             if data.get("provider_id") and data["provider_id"] != account_id:
                 raise ValueError("Provider ID changed")
-        adapter = self.factory(ORIGIN, connection.secret_ref)
+        adapter = self.factory(self.origin, connection.secret_ref)
         group = await adapter.read_group(data["group_id"])
         if group.label != "Test" or not group.enabled or group.external_id != data["group_id"]:
             raise ValueError("Live Test Group guard failed")
@@ -420,7 +458,7 @@ class LiveRun:
             return {"provider_id": data["provider_id"], "cleanup": "already_verified"}
         if data.get("status") == "cleanup_pending":
             await self.guard(require_account=False)
-            adapter = self.factory(ORIGIN, "secret://pasarguard/e2-test")
+            adapter = self.factory(self.origin, "secret://pasarguard/e2-test")
             try:
                 await adapter.read_account(data["provider_id"])
             except ProviderError as error:
@@ -433,7 +471,7 @@ class LiveRun:
                 return {"provider_id": data["provider_id"], "cleanup": "reconciled_not_found"}
         binding, snapshot = await self.guard()
         assert binding is not None and snapshot is not None
-        adapter = self.factory(ORIGIN, "secret://pasarguard/e2-test")
+        adapter = self.factory(self.origin, "secret://pasarguard/e2-test")
         # Reverse On Hold is exercised only here, immediately before cleanup.
         await self.guard()
         await adapter.set_on_hold_for_test(snapshot.external_id, duration_seconds=3600)
