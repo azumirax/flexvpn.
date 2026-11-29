@@ -29,9 +29,10 @@ No release has been tagged yet.
   production slot on its own. All earlier guards are kept.
 - CI: the negative assertions of the Installer workflow (`! cmd`) did not fail the job under
   `set -e`; they are now explicit checks. New `Dependency audit` workflow (pip-audit, npm audit,
-  weekly) and manual `Installer lifecycle` workflow (anonymous clone, prerequisites, interrupted
-  and resumed install, health, restart, repair, backup/export/restore, update, server migration,
-  removal and purge on Ubuntu 24.04 and 22.04). The secret scan prints redacted locations.
+  weekly) and `Installer lifecycle` workflow (on installer changes to `main` and on demand;
+  anonymous clone, prerequisites, interrupted and resumed install, health, restart, repair,
+  backup/export/restore, update, server migration, removal and purge on Ubuntu 24.04 and
+  22.04). The secret scan prints redacted locations.
 
 ### Added
 - `docs/installation/FIRST_INSTALL_UBUNTU_24.04.fa.md`: step-by-step Persian guide for the first

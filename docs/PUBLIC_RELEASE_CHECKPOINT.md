@@ -199,8 +199,32 @@ PR #91 superseded (every Stage 6B marker occurs more often on `main`);
 `docs/live-payment-sms-issues-40-44-handoff-20261021` is PR #45, closed by the owner as
 superseded by #47; `docs/live-bugfix-backlog-20261020` and
 `docs/p5-post-live-reliability-approved-scope` are planning documents whose later versions are
-on `main`. None holds unmerged essential work; all were removed after a verified private
-backup of the original history (all 92 references, 414 commits).
+on `main`. None holds unmerged essential work. A verified private backup of the original
+history (all 92 references, 414 commits) is kept off GitHub; the branches are deleted in the
+same owner step that moves `main` to the rewritten history (the agent session may push only its
+own branch). Read-only `refs/pull/*` references still point at old commits until GitHub Support
+removes them.
 
 **Benchmarks.** Both payment packs re-run on the new dependency set give results identical to
 Stage 5 (`payment-auto-approval-benchmark/2026-11-29-public-release/`).
+
+**Installer lifecycle** (`.github/workflows/installer-lifecycle.yml`, GitHub run 46252921949 on
+`5f2cd5c`, Ubuntu 24.04 with Caddy and 22.04 in manual proxy mode; all four jobs green):
+anonymous clone; bare-image prerequisites (Docker Engine and Compose installed from Docker's
+repository); read-only preflight; install interrupted with Ctrl+C after the database phase and
+resumed; every service healthy, schema at head, loopback-only ports, no token in `config show`
+or state, `instance.env` 0600; Caddy site validated; restart, repair; backup, verify, list,
+export and guarded restore (pre-restore database retained); credential-free update check;
+server-migration rehearsal (export, purge, fresh install, import, restore under the new
+installation); application-only removal keeps the five volumes and repair rebuilds; purge
+leaves an unrelated container, volume, Compose project and port untouched. Not covered by that
+run: the update from an older `main` commit (`update --channel main` apply and the downgrade
+refusal), which runs only on `main` and therefore runs on the first push after `main` moves.
+Fixed on the way (test script only, no product change): Ctrl+C never reached a background job
+(SIGINT ignored without job control), exit code 3 ("installed with warnings", expected for the
+`.example` names) stopped `bash -e` steps, an imported backup has its own id, and a restore that
+keeps maintenance mode writes one new maintenance row.
+
+**Backend backup tests.** The 11 tests of `test_phase5b3_backups.py` skip when the local
+`pg_dump` is older than the server (PostgreSQL 17); with a PostgreSQL 17 client they pass
+(11/11). CI installs that client, so they run there.

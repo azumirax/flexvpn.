@@ -286,7 +286,8 @@ sudo flexvpn logs --errors --tail 2000
 ### بازیابی پس از حذف نصب
 - برنامه حذف شده (داده‌ها مانده‌اند): `sudo flexvpn repair` آن را دوباره می‌سازد و اجرا می‌کند.
 - پاک‌سازی کامل انجام شده: داده‌ها از بین رفته‌اند؛ از پشتیبانی که پیش‌تر صادر کرده‌اید بازگردانید
-  (نصب دوباره، `backup import`، `restore <id> --allow-other-instance`).
+  (نصب دوباره، `backup import`، `restore <id> --allow-other-instance` با شناسهٔ `...-imported` که
+  `backup import` چاپ می‌کند).
 - `SKIP ... ownership marker missing` ← فایل یا کانتینری برچسب شناسهٔ این نمونه را نداشته و برای
   بررسی دستی شما باقی مانده است.
 

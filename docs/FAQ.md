@@ -50,8 +50,9 @@ server migration restore can move an instance with its identity to a new server.
 
 **How do I move to a new server?**
 `sudo flexvpn backup create` and `backup export` on the old server; install FlexVPN on the new
-one; `backup import` the file and `restore <id> --allow-other-instance`; point DNS to the new
-server. Reconcile payments made in between.
+one; `backup import` the file and `restore <id> --allow-other-instance` (the id that
+`backup import` prints, ending in `-imported`); point DNS to the new server. Reconcile payments
+made in between.
 
 **Will an update lose my data?**
 An update takes a verified backup first, migrates forward and checks health before reopening

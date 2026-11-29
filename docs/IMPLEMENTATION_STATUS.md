@@ -1,6 +1,6 @@
 # Implementation status
 
-## Public-release security audit (2026-11-28/29) — on `main` after the owner-approved history rewrite; not deployed
+## Public-release security audit (2026-11-28/29) — rewritten history prepared on the audit branch; `main` moves to it in one owner step; not deployed
 
 Evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md) §7–§8,
 [SECRET_SCANNING.md](SECRET_SCANNING.md), benchmark record
@@ -8,12 +8,17 @@ Evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md) §7–§8
 change; no Q/F ID (release hygiene). The status headings below were corrected to the merges on
 `main` (PRs #85, #87, #88, #91, #92, #94, #97, #99).
 - History rewritten: private test-panel hostname, personal author e-mails and development-session
-  links removed from every commit; superseded branches removed after a private backup.
+  links removed from every commit (private backup of the original history kept off GitHub);
+  the superseded branches are deleted in the same owner step that moves `main`.
 - `e2_live` takes the approved test origin from private configuration (dual approval).
-- Secret scan (gitleaks), dependency audit (pip-audit, npm audit) and manual installer lifecycle
-  workflows; installer CI negative assertions made effective.
+- Secret scan (gitleaks), dependency audit (pip-audit, npm audit) and installer lifecycle
+  workflows (the lifecycle runs on installer changes to `main` and on demand: interrupted and
+  resumed install, maintenance, backup/restore, update, migration, purge on Ubuntu 24.04 and
+  22.04); installer CI negative assertions made effective.
 - Dependencies and base images updated; no known Python or npm vulnerability.
 - First-install guide: [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).
+- Backend suite: 2,464 passed plus the 11 backup tests that need a PostgreSQL 17 client
+  (`pg_dump`/`pg_restore` 17; CI installs it, without it they skip), 0 failed.
 - Not verified live: real DNS/ACME, Telegram clients, PasarGuard, bank SMS and payments.
 
 ## Issue #98 — success reactions (free test, service ready, purchase, referral reward, ticket) — merged (PR #99, `9641d1c`); not deployed

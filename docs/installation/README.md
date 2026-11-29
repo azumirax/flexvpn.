@@ -405,7 +405,8 @@ under a new name:
 **A restore removes every payment, top-up, order and wallet movement recorded after the
 backup.** Reconcile bank deposits, SMS and receipts of that period before reopening the bot.
 To move to a new server: install FlexVPN there, `backup import` the exported file and
-`restore <id> --allow-other-instance`.
+`restore <id> --allow-other-instance` with the id that `backup import` prints (it ends in
+`-imported`; `backup list` shows it too).
 
 The Admin's scheduled ZIP backups (Backups page) are separate and verified with
 `sudo flexvpn backup verify-app <archive.zip>`.

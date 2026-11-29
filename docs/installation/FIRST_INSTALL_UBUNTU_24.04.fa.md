@@ -277,7 +277,8 @@ sudo flexvpn backup export <id> --to /root/<id>.tar.gz
 
 فایل صادرشده شامل پایگاه داده و `instance.env` است: آن را رمزنگاری‌شده و **بیرون از سرور** نگه
 دارید و هرگز در مخزن، تیکت یا گفتگو قرار ندهید. انتقال به سرور جدید: نصب تازه، `backup import`،
-سپس `restore <id> --allow-other-instance`.
+سپس `restore <id> --allow-other-instance` با شناسه‌ای که `backup import` چاپ می‌کند (پایان آن
+`-imported` است).
 
 ## ۱۷. آزمون خرید و تمدید
 

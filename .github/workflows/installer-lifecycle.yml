@@ -9,7 +9,6 @@ on:
   push:
     branches:
       - main
-      - claude/flexvpn-security-audit-public-release-dqc7lh  # TEMPORARY: removed after its run
     paths:
       - "scripts/**"
       - "compose.yaml"

@@ -50,7 +50,8 @@ webhook آن را حذف کنید) یا ربات جدیدی بسازید. FlexVP
 
 **چطور به سرور جدید منتقل شوم؟**
 روی سرور قدیم `sudo flexvpn backup create` و `backup export`؛ نصب FlexVPN روی سرور جدید؛ ورود فایل
-با `backup import` و سپس `restore <id> --allow-other-instance`؛ و تغییر DNS به سرور جدید. پرداخت‌های
+با `backup import` و سپس `restore <id> --allow-other-instance` (شناسه‌ای که `backup import` چاپ می‌کند،
+با پایان `-imported`)؛ و تغییر DNS به سرور جدید. پرداخت‌های
 انجام‌شده در این فاصله را تطبیق دهید.
 
 **آیا به‌روزرسانی داده‌هایم را از بین می‌برد؟**

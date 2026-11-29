@@ -283,7 +283,8 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
 ### Recovering after an uninstall
 - Application removed (data kept): `sudo flexvpn repair` rebuilds and starts it.
 - Purged: data is gone; restore from a backup you exported before
-  (install again, `backup import`, `restore <id> --allow-other-instance`).
+  (install again, `backup import`, `restore <id> --allow-other-instance` with the `...-imported` id
+  that `backup import` prints).
 - `SKIP ... ownership marker missing` → a file or container did not carry this instance's ID and
   was left for you to review manually.
 
