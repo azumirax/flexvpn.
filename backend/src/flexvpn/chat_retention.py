@@ -489,6 +489,7 @@ class Cleaner:
         policy: RetentionPolicy | None = None,
         idle: float = 15.0,
         coalesce: float = 0.25,
+        limits: Any = None,
     ) -> None:
         self.engine, self.bot = engine, bot
         self.bot_id = int(bot.id)
@@ -497,6 +498,9 @@ class Cleaner:
         # Every shown screen wakes the cleaner; a short pause after a wakeup lets the screens
         # of the same moment share one claim round instead of one round (and connection) each.
         self.coalesce = coalesce
+        # Shared Telegram flood wait (telegram_bot.rate_limits): cleanup is background work and
+        # waits while any process of this bot is rate-limited.
+        self.limits = limits
         self.wake = asyncio.Event()
         self._background: set[asyncio.Task[None]] = set()
 
@@ -610,6 +614,8 @@ class Cleaner:
             TelegramServerError,
         )
 
+        if self.limits is not None and await self.limits.global_pause() > 0:
+            return 0  # claims stay pending; the next round runs after the wait
         at, due = await asyncio.to_thread(claim_due, self.engine, self.bot_id)
         chats: dict[int, list[Due]] = defaultdict(list)
         for item in due:

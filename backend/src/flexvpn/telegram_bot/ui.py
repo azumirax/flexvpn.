@@ -148,6 +148,11 @@ def screen_version(message: Message) -> int:
     return int(_versions.get(_message_key(message)) or 0)
 
 
+def version_of(chat_id: object, message_id: object) -> int:
+    """The render count of one screen, by its chat and message id (rate_limits' retry)."""
+    return int(_versions.get((chat_id, message_id)) or 0)
+
+
 def _claim(message: Message, expected: int | None) -> bool:
     """Inside the chat lock: refuse a follow-up whose screen was re-rendered meanwhile."""
     key = _message_key(message)

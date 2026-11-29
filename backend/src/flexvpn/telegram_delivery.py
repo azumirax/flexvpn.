@@ -19,7 +19,7 @@ import logging
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import partial
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import UUID
 
 from sqlalchemy import func, select, update
@@ -1160,10 +1160,21 @@ async def process_batch(
 
 
 class FloodGate:
-    """Shared Telegram flood wait: a RetryAfter seen by either lane pauses both."""
+    """Shared Telegram flood wait: a RetryAfter seen by either lane pauses both.
 
-    def __init__(self) -> None:
+    With `limits` (telegram_bot.rate_limits) a 429 seen by any process of this bot token, an
+    interactive reply included, pauses these lanes too (Issue #102).
+    """
+
+    def __init__(self, limits: Any = None) -> None:
         self.until: datetime | None = None
+        self.limits = limits
+
+    async def pause(self) -> float:
+        local = self.remaining()
+        if self.limits is None:
+            return local
+        return max(local, float(await self.limits.global_pause()))
 
     def extend(self, until: datetime) -> None:
         if self.until is None or until > self.until:
@@ -1190,7 +1201,7 @@ async def _lane(
     from flexvpn.pg_wakeup import wait
 
     while True:
-        if (pause := gate.remaining()) > 0:
+        if (pause := await gate.pause()) > 0:
             await asyncio.sleep(pause)
             continue
         wake.clear()
@@ -1220,10 +1231,11 @@ async def run_forever(
     *,
     idle_seconds: float = 5.0,
     policy: RetentionPolicy | None = None,
+    limits: Any = None,
 ) -> None:
     from flexvpn.pg_wakeup import listen_forever
 
-    gate = FloodGate()
+    gate = FloodGate(limits)
     urgent, bulk = asyncio.Event(), asyncio.Event()
     await asyncio.gather(
         listen_forever(engine, "flexvpn_delivery", urgent, bulk),
