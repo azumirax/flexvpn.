@@ -38,7 +38,8 @@ jobs:
           apt-get update -q
           apt-get install -y -q git python3 sudo curl ca-certificates
           GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote "$REPO_URL" HEAD
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone "$REPO_URL" /root/flexvpn.
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --branch "$GITHUB_REF_NAME" "$REPO_URL" /root/flexvpn.
+          test "$(git -C /root/flexvpn. rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Preflight is read-only and reports missing prerequisites
         working-directory: /root/flexvpn.
         run: |
@@ -78,18 +79,26 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN
           GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote "$REPO_URL" HEAD
-          GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone "$REPO_URL" "$HOME/flexvpn."
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --branch "$GITHUB_REF_NAME" "$REPO_URL" "$HOME/flexvpn."
           cd "$HOME/flexvpn."
           target=$(git rev-parse HEAD)
-          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$target" != "$GITHUB_SHA" ]; then
-            echo "main moved since this run was started ($GITHUB_SHA -> $target)"; exit 1
+          if [ "$target" != "$GITHUB_SHA" ]; then
+            echo "$GITHUB_REF_NAME moved since this run was started ($GITHUB_SHA -> $target)"; exit 1
           fi
-          base=$(git rev-parse --verify "${{ inputs.base_ref }}^{commit}")
-          git merge-base --is-ancestor "$base" "$target"
-          test "$base" != "$target"
+          if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            # `flexvpn update` follows only the official main branch, so only a run on main can
+            # install an older main commit and update it to the newest.
+            base=$(git rev-parse --verify "${{ inputs.base_ref }}^{commit}")
+            git merge-base --is-ancestor "$base" "$target"
+            test "$base" != "$target"
+            update=1
+          else
+            base=$target
+            update=0
+          fi
           git checkout --quiet --detach "$base"
-          { echo "TARGET=$target"; echo "BASE=$base"; echo "SRC=$HOME/flexvpn."; } >> "$GITHUB_ENV"
-          echo "install $base, then update to $target"
+          { echo "TARGET=$target"; echo "BASE=$base"; echo "SRC=$HOME/flexvpn."; echo "UPDATE_TEST=$update"; } >> "$GITHUB_ENV"
+          echo "install $base; update test: $update (target $target)"
       - name: Unrelated workloads that must stay untouched
         run: |
           set -euo pipefail
@@ -217,6 +226,7 @@ jobs:
             "select datname from pg_database where datname like 'flexvpn_before_restore_%'" | grep -q .
           "$RUNNER_TEMP/healthy.sh"
       - name: Update to the newest main (check, dry run, apply) without GitHub credentials
+        if: ${{ env.UPDATE_TEST == '1' }}
         run: |
           set -euo pipefail
           sudo sha256sum "/opt/flexvpn/$I/instance.env" > "$RUNNER_TEMP/env.before"
@@ -235,6 +245,14 @@ jobs:
           sudo flexvpn update --to "$BASE" | tee "$RUNNER_TEMP/down.txt"
           grep -q "downgrades and rewritten history are refused" "$RUNNER_TEMP/down.txt"
           sudo grep -q "$REPO_URL" "/opt/flexvpn/$I/app/.git/config"
+      - name: Update check without GitHub credentials (non-main run)
+        if: ${{ env.UPDATE_TEST != '1' }}
+        run: |
+          set -euo pipefail
+          sudo env GIT_TERMINAL_PROMPT=0 flexvpn update --channel main --check | tee "$RUNNER_TEMP/check.txt"
+          # This branch is not part of main, so main is never offered as a downgrade target.
+          grep -Eq "not a newer version|Already up to date|Available" "$RUNNER_TEMP/check.txt"
+          echo "The full update rehearsal runs when this workflow is started on main."
       - name: Server migration rehearsal (export, purge, fresh install, import, restore)
         working-directory: ${{ env.SRC }}
         run: |
