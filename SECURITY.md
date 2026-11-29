@@ -44,7 +44,8 @@ require root access to the server.
 Every push and pull request runs gitleaks over the full git history and the checked-out files
 (`.github/workflows/secret-scan.yml`); exceptions are exact synthetic test lines only. Details,
 the exception policy and the GitHub settings to enable are in
-[docs/SECRET_SCANNING.md](docs/SECRET_SCANNING.md).
+[docs/SECRET_SCANNING.md](docs/SECRET_SCANNING.md). The `Dependency audit` workflow runs
+`pip-audit` and `npm audit` on every change to `main`, on pull requests and weekly.
 
 ## Operator guidance
 

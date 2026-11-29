@@ -1,0 +1,109 @@
+{
+ "id": "F02",
+ "group": "fraud",
+ "title": "reused receipt bytes on a second buyer (SMS first)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500461,
+   "uplift": 460,
+   "base": 500001,
+   "destination": "f21d06f1-2c2c-4c08-8454-974576a56f26",
+   "deadline": 910.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 20,
+   "amount": 500691,
+   "uplift": 690,
+   "base": 500001,
+   "destination": "f21d06f1-2c2c-4c08-8454-974576a56f26",
+   "deadline": 920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "6f151c3e-71a9-45e7-9b17-ce92882176fe",
+   "processed": true,
+   "ms": 65.39,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 910.0
+  },
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 180,
+   "sms": 185,
+   "event": "1241f23f-e6e7-46e5-8a27-2f267d296c46",
+   "processed": true,
+   "ms": 52.86,
+   "statements": 47,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "RECEIPT_REUSED"
+   ],
+   "processing": "REVIEW",
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 168.31,
+   "statements": 113
+  },
+  "Y": {
+   "processed": true,
+   "ms": 40.25,
+   "statements": 51
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_VALID_RECEIPT",
+    "RECEIPT_REUSED"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

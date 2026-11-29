@@ -166,3 +166,41 @@ instance-internal network.
 force-push of the rewritten history, the old pull-request references are purged by GitHub
 Support, and the first real installation is verified. The step-by-step guide for that first
 installation is [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).
+
+## 8. Completion round (2026-11-29)
+
+The repository is public. The owner approved the guarded history rewrite, the removal of
+superseded branches and pull-request clean-up.
+
+**Dependencies.** `pip-audit` (67 runtime packages and the development set) and `npm audit`
+report no known vulnerability after Pillow 13.0, aiohttp 3.14.5, Next.js 16.4.6 and
+typescript-eslint 8.74 / minimatch 11.0.9. The `Dependency audit` workflow keeps checking.
+
+**Base images** (Trivy, HIGH and CRITICAL only, before → after the patch updates):
+python 61 → 54, node 66 → 45, postgres 52 → 33, redis 24 → 7. What remains has no fix in the
+image or no reachable path:
+
+| Image | Finding | Why it is not reachable / not fixed here |
+| --- | --- | --- |
+| python 3.12.16-slim, node 24.22.3-bookworm-slim | Debian `util-linux` family (HIGH, no fixed package) | local administration tools, never run by the services |
+| both Debian images | `libzstd1` CVE-2026-124851 (HIGH), node also PAM CVE-2025-6020 (HIGH) | fixed Debian packages exist; picked up when the upstream images are rebuilt; PAM needs an interactive login, which the containers do not offer |
+| node 24.22.3-bookworm-slim | `zlib1g` CVE-2023-45853 (CRITICAL, no fix) | affects only zlib's bundled `minizip`, which nothing in the image uses |
+| node 24.22.3-bookworm-slim | `undici` (CVE-2026-109383, -109869, -19534, -87018) and `brace-expansion` (CVE-2026-102276, -102278) inside the npm CLI | belong to the npm CLI itself; the services only use npm to start a script, which makes no HTTP request and expands no user glob |
+| postgres 17.12-alpine | Go standard library in `gosu` (26, one CRITICAL, e.g. CVE-2025-68121), `libxml2` (7 HIGH) | `gosu` only drops privileges at start; PostgreSQL is on the instance-internal network and never published |
+| redis 8.0.6-alpine | OpenSSL CVE-2026-45447, CVE-2026-84782; musl CVE-2026-107891; zlib CVE-2026-85091 (HIGH) | Redis is internal-only and uses no TLS; fixed in later upstream rebuilds |
+
+No Critical or High finding with a reachable, exploitable path remains. Refresh the tags when
+upstream publishes rebuilt images (the weekly audit and Dependabot alerts report them).
+
+**Old branches.** `feat/phase4-a-telegram-core-commerce` equals its merged PR #19;
+`feat/p5-part2-telegram-reliability` adds one superseded status line after merged PR #37;
+`claude/flexvpn-ui-redesign-d1-d2-tyu63n` is merged PR #90 plus an early Stage 6B commit that
+PR #91 superseded (every Stage 6B marker occurs more often on `main`);
+`docs/live-payment-sms-issues-40-44-handoff-20261021` is PR #45, closed by the owner as
+superseded by #47; `docs/live-bugfix-backlog-20261020` and
+`docs/p5-post-live-reliability-approved-scope` are planning documents whose later versions are
+on `main`. None holds unmerged essential work; all were removed after a verified private
+backup of the original history (all 92 references, 414 commits).
+
+**Benchmarks.** Both payment packs re-run on the new dependency set give results identical to
+Stage 5 (`payment-auto-approval-benchmark/2026-11-29-public-release/`).

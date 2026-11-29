@@ -1,4 +1,4 @@
-FROM python:3.12.14-slim
+FROM python:3.12.16-slim
 WORKDIR /app/backend
 # PostgreSQL client tools for consistent backups/verification (must match or exceed the server).
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client \

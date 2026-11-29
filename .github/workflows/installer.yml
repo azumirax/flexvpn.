@@ -118,8 +118,8 @@ jobs:
           sudo flexvpn status --no-https
           sudo flexvpn doctor --offline
           sudo flexvpn config show | tee "$RUNNER_TEMP/config.txt"
-          ! grep -q AAsyntheticCiTokenNotReal "$RUNNER_TEMP/config.txt"
-          ! sudo grep -rq AAsyntheticCiTokenNotReal /opt/flexvpn/ci/state
+          if grep -q AAsyntheticCiTokenNotReal "$RUNNER_TEMP/config.txt"; then echo "unexpected: grep -q AAsyntheticCiTokenNotReal '$RUNNER_TEMP/config.txt'"; exit 1; fi
+          if sudo grep -rq AAsyntheticCiTokenNotReal /opt/flexvpn/ci/state; then echo "unexpected: sudo grep -rq AAsyntheticCiTokenNotReal /opt/flexvpn/ci/state"; exit 1; fi
           sudo flexvpn payments
           sudo flexvpn provider
           sudo flexvpn help | grep -q "Installation guide (English)"
@@ -141,8 +141,8 @@ jobs:
           # Reproduce the reported failure: a reload as the caddy account silently drops both sites.
           sudo chmod 700 /etc/caddy/flexvpn.d
           sudo systemctl reload caddy
-          ! served admin.flexvpn-ci.example
-          ! sudo flexvpn doctor --offline | grep -E "PASS +Caddy access"
+          if served admin.flexvpn-ci.example; then echo "unexpected: served admin.flexvpn-ci.example"; exit 1; fi
+          if sudo flexvpn doctor --offline | grep -E "PASS +Caddy access"; then echo "unexpected: sudo flexvpn doctor --offline | grep -E 'PASS +Caddy access'"; exit 1; fi
           set +e
           sudo flexvpn repair
           code=$?
@@ -176,7 +176,7 @@ jobs:
           test -z "$(sudo docker volume ls -q --filter label=io.flexvpn.instance=ci)"
           sudo test ! -e /opt/flexvpn/ci
           test ! -e /usr/local/bin/flexvpn
-          ! grep -q flexvpn /etc/caddy/Caddyfile
+          if grep -q flexvpn /etc/caddy/Caddyfile; then echo "unexpected: grep -q flexvpn /etc/caddy/Caddyfile"; exit 1; fi
           test "$(docker exec unrelated-panel cat /data/marker)" = keep-me
           curl -fsS http://127.0.0.1:8000/ >/dev/null
       - name: Logs on failure

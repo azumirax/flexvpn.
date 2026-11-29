@@ -1,0 +1,84 @@
+{
+ "id": "V06",
+ "group": "telemetry",
+ "title": "valid credit, SMS before receipt: no contact for 2 hours before the SMS (inferred offline)",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500661,
+   "uplift": 660,
+   "base": 500001,
+   "destination": "9acb88f7-516b-4f9f-92b8-3b088a3730a5",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "4d61d5ea-1b03-4e61-8406-34fd727b1f61",
+   "processed": true,
+   "ms": 73.16,
+   "statements": 49,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "9acb88f7-516b-4f9f-92b8-3b088a3730a5"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 185.68,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

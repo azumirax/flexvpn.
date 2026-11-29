@@ -7,8 +7,8 @@ No. You install it on your own server. Every installation is independent: your b
 database, cards, provider credentials, domains and backups. Nothing is shared with other operators.
 
 **Is it free and open source?**
-No license has been granted yet; the repository is private and all rights are reserved until
-the owner publishes a license.
+No license has been granted yet. The repository is publicly visible, but until the owner
+publishes a license all rights are reserved.
 
 **Which servers are supported?**
 Ubuntu 22.04 and 24.04 LTS on amd64 were tested. arm64 and other distributions are accepted

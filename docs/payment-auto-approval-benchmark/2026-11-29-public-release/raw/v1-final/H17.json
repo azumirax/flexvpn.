@@ -1,0 +1,105 @@
+{
+ "id": "H17",
+ "group": "eligible",
+ "title": "existing +5/+5/+15 policy: repeat sale next day",
+ "fixture_version": "2026-10-20.1",
+ "policy": "old",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500101,
+   "uplift": 100,
+   "base": 500001,
+   "destination": "e4a6debe-035c-47b0-876a-de4c85529c82",
+   "deadline": 900.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 86420,
+   "amount": 500101,
+   "uplift": 100,
+   "base": 500001,
+   "destination": "e4a6debe-035c-47b0-876a-de4c85529c82",
+   "deadline": 87320.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "7c675bce-4212-429a-acb7-446d3b2b6c1c",
+   "processed": true,
+   "ms": 74.06,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 900.0
+  },
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 86520,
+   "sms": 86525,
+   "event": "714ece41-0941-4c66-b45d-1c3087913779",
+   "processed": true,
+   "ms": 57.6,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Y",
+   "settled_deadline": 87320.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 200.95,
+   "statements": 113
+  },
+  "Y": {
+   "processed": true,
+   "ms": 184.78,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

@@ -1,0 +1,89 @@
+{
+ "id": "V09",
+ "group": "telemetry",
+ "title": "SMS mapping disabled before the SMS",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500621,
+   "uplift": 620,
+   "base": 500001,
+   "destination": "0dff5249-3361-4ff1-80f1-43ad1bc28a15",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "b02ef04f-8bf0-4b80-84a9-d795352ccd3a",
+   "processed": true,
+   "ms": 30.84,
+   "statements": 29,
+   "reasons": [
+    "DESTINATION_AMBIGUOUS",
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "0dff5249-3361-4ff1-80f1-43ad1bc28a15"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 25.39,
+   "statements": 25
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS",
+    "NO_SMS_ROUTE"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 1
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

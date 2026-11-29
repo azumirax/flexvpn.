@@ -1,0 +1,94 @@
+{
+ "id": "R07",
+ "group": "reconcile",
+ "title": "reconciled credit can never fund an order afterwards",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "Y": {
+   "ok": true,
+   "at": 10,
+   "amount": 500021,
+   "uplift": 20,
+   "base": 500001,
+   "destination": "e4cae35b-9218-4daf-9418-ca12221fc227",
+   "deadline": 910.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "u4010": {
+   "owner": null,
+   "tau": 120,
+   "sms": 125,
+   "event": "f2e8d2f6-73df-4622-bb88-3e1d1ce40a0a",
+   "processed": true,
+   "ms": 53.51,
+   "statements": 30,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "RECONCILED",
+   "links": 0,
+   "outcome": "RECONCILED:U"
+  }
+ },
+ "decisions": {
+  "rec": "ok",
+  "accept-Y": "conflict:evidence_unavailable"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "e4cae35b-9218-4daf-9418-ca12221fc227"
+ ],
+ "reconciliations": {},
+ "customers": {
+  "U": "16f1c97f-2720-4df9-8502-65865144ab19"
+ },
+ "reevaluate": {
+  "Y": {
+   "processed": true,
+   "ms": 24.78,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "Y": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS"
+   ]
+  }
+ },
+ "review_notices": {
+  "Y": 0
+ },
+ "settlements": {
+  "Y": 0
+ },
+ "wallet_cash": {
+  "U": 40100
+ },
+ "reconciled_counts": {
+  "u4010": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

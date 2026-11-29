@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.11-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_USER: flexvpn
           POSTGRES_PASSWORD: flexvpn_local_only
@@ -45,7 +45,7 @@ jobs:
           --health-cmd "pg_isready -U flexvpn -d flexvpn_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
       redis:
-        image: redis:8.0.2-alpine
+        image: redis:8.0.6-alpine
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"

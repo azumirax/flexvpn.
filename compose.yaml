@@ -21,7 +21,7 @@ x-backend: &backend
 services:
   db:
     logging: *logging
-    image: postgres:17.11-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_DB: flexvpn
       POSTGRES_USER: flexvpn
@@ -35,7 +35,7 @@ services:
       retries: 20
   redis:
     logging: *logging
-    image: redis:8.0.2-alpine
+    image: redis:8.0.6-alpine
     ports: ["127.0.0.1:6379:6379"]
     command: ["redis-server", "--appendonly", "yes"]
     volumes: ["redis:/data"]

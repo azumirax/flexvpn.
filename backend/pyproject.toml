@@ -16,7 +16,7 @@ dependencies = [
   "jdatetime>=5.2,<6",
   "httpx>=0.28,<1",
   "segno>=1.6,<2",
-  "pillow>=11,<13",
+  "pillow>=13,<14",
   "uharfbuzz>=0.45,<1",
 ]
 

@@ -1,0 +1,59 @@
+{
+ "id": "R01",
+ "group": "reconcile",
+ "title": "verified unmatched credit into the customer's CASH wallet",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {},
+ "transfers": {
+  "u4010": {
+   "owner": null,
+   "tau": 60,
+   "sms": 65,
+   "event": "6430500d-5d0e-4f30-b68d-517330fb1cf5",
+   "processed": true,
+   "ms": 48.69,
+   "statements": 30,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "RECONCILED",
+   "links": 0,
+   "outcome": "RECONCILED:U"
+  }
+ },
+ "decisions": {
+  "rec": "ok"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 0,
+ "cards": [
+  "4ff50193-5a8e-4422-93db-312783086568"
+ ],
+ "reconciliations": {},
+ "customers": {
+  "U": "7f3e1175-fc37-4c5e-aea3-83289b91902a"
+ },
+ "stuck_jobs": 0,
+ "settlements": {},
+ "wallet_cash": {
+  "U": 40100
+ },
+ "reconciled_counts": {
+  "u4010": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

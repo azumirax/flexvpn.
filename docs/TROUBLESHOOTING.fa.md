@@ -267,8 +267,9 @@ sudo flexvpn logs --errors --tail 2000
   ← نسخهٔ قدیمی را روی ساختار جدید پایگاه داده اجرا **نکنید**. اصلاح رو به جلو (نسخهٔ جدیدتر) ترجیح
   دارد. پشتیبان پیش از به‌روزرسانی فقط با فرمان صریح شما (`sudo flexvpn restore <id>`) بازگردانده
   می‌شود.
-- `Could not reach the GitHub repository` ← مشکل شبکه، یا مخزن خصوصی است و `git` کاربر root به
-  اعتبارنامه نیاز دارد.
+- `Could not reach the GitHub repository` ← مشکل شبکه یا DNS از سرور به `github.com` (مخزن عمومی است و
+  اعتبارنامه لازم نیست). آزمون:
+  `GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote https://github.com/azumirax/flexvpn..git HEAD`.
 - `No stable release has been published on GitHub yet` ← تا انتشار نسخه‌ها طبیعی است؛
   `--channel main` فقط با درخواست صریح شاخهٔ توسعه را دنبال می‌کند.
 

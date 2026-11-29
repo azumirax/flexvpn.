@@ -1,0 +1,71 @@
+{
+ "id": "F09",
+ "group": "fraud",
+ "title": "test sender (shadow namespace)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500421,
+   "uplift": 420,
+   "base": 500001,
+   "destination": "28f0dfa8-9837-48e3-8774-220a7f2ed2e2",
+   "deadline": 910.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "53aaf69e-ae28-432e-9776-1335e49ab721",
+   "processed": true,
+   "ms": 50.87,
+   "statements": 34,
+   "reasons": [
+    "ATTEMPT_EXPIRED"
+   ],
+   "processing": "WOULD_REVIEW",
+   "outcome": "WOULD_REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 42.35,
+   "statements": 39
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

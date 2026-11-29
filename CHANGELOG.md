@@ -18,7 +18,20 @@ No release has been tagged yet.
   keys and credential stores, payment evidence and local tool state.
 - Dependencies: Next.js 16.4.3 → 16.4.6 (seven moderate advisories, GHSA-mfr8-8qww-v76h and
   others; `next build` refuses affected versions); aiohttp 3.14.3 → 3.14.5, certifi and
-  opentelemetry-api to patched releases (lockfile only).
+  opentelemetry-api to patched releases (lockfile only); Pillow 12.3 → 13.0 (`pillow>=13,<14`;
+  42 advisories); typescript-eslint 8.74 / minimatch 11.0.9 (GHSA-g3hv-75wg-m249, lint only).
+  `pip-audit` and `npm audit` now report no known vulnerability.
+- Base images: python 3.12.16-slim, node 24.22.3-bookworm-slim, postgres 17.12-alpine, redis
+  8.0.6-alpine (same majors; HIGH/CRITICAL image findings reduced, see
+  `docs/PUBLIC_RELEASE_CHECKPOINT.md` §8).
+- `e2_live` (developer-only PasarGuard harness) reads the approved test-panel origin from
+  `FLEXVPN_E2_APPROVED_TEST_ORIGIN`, which must equal the slot-1 origin exactly; it never follows a
+  production slot on its own. All earlier guards are kept.
+- CI: the negative assertions of the Installer workflow (`! cmd`) did not fail the job under
+  `set -e`; they are now explicit checks. New `Dependency audit` workflow (pip-audit, npm audit,
+  weekly) and manual `Installer lifecycle` workflow (anonymous clone, prerequisites, interrupted
+  and resumed install, health, restart, repair, backup/export/restore, update, server migration,
+  removal and purge on Ubuntu 24.04 and 22.04). The secret scan prints redacted locations.
 
 ### Added
 - `docs/installation/FIRST_INSTALL_UBUNTU_24.04.fa.md`: step-by-step Persian guide for the first

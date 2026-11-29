@@ -1,0 +1,371 @@
+{
+ "id": "S02",
+ "group": "scale",
+ "title": "fresh payment after 50 historical sales on the card",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 96020,
+   "amount": 500401,
+   "uplift": 400,
+   "base": 500001,
+   "destination": "ade24a64-b5cb-4ce9-9a93-453a5bda6a91",
+   "deadline": 96920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 96120,
+   "sms": 96125,
+   "event": "2c2ccf55-2538-4db8-918a-27c58b2dff25",
+   "processed": true,
+   "ms": 51.39,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 96920.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "hist0": "ok",
+  "hist1": "ok",
+  "hist2": "ok",
+  "hist3": "ok",
+  "hist4": "ok",
+  "hist5": "ok",
+  "hist6": "ok",
+  "hist7": "ok",
+  "hist8": "ok",
+  "hist9": "ok",
+  "hist10": "ok",
+  "hist11": "ok",
+  "hist12": "ok",
+  "hist13": "ok",
+  "hist14": "ok",
+  "hist15": "ok",
+  "hist16": "ok",
+  "hist17": "ok",
+  "hist18": "ok",
+  "hist19": "ok",
+  "hist20": "ok",
+  "hist21": "ok",
+  "hist22": "ok",
+  "hist23": "ok",
+  "hist24": "ok",
+  "hist25": "ok",
+  "hist26": "ok",
+  "hist27": "ok",
+  "hist28": "ok",
+  "hist29": "ok",
+  "hist30": "ok",
+  "hist31": "ok",
+  "hist32": "ok",
+  "hist33": "ok",
+  "hist34": "ok",
+  "hist35": "ok",
+  "hist36": "ok",
+  "hist37": "ok",
+  "hist38": "ok",
+  "hist39": "ok",
+  "hist40": "ok",
+  "hist41": "ok",
+  "hist42": "ok",
+  "hist43": "ok",
+  "hist44": "ok",
+  "hist45": "ok",
+  "hist46": "ok",
+  "hist47": "ok",
+  "hist48": "ok",
+  "hist49": "ok",
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "history": 50,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 126.01,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "hist0": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist1": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist2": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist3": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist4": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist5": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist6": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist7": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist8": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist9": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist10": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist11": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist12": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist13": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist14": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist15": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist16": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist17": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist18": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist19": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist20": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist21": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist22": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist23": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist24": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist25": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist26": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist27": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist28": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist29": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist30": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist31": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist32": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist33": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist34": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist35": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist36": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist37": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist38": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist39": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist40": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist41": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist42": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist43": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist44": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist45": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist46": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist47": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist48": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist49": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "hist0": 1,
+  "hist1": 1,
+  "hist2": 1,
+  "hist3": 1,
+  "hist4": 1,
+  "hist5": 1,
+  "hist6": 1,
+  "hist7": 1,
+  "hist8": 1,
+  "hist9": 1,
+  "hist10": 1,
+  "hist11": 1,
+  "hist12": 1,
+  "hist13": 1,
+  "hist14": 1,
+  "hist15": 1,
+  "hist16": 1,
+  "hist17": 1,
+  "hist18": 1,
+  "hist19": 1,
+  "hist20": 1,
+  "hist21": 1,
+  "hist22": 1,
+  "hist23": 1,
+  "hist24": 1,
+  "hist25": 1,
+  "hist26": 1,
+  "hist27": 1,
+  "hist28": 1,
+  "hist29": 1,
+  "hist30": 1,
+  "hist31": 1,
+  "hist32": 1,
+  "hist33": 1,
+  "hist34": 1,
+  "hist35": 1,
+  "hist36": 1,
+  "hist37": 1,
+  "hist38": 1,
+  "hist39": 1,
+  "hist40": 1,
+  "hist41": 1,
+  "hist42": 1,
+  "hist43": 1,
+  "hist44": 1,
+  "hist45": 1,
+  "hist46": 1,
+  "hist47": 1,
+  "hist48": 1,
+  "hist49": 1,
+  "X": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

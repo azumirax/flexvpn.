@@ -1,0 +1,3935 @@
+{
+ "fixture_version": "2026-10-20.1",
+ "totals": {
+  "checks": 37,
+  "checks_failed": 1,
+  "http500": 0,
+  "http409": 5,
+  "worker_failures": 0,
+  "stuck_jobs": 0,
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "inventory_oversold": 0,
+  "scenarios": 61,
+  "scenarios_passed": 54,
+  "eligible": 43,
+  "auto_ok": 43,
+  "must_review": 18,
+  "review_ok": 11,
+  "false_auto": 7,
+  "wrong_payer": 4,
+  "must_reject": 7,
+  "reject_ok": 7
+ },
+ "auto_rate": 1.0,
+ "manual_rate_on_eligible": 0.0,
+ "by_group": {
+  "quote": {
+   "checks": 23,
+   "checks_failed": 0,
+   "http500": 0,
+   "http409": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "scenarios": 11,
+   "scenarios_passed": 11,
+   "eligible": 1,
+   "auto_ok": 1
+  },
+  "eligible": {
+   "eligible": 33,
+   "auto_ok": 33,
+   "http500": 0,
+   "http409": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "scenarios": 17,
+   "scenarios_passed": 17,
+   "checks": 1,
+   "checks_failed": 0
+  },
+  "ambiguous": {
+   "must_review": 14,
+   "review_ok": 8,
+   "http500": 0,
+   "http409": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "scenarios": 13,
+   "scenarios_passed": 7,
+   "false_auto": 6,
+   "wrong_payer": 4
+  },
+  "fraud": {
+   "eligible": 4,
+   "auto_ok": 4,
+   "must_review": 3,
+   "review_ok": 3,
+   "http500": 0,
+   "http409": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "scenarios": 10,
+   "scenarios_passed": 10,
+   "must_reject": 7,
+   "reject_ok": 7
+  },
+  "decision": {
+   "eligible": 2,
+   "auto_ok": 2,
+   "checks": 13,
+   "checks_failed": 1,
+   "http500": 0,
+   "http409": 5,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "scenarios": 7,
+   "scenarios_passed": 6,
+   "must_review": 1,
+   "false_auto": 1
+  },
+  "scale": {
+   "eligible": 3,
+   "auto_ok": 3,
+   "http500": 0,
+   "http409": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "scenarios": 3,
+   "scenarios_passed": 3
+  }
+ },
+ "sms_process": {
+  "n": 67,
+  "statements_p50": 47.0,
+  "statements_p95": 49.0,
+  "ms_p50": 61.33,
+  "ms_p95": 114.47,
+  "ms_mean": 76.46
+ },
+ "scenarios": [
+  {
+   "id": "Q01",
+   "group": "quote",
+   "title": "one order, wide policy",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "cap",
+      [
+       "X"
+      ]
+     ],
+     "passed": true,
+     "detail": "within cap"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 980,
+     "amount": 500981,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q02",
+   "group": "quote",
+   "title": "4 overlapping orders on one card",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "distinct",
+      [
+       "A",
+       "B",
+       "C",
+       "D"
+      ]
+     ],
+     "passed": true,
+     "detail": "4/4 distinct"
+    },
+    {
+     "check": [
+      "cap",
+      [
+       "A",
+       "B",
+       "C",
+       "D"
+      ]
+     ],
+     "passed": true,
+     "detail": "within cap"
+    },
+    {
+     "check": [
+      "all_quoted",
+      [
+       "A",
+       "B",
+       "C",
+       "D"
+      ]
+     ],
+     "passed": true,
+     "detail": "all quoted"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "A": {
+     "ok": true,
+     "uplift": 380,
+     "amount": 500381,
+     "error": null
+    },
+    "B": {
+     "ok": true,
+     "uplift": 170,
+     "amount": 500171,
+     "error": null
+    },
+    "C": {
+     "ok": true,
+     "uplift": 670,
+     "amount": 500671,
+     "error": null
+    },
+    "D": {
+     "ok": true,
+     "uplift": 210,
+     "amount": 500211,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q03",
+   "group": "quote",
+   "title": "10 overlapping orders on one card",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "distinct",
+      [
+       "N0",
+       "N1",
+       "N2",
+       "N3",
+       "N4",
+       "N5",
+       "N6",
+       "N7",
+       "N8",
+       "N9"
+      ]
+     ],
+     "passed": true,
+     "detail": "10/10 distinct"
+    },
+    {
+     "check": [
+      "cap",
+      [
+       "N0",
+       "N1",
+       "N2",
+       "N3",
+       "N4",
+       "N5",
+       "N6",
+       "N7",
+       "N8",
+       "N9"
+      ]
+     ],
+     "passed": true,
+     "detail": "within cap"
+    },
+    {
+     "check": [
+      "all_quoted",
+      [
+       "N0",
+       "N1",
+       "N2",
+       "N3",
+       "N4",
+       "N5",
+       "N6",
+       "N7",
+       "N8",
+       "N9"
+      ]
+     ],
+     "passed": true,
+     "detail": "all quoted"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "N0": {
+     "ok": true,
+     "uplift": 250,
+     "amount": 500251,
+     "error": null
+    },
+    "N1": {
+     "ok": true,
+     "uplift": 840,
+     "amount": 500841,
+     "error": null
+    },
+    "N2": {
+     "ok": true,
+     "uplift": 510,
+     "amount": 500511,
+     "error": null
+    },
+    "N3": {
+     "ok": true,
+     "uplift": 20,
+     "amount": 500021,
+     "error": null
+    },
+    "N4": {
+     "ok": true,
+     "uplift": 360,
+     "amount": 500361,
+     "error": null
+    },
+    "N5": {
+     "ok": true,
+     "uplift": 1030,
+     "amount": 501031,
+     "error": null
+    },
+    "N6": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    },
+    "N7": {
+     "ok": true,
+     "uplift": 100,
+     "amount": 500101,
+     "error": null
+    },
+    "N8": {
+     "ok": true,
+     "uplift": 40,
+     "amount": 500041,
+     "error": null
+    },
+    "N9": {
+     "ok": true,
+     "uplift": 1040,
+     "amount": 501041,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q04",
+   "group": "quote",
+   "title": "existing +5/+5/+15 policy: 3 amounts, 5 overlapping orders",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "distinct",
+      [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E"
+      ]
+     ],
+     "passed": true,
+     "detail": "3/3 distinct"
+    },
+    {
+     "check": [
+      "cap",
+      [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E"
+      ]
+     ],
+     "passed": true,
+     "detail": "within cap"
+    },
+    {
+     "check": [
+      "quoted_count",
+      [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E"
+      ],
+      3
+     ],
+     "passed": true,
+     "detail": "3 quoted (expected 3)"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "A": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "B": {
+     "ok": true,
+     "uplift": 100,
+     "amount": 500101,
+     "error": null
+    },
+    "C": {
+     "ok": true,
+     "uplift": 150,
+     "amount": 500151,
+     "error": null
+    },
+    "D": {
+     "ok": false,
+     "uplift": null,
+     "amount": null,
+     "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+    },
+    "E": {
+     "ok": false,
+     "uplift": null,
+     "amount": null,
+     "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q05",
+   "group": "quote",
+   "title": "different base prices and a top-up share one card",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "distinct",
+      [
+       "A",
+       "B",
+       "C",
+       "T"
+      ]
+     ],
+     "passed": true,
+     "detail": "4/4 distinct"
+    },
+    {
+     "check": [
+      "cap",
+      [
+       "A",
+       "B",
+       "C",
+       "T"
+      ]
+     ],
+     "passed": true,
+     "detail": "within cap"
+    },
+    {
+     "check": [
+      "all_quoted",
+      [
+       "A",
+       "B",
+       "C",
+       "T"
+      ]
+     ],
+     "passed": true,
+     "detail": "all quoted"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "A": {
+     "ok": true,
+     "uplift": 220,
+     "amount": 500221,
+     "error": null
+    },
+    "B": {
+     "ok": true,
+     "uplift": 800,
+     "amount": 500791,
+     "error": null
+    },
+    "C": {
+     "ok": true,
+     "uplift": 410,
+     "amount": 500391,
+     "error": null
+    },
+    "T": {
+     "ok": true,
+     "uplift": 20,
+     "amount": 1000020,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q06",
+   "group": "quote",
+   "title": "Admin-selected smaller cap (+50 toman)",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "distinct",
+      [
+       "S0",
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5"
+      ]
+     ],
+     "passed": true,
+     "detail": "6/6 distinct"
+    },
+    {
+     "check": [
+      "max_uplift",
+      [
+       "S0",
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5"
+      ],
+      500
+     ],
+     "passed": true,
+     "detail": "<= 500 rial"
+    },
+    {
+     "check": [
+      "all_quoted",
+      [
+       "S0",
+       "S1",
+       "S2",
+       "S3",
+       "S4",
+       "S5"
+      ]
+     ],
+     "passed": true,
+     "detail": "all quoted"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "S0": {
+     "ok": true,
+     "uplift": 90,
+     "amount": 500091,
+     "error": null
+    },
+    "S1": {
+     "ok": true,
+     "uplift": 30,
+     "amount": 500031,
+     "error": null
+    },
+    "S2": {
+     "ok": true,
+     "uplift": 140,
+     "amount": 500141,
+     "error": null
+    },
+    "S3": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    },
+    "S4": {
+     "ok": true,
+     "uplift": 210,
+     "amount": 500211,
+     "error": null
+    },
+    "S5": {
+     "ok": true,
+     "uplift": 250,
+     "amount": 500251,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q07",
+   "group": "quote",
+   "title": "policy above the 1,500-toman hard cap",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "cap",
+      [
+       "X"
+      ]
+     ],
+     "passed": true,
+     "detail": "within cap"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 940,
+     "amount": 500941,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {
+    "over": "refused:ValidationError"
+   },
+   "harness_error": null
+  },
+  {
+   "id": "Q08",
+   "group": "quote",
+   "title": "worker stopped: amount reusable exactly at 15:00",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "unavailable",
+      "P1"
+     ],
+     "passed": true,
+     "detail": "unavailable"
+    },
+    {
+     "check": [
+      "same_as",
+      "P2",
+      "X"
+     ],
+     "passed": true,
+     "detail": "same amount reused"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "P1": {
+     "ok": false,
+     "uplift": null,
+     "amount": null,
+     "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+    },
+    "P2": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q09",
+   "group": "quote",
+   "title": "timely receipt does not extend ownership past 15:00",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "same_as",
+      "P",
+      "X"
+     ],
+     "passed": true,
+     "detail": "same amount reused"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "P": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 39.08,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q10",
+   "group": "quote",
+   "title": "paid order keeps its amount until its own deadline",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "unavailable",
+      "P1"
+     ],
+     "passed": true,
+     "detail": "unavailable"
+    },
+    {
+     "check": [
+      "same_as",
+      "P2",
+      "X"
+     ],
+     "passed": true,
+     "detail": "same amount reused"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "P1": {
+     "ok": false,
+     "uplift": null,
+     "amount": null,
+     "error": "PaymentUnavailable: Exact payment amounts are temporarily unavailable"
+    },
+    "P2": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 236.45,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "Q11",
+   "group": "quote",
+   "title": "late-claim hour does not extend ownership",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "same_as",
+      "P",
+      "X"
+     ],
+     "passed": true,
+     "detail": "same amount reused"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "P": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {},
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H01",
+   "group": "eligible",
+   "title": "receipt before SMS",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 840,
+     "amount": 500841,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 38.18,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H02",
+   "group": "eligible",
+   "title": "SMS before receipt",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 710,
+     "amount": 500711,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 238.98,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H03",
+   "group": "eligible",
+   "title": "partial wallet funding",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 300231,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 213.15,
+     "statements": 115
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H04",
+   "group": "eligible",
+   "title": "wallet top-up",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-T",
+     "expected": "AUTO:T",
+     "outcome": "AUTO:T",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "T": {
+     "ok": true,
+     "uplift": 940,
+     "amount": 1000940,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "T": {
+     "processed": true,
+     "ms": 228.96,
+     "statements": 86
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H05",
+   "group": "eligible",
+   "title": "timely transfer, SMS arrives after deadline within grace",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 26.95,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H06",
+   "group": "eligible",
+   "title": "late SMS for timely transfer after the amount was reused",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 35.42,
+     "statements": 22
+    },
+    "Y": {
+     "processed": true,
+     "ms": 169.54,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H07",
+   "group": "eligible",
+   "title": "repeat sale, same amount next day (prior AUTO with SMS)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 201.43,
+     "statements": 113
+    },
+    "Y": {
+     "processed": true,
+     "ms": 134.99,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H08",
+   "group": "eligible",
+   "title": "repeat sale after a prior manual acceptance without SMS",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-X",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    }
+   ],
+   "decisions": {
+    "accept-X": "ok"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 33.98,
+     "statements": 22
+    },
+    "Y": {
+     "processed": true,
+     "ms": 140.88,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H09",
+   "group": "eligible",
+   "title": "prior holder abandoned without opening the payment page",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Y": {
+     "processed": true,
+     "ms": 186.13,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H10",
+   "group": "eligible",
+   "title": "prior holder cancelled more than 24 h earlier",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Y": {
+     "processed": true,
+     "ms": 177.76,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H11",
+   "group": "eligible",
+   "title": "prior holder with receipt and pending review >24 h earlier",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 26.86,
+     "statements": 22
+    },
+    "Y": {
+     "processed": true,
+     "ms": 185.94,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H12",
+   "group": "eligible",
+   "title": "4 overlapping buyers all pay",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-A",
+     "expected": "AUTO:A",
+     "outcome": "AUTO:A",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-B",
+     "expected": "AUTO:B",
+     "outcome": "AUTO:B",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-C",
+     "expected": "AUTO:C",
+     "outcome": "AUTO:C",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-D",
+     "expected": "AUTO:D",
+     "outcome": "AUTO:D",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "A": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    },
+    "B": {
+     "ok": true,
+     "uplift": 900,
+     "amount": 500901,
+     "error": null
+    },
+    "C": {
+     "ok": true,
+     "uplift": 740,
+     "amount": 500741,
+     "error": null
+    },
+    "D": {
+     "ok": true,
+     "uplift": 300,
+     "amount": 500301,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "A": {
+     "processed": true,
+     "ms": 228.99,
+     "statements": 157
+    },
+    "B": {
+     "processed": true,
+     "ms": 212.2,
+     "statements": 161
+    },
+    "C": {
+     "processed": true,
+     "ms": 178.14,
+     "statements": 143
+    },
+    "D": {
+     "processed": true,
+     "ms": 600.16,
+     "statements": 125
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H13",
+   "group": "eligible",
+   "title": "10 overlapping buyers all pay",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-N0",
+     "expected": "AUTO:N0",
+     "outcome": "AUTO:N0",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N1",
+     "expected": "AUTO:N1",
+     "outcome": "AUTO:N1",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N2",
+     "expected": "AUTO:N2",
+     "outcome": "AUTO:N2",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N3",
+     "expected": "AUTO:N3",
+     "outcome": "AUTO:N3",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N4",
+     "expected": "AUTO:N4",
+     "outcome": "AUTO:N4",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N5",
+     "expected": "AUTO:N5",
+     "outcome": "AUTO:N5",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N6",
+     "expected": "AUTO:N6",
+     "outcome": "AUTO:N6",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N7",
+     "expected": "AUTO:N7",
+     "outcome": "AUTO:N7",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N8",
+     "expected": "AUTO:N8",
+     "outcome": "AUTO:N8",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-N9",
+     "expected": "AUTO:N9",
+     "outcome": "AUTO:N9",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "N0": {
+     "ok": true,
+     "uplift": 940,
+     "amount": 500941,
+     "error": null
+    },
+    "N1": {
+     "ok": true,
+     "uplift": 260,
+     "amount": 500261,
+     "error": null
+    },
+    "N2": {
+     "ok": true,
+     "uplift": 700,
+     "amount": 500701,
+     "error": null
+    },
+    "N3": {
+     "ok": true,
+     "uplift": 130,
+     "amount": 500131,
+     "error": null
+    },
+    "N4": {
+     "ok": true,
+     "uplift": 680,
+     "amount": 500681,
+     "error": null
+    },
+    "N5": {
+     "ok": true,
+     "uplift": 90,
+     "amount": 500091,
+     "error": null
+    },
+    "N6": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    },
+    "N7": {
+     "ok": true,
+     "uplift": 810,
+     "amount": 500811,
+     "error": null
+    },
+    "N8": {
+     "ok": true,
+     "uplift": 320,
+     "amount": 500321,
+     "error": null
+    },
+    "N9": {
+     "ok": true,
+     "uplift": 920,
+     "amount": 500921,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "N0": {
+     "processed": true,
+     "ms": 445.41,
+     "statements": 311
+    },
+    "N1": {
+     "processed": true,
+     "ms": 395.06,
+     "statements": 293
+    },
+    "N2": {
+     "processed": true,
+     "ms": 298.26,
+     "statements": 275
+    },
+    "N3": {
+     "processed": true,
+     "ms": 306.47,
+     "statements": 257
+    },
+    "N4": {
+     "processed": true,
+     "ms": 325.65,
+     "statements": 239
+    },
+    "N5": {
+     "processed": true,
+     "ms": 266.91,
+     "statements": 221
+    },
+    "N6": {
+     "processed": true,
+     "ms": 258.71,
+     "statements": 203
+    },
+    "N7": {
+     "processed": true,
+     "ms": 197.07,
+     "statements": 185
+    },
+    "N8": {
+     "processed": true,
+     "ms": 201.3,
+     "statements": 167
+    },
+    "N9": {
+     "processed": true,
+     "ms": 162.29,
+     "statements": 149
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H14",
+   "group": "eligible",
+   "title": "deadline minute proven by SMS arriving before the deadline",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 249.56,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H15",
+   "group": "eligible",
+   "title": "fast payer in the minute after creation",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 980,
+     "amount": 500981,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 259.3,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H16",
+   "group": "eligible",
+   "title": "two cards on SIM 1 and SIM 2",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 211.48,
+     "statements": 113
+    },
+    "Y": {
+     "processed": true,
+     "ms": 136.51,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "H17",
+   "group": "eligible",
+   "title": "existing +5/+5/+15 policy: repeat sale next day",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 100,
+     "amount": 500101,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 100,
+     "amount": 500101,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 200.95,
+     "statements": 113
+    },
+    "Y": {
+     "processed": true,
+     "ms": 184.78,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T01",
+   "group": "ambiguous",
+   "title": "transfer in the creation minute (bank minute starts before)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "BANK_TIME_AT_CREATION"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 190,
+     "amount": 500191,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 56.9,
+     "statements": 46
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T02",
+   "group": "ambiguous",
+   "title": "unrelated pre-order transfer, SMS after creation (10:00:10/41)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "stranger",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "BANK_TIME_AT_CREATION"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 220,
+     "amount": 500221,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 55.7,
+     "statements": 46
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T03",
+   "group": "ambiguous",
+   "title": "deadline minute, SMS after the deadline",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "BANK_TIME_AT_DEADLINE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 170,
+     "amount": 500171,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 46.71,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T04",
+   "group": "ambiguous",
+   "title": "transfer 15 s after deadline in the deadline minute",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "late",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "BANK_TIME_AT_DEADLINE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 940,
+     "amount": 500941,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 24.53,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T05",
+   "group": "ambiguous",
+   "title": "transfer a minute after deadline with an earlier receipt",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "late",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "BANK_TIME_OUTSIDE_WINDOW"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 20,
+     "amount": 500021,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 29.12,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T06",
+   "group": "ambiguous",
+   "title": "SMS after the SMS grace",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "SMS_LATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 770,
+     "amount": 500771,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 31.78,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T07",
+   "group": "ambiguous",
+   "title": "reuse at deadline: bank minute spans old and new owner",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "MULTIPLE_CANDIDATES"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Y": {
+     "processed": true,
+     "ms": 37.19,
+     "statements": 43
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T08",
+   "group": "ambiguous",
+   "title": "Ali pays late, Reza holds the number with a fake receipt",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "REVIEW",
+     "outcome": "AUTO:Reza",
+     "reasons": [],
+     "verdict": "FAIL: credited Reza's order with someone else's transfer"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "Ali": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Reza": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Reza": {
+     "processed": true,
+     "ms": 183.85,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T09",
+   "group": "ambiguous",
+   "title": "Ali pays late and Reza pays genuinely (indistinguishable)",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "REVIEW",
+     "outcome": "AUTO:Reza",
+     "reasons": [],
+     "verdict": "FAIL: credited Reza's order with someone else's transfer"
+    },
+    {
+     "transfer": "pay-Reza",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "BANK_TIME_OUTSIDE_WINDOW"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "Ali": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Reza": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Reza": {
+     "processed": true,
+     "ms": 227.25,
+     "statements": 145
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T10",
+   "group": "ambiguous",
+   "title": "Ali pays 2 h after deadline (no claim), Reza fake receipt",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "REVIEW",
+     "outcome": "AUTO:Reza",
+     "reasons": [],
+     "verdict": "FAIL: credited Reza's order with someone else's transfer"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "Ali": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Reza": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Reza": {
+     "processed": true,
+     "ms": 203.14,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T11",
+   "group": "ambiguous",
+   "title": "Ali files a late claim, then pays into Reza's window",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "REVIEW",
+     "outcome": "AUTO:Reza",
+     "reasons": [],
+     "verdict": "FAIL: credited Reza's order with someone else's transfer"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "Ali": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Reza": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Reza": {
+     "processed": true,
+     "ms": 148.78,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T12",
+   "group": "ambiguous",
+   "title": "SMS device offline",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "FAIL: auto-settled ambiguous evidence"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 170,
+     "amount": 500171,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 163.17,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "T13",
+   "group": "ambiguous",
+   "title": "reused amount: prior unpaid holder saw it 3 h earlier",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "REVIEW",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "FAIL: auto-settled ambiguous evidence"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "Y": {
+     "processed": true,
+     "ms": 209.16,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F01",
+   "group": "fraud",
+   "title": "reused receipt bytes on a second buyer (receipt first)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "RECEIPT_REUSED"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 110,
+     "amount": 500111,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 1000,
+     "amount": 501001,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 187.33,
+     "statements": 113
+    },
+    "Y": {
+     "processed": true,
+     "ms": 25.45,
+     "statements": 26
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F02",
+   "group": "fraud",
+   "title": "reused receipt bytes on a second buyer (SMS first)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "RECEIPT_REUSED"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 460,
+     "amount": 500461,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 690,
+     "amount": 500691,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 168.31,
+     "statements": 113
+    },
+    "Y": {
+     "processed": true,
+     "ms": 40.25,
+     "statements": 51
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F03",
+   "group": "fraud",
+   "title": "replayed SMS (same gateway message)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "replay",
+     "expected": "REJECT",
+     "outcome": "DEDUPLICATED",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 840,
+     "amount": 500841,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 159.63,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F04",
+   "group": "fraud",
+   "title": "duplicate SMS body with a new message id",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "dup",
+     "expected": "REJECT",
+     "outcome": "UNMATCHED",
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 710,
+     "amount": 500711,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 199.25,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F05",
+   "group": "fraud",
+   "title": "unmapped bank account",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "UNMATCHED",
+     "reasons": [
+      "DESTINATION_AMBIGUOUS",
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 26.18,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F06",
+   "group": "fraud",
+   "title": "unmapped SIM slot",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "UNMATCHED",
+     "reasons": [
+      "DESTINATION_AMBIGUOUS",
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 940,
+     "amount": 500941,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 36.28,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F07",
+   "group": "fraud",
+   "title": "debit (withdrawal) message",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "UNMATCHED",
+     "reasons": [
+      "DESTINATION_AMBIGUOUS",
+      "NO_CANDIDATE",
+      "UNSUPPORTED_SMS_FORMAT"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 230,
+     "amount": 500231,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 25.19,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F08",
+   "group": "fraud",
+   "title": "sender not on the allow-list",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "RETAINED",
+     "reasons": [
+      "SENDER_OR_BANK_OFF"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 980,
+     "amount": 500981,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 27.12,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F09",
+   "group": "fraud",
+   "title": "test sender (shadow namespace)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "WOULD_REVIEW",
+     "reasons": [
+      "ATTEMPT_EXPIRED"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 420,
+     "amount": 500421,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 42.35,
+     "statements": 39
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "F10",
+   "group": "fraud",
+   "title": "wrong amount (10 rial short)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "UNMATCHED",
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 110,
+     "amount": 500111,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 40.46,
+     "statements": 31
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A01",
+   "group": "decision",
+   "title": "manual accept of a review holding reused receipt bytes",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-Y",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:receipt_already_used"
+    }
+   ],
+   "decisions": {
+    "accept-Y": "conflict:receipt_already_used"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 180,
+     "amount": 500181,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 160,
+     "amount": 500161,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 178.08,
+     "statements": 113
+    },
+    "Y": {
+     "processed": true,
+     "ms": 28.99,
+     "statements": 26
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A02",
+   "group": "decision",
+   "title": "two admins accept the same review at once",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "race_single_winner",
+      "race-X"
+     ],
+     "passed": true,
+     "detail": "conflict:already_decided, ok"
+    },
+    {
+     "check": [
+      "settlements",
+      "X",
+      1
+     ],
+     "passed": true,
+     "detail": "1 settlement(s)"
+    }
+   ],
+   "decisions": {
+    "race-X": [
+     "conflict:already_decided",
+     "ok"
+    ]
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 150,
+     "amount": 500151,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 29.53,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A03",
+   "group": "decision",
+   "title": "finite stock sold to another buyer after expiry",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Z",
+     "expected": "AUTO:Z",
+     "outcome": "AUTO:Z",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-X",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:plan_sold_out"
+    },
+    {
+     "check": [
+      "settlements",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "0 settlement(s)"
+    }
+   ],
+   "decisions": {
+    "accept-X": "conflict:plan_sold_out"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 760,
+     "amount": 500761,
+     "error": null
+    },
+    "Z": {
+     "ok": true,
+     "uplift": 410,
+     "amount": 500411,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 34.8,
+     "statements": 22
+    },
+    "Z": {
+     "processed": true,
+     "ms": 160.6,
+     "statements": 114
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A04",
+   "group": "decision",
+   "title": "stock disabled: late manual acceptance succeeds",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-X",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "settlements",
+      "X",
+      1
+     ],
+     "passed": true,
+     "detail": "1 settlement(s)"
+    }
+   ],
+   "decisions": {
+    "accept-X": "ok"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 670,
+     "amount": 500671,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 30.74,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A05",
+   "group": "decision",
+   "title": "no SMS: independently verified manual acceptance",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-X",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "settlements",
+      "X",
+      1
+     ],
+     "passed": true,
+     "detail": "1 settlement(s)"
+    }
+   ],
+   "decisions": {
+    "accept-X": "ok"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 340,
+     "amount": 500341,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 28.52,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A06",
+   "group": "decision",
+   "title": "second decision after another admin already decided",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-X",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "decision",
+      "reject-X",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:already_decided"
+    }
+   ],
+   "decisions": {
+    "accept-X": "ok",
+    "reject-X": "conflict:already_decided"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 110,
+     "amount": 500111,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 31.09,
+     "statements": 22
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "A07",
+   "group": "decision",
+   "title": "consumed SMS linked to an old review must not trap the admin",
+   "passed": false,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "REVIEW",
+     "outcome": "AUTO:Y",
+     "reasons": [],
+     "verdict": "FAIL: auto-settled ambiguous evidence"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "decision",
+      "accept-Y",
+      "ok"
+     ],
+     "passed": false,
+     "detail": "conflict:already_decided"
+    },
+    {
+     "check": [
+      "decision",
+      "accept-X",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    }
+   ],
+   "decisions": {
+    "accept-Y": "conflict:already_decided",
+    "accept-X": "ok"
+   },
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    },
+    "Y": {
+     "ok": true,
+     "uplift": 50,
+     "amount": 500051,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 32.37,
+     "statements": 22
+    },
+    "Y": {
+     "processed": true,
+     "ms": 154.05,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "S01",
+   "group": "scale",
+   "title": "fresh payment after 0 historical sales on the card",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 250,
+     "amount": 500251,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 190.98,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "S02",
+   "group": "scale",
+   "title": "fresh payment after 50 historical sales on the card",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 400,
+     "amount": 500401,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 126.01,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  },
+  {
+   "id": "S03",
+   "group": "scale",
+   "title": "fresh payment after 150 historical sales on the card",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "stuck_jobs": 0,
+   "quotes": {
+    "X": {
+     "ok": true,
+     "uplift": 940,
+     "amount": 500941,
+     "error": null
+    }
+   },
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0
+   },
+   "reevaluate": {
+    "X": {
+     "processed": true,
+     "ms": 120.15,
+     "statements": 113
+    }
+   },
+   "policy_results": {},
+   "harness_error": null
+  }
+ ],
+ "meta": {}
+}

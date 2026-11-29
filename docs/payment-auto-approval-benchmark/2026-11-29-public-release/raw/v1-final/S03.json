@@ -1,0 +1,971 @@
+{
+ "id": "S03",
+ "group": "scale",
+ "title": "fresh payment after 150 historical sales on the card",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 108020,
+   "amount": 500941,
+   "uplift": 940,
+   "base": 500001,
+   "destination": "1f6cdb5c-be50-4b84-b6b7-e308f8fe4184",
+   "deadline": 108920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 108120,
+   "sms": 108125,
+   "event": "8ac723a4-6287-412c-8177-1b89eecf8ceb",
+   "processed": true,
+   "ms": 48.45,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 108920.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "hist0": "ok",
+  "hist1": "ok",
+  "hist2": "ok",
+  "hist3": "ok",
+  "hist4": "ok",
+  "hist5": "ok",
+  "hist6": "ok",
+  "hist7": "ok",
+  "hist8": "ok",
+  "hist9": "ok",
+  "hist10": "ok",
+  "hist11": "ok",
+  "hist12": "ok",
+  "hist13": "ok",
+  "hist14": "ok",
+  "hist15": "ok",
+  "hist16": "ok",
+  "hist17": "ok",
+  "hist18": "ok",
+  "hist19": "ok",
+  "hist20": "ok",
+  "hist21": "ok",
+  "hist22": "ok",
+  "hist23": "ok",
+  "hist24": "ok",
+  "hist25": "ok",
+  "hist26": "ok",
+  "hist27": "ok",
+  "hist28": "ok",
+  "hist29": "ok",
+  "hist30": "ok",
+  "hist31": "ok",
+  "hist32": "ok",
+  "hist33": "ok",
+  "hist34": "ok",
+  "hist35": "ok",
+  "hist36": "ok",
+  "hist37": "ok",
+  "hist38": "ok",
+  "hist39": "ok",
+  "hist40": "ok",
+  "hist41": "ok",
+  "hist42": "ok",
+  "hist43": "ok",
+  "hist44": "ok",
+  "hist45": "ok",
+  "hist46": "ok",
+  "hist47": "ok",
+  "hist48": "ok",
+  "hist49": "ok",
+  "hist50": "ok",
+  "hist51": "ok",
+  "hist52": "ok",
+  "hist53": "ok",
+  "hist54": "ok",
+  "hist55": "ok",
+  "hist56": "ok",
+  "hist57": "ok",
+  "hist58": "ok",
+  "hist59": "ok",
+  "hist60": "ok",
+  "hist61": "ok",
+  "hist62": "ok",
+  "hist63": "ok",
+  "hist64": "ok",
+  "hist65": "ok",
+  "hist66": "ok",
+  "hist67": "ok",
+  "hist68": "ok",
+  "hist69": "ok",
+  "hist70": "ok",
+  "hist71": "ok",
+  "hist72": "ok",
+  "hist73": "ok",
+  "hist74": "ok",
+  "hist75": "ok",
+  "hist76": "ok",
+  "hist77": "ok",
+  "hist78": "ok",
+  "hist79": "ok",
+  "hist80": "ok",
+  "hist81": "ok",
+  "hist82": "ok",
+  "hist83": "ok",
+  "hist84": "ok",
+  "hist85": "ok",
+  "hist86": "ok",
+  "hist87": "ok",
+  "hist88": "ok",
+  "hist89": "ok",
+  "hist90": "ok",
+  "hist91": "ok",
+  "hist92": "ok",
+  "hist93": "ok",
+  "hist94": "ok",
+  "hist95": "ok",
+  "hist96": "ok",
+  "hist97": "ok",
+  "hist98": "ok",
+  "hist99": "ok",
+  "hist100": "ok",
+  "hist101": "ok",
+  "hist102": "ok",
+  "hist103": "ok",
+  "hist104": "ok",
+  "hist105": "ok",
+  "hist106": "ok",
+  "hist107": "ok",
+  "hist108": "ok",
+  "hist109": "ok",
+  "hist110": "ok",
+  "hist111": "ok",
+  "hist112": "ok",
+  "hist113": "ok",
+  "hist114": "ok",
+  "hist115": "ok",
+  "hist116": "ok",
+  "hist117": "ok",
+  "hist118": "ok",
+  "hist119": "ok",
+  "hist120": "ok",
+  "hist121": "ok",
+  "hist122": "ok",
+  "hist123": "ok",
+  "hist124": "ok",
+  "hist125": "ok",
+  "hist126": "ok",
+  "hist127": "ok",
+  "hist128": "ok",
+  "hist129": "ok",
+  "hist130": "ok",
+  "hist131": "ok",
+  "hist132": "ok",
+  "hist133": "ok",
+  "hist134": "ok",
+  "hist135": "ok",
+  "hist136": "ok",
+  "hist137": "ok",
+  "hist138": "ok",
+  "hist139": "ok",
+  "hist140": "ok",
+  "hist141": "ok",
+  "hist142": "ok",
+  "hist143": "ok",
+  "hist144": "ok",
+  "hist145": "ok",
+  "hist146": "ok",
+  "hist147": "ok",
+  "hist148": "ok",
+  "hist149": "ok",
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "history": 150,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 120.15,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "hist0": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist1": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist2": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist3": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist4": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist5": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist6": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist7": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist8": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist9": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist10": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist11": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist12": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist13": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist14": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist15": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist16": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist17": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist18": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist19": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist20": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist21": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist22": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist23": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist24": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist25": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist26": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist27": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist28": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist29": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist30": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist31": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist32": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist33": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist34": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist35": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist36": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist37": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist38": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist39": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist40": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist41": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist42": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist43": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist44": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist45": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist46": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist47": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist48": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist49": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist50": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist51": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist52": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist53": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist54": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist55": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist56": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist57": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist58": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist59": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist60": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist61": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist62": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist63": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist64": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist65": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist66": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist67": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist68": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist69": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist70": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist71": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist72": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist73": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist74": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist75": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist76": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist77": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist78": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist79": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist80": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist81": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist82": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist83": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist84": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist85": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist86": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist87": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist88": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist89": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist90": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist91": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist92": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist93": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist94": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist95": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist96": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist97": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist98": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist99": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist100": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist101": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist102": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist103": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist104": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist105": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist106": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist107": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist108": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist109": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist110": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist111": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist112": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist113": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist114": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist115": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist116": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist117": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist118": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist119": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist120": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist121": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist122": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist123": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist124": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist125": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist126": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist127": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist128": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist129": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist130": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist131": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist132": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist133": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist134": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist135": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist136": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist137": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist138": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist139": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist140": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist141": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist142": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist143": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist144": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist145": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist146": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist147": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist148": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "hist149": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  },
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "hist0": 1,
+  "hist1": 1,
+  "hist2": 1,
+  "hist3": 1,
+  "hist4": 1,
+  "hist5": 1,
+  "hist6": 1,
+  "hist7": 1,
+  "hist8": 1,
+  "hist9": 1,
+  "hist10": 1,
+  "hist11": 1,
+  "hist12": 1,
+  "hist13": 1,
+  "hist14": 1,
+  "hist15": 1,
+  "hist16": 1,
+  "hist17": 1,
+  "hist18": 1,
+  "hist19": 1,
+  "hist20": 1,
+  "hist21": 1,
+  "hist22": 1,
+  "hist23": 1,
+  "hist24": 1,
+  "hist25": 1,
+  "hist26": 1,
+  "hist27": 1,
+  "hist28": 1,
+  "hist29": 1,
+  "hist30": 1,
+  "hist31": 1,
+  "hist32": 1,
+  "hist33": 1,
+  "hist34": 1,
+  "hist35": 1,
+  "hist36": 1,
+  "hist37": 1,
+  "hist38": 1,
+  "hist39": 1,
+  "hist40": 1,
+  "hist41": 1,
+  "hist42": 1,
+  "hist43": 1,
+  "hist44": 1,
+  "hist45": 1,
+  "hist46": 1,
+  "hist47": 1,
+  "hist48": 1,
+  "hist49": 1,
+  "hist50": 1,
+  "hist51": 1,
+  "hist52": 1,
+  "hist53": 1,
+  "hist54": 1,
+  "hist55": 1,
+  "hist56": 1,
+  "hist57": 1,
+  "hist58": 1,
+  "hist59": 1,
+  "hist60": 1,
+  "hist61": 1,
+  "hist62": 1,
+  "hist63": 1,
+  "hist64": 1,
+  "hist65": 1,
+  "hist66": 1,
+  "hist67": 1,
+  "hist68": 1,
+  "hist69": 1,
+  "hist70": 1,
+  "hist71": 1,
+  "hist72": 1,
+  "hist73": 1,
+  "hist74": 1,
+  "hist75": 1,
+  "hist76": 1,
+  "hist77": 1,
+  "hist78": 1,
+  "hist79": 1,
+  "hist80": 1,
+  "hist81": 1,
+  "hist82": 1,
+  "hist83": 1,
+  "hist84": 1,
+  "hist85": 1,
+  "hist86": 1,
+  "hist87": 1,
+  "hist88": 1,
+  "hist89": 1,
+  "hist90": 1,
+  "hist91": 1,
+  "hist92": 1,
+  "hist93": 1,
+  "hist94": 1,
+  "hist95": 1,
+  "hist96": 1,
+  "hist97": 1,
+  "hist98": 1,
+  "hist99": 1,
+  "hist100": 1,
+  "hist101": 1,
+  "hist102": 1,
+  "hist103": 1,
+  "hist104": 1,
+  "hist105": 1,
+  "hist106": 1,
+  "hist107": 1,
+  "hist108": 1,
+  "hist109": 1,
+  "hist110": 1,
+  "hist111": 1,
+  "hist112": 1,
+  "hist113": 1,
+  "hist114": 1,
+  "hist115": 1,
+  "hist116": 1,
+  "hist117": 1,
+  "hist118": 1,
+  "hist119": 1,
+  "hist120": 1,
+  "hist121": 1,
+  "hist122": 1,
+  "hist123": 1,
+  "hist124": 1,
+  "hist125": 1,
+  "hist126": 1,
+  "hist127": 1,
+  "hist128": 1,
+  "hist129": 1,
+  "hist130": 1,
+  "hist131": 1,
+  "hist132": 1,
+  "hist133": 1,
+  "hist134": 1,
+  "hist135": 1,
+  "hist136": 1,
+  "hist137": 1,
+  "hist138": 1,
+  "hist139": 1,
+  "hist140": 1,
+  "hist141": 1,
+  "hist142": 1,
+  "hist143": 1,
+  "hist144": 1,
+  "hist145": 1,
+  "hist146": 1,
+  "hist147": 1,
+  "hist148": 1,
+  "hist149": 1,
+  "X": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

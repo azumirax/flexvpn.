@@ -1,0 +1,89 @@
+{
+ "id": "Q06",
+ "group": "quote",
+ "title": "Admin-selected smaller cap (+50 toman)",
+ "fixture_version": "2026-10-20.1",
+ "policy": "small",
+ "quotes": {
+  "S0": {
+   "ok": true,
+   "at": 10,
+   "amount": 500091,
+   "uplift": 90,
+   "base": 500001,
+   "destination": "1e227552-9c8a-4ffe-897d-979e5ef2c409",
+   "deadline": 910.0
+  },
+  "S1": {
+   "ok": true,
+   "at": 15,
+   "amount": 500031,
+   "uplift": 30,
+   "base": 500001,
+   "destination": "1e227552-9c8a-4ffe-897d-979e5ef2c409",
+   "deadline": 915.0
+  },
+  "S2": {
+   "ok": true,
+   "at": 20,
+   "amount": 500141,
+   "uplift": 140,
+   "base": 500001,
+   "destination": "1e227552-9c8a-4ffe-897d-979e5ef2c409",
+   "deadline": 920.0
+  },
+  "S3": {
+   "ok": true,
+   "at": 25,
+   "amount": 500231,
+   "uplift": 230,
+   "base": 500001,
+   "destination": "1e227552-9c8a-4ffe-897d-979e5ef2c409",
+   "deadline": 925.0
+  },
+  "S4": {
+   "ok": true,
+   "at": 30,
+   "amount": 500211,
+   "uplift": 210,
+   "base": 500001,
+   "destination": "1e227552-9c8a-4ffe-897d-979e5ef2c409",
+   "deadline": 930.0
+  },
+  "S5": {
+   "ok": true,
+   "at": 35,
+   "amount": 500251,
+   "uplift": 250,
+   "base": 500001,
+   "destination": "1e227552-9c8a-4ffe-897d-979e5ef2c409",
+   "deadline": 935.0
+  }
+ },
+ "transfers": {},
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 12,
+ "stuck_jobs": 0,
+ "settlements": {
+  "S0": 0,
+  "S1": 0,
+  "S2": 0,
+  "S3": 0,
+  "S4": 0,
+  "S5": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

@@ -1,0 +1,99 @@
+{
+ "id": "W11",
+ "group": "attribution",
+ "title": "equal amount on another card: no link to this card's invoice",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500021,
+   "uplift": 20,
+   "base": 500001,
+   "destination": "bd0e8efa-39c0-4722-a82b-44e0b0391686",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "card2": {
+   "owner": null,
+   "tau": 100,
+   "sms": 105,
+   "event": "aee1b9a7-d9a5-42f9-aecd-75da127bcccd",
+   "processed": true,
+   "ms": 40.21,
+   "statements": 30,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  },
+  "pay-X": {
+   "owner": "X",
+   "tau": 180,
+   "sms": 185,
+   "event": "e40c8dda-e2f2-4498-8f71-e23dd411d198",
+   "processed": true,
+   "ms": 163.8,
+   "statements": 113,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "bd0e8efa-39c0-4722-a82b-44e0b0391686",
+  "9c8d6da8-453c-4a66-adc4-5aab93c47c82"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 30.62,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "card2": 0,
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

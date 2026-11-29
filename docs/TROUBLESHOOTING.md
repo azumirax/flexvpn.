@@ -264,8 +264,9 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
 - `The migration stopped at revision X ... services stay stopped` or `The new version is not healthy`
   → do **not** start the old version on the new schema. Prefer a forward fix (a newer release).
   The pre-update backup can be restored only by your explicit `sudo flexvpn restore <id>`.
-- `Could not reach the GitHub repository` → network, or the repository is private and needs
-  credentials for the root user's `git`.
+- `Could not reach the GitHub repository` → network or DNS from the server to `github.com`
+  (the repository is public; no credentials are needed). Test with
+  `GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote https://github.com/azumirax/flexvpn..git HEAD`.
 - `No stable release has been published on GitHub yet` → expected until releases exist;
   `--channel main` follows the development branch on explicit request only.
 

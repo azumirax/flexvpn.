@@ -1,0 +1,105 @@
+{
+ "id": "H16",
+ "group": "eligible",
+ "title": "two cards on SIM 1 and SIM 2",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "640ba344-1b3f-409b-848f-8a1ee898fc47",
+   "deadline": 910.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 20,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "968f1dd3-3635-48c8-8e52-2ae29e078264",
+   "deadline": 920.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "07917901-0735-42d6-9aed-b337a3b2e3c6",
+   "processed": true,
+   "ms": 81.2,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:X",
+   "settled_deadline": 910.0
+  },
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 150,
+   "sms": 155,
+   "event": "6d01536c-f976-4190-b8e3-45dfaafbfc3d",
+   "processed": true,
+   "ms": 53.32,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Y",
+   "settled_deadline": 920.0
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 211.48,
+   "statements": 113
+  },
+  "Y": {
+   "processed": true,
+   "ms": 136.51,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  },
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

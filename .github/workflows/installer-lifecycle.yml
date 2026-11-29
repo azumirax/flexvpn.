@@ -1,0 +1,287 @@
+name: Installer lifecycle
+# A full first-install and maintenance rehearsal on throwaway GitHub runners, exactly as an
+# operator runs it: anonymous `git clone` (no token, no SSH key), preflight, installer, every
+# manager operation and an update to the newest `main`. Synthetic owner/bot values and reserved
+# `.example` domains only; no Telegram, payment, SMS or PasarGuard service is contacted.
+# Run it manually on `main` before inviting real users or tagging a release.
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Commit of main installed first and then updated to the newest main"
+        default: "HEAD~1"
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  REPO_URL: https://github.com/azumirax/flexvpn..git
+jobs:
+  prerequisites:
+    # A bare Ubuntu image without Docker: the installer must detect what is missing and install
+    # Docker Engine and Compose from Docker's repository after verifying the signing key.
+    name: prerequisites (${{ matrix.image }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "ubuntu:22.04"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Server tools from the guide, anonymous download
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -y -q git python3 sudo curl ca-certificates
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote "$REPO_URL" HEAD
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone "$REPO_URL" /root/flexvpn.
+      - name: Preflight is read-only and reports missing prerequisites
+        working-directory: /root/flexvpn.
+        run: |
+          set -uo pipefail
+          bash scripts/preflight.sh --offline | tee /tmp/preflight.txt
+          grep -Ei "docker" /tmp/preflight.txt
+      - name: Installer installs Docker Engine and Compose (no systemd here, so it stops after)
+        working-directory: /root/flexvpn.
+        run: |
+          set -uo pipefail
+          umask 077
+          printf '%s\n' '{"instance":"pre","bot_token":"123456789:AAsyntheticCiTokenNotReal_0123456789",' \
+            '"owner_telegram_id":100000001,"proxy_mode":"manual","admin_domain":"admin.flexvpn-ci.example",' \
+            '"payment_domain":"pay.flexvpn-ci.example","maintenance_on_start":true,"start_bot":false,' \
+            '"telegram_checks":false,"owner_started_bot":true}' > /tmp/answers.json
+          bash scripts/install.sh --non-interactive --answers /tmp/answers.json --accept-prerequisites \
+            --accept-plan --offline; echo "installer exit $? (a stop after the prerequisites is expected here)"
+          docker --version
+          docker compose version
+          apt-key list 2>/dev/null | grep -q "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88" \
+            || grep -rq "download.docker.com" /etc/apt/sources.list.d/
+
+  lifecycle:
+    name: lifecycle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-22.04]
+    env:
+      I: ci
+      ANSWERS: ${{ github.workspace }}/../answers.json
+    steps:
+      - name: Anonymous download of the exact commit under test
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote "$REPO_URL" HEAD
+          GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone "$REPO_URL" "$HOME/flexvpn."
+          cd "$HOME/flexvpn."
+          target=$(git rev-parse HEAD)
+          if [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$target" != "$GITHUB_SHA" ]; then
+            echo "main moved since this run was started ($GITHUB_SHA -> $target)"; exit 1
+          fi
+          base=$(git rev-parse --verify "${{ inputs.base_ref }}^{commit}")
+          git merge-base --is-ancestor "$base" "$target"
+          test "$base" != "$target"
+          git checkout --quiet --detach "$base"
+          { echo "TARGET=$target"; echo "BASE=$base"; echo "SRC=$HOME/flexvpn."; } >> "$GITHUB_ENV"
+          echo "install $base, then update to $target"
+      - name: Unrelated workloads that must stay untouched
+        run: |
+          set -euo pipefail
+          docker run -d --name unrelated-panel -p 127.0.0.1:2053:80 -v unrelated-data:/data alpine:3.20 \
+            sh -c 'echo keep-me > /data/marker; exec sleep infinity'
+          mkdir -p "$RUNNER_TEMP/other" && cd "$RUNNER_TEMP/other"
+          printf 'services:\n  app:\n    image: alpine:3.20\n    command: ["sleep","infinity"]\n    volumes: ["keep:/keep"]\nvolumes:\n  keep: {}\n' > compose.yaml
+          docker compose -p othershop up -d
+          docker compose -p othershop exec -T app sh -c 'echo other > /keep/marker'
+          (python3 -m http.server 8000 --bind 127.0.0.1 >/dev/null 2>&1 &)
+      - name: Preflight is read-only
+        working-directory: ${{ env.SRC }}
+        run: |
+          set -euo pipefail
+          touch "$RUNNER_TEMP/marker"; sleep 1
+          sudo bash scripts/preflight.sh --offline
+          changed=$(sudo find /etc /opt /usr/local /var/backups "$SRC" -xdev -newer "$RUNNER_TEMP/marker" \
+            -print 2>/dev/null | head -20)
+          echo "$changed"; test -z "$changed"
+      - name: Answers (Caddy when the Ubuntu archive offers it, otherwise manual proxy mode)
+        run: |
+          set -euo pipefail
+          mode=manual
+          if apt-cache policy caddy | grep -q "Candidate: [0-9]"; then mode=caddy; fi
+          echo "PROXY_MODE=$mode" >> "$GITHUB_ENV"
+          umask 077
+          printf '%s\n' "{\"instance\":\"$I\",\"bot_token\":\"123456789:AAsyntheticCiTokenNotReal_0123456789\"," \
+            '"owner_telegram_id":100000001,"admin_domain":"admin.flexvpn-ci.example",' \
+            '"payment_domain":"pay.flexvpn-ci.example","maintenance_on_start":true,"start_bot":false,' \
+            "\"telegram_checks\":false,\"owner_started_bot\":true,\"proxy_mode\":\"$mode\"}" > "$ANSWERS"
+          echo "proxy mode: $mode"
+      - name: Interrupted installation (stopped during the image build)
+        working-directory: ${{ env.SRC }}
+        run: |
+          set -uo pipefail
+          sudo timeout --signal=INT 150 bash scripts/install.sh --non-interactive --answers "$ANSWERS" \
+            --accept-prerequisites --accept-plan --offline
+          code=$?; echo "interrupted install exit $code"; test "$code" != 0
+          sudo test -d "/opt/flexvpn/$I"
+      - name: Resume the installation
+        working-directory: ${{ env.SRC }}
+        run: |
+          set -uo pipefail
+          sudo bash scripts/install.sh --resume "$I" --non-interactive --answers "$ANSWERS" \
+            --accept-prerequisites --accept-plan --offline
+          code=$?; echo "resume exit $code"; test "$code" = 0 -o "$code" = 3
+          test -z "$(sudo docker ps -q --filter "name=flexvpn-$I-bot")"
+      - name: Health helpers
+        run: |
+          cat > "$RUNNER_TEMP/healthy.sh" <<'EOF'
+          #!/usr/bin/env bash
+          # Every running service of the instance is up (healthy where a health check exists),
+          # the API reports ready and both web apps answer on their loopback ports.
+          set -uo pipefail
+          for _ in $(seq 1 60); do
+            bad=$(sudo docker ps -a --filter "label=io.flexvpn.instance=$I" --format '{{.Names}} {{.Status}}' \
+              | grep -v -- '-migrate-\|-setup-' | grep -Ev ' Up [^()]*$| Up .*\(healthy\)$' || true)
+            if [ -z "$bad" ] && curl -fsS http://127.0.0.1:18000/health/ready | grep -q '"ready"' \
+              && curl -fsS http://127.0.0.1:13001/health | grep -q admin \
+              && curl -fsS http://127.0.0.1:13002/health | grep -q payment; then
+              sudo docker ps --filter "label=io.flexvpn.instance=$I" --format '{{.Names}} {{.Status}}'
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "not healthy:"; echo "$bad"; exit 1
+          EOF
+          chmod +x "$RUNNER_TEMP/healthy.sh"
+      - name: All services healthy, schema at head, only loopback ports
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/healthy.sh"
+          for s in db redis api worker ops admin payment; do
+            sudo docker ps --filter "name=flexvpn-$I-$s-1" --format '{{.Names}}' | grep -q .
+          done
+          current=$(sudo docker exec "flexvpn-$I-api-1" alembic current | awk '{print $1}' | tail -1)
+          head=$(sudo docker exec "flexvpn-$I-api-1" alembic heads | awk '{print $1}' | tail -1)
+          echo "schema $current (head $head)"; test -n "$head" && test "$current" = "$head"
+          if sudo docker ps --filter "label=io.flexvpn.instance=$I" --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::'; then echo "unexpected: sudo docker ps --filter 'label=io.flexvpn.instance=$I' --format '{{.Ports}}' | grep -E '0\.0\.0\.0|:::'"; exit 1; fi
+          sudo flexvpn status --no-https || true
+          sudo flexvpn doctor --offline || true
+          sudo test "$(sudo stat -c %a "/opt/flexvpn/$I/instance.env")" = 600
+          sudo flexvpn config show > "$RUNNER_TEMP/config.txt"
+          if grep -q AAsyntheticCiTokenNotReal "$RUNNER_TEMP/config.txt"; then echo "unexpected: grep -q AAsyntheticCiTokenNotReal '$RUNNER_TEMP/config.txt'"; exit 1; fi
+          if sudo grep -rq AAsyntheticCiTokenNotReal "/opt/flexvpn/$I/state"; then echo "unexpected: sudo grep -rq AAsyntheticCiTokenNotReal '/opt/flexvpn/$I/state'"; exit 1; fi
+      - name: Reverse proxy configuration
+        run: |
+          set -euo pipefail
+          if [ "$PROXY_MODE" = caddy ]; then
+            sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+            sudo -u caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile \
+              | grep -q '"admin.flexvpn-ci.example"'
+          else
+            sudo flexvpn logs proxy --tail 20 || true
+            echo "manual proxy mode: the installer printed the route snippets; nothing to serve"
+          fi
+      - name: Restart and repair
+        run: |
+          set -euo pipefail
+          sudo flexvpn restart api --yes
+          "$RUNNER_TEMP/healthy.sh"
+          sudo flexvpn restart --yes
+          "$RUNNER_TEMP/healthy.sh"
+          set +e; sudo flexvpn repair --yes; code=$?; set -e
+          echo "repair exit $code"; test "$code" = 0 -o "$code" = 3
+          "$RUNNER_TEMP/healthy.sh"
+      - name: Backup, verify, export and guarded restore
+        working-directory: ${{ env.SRC }}
+        run: |
+          set -euo pipefail
+          count() { sudo docker exec "flexvpn-$I-db-1" psql -U flexvpn -d flexvpn -Atc 'select count(*) from customer_configurations'; }
+          sudo flexvpn backup create
+          id=$(sudo ls -t "/var/backups/flexvpn/$I" | head -1)
+          sudo flexvpn backup verify "$id"
+          sudo flexvpn backup list
+          sudo flexvpn backup export "$id" --to "/root/$id.tar.gz"
+          sudo test -s "/root/$id.tar.gz"
+          sudo flexvpn bot open --yes
+          before=$(count)
+          echo '[["Type '"'$I'"' to continue","'"$I"'"],["Type '"'"'RESTORE'"'"' to continue","RESTORE"],["maintenance mode until","n"]]' \
+            | sudo python3 scripts/installer/tests/e2e/drive.py "$RUNNER_TEMP/restore.txt" -- flexvpn restore "$id"
+          after=$(count)
+          echo "customer_configurations before=$before after=$after"; test "$after" -lt "$before"
+          sudo docker exec "flexvpn-$I-db-1" psql -U flexvpn -d flexvpn -Atc \
+            "select datname from pg_database where datname like 'flexvpn_before_restore_%'" | grep -q .
+          "$RUNNER_TEMP/healthy.sh"
+      - name: Update to the newest main (check, dry run, apply) without GitHub credentials
+        run: |
+          set -euo pipefail
+          sudo sha256sum "/opt/flexvpn/$I/instance.env" > "$RUNNER_TEMP/env.before"
+          sudo env GIT_TERMINAL_PROMPT=0 flexvpn update --channel main --check | tee "$RUNNER_TEMP/check.txt"
+          grep -q "${TARGET:0:7}" "$RUNNER_TEMP/check.txt"
+          sudo flexvpn update --channel main --dry-run
+          sudo flexvpn update --channel main --yes
+          installed=$(sudo git -c safe.directory="/opt/flexvpn/$I/app" -C "/opt/flexvpn/$I/app" rev-parse HEAD)
+          echo "installed $installed"; test "$installed" = "$TARGET"
+          sudo sha256sum -c "$RUNNER_TEMP/env.before"
+          "$RUNNER_TEMP/healthy.sh"
+          current=$(sudo docker exec "flexvpn-$I-api-1" alembic current | awk '{print $1}' | tail -1)
+          test "$current" = "$(sudo docker exec "flexvpn-$I-api-1" alembic heads | awk '{print $1}' | tail -1)"
+          sudo flexvpn update --channel main --check | tee "$RUNNER_TEMP/again.txt"
+          grep -qi "already up to date" "$RUNNER_TEMP/again.txt"
+          sudo flexvpn update --to "$BASE" | tee "$RUNNER_TEMP/down.txt"
+          grep -q "downgrades and rewritten history are refused" "$RUNNER_TEMP/down.txt"
+          sudo grep -q "$REPO_URL" "/opt/flexvpn/$I/app/.git/config"
+      - name: Server migration rehearsal (export, purge, fresh install, import, restore)
+        working-directory: ${{ env.SRC }}
+        run: |
+          set -euo pipefail
+          count() { sudo docker exec "flexvpn-$I-db-1" psql -U flexvpn -d flexvpn -Atc 'select count(*) from customer_configurations'; }
+          sudo flexvpn backup create
+          id=$(sudo ls -t "/var/backups/flexvpn/$I" | head -1)
+          sudo flexvpn backup export "$id" --to "/root/migrate.tar.gz"
+          rows=$(count); echo "rows in the exported instance: $rows"
+          sudo flexvpn uninstall --purge --include-backups --yes --confirm-instance "$I"
+          git checkout --quiet --detach "$TARGET"
+          set +e
+          sudo bash scripts/install.sh --non-interactive --answers "$ANSWERS" --accept-prerequisites --accept-plan --offline
+          code=$?; set -e; test "$code" = 0 -o "$code" = 3
+          sudo flexvpn backup import /root/migrate.tar.gz
+          echo '[["Type '"'$I'"' to continue","'"$I"'"],["Type '"'"'RESTORE'"'"' to continue","RESTORE"],["maintenance mode until","y"]]' \
+            | sudo python3 scripts/installer/tests/e2e/drive.py "$RUNNER_TEMP/migrate.txt" -- \
+              flexvpn restore "$id" --allow-other-instance
+          test "$(count)" = "$rows"
+          "$RUNNER_TEMP/healthy.sh"
+      - name: Application-only removal keeps data; repair brings it back
+        run: |
+          set -euo pipefail
+          sudo flexvpn uninstall --yes --confirm-instance "$I"
+          test -z "$(sudo docker ps -aq --filter "label=io.flexvpn.instance=$I")"
+          test "$(sudo docker volume ls -q --filter "label=io.flexvpn.instance=$I" | wc -l)" = 5
+          set +e; sudo flexvpn repair --yes; code=$?; set -e; test "$code" = 0 -o "$code" = 3
+          "$RUNNER_TEMP/healthy.sh"
+      - name: Full purge removes only this instance
+        run: |
+          set -euo pipefail
+          sudo flexvpn uninstall --purge --include-backups --dry-run
+          sudo flexvpn uninstall --purge --include-backups --yes --confirm-instance "$I"
+          test -z "$(sudo docker volume ls -q --filter "label=io.flexvpn.instance=$I")"
+          test -z "$(sudo docker ps -aq --filter "label=io.flexvpn.instance=$I")"
+          sudo test ! -e "/opt/flexvpn/$I"
+          test ! -e /usr/local/bin/flexvpn
+          if [ -f /etc/caddy/Caddyfile ] && grep -q flexvpn /etc/caddy/Caddyfile; then echo "unexpected: flexvpn site left in Caddyfile"; exit 1; fi
+          test "$(docker exec unrelated-panel cat /data/marker)" = keep-me
+          test "$(docker compose -p othershop exec -T app cat /keep/marker)" = other
+          docker volume ls -q | grep -qx unrelated-data
+          curl -fsS http://127.0.0.1:8000/ >/dev/null
+      - name: Logs on failure
+        if: failure()
+        run: |
+          sudo tail -n 300 "/opt/flexvpn/$I/state/flexvpn-ops.log" || true
+          sudo docker ps -a || true
+          for c in $(sudo docker ps -aq --filter "label=io.flexvpn.instance=$I"); do
+            sudo docker logs --tail 60 "$c" 2>&1 | sed "s/^/[$c] /" || true
+          done

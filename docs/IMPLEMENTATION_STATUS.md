@@ -1,18 +1,20 @@
 # Implementation status
 
-## Public-release security audit (2026-11-28) — on branch `claude/flexvpn-security-audit-public-release-dqc7lh`; not merged; history rewrite awaiting owner approval
+## Public-release security audit (2026-11-28/29) — on `main` after the owner-approved history rewrite; not deployed
 
-Evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md) §7,
-[SECRET_SCANNING.md](SECRET_SCANNING.md). No migration, no business-logic change; no Q/F ID
-(release hygiene). The status headings below were corrected to the merges on `main`
-(PRs #85, #87, #88, #91, #92, #94, #97, #99).
-- Private test-panel hostname replaced by `panel.example.com` (`e2_live.py`, Phase 3-E.3
-  checkpoint); full-history rewrite verified locally, not yet pushed.
-- `Secret scan` workflow (gitleaks, full history + tree), exact-line exceptions only.
-- Next.js 16.4.6 and patched aiohttp/certifi/opentelemetry-api.
+Evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md) §7–§8,
+[SECRET_SCANNING.md](SECRET_SCANNING.md), benchmark record
+`payment-auto-approval-benchmark/2026-11-29-public-release/`. No migration, no business-logic
+change; no Q/F ID (release hygiene). The status headings below were corrected to the merges on
+`main` (PRs #85, #87, #88, #91, #92, #94, #97, #99).
+- History rewritten: private test-panel hostname, personal author e-mails and development-session
+  links removed from every commit; superseded branches removed after a private backup.
+- `e2_live` takes the approved test origin from private configuration (dual approval).
+- Secret scan (gitleaks), dependency audit (pip-audit, npm audit) and manual installer lifecycle
+  workflows; installer CI negative assertions made effective.
+- Dependencies and base images updated; no known Python or npm vulnerability.
 - First-install guide: [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).
-- Not verified: anonymous clone (repository still private), a real Ubuntu 24.04 server install,
-  live Telegram, PasarGuard, SMS or payments.
+- Not verified live: real DNS/ACME, Telegram clients, PasarGuard, bank SMS and payments.
 
 ## Issue #98 — success reactions (free test, service ready, purchase, referral reward, ticket) — merged (PR #99, `9641d1c`); not deployed
 

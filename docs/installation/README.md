@@ -136,9 +136,9 @@ git clone https://github.com/azumirax/flexvpn..git
 cd flexvpn.
 ```
 
-> The repository name ends with a period: `flexvpn.`. **While the repository is private**,
-> `git clone` needs a GitHub account with access (for example a personal access token or a
-> deploy key). Once the owner publishes it, the same command works without credentials.
+> The repository name ends with a period: `flexvpn.`. The repository is public, so `git clone`
+> and `flexvpn update` work without any GitHub account, token or SSH key. To confirm anonymous
+> access: `GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote https://github.com/azumirax/flexvpn..git HEAD`
 
 When releases are published, pin one before installing (`git checkout v1.2.3`). No release has
 been published yet; until then the installer installs the exact commit you cloned, records it,
@@ -530,8 +530,9 @@ Verified in disposable environments (never on a production server):
   application-only removal and purge, with unrelated resources verified unchanged.
 
 Not verified (needs your real server): real certificate issuance, real DNS, real Telegram
-delivery and polling, real bank SMS and PasarGuard, arm64 and non-Ubuntu systems, and the
-literal `git clone` of the private repository without credentials. In the sandbox the Docker
+delivery and polling, real bank SMS and PasarGuard, and arm64 and non-Ubuntu systems. The
+anonymous `git clone` and the whole install, update, backup/restore, migration and removal cycle
+are rehearsed on Ubuntu 24.04 and 22.04 runners by the manual `Installer lifecycle` workflow. In the sandbox the Docker
 images were built from equivalent test images because the sandbox could not reach the Debian
 mirror; the GitHub workflow builds the real Dockerfiles.
 

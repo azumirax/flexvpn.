@@ -146,9 +146,9 @@ git clone https://github.com/azumirax/flexvpn..git
 cd flexvpn.
 ```
 
-> نام مخزن با نقطه تمام می‌شود: `flexvpn.`. **تا زمانی که مخزن خصوصی است**، `git clone` به حساب
-> GitHub با دسترسی نیاز دارد (مثلاً personal access token یا deploy key). پس از انتشار عمومی توسط
-> مالک، همین فرمان بدون اعتبارنامه کار می‌کند.
+> نام مخزن با نقطه تمام می‌شود: `flexvpn.`. مخزن عمومی است؛ `git clone` و `flexvpn update` بدون
+> حساب، توکن یا کلید SSH گیت‌هاب کار می‌کنند. بررسی دسترسی ناشناس:
+> `GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote https://github.com/azumirax/flexvpn..git HEAD`
 
 وقتی نسخه‌های رسمی منتشر شوند، پیش از نصب یکی را ثابت کنید (`git checkout v1.2.3`). هنوز هیچ
 نسخه‌ای منتشر نشده است؛ تا آن زمان نصب‌کننده دقیقاً همان commit دریافت‌شده را نصب و ثبت می‌کند و
@@ -541,8 +541,9 @@ sudo bash scripts/install.sh --non-interactive --answers /root/flexvpn-answers.j
   migration ناموفق، repair، حذف فقط برنامه و پاک‌سازی کامل؛ همراه با تأیید دست‌نخوردن منابع نامرتبط.
 
 آزموده نشده (نیازمند سرور واقعی شما): صدور گواهی واقعی، DNS واقعی، تحویل و دریافت واقعی پیام
-در تلگرام، پیامک بانکی و PasarGuard واقعی، arm64 و توزیع‌های غیر Ubuntu، و اجرای عینی `git clone`
-مخزن خصوصی بدون اعتبارنامه. در محیط آزمایشی، ایمیج‌های Docker از ایمیج‌های آزمایشی معادل ساخته
+در تلگرام، پیامک بانکی و PasarGuard واقعی، arm64 و توزیع‌های غیر Ubuntu. دریافت ناشناس با `git clone`
+و کل چرخهٔ نصب، به‌روزرسانی، پشتیبان/بازگردانی، انتقال و حذف با workflow دستی `Installer lifecycle`
+روی Ubuntu 24.04 و 22.04 تمرین می‌شود. در محیط آزمایشی، ایمیج‌های Docker از ایمیج‌های آزمایشی معادل ساخته
 شدند چون آن محیط به مخزن Debian دسترسی نداشت؛ workflow گیت‌هاب Dockerfileهای واقعی را می‌سازد.
 
 همچنین ببینید: [مرجع پیکربندی (انگلیسی)](../CONFIGURATION.md) ·

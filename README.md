@@ -20,8 +20,8 @@ owner and authorized admins manage everything in **Flex OS**, a Persian right-to
 Mini App. Every server installation is an independent instance with its own bot, owner,
 database, payment cards, provider credentials, domains and backups — not a shared SaaS.
 
-> **Release status: pre-release.** No stable release or license has been published yet, and the
-> repository is private. The owner decides publication and licensing (see
+> **Release status: pre-release.** The repository is public, but no stable release or license
+> has been published yet. The owner decides releases and licensing (see
 > [Release readiness](#release-readiness)). Nothing in this repository has been verified on a
 > production server; live Telegram, bank and PasarGuard checks are owner steps.
 
@@ -95,8 +95,8 @@ numeric Telegram ID. Docker and Compose are installed for you if missing — onl
    sudo bash scripts/install.sh
    ```
 
-   The repository name ends with a period. While the repository is private, `git clone` needs
-   GitHub credentials with access.
+   The repository name ends with a period. The repository is public: cloning and later updates
+   need no GitHub account, token or SSH key.
 3. **Follow the prompts.** The installer checks the server, lists any software it proposes to
    install, asks for the token (hidden), owner ID, domains and HTTPS mode, shows a redacted
    summary, and changes nothing until you confirm. Interrupted? `sudo bash scripts/install.sh --resume <instance>`.
@@ -189,7 +189,7 @@ Contributors must read [AGENTS.md](AGENTS.md) and the [specification](FLEXVPN_SP
 | Features of the agreed scope | implemented and verified locally; live checks pending ([Phase 6 checkpoint](docs/PHASE6_CHECKPOINT.md)) |
 | Installer, preflight, `flexvpn` manager | implemented; verified in disposable environments and CI ([checkpoint](docs/PUBLIC_RELEASE_CHECKPOINT.md)) |
 | Stable release / tags | none published yet |
-| Repository visibility | private (owner decision) |
+| Repository visibility | public |
 | License | **not chosen yet** (owner decision) |
 
 Changes: [CHANGELOG.md](CHANGELOG.md) · Support: [SUPPORT.md](SUPPORT.md) ·
