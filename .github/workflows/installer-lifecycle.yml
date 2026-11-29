@@ -300,7 +300,10 @@ jobs:
         working-directory: ${{ env.SRC }}
         run: |
           set -euo pipefail
-          count() { sudo docker exec "flexvpn-$I-db-1" psql -U flexvpn -d flexvpn -Atc 'select count(*) from customer_configurations'; }
+          # Restoring with "keep maintenance mode" writes one new versioned maintenance row by
+          # design, so compare every other configuration row.
+          count() { sudo docker exec "flexvpn-$I-db-1" psql -U flexvpn -d flexvpn -Atc \
+            "select count(*) from customer_configurations where kind <> 'maintenance'"; }
           sudo flexvpn backup create
           id=$(sudo ls -t "/var/backups/flexvpn/$I" | head -1)
           sudo flexvpn backup export "$id" --to "/root/migrate.tar.gz"
@@ -317,7 +320,8 @@ jobs:
           echo '[["Type '"'$I'"' to continue","'"$I"'"],["Type '"'"'RESTORE'"'"' to continue","RESTORE"],["maintenance mode until","y"]]' \
             | sudo python3 scripts/installer/tests/e2e/drive.py "$RUNNER_TEMP/migrate.txt" -- \
               flexvpn restore "$imported" --allow-other-instance
-          test "$(count)" = "$rows"
+          restored=$(count); echo "rows after the restore on the new server: $restored"
+          test "$rows" -gt 0 && test "$restored" = "$rows"
           "$RUNNER_TEMP/healthy.sh"
       - name: Application-only removal keeps data; repair brings it back
         run: |
