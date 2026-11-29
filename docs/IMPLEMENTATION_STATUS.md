@@ -1,5 +1,23 @@
 # Implementation status
 
+## Resource use and long-term stability review (2026-11-29) — on the audit branch; not merged; not deployed
+
+Evidence: [performance/LOAD_AND_STABILITY_2026-11.md](performance/LOAD_AND_STABILITY_2026-11.md),
+harness `scripts/loadtest/`. No migration and no change to business, financial or UI behaviour;
+no Q/F ID (non-functional work).
+- Stack CPU per reply −12% to −26%: pinned aiogram response models
+  (`telegram_bot/response_types.py`, `tests/test_bot_response_types.py`).
+- brand_guard: pre-check, skeleton fold and linear protected-span scan. The polynomial regex is
+  removed; results are pinned equal to the old regex
+  (`tests/test_brand_guard_performance.py`).
+- Measured on synthetic data with a mock Bot API:
+  - 1–1,000 simulated users and a 70-minute soak with no leak trend.
+  - 1k/5k/10k customers with no size effect.
+  - Crash, freeze and Telegram-outage recovery with no manual restart and a balanced ledger.
+- Open, owner decisions: provider poll history grows by about 318 KB per active service per day
+  and deletes are blocked by design; the bot's single-process ceiling is about 35–39
+  replies/s; there is no low-disk or backup alert (see §8 of the record).
+
 ## Public-release security audit (2026-11-28/29) — rewritten history prepared on the audit branch; `main` moves to it in one owner step; not deployed
 
 Evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md) §7–§8,

@@ -13,6 +13,7 @@ contacts Telegram, a PasarGuard panel or a bank. Results of the November 2026 ru
 | `soak.py` | Long varying-load run with periodic resource, connection, Redis, disk, restart and log-error samples. |
 | `run.sh` | Restores the seeded database and an empty Redis, recreates the stack and runs `loadgen.py`. |
 | `scale_seed.py` | Grows the seeded database to more registered customers (for database-size tests). |
+| `chaos.py` | Failure and recovery run: kills each service's main process, freezes a container, makes the mock Bot API fail (502) or rate-limit (429), and records recovery from a per-second timeline. |
 | `../../backend/tests/bench_load_seed.py` | Opt-in seed (`FLEXVPN_BENCH=1`) built from the repository's own fixtures. |
 
 Each simulated customer is a closed loop. It sends `/start`, then repeats this cycle:

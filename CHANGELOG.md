@@ -7,6 +7,18 @@ No release has been tagged yet.
 
 ## [Unreleased]
 
+### Performance
+- Bot: aiogram's parametrized `Response[...]` reply models are built once per process
+  (`telegram_bot/response_types.py`). Pydantic held them only weakly and rebuilt them about 14%
+  of the time. Measured on 3 cores: −20% stack CPU at 10 active customers, −15.5% at 50,
+  +20% replies per second at saturation.
+- brand_guard: an exact trigger-character pre-check, a bounded C-speed skeleton fold, and a
+  linear protected-span scanner with results identical to the former alternation regex. That
+  regex could back-track polynomially; it is replaced. Name-regex runs per reply are halved;
+  the checks themselves are unchanged.
+- Load, soak, database-size and failure-recovery harness in `scripts/loadtest/`. Results are
+  in `docs/performance/LOAD_AND_STABILITY_2026-11.md`.
+
 ### Security
 - Public-release audit (2026-11-28): the private PasarGuard *test*-panel hostname was replaced
   by the reserved placeholder `panel.example.com` in `e2_live.py` and the Phase 3-E.3 checkpoint
