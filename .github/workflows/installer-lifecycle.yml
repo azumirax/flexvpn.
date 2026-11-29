@@ -150,6 +150,9 @@ jobs:
         working-directory: ${{ env.SRC }}
         run: |
           set +e -uo pipefail
+          # Job control: without it a background job starts with SIGINT ignored, so the
+          # Ctrl+C below would never reach the installer.
+          set -m
           manifest="/opt/flexvpn/$I/state/manifest.json"
           sudo bash scripts/install.sh --non-interactive --answers "$ANSWERS" \
             --accept-prerequisites --accept-plan --offline > "$RUNNER_TEMP/first.txt" 2>&1 &
@@ -158,7 +161,7 @@ jobs:
             if sudo test -f "$manifest" && sudo python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("phases",{}).get("database")!="done")' "$manifest"; then
               break
             fi
-            [ -n "$(jobs -r)" ] || break
+            [ -d "/proc/$pid" ] || break
             sleep 1
           done
           # Ctrl+C reaches the installer process itself (as in a terminal), not only sudo.
