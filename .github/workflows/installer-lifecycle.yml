@@ -149,7 +149,7 @@ jobs:
       - name: Interrupted installation (Ctrl+C right after the database phase)
         working-directory: ${{ env.SRC }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           manifest="/opt/flexvpn/$I/state/manifest.json"
           sudo bash scripts/install.sh --non-interactive --answers "$ANSWERS" \
             --accept-prerequisites --accept-plan --offline > "$RUNNER_TEMP/first.txt" 2>&1 &
@@ -158,10 +158,11 @@ jobs:
             if sudo test -f "$manifest" && sudo python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("phases",{}).get("database")!="done")' "$manifest"; then
               break
             fi
-            kill -0 "$pid" 2>/dev/null || break
+            [ -n "$(jobs -r)" ] || break
             sleep 1
           done
-          sudo kill -INT "$pid" 2>/dev/null
+          # Ctrl+C reaches the installer process itself (as in a terminal), not only sudo.
+          sudo pkill -INT -f "[i]nstaller/main.py install" || echo "installer already finished"
           wait "$pid"; code=$?
           tail -n 25 "$RUNNER_TEMP/first.txt"
           echo "interrupted install exit $code"
