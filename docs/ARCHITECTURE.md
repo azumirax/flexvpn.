@@ -216,10 +216,27 @@ APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE. The historical Phase
 allowance is not this model. Human admin options use simple Persian titles and one-sentence
 explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminology stays precise.
 
+## Bot process model (Issue #102)
+
+- `FLEXVPN_BOT_WORKERS=auto` (default) runs a supervisor and N worker processes in the bot
+  container (`bot_plan`, `bot_cluster`, `bot_queue`); `single` keeps the original process. The
+  supervisor polls `getUpdates`, queues each update in a Redis Stream of its chat's shard
+  (deduplicated by a watermark and appended in one Lua script) and confirms the offset to
+  Telegram only after `WAITAOF` reports the entry on disk. Worker `i` owns shard `i` under a
+  Redis lease, handles a chat's updates in order and acknowledges (and deletes) each one after
+  its handler; a crash redelivers rather than loses an update, and money-moving handlers are
+  idempotent by confirmation nonce or offer id. Updates failing `MAX_DELIVERIES` times go to a
+  capped dead-letter stream. Outbox delivery, the chat-cleanup executor and the heartbeat run
+  once, in the supervisor.
+- Telegram limits are shared by every process of the token (`telegram_bot.rate_limits`):
+  per-chat buckets for messages, flood waits that pause other processes' background senders,
+  and one bounded retry of an interactive reply after a short 429.
+
 ## Phase 4-B notifications, support and service lifecycle
 
-- **Delivery** reuses the transactional outbox. The bot process runs
-  `telegram_delivery.run_forever` beside polling (same token and rate budget). It claims the
+- **Delivery** reuses the transactional outbox. The bot process (the supervisor in the
+  multi-process model) runs `telegram_delivery.run_forever` beside polling (same token and
+  rate budget). It claims the
   customer/admin intents registered in `notifications.py` plus `broadcast.deliver` and
   `broadcast.expand`. `notification_deliveries` is the per-recipient ledger: a row is committed
   as `sending` before the Telegram call and `sent` only after a message ID returns. An expired

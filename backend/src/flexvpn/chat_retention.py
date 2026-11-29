@@ -490,6 +490,7 @@ class Cleaner:
         idle: float = 15.0,
         coalesce: float = 0.25,
         limits: Any = None,
+        notify: Any = None,
     ) -> None:
         self.engine, self.bot = engine, bot
         self.bot_id = int(bot.id)
@@ -501,6 +502,9 @@ class Cleaner:
         # Shared Telegram flood wait (telegram_bot.rate_limits): cleanup is background work and
         # waits while any process of this bot is rate-limited.
         self.limits = limits
+        # Multi-process bot (Issue #102): hooks run in worker processes and the executor in the
+        # supervisor; `notify` carries the wakeup there.
+        self.notify = notify
         self.wake = asyncio.Event()
         self._background: set[asyncio.Task[None]] = set()
 
@@ -512,6 +516,8 @@ class Cleaner:
                 await asyncio.to_thread(function, self.engine, self.bot_id, *args)
                 if wake:
                     self.wake.set()
+                    if self.notify is not None:
+                        await self.notify()
             except Exception:  # noqa: BLE001 - cleanup bookkeeping never fails a reply
                 logger.warning("Chat cleanup bookkeeping failed", exc_info=True)
 

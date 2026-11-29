@@ -66,6 +66,8 @@ services:
       <<: *bench-env
       BENCH_SERVICE: bot
       BENCH_TELEGRAM_BASE: http://host.docker.internal:18081
+      # Issue #102: bot process model under test (auto, single or a worker count).
+      FLEXVPN_BOT_WORKERS: "${BENCH_BOT_WORKERS:-auto}"
     volumes: !override
       - "private-files:/var/lib/flexvpn/private"
       - "${BENCH_DATA:?}/bootstrap.json:/run/flexvpn/bootstrap.json:ro"

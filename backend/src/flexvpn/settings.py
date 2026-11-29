@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     # preview (classic fallback and opt-out kept). On by owner decision in Issue #95; `false`
     # turns it off. Existing customers' stored choices never change either way.
     telegram_rich_default_new_customers: bool = True
+    # Issue #102: bot process model (bot_plan): `auto` (usable CPUs minus one, bounded by
+    # memory and the PostgreSQL connection budget), a number of workers, or `single`.
+    bot_workers: str = Field(default="auto", pattern=r"^(auto|single|[0-9]{1,3})$")
 
     @field_validator("admin_session_origins")
     @classmethod
