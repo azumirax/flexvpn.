@@ -310,10 +310,13 @@ jobs:
           set +e
           sudo bash scripts/install.sh --non-interactive --answers "$ANSWERS" --accept-prerequisites --accept-plan --offline
           code=$?; set -e; test "$code" = 0 -o "$code" = 3
-          sudo flexvpn backup import /root/migrate.tar.gz
+          # An imported archive gets its own id ("<created>-imported"); restore that one.
+          imported=$(sudo flexvpn backup import /root/migrate.tar.gz | tee /dev/stderr \
+            | grep -oE 'Imported as [0-9]{8}T[0-9]{6}Z-[a-z]+' | awk '{print $3}')
+          echo "imported backup: $imported"; test -n "$imported"
           echo '[["Type '"'$I'"' to continue","'"$I"'"],["Type '"'"'RESTORE'"'"' to continue","RESTORE"],["maintenance mode until","y"]]' \
             | sudo python3 scripts/installer/tests/e2e/drive.py "$RUNNER_TEMP/migrate.txt" -- \
-              flexvpn restore "$id" --allow-other-instance
+              flexvpn restore "$imported" --allow-other-instance
           test "$(count)" = "$rows"
           "$RUNNER_TEMP/healthy.sh"
       - name: Application-only removal keeps data; repair brings it back
