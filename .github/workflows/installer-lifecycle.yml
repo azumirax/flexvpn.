@@ -62,7 +62,11 @@ jobs:
           set -uo pipefail
           bash scripts/preflight.sh --offline | tee /tmp/preflight.txt
           grep -Ei "docker" /tmp/preflight.txt
-      - name: Installer installs Docker Engine and Compose (no systemd here, so it stops after)
+      - name: Installer installs Docker Engine and Compose from Docker's repository
+        # GitHub mounts the runner's Docker socket into job containers, so after installing the
+        # packages the installer goes on against that daemon; its loopback health checks cannot
+        # reach the runner's ports from inside this container, which ends in "finished with
+        # warnings" (exit 3). The full install is tested by the lifecycle job below.
         working-directory: /root/flexvpn.
         run: |
           set -uo pipefail
@@ -71,8 +75,12 @@ jobs:
             '"owner_telegram_id":100000001,"proxy_mode":"manual","admin_domain":"admin.flexvpn-ci.example",' \
             '"payment_domain":"pay.flexvpn-ci.example","maintenance_on_start":true,"start_bot":false,' \
             '"telegram_checks":false,"owner_started_bot":true}' > /tmp/answers.json
+          code=0
           bash scripts/install.sh --non-interactive --answers /tmp/answers.json --accept-prerequisites \
-            --accept-plan --offline; echo "installer exit $? (a stop after the prerequisites is expected here)"
+            --accept-plan --offline || code=$?
+          echo "installer exit $code"; test "$code" = 0 -o "$code" = 3
+          dpkg-query -W -f '${Package} ${Version} ${Status}\n' docker-ce docker-compose-plugin \
+            | tee /dev/stderr | grep -c "install ok installed" | grep -qx 2
           docker --version
           docker compose version
           apt-key list 2>/dev/null | grep -q "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88" \
@@ -175,9 +183,11 @@ jobs:
         working-directory: ${{ env.SRC }}
         run: |
           set -uo pipefail
+          # Exit 3 = installed with warnings: the reserved .example names have no DNS for HTTPS.
+          code=0
           sudo bash scripts/install.sh --resume "$I" --non-interactive --answers "$ANSWERS" \
-            --accept-prerequisites --accept-plan --offline
-          code=$?; echo "resume exit $code"; test "$code" = 0 -o "$code" = 3
+            --accept-prerequisites --accept-plan --offline || code=$?
+          echo "resume exit $code"; test "$code" = 0 -o "$code" = 3
           test -z "$(sudo docker ps -q --filter "name=flexvpn-$I-bot")"
       - name: Health helpers
         run: |
