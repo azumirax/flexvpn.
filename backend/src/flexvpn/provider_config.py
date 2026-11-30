@@ -19,7 +19,6 @@ from flexvpn.models import (
     ProductVersion,
     ProviderConnection,
     ProviderGroup,
-    TrialPolicy,
 )
 
 
@@ -64,15 +63,6 @@ class GroupDetails(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=200)
     enabled: bool = Field(strict=True)
-
-
-class TrialPolicyInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    name: str = Field(min_length=1, max_length=200)
-    enabled: bool = Field(default=True, strict=True)
-    traffic_bytes: int = Field(strict=True, gt=0, le=2**63 - 1)
-    duration_days: int = Field(strict=True, gt=0, le=2**31 - 1)
-    max_per_user: int = Field(strict=True, gt=0, le=2**31 - 1)
 
 
 def authorize(session: Session, actor: AdminActor, permission: PermissionCode) -> None:
@@ -325,32 +315,3 @@ def resolve_mapping(
     return version, mapping, enabled_group(session, mapping.provider_group_id)
 
 
-def create_trial_policy(
-    session: Session, actor: AuthenticatedAdmin, data: TrialPolicyInput
-) -> TrialPolicy:
-    authorize(session, actor, PermissionCode.TRIALS_MANAGE)
-    policy = TrialPolicy(**data.model_dump())
-    session.add(policy)
-    session.flush()
-    audit(session, actor, AuditAction.TRIAL_POLICY_CREATED, AuditTarget.TRIAL_POLICY, policy.id)
-    return policy
-
-
-def update_trial_policy(
-    session: Session, actor: AuthenticatedAdmin, policy_id: UUID, data: TrialPolicyInput
-) -> TrialPolicy:
-    authorize(session, actor, PermissionCode.TRIALS_MANAGE)
-    policy = session.scalar(
-        select(TrialPolicy)
-        .where(TrialPolicy.id == policy_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if policy is None:
-        raise LookupError("Trial policy not found")
-    for key, value in data.model_dump().items():
-        setattr(policy, key, value)
-    policy.version_number += 1
-    session.flush()
-    audit(session, actor, AuditAction.TRIAL_POLICY_UPDATED, AuditTarget.TRIAL_POLICY, policy.id)
-    return policy
