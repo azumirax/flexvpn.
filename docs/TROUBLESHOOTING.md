@@ -209,8 +209,10 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
   `X-Forwarded-Proto: https`.
 
 ### Provider changes do nothing
-- **Cause:** provider mutations are off by default (`Provider mutations: disabled`).
-- **Remedy:** verify a test node first, then `sudo flexvpn config provider-mutations enable`.
+- **Cause:** provider changes start automatically only once the panel for new services is verified
+  (key, compatibility check, groups), or the emergency stop is on (`Provider mutations: STOPPED`).
+- **Remedy:** run the connection check in the Admin's provider page; to lift the emergency stop,
+  `sudo flexvpn config provider-mutations auto`.
 
 ### PasarGuard unavailable or credentials refused
 - **Check:** `sudo flexvpn provider --check-connection`.

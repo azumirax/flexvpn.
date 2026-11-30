@@ -1,7 +1,7 @@
 # UI redesign brief — Admin Web, payment Mini App and dynamic image (2026-11-01)
 
 **Status:** requirements approved by the owner on 2026-11-01 (spec
-[§1.2](../FLEXVPN_SPEC.md#12-owner-amendment-2026-11-01-visual-identity-redesign)). **No visual
+[§1.2](../../FLEXVPN_SPEC.md#12-owner-amendment-2026-11-01-visual-identity-redesign)). **No visual
 direction is chosen.** The directions in §4 are candidates for previews, not decisions. UI
 implementation (roadmap stage 6) starts only after the owner explicitly approves a direction
 (D3). Roadmap: [ROADMAP_20261101.md](ROADMAP_20261101.md).

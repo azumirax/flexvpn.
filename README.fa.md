@@ -33,10 +33,9 @@ FlexVPN کسب‌وکار فروش اشتراک VPN را از داخل تلگر�
   تعداد زیرمجموعه‌ها.
 - فروشگاه بر اساس دسته ← پلن؛ سفارش خرید، هدیه و تمدید؛ در تمدید حجم مصرف‌نشده منتقل می‌شود و
   زمان با مدت پلن جدید جایگزین می‌شود.
-- سرویس‌های من: مصرف، تاریخ انقضا، لینک اشتراک و QR، آموزش اتصال، نام دلخواه، تعویض لینک،
+- سرویس‌های من: مصرف، تاریخ انقضا، لینک اشتراک و QR، آموزش اتصال، تعویض لینک،
   حذف دائمی و تمدید خودکار اختیاری.
-- کیف پول با موجودی نقدی و هدیه، شارژ کارت‌به‌کارت، پاداش پله‌ای اختیاری و انتقال نقدی با شناسهٔ
-  عددی تلگرام (همه تا زمان تنظیم خاموش).
+- کیف پول با موجودی نقدی و هدیه، شارژ کارت‌به‌کارت و پاداش پله‌ای اختیاری (تا زمان تنظیم خاموش).
 - زیرمجموعه‌گیری یک‌سطحی، کانفیگ تست رایگان، تیکت پشتیبانی، کانال‌های اجباری و حالت نگهداری.
 
 **مینی‌اپ فقط پرداخت** — مبلغ یکتا و دقیق و کارت مقصد با کپی یک‌لمسی، شمارش معکوس، بارگذاری
@@ -122,7 +121,7 @@ FlexVPN کسب‌وکار فروش اشتراک VPN را از داخل تلگر�
 ```text
 sudo flexvpn status | doctor | logs [service] [--follow|--errors]
 sudo flexvpn start|stop|restart [service]
-sudo flexvpn config show | set-ports | proxy-apply | set-pasarguard | provider-mutations enable
+sudo flexvpn config show | set-ports | proxy-apply | set-pasarguard | provider-mutations auto|disable
 sudo flexvpn bot status | check | test-message | open | close | rotate-token | switch-bot
 sudo flexvpn backup create | list | verify | export     sudo flexvpn restore <id>
 sudo flexvpn update --check | --dry-run                 sudo flexvpn repair
@@ -149,7 +148,7 @@ sudo flexvpn uninstall [--purge] [--dry-run]
   پوشانده‌شده نشان می‌دهد.
 - PostgreSQL و Redis هرگز منتشر نمی‌شوند؛ API فقط برای `/webhooks/sms/*` عمومی است.
 - دسترسی مدیریتی یعنی هویت تأییدشدهٔ تلگرام به‌همراه نقش‌های سمت سرور؛ نام کاربری چیزی را ثابت نمی‌کند.
-- تغییرات سرویس‌دهنده، شارژ کیف پول، پاداش و انتقال تا وقتی خودتان فعال نکنید خاموش‌اند.
+- شارژ کیف پول و پاداش تا وقتی خودتان فعال نکنید خاموش‌اند؛ تغییرات سرویس‌دهنده پس از تأیید پنل خودکار فعال می‌شود.
 
 گزارش آسیب‌پذیری را به‌صورت خصوصی بفرستید: [SECURITY.md](SECURITY.md).
 
@@ -185,8 +184,8 @@ python3 -m pytest -q scripts/installer/tests                             # اب�
 
 | مورد | وضعیت |
 | --- | --- |
-| امکانات محدودهٔ توافق‌شده | پیاده‌سازی و به‌صورت محلی تأیید شده؛ بررسی‌های زنده باقی است ([گزارش فاز ۶](docs/PHASE6_CHECKPOINT.md)) |
-| نصب‌کننده، بررسی پیش از نصب، ابزار `flexvpn` | پیاده‌سازی شده؛ در محیط‌های یک‌بارمصرف و CI تأیید شده ([گزارش](docs/PUBLIC_RELEASE_CHECKPOINT.md)) |
+| امکانات محدودهٔ توافق‌شده | پیاده‌سازی و به‌صورت محلی تأیید شده؛ بررسی‌های زنده باقی است ([گزارش فاز ۶](docs/archive/PHASE6_CHECKPOINT.md)) |
+| نصب‌کننده، بررسی پیش از نصب، ابزار `flexvpn` | پیاده‌سازی شده؛ در محیط‌های یک‌بارمصرف و CI تأیید شده ([گزارش](docs/archive/PUBLIC_RELEASE_CHECKPOINT.md)) |
 | نسخهٔ پایدار / تگ | هنوز منتشر نشده |
 | وضعیت دیده‌شدن مخزن | عمومی |
 | مجوز | **هنوز انتخاب نشده** (تصمیم مالک) |
@@ -198,4 +197,4 @@ python3 -m pytest -q scripts/installer/tests                             # اب�
 
 هنوز هیچ مجوزی صادر نشده است. تا وقتی مالک مجوزی منتشر نکند، همهٔ حقوق محفوظ است و توزیع دوبارهٔ
 کد مجاز نیست. متن پیشنهادی بخش «About» گیت‌هاب و موضوع‌ها در
-[docs/PUBLIC_RELEASE_CHECKPOINT.md](docs/PUBLIC_RELEASE_CHECKPOINT.md) آمده است.
+[docs/archive/PUBLIC_RELEASE_CHECKPOINT.md](docs/archive/PUBLIC_RELEASE_CHECKPOINT.md) آمده است.

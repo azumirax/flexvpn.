@@ -33,7 +33,7 @@ Edit `/opt/flexvpn/flexvpn.env` (never commit it):
 ```sh
 FLEXVPN_DB_PASSWORD=<long random password>
 FLEXVPN_ADMIN_ORIGIN=https://admin.<your-domain>
-FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0
+FLEXVPN_PROVIDER_MUTATIONS_ENABLED=auto
 # Optional: payment Mini App session length in seconds (60-900, default 600). The payment
 # window is normally 15 minutes; a customer whose session ends reopens the payment from the bot.
 FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600
@@ -172,9 +172,10 @@ Open the Admin from the bot as the owner, then:
 
 ## 7. Live verification (owner)
 
-Run the checklist in `docs/PHASE6_CHECKPOINT.md` §8 with small amounts and test accounts.
-Enable `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1` (then `fx up -d ops`) only after a PasarGuard
-test node has been verified.
+Run the checklist in `docs/archive/PHASE6_CHECKPOINT.md` §8 with small amounts and test accounts.
+With `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=auto` PasarGuard writes start once the panel for new
+services is verified (key, compatibility check, groups); keep `0` until a test node is verified
+if you want to hold them back.
 
 ## 8. Rollback
 

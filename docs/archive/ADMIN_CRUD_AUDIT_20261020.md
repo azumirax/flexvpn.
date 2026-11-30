@@ -8,7 +8,7 @@
 > supersedes the open rows of this audit.
 >
 > **Update 2026-11-02.** The owner approved G1, G2 and G5 and dropped G14 (spec §6.3). The open
-> rows are now tracked in [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md).
+> rows are now tracked in [ADMIN_CAPABILITY_MATRIX.md](../ADMIN_CAPABILITY_MATRIX.md).
 
 ## 1. Scope, method and legend
 
@@ -245,7 +245,7 @@ Priority rules:
   hidden from the assignment picker and can be restored. Never hard-delete: audit rows reference
   roles. Exclude the owner role.
 - **Status: IMPLEMENTED (Stage 5C, 2026-11-02)** — backend and BFF; the screen comes in stage 6.
-  See [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md) and `docs/IMPLEMENTATION_STATUS.md`.
+  See [ADMIN_CAPABILITY_MATRIX.md](../ADMIN_CAPABILITY_MATRIX.md) and `docs/IMPLEMENTATION_STATUS.md`.
 
 **G5 — Wallet manual adjustments (`/wallets/[id]`).**
 - **What is missing:** a targeted reversal of a mistaken `cash_grant` or `promotional_grant`, in

@@ -33,10 +33,10 @@ database, payment cards, provider credentials, domains and backups — not a sha
 - First-start welcome, then a dashboard with a live image: wallet, active services, referrals.
 - Store by category → plan; purchase, gift and renewal orders; renewal carries unused traffic
   forward and replaces the time with the new plan's duration.
-- My Services: usage, expiry, subscription link and QR, device guides, label, link rotation,
+- My Services: usage, expiry, subscription link and QR, device guides, link rotation,
   permanent deletion, opt-in auto-renew.
-- Wallet with cash and promotional balances, card-to-card top-ups, optional tiered bonus and
-  cash transfers by numeric Telegram ID (all off until configured).
+- Wallet with cash and promotional balances, card-to-card top-ups and an optional tiered bonus
+  (off until configured).
 - One-level referrals, free test offers, support tickets, required channels, maintenance mode.
 
 **Payment-only Mini App** — exact unique amount and destination card with one-tap copy,
@@ -118,7 +118,7 @@ command:
 ```text
 sudo flexvpn status | doctor | logs [service] [--follow|--errors]
 sudo flexvpn start|stop|restart [service]
-sudo flexvpn config show | set-ports | proxy-apply | set-pasarguard | provider-mutations enable
+sudo flexvpn config show | set-ports | proxy-apply | set-pasarguard | provider-mutations auto|disable
 sudo flexvpn bot status | check | test-message | open | close | rotate-token | switch-bot
 sudo flexvpn backup create | list | verify | export     sudo flexvpn restore <id>
 sudo flexvpn update --check | --dry-run                 sudo flexvpn repair
@@ -145,7 +145,7 @@ sudo flexvpn uninstall [--purge] [--dry-run]
   masked values only.
 - PostgreSQL and Redis are never published; the API is public only for `/webhooks/sms/*`.
 - Admin access is a verified Telegram identity plus server-side roles; usernames prove nothing.
-- Provider changes, wallet top-ups, bonuses and transfers stay off until you enable them.
+- Wallet top-ups and bonuses stay off until you enable them; provider changes start once the panel is verified.
 
 Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
@@ -181,8 +181,8 @@ Contributors must read [AGENTS.md](AGENTS.md) and the [specification](FLEXVPN_SP
 
 | Item | State |
 | --- | --- |
-| Features of the agreed scope | implemented and verified locally; live checks pending ([Phase 6 checkpoint](docs/PHASE6_CHECKPOINT.md)) |
-| Installer, preflight, `flexvpn` manager | implemented; verified in disposable environments and CI ([checkpoint](docs/PUBLIC_RELEASE_CHECKPOINT.md)) |
+| Features of the agreed scope | implemented and verified locally; live checks pending ([Phase 6 checkpoint](docs/archive/PHASE6_CHECKPOINT.md)) |
+| Installer, preflight, `flexvpn` manager | implemented; verified in disposable environments and CI ([checkpoint](docs/archive/PUBLIC_RELEASE_CHECKPOINT.md)) |
 | Stable release / tags | none published yet |
 | Repository visibility | public |
 | License | **not chosen yet** (owner decision) |
@@ -194,4 +194,4 @@ Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 No license has been granted yet. Until the owner publishes one, all rights are reserved and
 the code may not be redistributed. Suggested GitHub "About" text and topics are listed in
-[docs/PUBLIC_RELEASE_CHECKPOINT.md](docs/PUBLIC_RELEASE_CHECKPOINT.md).
+[docs/archive/PUBLIC_RELEASE_CHECKPOINT.md](docs/archive/PUBLIC_RELEASE_CHECKPOINT.md).

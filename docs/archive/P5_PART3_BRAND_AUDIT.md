@@ -1,6 +1,6 @@
 # Brand audit — Issue #93: no internal project name in any visible output
 
-Owner directive of 2026-11-10 ([spec §1.6](../FLEXVPN_SPEC.md#16-owner-directive-2026-11-10-issue-93-no-internal-project-name-in-visible-output)).
+Owner directive of 2026-11-10 ([spec §1.6](../../FLEXVPN_SPEC.md#16-owner-directive-2026-11-10-issue-93-no-internal-project-name-in-visible-output)).
 It supersedes the P5-U14 audit of 2026-10-18 and every allow-list entry it had for visible copy:
 the project's internal name, in any case, spacing, hyphenation, Unicode look-alike or Persian
 spelling, appears nowhere a customer, an admin or the owner can read it. Visible copy uses the

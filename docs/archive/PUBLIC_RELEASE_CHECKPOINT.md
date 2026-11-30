@@ -165,7 +165,7 @@ instance-internal network.
 **Status: NOT READY — VERIFICATION INCOMPLETE** until the owner approves and performs the
 force-push of the rewritten history, the old pull-request references are purged by GitHub
 Support, and the first real installation is verified. The step-by-step guide for that first
-installation is [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).
+installation is [installation/FIRST_INSTALL_UBUNTU_24.04.fa.md](../installation/FIRST_INSTALL_UBUNTU_24.04.fa.md).
 
 ## 8. Completion round (2026-11-29)
 

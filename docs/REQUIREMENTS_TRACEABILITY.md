@@ -14,7 +14,7 @@ Rules: `FLEXVPN_SPEC.md` §1.3. Evidence: `docs/IMPLEMENTATION_STATUS.md` (Issue
 
 ## Owner decisions of 2026-11-01 — stage 3 implemented (not deployed); stages 4–6 planned
 
-Rules: `FLEXVPN_SPEC.md` §1.2, §4.5, §4.6 (final Stage 3 decisions), §6.2. Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md).
+Rules: `FLEXVPN_SPEC.md` §1.2, §4.5, §4.6 (final Stage 3 decisions), §6.2. Plan: [ROADMAP_20261101.md](archive/ROADMAP_20261101.md).
 Design-only work does not satisfy any ID below. Stage 3 evidence: `docs/IMPLEMENTATION_STATUS.md`
 (Stage 3A, 3B, 3D); merged is not deployed.
 
@@ -62,7 +62,7 @@ Branch `feat/phase5-b3-advanced-management`; evidence in `docs/PHASE5B3_CHECKPOI
 
 ## Phase 5-B2B — Support, Communications & Final Integration — 2026-10-11
 
-Branch `feat/phase5-b2b-communications`; evidence in `docs/PHASE5B2B_CHECKPOINT.md`. Admin Web
+Branch `feat/phase5-b2b-communications`; evidence in `docs/archive/PHASE5B2B_CHECKPOINT.md`. Admin Web
 screens over the existing Phase 4-B support, broadcast and notification backend.
 
 | Requirement | Delivered | Remaining boundary |
@@ -77,7 +77,7 @@ screens over the existing Phase 4-B support, broadcast and notification backend.
 ## Telegram Admin Quick Operations — 2026-10-11
 
 Branch `feat/telegram-admin-quick-operations`; evidence in
-`docs/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md`. Admin operations in the native bot reuse the
+`docs/archive/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md`. Admin operations in the native bot reuse the
 existing domain services; the Admin Web Mini App stays the full management interface (Q47).
 
 | Requirement | Delivered in the Telegram quick panel | Remaining boundary |
@@ -95,7 +95,7 @@ existing domain services; the Admin Web Mini App stays the full management inter
 
 Phase 5-B2A (Admin commerce & financial operations) on `feat/phase5-b2a-commerce-finance`;
 completion adds owner decisions R1–R3 (reseller prices) and P1 (`orders.read`) with migration
-head `0021_reseller_orders_read`; evidence in `docs/PHASE5B2A_CHECKPOINT.md` §8.
+head `0021_reseller_orders_read`; evidence in `docs/archive/PHASE5B2A_CHECKPOINT.md` §8.
 
 | Requirement set | Phase 5-B2A evidence | Remaining boundary |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ head `0021_reseller_orders_read`; evidence in `docs/PHASE5B2A_CHECKPOINT.md` §8
 ## Current Phase 5-B1 status — 2026-10-10
 
 Phase 5-B1 (Admin core operations) on `feat/phase5-b1-admin-core-operations`; migration head
-`0020_admin_core_scope`; evidence in `docs/PHASE5B1_CHECKPOINT.md`.
+`0020_admin_core_scope`; evidence in `docs/archive/PHASE5B1_CHECKPOINT.md`.
 
 | Requirement set | Phase 5-B1 evidence | Remaining boundary |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ Phase 5-B1 (Admin core operations) on `feat/phase5-b1-admin-core-operations`; mi
 ## Current Phase 5-A status — 2026-10-10
 
 Phase 5-A (secure Admin Telegram Mini App foundation) is implemented on
-`feat/phase5-a-admin-foundation`; evidence in `docs/PHASE5A_CHECKPOINT.md`. No migration.
+`feat/phase5-a-admin-foundation`; evidence in `docs/archive/PHASE5A_CHECKPOINT.md`. No migration.
 
 | Requirement set | Phase 5-A evidence | Remaining boundary |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ Phase 5-A (secure Admin Telegram Mini App foundation) is implemented on
 
 Phase 4-B is implemented and locally validated on
 `feat/phase4-b-notifications-support-service-lifecycle` from main `ec49ecd`. Migration head is
-`0018_notify_support_lifecycle`. Evidence: `docs/PHASE4B_CHECKPOINT.md`.
+`0018_notify_support_lifecycle`. Evidence: `docs/archive/PHASE4B_CHECKPOINT.md`.
 
 | Requirement set | Phase 4-B evidence | Remaining boundary |
 | --- | --- | --- |
@@ -140,7 +140,7 @@ Phase 4-B is implemented and locally validated on
 | Q31/Q32, F24 | Receipt-review, unresolved-credit, SMS health, fulfillment-delay and membership-error notices delivered to permitted admins; receipt evidence on demand | Approve/reject UI remains Phase 5 Admin Web |
 | Q44/Q61 | Native tickets with categories, text/image/PDF private attachments, history, close/reopen, admin queues, assignment, priority, replies and audit | AI chat intentionally absent |
 | Q45, F22 | Configurable 80/90 % and 24 h/6 h warnings delivered once per cycle with highest-only selection; exhaustion/expiry notices | Admin Web editor (backend config/API present) |
-| Q46/Q38/F20 | Gift purchaser/recipient, refund and referral notices delivered | Gift renewal uses one-time owner-issued renewal codes (`renewal_codes.py`, migration 0019); no link is accepted or resolved |
+| Q46/Q38/F20 | Gift purchaser/recipient, refund and referral notices delivered | Gift renewal codes were removed (spec §6.6); `renewal_codes.py` keeps the settlement guard for earlier orders |
 | Broadcast (§Telegram) | Durable text/copy/forward broadcasts, ALL/BUYERS semantics unchanged, preview, counts, progress | Reseller segmentation deferred |
 | Q47/Q53/Q58/Q62 | `support_tickets.read/manage` permissions, server-side rechecks, optimistic ticket versions, unchanged public API allowlist | Live Telegram/provider validation not performed |
 
@@ -159,7 +159,7 @@ payment-only Mini App transport while reusing Phase 2/3 domain services and inva
 
 Migration head is `0017_telegram_core_commerce` after `0016_paid_fulfillment`. PostgreSQL
 upgrade/downgrade/model agreement and focused security/regression tests are recorded in
-`docs/IMPLEMENTATION_STATUS.md` and `docs/PHASE4A_CHECKPOINT.md`. This is not a production
+`docs/IMPLEMENTATION_STATUS.md` and `docs/archive/PHASE4A_CHECKPOINT.md`. This is not a production
 release claim. Phase 4-B/5 and the coordinated F25 release gate remain incomplete.
 
 The older row-level entries below are retained as historical source-to-spec snapshots; where
@@ -195,7 +195,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | ID | Confirmed intent or corrected clarification | Canonical spec | Implementation status |
 |---|---|---|---|
 | Q01 | برند ربات و کانال FlexVPN؛ نام کاربری ربات @FlexVP_Bot. | `FLEXVPN_SPEC.md` | Specified, not implemented P5 Part 3: the commercial brand is now per installation (Admin Brand page, installer `brand_name`); the bot display name changes only through the owner-confirmed Telegram profile sync — the @username is BotFather-only. Issue #93 (spec §1.6): the internal project name is never shown or saved as a brand; neutral «فروشگاه» without a brand; bot Telegram guard. Tested locally (`test_p5_part3_branding.py`, `test_issue93_*.py`, `test_p5_part3_brand_audit.py`). |
-| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | In progress — Admin: Flex OS light London Blue tokens implemented and browser-emulated (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`); customer bot/Mini App polish Phase 6. **Superseded as design basis 2026-11-01 (spec §1.2); redesign planned.** |
+| Q02 | تم رابط روشن؛ پالت دقیق در پاسخ‌های تکمیلی London Blue شده است. | `FLEXVPN_SPEC.md` | In progress — Admin: Flex OS light London Blue tokens implemented and browser-emulated (`docs/archive/PHASE5_FLEX_OS_CHECKPOINT.md`); customer bot/Mini App polish Phase 6. **Superseded as design basis 2026-11-01 (spec §1.2); redesign planned.** |
 | Q03 | طرح اولیه hybrid؛ بعداً روشن شد بخش‌های عادی در پیام‌های بومی تلگرام هستند و وب کاربر فقط مینی‌اپ پرداخت برای سفارش ساخته‌شده در ربات است (اصلاح پیش از فاز ۱). | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q04 | زبان فارسی و چینش راست‌به‌چپ. | `FLEXVPN_SPEC.md` | In progress — P2 shared Persian RTL screen layout (RLM-anchored lines, isolated dates, escaped values) implemented and tested locally; real-device check pending |
 | Q05 | جلوه‌های بصری پیشرفته، بدون شلوغی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -213,11 +213,11 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q17 | فعلاً فقط PasarGuard؛ طراحی قابل اتصال x-ui در آینده. | `FLEXVPN_SPEC.md` | In progress — existing provider boundary/configuration foundation reused; E.1 exact v5.4.1 read adapter implemented; mutations pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q18 | فقط یک PasarGuard مستر در نسخه اول. | `FLEXVPN_SPEC.md` | In progress — amended by spec §6.4 (Issue #78 R9): one connection takes new services (`uq_pasarguard_new_services`), earlier ones stay legacy without renewal, one enabled connection per server secret slot; integration pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
 | Q19 | نقشه گروه‌ها/نودها/پلن‌ها در پنل مدیریت قابل ویرایش. | `FLEXVPN_SPEC.md` | In progress — authenticated group/product-version mapping management verified; nodes/templates/admin UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
-| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | In progress — immutable usage observations and stale/error retention verified; customer rename/display verified (Phase 4-A); `revoke_sub` link rotation verified locally (Phase 4-B), live panel test pending P5 Part 3: default names are the plan/TestOffer name with per-customer suffixes (`test_p5_part3_labels.py`). |
+| Q20 | مشاهده مصرف، تغییرنام، بازنشانی امن لینک در صورت پشتیبانی؛ عدم امکان توقف کاربر. | `FLEXVPN_SPEC.md` | Implemented — usage, `revoke_sub` link rotation (live panel test pending) and automatic names (plan/TestOffer name, `test_p5_part3_labels.py`). Customer renaming removed by owner decision 2026-11-30 (spec §6.6); names chosen earlier stay. |
 | Q21 | تحویل QR گرافیکی، لینک اشتراک و دکمه ایمپورت یک یا دو برنامه مناسب سیستم‌عامل. | `FLEXVPN_SPEC.md` | In progress — live link, copy and in-memory QR verified locally (Phase 4-B); OS import buttons pending HTTPS redirect design |
 | Q22 | برنامه‌های پیش‌فرض و افزونه‌های کلاینت سفارشی برای هر دستگاه از مدیریت قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q23 | اصلاح پیش از فاز ۱: ربات سفارش می‌سازد، مینی‌اپ فقط پرداخت را نمایش می‌دهد و نتیجه از بک‌اند به ربات بازمی‌گردد؛ سازگاری با قواعد پلتفرم پیش از فعال‌سازی بررسی شود. | `FLEXVPN_SPEC.md` | In progress — Phase 3-C backend payment confirmation and fulfillment intent verified; Telegram handoff/payment UI deferred |
-| Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | In progress — Android SMS Gateway v1.77.0 source contract and secure backend ingress verified; physical phone integration deferred 2026-10-21 (branch, pending review): connectivity inferred server-side from authenticated contact only (70/115 s, configurable), one editable Telegram message per outage episode, Ping jobs removed (`test_sms_connectivity.py`, `docs/SMS_CONNECTIVITY_AND_PING_COST_20261021.md`); physical phone still unverified. |
+| Q24 | گوشی دریافت‌کننده SMS اندروید است. | `FLEXVPN_SPEC.md` | In progress — Android SMS Gateway v1.77.0 source contract and secure backend ingress verified; physical phone integration deferred 2026-10-21 (branch, pending review): connectivity inferred server-side from authenticated contact only (70/115 s, configurable), one editable Telegram message per outage episode, Ping jobs removed (`test_sms_connectivity.py`, `docs/archive/SMS_CONNECTIVITY_AND_PING_COST_20261021.md`); physical phone still unverified. |
 | Q25 | امکان چند کارت و مقصد واریز. | `FLEXVPN_SPEC.md` | In progress — multiple destinations plus device/SIM/account aliases verified; Admin UI implemented in Phase 5-B2A (live SMS phone unverified) P5 Part 3: new destinations validated by kind (card Luhn, IBAN mod-97, account not a mobile number); legacy ones flagged only (`test_p5_part3_bank_destinations.py`). 2026-10-20 (branch, pending review): every SMS mapping listed with masked card last-4/archived/ambiguous flags and toggled by ID with stale-state 409, no account re-entry (`test_sms_mappings_admin.py`). 2026-10-21 (branch, pending review): SMS-ready cards quoted first with a last-resort manual card (#42, `test_sms_ready_checkout.py`); archived-card restore independent of mappings with stale 409 (#43, `test_destination_restore.py`). |
 | Q26 | پرداخت مبهم/پرریسک به بررسی انسانی ارسال شود. | `FLEXVPN_SPEC.md` | In progress — durable reason-coded review, one-admin decisions and conservative matching verified; Admin review UI implemented in Phase 5-B2A 2026-10-20 (branch, pending review): bank minute as interval, candidates bounded to overlapping windows plus engaged prior holders (24 h), blanket history counts removed; coded honest decisions (`test_payment_ownership.py`, `test_payment_decisions.py`, benchmark `docs/payment-auto-approval-benchmark/`). |
 | Q27 | مدیر تمام بانک‌های ایران را با آیکون و تنظیمات قابل تغییر داشته باشد؛ واریز فقط از SMS، بدون بانک API. | `FLEXVPN_SPEC.md` | In progress — bank/destination configuration and SMS-only verification backend implemented; accurate catalog assets and Admin UI deferred |
@@ -226,7 +226,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q30 | اختلاف قیمت بسیار اندک و فقط رو به بالا، مقدار افزایش و سقف قابل مدیریت. | `FLEXVPN_SPEC.md` | In progress — typed upward-only policy and separately posted matching uplift verified; Admin UI deferred 2026-10-20 (branch, pending review): 1,500-toman hard ceiling (API, Admin Web, insert-only DB trigger), defaults +1/+1/1,500, never clamped (`test_payment_ownership.py`, `test_payments.py`, admin-web tests). |
 | Q31 | موارد اختلاف/ابهام با اعلان و رسید به مدیر، تأیید/رد و علت نمایان به خریدار. | `FLEXVPN_SPEC.md` | In progress — review evidence/reasons, accept/cash-credit/reject and notification intents verified; Telegram delivery/customer reason UI deferred 2026-10-20 (branch, pending review): shared Persian reason labels (Web = Telegram, sync test), recorded-vs-current facts in review detail, reused-receipt exclusion with written reason (`test_payment_decisions.py`). 2026-10-21 (branch, pending review): only exact-amount same-card credits are review evidence; other credits are listed under «واریزهای بدون سفارش همخوان» and reconciled once into a verified customer's CASH wallet (`test_deposit_attribution.py`, `test_payment_sms_reliability_migration.py`). |
 | Q32 | بعد از ۱۵ دقیقه عدم تأیید رسید، فوراً مدیران مطلع شوند؛ حالت دستی بدون انتظار SMS؛ کار سایر مدیران به‌روزرسانی و قفل شود. | `FLEXVPN_SPEC.md` | In progress — deadline alert, immediate manual mode, health failover and multi-admin finalization verified; Telegram notification editing/UI deferred 2026-10-20 (branch, pending review): notice Approve/Reject open the guarded wizard per admin permission, sent copies disarmed best-effort after a decision (`test_review_notice_actions.py`). 2026-10-21 (branch, pending review): telemetry never creates reviews or blocks AUTO (#40, `test_sms_eligibility.py`); a receipt on a card without an SMS route is reviewed at once (`NO_SMS_ROUTE`). |
-| Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — cash-only transfers, Admin limits off by default, Admin reversal; live Telegram pending owner |
+| Q33 | انتقال کیف پول با شناسه عددی تلگرام؛ نمایش و کپی آسان شناسه خود کاربر. | `FLEXVPN_SPEC.md` | Closed by owner decision 2026-11-30 (spec §6.6): customer transfers removed; earlier transfers stay in history and remain reversible by an admin (`test_phase6_wallet.py`); the numeric ID stays copyable on the account screen. |
 | Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — top-up through the exact-amount pipeline; tiered bonus off by default; live payment pending owner |
 | Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — frozen cash/promotional funding consumed atomically with exact bank remainder settlement; customer UI deferred |
 | Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — account summary and paged wallet history |
@@ -237,17 +237,17 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q41 | سقف معرفی و ساختار چندسطحی لازم نیست؛ نماینده/عمده‌فروش منتخب با قیمت ویژه بله. | `FLEXVPN_SPEC.md` | In progress — Phase 5-B2A completion: reseller eligibility, per-version reseller prices, purchaser-based quotes on all order routes, no discount stacking, Admin UI (`test_resellers.py`); live Telegram unverified |
 | Q42 | فقط شناسه عددی تلگرام و نام کاربری احتمالی؛ شماره تلفن لازم نیست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q43 | دکمه خرید سرویس جدا در بالا، دکمه‌های دیگر با رنگ کارکردی و ایموجی مناسب در صورت پشتیبانی. | `FLEXVPN_SPEC.md` | Specified, not implemented |
-| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B bot; Phase 5-B2B Admin Web inbox) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/PHASE4B_CHECKPOINT.md`, `docs/PHASE5B2B_CHECKPOINT.md` |
+| Q44 | پشتیبانی تیکتی و پیام مستقیم، شامل عکس، فایل و رسانه. | `FLEXVPN_SPEC.md` | Verified locally (Phase 4-B bot; Phase 5-B2B Admin Web inbox) — native tickets with private image/PDF attachments, history, close/reopen and admin operations; `docs/archive/PHASE4B_CHECKPOINT.md`, `docs/archive/PHASE5B2B_CHECKPOINT.md` |
 | Q45 | آستانه اعلان حجم و انقضا کاملاً قابل تنظیم در پنل. | `FLEXVPN_SPEC.md` | Verified locally — typed configurable thresholds, Phase 4-B Telegram delivery and Phase 5-B2B Admin Web editor (persistence and effect tested); live Telegram not exercised |
-| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and D.3 gift purchase/renewal foundation; gift renewal by one-time code implemented in Phase 4-B; other campaign features deferred; `PHASE3D3.md` |
+| Q46 | کد تخفیف، هدیه، جشنواره، قرعه‌کشی و لغو توسط مدیر. | `FLEXVPN_SPEC.md` | In progress — D.1 discounts and gift purchase implemented; gift renewal codes removed by owner decision 2026-11-30 (spec §6.6; earlier code orders still settle, `test_renewal_codes.py`); campaigns and lotteries not built |
 | Q47 | مدیریت فقط در مینی‌اپ تلگرام با اعتبارسنجی initData در سرور؛ شناسه عددی مجوز است، نه احراز هویت؛ بدون نام کاربری/رمز عبور. | `FLEXVPN_SPEC.md` §6 | In progress — separate admin session API foundation; Telegram initData verifier and management UI deferred; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q48 | مجوزهای ریزدانه نمایش/عملیات برای هر مدیر قابل مدیریت مالک. | `FLEXVPN_SPEC.md` | In progress — authenticated principal, existing owner/granular RBAC, live grant revocation; editor/UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
 | Q49 | داشبورد اول مدیر: کاربر فعال، سود خالص، فروش امروز/ماه و پرفروش‌ترین مشتریان به ترتیب؛ نه سفارش معلق/انقضا. | `FLEXVPN_SPEC.md` | Implemented — Phase 5-B3 `/business` with owner-approved net profit (`docs/PHASE5B3_CHECKPOINT.md` §3–§4) |
 | Q50 | ویرایش محصولات، متن، عکس، دکمه، بنر، پلن، قیمت و قوانین بدون تغییر کد. | `FLEXVPN_SPEC.md` | In progress — authenticated catalog/pricing management API verified; other editable content/rules and UI pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-B P5 Part 3: `{{brand}}` placeholder; product state control on each catalog row. |
 | Q51 | پیام انبوه بخش‌بندی‌شده برای خریداران، غیرخریداران و نمایندگان. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q52 | گزارش و خروجی CSV/Excel با جست‌وجو و ثبت فعالیت‌ها. | `FLEXVPN_SPEC.md` | In progress — session actions use append-only audit; viewer/search/exports pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-A.2 |
-| Q53 | استانداردهای ضروری امنیت و تضمین‌های غیرقابل‌تنظیم احراز هویت/مجوز/حسابداری لازم‌اند. | `FLEXVPN_SPEC.md` §7 | In progress — sessions/CSRF, DB ledger guards, idempotency, outbox fencing and private storage verified; external ingress/release gates deferred; `docs/PHASE2_EXIT_AUDIT.md` |
-| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | In progress — immutable audit, terms/usage, posted ledger and retained reliability records verified; wider retention/backup deferred; `docs/PHASE2_EXIT_AUDIT.md` |
+| Q53 | استانداردهای ضروری امنیت و تضمین‌های غیرقابل‌تنظیم احراز هویت/مجوز/حسابداری لازم‌اند. | `FLEXVPN_SPEC.md` §7 | In progress — sessions/CSRF, DB ledger guards, idempotency, outbox fencing and private storage verified; external ingress/release gates deferred; `docs/archive/PHASE2_EXIT_AUDIT.md` |
+| Q54 | سوابق در دیتابیس نگهداری شوند با محدودیت‌های قانونی حریم خصوصی و بکاپ. | `FLEXVPN_SPEC.md` | In progress — immutable audit, terms/usage, posted ledger and retained reliability records verified; wider retention/backup deferred; `docs/archive/PHASE2_EXIT_AUDIT.md` |
 | Q55 | فواصل چندساعته بکاپ قابل تغییر و ریستور آسان و تست‌شده. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q56 | قوانین، حریم خصوصی، بازپرداخت و متن‌های فروش از پنل قابل تغییر. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q57 | روی یکی از سرورهای موجود نصب شود و به پنل VPN از راه API وصل شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -330,7 +330,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Per-service auto-renew, OR trigger and explicit top-up follow-up | Q13/Q45/Q50 | §2/§13 | D.4 backend in progress — desired preference preserved, wallet-only funding, cycle-bound recovery; final UI/provider deferred |
 | Compact renewal preview | Q13, F22 | §2 | Phase 4-A — state-aware bot preview (active/On Hold/expired/disabled) mirrors the E.3 renewal planner; fulfillment remains E.3 |
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
-| Verified-recipient gift purchase/renewal | Q46 | §2 | In progress — D.3 exact recipient/confirmation, ownership, funding and renewal domain verified; gift renewal by one-time renewal code implemented in Phase 4-B (`test_renewal_codes.py`); PHASE3D3.md |
+| Verified-recipient gift purchase | Q46 | §2 | Implemented — exact recipient/confirmation, ownership and funding; gift renewal removed (spec §6.6) |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |
 | Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | D.2 backend — BOTH 24h from settlement / 200 MB, disabled-by-default toggle, manual claimed-card check, automatic wallet restoration, manual bank/mixed payout; UI/live provider deferred |
 | Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | E.1 backend implemented — unlimited generic offers/profiles, audited per-offer or all-offer resets retain history; actual VPN delivery deferred to E.2; Phase 2 lifetime allowance remains separate historical evidence |
@@ -340,7 +340,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | ZIP backup and safe restore | Q54/Q55 | §6/§8.4 | PLANNED/DEFERRED — configurable interval/retention/recent images, optional dedicated bot, emergency backup/preflight; no ZIP encryption requirement |
 | Verified installed PasarGuard contract | Q17–Q19/Q57/Q62 | §8.4 | PLANNED/DEFERRED — adapter boundary exists; installed version/OpenAPI/source inspection and authorized tests remain |
 
-No new product decision here is marked implemented. See [PHASE2_EXIT_AUDIT.md](PHASE2_EXIT_AUDIT.md)
+No new product decision here is marked implemented. See [PHASE2_EXIT_AUDIT.md](archive/PHASE2_EXIT_AUDIT.md)
 for the integrated foundation audit and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)
 for historical phase evidence.
 
@@ -626,7 +626,7 @@ regressions plus existing order/payment coverage passed (126 tests). Cross-Group
 migration requires separate design and testing and remains deferred. Remaining E.3A
 fulfillment integration remains incomplete. Durable disabled-renewal activation and the
 approved narrow manual-review fallback are implemented with deterministic lifecycle
-tests; no live acceptance is claimed. See [PHASE3E3.md](PHASE3E3.md).
+tests; no live acceptance is claimed. See [PHASE3E3.md](archive/PHASE3E3.md).
 
 E.3A continuation (2026-10-07), still awaiting complete acceptance: Q09/Q10/Q13/Q17–Q20,
 Q29/Q35/Q48/Q50/Q52–Q54/Q58/Q60/Q62/Q64 and F08/F13/F22/F24/F25 have additional
@@ -669,7 +669,7 @@ session; Telegram features feature-detected), **Q52** (partial: bounded permissi
 CSV/Excel exports remain B3), **Q26/F24** (presentation only: review queue surfaced in Mission
 Control/Workboard; decisions unchanged). Not covered and unchanged: Q44/Q45 Admin editors and
 broadcasts (TASK 2), F16 (checkout phase), Q55/Q56 (B3). Evidence and limits:
-[PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md) — browser emulation only; no real
+[PHASE5_FLEX_OS_CHECKPOINT.md](archive/PHASE5_FLEX_OS_CHECKPOINT.md) — browser emulation only; no real
 Android/iOS/Telegram device test.
 
 Completion pass (2026-10-11): Graphite Dark Theme approved (O5) and implemented for the Admin
@@ -679,7 +679,7 @@ real-Telegram validation remains required before release.
 
 ## Phase 6 requirement map (2026-10-11)
 
-Covered (local evidence in [PHASE6_CHECKPOINT.md](PHASE6_CHECKPOINT.md) §7): **Q03–Q05, Q07, Q09–Q12,
+Covered (local evidence in [PHASE6_CHECKPOINT.md](archive/PHASE6_CHECKPOINT.md) §7): **Q03–Q05, Q07, Q09–Q12,
 Q16, Q20–Q23, Q29, Q31, Q33–Q36; F01–F03, F06–F08, F10–F12, F15–F17, F19.** Unchanged: Q-T1/Q-T2/Q-T3,
 refund policy (Q37/F23), renewal rules (Q13/F22), manual Admin creation never debits the wallet.
 Pending owner live execution: real Telegram clients (Android/iOS/desktop), real bank SMS and card
@@ -687,4 +687,4 @@ payments, PasarGuard on a test node.
 
 Final audit (2026-10-12): all 23 sections of the original Phase 6 prompt and decisions P6-1…P6-9
 re-verified in code with eight fixes; requirement-by-requirement matrix and verdict in
-[PHASE6_CHECKPOINT.md](PHASE6_CHECKPOINT.md) §9.
+[PHASE6_CHECKPOINT.md](archive/PHASE6_CHECKPOINT.md) §9.

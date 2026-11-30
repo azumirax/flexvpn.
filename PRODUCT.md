@@ -8,8 +8,8 @@ normative for both Mini Apps. Where this file and `FLEXVPN_SPEC.md` differ, the 
 report the difference instead of following this file.
 
 Sources: `AGENTS.md`, `FLEXVPN_SPEC.md` §1.2, §1.4, §4–§4.7, §6–§6.4, Issue #89,
-`docs/UI_REDESIGN_BRIEF_20261101.md`, `docs/ROADMAP_20261101.md`, `docs/FLEX_OS_MASTER_PLAN.md`,
-`docs/ADMIN_STAGE6_CONTROLS.md`, and the code in `apps/payment` and `apps/admin`.
+`docs/archive/UI_REDESIGN_BRIEF_20261101.md`, `docs/archive/ROADMAP_20261101.md`, `docs/FLEX_OS_MASTER_PLAN.md`,
+`docs/archive/ADMIN_STAGE6_CONTROLS.md`, and the code in `apps/payment` and `apps/admin`.
 
 ## Platform
 
@@ -100,7 +100,7 @@ the client never marks anything paid.
   one-tap «تأیید واریزی / رد واریزی / رد واریزی با دلیل» (spec §4.5–§4.6).
 - Forms and tables everywhere else: cards and banks, catalog and prices, customers, services,
   orders, wallets, refunds, SMS, roles, audit, backups. Stage 6 must build every control in
-  `docs/ADMIN_STAGE6_CONTROLS.md`.
+  `docs/archive/ADMIN_STAGE6_CONTROLS.md`.
 - Mobile shell: top bar with Back and title, bottom bar (مرکز عملیات، کارتابل، جست‌وجو، بیشتر),
   Spotlight search. Desktop: labelled sidebar. Back follows browser history and Telegram
   BackButton rules; unsaved edits and pending confirmations are protected.
