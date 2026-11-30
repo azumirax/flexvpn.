@@ -34,7 +34,37 @@ reads.
 
 ## 2. Same-session A/B, single process
 
-AB_TABLE
+Baseline and final images on the same host in the same session, single process (`single`), so
+the comparison isolates C1–C4 from the worker change.
+
+Open loop (Poisson arrivals, one run per rate):
+
+| Rate | Baseline p95 | Final p95 | Baseline p99 | Final p99 | Bot CPU / reply (baseline → final) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 20/s | 232 ms | 200 ms | 409 ms | 265 ms | 35.0 → 34.7 ms |
+| 30/s | 667 ms | 434 ms | 913 ms | 597 ms | 32.3 → 31.4 ms |
+| 40/s | 13.0 s | 6.2 s | 15.6 s | 7.4 s | 27.4 → 27.6 ms |
+
+At 40/s both sides are past single-process saturation (bot container at 105–106% of a core);
+the final image falls behind more slowly, it does not stop falling behind (that needs workers, §3).
+
+Closed loop, mean of 3 repetitions:
+
+| Customers | Baseline p95 | Final p95 | Baseline p99 | Final p99 | Stack CPU / reply | Bot CPU / reply |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 74 ms | 75 ms | 93 ms | 191 ms | 65.9 → 67.6 ms | 37.1 → 36.7 ms |
+| 50 | 326 ms | 268 ms | 479 ms | 377 ms | 55.0 → 51.3 ms | 37.1 → 34.4 ms |
+
+- At 10 customers the two are equal within noise (one slow repetition moves the final p99).
+  The gain shows when the bot is busy: −18% p95 and −7% CPU per reply at 50 customers.
+- The first baseline closed pass overlapped local test runs on the same host and is excluded;
+  only that pass was repeated (after the soak, about two hours after the final pass). Its raw
+  files are kept with the others.
+- A py-spy check at 20/s (open loop, same session) agreed: bot CPU per reply 34.3 ms
+  (baseline) versus 32.7 ms (final), p95 191 versus 177 ms.
+- A same-day single-process figure below the earlier record
+  ([LOAD_AND_STABILITY_2026-11.md](LOAD_AND_STABILITY_2026-11.md)) is host drift: the baseline
+  image measured the same way on the same day moved by the same amount.
 
 ## 3. Worker processes (final image, same session)
 
@@ -171,7 +201,45 @@ of the container's main process; the restart policy brings it back.
 
 ## 7. Soak (60 minutes, `auto` = 2 workers)
 
-SOAK_SECTION
+Profile: 10 → 50 → 100 → 250 → 50 → 10 customers (10, 10, 10, 5, 15 and 10 minutes, closed
+loop), then 10 minutes idle; 90,350 replies in all (bot replies plus payment-page requests). One sample per 30 s of every
+container, PostgreSQL and Redis.
+
+| Stage | Minutes | Replies | Failed | Replies/s | p50 (median minute) | p95 (minute range) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 9 | 2,624 | 0 | 4.9 | 66 ms | 93–104 ms |
+| 50 | 10 | 13,167 | 0 | 21.9 | 85 ms | 98–159 ms |
+| 100 | 10 | 26,043 | 0 | 43.4 | 153 ms | 146–477 ms |
+| 250 | 5 | 19,618 | 2 | 65.4 | 1.43 s | 0.45–2.75 s |
+| 50 | 15 | 24,517 | 0 | 27.2 | 87 ms | 139 ms–2.10 s |
+| 10 | 10 | 4,070 | 0 | 6.8 | 66 ms | 92–151 ms |
+
+- 250 customers is beyond what 2 workers on 3 cores serve (about 65 replies/s): latency
+  grows to 2–3 s but nothing is lost. The two failures were payment-page requests answered
+  with a non-200 status during that overload (status code not recorded by the harness).
+- Back at 50 customers the backlog drained within two minutes (first minute p95 2.10 s,
+  second 0.97 s, then 139–199 ms for the remaining 13 minutes, the same as the first 50 stage).
+- Average CPU over the whole run: bot 70% of a core, PostgreSQL 26%, API 5%, Redis 3%,
+  Celery worker 2%, payment 2%.
+
+Drift from the first sample to the last (after 10 minutes idle):
+
+| Measure | Start | End | Note |
+| --- | ---: | ---: | --- |
+| Bot container memory | 895 MiB | 955 MiB | flat after the 250 stage (951 → 955 MiB over the last 37 min) |
+| Celery worker memory | 214 MiB | 288 MiB | flat from minute 13 |
+| API memory | 236 MiB | 259 MiB | +3 MiB over the last 30 minutes |
+| Bot open files | 56 | 139 | follows connected customers; 168 at peak, falls when idle |
+| PostgreSQL connections | 12 | 27 | 36 at 250 customers; returns to 26–27 |
+| Idle in transaction / oldest transaction | 0 / 0.02 s | 0 / 0 s | at most 12 / 0.08 s at 250 |
+| Database size | 22 MiB | 37 MiB | flat during idle (37 MiB from minute 52) |
+| Redis memory / keys | 2.0 MiB / 16 | 2.2 MiB / 260 | keys are per-chat `last` markers (250) plus leases/streams; no growth during idle |
+| Celery queue | 0 | 0 | |
+| Restarts, error log lines, zombies | 0 | 0 | the 2 restart counts are the chaos test's DB and Redis kills, unchanged during the soak |
+
+Final status: 2 live workers, 0 restarts, 0 queued, 0 pending, 0 dead letters. Database
+growth is the soak's own data (38,808 retained bot-message rows, 2,757 payment-page sessions,
+1,002 evaluations), not leaks.
 
 ## 8. Tests for the new behaviour
 
