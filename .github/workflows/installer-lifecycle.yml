@@ -3,20 +3,9 @@ name: Installer lifecycle
 # operator runs it: anonymous `git clone` (no token, no SSH key), preflight, installer, every
 # manager operation and an update to the newest `main`. Synthetic owner/bot values and reserved
 # `.example` domains only; no Telegram, payment, SMS or PasarGuard service is contacted.
-# Runs on every change of the installer, manager, images or lockfiles on `main`; run it manually
-# on `main` before inviting real users or tagging a release.
+# Manual only (Actions > Installer lifecycle > Run workflow on `main`): run it before inviting
+# real users or tagging a release, or when an update path changes.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "scripts/**"
-      - "compose.yaml"
-      - "backend/Dockerfile"
-      - "apps/Dockerfile"
-      - "backend/uv.lock"
-      - "package-lock.json"
-      - ".github/workflows/installer-lifecycle.yml"
   workflow_dispatch:
     inputs:
       base_ref:

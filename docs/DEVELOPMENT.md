@@ -88,9 +88,13 @@ docker compose exec db createdb -U flexvpn flexvpn_test
 cd backend
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src
-TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q
+TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q tests/test_refunds.py
 uv run alembic check
 ```
+
+Run only the test files related to the change. The complete suite (`uv run pytest -q`, several
+thousand tests) is for changes with broad or unclear impact or an owner request, not a gate for
+every commit ([AGENTS.md](../AGENTS.md#validation)).
 
 Opt-in navigation benchmark (synthetic data; local numbers only). `BENCH_USERS`, `BENCH_ROUNDS`
 and `BENCH_RTT` (simulated seconds per Telegram call) tune it:
@@ -142,14 +146,39 @@ shellcheck scripts/install.sh scripts/preflight.sh scripts/docs/render-installat
 python3 -I scripts/docs/check_links.py                     # Markdown links, images and anchors
 ```
 
-CI (`Foundation` and `Installer`) runs on pull requests, pushes to `main` and manual dispatch;
-a newer commit on a pull request cancels its older run. The `Installer` workflow also performs a real installation on a disposable GitHub runner
-(image builds, Caddy, backup, guarded restore, removal and purge). For local end-to-end runs
-use a throwaway VM or container, never a server with real data. Test-only hooks:
+For local end-to-end installer runs use a throwaway VM or container, never a server with real
+data. Test-only hooks:
 `FLEXVPN_OPS_TEST_BASE_IMAGES=backend=IMAGE,web=IMAGE` (derive instance images from pre-built
 images when the sandbox cannot reach package mirrors) and `FLEXVPN_OPS_TELEGRAM_API` (only a
 `http://127.0.0.1:<port>` fake Bot API is accepted). Documentation images are re-rendered from
 captured transcripts with `scripts/docs/render-installation-images.sh`.
+
+### CI
+
+Pull requests run only the checks related to their changed paths
+([`scripts/ci/changes.sh`](../scripts/ci/changes.sh)); a newer commit cancels the older run and
+nothing reruns after the merge to `main`.
+
+| Changed paths | Checks |
+| --- | --- |
+| Markdown, `docs/` | links, images and anchors |
+| `backend/` | ruff, format and mypy (`backend`) |
+| `backend/tests/test_*.py` | also those test files |
+| models, migrations, `alembic.ini` | also `alembic check` and a migration round trip on a disposable database |
+| other `backend/tests/` files, `pyproject.toml`, `uv.lock` | also the complete backend suite and the installed-wheel check |
+| `apps/`, `package*.json`, web config | web lint, typecheck, build and tests (`web`) |
+| `compose.yaml`, Dockerfiles, `.dockerignore`, lockfiles | image build and health checks |
+| installer, manager, `scripts/docs` | server-tool lint and tests (Python 3.10 and 3.12) |
+| installer, manager, Compose, Dockerfiles | real installation, backup, guarded restore, removal and purge on a disposable runner |
+| locked dependencies | dependency audit (also weekly) |
+| anything | secret scan (every push and pull request) |
+
+`backend` and `web` are required checks: GitHub shows them as skipped when unrelated, which does
+not block the merge, and a failed classification fails them. Changes to workflows or other
+paths run only the classification and the secret scan. A manual run (Actions > Foundation or
+Installer > Run workflow, any branch) runs every check, including the complete backend suite: use
+it for changes with unclear impact or before a release. `Installer lifecycle` (anonymous clone,
+install and update from an earlier `main`) runs only manually.
 
 ## Operational commands inside containers
 

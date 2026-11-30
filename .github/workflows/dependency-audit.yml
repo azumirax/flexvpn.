@@ -1,9 +1,16 @@
 name: Dependency audit
 on:
-  push:
+  # Pull requests that change locked dependencies; the weekly run catches advisories published
+  # without a code change.
   pull_request:
+    paths:
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "package.json"
+      - "package-lock.json"
+      - "apps/*/package.json"
+      - ".github/workflows/dependency-audit.yml"
   schedule:
-    # Weekly, so newly published advisories are noticed without a code change.
     - cron: "17 3 * * 1"
   workflow_dispatch:
 permissions:

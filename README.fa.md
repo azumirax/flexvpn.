@@ -5,11 +5,6 @@
   ربات بومی تلگرام · مینی‌اپ فقط پرداخت · برنامهٔ مدیریت Flex OS · اتصال به PasarGuard
 </p>
 
-<p align="center">
-  <a href="https://github.com/azumirax/flexvpn./actions/workflows/ci.yml"><img alt="Foundation CI" src="https://github.com/azumirax/flexvpn./actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/azumirax/flexvpn./actions/workflows/installer.yml"><img alt="Installer CI" src="https://github.com/azumirax/flexvpn./actions/workflows/installer.yml/badge.svg?branch=main"></a>
-</p>
-
 <p align="center"><a href="README.md">English</a> · <strong>فارسی</strong></p>
 
 ---
@@ -176,7 +171,7 @@ sudo flexvpn uninstall [--purge] [--dry-run]
 
 ```sh
 docker compose up -d --build --wait db redis api worker admin payment   # محیط محلی
-cd backend && uv sync --frozen && uv run pytest -q                        # آزمون‌های بک‌اند
+cd backend && uv sync --frozen && uv run pytest -q tests/test_refunds.py  # آزمون‌های مرتبط بک‌اند
 npm ci && npm run lint && npm run typecheck && npm run build              # برنامه‌های وب
 python3 -m pytest -q scripts/installer/tests                             # ابزارهای سرور
 ```

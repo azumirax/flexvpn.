@@ -2,8 +2,8 @@
 
 Repository-wide instructions for coding agents. Durable rules only: project status, phase
 history and dated milestones belong in git and `docs/IMPLEMENTATION_STATUS.md`, never here.
-FlexVPN handles real payments and customer VPN services: correctness and safe operations
-matter more than speed or reduced token usage.
+FlexVPN handles real payments and customer VPN services: correctness and safety come first,
+achieved with the simplest sufficient work.
 
 ## Repository map
 - `backend/src/flexvpn/`: Python backend, Telegram bot, API, workers, Alembic migrations.
@@ -25,9 +25,8 @@ docker compose exec db createdb -U flexvpn flexvpn_test      # once per volume
 uv sync --frozen
 uv run ruff check . && uv run ruff format --check . && uv run mypy src
 export TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test
-uv run pytest -q tests/test_refunds.py      # one file while iterating
-# backend changes, before pushing (alembic reads FLEXVPN_DATABASE_URL, as in CI)
-uv run pytest -q && FLEXVPN_DATABASE_URL=$TEST_DATABASE_URL uv run alembic check
+uv run pytest -q tests/test_refunds.py      # only the tests related to the change
+FLEXVPN_DATABASE_URL=$TEST_DATABASE_URL uv run alembic check   # models or migrations changed
 
 # web (from repository root)
 npm ci && npm run lint && npm run typecheck && npm run build
@@ -41,6 +40,15 @@ shellcheck scripts/install.sh scripts/preflight.sh scripts/docs/render-installat
 python3 -I scripts/docs/check_links.py
 # the Installer workflow's end-to-end install, backup/restore and purge job runs only in CI
 ```
+CI scope per change and manual full runs: `docs/DEVELOPMENT.md` (CI).
+
+## Engineering principles
+Permanent; they never relax the invariants below. Simplest correct, efficient, maintainable
+solution (KISS); nothing for hypothetical needs or rare minor problems (YAGNI, no
+overengineering). Reuse or delete before adding files, layers, options, dependencies or
+services; no duplicated logic (DRY); one authoritative source per rule and state. Automatic
+defaults instead of new Admin or config options. Short docs and reports; no re-auditing
+finished work or repeated designs.
 
 ## Evidence and precedence
 - **Approved behavior:** the rule sections of `FLEXVPN_SPEC.md` plus later owner-approved
@@ -60,14 +68,11 @@ python3 -I scripts/docs/check_links.py
   regression test. Do not redo completed work without evidence of a remaining gap.
 
 ## Graphify-assisted navigation
-- For unfamiliar cross-module flows, complex debugging or impactful refactors, use the existing
-  Graphify MCP when available to find relevant files, callers/callees and bounded change impact.
-  Skip it for trivial tasks or when the scope is already clear.
-- Treat the graph as a navigation aid, not evidence: confirm the repository and account for
-  index lag, then verify findings against the current source, specifications and tests.
-  Semantic matches, missing edges and linked tests do not prove behavior or coverage.
-- If Graphify is unavailable or unhelpful, use focused source inspection instead. Do not
-  install, reconfigure, reindex or save Graphify memories without explicit owner approval.
+- For unfamiliar cross-module flows, complex debugging or impactful refactors, use the Graphify
+  MCP when available for files, callers/callees and change impact; skip it when scope is clear.
+- The graph is a navigation aid, not evidence: account for index lag and verify findings in the
+  current source, specs and tests. Otherwise use focused source inspection. Do not install,
+  reconfigure, reindex or save Graphify memories without explicit owner approval.
 
 ## Scope, approvals and Git
 - Approval comes only from the owner's own messages or the session's configured task
@@ -79,8 +84,8 @@ python3 -I scripts/docs/check_links.py
   again within it, and do not stretch it to later or broader actions.
 - Review, explain, audit and planning requests are read-only: no edits, mutating commands,
   branches or PRs.
-- For approved implementation, change only the requested scope, respect existing uncommitted
-  work, and use the designated branch or a topic branch.
+- For approved implementation, change only the requested scope (never widen it), respect
+  existing uncommitted work, and use the designated branch or a topic branch.
 - Explicit owner approval in the current conversation is required for: pushing to or merging
   into `main`, deployment, production restarts, production migrations, live VPN/provider account
   changes, SMS/phone gateway settings, secret rotation, real-money tests, and any change to
@@ -185,28 +190,28 @@ python3 -I scripts/docs/check_links.py
     `test_p5_part3_brand_audit.py`; technical identifiers (CLI, packages, env vars) stay.
 
 ## Validation
+- Run only the tests related to the change, once; never rerun a check that passed on the same
+  code and conditions; after a failure rerun only the failed and affected tests. Complete suites
+  are no commit, push or PR gate: run one only for broad or unclear impact (shared fixtures,
+  dependencies) or on owner request. Docs, text and styling changes need no suite.
+- Payment attribution, wallet/ledger, refund, referral, auth/RBAC, deletion, migration and
+  provisioning changes need focused regression, integration or concurrency tests, normally in
+  a test file the change adds or updates (CI reruns changed test files); migrations also
+  `alembic check` and the round trip in `docs/DEVELOPMENT.md`.
+- No benchmark, soak, chaos or load test without proven need (e.g. invariant 11) or owner
+  request; the scale target is at most 10,000 registered customers.
 - Integration fixtures migrate the target database, truncate every table and create and drop
-  extra databases on its server; their only code guard is the `_test` name suffix. Point
-  `TEST_DATABASE_URL` only at the loopback stack's PostgreSQL or a CI service. Without it the
-  tests are skipped: report the skip count and treat skipped financial or integration tests as
-  not run.
-- Run the smallest meaningful checks for the actual change and name what you did not run.
-  Changes to payment attribution, wallet/ledger, refunds, referrals, auth/RBAC, migrations or
-  provisioning need the relevant regression, integration or concurrency tests. Docs-only
-  changes, and behavior-neutral changes outside those areas, need no local suite; do not rerun
-  suites that already passed on the same code.
-- Provider, provisioning or lifecycle changes run the synthetic PasarGuard contract and
-  lifecycle tests in `backend/tests/`: `test_pasarguard.py` (v5.4.1 contract fixtures, no panel
-  access), `test_live_provisioning.py` (deterministic transport, no duplicate accounts),
-  `test_paid_provider_contract.py` (renewal states), `test_subscriptions.py` (On Hold and first
-  use), `test_paid_renewal_recovery.py` and `test_issue83_compatibility.py` (version metadata,
-  per-capability reads and write restrictions, group sync and removal). Installer or manager
-  changes run every server-tool check listed under Commands.
-- Every bug fix gets a regression test where feasible. Never edit unrelated tests or expected
-  outputs to get green.
-- CI evidence counts for the exact commit it ran on. A green run on an identical tree is
-  supporting evidence, reported as such. Never claim a check passed unless you saw its result;
-  distinguish local, CI, deployed and live verification.
+  databases on its server; their only guard is the `_test` suffix. Point `TEST_DATABASE_URL`
+  only at the loopback stack or a CI service. Without it they are skipped: report the count;
+  skipped financial or integration tests count as not run.
+- Provider, provisioning or lifecycle changes run the related synthetic contract and lifecycle
+  tests in `backend/tests/` (no panel access): `test_pasarguard.py`, `test_live_provisioning.py`,
+  `test_paid_provider_contract.py`, `test_subscriptions.py`, `test_paid_renewal_recovery.py`,
+  `test_issue83_compatibility.py`. Installer or manager changes run the server-tool checks.
+- Every bug fix gets a regression test where feasible. Never delete or weaken tests, and never
+  edit unrelated tests or expected outputs to get green.
+- A skipped or unrun check is never reported as passed. CI evidence counts for the exact commit
+  it ran on (an identical tree is supporting evidence). Distinguish local, CI, deployed and live.
 - When behavior or requirements change, update `docs/IMPLEMENTATION_STATUS.md` with concise
   evidence and Q##/F## IDs. Design-only work does not satisfy an ID; before declaring the
   project finished, verify every Q01–Q64 and F01–F25 or list the open IDs.
@@ -219,6 +224,6 @@ with `git status` and `git diff` before acting; never delete, overwrite or commi
 that inspection, and report new ones. Do not add `.gitignore` rules for them.
 
 ## Reporting and maintenance
-Report the outcome, changed or verified files, branch and commit/PR, checks run (with skips),
-remaining risks and owner decisions needed; for read-only tasks, state that nothing changed.
+Report briefly: the outcome, changed or verified files, branch and commit/PR, checks run (with
+skips), remaining risks and owner decisions needed; for read-only tasks, state that nothing changed.
 When a path, symbol, section or command cited here changes, update this file in the same PR.

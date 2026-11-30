@@ -1,36 +1,53 @@
 name: Foundation
 on:
-  # Pull requests run on their pull_request event only; push runs are limited to main so a
-  # PR commit is not tested twice.
-  push:
-    branches: [main]
+  # Pull requests run only the checks related to their change (scripts/ci/changes.sh); nothing
+  # reruns after the merge. A manual run (Actions > Foundation > Run workflow, any branch) runs
+  # every check, including the complete backend suite.
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # A newer commit on the same pull request supersedes the older run; main is never cancelled.
+  # A newer commit on the same pull request supersedes the older run.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
+      backend: ${{ steps.classify.outputs.backend }}
+      backend_full: ${{ steps.classify.outputs.backend_full }}
+      backend_tests: ${{ steps.classify.outputs.backend_tests }}
+      migrations: ${{ steps.classify.outputs.migrations }}
+      web: ${{ steps.classify.outputs.web }}
+      containers: ${{ steps.classify.outputs.containers }}
+      docs: ${{ steps.classify.outputs.docs }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: classify
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash scripts/ci/docs-only.sh
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/changes.sh
 
+  docs:
+    needs: changes
+    if: ${{ needs.changes.outputs.docs == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Documentation links, images and anchors resolve
+        run: python3 -I scripts/docs/check_links.py
+
+  # `backend` and `web` are required checks. An unrelated change skips them (GitHub shows
+  # "skipped", which does not block the merge); a failed classification runs them and fails.
   backend:
     needs: changes
-    if: ${{ always() && !cancelled() }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.backend == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
@@ -56,6 +73,10 @@ jobs:
       # The real backup/restore drill must run in CI with client tools matching the server.
       FLEXVPN_PG_BIN_DIR: /usr/lib/postgresql/17/bin
       FLEXVPN_REQUIRE_BACKUP_TOOLS: "1"
+      FULL_SUITE: ${{ needs.changes.outputs.backend_full }}
+      CHANGED_TESTS: ${{ needs.changes.outputs.backend_tests }}
+      MIGRATIONS: ${{ needs.changes.outputs.migrations }}
+      NEEDS_DATABASE: ${{ needs.changes.outputs.backend_full == 'true' || needs.changes.outputs.backend_tests != '' || needs.changes.outputs.migrations == 'true' }}
     defaults:
       run:
         working-directory: backend
@@ -63,35 +84,35 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify change classification
         run: test "${{ needs.changes.result }}" = "success"
-      - name: Check documentation links (Markdown-only changes)
-        if: ${{ needs.changes.outputs.docs_only == 'true' }}
-        run: python3 -I "$GITHUB_WORKSPACE/scripts/docs/check_links.py"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.19"
+      - run: uv sync --frozen
+      - run: uv run ruff check . && uv run ruff format --check .
+      - run: uv run mypy src
       - name: Install PostgreSQL 17 client tools
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ env.NEEDS_DATABASE == 'true' }}
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install -y postgresql-client-17
           /usr/lib/postgresql/17/bin/pg_dump --version
-      - uses: astral-sh/setup-uv@v6
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
-        with:
-          version: "0.12.19"
-      - run: uv sync --frozen
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
-      - run: uv run ruff check . && uv run ruff format --check .
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
-      - run: uv run mypy src
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: uv run alembic upgrade head
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
-      - run: uv run pytest -q
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ env.NEEDS_DATABASE == 'true' }}
+      - name: Changed test files
+        if: ${{ env.FULL_SUITE != 'true' && env.CHANGED_TESTS != '' }}
+        run: |
+          # The classifier emits validated test_*.py paths; word splitting is intended.
+          # shellcheck disable=SC2086
+          uv run pytest -q $CHANGED_TESTS
+      - name: Complete backend suite
+        if: ${{ env.FULL_SUITE == 'true' }}
+        run: uv run pytest -q
       - run: uv run alembic check
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ env.NEEDS_DATABASE == 'true' }}
       - name: Create disposable migration database
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ env.MIGRATIONS == 'true' }}
         id: migration_database
         run: |
           uv run python - <<'PY'
@@ -108,7 +129,7 @@ jobs:
               engine.dispose()
           PY
       - name: Round-trip empty disposable migration database
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ env.MIGRATIONS == 'true' }}
         env:
           FLEXVPN_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@localhost:5432/flexvpn_migration_ci
           TEST_DATABASE_URL: postgresql+psycopg://flexvpn:flexvpn_local_only@localhost:5432/flexvpn_migration_ci
@@ -119,7 +140,7 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
       - name: Remove disposable migration database
-        if: ${{ always() && needs.changes.outputs.docs_only != 'true' && steps.migration_database.outcome != 'skipped' }}
+        if: ${{ always() && steps.migration_database.outcome != 'skipped' }}
         run: |
           uv run python - <<'PY'
           import os
@@ -134,10 +155,8 @@ jobs:
           finally:
               engine.dispose()
           PY
-      - run: uv run alembic check
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - name: Verify installed wheel outside the checkout
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ env.FULL_SUITE == 'true' }}
         run: |
           uv build --wheel
           uv pip install --python .venv/bin/python --no-deps --reinstall dist/*.whl
@@ -158,44 +177,33 @@ jobs:
           PY
   web:
     needs: changes
-    if: ${{ always() && !cancelled() }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Verify change classification
         run: test "${{ needs.changes.result }}" = "success"
-      - name: Check documentation links (Markdown-only changes)
-        if: ${{ needs.changes.outputs.docs_only == 'true' }}
-        run: python3 -I "$GITHUB_WORKSPACE/scripts/docs/check_links.py"
       - uses: actions/setup-node@v4
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: npm run lint
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: npm run typecheck
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: npm run build
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: npm run test:bff --workspace=@flexvpn/payment
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: npm run test --workspace=@flexvpn/admin
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
-      - run: docker compose config --quiet
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
   containers:
     runs-on: ubuntu-latest
-    needs: [changes, backend, web]
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.containers == 'true' }}
     timeout-minutes: 20
     env:
       COMPOSE_PROJECT_NAME: flexvpn-ci
     steps:
       - uses: actions/checkout@v4
+      - run: docker compose config --quiet
       - name: Build images and wait for healthy services
         run: docker compose up -d --build --wait --wait-timeout 180 db redis api worker admin payment
       - name: Verify HTTP responses
