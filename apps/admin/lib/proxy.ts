@@ -29,6 +29,8 @@ const READ = [
   "support/assignees", "broadcasts", "broadcasts/audiences", "broadcasts/{id}",
   "customer-controls/notification-templates", "notification-settings",
   "customer-controls/configuration/support",
+  // Issue #102: what happens to an ended service (reminders, removal after a grace period).
+  "service-end-settings",
   // Phase 5-B3 (each re-authorized by the backend; exports/downloads use dedicated relays).
   "business/dashboard", "business/sales-series", "business/top-customers", "reports", "reports/{report}",
   "backups", "maintenance", "content", "assets", "payments/bank-icons", "bot-appearance/emoji",
@@ -87,6 +89,7 @@ const WRITE = [
   "support/tickets/{id}/reply", "support/tickets/{id}/assign", "support/tickets/{id}/priority",
   "support/tickets/{id}/close", "support/tickets/{id}/reopen", "customer-controls/broadcasts",
   "customer-controls/notification-templates/{event}", "notification-settings", "customer-controls/support",
+  "service-end-settings",
   // Phase 5-B3.
   "backups", "backups/policy", "backups/{id}/delete", "backups/{id}/verify", "maintenance",
   "content/texts/{event}", "content/banners/{event}", "content/preview", "assets/{id}/archive",

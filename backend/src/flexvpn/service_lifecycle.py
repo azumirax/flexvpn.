@@ -433,6 +433,6 @@ def revocation_maintenance(engine: Engine, factory: AdapterFactory = runtime_ada
         engine,
         limit=10,
         lease=REVOCATION_LEASE,
-        event_types=("subscription.voluntary_delete",),
+        event_types=("subscription.voluntary_delete", "subscription.ended_removal"),
     ):
         asyncio.run(handle_revocation_claim(engine, claim, factory))

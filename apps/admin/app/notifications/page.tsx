@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { AlertThresholds } from "../../components/alert-thresholds";
+import { ServiceEndSettingsEditor } from "../../components/service-end-settings";
 import { Tabs, useCan } from "../../components/finance";
 import { linkedValue, useLoad, usePersistedState } from "../../components/hooks";
 import { Icon } from "../../components/icons";
@@ -13,7 +14,7 @@ import { dateTime } from "../../lib/format";
 import { foldText } from "../../lib/spotlight";
 import { routeFor } from "../../lib/routes";
 
-type Tab = "templates" | "thresholds";
+type Tab = "templates" | "thresholds" | "service_end";
 
 function Catalog() {
   const can = useCan();
@@ -72,18 +73,18 @@ function Catalog() {
 }
 
 export default function NotificationStudio() {
-  const [state, setState] = usePersistedState<{ tab: Tab }>("notifications-tab", { tab: "templates" }, linkedValue("tab", ["templates", "thresholds"] as const));
+  const [state, setState] = usePersistedState<{ tab: Tab }>("notifications-tab", { tab: "templates" }, linkedValue("tab", ["templates", "thresholds", "service_end"] as const));
   const help = routeFor("/notifications")?.help;
   return (
     <>
       <PageHeader
         title="استودیوی اعلان‌ها"
         help={help}
-        subtitle="متن پیام‌های خودکار ربات و زمان هشدارهای مصرف و انقضا. فهرست اعلان‌ها مستقیماً از سرور خوانده می‌شود."
+        subtitle="متن پیام‌های خودکار ربات، زمان هشدارهای مصرف و انقضا، و یادآوری و حذف سرویس‌های پایان‌یافته. فهرست اعلان‌ها مستقیماً از سرور خوانده می‌شود."
         actions={<span className="muted"><Icon name="bell" size={16} /> فقط اعلان‌های واقعی سامانه</span>}
       />
-      <Tabs tabs={[["templates", "متن اعلان‌ها"], ["thresholds", "آستانهٔ هشدارها"]] as const} value={state.tab} onChange={(tab) => setState({ tab })} />
-      {state.tab === "templates" ? <Catalog /> : <AlertThresholds />}
+      <Tabs tabs={[["templates", "متن اعلان‌ها"], ["thresholds", "آستانهٔ هشدارها"], ["service_end", "پایان سرویس"]] as const} value={state.tab} onChange={(tab) => setState({ tab })} />
+      {state.tab === "templates" ? <Catalog /> : state.tab === "thresholds" ? <AlertThresholds /> : <ServiceEndSettingsEditor />}
     </>
   );
 }

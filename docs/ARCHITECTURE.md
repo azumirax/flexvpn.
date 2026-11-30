@@ -250,6 +250,25 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
   each payment attempt keeps its first session, which payment attribution reads as proof that
   the card and amount were shown (`payments.unpaid_engaged`).
 
+## Ended services: reminders, then removal (Issue #102, migration 0045)
+
+- `service_end` records, once per service and entitlement cycle (`service_end_cycles`), a
+  provider-verified end of traffic or validity. The first message is the existing end notice
+  (same event and deduplication key); with the default policy a reminder follows after 3 days
+  and a removal warning after 6, each at most once, and the service is removed after 7 days.
+  Settings: `renewal_settings.ServiceEndConfiguration`, Flex OS › استودیوی اعلان‌ها › پایان سرویس.
+- A renewal, reactivation or new traffic cancels the cycle; queued messages of a cancelled cycle
+  are dropped at send time, a message more than 24 h late is skipped, and ends found later than
+  24 h (older services, long outages) get no first message and a fresh grace spread over a day.
+- Removal re-checks under the payment pipeline lock: same cycle, still ended per a provider read
+  from the last hour (else a read is requested), no open or undelivered order, refund case,
+  auto-renew decision, unresolved provider operation, restriction or sync problem. It then reuses
+  the customer deletion path (`service_revocations`, marked `automatic`, reconciled by
+  `flexvpn.ops`) with an `ENDED_REMOVED` restriction; the service leaves the customer's list
+  once the provider confirms. Orders, payments, ledger, terms and trial grants stay.
+- Every message has «خرید سرویس», which names the plan only (`endbuy:`): the plan while it is on
+  sale, else the purchase menu, also after the service is gone.
+
 ## Phase 4-B notifications, support and service lifecycle
 
 - **Delivery** reuses the transactional outbox. The bot process (the supervisor in the

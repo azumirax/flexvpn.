@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from aiogram import Bot, F, Router
@@ -211,17 +211,46 @@ async def purchase_confirmation(
     await _purchase_screen(callback, customer, bot_domain, product_id)
 
 
+@router.callback_query(F.data.startswith("endbuy:"))
+async def ended_service_buy(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    """Issue #102: «خرید سرویس» under an ended service's reminder. It names the plan only, so
+    it still works after the service is removed: the plan while it is on sale, else the
+    purchase menu (never a renewal of the removed service)."""
+    try:
+        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+    except (ValueError, LookupError):
+        await buy_menu(callback, bot, customer, bot_domain)
+        return
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
+        return
+
+    async def fallback() -> None:
+        await buy_menu(callback, bot, customer, bot_domain)
+
+    await _purchase_screen(callback, customer, bot_domain, product_id, unavailable=fallback)
+
+
 async def _purchase_screen(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     product_id: UUID,
     warning: str | None = None,
+    *,
+    unavailable: Any = None,
 ) -> None:
     """#51: plan details and the payment buttons on one screen; a button creates the order."""
     try:
         plan, offer = await asyncio.to_thread(bot_domain.purchase_offer, customer, product_id)
     except (ValueError, LookupError, PermissionError):
+        if unavailable is not None:
+            await unavailable()
+            return
         await answer(callback, "این پلن دیگر در دسترس نیست.", show_alert=True)
         return
     text = p.screen(

@@ -6,7 +6,7 @@ time. Payload values are references only; no secrets, links or payment credentia
 
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import select
@@ -27,6 +27,7 @@ from flexvpn.models import (
     RefundCase,
     ServiceOrder,
     ServicePresentation,
+    ServiceRevocation,
     Subscription,
     SubscriptionRestriction,
     SubscriptionTerm,
@@ -267,6 +268,38 @@ def _order_plan(session: Session, order: ServiceOrder) -> str:
 Resolved = tuple[UUID, str, Context] | None
 
 
+def _ended_buy(session: Session, sub: Subscription) -> Button:
+    """Issue #102: «خرید سرویس» from an end message names only the product (never the
+    service, which may be removed by then); the bot opens that plan while it is on sale and
+    the purchase menu otherwise."""
+    from flexvpn import service_end
+    from flexvpn.telegram_bot.callbacks import pack_uuid
+
+    product = session.scalar(
+        select(ProductVersion.product_id)
+        .join(SubscriptionTerm, SubscriptionTerm.product_version_id == ProductVersion.id)
+        .where(SubscriptionTerm.id == sub.confirmed_term_id)
+    )
+    data = f"endbuy:{pack_uuid(product)}" if product else "menu:buy"
+    return (service_end.config(session).buy_button_text, data, "callback")
+
+
+def _end_values(session: Session, sub: Subscription, row: Any, context: Context) -> None:
+    from flexvpn import service_end
+
+    context.values["end_reason"] = service_end.CAUSES[row.cause]
+    removal = service_end.removal_at(row, service_end.config(session))
+    left = (removal - service_end._now(session)).total_seconds() if removal else None
+    context.values["removal_in"] = hours_text(max(3600, int(left))) if left is not None else "—"
+
+
+END_EVENTS = {
+    "subscription.traffic_exhausted",
+    "subscription.expired",
+    "subscription.test_expired",
+}
+
+
 def _subscription_event(
     session: Session, claim: Claim, key: str, *, renew: bool, buy: bool = False
 ) -> Resolved:
@@ -274,6 +307,19 @@ def _subscription_event(
     if sub is None or _restricted(session, sub.id):
         return None
     context = Context()
+    if claim.event_type in END_EVENTS and "slot" in claim.payload:
+        # Issue #102: the first service-end message; dropped if the cycle was renewed
+        # meanwhile, carries the removal time and the buy button
+        from flexvpn import service_end
+
+        row = service_end.reminder_still_valid(session, sub, claim.payload)
+        if row is None:
+            return None
+        _end_values(session, sub, row, context)
+        _service(session, sub, context)
+        context.buttons.append(_service_buttons(sub.id, renew=renew and sub.kind == "paid"))
+        context.buttons.append([_ended_buy(session, sub)])
+        return sub.user_id, key, context
     _service(session, sub, context)
     threshold = claim.payload.get("threshold")
     if isinstance(threshold, int):
@@ -517,10 +563,33 @@ def _rotation(session: Session, claim: Claim, key: str) -> Resolved:
     return sub.user_id, key, context
 
 
+def _service_end_reminder(session: Session, claim: Claim) -> Resolved:
+    """Issue #102: the second and third messages of an ended service's grace period."""
+    from flexvpn import service_end
+
+    sub = session.get(Subscription, claim.aggregate_id)
+    if sub is None or _restricted(session, sub.id):
+        return None
+    row = service_end.reminder_still_valid(session, sub, claim.payload)
+    if row is None:
+        return None
+    context = Context()
+    _service(session, sub, context)
+    _end_values(session, sub, row, context)
+    renewable = sub.kind == "paid"
+    context.buttons.append(_service_buttons(sub.id, renew=renewable))
+    context.buttons.append([_ended_buy(session, sub)])
+    slot = claim.payload.get("slot")
+    return sub.user_id, "service_end_final" if slot == 2 else "service_end_reminder", context
+
+
 def _revoked(session: Session, claim: Claim) -> Resolved:
     sub = session.get(Subscription, claim.aggregate_id)
     if sub is None:
         return None
+    revocation = session.get(ServiceRevocation, sub.id)
+    if revocation is not None and revocation.automatic:
+        return None  # Issue #102: the reminders already said it; no fourth message
     context = Context()
     label = session.scalar(
         select(ServicePresentation.label).where(ServicePresentation.subscription_id == sub.id)
@@ -629,6 +698,7 @@ CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
         s, c, "test_expired", renew=False
     ),
     "subscription.revoked": _revoked,
+    "subscription.service_end_reminder": _service_end_reminder,
     "subscription.link_rotated": lambda s, c: _rotation(s, c, "link_rotated"),
     "subscription.link_rotation_failed": lambda s, c: _rotation(s, c, "link_rotation_failed"),
     "auto_renew.insufficient_balance": lambda s, c: _subscription_event(

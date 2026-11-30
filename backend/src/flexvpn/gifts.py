@@ -329,7 +329,7 @@ def fulfillment_status(session: Session, order: ServiceOrder) -> str:
     term = session.scalar(select(SubscriptionTerm).where(SubscriptionTerm.source_ref == order.id))
     sid = term.subscription_id if term else order.target_subscription_id
     restriction = session.get(SubscriptionRestriction, sid) if sid else None
-    if restriction and restriction.reason == "VOLUNTARY_DELETE":
+    if restriction and restriction.reason in ("VOLUNTARY_DELETE", "ENDED_REMOVED"):
         return "deleted"
     if not recipient_available(session, order.beneficiary_user_id):
         return "delivery_unavailable"

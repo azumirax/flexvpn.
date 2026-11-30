@@ -114,6 +114,7 @@ RESTRICTION = {
     "REFUND_PENDING": "در انتظار بازپرداخت",
     "REFUNDED": "بازپرداخت‌شده",
     "VOLUNTARY_DELETE": "حذف‌شده توسط مشتری",
+    "ENDED_REMOVED": "حذف خودکار پس از پایان سرویس",
 }
 ORDER_STATUS = {
     "topup_pending": "شارژ در انتظار پرداخت",

@@ -69,7 +69,8 @@ WORK_CLASSES: tuple[tuple[timedelta, tuple[str, ...], bool, Handler], ...] = (
     (provisioning.PROVIDER_LEASE, provisioning.PROVIDER_EVENTS, False, provisioning.handle_claim),
     (
         service_lifecycle.REVOCATION_LEASE,
-        ("subscription.voluntary_delete",),
+        # Issue #102: automatic removal of an ended service reuses the same executor
+        ("subscription.voluntary_delete", "subscription.ended_removal"),
         False,
         service_lifecycle.handle_revocation_claim,
     ),

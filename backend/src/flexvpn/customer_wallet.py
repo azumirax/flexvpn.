@@ -764,7 +764,9 @@ def account_summary(session: Session, actor: VerifiedCustomerPrincipal) -> Accou
         select(SubscriptionRestriction.subscription_id)
         .where(
             SubscriptionRestriction.subscription_id == Subscription.id,
-            SubscriptionRestriction.reason.in_(["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE"]),
+            SubscriptionRestriction.reason.in_(
+                ["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE", "ENDED_REMOVED"]
+            ),
         )
         .exists()
     )

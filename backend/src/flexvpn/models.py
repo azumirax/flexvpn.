@@ -2747,7 +2747,7 @@ class SubscriptionRestriction(Base):
     __tablename__ = "subscription_restrictions"
     __table_args__ = (
         CheckConstraint(
-            "reason IN ('REFUND_PENDING','REFUNDED','VOLUNTARY_DELETE','ROLLBACK')",
+            "reason IN ('REFUND_PENDING','REFUNDED','VOLUNTARY_DELETE','ROLLBACK','ENDED_REMOVED')",
             name="ck_restriction_reason",
         ),
     )
@@ -3546,6 +3546,8 @@ class ServiceRevocation(Base):
     status: Mapped[str] = mapped_column(String(16), server_default="pending")
     attempt_count: Mapped[int] = mapped_column(Integer, server_default="0")
     error_code: Mapped[str | None] = mapped_column(String(64))
+    # Issue #102: scheduled by the service-end policy, not by the customer
+    automatic: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     requested_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
@@ -3937,3 +3939,34 @@ Index("ix_rollback_usage_snapshot", RenewalRollback.usage_snapshot_id)
 Index("ix_replan_usage_snapshot", PaidRenewalReplan.usage_snapshot_id)
 Index("ix_operation_subscription", ProviderOperation.subscription_id)
 Index("ix_refund_case_subscription", RefundCase.subscription_id)
+
+
+class ServiceEndCycle(Base):
+    """Issue #102: one ended entitlement cycle of a service (reminders, then removal)."""
+
+    __tablename__ = "service_end_cycles"
+    __table_args__ = (
+        CheckConstraint("cause IN ('traffic','expiry')", name="ck_service_end_cause"),
+        CheckConstraint("reminders_done BETWEEN 0 AND 3", name="ck_service_end_reminders"),
+        CheckConstraint("grace_from >= ended_at", name="ck_service_end_grace"),
+        CheckConstraint(
+            "cancelled_at IS NULL OR removal_requested_at IS NULL", name="ck_service_end_final"
+        ),
+        Index(
+            "ix_service_end_open",
+            "grace_from",
+            postgresql_where=text("cancelled_at IS NULL AND removal_requested_at IS NULL"),
+        ),
+    )
+    subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
+    cycle_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"), primary_key=True)
+    cause: Mapped[str] = mapped_column(String(16))
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    grace_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reminders_done: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_reason: Mapped[str | None] = mapped_column(String(32))
+    removal_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
