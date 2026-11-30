@@ -18,14 +18,16 @@ export interface Section {
   render: () => ReactNode;
 }
 
-function fromHash(sections: readonly Section[]): string | undefined {
-  const key = typeof window === "undefined" ? "" : window.location.hash.slice(1);
-  return sections.find((section) => section.key === key)?.key;
+function fromHash(sections: readonly Section[]): string | null {
+  const key = window.location.hash.slice(1);
+  return sections.find((section) => section.key === key)?.key ?? null;
 }
 
 export function Sections({ sections }: { sections: readonly Section[] }) {
   const visible = sections.filter((section) => section.allowed);
-  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  // undefined until the hash is read: no section mounts (and consumes the URL's filters) before
+  // the one the address names.
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     const sync = () => setChosen(fromHash(visible));
     sync();
@@ -34,7 +36,7 @@ export function Sections({ sections }: { sections: readonly Section[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the section list is static per page
   }, []);
   const current = visible.find((section) => section.key === chosen) ?? visible[0];
-  if (!current) return null;
+  if (chosen === undefined || !current) return null;
   const choose = (key: string) => {
     setChosen(key);
     window.history.replaceState(null, "", `#${key}`);

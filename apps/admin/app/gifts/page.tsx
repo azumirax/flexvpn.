@@ -2,7 +2,7 @@
 
 import { Moved } from "../../components/sections";
 
-// Gifts are orders bought for someone else: the orders list filters them.
+// The gift list is a section of the orders page; filters (?purchaser=, ?beneficiary=) carry over.
 export default function MovedPage() {
-  return <Moved to="/orders?gift=true" />;
+  return <Moved to="/orders#gifts" />;
 }

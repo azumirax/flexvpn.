@@ -49,10 +49,11 @@ solution (KISS); nothing for hypothetical needs or rare minor problems (YAGNI, n
 overengineering). Reuse or delete before adding files, layers, options, dependencies or
 services; no duplicated logic (DRY); one authoritative source per rule and state. Automatic
 defaults instead of new Admin or config options: a new Admin setting needs a real operational
-need and owner approval (spec §6.6). One confirmation only for money, permanent deletion,
-refunds, sensitive access changes and irreversible actions; none for viewing or navigation, and
-never ask again for known information. Short docs and reports; no re-auditing finished work or
-repeated designs.
+need and owner approval (spec §6.6). One confirmation only for refunds, payment decisions,
+permanent deletion, sensitive access changes and irreversible actions; none for viewing or
+navigation, and never ask again for known information. A manual free service or manual cash
+credit runs as soon as its data is complete, with no confirmation or reason step (spec §6.6).
+Short docs and reports; no re-auditing finished work or repeated designs.
 
 ## Evidence and precedence
 - **Approved behavior:** the rule sections of `FLEXVPN_SPEC.md` plus later owner-approved

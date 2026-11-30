@@ -107,7 +107,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     help: { title: "سفارش‌های هدیه", text: "خریدهایی که برای کاربر دیگری هدیه شده‌اند: خریدار، گیرنده، وضعیت پرداخت، تحویل و بازپرداخت. فقط‌خواندنی است." },
   },
   {
-    path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
+    path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read", "gifts.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
     help: { title: "سفارش‌ها", text: "سفارش‌های خرید و تمدید با قیمت ثبت‌شده، تلاش‌های پرداخت، تسویه و تحویل. فقط‌خواندنی است؛ تصمیم پرداخت در «بررسی پرداخت‌ها» گرفته می‌شود." },
   },
   {

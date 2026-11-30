@@ -5,10 +5,12 @@ Security model (on top of private-chat-only identity middleware):
 - Buttons are rendered from current permissions, but every handler calls a facade method that
   re-resolves the admin and rechecks the exact permission and customer scope in its own
   transaction, so a revoked or forwarded button fails closed.
-- Every mutation passes one explicit confirmation screen. That screen stores a server-side
+- Other mutations pass one explicit confirmation screen. That screen stores a server-side
   intent snapshot (FSM, per chat+user) with a fresh nonce and a UUID; the confirm button carries
   only the nonce. The executed values are exactly the displayed ones, a stale screen's nonce is
   rejected, and a double tap replays the same idempotency key (or business key) in the domain.
+- A manual free service and a manual cash credit run as soon as their data is complete (spec
+  §6.6, no confirmation or reason step); the step's server-side nonce is their idempotency key.
 """
 
 import asyncio
@@ -195,8 +197,6 @@ SIGNAL_TARGETS = {
 READINESS = {"database": "پایگاه داده", "schema": "نسخهٔ پایگاه داده", "redis": "Redis"}
 DEVICE_HEALTH = {"ONLINE": "آنلاین", "STALE": "تأخیر", "OFFLINE": "آفلاین", "DISABLED": "غیرفعال"}
 REASONS: dict[str, tuple[str, ...]] = {
-    "free": ("جبران مشکل سرویس", "هدیهٔ مدیریت", "تست داخلی"),
-    "cash": ("جبران خسارت", "اصلاح دستی موجودی"),
     "block": ("تخلف از قوانین", "درخواست مشتری"),
     "unblock": ("رفع محدودیت پس از بررسی", "درخواست مشتری"),
     "trial": ("مشکل در تست قبلی", "درخواست پشتیبانی"),
@@ -564,16 +564,9 @@ async def lookup(
     if purpose == "free":
         draft = data.get("qd") if isinstance(data.get("qd"), dict) else {}
         draft = {**cast(dict[str, Any], draft), "kind": "free", "user": str(identity.user_id)}
-        draft["id"] = new_nonce()
-        await state.set_state(AdminQuick.choose)
-        await state.update_data(qd=draft)
-        await message.answer(
-            f"<b>تأیید گیرنده</b>\n{_who(identity)}\n\nسرویس رایگان برای همین حساب ساخته می‌شود؟",
-            reply_markup=_nav(
-                [[button("✅ تأیید گیرنده", callback_data=f"qfy:{draft['id']}", style="success")]],
-                HOME,
-            ),
-        )
+        draft["who"] = _who(identity)  # shown on the next screen; no separate confirm step
+        draft.setdefault("id", new_nonce())
+        await _free_next(message, customer, bot_domain, state, draft)
         return
     await state.clear()
     if purpose == "card":
@@ -1947,24 +1940,6 @@ async def free_self(
     await _free_next(callback, customer, bot_domain, state, draft)
 
 
-@router.callback_query(F.data.startswith("qfy:"))
-async def free_recipient_confirmed(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    try:
-        (draft_id,) = _parts(callback, "qfy", 1)
-        draft = await _draft(state, draft_id, "free")
-        if "user" not in draft:
-            raise ValueError("No recipient")
-    except ValueError:
-        await answer(callback, EXPIRED, show_alert=True)
-        return
-    await _free_next(callback, customer, bot_domain, state, draft)
-
-
 @router.callback_query(F.data.startswith("qfc:"))
 async def free_for_customer(
     callback: CallbackQuery,
@@ -2009,7 +1984,7 @@ async def _free_next(
             [button(item.name, callback_data=cb("qfk", draft["id"], item.id), style="primary")]
             for item in categories
         ]
-        text = "<b>ساخت رایگان سرویس</b>\nدسته‌بندی پلن را انتخاب کنید."
+        text = f"<b>ساخت رایگان سرویس</b>\n{draft.get('who', '')}\nدسته‌بندی پلن را انتخاب کنید."
         if not categories:
             text = "پلن قابل ارائه‌ای وجود ندارد."
         await _render(event, text, _nav(rows, back))
@@ -2029,14 +2004,49 @@ async def _free_next(
         f"{preview.duration_days} روز\n"
         f"گیرنده: {_who(preview.recipient)}" + (" (حساب خودم)" if preview.is_self else "")
     )
-    await _ask_reason(
-        event,
-        state,
-        draft,
-        "free",
-        f"<b>ساخت رایگان سرویس</b>\n{draft['summary']}",
-        back,
-    )
+    await _run_now(event, customer, bot_domain, state, draft, FREE_REASON)
+
+
+# Owner decision 2026-11-30 (spec §6.6): a manual free service and a manual cash credit run as
+# soon as their data is complete: no confirmation and no reason step (a fixed reason is audited).
+FREE_REASON = "ساخت سرویس رایگان توسط مدیر"
+CASH_REASON = "شارژ دستی کیف پول توسط مدیر"
+
+
+async def _run_now(
+    event: Message | CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+    draft: dict[str, Any],
+    reason: str,
+) -> None:
+    """Execute a complete draft. The server-side step nonce is the idempotency key, so a double
+    tap or a repeated message replays the same result; RBAC, validation and the ledger/audit
+    records are the domain's, as before."""
+    params = {
+        k: v for k, v in draft.items() if k not in ("await", "id", "back_to", "summary", "who")
+    }
+    params["reason"] = reason
+    key = f"telegram-quick:{draft['id']}"
+    try:
+        result = await asyncio.to_thread(_perform, bot_domain, customer, params, draft["id"], key)
+    except (*DENIED_ERRORS, LookupError, ValueError) as error:
+        if isinstance(error, DENIED_ERRORS):
+            await state.clear()
+        await _notify(event, _error_text(error))
+        return
+    await state.clear()
+    try:
+        if params["kind"] == "free" and result is not None:
+            status = await _load(event, bot_domain.manual_status, customer, result)
+            await _render(event, _manual_status_text(status), _manual_status_markup(status))
+        else:
+            if not _is_message(event):
+                await answer(cast(CallbackQuery, event), "✅ کیف پول نقدی شارژ شد.")
+            await show_wallet(event, customer, bot_domain, UUID(params["user"]))
+    except _Stop:
+        return
 
 
 @router.callback_query(F.data.startswith("qfk:"))
@@ -2275,30 +2285,7 @@ async def _advance(
         await _pay_next(event, state, review, draft)
         return
     if kind == "cash":
-        if "reason" not in draft:
-            purse = await _load(event, bot_domain.wallet_card, customer, UUID(draft["user"]))
-            await _ask_reason(
-                event,
-                state,
-                draft,
-                "cash",
-                f"<b>شارژ نقدی دستی</b>\n{_who(purse.identity)}\n"
-                f"مبلغ: <b>{toman(draft['amount'])} تومان</b>",
-                back,
-            )
-            return
-        purse = await _load(event, bot_domain.wallet_card, customer, UUID(draft["user"]))
-        await _confirm(
-            event,
-            state,
-            draft,
-            f"<b>تأیید شارژ نقدی دستی</b>\n{_who(purse.identity)}\n"
-            f"مبلغ: <b>{toman(draft['amount'])} تومان</b> به کیف پول <b>نقدی</b>\n"
-            f"دلیل: {safe(draft['reason'])}\n\n"
-            "این یک شارژ دستی ثبت‌شده در دفتر حساب است؛ هیچ پرداخت یا سفارشی تأیید نمی‌شود.",
-            "تأیید و شارژ کیف پول",
-            back,
-        )
+        await _run_now(event, customer, bot_domain, state, draft, CASH_REASON)
         return
     if kind == "block":
         blocked = bool(draft["blocked"])
@@ -2328,20 +2315,6 @@ async def _advance(
             f"<b>تأیید ریست تست — {safe(draft['label'])}</b>\n{_who(trial.identity)}\n"
             f"دلیل: {safe(draft['reason'])}",
             "تأیید ریست",
-            back,
-        )
-        return
-    if kind == "free":
-        await _confirm(
-            event,
-            state,
-            draft,
-            f"<b>تأیید ساخت رایگان سرویس</b>\n{draft.get('summary', '')}\n"
-            f"دلیل: {safe(draft['reason'])}\n\n"
-            "• بدون سفارش و پرداخت، بدون کسر از کیف پول\n"
-            "• یک واحد از موجودی پلن (در صورت محدود بودن) مصرف می‌شود\n"
-            "• اعتبار از اولین اتصال مشتری شروع می‌شود",
-            "🎁 تأیید ساخت رایگان",
             back,
         )
         return

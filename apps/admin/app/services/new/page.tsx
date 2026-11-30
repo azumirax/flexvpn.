@@ -7,7 +7,7 @@ import { useAction, useLoad } from "../../../components/hooks";
 import { useLayers } from "../../../components/layers";
 import { useUnsavedGuard } from "../../../components/studio";
 import { useAdmin } from "../../../components/session";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice, StateCard } from "../../../components/ui";
+import { Badge, Field, HelpTip, LoadGate, Notice, StateCard } from "../../../components/ui";
 import { telegramIdValue, type Customer } from "../../../lib/customers";
 import { isStale, telegramLabel } from "../../../lib/format";
 import { formatBytes, normalizeDigits } from "../../../lib/money";
@@ -36,8 +36,6 @@ export default function NewService() {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [missing, setMissing] = useState(false);
   const [productId, setProductId] = useState("");
-  const [reason, setReason] = useState("");
-  const [confirming, setConfirming] = useState(false);
   const chosen = options.data?.find((option) => option.product_id === productId);
   const digits = normalizeDigits(telegram);
   const scoped = profile.scopes?.["subscriptions.manage"] === "own";
@@ -51,18 +49,19 @@ export default function NewService() {
     if (result.ok) setCustomer(result.data);
     else if (result.reason === "not_found") setMissing(true);
   };
+  // Owner decision (spec §6.6): the service is created at once, with a fixed audited reason.
   const submit = async () => {
-    if (!customer || !chosen || !reason.trim()) return;
+    if (!customer || !chosen) return;
     const result = await create.run<{ id: string }>("POST", "/api/admin/subscriptions/manual", {
       user_id: customer.user_id,
       product_id: chosen.product_id,
       profile_id: chosen.profile_id,
-      reason: reason.trim(),
+      reason: "ساخت سرویس رایگان توسط مدیر",
     });
     if (result.ok) layers.navigate(`/services/${result.data.id}`, { force: true });
   };
-  const ready = Boolean(customer && chosen && reason.trim() && !customer.blocked);
-  useUnsavedGuard(Boolean(telegram.trim() || productId || reason.trim()), "فرم ساخت سرویس دستی تکمیل نشده است. بدون ساخت خارج می‌شوید؟");
+  const ready = Boolean(customer && chosen && !customer.blocked);
+  useUnsavedGuard(Boolean(telegram.trim() || productId) && !create.busy, "فرم ساخت سرویس دستی تکمیل نشده است. بدون ساخت خارج می‌شوید؟");
 
   return (
     <>
@@ -139,36 +138,11 @@ export default function NewService() {
             )}
           </LoadGate>
         </section>
-        <section className="card stack">
-          <h2>3. دلیل</h2>
-          <Field label="دلیل ساخت (برای ثبت در لاگ)">
-            <textarea value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-          <button type="button" className="btn" disabled={!ready} onClick={() => setConfirming(true)}>
-            بررسی و تأیید نهایی
-          </button>
-        </section>
+        {create.error ? <Notice>{create.error}</Notice> : null}
+        <button type="button" className="btn" disabled={!ready || create.busy} onClick={() => void submit()}>
+          ساخت سرویس
+        </button>
       </div>
-      {confirming && customer && chosen ? (
-        <ConfirmDialog
-          title="ساخت سرویس رایگان"
-          summary={
-            <>
-              <p>
-                برای کاربر <strong dir="ltr">{telegramLabel(customer.username, customer.telegram_id)}</strong> یک سرویس «{chosen.plan_name}»
-                ({formatBytes(chosen.traffic_bytes)}، {chosen.duration_days.toLocaleString("fa-IR-u-nu-latn")} روز) ساخته می‌شود.
-              </p>
-              <p>هیچ مبلغی از کیف پول کاربر کم نمی‌شود و سفارش پرداختی ثبت نمی‌شود.{chosen.stock_limited ? " یک واحد از موجودی پلن کم می‌شود." : ""}</p>
-              <p>اعتبار از اولین اتصال کاربر شروع می‌شود.</p>
-            </>
-          }
-          confirmLabel="ساخت سرویس"
-          busy={create.busy}
-          error={create.error}
-          onConfirm={() => void submit()}
-          onCancel={() => { setConfirming(false); create.clear(); }}
-        />
-      ) : null}
     </>
   );
 }

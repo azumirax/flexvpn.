@@ -247,8 +247,11 @@ export interface WalletForm {
   amount: string; reason: string; source: "manual" | "campaign" | "compensation"; expiresAt: string;
 }
 
+// Owner decision (spec §6.6): a grant needs no reason (a fixed one is audited); zeroing still does.
+export const GRANT_REASON = "شارژ دستی کیف پول توسط مدیر";
+
 export function buildWalletAdjustment(userId: string, form: WalletForm): Built<Record<string, unknown>> {
-  const reason = form.reason.trim();
+  const reason = form.reason.trim() || (form.action.endsWith("grant") ? GRANT_REASON : "");
   if (!reason) return fail("دلیل لازم است.");
   if (reason.length > 1000) return fail("دلیل طولانی است.");
   const payload: Record<string, unknown> = { user_id: userId, action: form.action, reason, source: form.source };

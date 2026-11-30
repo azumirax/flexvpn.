@@ -9,6 +9,8 @@ import { Badge, Field, HelpTip, LoadGate, Pager, StateCard } from "../../compone
 import { ATTEMPT_STATUS, FULFILLMENT, FULFILLMENT_FILTER, ORDER_KIND, ORDER_STATUS, orderTone as statusTone, pageQuery } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
+import Gifts from "../../components/pages/gifts";
+import { Sections, useSection } from "../../components/sections";
 
 interface OrderRow {
   id: string;
@@ -27,22 +29,21 @@ interface OrderRow {
   fulfillment_state?: string | null;
   fulfillment_problem_at?: string | null;
 }
-interface Filters { status: string; kind: string; fulfillment: string; gift: string; page: number }
-const EMPTY: Filters = { status: "", kind: "", fulfillment: "", gift: "", page: 1 };
-const GIFT_FILTER: Record<string, string> = { true: "فقط هدیه‌ها", false: "بدون هدیه" };
+interface Filters { status: string; kind: string; fulfillment: string; page: number }
+const EMPTY: Filters = { status: "", kind: "", fulfillment: "", page: 1 };
 
-export default function Orders() {
+function OrderList() {
   const can = useCan();
   const [filters, setFilters] = usePersistedState<Filters>(
     "orders",
     EMPTY,
-    linkedValues({ status: Object.keys(ORDER_STATUS), fulfillment: Object.keys(FULFILLMENT_FILTER), gift: Object.keys(GIFT_FILTER) }),
+    linkedValues({ status: Object.keys(ORDER_STATUS), fulfillment: Object.keys(FULFILLMENT_FILTER) }),
   );
   const [draft, setDraft] = useState<Filters>(filters);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- show restored/linked filters in the form
   useEffect(() => setDraft(filters), [filters]);
   const { status, data, reload } = useLoad<Paged<OrderRow>>(
-    `/api/admin/orders?${pageQuery(filters.page, { status: filters.status, kind: filters.kind, fulfillment: filters.fulfillment, gift: filters.gift })}`,
+    `/api/admin/orders?${pageQuery(filters.page, { status: filters.status, kind: filters.kind, fulfillment: filters.fulfillment })}`,
   );
   const help = routeFor("/orders")?.help;
   return (
@@ -60,12 +61,6 @@ export default function Orders() {
             <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
               <option value="">همه</option>
               {Object.entries(ORDER_KIND).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-            </select>
-          </Field>
-          <Field label="هدیه">
-            <select value={draft.gift} onChange={(e) => setDraft({ ...draft, gift: e.target.value })}>
-              <option value="">همه</option>
-              {Object.entries(GIFT_FILTER).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
             </select>
           </Field>
           <Field label="تحویل">
@@ -113,5 +108,19 @@ export default function Orders() {
         ) : null}
       </LoadGate>
     </>
+  );
+}
+
+// Gifts keep their own permission (gifts.read) and their purchaser/recipient filters.
+export default function Orders() {
+  const can = useCan();
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "orders", title: "سفارش‌ها", allowed: can("orders.read"), render: () => <OrderList /> },
+        { key: "gifts", title: "هدیه‌ها", allowed: allowed("/gifts"), render: () => <Gifts /> },
+      ]}
+    />
   );
 }

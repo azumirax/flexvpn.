@@ -195,7 +195,7 @@ function Summary() {
 
       <aside className="mc-side" aria-label="وضعیت و میان‌برها">
         {data ? (
-          <Region title="وضعیت سامانه" aside={<Link href="/#pulse" className="btn quiet sm">جزئیات <Icon name="chevron" size={14} /></Link>}>
+          <Region title="وضعیت سامانه" aside={<a href="#pulse" className="btn quiet sm">جزئیات <Icon name="chevron" size={14} /></a>}>
             <ul className="health">
               {pulse.map((entry) => {
                 const tone = pulseTone(entry.status);

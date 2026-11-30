@@ -7,7 +7,7 @@ import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
 import { isStale, label, latinDigits, ratio, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
-import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
+import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, GRANT_REASON, pageQuery } from "../lib/finance.ts";
 import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
 import { ADMIN_ROUTES, backStep, canAccess, canOpen, canOpenSection, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
@@ -19,7 +19,7 @@ import { cardNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
 import { archiveQuery, BLOCKER_TEXT, COUNT_LABELS, countLines, EFFECT_LABELS, effectLines, matchesArchiveFilter, reasonProblem } from "../lib/removal.ts";
 import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
-import { giftTone } from "../lib/gifts.ts";
+import { giftFiltersFrom, giftsPath, giftTone } from "../lib/gifts.ts";
 import { buildRetention, minutesText, retentionForm } from "../lib/chat-retention.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
@@ -190,8 +190,6 @@ assert.deepEqual(
 // and the host opens for anyone who may open one of its sections.
 for (const route of ADMIN_ROUTES.filter((item) => item.host)) {
   assert.equal(visibleRoutes(everything).some((item) => item.path === route.path), false, route.path);
-  // The gift list is the orders list's filter (orders.read); a gift's detail keeps gifts.read.
-  if (route.path === "/gifts") continue;
   const host = routeFor(route.host);
   for (const code of route.permissions) assert.ok(host.permissions.length === 0 || host.permissions.includes(code), `${route.path} ${code}`);
 }
@@ -871,7 +869,9 @@ assert.equal(bpsToPercent(500), "5");
   assert.deepEqual(wallet({ action: "cash_grant", amount: "1000" }).payload, { user_id: uuid, action: "cash_grant", reason: "دلیل", source: "manual", amount_rial: 10_000 });
   assert.equal("amount_rial" in wallet({ action: "zero_cash", amount: "1000" }).payload, false);
   assert.equal(wallet({ action: "promotional_grant", amount: "1", expiresAt: "2000-01-01T00:00" }).ok, false);
-  assert.equal(wallet({ action: "cash_grant", amount: "1", reason: " " }).ok, false);
+  // A grant without a reason records the fixed audited reason (spec §6.6); zeroing still needs one.
+  assert.equal(wallet({ action: "cash_grant", amount: "1", reason: " " }).payload.reason, GRANT_REASON);
+  assert.equal(wallet({ action: "zero_cash", reason: " " }).ok, false);
   assert.equal(pageQuery(2, { state: "pending", kind: "" }), "page=2&page_size=25&state=pending");
 }
 
@@ -1212,6 +1212,13 @@ let b3Mode = "csv";
 // G13: gift list filters accept customer user ids only; deep links from the customer page.
 {
   const id = "00000000-0000-4000-8000-000000000001";
+  assert.equal(giftsPath({ purchaser: "", beneficiary: "", page: 1 }), "/api/admin/gifts?limit=25&offset=0");
+  assert.equal(giftsPath({ purchaser: id, beneficiary: "x;drop", page: 3 }), `/api/admin/gifts?limit=25&offset=50&purchaser_user_id=${id}`);
+  assert.deepEqual(giftFiltersFrom(new URLSearchParams(`beneficiary=${id}&purchaser=not-a-uuid`)), { purchaser: "", beneficiary: id, page: 1 });
+  // The gift list is a section of /orders that gifts.read alone opens (no orders.read needed).
+  assert.ok(canAccess(routeFor("/orders"), ["gifts.read"]));
+  assert.ok(canOpenSection("/gifts", ["gifts.read"]));
+  assert.ok(!canOpenSection("/gifts", ["orders.read"]));
   assert.equal(giftTone("succeeded"), "good");
   assert.equal(giftTone("manual_review"), "warn");
   assert.ok(canAccess(ADMIN_ROUTES.find((r) => r.path === "/gifts"), ["gifts.read"]));

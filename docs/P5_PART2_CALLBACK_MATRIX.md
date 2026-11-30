@@ -123,10 +123,9 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | admin-quick | create_start | `qa:create` | A:subscriptions.manual_free | state | - | rerender | test_telegram_admin_quick |
 | admin-quick | free_from_plan | `qfp:` | A:subscriptions.manual_free | state | - | alert | test_telegram_admin_quick |
 | admin-quick | free_self | `qfw:` | A:subscriptions.manual_free | state | nonce | alert | test_telegram_admin_quick |
-| admin-quick | free_recipient_confirmed | `qfy:` | A:subscriptions.manual_free | state | nonce | alert | test_telegram_admin_quick |
 | admin-quick | free_for_customer | `qfc:` | A:subscriptions.manual_free | state | - | alert | test_telegram_admin_quick |
 | admin-quick | free_category | `qfk:` | A:subscriptions.manual_free | state | nonce | alert | test_telegram_admin_quick |
-| admin-quick | free_plan | `qfg:` | A:subscriptions.manual_free | state | nonce | alert | test_telegram_admin_quick |
+| admin-quick | free_plan | `qfg:` | A:subscriptions.manual_free | write | key | alert | test_telegram_admin_quick |
 | admin-quick | free_status | `qfm:` | A:subscriptions.manual_free | read | - | alert | test_telegram_admin_quick |
 | admin-quick | reason_preset | `qrs:` | A:per draft | state | nonce | alert | test_telegram_admin_quick |
 | admin-quick | text_input | `AdminQuick.text` | A:per draft | state | - | alert | test_telegram_admin_quick |

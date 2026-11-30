@@ -776,24 +776,19 @@ def test_end_to_end_free_self_creation_through_handlers(engine, data, domain, mo
     category = next(c for c in callbacks(screens[-1][1]) if c.startswith("qfk:"))
     _run_handler(quick.free_category, cbq(category), actor, domain, state)
     plan = next(c for c in callbacks(screens[-1][1]) if c.startswith("qfg:"))
-    _run_handler(quick.free_plan, cbq(plan), actor, domain, state)
-    reason = next(c for c in callbacks(screens[-1][1]) if c.startswith("qrs:"))
-    _run_handler(quick.reason_preset, cbq(reason), actor, domain, state)
-    text, markup = screens[-1]
-    assert "تأیید ساخت رایگان" in text and "بدون کسر از کیف پول" in text
-    confirm = callbacks(markup)[0]
     with Session(engine) as s:
         assert s.scalar(select(func.count()).select_from(ManualService)) == 0
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)  # double tap
+    # Owner decision (spec §6.6): choosing the plan creates the service; no reason or confirm.
+    _run_handler(quick.free_plan, cbq(plan), actor, domain, state)
+    _run_handler(quick.free_plan, cbq(plan), actor, domain, state)  # double tap
     with Session(engine) as s:
         rows = list(s.scalars(select(ManualService)))
-        assert len(rows) == 1 and rows[0].reason == quick.REASONS["free"][0]
+        assert len(rows) == 1 and rows[0].reason == quick.FREE_REASON
         assert s.get(Subscription, rows[0].subscription_id).user_id == actor.user_id
     assert "در صف ساخت" in screens[-1][0]
 
 
-def test_end_to_end_cash_grant_with_typed_amount_and_reason(engine, data, domain, monkeypatch):
+def test_end_to_end_cash_grant_runs_on_the_typed_amount(engine, data, domain, monkeypatch):
     actor, *_ = tg_admin(
         engine, 300_021, [(P.WALLET_ADMIN_READ, "global"), (P.WALLET_ADMIN_ADJUST, "global")]
     )
@@ -816,17 +811,20 @@ def test_end_to_end_cash_grant_with_typed_amount_and_reason(engine, data, domain
     bad = typed("۱۲٫۵")  # cash grants are whole toman only
     _run_handler(quick.text_input, bad, actor, domain, state)
     assert "مبلغ نامعتبر" in bad.answer.await_args.args[0]
+    # Owner decision (spec §6.6): the valid amount credits at once; no reason or confirm step.
+    draft = asyncio.run(state.get_data())["qd"]
     _run_handler(quick.text_input, typed("۵۰,۰۰۰ تومان"), actor, domain, state)
-    _run_handler(quick.text_input, typed("جبران قطعی شبکه"), actor, domain, state)
-    text, markup = screens[-1]
-    assert "50,000 تومان" in text and "جبران قطعی شبکه" in text
-    confirm = callbacks(markup)[0]
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)
+    again = typed("۵۰,۰۰۰ تومان")  # the same message once more: the step is closed
+    _run_handler(quick.text_input, again, actor, domain, state)
+    assert again.answer.await_count == 1  # «expired», never a second credit
+    # A replay of the same step (same key) never credits twice.
+    asyncio.run(
+        quick._run_now(typed("x"), actor, domain, fsm(300_021), {**draft, "amount": 500_000}, "r")
+    )
     with Session(engine) as s:
         grants = list(s.scalars(select(CustomerControlEvent)))
         assert [(g.action, g.details["amount_rial"], g.reason) for g in grants] == [
-            ("cash_grant", 500_000, "جبران قطعی شبکه")
+            ("cash_grant", 500_000, quick.CASH_REASON)
         ]
     assert domain.wallet_card(actor, user).cash_available == 500_000
 

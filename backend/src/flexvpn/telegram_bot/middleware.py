@@ -76,7 +76,6 @@ FLOW_CALLBACKS = {
         "qps:",
         "qpb:",
         "qfw:",
-        "qfy:",
         "qfk:",
         "qfg:",
         "qx:",

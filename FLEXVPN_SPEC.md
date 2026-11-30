@@ -770,6 +770,12 @@ supersedes the sentences it names elsewhere.
   confirmation; known information is not asked again; a financial action, permanent deletion, a
   refund, a sensitive access change or an irreversible action keeps exactly one confirmation.
   Payment acknowledgement and receipt requirements stay.
+- **No confirmation for manual free services and manual cash credits** (owner decision
+  2026-11-30, Telegram admin and Flex OS): once the customer and plan, or the customer and a
+  valid amount, are known, the service is created or the wallet credited at once and the result
+  is shown; no confirmation screen and no reason question (a fixed reason is recorded).
+  Authorization, validation, idempotency, ledger and audit records stay; do not add these steps
+  back. Zeroing a balance keeps its confirmation and reason.
 - **Flex OS** groups related pages on one page with sections (operations, wallet, payments,
   banks, bot content); each section keeps its own permission.
 - **X-UI (Issue #101, not started):** one shared financial and business logic; the PasarGuard
