@@ -139,7 +139,7 @@ def classify(error: Exception) -> DeliveryError:
 def _markup(
     buttons: tuple[tuple[Button | StyledButton, ...], ...],
 ) -> InlineKeyboardMarkup | None:
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
     if not buttons:
         return None
@@ -152,6 +152,8 @@ def _markup(
                     text=label, callback_data=value, style=style[0] if style else "primary"
                 )
                 if kind == "callback"
+                else InlineKeyboardButton(text=label, web_app=WebAppInfo(url=value))
+                if kind == "web_app"
                 else InlineKeyboardButton(text=label, url=value)
                 for label, value, kind, *style in row
             ]

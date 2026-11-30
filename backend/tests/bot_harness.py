@@ -51,7 +51,6 @@ ROUTER_MODULES = (
     "history",
     "customer",
     "admin_quick",
-    "admin_panel",
     "admin_emoji",
     "fallback",
 )
@@ -64,6 +63,8 @@ def detach_routers() -> None:
     for name in ROUTER_MODULES:
         module = __import__(f"{package.__name__}.{name}", fromlist=["router"])
         module.router._parent_router = None
+        if hasattr(module, "keys"):  # the admin reply-keyboard router
+            module.keys._parent_router = None
 
 
 @pytest.fixture(autouse=True)
@@ -71,6 +72,30 @@ def detached_routers():
     yield
     detach_routers()
     ui.reset_state()
+
+
+def _rich_text(params: dict[str, Any]) -> str | None:
+    """The plain text of a Rich message (its blocks' strings, in order)."""
+    rich = params.get("rich_message")
+    if rich is None:
+        return None
+    parts: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            parts.append(value)
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                if key in ("text", "blocks", "items", "cells", "rows"):
+                    walk(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                walk(item)
+        elif hasattr(value, "model_dump"):
+            walk(value.model_dump())
+
+    walk(rich)
+    return "".join(parts)
 
 
 @dataclass
@@ -238,7 +263,8 @@ class Harness:
 
     def last_text(self) -> str:
         texts = [
-            call.params.get("text") or call.params.get("caption")
+            # A Rich screen (automatic since Rich has no customer opt-in) carries its blocks.
+            call.params.get("text") or call.params.get("caption") or _rich_text(call.params)
             for call in self.session.calls
             if call.method in ("SendMessage", "EditMessageText", "SendPhoto")
         ]

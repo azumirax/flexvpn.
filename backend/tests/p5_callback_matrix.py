@@ -20,6 +20,7 @@ Columns
 """
 
 ROWS = """
+admin-keyboard|keyboard_menu|keyboard labels|A:any quick|nav|-|rerender|test_telegram_admin_quick
 start|membership_recheck|membership:recheck|-|nav|-|rerender|test_phase4a_bot
 start|home|nav:home|M|nav|-|rerender|test_phase4a_bot,test_p5_bot_flows
 start|maintenance_recheck|maintenance:recheck|-|nav|-|rerender|test_phase5b2b_communications
@@ -108,7 +109,7 @@ customer|guides_screen|menu:guides|C|read|-|rerender|test_phase4a_bot
 customer|guide_detail|guide:|C|read|-|alert|test_phase4a_bot
 customer|test_offers_screen|menu:test|M|read|-|rerender|test_phase4a_bot
 customer|test_offer_claim|test-claim:|M|provider|once|alert|test_phase4a_bot
-admin-quick|quick_menu|admin:menu / qa:more|A:any quick|nav|-|rerender|test_telegram_admin_quick
+admin-quick|quick_menu|admin:menu|A:any quick|nav|-|rerender|test_telegram_admin_quick
 admin-quick|lookup_start|qa:find:|A:any quick|state|-|alert|test_p5_admin_trials
 admin-quick|lookup|AdminQuick.lookup|A:per lookup|read|-|alert|test_p5_admin_trials
 admin-quick|customer_card|qc:|A:users.read|read|-|alert|test_telegram_admin_quick
@@ -122,12 +123,12 @@ admin-quick|cash_grant_start|qwg:|A:wallet_admin.adjust|state|nonce|alert|test_t
 admin-quick|block_start|qcb:|A:users.block|state|nonce|alert|test_telegram_admin_quick
 admin-quick|trials|qct:|A:trials.read|read|-|alert|test_p5_admin_trials
 admin-quick|trial_reset_start|qtr:|A:trials.manage|state|nonce|alert|test_telegram_admin_quick
-admin-quick|plan_stock|qa:stock|A:inventory.read|read|-|rerender|test_telegram_admin_quick
-admin-quick|problems|qa:problems|A:any problem read|read|-|rerender|test_telegram_admin_quick
 admin-quick|problem_orders|qa:po:|A:orders.read|read|-|alert|test_telegram_admin_quick
 admin-quick|problem_services|qa:pse|A:subscriptions.read|read|-|rerender|test_telegram_admin_quick
 admin-quick|problem_operations|qa:pop|A:providers.read|read|-|rerender|test_telegram_admin_quick
 admin-quick|system_status|qa:status|A:any problem read|read|-|rerender|test_telegram_admin_quick
+admin-quick|sales_summary|qa:sales|A:business_dashboard.read|read|-|rerender|test_phase4b_bot
+admin-quick|receipt_file|adm-rc:|A:payment_review.read|read|-|alert|test_telegram_admin_quick
 admin-quick|review_queue|qp:|A:payment_review.read|read|-|alert|test_telegram_admin_quick
 admin-quick|customer_reviews|qcp:|A:payment_review.read|read|-|alert|test_telegram_admin_quick
 admin-quick|review_detail|qpr:|A:payment_review.read|read|-|alert|test_telegram_admin_quick,test_review_notice_actions
@@ -148,21 +149,6 @@ admin-quick|free_status|qfm:|A:subscriptions.manual_free|read|-|alert|test_teleg
 admin-quick|reason_preset|qrs:|A:per draft|state|nonce|alert|test_telegram_admin_quick
 admin-quick|text_input|AdminQuick.text|A:per draft|state|-|alert|test_telegram_admin_quick
 admin-quick|execute|qx:|A:per draft|money|key|alert|test_telegram_admin_quick
-admin-panel|ticket_queue|adm-tq:|A:support_tickets.read|read|-|alert|test_phase4b_support
-admin-panel|ticket_detail|adm-tk:|A:support_tickets.read|read|-|alert|test_phase4b_support
-admin-panel|ticket_action|adm-tx:|A:support_tickets.manage|write|key|alert|test_phase4b_support
-admin-panel|assign_options|adm-ta:|A:support_tickets.manage|read|-|alert|test_phase4b_support
-admin-panel|assign|adm-tas:|A:support_tickets.manage|write|key|alert|test_phase4b_support
-admin-panel|reply_start|adm-tr:|A:support_tickets.manage|state|-|alert|test_phase4b_support
-admin-panel|reply|AdminInput.ticket_reply|A:support_tickets.manage|write|key|alert|test_phase4b_support
-admin-panel|ticket_file|adm-tf:|A:support_tickets.read|read|-|alert|test_phase4b_support
-admin-panel|receipt_file|adm-rc:|A:payment_review.read|read|-|alert|test_phase4b_support
-admin-panel|broadcast_menu|adm-bc|A:broadcasts.manage|read|-|rerender|test_phase5b2b_communications
-admin-panel|broadcast_audience|adm-bc-new|A:broadcasts.manage|read|-|rerender|test_phase5b2b_communications
-admin-panel|broadcast_compose|adm-bca:|A:broadcasts.manage|state|-|alert|test_phase5b2b_communications
-admin-panel|broadcast_preview|AdminInput.broadcast|A:broadcasts.manage|state|-|alert|test_phase5b2b_communications
-admin-panel|broadcast_confirm|adm-bco:|A:broadcasts.manage|write|key|alert|test_phase5b2b_communications
-admin-panel|broadcast_status|adm-bcs:|A:broadcasts.manage|read|-|alert|test_phase5b2b_communications
 emoji-admin|emoji_menu|emoji:menu|E|read|-|alert|test_phase4a_bot
 emoji-admin|emoji_master|emoji:master|E|write|-|alert|test_phase4a_bot
 emoji-admin|emoji_detail|emoji:key:|E|read|-|alert|test_phase4a_bot

@@ -148,7 +148,7 @@ async def maintenance_recheck(
 # Universal exit from any typed-input step (P5-X11). Registered in the first router, so a
 # waiting prompt can never consume these as its answer.
 CANCEL_WORDS = frozenset({"لغو", "انصراف", "cancel"})
-ADMIN_HOMES = {"AdminQuick": "admin:menu", "AdminInput": "admin:menu", "EmojiInput": "emoji:menu"}
+ADMIN_HOMES = {"AdminQuick": "admin:menu", "EmojiInput": "emoji:menu"}
 
 
 def exit_markup(group: str | None) -> InlineKeyboardMarkup:

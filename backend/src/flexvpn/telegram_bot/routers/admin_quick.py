@@ -17,10 +17,21 @@ from collections.abc import Callable
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
-from aiogram import F, Router
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
+    Update,
+    WebAppInfo,
+)
 
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_sessions import AuthenticationRequired
@@ -46,7 +57,17 @@ from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
 from flexvpn.telegram_bot.presentation import admin_heading, appearance
-from flexvpn.telegram_bot.ui import add_navigation, answer, button, discard_input, keyboard, safe
+from flexvpn.telegram_bot.ui import (
+    add_navigation,
+    answer,
+    button,
+    discard_input,
+    keyboard,
+    keyboard_press,
+    reply,
+    safe,
+    send_file,
+)
 from flexvpn.telegram_bot.ui import edit_or_send as _show
 
 router = Router(name="admin-quick")
@@ -314,29 +335,29 @@ def _icon(
     return {"text": f"{value.fallback if value else fallback} {label}"}
 
 
-# ------------------------------------------------------------------ menus
+# ------------------------------------------------------------------ menu
 
-QUICK_ITEMS: tuple[tuple[str | None, str, str, str], ...] = (
-    ("gift", "🎁", "ساخت سرویس", "qa:create"),
-    ("account", "👤", "جست‌وجوی مشتری", "qa:find:card"),
-    ("service", "🛡️", "مدیریت سرویس‌ها", "qa:find:services"),
-    ("receipt", "🧾", "بررسی پرداخت‌ها", "qp:0"),
-    ("wallet", "💰", "کیف پول مشتریان", "qa:find:wallet"),
-    ("warning", "⚠️", "سفارش‌های مشکل‌دار", "qa:problems"),
+# The admin main menu is a Telegram reply keyboard in the admin's private chat: each label opens
+# the screen its target callback opens, through the normal dispatcher path (identity, RBAC and
+# every recheck as for an inline button). Complete management stays in the web Admin.
+KEYBOARD: tuple[tuple[str, str], ...] = (
+    ("جست‌وجوی مشتری", "qa:find:card"),
+    ("بررسی پرداخت‌ها", "qp:0"),
+    ("شارژ کیف پول", "qa:find:wallet"),
+    ("مدیریت سرویس", "qa:find:services"),
+    ("ساخت سرویس دستی", "qa:create"),
+    ("ریست تست", "qa:find:trials"),
+    ("مدیریت ایموجی", "emoji:menu"),
+    ("وضعیت و مشکلات", "qa:status"),
+    ("گزارش فروش", "qa:sales"),
 )
-MORE_ITEMS: tuple[tuple[str | None, str, str, str], ...] = (
-    ("security", "📡", "وضعیت سامانه", "qa:status"),
-    ("test", "🧪", "مدیریت تست رایگان", "qa:find:trials"),
-    ("traffic", "📦", "موجودی پلن‌ها", "qa:stock"),
-    ("support", "🎧", "تیکت‌ها", "adm-tq:waiting:0"),
-    ("channel", "📢", "پیام همگانی", "adm-bc"),
-    (None, "🎨", "مدیریت ایموجی‌ها", "emoji:menu"),
-)
-EMOJI_KEYS = tuple(key for key, *_ in QUICK_ITEMS + MORE_ITEMS if key)
+TARGETS = dict(KEYBOARD)
+WEB_ADMIN = "پنل مدیریت وب"
+LEAVE = "بازگشت به منوی مشتری"
 
 
 def _allowed(access: QuickAccess, target: str) -> bool:
-    """Which destinations to show; each destination still re-authorizes on open."""
+    """Which buttons to show; each destination still re-authorizes on open."""
     p = PermissionCode
     has = access.has
     if target == "qa:create":
@@ -349,7 +370,7 @@ def _allowed(access: QuickAccess, target: str) -> bool:
         return access.is_global(p.PAYMENT_REVIEW_READ)
     if target == "qa:find:wallet":
         return access.is_global(p.WALLET_ADMIN_READ)
-    if target in ("qa:problems", "qa:status"):
+    if target == "qa:status":
         return access.is_owner or any(
             has(code)
             for code in (
@@ -363,43 +384,22 @@ def _allowed(access: QuickAccess, target: str) -> bool:
         )
     if target == "qa:find:trials":
         return access.is_global(p.TRIALS_READ)
-    if target == "qa:stock":
-        return access.is_global(p.INVENTORY_READ)
-    if target == "adm-tq:waiting:0":
-        return access.is_global(p.SUPPORT_TICKETS_READ)
-    if target == "adm-bc":
-        return access.is_global(p.BROADCASTS_MANAGE)
+    if target == "qa:sales":
+        return access.is_global(p.BUSINESS_DASHBOARD_READ)
     if target == "emoji:menu":
         return access.is_global(p.BOT_APPEARANCE_MANAGE)
     return False
 
 
-def quick_menu_markup(
-    access: QuickAccess,
-    emoji: dict[str, EffectiveEmoji],
-    *,
-    more: bool,
-    pending_reviews: int | None = None,
-    web_url: str | None = None,
-) -> InlineKeyboardMarkup:
-    items = MORE_ITEMS if more else QUICK_ITEMS
-    buttons = []
-    for key, fallback, label, target in items:
-        if not _allowed(access, target):
-            continue
-        if target == "qp:0" and pending_reviews:
-            label = f"{label} ({_count(min(pending_reviews, 99), pending_reviews > 99)})"
-        buttons.append(
-            button(callback_data=target, style="primary", **_icon(emoji, key, fallback, label))
-        )
-    rows = [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
-    if more:
-        if web_url:
-            rows.append([button("🏠 ورود به پنل وب", web_app_url=web_url)])
-        return keyboard(add_navigation(rows, Navigation(1, HOME)))
-    if any(_allowed(access, target) for *_, target in MORE_ITEMS) or web_url:
-        rows.append([button("بیشتر …", callback_data="qa:more")])
-    return keyboard(add_navigation(rows, Navigation(1, "nav:home")))
+def admin_keyboard(access: QuickAccess, web_url: str | None) -> ReplyKeyboardMarkup:
+    labels = [KeyboardButton(text=label) for label, target in KEYBOARD if _allowed(access, target)]
+    rows = [labels[index : index + 2] for index in range(0, len(labels), 2)]
+    if web_url:
+        rows.append([KeyboardButton(text=WEB_ADMIN, web_app=WebAppInfo(url=web_url))])
+    rows.append([KeyboardButton(text=LEAVE)])
+    return ReplyKeyboardMarkup(
+        keyboard=rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="مدیریت"
+    )
 
 
 async def _access(
@@ -412,30 +412,62 @@ async def _access(
     return access
 
 
-@router.callback_query(F.data.in_({"admin:menu", "qa:more"}))
+@router.callback_query(F.data == "admin:menu")
 async def quick_menu(
     callback: CallbackQuery,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     state: FSMContext,
 ) -> None:
+    """Open the admin menu: the reply keyboard appears below the chat."""
     try:
         access = await _access(callback, customer, bot_domain)
     except _Stop:
         return
     await state.clear()
-    more = callback.data == "qa:more"
-    emoji = await asyncio.to_thread(bot_domain.emojis, EMOJI_KEYS)
-    pending = None if more else await asyncio.to_thread(bot_domain.pending_review_count, customer)
-    web_url = f"{bot_domain.config.admin_url}/" if more else None
-    markup = quick_menu_markup(access, emoji, more=more, pending_reviews=pending, web_url=web_url)
-    title = "<b>ابزارهای بیشتر</b>" if more else "<b>پنل مدیریت — عملیات سریع</b>"
-    text = title + (
-        "\nکارهای کم‌تکرار و ورود به پنل وب برای عملیات پیچیده."
-        if more
-        else "\nکار روزانه را از همین‌جا انجام دهید. برای هر تغییر، تأیید نهایی خواسته می‌شود."
+    await answer(callback)
+    if not isinstance(callback.message, Message):
+        return
+    pending = await asyncio.to_thread(bot_domain.pending_review_count, customer)
+    text = "<b>پنل مدیریت</b>\nکار موردنظر را از دکمه‌های پایین صفحه انتخاب کنید."
+    if pending:
+        text += f"\nپرداخت در انتظار بررسی: {_count(min(pending, 99), pending > 99)}"
+    await callback.message.answer(
+        admin_heading(text),
+        reply_markup=admin_keyboard(access, f"{bot_domain.config.admin_url}/"),
     )
-    await edit_or_send(callback, text, markup)
+
+
+# Registered ahead of every other router: a waiting prompt never takes a menu press as its answer.
+keys = Router(name="admin-keyboard")
+
+
+@keys.message(F.chat.type == "private", F.text.in_({*TARGETS, LEAVE}))
+async def keyboard_menu(
+    message: Message,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    dispatcher: Dispatcher,
+    event_update: Update,
+    state: FSMContext,
+) -> None:
+    access = await asyncio.to_thread(bot_domain.quick_access, customer)
+    if access is None:
+        raise SkipHandler  # ordinary text from a customer
+    if message.text == LEAVE:
+        await state.clear()
+        # A short routine notice carries the keyboard removal and leaves with the next screen.
+        await reply(message, "منوی مدیریت بسته شد.", ReplyKeyboardRemove())
+        discard_input(message)
+        from flexvpn.telegram_bot.routers.common import show_dashboard
+
+        await show_dashboard(message, bot_domain, customer)
+        return
+    press = keyboard_press(message, TARGETS[message.text or ""])
+    await dispatcher.feed_update(
+        bot, Update(update_id=event_update.update_id, callback_query=press)
+    )
 
 
 # ------------------------------------------------------------------ customer lookup
@@ -1105,55 +1137,7 @@ def _stock_label(item: StockLine) -> str:
     )
 
 
-@router.callback_query(F.data == "qa:stock")
-async def plan_stock(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
-) -> None:
-    try:
-        items = await _load(callback, bot_domain.plan_stock, customer)
-    except _Stop:
-        return
-    lines = ["<b>موجودی پلن‌ها</b>"]
-    category = None
-    for item in items:
-        if item.category != category:
-            category = item.category
-            lines.append(f"\n<b>{safe(category)}</b>")
-        lines.append(_stock_label(item))
-    if not items:
-        lines.append("پلن فعالی وجود ندارد.")
-    lines.append(f"\n⚠️ «رو به اتمام» یعنی {LOW_STOCK_UNITS} عدد یا کمتر (فقط نمایشی).")
-    rows = [[button("🔄 بروزرسانی", callback_data="qa:stock")]]
-    await edit_or_send(callback, "\n".join(lines)[:3900], _nav(rows, "qa:more"))
-
-
 # ------------------------------------------------------------------ problems and status
-
-
-@router.callback_query(F.data == "qa:problems")
-async def problems(
-    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
-) -> None:
-    try:
-        overview = await _load(callback, bot_domain.overview, customer)
-    except _Stop:
-        return
-    lines = ["<b>سفارش‌ها و عملیات مشکل‌دار</b>", f"زمان داده: {jalali(overview.observed_at)}"]
-    rows = []
-    for signal in overview.signals:
-        title = SIGNALS.get(signal.key, signal.key)
-        count = _count(signal.count, signal.capped)
-        oldest = f" — قدیمی‌ترین {jalali(signal.oldest_at)}" if signal.oldest_at else ""
-        lines.append(f"{'🔴' if signal.count else '🟢'} {title}: {count}{oldest}")
-        target = SIGNAL_TARGETS.get(signal.key)
-        if signal.count and target:
-            rows.append([button(f"{title} ({count})", callback_data=target)])
-    if not overview.signals:
-        lines.append("صف قابل نمایشی برای دسترسی شما وجود ندارد.")
-    elif not rows:
-        lines.append("\nموردی برای رسیدگی نیست.")
-    rows.append([button("🔄 بروزرسانی", callback_data="qa:problems")])
-    await edit_or_send(callback, "\n".join(lines), _nav(rows, HOME, 1))
 
 
 @router.callback_query(F.data.startswith("qa:po:"))
@@ -1180,7 +1164,7 @@ async def problem_orders(
     text = f"<b>{title}</b> (قدیمی‌ترین اول)"
     if not items:
         text += "\nموردی وجود ندارد."
-    await edit_or_send(callback, text, _nav(rows, "qa:problems"))
+    await edit_or_send(callback, text, _nav(rows, "qa:status"))
 
 
 @router.callback_query(F.data == "qa:pse")
@@ -1193,7 +1177,7 @@ async def problem_services(
         return
     rows = [[button(_service_line(item), callback_data=cb("qsv", item.id))] for item in items]
     text = f"<b>{SIGNALS['services_error']}</b>" + ("" if items else "\nموردی وجود ندارد.")
-    await edit_or_send(callback, text, _nav(rows, "qa:problems"))
+    await edit_or_send(callback, text, _nav(rows, "qa:status"))
 
 
 @router.callback_query(F.data == "qa:pop")
@@ -1215,23 +1199,36 @@ async def problem_operations(
         lines.append("موردی وجود ندارد.")
     else:
         lines.append("\nتطبیق عملیات نامشخص از پنل وب و طبق قواعد سرویس‌دهنده انجام می‌شود.")
-    await edit_or_send(callback, "\n".join(lines), _nav(rows, "qa:problems"))
+    await edit_or_send(callback, "\n".join(lines), _nav(rows, "qa:status"))
 
 
-@router.callback_query(F.data == "qa:status")
+@router.callback_query(F.data.in_({"qa:status", "qa:problems"}))
 async def system_status(
     callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
 ) -> None:
+    """«وضعیت و مشکلات»: the problem queues first (with drill-down), then system health."""
     try:
         overview, readiness = await _load(callback, bot_domain.system_status, customer)
     except _Stop:
         return
-    lines = ["<b>وضعیت سامانه</b>", f"زمان داده: {jalali(overview.observed_at)}"]
+    lines = ["<b>وضعیت و مشکلات</b>", f"زمان داده: {jalali(overview.observed_at)}"]
+    rows = []
+    for signal in overview.signals:
+        title = SIGNALS.get(signal.key, signal.key)
+        count = _count(signal.count, signal.capped)
+        oldest = f" — قدیمی‌ترین {jalali(signal.oldest_at)}" if signal.oldest_at else ""
+        lines.append(f"{'🔴' if signal.count else '🟢'} {title}: {count}{oldest}")
+        target = SIGNAL_TARGETS.get(signal.key)
+        if signal.count and target:
+            rows.append([button(f"{title} ({count})", callback_data=target)])
+    if overview.signals and not rows:
+        lines.append("موردی برای رسیدگی نیست.")
+    lines.append("")
     if readiness is None:
-        lines.append("آمادگی زیرساخت: نامشخص (بررسی در دسترس نیست)")
+        lines.append("آمادگی سرور: نامشخص")
     else:
         lines.append(
-            "آمادگی زیرساخت: "
+            "آمادگی سرور: "
             + " · ".join(
                 f"{'✅' if ok else '❌'} {READINESS.get(key, key)}" for key, ok in readiness.items()
             )
@@ -1255,9 +1252,7 @@ async def system_status(
             else "هرگز"
         )
         lines.append(
-            f"🛰 اتصال‌های فعال سرویس‌دهنده: {providers.enabled_connections} · "
-            f"آخرین تأیید گروه‌ها: {verified}\n"
-            "   (تأیید گروه، نشانهٔ سلامت لحظه‌ای سرویس‌دهنده نیست.)"
+            f"🛰 پنل‌های فعال: {providers.enabled_connections} · آخرین بررسی گروه‌ها: {verified}"
         )
     if overview.outbox:
         outbox = overview.outbox
@@ -1265,11 +1260,60 @@ async def system_status(
             f"📤 صف ارسال: در انتظار {_count(outbox.pending.count, outbox.pending.capped)} · "
             f"ناموفق {_count(outbox.failed.count, outbox.failed.capped)}"
         )
-    rows = [[button("🔄 بروزرسانی", callback_data="qa:status")]]
-    await edit_or_send(callback, "\n".join(lines), _nav(rows, "qa:more"))
+    rows.append([button("🔄 بروزرسانی", callback_data="qa:status")])
+    await edit_or_send(callback, "\n".join(lines), _nav(rows, HOME, 1))
+
+
+@router.callback_query(F.data == "qa:sales")
+async def sales_summary(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    """A quick look at the existing sales report; full reports stay in the web Admin."""
+    try:
+        report = await _load(callback, bot_domain.sales_summary, customer)
+    except _Stop:
+        return
+    lines = ["<b>گزارش فروش</b>"]
+    for title, period in (
+        ("امروز", report.today),
+        ("دیروز", report.yesterday),
+        (f"ماه جاری ({safe(report.month.label)})", report.month),
+    ):
+        sales = period.sales
+        lines.append(
+            f"• {title}: {sales.count} فروش · {toman(sales.net_service_rial)} تومان"
+            f" (خرید {sales.purchases} · تمدید {sales.renewals})"
+        )
+    lines.append(f"مشتری با سرویس فعال: {report.customers.with_active_service}")
+    rows = [[button("🔄 بروزرسانی", callback_data="qa:sales")]]
+    await edit_or_send(callback, "\n".join(lines), _nav(rows, HOME, 1))
 
 
 # ------------------------------------------------------------------ payment reviews
+
+
+@router.callback_query(F.data.startswith("adm-rc:"))
+async def receipt_file(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        review_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        payload = await asyncio.to_thread(bot_domain.review_receipt, customer, review_id)
+    except DENIED_ERRORS:
+        await answer(callback, DENIED, show_alert=True)
+        return
+    except (ValueError, LookupError, OSError):
+        await answer(callback, "رسید در دسترس نیست.", show_alert=True)
+        return
+    # Private financial evidence: protected from forwarding and saving in Telegram.
+    await send_file(
+        callback,
+        payload.content,
+        payload.content_type,
+        payload.filename,
+        "رسید پرداخت — مشاهدهٔ رسید پرداخت را تأیید نمی‌کند؛ تصمیم را جداگانه ثبت کنید.",
+        protect=True,
+    )
 
 
 @router.callback_query(F.data.startswith("qp:"))

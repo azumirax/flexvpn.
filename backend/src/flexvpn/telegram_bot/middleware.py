@@ -67,7 +67,6 @@ FLOW_CALLBACKS = {
     "GiftPurchase": ("gift:", "gift-cat:", "gift-plan:", "gift-buy:"),
     "EmojiInput": (),
     "SupportInput": (),
-    "AdminInput": ("adm-bco:",),
     "LateReceipt": (),
     # The wallet top-up amount step continues only through its own buttons.
     "WalletInput": ("tu-amt:", "tu-ok:"),

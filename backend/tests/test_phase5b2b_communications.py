@@ -660,30 +660,6 @@ def test_broadcast_audience_creation_history_and_truthful_progress(engine, brows
     assert forged.status_code == 422
 
 
-def test_bot_progress_text_shows_uncertain_separately():
-    from datetime import UTC, datetime
-
-    from flexvpn.customer_controls import BroadcastProgress
-    from flexvpn.telegram_bot.routers.admin_panel import progress_text
-
-    item = BroadcastProgress(
-        id=uuid4(),
-        audience="all",
-        content_kind="text",
-        created_at=datetime.now(UTC),
-        expanded=True,
-        queued=5,
-        sent=2,
-        failed=1,
-        uncertain=1,
-        skipped=1,
-        pending=0,
-    )
-    text = progress_text(item)
-    assert "ناموفق: 1" in text and "نامشخص (تکرار نمی‌شود): 1" in text
-    assert "نامشخص" not in progress_text(item.model_copy(update={"uncertain": 0}))
-
-
 # ---------------------------------------------------------- notification Studio and settings
 
 

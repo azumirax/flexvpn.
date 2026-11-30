@@ -481,19 +481,21 @@ def test_overview_reuses_flex_os_signals_with_permissions(engine, data, domain):
     assert overview.providers is None and overview.outbox is None
 
 
-def test_plan_stock_and_trials_require_their_own_permissions(engine, data, domain):
+def test_trials_and_sales_require_their_own_permissions(engine, data, domain):
     stock, *_ = tg_admin(engine, 300_017, [(P.INVENTORY_READ, "global")])
-    lines = domain.plan_stock(stock)
-    assert any(line.product_id == data.product_id for line in lines)
     with pytest.raises(PermissionDenied):
         domain.trial_card(stock, data.actor.user_id)
+    with pytest.raises(PermissionDenied):
+        domain.sales_summary(stock)
+    seller, *_ = tg_admin(engine, 300_019, [(P.BUSINESS_DASHBOARD_READ, "global")])
+    assert domain.sales_summary(seller).today.sales.count == 0
     trials, *_ = tg_admin(engine, 300_018, [(P.TRIALS_READ, "global")])
     card = domain.trial_card(trials, data.actor.user_id)
     assert not card.can_reset
     with pytest.raises(PermissionDenied):
         domain.reset_trial(trials, data.actor.user_id, offer_id=None, reason="x", key="t")
     with pytest.raises(PermissionDenied):
-        domain.plan_stock(trials)
+        domain.sales_summary(trials)
 
 
 # ------------------------------------------------------------------ handlers and FSM
@@ -517,25 +519,51 @@ def callbacks(markup):
     return [b.callback_data for row in markup.inline_keyboard for b in row if b.callback_data]
 
 
-def test_menu_shows_only_permitted_destinations():
-    emoji = {}
+def keyboard_labels(markup):
+    return [b.text for row in markup.keyboard for b in row]
+
+
+def test_menu_keyboard_shows_only_permitted_destinations():
     narrow = QuickAccess(False, {P.PAYMENT_REVIEW_READ: Scope.GLOBAL, P.USERS_READ: Scope.OWN})
-    markup = quick.quick_menu_markup(narrow, emoji, more=False, pending_reviews=3)
-    assert callbacks(markup) == ["qa:find:card", "qp:0", "qa:problems", "qa:more", "nav:home"]
-    assert "🧾 بررسی پرداخت‌ها (3)" in texts(markup)
-    more = quick.quick_menu_markup(narrow, emoji, more=True, web_url="https://a.test/")
-    assert callbacks(more) == ["qa:status", "admin:menu"] and "🏠 ورود به پنل وب" in texts(more)
-    owner = QuickAccess(True, {code: Scope.GLOBAL for code in P})
-    full = callbacks(quick.quick_menu_markup(owner, emoji, more=False))
-    assert full[:6] == [
-        "qa:create",
-        "qa:find:card",
-        "qa:find:services",
-        "qp:0",
-        "qa:find:wallet",
-        "qa:problems",
+    markup = quick.admin_keyboard(narrow, "https://a.test/")
+    assert keyboard_labels(markup) == [
+        "جست‌وجوی مشتری",
+        "بررسی پرداخت‌ها",
+        "وضعیت و مشکلات",
+        quick.WEB_ADMIN,
+        quick.LEAVE,
     ]
-    assert len(callbacks(quick.quick_menu_markup(owner, emoji, more=True))) == 7
+    assert markup.is_persistent and markup.resize_keyboard
+    web = next(b for row in markup.keyboard for b in row if b.text == quick.WEB_ADMIN)
+    assert web.web_app.url == "https://a.test/"
+    owner = QuickAccess(True, {code: Scope.GLOBAL for code in P})
+    assert keyboard_labels(quick.admin_keyboard(owner, None)) == [
+        *(label for label, _ in quick.KEYBOARD),
+        quick.LEAVE,
+    ]
+
+
+def test_keyboard_press_reaches_the_inline_handler_and_answers_as_messages(monkeypatch):
+    from aiogram.types import Chat
+    from aiogram.types import Message as TgMessage
+    from aiogram.types import User as TgUser
+
+    from flexvpn.telegram_bot import ui
+
+    typed = TgMessage(
+        message_id=7,
+        date=0,
+        chat=Chat(id=5, type="private"),
+        from_user=TgUser(id=5, is_bot=False, first_name="a"),
+        text="گزارش فروش",
+    )
+    press = ui.keyboard_press(typed, "qa:sales")
+    assert press.data == "qa:sales" and press.message is typed
+    assert ui._typed(typed)
+    answered = AsyncMock()
+    monkeypatch.setattr(TgMessage, "answer", answered)
+    assert asyncio.run(ui.answer(press, "دسترسی ندارید.", show_alert=True))
+    answered.assert_awaited_once_with("دسترسی ندارید.")
 
 
 def test_purchase_plan_screen_offers_free_creation_only_with_manual_free(monkeypatch):
@@ -658,15 +686,14 @@ def test_lookup_accepts_persian_digits_and_verified_forwards_only():
 
 def test_receipt_is_sent_protected_and_decision_buttons_stay_separate(monkeypatch):
     from flexvpn.telegram_bot.operations import FilePayload
-    from flexvpn.telegram_bot.routers import admin_panel
 
     sent = AsyncMock()
-    monkeypatch.setattr(admin_panel, "send_file", sent)
+    monkeypatch.setattr(quick, "send_file", sent)
     domain = SimpleNamespace(
         review_receipt=MagicMock(return_value=FilePayload(b"%PDF", "application/pdf", "r.pdf"))
     )
     review_id = uuid4()
-    asyncio.run(admin_panel.receipt_file(cbq(f"adm-rc:{pack_uuid(review_id)}"), object(), domain))
+    asyncio.run(quick.receipt_file(cbq(f"adm-rc:{pack_uuid(review_id)}"), object(), domain))
     assert sent.await_args.kwargs == {"protect": True}
     rendered = AsyncMock()
     monkeypatch.setattr(quick, "edit_or_send", rendered)

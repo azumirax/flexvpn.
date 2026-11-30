@@ -1144,15 +1144,6 @@ def broadcast_progress(
     )
 
 
-def recent_broadcasts(
-    session: Session, actor: AuthenticatedAdmin | VerifiedCustomerPrincipal
-) -> list[UUID]:
-    _broadcast_admin(session, actor)
-    return list(
-        session.scalars(select(BroadcastJob.id).order_by(BroadcastJob.created_at.desc()).limit(5))
-    )
-
-
 def expand_broadcast(session: Session, job_id: UUID, *, limit: int = 100) -> bool:
     if not 1 <= limit <= 1000:
         raise ValueError("Bounded batch required")

@@ -445,22 +445,6 @@ def test_notification_sender_does_not_blame_premium_for_unrelated_errors():
 # -- every callback is answered exactly once ---------------------------------------------
 
 
-def test_stale_ticket_alert_is_the_only_answer(monkeypatch):
-    from flexvpn.support import StaleTicket
-    from flexvpn.telegram_bot.callbacks import callback as cb
-    from flexvpn.telegram_bot.routers import admin_panel
-
-    async def refreshed(event, *_args):
-        await ui.edit_or_send(event, "<b>تیکت</b>", None)  # the real renderer and its ack
-
-    monkeypatch.setattr(admin_panel, "show_admin_ticket", refreshed)
-    domain = SimpleNamespace(admin_ticket_action=MagicMock(side_effect=StaleTicket()))
-    event = callback(message(photo=False), "stale-1")
-    event.data = cb("adm-tx", uuid4(), 3, "close")
-    run(admin_panel.ticket_action(event, ACTOR, domain))
-    event.answer.assert_awaited_once_with(admin_panel.STALE, show_alert=True)
-
-
 def test_confirmed_admin_action_toast_is_the_only_answer(monkeypatch):
     from flexvpn.telegram_bot.routers import admin_quick
 

@@ -6,7 +6,6 @@ from aiogram import Router
 def build_router() -> Router:
     from flexvpn.telegram_bot.routers import (
         admin_emoji,
-        admin_panel,
         admin_quick,
         commerce,
         customer,
@@ -20,6 +19,7 @@ def build_router() -> Router:
 
     router = Router(name="telegram")
     router.include_routers(
+        admin_quick.keys,
         start.router,
         commerce.router,
         services.router,
@@ -28,7 +28,6 @@ def build_router() -> Router:
         history.router,
         customer.router,
         admin_quick.router,
-        admin_panel.router,
         admin_emoji.router,
         fallback.router,
     )

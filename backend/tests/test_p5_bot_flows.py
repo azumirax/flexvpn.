@@ -43,7 +43,6 @@ def _button(harness: Harness, prefix: str) -> str:
 def test_every_callback_flow_group_names_a_real_states_group():
     from flexvpn.telegram_bot.routers import (
         admin_emoji,
-        admin_panel,
         admin_quick,
         commerce,
         services,
@@ -53,7 +52,7 @@ def test_every_callback_flow_group_names_a_real_states_group():
 
     groups = {
         cls.__name__
-        for module in (admin_emoji, admin_panel, admin_quick, commerce, services, support, wallet)
+        for module in (admin_emoji, admin_quick, commerce, services, support, wallet)
         for cls in vars(module).values()
         if isinstance(cls, type)
         and hasattr(cls, "__all_states__")

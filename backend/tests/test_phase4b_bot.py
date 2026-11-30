@@ -23,13 +23,12 @@ from flexvpn.access import PermissionCode
 from flexvpn.bot_appearance import DEFAULT_EMOJIS, EffectiveEmoji
 from flexvpn.models import LatePaymentClaim, PaymentReceipt
 from flexvpn.service_lifecycle import DeletionPreview, ServiceBusy
-from flexvpn.support import MessageView, StaleTicket, TicketSummary, TicketView
+from flexvpn.support import MessageView, TicketSummary, TicketView
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
 from flexvpn.telegram_bot.domain import BotDomain, CheckoutOfferView, DashboardView, ServiceView
-from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
 from flexvpn.telegram_bot.operations import LateState
-from flexvpn.telegram_bot.routers import admin_panel, build_router, commerce, services, support
+from flexvpn.telegram_bot.routers import build_router, commerce, services, support
 from flexvpn.telegram_bot.routers.common import MAIN_MENU_EMOJI_KEYS, more_menu_rows
 
 ACTOR = SimpleNamespace(user_id=uuid4())
@@ -64,7 +63,8 @@ def test_router_builds_with_phase4b_handlers():
     root = support.router.parent_router or build_router()
     names = [router.name for router in root.sub_routers]
     assert names.index("support") < names.index("fallback")
-    assert {"admin-panel", "support", "services"} <= set(names)
+    assert {"admin-keyboard", "support", "services"} <= set(names)
+    assert names[0] == "admin-keyboard"  # menu presses come before any waiting prompt
 
 
 def test_admin_panel_entry_replaces_emoji_shortcut():
@@ -79,30 +79,34 @@ def test_admin_panel_entry_replaces_emoji_shortcut():
 
 
 def test_admin_panel_denies_without_fresh_permission(monkeypatch):
+    from aiogram.types import Message
+
     from flexvpn.access import Scope
     from flexvpn.telegram_bot.admin_quick import QuickAccess
     from flexvpn.telegram_bot.routers import admin_quick
 
-    rendered = AsyncMock()
-    monkeypatch.setattr(admin_quick, "edit_or_send", rendered)
-    callback = SimpleNamespace(data="admin:menu", answer=AsyncMock())
+    sent = AsyncMock()
+    callback = SimpleNamespace(
+        id="cb-1", data="admin:menu", answer=AsyncMock(), message=MagicMock(spec=Message)
+    )
+    callback.message.answer = sent
     state = AsyncMock()
     domain = SimpleNamespace(
         quick_access=MagicMock(return_value=None),
-        emojis=MagicMock(return_value={}),
         pending_review_count=MagicMock(return_value=None),
         config=SimpleNamespace(admin_url="https://admin.example.test"),
     )
     asyncio.run(admin_quick.quick_menu(callback, ACTOR, domain, state))
     callback.answer.assert_awaited_with("دسترسی ندارید.", show_alert=True)
-    rendered.assert_not_awaited()
+    sent.assert_not_awaited()
     domain.quick_access.return_value = QuickAccess(
         False, {PermissionCode.SUPPORT_TICKETS_READ: Scope.GLOBAL}
     )
     asyncio.run(admin_quick.quick_menu(callback, ACTOR, domain, state))
-    markup = rendered.await_args.args[2]
-    # Ticket access alone: no quick operations, only «More» (tickets live there) and Back.
-    assert _texts(markup) == ["بیشتر …", "بازگشت"]
+    markup = sent.await_args.kwargs["reply_markup"]
+    labels = [b.text for row in markup.keyboard for b in row]
+    # Tickets are answered in the web Admin: only the web entry and the way back remain.
+    assert labels == [admin_quick.WEB_ADMIN, admin_quick.LEAVE]
 
 
 def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
@@ -215,58 +219,6 @@ def test_customer_ticket_creation_handler_and_limit(monkeypatch):
     message.answer = AsyncMock()
     asyncio.run(support.ticket_message(message, object(), ACTOR, domain, state))
     assert "حداکثر 3 تیکت" in message.answer.await_args.args[0]
-
-
-def test_admin_stale_ticket_action_alerts_and_refreshes(monkeypatch):
-    shown = AsyncMock()
-    monkeypatch.setattr(admin_panel, "show_admin_ticket", shown)
-    ticket_id = uuid4()
-    domain = SimpleNamespace(admin_ticket_action=MagicMock(side_effect=StaleTicket("x")))
-    callback = SimpleNamespace(data=f"adm-tx:{pack_uuid(ticket_id)}:3:close", answer=AsyncMock())
-    asyncio.run(admin_panel.ticket_action(callback, ACTOR, domain))
-    callback.answer.assert_awaited_with(admin_panel.STALE, show_alert=True)
-    shown.assert_awaited_once()
-    callback = SimpleNamespace(data=f"adm-tx:{pack_uuid(ticket_id)}:3:delete", answer=AsyncMock())
-    asyncio.run(admin_panel.ticket_action(callback, ACTOR, domain))
-    callback.answer.assert_awaited_with("این عملیات قابل انجام نیست.", show_alert=True)
-
-
-def test_broadcast_confirmation_requires_live_preview_and_keeps_flow_state():
-    callback = SimpleNamespace(data="adm-bco:copy", answer=AsyncMock())
-    state = AsyncMock()
-    state.get_data.return_value = {}
-    domain = SimpleNamespace(create_broadcast=MagicMock())
-    asyncio.run(admin_panel.broadcast_confirm(callback, ACTOR, domain, state))
-    domain.create_broadcast.assert_not_called()
-    callback.answer.assert_awaited_with(
-        "این پیش‌نمایش منقضی شده است؛ دوباره شروع کنید.", show_alert=True
-    )
-
-    storage = MemoryStorage()
-    fsm = FSMContext(storage=storage, key=StorageKey(bot_id=1, chat_id=2, user_id=2))
-
-    async def exercise():
-        await fsm.set_state(admin_panel.AdminInput.broadcast)
-        handler = AsyncMock(return_value="ok")
-        middleware = NavigationStateMiddleware()
-        await middleware(handler, SimpleNamespace(data="adm-bco:copy"), {"state": fsm})
-        assert await fsm.get_state() is not None
-        await middleware(handler, SimpleNamespace(data="nav:home"), {"state": fsm})
-        assert await fsm.get_state() is None
-        await storage.close()
-
-    asyncio.run(exercise())
-
-
-def test_protected_broadcast_source_is_refused():
-    state = AsyncMock()
-    state.get_data.return_value = {"broadcast_audience": "all"}
-    bot = SimpleNamespace(copy_message=AsyncMock())
-    message = SimpleNamespace(has_protected_content=True, answer=AsyncMock())
-    domain = SimpleNamespace(audience_count=MagicMock(return_value=3))
-    asyncio.run(admin_panel.broadcast_preview(message, bot, ACTOR, domain, state))
-    bot.copy_message.assert_not_awaited()
-    assert "محافظت‌شده" in message.answer.await_args.args[0]
 
 
 def test_payment_status_offers_late_payment_only_when_available(monkeypatch):

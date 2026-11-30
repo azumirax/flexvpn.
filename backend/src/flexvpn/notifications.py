@@ -19,6 +19,7 @@ from flexvpn.models import (
     Admin,
     AutoRenewAttempt,
     GiftConfirmation,
+    Installation,
     PaymentAttempt,
     PaymentReceipt,
     PaymentReview,
@@ -66,7 +67,7 @@ REFUND_STATUS = {
 }
 
 
-Button = tuple[str, str, Literal["callback", "url"]]
+Button = tuple[str, str, Literal["callback", "url", "web_app"]]
 # A callback button with an explicit Telegram style (default for callbacks: primary).
 StyledButton = tuple[str, str, Literal["callback"], Literal["primary", "success", "danger"]]
 Keyboard = list[list[Button | StyledButton]]
@@ -958,9 +959,11 @@ def _ticket_text(session: Session, claim: Claim) -> str | None:
 def _ticket_buttons(
     session: Session, claim: Claim, admin_id: UUID
 ) -> list[list[Button | StyledButton]]:
-    from flexvpn.telegram_bot.callbacks import callback
-
-    return [[("باز کردن تیکت", callback("adm-tk", claim.aggregate_id), "callback")]]
+    """Tickets are answered in the web Admin; the alert opens the ticket there."""
+    origin = session.scalar(select(Installation.admin_url))
+    if not origin:
+        return []
+    return [[("باز کردن تیکت", f"{origin}/support/{claim.aggregate_id}", "web_app")]]
 
 
 def _category(value: str) -> str:

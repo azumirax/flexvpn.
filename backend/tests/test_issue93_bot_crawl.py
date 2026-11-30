@@ -78,8 +78,8 @@ TEXT_KEYS = {
 }
 OPAQUE_KEYS = {"callback_data", "url", "copy_text", "web_app", "login_url", "custom_emoji_id"}
 # Pressed only after everything else (`Crawl.last`): they delete or rotate the services this
-# audit inspects, send a broadcast / execute an Admin action.
-LAST = ("svc-del-ok:", "svc-rot-ok:", "adm-bco:", "qx:", "qk:")
+# audit inspects or execute an Admin action.
+LAST = ("svc-del-ok:", "svc-rot-ok:", "qx:", "qk:")
 PER_SHAPE = 4
 MAX_PRESSES = 500
 # Steps that continue with buttons, not text: the flow stays open for the next presses.
@@ -104,12 +104,20 @@ def _visible(value: Any, key: str | None = None) -> list[str]:
 
 
 def _callbacks(params: dict[str, Any]) -> list[str]:
+    """Inline callbacks, plus the targets of the admin menu's reply-keyboard labels."""
+    from flexvpn.telegram_bot.routers.admin_quick import TARGETS
+
     markup = params.get("reply_markup") or {}
     return [
         button["callback_data"]
         for row in (markup.get("inline_keyboard") or [])
         for button in row
         if button.get("callback_data")
+    ] + [
+        TARGETS[button["text"]]
+        for row in (markup.get("keyboard") or [])
+        for button in row
+        if button.get("text") in TARGETS
     ]
 
 
@@ -272,15 +280,11 @@ ADMIN_REQUIRED = {
     "customer_orders",
     "wallet",
     "trials",
-    "plan_stock",
-    "problems",
+    "sales_summary",
     "system_status",
     "review_queue",
     "review_detail",
     "create_start",
-    "ticket_queue",
-    "broadcast_menu",
-    "broadcast_compose",
     "emoji_menu",
     "emoji_detail",
 }
@@ -366,19 +370,16 @@ def _owner_identity(engine) -> None:
 
 
 async def _crawl_modes(h: Harness, user: int, extra: dict[str, str] | None = None) -> list[Crawl]:
-    result = []
-    for command in ("/classic", "/rich"):
-        await h.text(user, command)
-        crawl = Crawl(h, user)
-        await crawl.run(extra)
-        result.append(crawl)
-        await h.text(user, "/cancel")
-    return result
+    """One crawl: Rich wherever Telegram accepts it, classic otherwise (no customer choice)."""
+    crawl = Crawl(h, user)
+    await crawl.run(extra)
+    await h.text(user, "/cancel")
+    return [crawl]
 
 
 def _assert_clean(crawls: list[Crawl], *, admin: bool = False, payer: bool = False) -> None:
-    """No visible internal name in any crawl; together (Classic + Rich) they reach every
-    required screen of the role."""
+    """No visible internal name in any crawl; together they reach every required screen of the
+    role."""
     for crawl in crawls:
         assert crawl.leaks() == [], crawl.leaks()[:20]
         assert len(crawl.texts) > 100
@@ -539,7 +540,7 @@ def test_legacy_installation_with_the_production_guard_renders_no_internal_name(
     _legacy(engine, phase_data, phase2_owner)
     _payments(engine, setup, data)
     # Typed answers that themselves spell the name: refused or shown with the brand.
-    hostile = {"AdminInput:broadcast": f"خبر {INTERNAL}"}
+    hostile: dict[str, str] = {}
 
     async def scenario() -> tuple[list[Crawl], list[Crawl], list[Crawl]]:
         h = Harness(engine, _domain(engine, bootstrap_config, setup))

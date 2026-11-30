@@ -123,10 +123,10 @@ def test_policy_keeps_money_support_evidence_alerts_and_failures():
     assert policy.delay(cr.Retention.STATUS) == timedelta(hours=12)
     assert policy.delay(cr.Retention.KEEP) is None and policy.delay(cr.Retention.REPLACED) is None
     # Every configurable window stays inside Telegram's 48-hour deletion limit.
-    from flexvpn.settings import Settings
+    from flexvpn.customer_controls import ChatRetentionConfiguration
 
-    limits = Settings.model_fields["chat_status_retention_seconds"].metadata
-    assert any(getattr(m, "le", 0) and m.le < 48 * 3600 for m in limits)
+    for field in ChatRetentionConfiguration.model_fields.values():
+        assert any(getattr(m, "le", 0) and m.le < 48 * 3600 for m in field.metadata)
 
 
 def _revoked(engine, sub_id, count):
