@@ -41,7 +41,38 @@ AB_TABLE
 `auto` on this 3-core stack chooses 2 workers. Means of 3 repetitions (closed) or one run
 (open); bot CPU is the bot container (receiver/supervisor plus workers).
 
-WORKER_TABLE
+Closed loop (customers), mean of 3 repetitions:
+
+| Mode | Customers | Replies/s | p50 | p95 | p99 | Queue wait p95 | Stack CPU / reply | Bot CPU / reply | Bot RAM |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| single | 10 | 5.0 | 39 ms | 65 ms | 89 ms | 0 ms | 62.2 ms | 34.4 ms | 269 MiB |
+| 1 worker | 10 | 4.9 | 65 ms | 99 ms | 119 ms | 49 ms | 69.0 ms | 40.6 ms | 669 MiB |
+| 2 workers | 10 | 4.9 | 63 ms | 93 ms | 104 ms | 50 ms | 69.5 ms | 40.5 ms | 933 MiB |
+| 3 workers | 10 | 4.9 | 61 ms | 90 ms | 100 ms | 50 ms | 68.0 ms | 39.8 ms | 1,194 MiB |
+| single | 50 | 23.7 | 74 ms | 228 ms | 357 ms | 0 ms | 48.3 ms | 32.4 ms | 271 MiB |
+| 1 worker | 50 | 23.5 | 100 ms | 232 ms | 343 ms | 54 ms | 49.6 ms | 34.1 ms | 672 MiB |
+| 2 workers | 50 | 23.8 | 79 ms | 134 ms | 195 ms | 53 ms | 47.8 ms | 32.7 ms | 936 MiB |
+| 3 workers | 50 | 23.8 | 79 ms | 132 ms | 199 ms | 54 ms | 50.8 ms | 34.2 ms | 1,199 MiB |
+
+Open loop (arrivals per second over 500 customers), one run each:
+
+| Mode | Rate | Replies/s | p50 | p95 | p99 | Skipped arrivals | Bot CPU (% of one core) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| single | 20/s | 19.4 | 72 ms | 183 ms | 259 ms | 0 | 65% |
+| single | 40/s | 38.3 | 2.6 s | 5.7 s | 6.5 s | 0 | 106% (saturated) |
+| single | 60/s | 40.6 | 12.2 s | 23.5 s | 24.4 s | 968 | 106% |
+| 1 worker | 20/s | 19.1 | 93 ms | 192 ms | 394 ms | 0 | 65% |
+| 1 worker | 40/s | 39.3 | 517 ms | 1.5 s | 1.8 s | 0 | 116% |
+| 1 worker | 60/s | 45.5 | 12.4 s | 13.7 s | 14.0 s | 709 | 119% |
+| 2 workers | 20/s | 19.3 | 79 ms | 123 ms | 144 ms | 0 | 62% |
+| 2 workers | 40/s | 39.1 | 104 ms | 222 ms | 375 ms | 0 | 112% |
+| 2 workers | 60/s | 57.5 | 220 ms | 706 ms | 1.0 s | 0 | 144% |
+| 3 workers | 20/s | 19.4 | 81 ms | 132 ms | 342 ms | 0 | 68% |
+| 3 workers | 40/s | 39.5 | 102 ms | 207 ms | 352 ms | 0 | 115% |
+| 3 workers | 60/s | 58.8 | 215 ms | 696 ms | 957 ms | 0 | 145% |
+
+No failed request and no late or duplicate reply in any run. Worker status after the 2-worker
+pass (`flexvpn:bot:<id>:status`): 2 live workers, 0 queued, 0 pending, 0 dead letters.
 
 Reading the table:
 
@@ -67,15 +98,76 @@ Reading the table:
 
 ## 4. Customers: 1,000 versus 10,000
 
-SCALE_TABLE
+Same image, the synthetic seed scaled to 10,000 customers and 10,000 services
+(`scale_seed.py`), closed loop, mean of 2 repetitions:
+
+| Mode | Customers active | Replies/s | p95 (1k seed) | p95 (10k seed) | Stack CPU / reply (10k) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| single | 10 | 4.9 | 65–75 ms | 76 ms | 66.3 ms |
+| single | 50 | 23.6 | 228–268 ms | 265 ms | 52.1 ms |
+| 2 workers | 10 | 4.9 | 93 ms | 98 ms | 71.6 ms |
+| 2 workers | 50 | 23.8 | 134 ms | 144 ms | 49.3 ms |
+
+Ten times the registered customers changes neither latency nor CPU per reply: the hot queries
+are indexed per customer. 100,000 customers were not tested (owner decision: at most 10k).
 
 ## 5. Bounded provider history
 
-GROWTH_SECTION
+Worst case seeded directly: two days of a provider poll every 3 minutes for each of 1,000
+services (960 observations and 960 usage snapshots per service), then
+`python -m flexvpn.data_retention` rounds as the 10-minute task runs them.
+
+| | Rows before | Rows after | Table + index size before | after |
+| --- | ---: | ---: | ---: | ---: |
+| `provider_observations` | 961,920 | 1,002 | 216 MB | 100 MB |
+| `usage_snapshots` | 962,922 | 1,002 | 397 MB | 268 MB |
+
+- Each service keeps exactly its latest row (largest per service: 1); the extra two rows
+  are the retained never-used baseline observations.
+- 200 services per round (`data_retention.SERVICES_PER_ROUND`, at most 2,000 rows per service and table, 50 ms pause between services), about 165 s per round of 192,000 rows per
+  table, each service in its own short transaction under the provider-operation lock; 6
+  rounds cleared the backlog and the 7th found nothing.
+- The files do not shrink: PostgreSQL reuses the freed space for new rows (autovacuum scale
+  factor 0.02 on both tables). Nothing runs `VACUUM FULL`; an operator may run
+  `pg_repack`/`VACUUM FULL` in a maintenance window if the space is needed elsewhere.
+- Steady state: with polls every 3–30 minutes a service holds its newest row plus at most
+  one hour of polls (the deletable age), plus its evidence rows; growth is bounded by the
+  number of services, not by time.
+- In production the first backlog cleanup waits until a succeeded backup exists after the
+  upgrade; that backup is held from automatic deletion until 30 days after the backlog is
+  cleared. In this run the gate was set as already satisfied.
+- Tested deletions against the real triggers: `tests/test_data_retention.py` (CI, PostgreSQL).
 
 ## 6. Failures and recovery (2 workers)
 
-CHAOS_SECTION
+10 customers throughout, one fault every 120 s, final image with 2 workers. Kills are SIGKILL
+of the container's main process; the restart policy brings it back.
+
+| Fault | Back (running / healthy) | Failed replies | First normal reply after | Failures after +60 s | Celery queue max |
+| --- | --- | ---: | --- | ---: | ---: |
+| kill bot (supervisor and workers) | 1.1 s | 2 | 28.7 s | 0 | 0 |
+| kill api | 11.1 s | 1 | 0.2 s | 0 | 0 |
+| kill worker (Celery) | 5.9 s | 0 | 0.4 s | 0 | 4 |
+| kill ops | 5.8 s | 0 | 0.5 s | 0 | 0 |
+| kill payment app | 5.9 s | 1 | 0.1 s | 0 | 0 |
+| kill Redis | 3.7 s | 0 | 2.1 s | 0 | 0 |
+| kill PostgreSQL | 3.8 s | 5 | 0.2 s | 0 | 0 |
+| PostgreSQL frozen 120 s | 3.2 s after thaw | 33 | 1.2 s | 0 | 8 |
+| Telegram Bot API down (502) 60 s | – | 10 | 1.5 s | 0 | 0 |
+| Telegram 429 (`retry_after` 5) for 60 s | – | 20 | 3.5 s | 0 | 0 |
+
+- After the run every service was running and healthy; the bot status showed 2 live
+  workers, 0 queued, 0 pending, 0 dead letters. The load was browsing only (no payment), so
+  no ledger row changed; financial idempotency under redelivery is covered by the tests in §8.
+- **Bot kill: 28.7 s to the first normal reply** (single process: 7.8 s). The updates are
+  kept, but a new worker takes a shard only after the dead worker's lease expires
+  (`bot_queue.LEASE_MS` = 30 s). This is the guarantee that an old and a new handler never
+  run the same chat at once; a shorter lease would shorten the gap and weaken that
+  guarantee. A worker crash inside a running container is detected sooner (the supervisor
+  restarts it; earlier chaos pass: 0 failed replies).
+- Redis kill: queued updates survived (AOF), the receiver re-confirmed and nothing was lost.
+- 429: during a continuous 60 s flood every reply fails; the single retry is spent after
+  5 s and the 429 repeats, as expected. After the flood the first reply came 3.5 s later.
 
 ## 7. Soak (60 minutes, `auto` = 2 workers)
 
@@ -93,7 +185,7 @@ the web checks run in CI on this PR.
 | Shared Telegram limits, 429 | `tests/test_telegram_rate_limits.py` (per-chat and group buckets, shared flood wait, one retry only within 5 s with the same screen and no newer update, Redis down) |
 | Worker plan and queue | `tests/test_bot_workers.py` (auto plan by CPU, memory and connection budget; dedupe; ack after handling; redelivery after a crash; bounded dead letters; worker-count change keeps order; leases; adoption) |
 | Purchase in multi-process | `tests/test_bot_workers_checkout.py` (wallet payment redelivered after a crash debits once; card purchase handled twice and by two workers at once makes one attempt) |
-| Retention | `tests/test_data_retention.py` (latest row and every referenced row kept; trigger refuses evidence even with the flag; never_used oldest kept; backlog waits for a backup; held backup; payment sessions after the initData age; dry run), `test_phase5b3_backups.py` |
-| Ended services | `tests/test_service_end.py` (reminder timing and once per cycle, merged end notice, renewal cancels, removal after the grace only through the provider, provider failure and unknown state stop, admin disable / block never remove, financial evidence kept, backlog spread, button after removal) |
+| Retention | `tests/test_data_retention.py` (without the flag nothing can be deleted; old polls go while the latest state, the never-used baseline and every referenced row stay; the trigger refuses evidence even with the flag; the backlog waits for a verified backup, which is then held; a service in a provider operation is skipped; a removed service keeps only its evidence; expired payment sessions go but each attempt keeps its first; dry run), `test_phase5b3_backups.py` (held backup) |
+| Ended services | `tests/test_service_end.py` (settings order and timing; traffic and expiry of one cycle send one first message; reminders once, latest due only, never stale; backlog ends get no old notice and a fresh grace; a cancelled cycle drops its queued message; removal waits for a fresh provider read and uses the existing deletion path; renewal or new traffic cancels; an admin disable, a refund, an uncertain provider operation or a provider still reporting valid rights never remove; an unresolved sync problem holds; the buy button after removal; settings API RBAC, validation and audit) |
 | `flexvpn watch` | `scripts/installer/tests/test_watch.py` |
 | Backup and image cleanup | `scripts/installer/tests/test_cleanup.py`, `test_ops_service.py` |
