@@ -108,6 +108,17 @@ def plan(
                 docker_rm("image", "rm", *images, check=False),
             )
         )
+    from flexvpn_ops import watch
+
+    service_unit, timer_unit = watch.unit_names(instance)
+    ours = [path for path in (timer_unit, service_unit) if path.exists() and watch.owned(path)]
+    if ours:
+        items.append(
+            Item(
+                "remove the health alert timer: " + ", ".join(str(p) for p in ours),
+                lambda: watch.remove_timer(instance, runner),
+            )
+        )
     proxy_lines = proxy.remove(instance, runner, ui, dry_run=True)
     for line in proxy_lines:
         if line.startswith("SKIP"):

@@ -1000,8 +1000,20 @@ def execute(
     )
     instance.add_history("install", instance.status, commit=instance.commit)
     instance.save()
+    _watch_timer(instance, runner, ui)
     if not ok:
         ui.warn(f"Bot: {detail}")
+
+
+def _watch_timer(instance: Instance, runner: Runner, ui: UI) -> None:
+    """Issue #102: owner alerts every 5 minutes (`flexvpn watch`); never fails the install."""
+    from flexvpn_ops import watch
+
+    try:
+        if watch.ensure_timer(instance, runner, ui):
+            ui.ok("Health alerts for the owner are on (checked every 5 minutes).")
+    except (ValueError, CommandError, OSError) as error:
+        ui.warn(f"Health alert timer not installed: {error} Run `sudo flexvpn watch --install-timer`.")
 
 
 def network_gateways(instance: Instance, runner: Runner) -> list[str] | None:

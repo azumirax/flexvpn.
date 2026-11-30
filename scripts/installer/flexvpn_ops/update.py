@@ -360,6 +360,7 @@ def apply(
         proxy.ensure_access(instance, runner, ui)
     except (proxy.ProxyError, CommandError, OSError) as error:
         ui.warn(f"Reverse proxy: {error} Run `sudo flexvpn repair`.")
+    install._watch_timer(instance, runner, ui)
     ui.ok(f"Updated to {target.label} ({target.commit[:12]}).")
     if not bot_ok:
         ui.warn(f"Bot: {bot_detail}")

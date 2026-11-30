@@ -1220,6 +1220,66 @@ def cmd_uninstall(args: argparse.Namespace, ui: UI, runner: Runner, instance: In
         return uninstall.execute(instance, ui, items, purge=purge)
 
 
+def cmd_watch(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance) -> int:
+    """Issue #102: one round of owner alerts (the systemd timer runs this every 5 minutes)."""
+    from flexvpn_ops import watch
+
+    if args.install_timer:
+        if watch.ensure_timer(instance, runner, ui):
+            ui.ok(f"Health watch timer enabled ({watch.unit_names(instance)[1].name}, every 5 minutes).")
+        return 0
+    if args.remove_timer:
+        removed = watch.remove_timer(instance, runner)
+        ui.ok("Removed: " + ", ".join(str(p) for p in removed) if removed else "No watch timer of this instance.")
+        return 0
+    if args.disk_levels is not None or args.restarts is not None:
+        values: dict[str, object] = {}
+        if args.disk_levels is not None:
+            values["disk_levels"] = [int(v) for v in args.disk_levels.split(",") if v.strip()]
+        if args.restarts is not None:
+            values["restarts_per_hour"] = args.restarts
+        watch.save_config(instance, values)
+        ui.ok("Watch thresholds saved; they apply from the next round.")
+        return 0
+    if args.status:
+        state = watch.load_state(instance)
+        settings = watch.load_config(instance)
+        ui.header("Health watch")
+        ui.table(
+            [
+                ("Disk alert levels", ", ".join(f"{v}%" for v in settings["disk_levels"])),
+                ("Restarts per hour", str(settings["restarts_per_hour"])),
+                ("Active alerts", str(len(state.get("alerts", {})))),
+                ("Messages waiting for Telegram", str(len(state.get("queue", [])))),
+            ]
+        )
+        for alert in state.get("alerts", {}).values():
+            ui.warn(alert["text"])
+        return 0
+    compose = Compose(instance, runner)
+    probes = watch.InstanceProbes(instance, compose)
+    owner = instance.settings.get("owner_telegram_id")
+    token = probes.bot_token()
+    if token:
+        ui.redact.add(token)
+
+    def send(text: str) -> bool:
+        if not token or not owner:
+            return False
+        return telegram.send_message(token, int(owner), text).ok
+
+    outcome = watch.run_once(instance, probes, send)
+    for text in outcome.sent:
+        ui.log(f"watch sent: {text}")
+    if outcome.queued:
+        ui.warn(f"{outcome.queued} alert message(s) wait until Telegram can be reached.")
+    if outcome.active:
+        ui.warn(f"{len(outcome.active)} active alert(s); see `sudo flexvpn watch --status`.")
+    else:
+        ui.ok("No active alerts.")
+    return 0
+
+
 def cmd_help(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance | None) -> int:
     ui.header("FlexVPN help and documentation")
     ui.table(
@@ -1656,6 +1716,12 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--yes", action="store_true")
     remove.add_argument("--confirm-instance", help="instance name (non-interactive confirmation)")
 
+    watch_parser = commands.add_parser("watch", help="owner alerts: disk, backups, containers, bot (timer)")
+    watch_parser.add_argument("--status", action="store_true", help="show thresholds and active alerts")
+    watch_parser.add_argument("--disk-levels", help="comma-separated alert levels in percent (default 80,90,95)")
+    watch_parser.add_argument("--restarts", type=int, help="restarts within an hour that raise an alert (default 3)")
+    watch_parser.add_argument("--install-timer", action="store_true", help="install the 5-minute systemd timer")
+    watch_parser.add_argument("--remove-timer", action="store_true", help="remove this instance's watch timer")
     commands.add_parser("help", help="documentation links and commands")
     commands.add_parser("version", help="manager version")
     return parser
@@ -1677,6 +1743,7 @@ HANDLERS: dict[str, Callable[..., int]] = {
     "update": cmd_update,
     "repair": cmd_repair,
     "uninstall": cmd_uninstall,
+    "watch": cmd_watch,
 }
 
 

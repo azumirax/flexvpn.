@@ -146,6 +146,18 @@ curl -fsSI https://pay.<your-domain>/ | head -1
 fx logs --tail=50 bot worker ops                        # no tracebacks; bot polling started
 ```
 
+Owner alerts (Issue #102): the installer and `flexvpn update` enable a systemd timer
+(`flexvpn-watch-<instance>.timer`) that runs `sudo flexvpn watch` every 5 minutes. It messages
+only the owner, through the instance's bot: when a problem starts or gets worse, every 24 hours
+while it lasts, and once when it is resolved. It checks disk space where the application,
+Docker, PostgreSQL and the backups live (80/90/95 % by default), a failed or overdue scheduled
+backup, stopped or unhealthy containers, three or more restarts within an hour, a silent bot or
+stalled bot workers, and backlogs of the bot's update queue and of background tasks. State is
+kept in `state/watch-state.json`, so restarts never repeat an alert; during a Telegram outage the
+messages wait there. `sudo flexvpn watch --status` shows the active alerts;
+`--disk-levels 75,90,95` and `--restarts 5` change the thresholds; `--remove-timer` turns it off.
+Without systemd, run `sudo flexvpn watch` from cron every 5 minutes.
+
 ## 6. First configuration in the Admin (Flex OS)
 
 Open the Admin from the bot as the owner, then:
