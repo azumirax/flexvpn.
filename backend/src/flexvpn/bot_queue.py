@@ -8,10 +8,13 @@ all of a chat's updates in Telegram's order. Keys (`flexvpn:bot:<bot id>:…`):
   replaces per-update "seen" keys, so deduplication needs constant space;
 - `s:<shard>` — the shard's stream, consumer group `workers`. An entry is deleted as soon as
   its worker acknowledges it, so a stream only holds updates not yet handled: its length is
-  the backlog, never history. Nothing trims unhandled or pending entries;
+  the backlog, never history. Nothing trims unhandled or pending entries: past `QUEUE_LIMIT`
+  queued updates the receiver stops fetching, and Telegram keeps the rest (at most 24 h);
 - `shards` — the shard count the streams were written for; a different worker count first
   moves every entry (pending ones included) to the new layout, chat by chat in order;
 - `lease:<shard>` — the worker process consuming the shard (refreshed while it lives);
+- `lease:receiver` — the one supervisor (or single-process drain) that may poll, change the
+  layout and start workers for this bot;
 - `dlq` — updates that failed `MAX_DELIVERIES` times, capped at `DLQ_MAX` entries and a week;
 - `last:<chat>` — the newest update id of a chat (the interactive 429 retry's "newer update").
 
@@ -38,6 +41,8 @@ DLQ_MAX = 1_000
 DLQ_AGE_MS = 7 * 86_400 * 1000
 MAX_DELIVERIES = 3
 LEASE_MS = 30_000
+RECEIVER = "receiver"
+QUEUE_LIMIT = 10_000  # queued updates (about 1 KiB each) before the receiver stops fetching
 
 _ENQUEUE = """
 local wm = tonumber(redis.call('GET', KEYS[1]) or '-1')
@@ -203,6 +208,12 @@ class Queue:
                     moved += int(await self._move(keys=[stream, target], args=[entry_id, GROUP]))
             start = "(" + _text(batch[-1][0])
 
+    async def depth(self, shards: int) -> int:
+        async with self.redis.pipeline(transaction=False) as pipe:
+            for shard in range(shards):
+                pipe.xlen(self.stream(shard))
+            return sum(int(length) for length in await pipe.execute())
+
     async def backlog(self, shards: int) -> dict[str, Any]:
         """Queue depth, pending (delivered, not acknowledged) and the oldest entry's age."""
         depth = pending = 0
@@ -224,11 +235,12 @@ class Queue:
 
     # worker
 
-    async def take_lease(self, shard: int, token: str) -> bool:
-        return bool(await self._lease(keys=[self.key("lease", shard)], args=[token, LEASE_MS]))
+    async def take_lease(self, name: int | str, token: str) -> bool:
+        """Take or refresh the lease `name` (a shard, or RECEIVER) for `token`."""
+        return bool(await self._lease(keys=[self.key("lease", name)], args=[token, LEASE_MS]))
 
-    async def release_lease(self, shard: int, token: str) -> None:
-        await self._release(keys=[self.key("lease", shard)], args=[token])
+    async def release_lease(self, name: int | str, token: str) -> None:
+        await self._release(keys=[self.key("lease", name)], args=[token])
 
     async def adopt(self, shard: int, consumer: str) -> None:
         """With the lease held, take over entries another consumer name left pending (JUSTID:

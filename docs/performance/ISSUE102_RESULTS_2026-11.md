@@ -121,10 +121,13 @@ Reading the table:
   than `single`, but moves Telegram polling out of the handling process: 45.5/s before
   saturation instead of 40.6/s.
 - **Memory.** Each worker is about 300 MiB RSS and the supervisor about 280 MiB; `auto`
-  budgets 300 MiB per worker within the cgroup limit, or a quarter of the host's RAM.
-- **PostgreSQL connections.** The budget is the project's, not per worker: what
-  `max_connections` leaves after the other services' fixed pools, never less than the
-  single-process bot's 24, divided among the workers (at least 3 each).
+  budgets 300 MiB per worker within the cgroup limit, else the host's available memory at
+  start minus a quarter of its total (measured runs used a quarter of the host's RAM).
+- **PostgreSQL connections.** The budget is the project's, not per worker: exactly what
+  `max_connections` leaves after the other services' fixed pools, divided among the workers
+  (at least 3 each). The measured runs used the earlier floor of 24 (2 workers: 10 connections
+  each); with PostgreSQL's default 100 the budget is now 20 (2 workers: 8 each), so the pools
+  together never exceed `max_connections`. Not re-measured (owner: no benchmark repeat).
 
 ## 4. Customers: 1,000 versus 10,000
 

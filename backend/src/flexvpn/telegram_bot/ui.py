@@ -169,12 +169,13 @@ def _message_unchanged(error: TelegramBadRequest) -> bool:
 
 async def answer(
     event: CallbackQuery, text: str | None = None, *, show_alert: bool = False
-) -> None:
-    """Answer a callback exactly once; later calls for the same callback do nothing."""
+) -> bool:
+    """Answer a callback exactly once; later calls for the same callback do nothing. True when
+    this call's answer reached Telegram."""
     key = _key(event)
     if key is not None:
         if key in _answered:
-            return
+            return False
         _answered.put(key)
     try:
         if show_alert:
@@ -184,7 +185,8 @@ async def answer(
         else:
             await event.answer()
     except TelegramBadRequest:
-        pass  # expired or already-answered query: nothing left to acknowledge
+        return False  # expired or already-answered query: nothing left to acknowledge
+    return True
 
 
 def answered(event: CallbackQuery) -> bool:

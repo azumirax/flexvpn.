@@ -22,7 +22,8 @@ handler, and any order, payment or wallet operation it already performed, never 
 
 State lives in Redis (the same instance as the conversation store) and uses Redis' own clock,
 so processes agree without synchronised clocks. When Redis is unavailable each process falls
-back to the same limits in memory and logs it once; nothing waits on Redis to recover.
+back to the same limits in memory and logs it once; nothing waits on Redis to recover, and a
+Redis that stops answering counts as unavailable after `REDIS_SECONDS`.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 INTERACTIVE_RETRY_SECONDS = 5.0
+REDIS_SECONDS = 2.0
 PRIVATE_RATE, PRIVATE_BURST = 1.0, 3  # messages per second, bucket size
 GROUP_RATE, GROUP_BURST = 20 / 60, 1  # 20 per minute
 PREFIX = "flexvpn:tg"
@@ -169,7 +171,7 @@ class SharedLimits:
         if script is None:
             return None
         try:
-            result = await script(keys=keys, args=args)
+            result = await asyncio.wait_for(script(keys=keys, args=args), REDIS_SECONDS)
         except Exception:  # noqa: BLE001 - Redis down: fall back to in-process limits
             self._fallback()
             return None
@@ -214,7 +216,7 @@ class SharedLimits:
         if self.redis is None:
             return None
         try:
-            value = await self.redis.get(self._last_key(chat_id))
+            value = await asyncio.wait_for(self.redis.get(self._last_key(chat_id)), REDIS_SECONDS)
         except Exception:  # noqa: BLE001 - only a retry hint
             self._fallback()
             return None

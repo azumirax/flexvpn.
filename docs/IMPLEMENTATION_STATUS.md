@@ -21,9 +21,17 @@ services). Migrations `0044_data_retention`, `0045_service_end`.
   in-use ones never removed), plus the current and previous healthy images
   (`scripts/installer/tests/test_cleanup.py`); `flexvpn watch` alerts on disk, backups,
   containers, workers and backlog (`scripts/installer/tests/test_watch.py`).
+- Review fixes (owner request of 2026-11-30): the receiver stops fetching at 10,000 queued
+  updates (Telegram keeps the rest; nothing is dropped); one receiver lease per bot guards
+  polling, layout changes and the single-process drain; a worker that cannot refresh its
+  shard lease exits before the lease can expire; the bot's connection budget is exactly what
+  `max_connections` leaves (20 of PostgreSQL's default 100); `auto` memory is the host's
+  available memory minus a quarter of its total; a failed tap whose alert cannot show is
+  reported in the chat; a stalled Redis no longer holds a reply (2 s, then in-process limits).
 - Open: about 50 ms p95 queue wait with workers; about 30 s to the first reply after the bot
-  container is killed (chat leases); expired services are still polled until removal; 100k
-  customers and other hardware not tested.
+  container is killed (leases); expired services are polled until removal (item 64 replaced by
+  automatic removal; items 31/32 cancelled; item 81's hardware limit accepted, owner
+  decisions of 2026-11-30); 100k customers and other hardware not tested.
 
 ## Resource use and long-term stability review (2026-11-29) — merged (PR #103, `60320f0`); not deployed
 

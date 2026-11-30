@@ -9,7 +9,7 @@ import pytest
 from redis.asyncio import Redis
 
 from flexvpn import bot_plan
-from flexvpn.bot_queue import GROUP, MAX_DELIVERIES, Queue, chat_key, shard_of
+from flexvpn.bot_queue import GROUP, MAX_DELIVERIES, RECEIVER, Queue, chat_key, shard_of
 
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 BOT = 4242
@@ -33,15 +33,26 @@ def test_auto_follows_the_cpus_when_memory_and_connections_allow(cpus: float, wo
 def test_auto_is_bounded_by_memory_and_by_the_project_connection_budget():
     small = bot_plan.plan("auto", cpus=6, memory=1024 * 2**20, max_connections=500)
     assert small.workers == 2 and "memory" in small.reason  # (1024 - 280) // 300
-    # PostgreSQL's default 100 connections leave the bot the single-process budget (24).
+    # PostgreSQL's default 100 connections leave the bot 100 - 3 reserved - 77 other pools = 20:
+    # every pool of the project together stays within max_connections.
     default = bot_plan.plan("auto", cpus=16, memory=64 * GiB, max_connections=100)
-    assert default.workers == (24 - bot_plan.SUPERVISOR_CONNECTIONS) // 3
+    assert bot_plan.connection_budget(100) == 20
+    assert default.workers == (20 - bot_plan.SUPERVISOR_CONNECTIONS) // 3
     assert "connections" in default.reason
     used = default.supervisor_connections + default.workers * default.worker_connections
-    assert used <= bot_plan.SINGLE_PROCESS_CONNECTIONS
+    assert used + bot_plan.OTHER_SERVICES_CONNECTIONS + bot_plan.SUPERUSER_RESERVED <= 100
     # More workers never multiply connections: the same budget is divided.
     two = bot_plan.plan("2", cpus=16, memory=64 * GiB, max_connections=100)
-    assert two.supervisor_connections + 2 * two.worker_connections <= 24
+    assert two.supervisor_connections + 2 * two.worker_connections <= 20
+    # A big server is bounded by its resources only, never by a fixed worker cap.
+    big = bot_plan.plan("auto", cpus=64, memory=256 * GiB, max_connections=2000)
+    assert big.workers == 63
+
+
+def test_memory_is_what_the_host_has_available_minus_headroom(monkeypatch):
+    info = "MemTotal:       8000000 kB\nMemAvailable:   5000000 kB\n"
+    monkeypatch.setattr(bot_plan, "_read", lambda path: info if path == "/proc/meminfo" else None)
+    assert bot_plan.memory_budget() == (5_000_000 - 2_000_000) * 1024
 
 
 def test_manual_and_single_settings():
@@ -49,7 +60,7 @@ def test_manual_and_single_settings():
     assert bot_plan.plan("0", cpus=8, memory=GiB, max_connections=100).single
     assert bot_plan.plan("3", cpus=2, memory=GiB, max_connections=100).workers == 3
     capped = bot_plan.plan("50", cpus=2, memory=GiB, max_connections=100)
-    assert capped.workers == 6 and "budget allows 6" in capped.reason
+    assert capped.workers == 5 and "budget allows 5" in capped.reason
     for bad in ("many", "-1"):
         with pytest.raises(ValueError):
             bot_plan.plan(bad, cpus=2, memory=GiB, max_connections=100)
@@ -217,11 +228,46 @@ def test_leases_keep_a_shard_with_one_live_worker() -> None:
             still = await queue.take_lease(0, "b")
             await queue.release_lease(0, "a")
             after = await queue.take_lease(0, "b")
-            return [first, second, refresh, still, after]
+            # the receiver lease: one supervisor (or single-process drain) per bot
+            receiver = await queue.take_lease(RECEIVER, "s1")
+            other = await queue.take_lease(RECEIVER, "s2")
+            return [first, second, refresh, still, after, receiver, other]
         finally:
             await client.aclose()
 
-    assert run(scenario()) == [True, False, True, False, True]
+    assert run(scenario()) == [True, False, True, False, True, True, False]
+
+
+def test_a_full_queue_stops_fetching_without_dropping_updates(monkeypatch) -> None:
+    from flexvpn import bot_cluster
+
+    monkeypatch.setattr(bot_cluster, "QUEUE_LIMIT", 3)
+
+    async def scenario() -> list[object]:
+        client, queue = await _queue()
+        try:
+            await queue.prepare(2)
+            plan = bot_plan.plan("2", cpus=4, memory=GiB, max_connections=500)
+            supervisor = bot_cluster.Supervisor(
+                config=None,
+                settings=None,
+                plan=plan,
+                runtime=None,
+                queue=queue,  # type: ignore[arg-type]
+            )
+            await queue.enqueue([message(1, 10), message(2, 12)], 2)
+            below = await supervisor._full()
+            await queue.enqueue([message(3, 10), message(4, 12)], 2)
+            full = await supervisor._full()
+            entries = await queue.read(0, "shard-0", pending=False, block_ms=10)
+            for entry in entries[:2]:
+                await queue.done(entry)
+            return [below, full, await supervisor._full(), await queue.depth(2)]
+        finally:
+            await client.aclose()
+
+    # nothing is trimmed: queued updates stay until handled; fetching resumes below the limit
+    assert run(scenario()) == [False, True, False, 2]
 
 
 def test_leftovers_of_any_layout_come_back_in_update_order() -> None:

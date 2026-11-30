@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 EXIT_CALLBACKS = frozenset({"nav:home", "admin:menu"})
+TEMPORARY_ERROR = "خطای موقتی رخ داد؛ کمی بعد دوباره تلاش کنید."
 
 
 @router.callback_query()
@@ -62,18 +63,24 @@ async def unexpected_error(event: ErrorEvent) -> bool:
         exc_info=event.exception,
     )
     callback = event.update.callback_query
+    message = getattr(event.update, "message", None)
     if callback is not None:
+        shown = False
         try:
             # No-op if the handler already answered this callback (exactly once).
-            await answer(callback, "خطای موقتی رخ داد؛ کمی بعد دوباره تلاش کنید.", show_alert=True)
+            shown = await answer(callback, TEMPORARY_ERROR, show_alert=True)
         except Exception:  # noqa: BLE001 - the original failure is already logged
             logger.warning("Could not answer failed callback %s", callback.id)
-    message = getattr(event.update, "message", None)
+        # A callback answered before the failure, or too old to answer (a queued or
+        # redelivered update), shows no alert: say it in the chat, so a purchase, renewal or
+        # payment tap never ends silently.
+        if not shown and isinstance(getattr(callback, "message", None), Message):
+            message = callback.message
     if message is not None:
         try:
             await routine(
                 message,
-                f"{p.icon('warning')} خطای موقتی رخ داد؛ کمی بعد دوباره تلاش کنید.",
+                f"{p.icon('warning')} {TEMPORARY_ERROR}",
                 reply_markup=home_markup(),
             )
         except Exception:  # noqa: BLE001 - the original failure is already logged

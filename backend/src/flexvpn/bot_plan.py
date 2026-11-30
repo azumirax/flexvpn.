@@ -10,13 +10,17 @@
 - `single` (or `0`): the original single-process bot, without the update queue.
 
 Usable CPUs honour the process affinity and a cgroup CPU quota (v2 `cpu.max`, v1 CFS). Memory
-is the cgroup memory limit, else a quarter of the host's memory, since the database, the other
-services and the page cache share the host. The connection budget is a share of the whole
-project's PostgreSQL connections, not a fixed amount per worker: the other services' pools are
-fixed (see `OTHER_SERVICES_CONNECTIONS`), and the bot gets what `max_connections` leaves, at
-least what the single-process bot always had. The supervisor keeps a few connections for
-outbox delivery and chat cleanup, and the workers divide the rest; each worker runs as many
-handler threads as it has connections, so a thread never waits for one.
+is the cgroup memory limit, else the host's available memory at start minus a quarter of its
+total (headroom for the database, the services still starting and the page cache). The
+connection budget is a share of the whole project's PostgreSQL connections, not a fixed amount
+per worker: the other services' pools are fixed (see `OTHER_SERVICES_CONNECTIONS`), and the bot
+gets exactly what `max_connections` leaves, so the project's pools together never exceed it.
+The supervisor keeps a few connections for outbox delivery and chat cleanup, and the workers
+divide the rest; each worker runs as many handler threads as it has connections, so a thread
+never waits for one.
+
+The worker count does not raise the Telegram send rate: the shared limits (`rate_limits`) hold
+every process of the token to Telegram's limits, so the count follows the server's resources.
 """
 
 from __future__ import annotations
@@ -26,7 +30,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# The single-process bot's pool (pool_size 8 + overflow 16): the budget never drops below it.
+# The single-process bot's pool (pool_size 8 + overflow 16), the budget when max_connections
+# cannot be read.
 SINGLE_PROCESS_CONNECTIONS = 24
 # Maximum pools of the other services in compose.yaml: api 15 (SQLAlchemy 5 + 10), worker
 # 2 processes x 12 plus beat 12, ops 18 + 4, migrate/backup tools 4.
@@ -39,7 +44,7 @@ MAX_WORKER_THREADS = 16  # what the single-process bot used
 # supervisor about 276 MiB (spawned processes share no pages).
 WORKER_MEMORY = 300 * 2**20
 SUPERVISOR_MEMORY = 280 * 2**20
-HOST_MEMORY_SHARE = 0.25
+HOST_MEMORY_RESERVE = 0.25  # of the host's total memory, kept free
 
 
 @dataclass(frozen=True)
@@ -86,10 +91,13 @@ def memory_budget() -> int:
         value = _read(path)
         if value and value != "max" and int(value) < 2**60:
             return int(value)
-    meminfo = _read("/proc/meminfo") or ""
-    for line in meminfo.splitlines():
-        if line.startswith("MemTotal:"):
-            return int(int(line.split()[1]) * 1024 * HOST_MEMORY_SHARE)
+    info = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        name, _, value = line.partition(":")
+        if value.strip().endswith("kB"):
+            info[name] = int(value.split()[0]) * 1024
+    if "MemTotal" in info and "MemAvailable" in info:
+        return max(0, info["MemAvailable"] - int(info["MemTotal"] * HOST_MEMORY_RESERVE))
     return SUPERVISOR_MEMORY + WORKER_MEMORY  # unknown: room for one worker
 
 
@@ -97,7 +105,9 @@ def connection_budget(max_connections: int | None) -> int:
     if not max_connections:
         return SINGLE_PROCESS_CONNECTIONS
     free = max_connections - SUPERUSER_RESERVED - OTHER_SERVICES_CONNECTIONS
-    return max(SINGLE_PROCESS_CONNECTIONS, free)
+    # Below one worker's minimum the server's PostgreSQL is misconfigured for this project;
+    # the bot still runs with the smallest pools.
+    return max(SUPERVISOR_CONNECTIONS + MIN_WORKER_CONNECTIONS, free)
 
 
 def plan(

@@ -10,7 +10,12 @@ Supervisor (the container's main process):
   `flexvpn watch`);
 - starts the workers, restarts a worker that exits, and kills and restarts one whose event
   loop stopped answering. A shard's replacement starts only after the previous process is
-  gone, so two processes never handle the same chat at once.
+  gone, so two processes never handle the same chat at once;
+- holds the bot's receiver lease (`bot_queue.RECEIVER`) before it changes the layout or starts
+  a worker, so a second bot process (an overlapping restart) waits instead of moving entries
+  under running workers; it stops if another process holds the lease;
+- stops fetching while `QUEUE_LIMIT` updates are queued: the backlog stays bounded and
+  nothing is dropped, since Telegram keeps the unfetched updates.
 
 Worker `i` owns shard `i` under a Redis lease. It first handles what it left pending before a
 restart, then new entries, one at a time per chat (in order) and concurrently across chats,
@@ -46,7 +51,15 @@ from aiogram.methods import GetUpdates
 from aiogram.types import Update
 
 from flexvpn import bot_plan
-from flexvpn.bot_queue import MAX_DELIVERIES, Entry, Queue, QueueUnavailable
+from flexvpn.bot_queue import (
+    LEASE_MS,
+    MAX_DELIVERIES,
+    QUEUE_LIMIT,
+    RECEIVER,
+    Entry,
+    Queue,
+    QueueUnavailable,
+)
 
 if TYPE_CHECKING:
     from flexvpn.bootstrap import BootstrapConfig
@@ -61,6 +74,10 @@ WORKER_STALL_SECONDS = 20.0  # a worker loop silent this long is killed and rest
 STATUS_SECONDS = 15.0
 STATUS_LOG_SECONDS = 300.0
 SHUTDOWN_SECONDS = 8.0
+LEASE_REFRESH_SECONDS = 5.0
+# A worker that could not refresh its lease for this long exits before the lease can expire
+# (refresh interval plus its timeout leave this margin), so no two processes ever hold a shard.
+LEASE_FENCE_SECONDS = LEASE_MS / 1000 - 3 * LEASE_REFRESH_SECONDS
 
 
 def choose_plan(settings: Settings) -> bot_plan.Plan:
@@ -107,6 +124,8 @@ class Supervisor:
     workers: list[_Worker] = field(default_factory=list)
     stopping: asyncio.Event = field(default_factory=asyncio.Event)
     received: int = 0
+    token: str = ""  # the receiver lease
+    full: bool = False
 
     def _spawn(self, worker: _Worker) -> None:
         context = multiprocessing.get_context("spawn")
@@ -127,9 +146,10 @@ class Supervisor:
         if process is not None:
             await asyncio.to_thread(process.join, 10)
         # The dead process cannot refresh its lease; release it so the replacement need not
-        # wait for the lease to expire.
-        with contextlib.suppress(Exception):
-            await self.queue.release_lease(worker.shard, worker.token)
+        # wait for the lease to expire (a process that is somehow still alive keeps it).
+        if process is None or not process.is_alive():
+            with contextlib.suppress(Exception):
+                await self.queue.release_lease(worker.shard, worker.token)
         worker.restarts += 1
         delay = min(30.0, 2.0 ** min(worker.restarts, 5))
         worker.next_start = time.monotonic() + delay
@@ -205,6 +225,9 @@ class Supervisor:
                 await asyncio.wait([confirming], timeout=CONFIRM_POLL)
                 if confirming.done():
                     continue
+            if not unconfirmed and await self._full():
+                await self._pause(1)
+                continue
             try:
                 updates = await bot(
                     GetUpdates(
@@ -241,6 +264,32 @@ class Supervisor:
                 if offset is None or written[active] >= offset:  # type: ignore[operator]
                     target, active = written[active], 1 - active
                     confirming = asyncio.create_task(self._confirm(1 - active))
+
+    async def _full(self) -> bool:
+        try:
+            full = await self.queue.depth(self.plan.workers) >= QUEUE_LIMIT
+        except Exception:  # noqa: BLE001 - Redis down: enqueue reports it
+            return False
+        if full != self.full:
+            self.full = full
+            if full:
+                logger.warning("Bot queue holds %d+ updates; Telegram keeps the rest", QUEUE_LIMIT)
+            else:
+                logger.info("Bot queue below its limit; fetching updates again")
+        return full
+
+    async def keep_receiver_lease(self) -> None:
+        while not self.stopping.is_set():
+            await self._pause(LEASE_REFRESH_SECONDS)
+            try:
+                held = await asyncio.wait_for(
+                    self.queue.take_lease(RECEIVER, self.token), LEASE_REFRESH_SECONDS
+                )
+            except Exception:  # noqa: BLE001 - Redis blip: the workers fence themselves
+                continue
+            if not held:
+                logger.critical("Another bot process took over the update queue; stopping")
+                self.stopping.set()
 
     async def _confirm(self, writer: int) -> bool:
         try:
@@ -338,6 +387,13 @@ async def run_cluster(config: BootstrapConfig, settings: Settings, plan: bot_pla
         )
         await runtime.close()
         return False
+    token = uuid.uuid4().hex
+    waiting = False
+    while not await queue.take_lease(RECEIVER, token):
+        if not waiting:
+            waiting = True
+            logger.warning("Another bot process holds the update queue; waiting for it to stop")
+        await asyncio.sleep(1.0)
     moved = await queue.prepare(plan.workers)
     if moved:
         logger.warning("Moved %d queued update(s) to the new worker layout", moved)
@@ -347,7 +403,7 @@ async def run_cluster(config: BootstrapConfig, settings: Settings, plan: bot_pla
     writers = [
         Queue(Redis.from_url(url, single_connection_client=True), runtime.bot.id) for _ in range(2)
     ]
-    supervisor = Supervisor(config, settings, plan, runtime, queue, writers)
+    supervisor = Supervisor(config, settings, plan, runtime, queue, writers, token=token)
     context = multiprocessing.get_context("spawn")
     supervisor.workers = [
         _Worker(shard, "", context.Value("d", time.time())) for shard in range(plan.workers)
@@ -357,6 +413,7 @@ async def run_cluster(config: BootstrapConfig, settings: Settings, plan: bot_pla
         loop.add_signal_handler(signum, supervisor.stopping.set)
     tasks = [
         asyncio.create_task(supervisor.monitor(), name="workers"),
+        asyncio.create_task(supervisor.keep_receiver_lease(), name="receiver-lease"),
         asyncio.create_task(supervisor.status(), name="queue-status"),
         asyncio.create_task(supervisor.cleanup_wakeups(), name="cleanup-wakeups"),
         asyncio.create_task(runtime.policy.run_forever(), name="chat-retention-policy"),
@@ -393,6 +450,8 @@ async def run_cluster(config: BootstrapConfig, settings: Settings, plan: bot_pla
         for writer in writers:
             with contextlib.suppress(Exception):
                 await writer.redis.aclose()
+        with contextlib.suppress(Exception):
+            await queue.release_lease(RECEIVER, token)
         await runtime.close()
     return True
 
@@ -504,12 +563,20 @@ async def _worker(
         await asyncio.sleep(1.0)  # the previous holder's lease has not expired yet
 
     async def keep_lease() -> None:
+        renewed = time.monotonic()
         while True:
-            await asyncio.sleep(5.0)
+            await asyncio.sleep(LEASE_REFRESH_SECONDS)
+            started = time.monotonic()
             try:
-                held = await queue.take_lease(shard, token)
+                held = await asyncio.wait_for(queue.take_lease(shard, token), LEASE_REFRESH_SECONDS)
             except Exception:  # noqa: BLE001 - Redis blip: the lease outlives a short outage
+                if time.monotonic() - renewed > LEASE_FENCE_SECONDS:
+                    # The lease may expire before Redis answers again: stop before another
+                    # process could take the shard (the supervisor restarts this worker).
+                    logger.critical("Bot worker %d cannot refresh its lease; exiting", shard)
+                    os._exit(70)
                 continue
+            renewed = started
             if not held:
                 # Someone else owns the shard now: stop at once rather than handle a chat
                 # concurrently with it.
@@ -591,14 +658,22 @@ async def _settle(queue: Queue, entry: Entry, *, dead: str | None = None) -> Non
 
 
 async def drain_queue(runtime: Runtime) -> int:
-    """Single-process start: handle what a multi-process run left queued, in order per chat."""
+    """Single-process start: handle what a multi-process run left queued, in order per chat,
+    under the receiver lease (a multi-process run still stopping keeps its own entries)."""
+    token = uuid.uuid4().hex
     try:
         queue = Queue(runtime.limits_redis, runtime.bot.id)
+        if not await queue.leftovers():
+            return 0
+        while not await queue.take_lease(RECEIVER, token):
+            await asyncio.sleep(1.0)  # a multi-process run has not stopped yet
         entries = await queue.leftovers()
     except Exception:  # noqa: BLE001 - Redis unavailable: nothing to drain we can see
         logger.warning("Could not check for queued updates from a multi-process run")
         return 0
     if not entries:
+        with contextlib.suppress(Exception):
+            await queue.release_lease(RECEIVER, token)
         return 0
     logger.warning("Handling %d update(s) queued by a multi-process run", len(entries))
     chats = _Chats(asyncio.Semaphore(16))
@@ -610,9 +685,14 @@ async def drain_queue(runtime: Runtime) -> int:
         except Exception:  # noqa: BLE001 - as the polling bot: log, then remove
             logger.exception("Queued update %d failed", entry.update_id)
         await queue.redis.xdel(entry.stream, entry.entry_id)
+        await queue.take_lease(RECEIVER, token)  # refresh while draining
 
     for entry in entries:
         chats.submit(entry.chat, lambda entry=entry: handle(entry))
-    await chats.settle()
-    await queue.forget_layout()
+    try:
+        await chats.settle()
+        await queue.forget_layout()
+    finally:
+        with contextlib.suppress(Exception):
+            await queue.release_lease(RECEIVER, token)
     return len(entries)
