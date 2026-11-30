@@ -397,7 +397,7 @@ def test_buttons_without_a_server_session_expire_safely(
             await h.press(PAYER, data_)
             assert "نشست شما به پایان رسیده است" in h.last_text()
             assert [d for _, d in rows(h)] == ["nav:home"]
-        await h.press(PAYER, "buy:self")  # a navigation button from an old keyboard still works
+        await h.press(PAYER, "menu:buy")  # navigation still works
         assert any(d.startswith("plan:") for _, d in rows(h))
 
     asyncio.run(scenario())
@@ -564,7 +564,7 @@ def test_changed_renewal_terms_show_the_renewal_screen_again(monkeypatch):
     ]
 
 
-def test_single_renewal_duration_skips_the_duration_screen(monkeypatch):
+def test_renewal_lists_every_plan_on_one_screen(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock, MagicMock
     from uuid import uuid4
@@ -579,8 +579,7 @@ def test_single_renewal_duration_skips_the_duration_screen(monkeypatch):
     sub_id = uuid4()
     plan = PlanView(uuid4(), "پلن", 10**9, 30, 1000)
     domain = SimpleNamespace(
-        renewal_durations=MagicMock(return_value=[30]),
-        renewal_plans=MagicMock(return_value=[plan]),
+        renewal_plans=MagicMock(return_value=[plan, PlanView(uuid4(), "سه‌ماهه", 10**9, 90, 3000)]),
     )
     actor = VerifiedCustomerPrincipal(uuid4())
 
@@ -589,15 +588,10 @@ def test_single_renewal_duration_skips_the_duration_screen(monkeypatch):
         return [b.callback_data for row in markup.inline_keyboard for b in row]
 
     callback = SimpleNamespace(data=f"renew:{pack_uuid(sub_id)}", answer=AsyncMock())
-    asyncio.run(services.renewal_durations(callback, object(), actor, domain))
+    asyncio.run(services.renewal_plans(callback, object(), actor, domain))
     assert keys()[0] == f"renew-plan:{pack_uuid(sub_id)}:{pack_uuid(plan.id)}"
+    assert len([key for key in keys() if key.startswith("renew-plan:")]) == 2  # no duration step
     assert f"svc:{pack_uuid(sub_id)}" in keys()  # back to the service, not to a loop
-    domain.renewal_durations.return_value = [30, 90]
-    asyncio.run(services.renewal_durations(callback, object(), actor, domain))
-    assert keys()[:2] == [
-        f"renew-days:{pack_uuid(sub_id)}:30",
-        f"renew-days:{pack_uuid(sub_id)}:90",
-    ]
 
 
 def test_gift_buttons_have_a_ten_minute_server_side_session(monkeypatch):

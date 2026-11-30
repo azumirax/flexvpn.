@@ -220,9 +220,9 @@ def _covered(pressed: list[str]) -> set[str]:
     return reached
 
 
-# Handlers a full crawl must reach: every main and nested screen of the role. (`buy:self`
-# exists only on older keyboards and the QR needs a live provider read; both are pressed by the
-# error/fallback test, and the QR caption and file name are tested on their own.)
+# Handlers a full crawl must reach: every main and nested screen of the role. (The QR needs a
+# live provider read; it is pressed by the error/fallback test, and the QR caption and file name
+# are tested on their own.)
 COMMON_REQUIRED = {
     "home",
     "buy_menu",
@@ -254,7 +254,6 @@ SERVICE_REQUIRED = {
     "service_link",
     "service_refresh",
     "service_timeline",
-    "renewal_durations",
     "renewal_plans",
     "renewal_confirmation",
     "auto_page",

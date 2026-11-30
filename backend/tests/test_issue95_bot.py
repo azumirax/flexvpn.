@@ -224,8 +224,9 @@ def test_numeric_gift_recipient_resolves_after_the_buyers_cache_expired(
         h = Harness(engine, phase_data.domain)
         await h.press(CUSTOMER, "gift:start")
         await h.text(CUSTOMER, str(RECIPIENT))
-        assert "گیرندهٔ هدیه" in h.last_text() and str(RECIPIENT) in h.last_text()
-        assert "gift:categories" in h.buttons()
+        # The found recipient and the gift plans on one screen (no separate confirm step).
+        assert "گیرنده" in h.last_text() and str(RECIPIENT) in h.last_text()
+        assert any(data.startswith("gift-plan:") for data in h.buttons())
         assert len(h.session.named("GetChatMember")) == 1
 
     asyncio.run(scenario())

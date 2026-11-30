@@ -689,9 +689,10 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 group_id = sub.provider_group_id
             return self._plans(session, category_id, group_id, user_id)
 
-    def renewal_durations(
+    def renewal_plans(
         self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
-    ) -> list[int]:
+    ) -> list[PlanView]:
+        """Every plan that can renew this service (its Group only), shortest first."""
         with Session(self.engine) as session:
             user_id = require_customer(session, actor)
             subscription = session.get(Subscription, subscription_id)
@@ -699,37 +700,14 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 raise LookupError("Service not found")
             if orders.renewal_closed(session, subscription.id):
                 raise orders.LegacyRenewalClosed()
-            return sorted(
-                {
-                    plan.duration_days
-                    for category in list_enabled_categories(session)
-                    for plan in self._plans(
-                        session, category.id, subscription.provider_group_id, user_id
-                    )
-                }
-            )
-
-    def renewal_plans(
-        self,
-        actor: VerifiedCustomerPrincipal,
-        subscription_id: UUID,
-        duration_days: int,
-    ) -> list[PlanView]:
-        if type(duration_days) is not int or not 1 <= duration_days <= 2**31 - 1:
-            raise ValueError("Invalid duration")
-        with Session(self.engine) as session:
-            user_id = require_customer(session, actor)
-            subscription = session.get(Subscription, subscription_id)
-            if subscription is None or subscription.user_id != user_id:
-                raise LookupError("Service not found")
-            return [
+            plans = [
                 plan
                 for category in list_enabled_categories(session)
                 for plan in self._plans(
                     session, category.id, subscription.provider_group_id, user_id
                 )
-                if plan.duration_days == duration_days
             ]
+            return sorted(plans, key=lambda plan: plan.duration_days)
 
     def plan(self, actor: VerifiedCustomerPrincipal, product_id: UUID) -> PlanView:
         with Session(self.engine) as session:

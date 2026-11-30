@@ -298,16 +298,9 @@ def test_catalog_order_status_renewal_auto_renew_and_gift_purchase(phase_data, e
     preview = phase_data.domain.renewal_preview(
         phase_data.actor, phase_data.first_service, phase_data.product_id
     )
-    assert phase_data.domain.renewal_durations(phase_data.actor, phase_data.first_service) == [
-        preview.plan.duration_days
-    ]
     assert [
         item.id
-        for item in phase_data.domain.renewal_plans(
-            phase_data.actor,
-            phase_data.first_service,
-            preview.plan.duration_days,
-        )
+        for item in phase_data.domain.renewal_plans(phase_data.actor, phase_data.first_service)
     ] == [phase_data.product_id]
     assert preview.resulting_bytes == preview.remaining_bytes + preview.plan.traffic_bytes
     auto = phase_data.domain.auto_renew(phase_data.actor, phase_data.first_service)

@@ -564,45 +564,40 @@ async def _legacy_renewal(
 
 
 @router.callback_query(F.data.startswith("renew:"))
-async def renewal_durations(
+async def renewal_plans(
     callback: CallbackQuery,
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
+    """«تمدید»: every plan of this service's Group on one screen (shortest first)."""
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
+        plans = await asyncio.to_thread(bot_domain.renewal_plans, customer, subscription_id)
     except LegacyRenewalClosed as error:
         await _legacy_renewal(callback, subscription_id, error)
         return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "تمدید این سرویس در دسترس نیست.", show_alert=True)
         return
-    if len(durations) == 1:
-        # Exactly one renewal duration for this service: its plans directly.
-        await _renewal_plans_screen(
-            callback,
-            customer,
-            bot_domain,
-            subscription_id,
-            durations[0],
-            cb("svc", subscription_id),
-        )
-        return
     rows = [
         [
             button(
-                f"{duration} روز",
-                callback_data=cb("renew-days", subscription_id, duration),
-                icon="time",
+                f"{plan.name} — {plan.duration_days} روز — {money_toman(plan.price_rial)} تومان",
+                callback_data=cb("renew-plan", subscription_id, plan.id),
+                icon="plan",
             )
         ]
-        for duration in durations
+        for plan in plans
     ]
-    text = p.screen(p.Title("renew", "مدت تمدید"), p.line("مدت موردنظر را انتخاب کنید.")).html()
+    text = p.screen(
+        p.Title("renew", "تمدید"),
+        p.line("پلن تمدید را انتخاب کنید.")
+        if plans
+        else p.line("در حال حاضر پلنی برای تمدید این سرویس در دسترس نیست."),
+    ).html()
     await edit_or_send(
         callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
@@ -630,72 +625,6 @@ def _two_ids(data: str, prefix: str) -> tuple[UUID, UUID]:
     if len(parts) != 3 or parts[0] != prefix:
         raise ValueError("Malformed callback")
     return unpack_uuid(parts[1]), unpack_uuid(parts[2])
-
-
-def _id_and_days(data: str, prefix: str) -> tuple[UUID, int]:
-    parts = data.split(":")
-    if len(parts) != 3 or parts[0] != prefix or not parts[2].isascii() or not parts[2].isdigit():
-        raise ValueError("Malformed callback")
-    days = int(parts[2])
-    if not 1 <= days <= 2**31 - 1:
-        raise ValueError("Malformed callback")
-    return unpack_uuid(parts[1]), days
-
-
-@router.callback_query(F.data.startswith("renew-days:"))
-async def renewal_plans(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    try:
-        subscription_id, duration_days = _id_and_days(callback.data or "", "renew-days")
-        durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
-        return
-    # With a single duration there is no duration screen to go back to.
-    back = cb("svc", subscription_id) if len(durations) == 1 else cb("renew", subscription_id)
-    await _renewal_plans_screen(
-        callback, customer, bot_domain, subscription_id, duration_days, back
-    )
-
-
-async def _renewal_plans_screen(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    subscription_id: UUID,
-    duration_days: int,
-    back: str,
-) -> None:
-    try:
-        plans = await asyncio.to_thread(
-            bot_domain.renewal_plans,
-            customer,
-            subscription_id,
-            duration_days,
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
-        return
-    rows = [
-        [
-            button(
-                f"{plan.name} — {money_toman(plan.price_rial)} تومان",
-                callback_data=cb("renew-plan", subscription_id, plan.id),
-                icon="plan",
-            )
-        ]
-        for plan in plans
-    ]
-    text = p.screen(
-        p.Title("plan", "انتخاب پلن تمدید"),
-        p.line("پلن موردنظر را انتخاب کنید.")
-        if plans
-        else p.line("در حال حاضر پلنی برای این مدت در دسترس نیست."),
-    ).html()
-    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(4, back))))
 
 
 @router.callback_query(F.data.startswith("renew-plan:"))
@@ -768,10 +697,7 @@ async def renewal_screen(
         keyboard(
             add_navigation(
                 rows,
-                Navigation(
-                    5,
-                    cb("renew-days", subscription_id, preview.plan.duration_days),
-                ),
+                Navigation(4, cb("renew", subscription_id)),
             )
         ),
     )

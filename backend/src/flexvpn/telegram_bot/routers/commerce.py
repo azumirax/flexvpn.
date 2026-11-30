@@ -20,7 +20,6 @@ from flexvpn.telegram_bot.callbacks import callback as cb
 from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import (
     BotDomain,
-    CategoryView,
     CheckoutChanged,
     CheckoutOfferView,
     FundingAlreadyChosen,
@@ -65,16 +64,6 @@ def split_intent(data: str, prefix: str, *, identities: int = 1) -> tuple[list[U
     return [unpack_uuid(item) for item in parts[1:-1]], valid_nonce(parts[-1])
 
 
-def _categories_markup(
-    categories: list[CategoryView], prefix: str, back: str
-) -> InlineKeyboardMarkup:
-    rows = [
-        [button(item.name, callback_data=cb(prefix, item.id), icon="service")]
-        for item in categories
-    ]
-    return keyboard(add_navigation(rows, Navigation(2, back)))
-
-
 def _plan_rows(plans: list[PlanView], prefix: str) -> list[list[InlineKeyboardButton]]:
     return [
         [
@@ -88,8 +77,31 @@ def _plan_rows(plans: list[PlanView], prefix: str) -> list[list[InlineKeyboardBu
     ]
 
 
-def _plans_markup(plans: list[PlanView], prefix: str, back: str) -> InlineKeyboardMarkup:
-    return keyboard(add_navigation(_plan_rows(plans, prefix), Navigation(3, back)))
+async def catalog_rows(
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    *,
+    plan: str,
+    category: str,
+    category_id: UUID | None = None,
+) -> tuple[list[list[InlineKeyboardButton]], str]:
+    """One plan picker for purchases and gifts: the plans of `category_id`, or of the only
+    category, else the categories. Returns the rows and the matching one-line prompt."""
+    if category_id is None:
+        categories = await asyncio.to_thread(bot_domain.categories, customer)
+        if len(categories) != 1:
+            rows = [
+                [button(item.name, callback_data=cb(category, item.id), icon="service")]
+                for item in categories
+            ]
+            prompt = "یک دسته را انتخاب کنید." if categories else NOTHING_TO_SELL
+            return rows, prompt
+        category_id = categories[0].id
+    plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+    return _plan_rows(plans, plan), "یک پلن را انتخاب کنید." if plans else NOTHING_TO_SELL
+
+
+NOTHING_TO_SELL = "در حال حاضر پلنی برای فروش وجود ندارد."
 
 
 def _retry_markup() -> InlineKeyboardMarkup:
@@ -110,57 +122,20 @@ async def buy_menu(
 ) -> None:
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    # #51: buying for yourself starts here; the categories are the first choice.
-    categories = await asyncio.to_thread(bot_domain.categories, customer)
-    rows = [
-        [button(item.name, callback_data=cb("cat", item.id), icon="service")] for item in categories
-    ]
-    if len(categories) == 1:
-        # Exactly one category for this customer: its plans directly, no extra screen.
-        rows = _plan_rows(
-            await asyncio.to_thread(bot_domain.plans, customer, categories[0].id), "plan"
-        )
-    rows += [
-        [button("خرید هدیه جدید", callback_data="gift:start", icon="gift")],
-    ]
+    # #51: buying for yourself starts here (categories, or the plans of the only category).
+    rows, prompt = await catalog_rows(customer, bot_domain, plan="plan", category="cat")
+    rows.append([button("خرید هدیه", callback_data="gift:start", icon="gift")])
     intro = (await asyncio.to_thread(bot_domain.texts, ("store_intro",)))["store_intro"]
     await screen(
         callback,
         p.screen(
             p.Title("buy", "خرید سرویس"),
             p.line(p.Html(intro)) if intro else None,
-            p.line(
-                "برای خرید برای خودتان یک پلن را انتخاب کنید."
-                if len(categories) == 1
-                else "برای خرید برای خودتان یک دسته را انتخاب کنید."
-            )
-            if categories
-            else p.line("در حال حاضر سرویس قابل خریدی وجود ندارد."),
+            p.line(prompt),
         ).html(),
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
         await asyncio.to_thread(bot_domain.banner, "store"),
     )
-
-
-@router.callback_query(F.data == "buy:self")
-async def purchase_categories(  # older keyboards; «خرید سرویس» now lists the categories
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    categories = await asyncio.to_thread(bot_domain.categories, customer)
-    if len(categories) == 1:
-        plans = await asyncio.to_thread(bot_domain.plans, customer, categories[0].id)
-        await edit_or_send(
-            callback,
-            _title("plan", "انتخاب پلن", "پلن مناسب را انتخاب کنید."),
-            _plans_markup(plans, "plan", "menu:buy"),
-        )
-        return
-    text = _title("buy", "دسته‌بندی سرویس", "یک دسته را انتخاب کنید.")
-    if not categories:
-        text = _title("buy", "دسته‌بندی سرویس", "در حال حاضر سرویس قابل خریدی وجود ندارد.")
-    await edit_or_send(callback, text, _categories_markup(categories, "cat", "menu:buy"))
 
 
 @router.callback_query(F.data.startswith("cat:"))
@@ -171,14 +146,17 @@ async def purchase_plans(
 ) -> None:
     try:
         category_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+        rows, prompt = await catalog_rows(
+            customer, bot_domain, plan="plan", category="cat", category_id=category_id
+        )
     except (ValueError, LookupError):
         await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
-    text = _title("plan", "انتخاب پلن", "پلن مناسب را انتخاب کنید.")
-    if not plans:
-        text = _title("plan", "انتخاب پلن", "پلن فعالی در این دسته وجود ندارد.")
-    await edit_or_send(callback, text, _plans_markup(plans, "plan", "menu:buy"))
+    await edit_or_send(
+        callback,
+        _title("plan", "انتخاب پلن", prompt),
+        keyboard(add_navigation(rows, Navigation(3, "menu:buy"))),
+    )
 
 
 @router.callback_query(F.data.startswith("plan:"))
@@ -268,14 +246,16 @@ async def purchase_plans_from_product(
     try:
         product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         category_id = await asyncio.to_thread(bot_domain.product_category, customer, product_id)
-        plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+        rows, prompt = await catalog_rows(
+            customer, bot_domain, plan="plan", category="cat", category_id=category_id
+        )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
         return
     await edit_or_send(
         callback,
-        _title("plan", "انتخاب پلن", "پلن مناسب را انتخاب کنید."),
-        _plans_markup(plans, "plan", "menu:buy"),
+        _title("plan", "انتخاب پلن", prompt),
+        keyboard(add_navigation(rows, Navigation(3, "menu:buy"))),
     )
 
 
@@ -908,21 +888,38 @@ async def gift_recipient(
         return
     await state.update_data(gift_lookup=lookup)
     await state.set_state(GiftPurchase.selecting)
-    username = (
-        f"@{recipient.identity.username}" if recipient.identity.username else "بدون نام کاربری"
-    )
-    rows = [
-        [button("تأیید گیرنده", callback_data="gift:categories", style="success", icon="success")]
-    ]
-    text = p.screen(
-        p.Title("gift", "گیرندهٔ هدیه"),
-        p.fields(
-            p.Field("نام کاربری", username, "account"),
-            p.Field("شناسه", p.Code(str(recipient.identity.telegram_id)), "id"),
-        ),
-    ).html()
-    await edit_or_send(message, text, keyboard(add_navigation(rows, Navigation(2, "menu:buy"))))
+    await _gift_catalog(message, customer, bot_domain, state, recipient=recipient.identity)
     discard_input(message)
+
+
+async def _gift_catalog(
+    event: Message | CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+    *,
+    recipient: object = None,
+    category_id: UUID | None = None,
+) -> None:
+    """The recipient (once, right after it was found) and the gift plans on one screen."""
+    rows, prompt = await catalog_rows(
+        customer, bot_domain, plan="gift-plan", category="gift-cat", category_id=category_id
+    )
+    if category_id is not None:
+        await state.update_data(gift_category=pack_uuid(category_id))
+    content = p.screen(p.Title("gift", "خرید هدیه"))
+    identity = getattr(recipient, "telegram_id", None)
+    if identity is not None:
+        username = getattr(recipient, "username", None)
+        content.add(
+            p.fields(
+                p.Field("گیرنده", f"@{username}" if username else "بدون نام کاربری", "account"),
+                p.Field("شناسه", p.Code(str(identity)), "id"),
+            )
+        )
+    content.add(p.line(prompt))
+    back = "gift:categories" if category_id is not None else "menu:buy"
+    await edit_or_send(event, content.html(), keyboard(add_navigation(rows, Navigation(2, back))))
 
 
 @router.callback_query(F.data == "gift:categories", GiftPurchase.selecting)
@@ -935,22 +932,7 @@ async def gift_categories(
 ) -> None:
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    categories = await asyncio.to_thread(bot_domain.categories, customer)
-    if len(categories) == 1:
-        # Exactly one category: its gift plans directly.
-        plans = await asyncio.to_thread(bot_domain.plans, customer, categories[0].id)
-        await state.update_data(gift_category=pack_uuid(categories[0].id))
-        await edit_or_send(
-            callback,
-            _title("gift", "پلن هدیه", "پلن هدیه را انتخاب کنید."),
-            _plans_markup(plans, "gift-plan", "menu:buy"),
-        )
-        return
-    await edit_or_send(
-        callback,
-        _title("gift", "پلن هدیه", "دسته‌بندی را انتخاب کنید."),
-        _categories_markup(categories, "gift-cat", "menu:buy"),
-    )
+    await _gift_catalog(callback, customer, bot_domain, state)
 
 
 @router.callback_query(F.data.startswith("gift-cat:"), GiftPurchase.selecting)
@@ -962,17 +944,9 @@ async def gift_plans(
 ) -> None:
     try:
         category_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        plans = await asyncio.to_thread(bot_domain.plans, customer, category_id)
+        await _gift_catalog(callback, customer, bot_domain, state, category_id=category_id)
     except (ValueError, LookupError):
         await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
-        return
-    await state.update_data(gift_category=pack_uuid(category_id))
-    single = len(await asyncio.to_thread(bot_domain.categories, customer)) == 1
-    await edit_or_send(
-        callback,
-        _title("gift", "پلن هدیه", "پلن هدیه را انتخاب کنید."),
-        _plans_markup(plans, "gift-plan", "menu:buy" if single else "gift:categories"),
-    )
 
 
 @router.callback_query(F.data.startswith("gift-plan:"), GiftPurchase.selecting)
@@ -989,7 +963,8 @@ async def gift_plan_confirmation(
         await answer(callback, "این پلن دیگر در دسترس نیست.", show_alert=True)
         return
     data = await state.get_data()
-    back = f"gift-cat:{data.get('gift_category', '')}"
+    category = data.get("gift_category")
+    back = f"gift-cat:{category}" if category else "gift:categories"
     nonce = new_nonce()
     await open_session(state, nonce)
     rows = [

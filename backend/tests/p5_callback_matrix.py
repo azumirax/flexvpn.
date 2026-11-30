@@ -29,7 +29,6 @@ start|command_cancel|/cancel|-|state|-|rerender|test_p5_bot_flows
 start|typed_cancel|لغو / انصراف (in a step)|-|state|-|rerender|test_p5_bot_flows
 start|other_command_in_flow|/<other> (in a step)|-|state|-|rerender|test_p5_bot_flows
 commerce|buy_menu|menu:buy|M|nav|-|rerender|test_phase4a_bot
-commerce|purchase_categories|buy:self|C|read|-|rerender|test_phase4a_bot
 commerce|purchase_plans|cat:|C|read|-|alert|test_phase4a_bot
 commerce|purchase_confirmation|plan:|C|read|-|alert|test_paid_selection
 commerce|ended_service_buy|endbuy:|M|read|-|fallback|test_service_end
@@ -53,8 +52,7 @@ services|services_list|menu:services|C|read|-|rerender|test_phase4a_bot
 services|services_page|svcs:|C|read|-|alert|test_phase4a_bot
 services|service_detail|svc:|C|read|-|alert|test_p5_bot_services
 services|service_settings|svc-set:|C|read|-|alert|test_stage55_bot_ux
-services|renewal_durations|renew:|M|read|-|alert|test_phase4a_bot
-services|renewal_plans|renew-days:|C|read|-|alert|test_phase4a_bot
+services|renewal_plans|renew:|M|read|-|alert|test_phase4a_bot
 services|renewal_confirmation|renew-plan:|C|read|-|alert|test_phase4a_bot
 services|renewal_create|renew-buy:|C|nav|-|rerender|test_stage4a_checkout
 services|auto_page|auto:|C|read|-|alert|test_phase4b_bot
