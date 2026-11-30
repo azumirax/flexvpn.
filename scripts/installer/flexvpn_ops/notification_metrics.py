@@ -25,7 +25,6 @@ NOTIFICATION_EVENTS = (
     "customer.service_ready",
     "customer.test_ready",
     "customer.topup_credited",
-    "customer.transfer_received",
     "gift.delivered",
     "gift.refund_bank_completed",
     "gift.refund_bank_pending",
