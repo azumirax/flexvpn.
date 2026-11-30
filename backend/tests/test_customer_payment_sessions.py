@@ -98,7 +98,7 @@ def no_acknowledgement(engine, phase2_owner):
             session,
             phase2_owner.principal,
             key="no-ack",
-            data=CheckoutConfiguration(acknowledgement_seconds=0),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=0),
         )
 
 

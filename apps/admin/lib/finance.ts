@@ -167,13 +167,8 @@ export function buildDecision(form: DecisionForm, expectedRial: number): Built<R
 
 export interface PaymentPolicyForm {
   windowMinutes: string; smsGraceMinutes: string; lateWindowMinutes: string;
-  initialUplift: string; step: string; maxUplift: string; receiptMb: string;
-  types: string[];
+  initialUplift: string; step: string; maxUplift: string;
 }
-
-// New receipt uploads accept images only (owner decision 2026-11-01, spec §4.5); the backend
-// refuses PDF in new policy versions, while stored PDF receipts stay viewable.
-export const RECEIPT_TYPES = ["image/jpeg", "image/png"];
 
 export const MAX_UPLIFT_TOMAN = 1_500;
 
@@ -189,16 +184,11 @@ export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string
   // Owner hard ceiling (backend and database enforce it too): rejected, never clamped.
   if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("افزایش یکتای مبلغ حداکثر 1,500 تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
   if (max < initial) return fail("سقف افزایش باید حداقل برابر افزایش اولیه باشد.");
-  const mb = positiveInt(form.receiptMb, 1024);
-  if (mb === null) return fail("حداکثر حجم رسید معتبر نیست.");
-  const types = RECEIPT_TYPES.filter((type) => form.types.includes(type));
-  if (!types.length) return fail("حداقل یک نوع فایل رسید لازم است.");
   return {
     ok: true,
     payload: {
       window_seconds: window * 60, sms_grace_seconds: grace * 60, late_window_seconds: late * 60,
       initial_uplift_toman: initial, step_toman: step, max_uplift_toman: max,
-      receipt_max_bytes: mb * 1_000_000, receipt_content_types: types,
     },
   };
 }

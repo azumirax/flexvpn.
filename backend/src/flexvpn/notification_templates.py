@@ -204,7 +204,7 @@ class TemplateOverride(BaseModel):
 
 
 # Templates of removed features (wallet transfers).
-RETIRED = frozenset({"transfer_received"})
+RETIRED = ("transfer_received",)
 
 
 class NotificationConfiguration(BaseModel):

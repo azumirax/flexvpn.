@@ -7,9 +7,9 @@ import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
-import { MAX_UPLIFT_TOMAN, RECEIPT_TYPES, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
+import { MAX_UPLIFT_TOMAN, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
-import { bpsToPercent, exactTomanToRials, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
+import { bpsToPercent, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
 
 interface PaymentPolicy {
@@ -20,13 +20,8 @@ interface RefundPolicy { id: string; enabled: boolean; time_seconds: number; tra
 interface SmsPolicy {
   id: string | null; verification_mode: "SMS_ASSISTED" | "MANUAL"; replay_seconds: number; heartbeat_stale_seconds: number;
   heartbeat_offline_seconds: number; drift_min_samples: number; drift_unknown_percent: number; drift_window_seconds: number;
-  unmatched_min_rial: number; unmatched_max_rial: number; recent_attempt_seconds: number;
 }
 const TYPE_LABELS: Record<string, string> = { "image/jpeg": "JPEG", "image/png": "PNG", "application/pdf": "PDF" };
-
-function rialInput(rials: number): string {
-  return rials % 10 ? `${Math.floor(rials / 10)}.${rials % 10}` : String(rials / 10);
-}
 
 // One versioned setting: current effective value, and a form only when the admin may publish.
 function Setting({ title, help, version, editable, saved, children, editor }: {
@@ -105,13 +100,9 @@ function PaymentSettings() {
         windowMinutes: String(data.window_seconds / 60), smsGraceMinutes: String(data.sms_grace_seconds / 60),
         lateWindowMinutes: String(data.late_window_seconds / 60), initialUplift: String(data.initial_uplift_toman),
         step: String(data.step_toman), maxUplift: String(data.max_uplift_toman),
-        receiptMb: String(Math.max(1, Math.round(data.receipt_max_bytes / 1_000_000))), types: data.receipt_content_types,
       }
     : form;
   const built = current ? buildPaymentPolicy(current) : null;
-  // An untouched receipt limit keeps its exact stored byte value (it may not be whole megabytes).
-  const unchangedMb = data ? String(Math.max(1, Math.round(data.receipt_max_bytes / 1_000_000))) : null;
-  if (built?.ok && data && current?.receiptMb === unchangedMb) built.payload.receipt_max_bytes = data.receipt_max_bytes;
   const set = (patch: Partial<PaymentPolicyForm>) => current && setForm({ ...current, ...patch });
   return (
     <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
@@ -137,14 +128,6 @@ function PaymentSettings() {
                 <Field label="سقف افزایش (تومان)" help={{ title: "سقف افزایش", text: "حداکثر مجاز 1,500 تومان. پیشنهاد: شروع 1، گام 1، سقف 1,500؛ تا برای هر کارت مبلغ‌های یکتای کافی و غیرپشت‌سرهم وجود داشته باشد.", warning: "سقف کوچک‌تر یعنی مبلغ‌های کمتر؛ اگر همه در حال استفاده باشند، مشتری پیام «موقتاً در دسترس نیست» می‌بیند." }}>
                   <input dir="ltr" inputMode="numeric" value={current.maxUplift} onChange={(e) => set({ maxUplift: e.target.value })} />
                 </Field>
-                <Field label="حداکثر حجم رسید (مگابایت)"><input dir="ltr" inputMode="numeric" value={current.receiptMb} onChange={(e) => set({ receiptMb: e.target.value })} /></Field>
-              </div>
-              <div className="row">
-                {RECEIPT_TYPES.map((type) => (
-                  <label key={type} className="check">
-                    <input type="checkbox" checked={current.types.includes(type)} onChange={(e) => set({ types: e.target.checked ? [...current.types, type] : current.types.filter((t) => t !== type) })} /> {TYPE_LABELS[type] ?? type}
-                  </label>
-                ))}
               </div>
               {data.max_uplift_toman > MAX_UPLIFT_TOMAN ? <Notice tone="warn">سیاست فعلی سقفی بالاتر از 1,500 تومان دارد؛ مبلغ‌ها حداکثر تا 1,500 تومان پیشنهاد می‌شوند. برای انتشار نسخهٔ جدید، سقف را اصلاح کنید.</Notice> : null}
               <Publish
@@ -163,7 +146,7 @@ function PaymentSettings() {
             <dt>مهلت اضافهٔ پیامک</dt><dd>{formatDuration(data.sms_grace_seconds)}</dd>
             <dt>مهلت رسید دیرهنگام</dt><dd>{formatDuration(data.late_window_seconds)}</dd>
             <dt>افزایش یکتا</dt><dd>{formatTomanExact(data.initial_uplift_toman * 10)} + گام {formatTomanExact(data.step_toman * 10)} تا سقف {formatTomanExact(data.max_uplift_toman * 10)}</dd>
-            <dt>رسید</dt><dd>{data.receipt_content_types.map((t) => TYPE_LABELS[t] ?? t).join("، ")} تا {formatBytes(data.receipt_max_bytes)}</dd>
+            <dt>رسید</dt><dd>{data.receipt_content_types.map((t) => TYPE_LABELS[t] ?? t).join("، ")} تا {formatBytes(data.receipt_max_bytes)} (خودکار)</dd>
           </dl>
         </Setting>
       ) : null}
@@ -262,29 +245,21 @@ function SmsSettings() {
   const [saved, setSaved] = useState(false);
   const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const form = draft ?? (data ? {
-    verification_mode: data.verification_mode, replay: String(data.replay_seconds), stale: String(data.heartbeat_stale_seconds),
-    offline: String(data.heartbeat_offline_seconds), samples: String(data.drift_min_samples), percent: String(data.drift_unknown_percent),
-    drift_window: String(data.drift_window_seconds / 60), min: rialInput(data.unmatched_min_rial), max: rialInput(data.unmatched_max_rial),
-    recent: String(data.recent_attempt_seconds / 60),
+    verification_mode: data.verification_mode, replay: String(data.replay_seconds), samples: String(data.drift_min_samples),
+    percent: String(data.drift_unknown_percent), drift_window: String(data.drift_window_seconds / 60),
   } : null);
   const set = (key: string, value: string) => form && setDraft({ ...form, [key]: value });
   let payload: Record<string, unknown> | null = null;
   let error: string | null = null;
   if (form) {
     const numbers = {
-      replay: positiveInt(form.replay, 3600), stale: positiveInt(form.stale, 86400), offline: positiveInt(form.offline, 172800),
-      samples: positiveInt(form.samples, 10000), percent: positiveInt(form.percent, 100), drift: positiveInt(form.drift_window, 1440),
-      recent: positiveInt(form.recent, 1440), min: exactTomanToRials(form.min), max: exactTomanToRials(form.max),
+      replay: positiveInt(form.replay, 3600), samples: positiveInt(form.samples, 10000),
+      percent: positiveInt(form.percent, 100), drift: positiveInt(form.drift_window, 1440),
     };
     if (Object.values(numbers).some((value) => value === null)) error = "همهٔ مقادیر باید عدد مثبت و در محدودهٔ مجاز باشند.";
-    else if (numbers.stale! < 30 || numbers.offline! < 60) error = "آستانهٔ مشکوک حداقل 30 و قطع استنباطی حداقل 60 ثانیه است.";
-    else if (numbers.stale! >= numbers.offline!) error = "آستانهٔ قطع استنباطی باید بیشتر از آستانهٔ مشکوک باشد.";
-    else if (numbers.min! > numbers.max!) error = "بازهٔ مبلغ اعلان نامعتبر است.";
     else payload = {
-      verification_mode: form.verification_mode, replay_seconds: numbers.replay, heartbeat_stale_seconds: numbers.stale,
-      heartbeat_offline_seconds: numbers.offline, drift_min_samples: numbers.samples, drift_unknown_percent: numbers.percent,
-      drift_window_seconds: numbers.drift! * 60, unmatched_min_rial: numbers.min, unmatched_max_rial: numbers.max,
-      recent_attempt_seconds: numbers.recent! * 60,
+      verification_mode: form.verification_mode, replay_seconds: numbers.replay, drift_min_samples: numbers.samples,
+      drift_unknown_percent: numbers.percent, drift_window_seconds: numbers.drift! * 60,
     };
   }
   return (
@@ -308,18 +283,9 @@ function SmsSettings() {
                 <Field label="بازهٔ پذیرش امضا (ثانیه)" help={{ title: "ضد تکرار", text: "درخواست پیامکی که زمان امضای آن قدیمی‌تر باشد پذیرفته نمی‌شود (30 تا 3600 ثانیه)." }}>
                   <input dir="ltr" inputMode="numeric" value={form.replay} onChange={(e) => set("replay", e.target.value)} />
                 </Field>
-                <Field label="اتصال مشکوک گوشی پس از (ثانیه)" help={{ title: "اتصال مشکوک", text: "اگر این مدت هیچ Ping یا پیامک امضاشده‌ای نرسد، گوشی «مشکوک» نشان داده می‌شود؛ اعلانی ارسال نمی‌شود. برای Ping ثابت 45 ثانیه‌ای مقدار اولیه 70 است." }}>
-                  <input dir="ltr" inputMode="numeric" value={form.stale} onChange={(e) => set("stale", e.target.value)} />
-                </Field>
-                <Field label="قطع استنباطی گوشی پس از (ثانیه)" help={{ title: "قطع استنباطی", text: "اگر این مدت هیچ ارتباط امضاشده‌ای نرسد، سرور قطع را استنباط و به مدیران اعلام می‌کند. برای Ping ثابت 45 ثانیه‌ای مقدار اولیه 115 است (حدود دو Ping ازدست‌رفته). بازهٔ Ping خود گوشی از اینجا تغییر نمی‌کند و بر تأیید پرداخت اثری ندارد." }}>
-                  <input dir="ltr" inputMode="numeric" value={form.offline} onChange={(e) => set("offline", e.target.value)} />
-                </Field>
                 <Field label="حداقل نمونه برای تعلیق قالب"><input dir="ltr" inputMode="numeric" value={form.samples} onChange={(e) => set("samples", e.target.value)} /></Field>
                 <Field label="درصد پیامک ناشناخته برای تعلیق"><input dir="ltr" inputMode="numeric" value={form.percent} onChange={(e) => set("percent", e.target.value)} /></Field>
                 <Field label="بازهٔ سنجش تعلیق (دقیقه)"><input dir="ltr" inputMode="numeric" value={form.drift_window} onChange={(e) => set("drift_window", e.target.value)} /></Field>
-                <Field label="حداقل مبلغ اعلان واریز نامرتبط (تومان)"><input dir="ltr" inputMode="decimal" value={form.min} onChange={(e) => set("min", e.target.value)} /></Field>
-                <Field label="حداکثر مبلغ اعلان واریز نامرتبط (تومان)"><input dir="ltr" inputMode="decimal" value={form.max} onChange={(e) => set("max", e.target.value)} /></Field>
-                <Field label="بازهٔ سفارش‌های اخیر برای اعلان (دقیقه)"><input dir="ltr" inputMode="numeric" value={form.recent} onChange={(e) => set("recent", e.target.value)} /></Field>
               </div>
               <Publish
                 title="انتشار تنظیمات پیامک"
@@ -334,9 +300,8 @@ function SmsSettings() {
         >
           <dl className="facts">
             <dt>روش تأیید</dt><dd>{data.verification_mode === "MANUAL" ? "فقط بررسی دستی" : "با کمک پیامک"}</dd>
-            <dt>اتصال گوشی</dt><dd>مشکوک پس از {formatDuration(data.heartbeat_stale_seconds)}، قطع استنباطی پس از {formatDuration(data.heartbeat_offline_seconds)} (فقط گزارش؛ بر تأیید پرداخت اثر ندارد)</dd>
+            <dt>اتصال گوشی</dt><dd>مشکوک پس از {formatDuration(data.heartbeat_stale_seconds)}، قطع پس از {formatDuration(data.heartbeat_offline_seconds)} (خودکار؛ بر تأیید پرداخت اثر ندارد)</dd>
             <dt>تعلیق قالب</dt><dd>{data.drift_unknown_percent.toLocaleString("fa-IR-u-nu-latn")}٪ ناشناخته از حداقل {data.drift_min_samples.toLocaleString("fa-IR-u-nu-latn")} پیامک در {formatDuration(data.drift_window_seconds)}</dd>
-            <dt>اعلان واریز نامرتبط</dt><dd>{formatTomanExact(data.unmatched_min_rial)} تا {formatTomanExact(data.unmatched_max_rial)}</dd>
           </dl>
         </Setting>
       ) : null}

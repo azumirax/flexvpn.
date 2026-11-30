@@ -94,9 +94,9 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(bonusPreview(enabled.payload, 2_000_000), 100_000);
   assert.equal(bonusPreview(enabled.payload, 50_000_000), 800_000);
   assert.equal(buildWallet({ ...off, topupEnabled: true, topupMin: "100", topupMax: "50", presets: "" }).ok, false);
-  assert.deepEqual(buildCheckout("5", "2"), { ok: true, payload: { acknowledgement_seconds: 5, acknowledgement_success_threshold: 2 } });
-  assert.deepEqual(buildCheckout("0", "0").ok, true);
-  assert.equal(buildCheckout("61", "2").ok, false);
+  assert.deepEqual(buildCheckout("2"), { ok: true, payload: { acknowledgement_success_threshold: 2 } });
+  assert.deepEqual(buildCheckout("0").ok, true);
+  assert.equal(buildCheckout("1001").ok, false);
   assert.equal(isAllowedAdminCall("POST", "customer-controls/wallet"), true);
   assert.equal(isAllowedAdminCall("GET", "customer-controls/configuration/wallet"), true);
   assert.equal(isAllowedAdminCall("POST", "wallet-transfers/00000000-0000-0000-0000-000000000000/reverse"), true);
@@ -830,17 +830,15 @@ assert.equal(bpsToPercent(500), "5");
   assert.deepEqual(buildDecision({ ...excluded, action: "REJECT", exclusionReason: "Separate deposit" }, 1).payload, { action: "REJECT", note: "بررسی شد" });
 }
 {
-  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf", "image/png", "evil/type"] });
+  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15" });
+  // Receipt limits are automatic (spec §4.5), not part of the form.
   assert.deepEqual(policy.payload, {
-    window_seconds: 900, sms_grace_seconds: 0, late_window_seconds: 3600, initial_uplift_toman: 0, step_toman: 5,
-    max_uplift_toman: 15, receipt_max_bytes: 8_000_000, receipt_content_types: ["image/png"],
+    window_seconds: 900, sms_grace_seconds: 0, late_window_seconds: 3600, initial_uplift_toman: 0, step_toman: 5, max_uplift_toman: 15,
   });
-  // New receipt uploads are images only (spec §4.5): a PDF-only policy is refused.
-  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf"] }).ok, false);
-  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
-  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15" }).ok, false);
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15" }).ok, false);
   // Owner ceiling: 1,500 toman is accepted, anything above is rejected (never clamped).
-  const capped = { windowMinutes: "15", smsGraceMinutes: "15", lateWindowMinutes: "60", initialUplift: "1", step: "1", maxUplift: "1500", receiptMb: "8", types: ["image/png"] };
+  const capped = { windowMinutes: "15", smsGraceMinutes: "15", lateWindowMinutes: "60", initialUplift: "1", step: "1", maxUplift: "1500" };
   assert.equal(buildPaymentPolicy(capped).payload.max_uplift_toman, 1500);
   for (const field of ["maxUplift", "initialUplift", "step"]) {
     const result = buildPaymentPolicy({ ...capped, [field]: "1501", ...(field === "initialUplift" ? { maxUplift: "1501" } : {}) });
@@ -1213,12 +1211,10 @@ let b3Mode = "csv";
   assert.ok(canOpen(`/gifts/${id}`, ["gifts.read"]));
 }
 
-// Stage 5E: retention edits whole minutes within the server's limits; an environment-fixed value
-// is never taken from the form and keeps the published panel value (or the default).
+// Stage 5E: retention edits whole minutes within the server's limits (Admin-only setting).
 {
   const data = {
     effective: { short_seconds: 600, status_seconds: 7200, rejection_seconds: 3600 },
-    sources: { short_seconds: "default", status_seconds: "environment", rejection_seconds: "panel" },
     panel: { rejection_seconds: 3600 },
     revision: null,
     limits: { short_seconds: [60, 3600], status_seconds: [600, 165600], rejection_seconds: [600, 165600] },
@@ -1226,7 +1222,7 @@ let b3Mode = "csv";
   const form = retentionForm(data);
   assert.deepEqual(form, { short_seconds: "10", status_seconds: "120", rejection_seconds: "60" });
   const built = buildRetention({ ...form, short_seconds: "۱۵", status_seconds: "999" }, data);
-  assert.deepEqual(built, { ok: true, payload: { short_seconds: 900, status_seconds: 10800, rejection_seconds: 3600 } });
+  assert.deepEqual(built, { ok: true, payload: { short_seconds: 900, status_seconds: 59940, rejection_seconds: 3600 } });
   assert.equal(buildRetention({ ...form, short_seconds: "0" }, data).ok, false);
   assert.equal(buildRetention({ ...form, rejection_seconds: "2761" }, data).ok, false);
   assert.equal(buildRetention({ ...form, rejection_seconds: "2760" }, data).ok, true);

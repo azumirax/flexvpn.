@@ -48,6 +48,11 @@ SWITCH_TEST_MESSAGE = "Server manager test message: the new bot can reach you."
 ADMIN_ARCHIVE = re.compile(r"backup-\d{8}T\d{6}Z-[0-9a-f]{8}\.zip")
 
 
+def mutation_mode(value: str | None) -> str:
+    """0 is the operator's emergency stop, 1 forces writes on; anything else is automatic."""
+    return {"0": "STOPPED (emergency stop)", "1": "always on"}.get(value or "", "automatic")
+
+
 def stored_archive_name(name: str) -> str:
     """The file name in the backups volume for a name shown in the Admin (either form)."""
     return f"flexvpn-{name}" if ADMIN_ARCHIVE.fullmatch(name) else name
@@ -509,8 +514,8 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         elif action == "clear-pasarguard":
             origin_name, key_name, _ = config.PASARGUARD_SLOTS[args.slot]
             values.update({origin_name: "", key_name: ""})
-            if not config.configured_slots(values):
-                values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "0"
+            if not config.configured_slots(values) and values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1":
+                values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "auto"
             restart = ("api", "worker", "ops", "bot")
         elif action == "set-backup-bot":
             token = ui.ask_secret("Backup bot token", validate=config.bot_token)
@@ -535,7 +540,9 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
                 if not (args.yes or ui.type_to_confirm("enable", "This changes live VPN accounts.")):
                     ui.warn("Unchanged.")
                     return 1
-            values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "1" if args.state == "enable" else "0"
+            values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = {"enable": "1", "disable": "0"}.get(args.state, "auto")
+            if args.state == "auto":
+                ui.info("Provider changes start automatically once the panel for new services is verified.")
             restart = ("ops",)
         elif action == "proxy-apply":
             try:
@@ -830,10 +837,7 @@ def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Ins
     ui.table(
         [
             *slots,
-            (
-                "Provider mutations",
-                "ENABLED" if values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1" else "disabled",
-            ),
+            ("Provider mutations", mutation_mode(values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED"))),
         ]
     )
     try:
@@ -868,7 +872,7 @@ def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Ins
         ):
             ok, detail = preflight._tls_probe(host, port)
             (ui.ok if ok else ui.warn)(f"TLS connection to {host}:{port}: {detail}")
-    ui.info("Enable or disable provider mutations with: sudo flexvpn config provider-mutations enable|disable")
+    ui.info("Provider mutations: sudo flexvpn config provider-mutations auto|disable|enable")
     return 0
 
 
@@ -1467,8 +1471,9 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                         ("status", "Provider status"),
                         ("set", "Set PasarGuard credentials"),
                         ("clear", "Remove PasarGuard credentials"),
-                        ("enable", "Enable provider mutations"),
-                        ("disable", "Disable provider mutations"),
+                        ("auto", "Provider mutations: automatic (default)"),
+                        ("disable", "Provider mutations: emergency stop"),
+                        ("enable", "Provider mutations: always on"),
                     ],
                 )
                 if action == "status":
@@ -1477,7 +1482,7 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                     run("config", "set-pasarguard")
                 elif action == "clear":
                     run("config", "clear-pasarguard")
-                elif action in ("enable", "disable"):
+                elif action in ("auto", "enable", "disable"):
                     run("config", "provider-mutations", action)
             elif choice == "8":
                 run("payments")
@@ -1657,7 +1662,7 @@ def build_parser() -> argparse.ArgumentParser:
     lifetime = config_sub.add_parser("set-session-lifetime")
     lifetime.add_argument("seconds")
     mutations = config_sub.add_parser("provider-mutations")
-    mutations.add_argument("state", choices=("enable", "disable"))
+    mutations.add_argument("state", choices=("auto", "enable", "disable"))
     mutations.add_argument("--yes", action="store_true")
     config_sub.add_parser("proxy-apply")
 

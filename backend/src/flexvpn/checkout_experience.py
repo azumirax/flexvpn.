@@ -14,7 +14,11 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from flexvpn.customer_controls import CheckoutConfiguration, latest_configuration
+from flexvpn.customer_controls import (
+    ACKNOWLEDGEMENT_SECONDS,
+    CheckoutConfiguration,
+    latest_configuration,
+)
 from flexvpn.customer_wallet import digest, successful_payments
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.ledger import require_transaction
@@ -69,10 +73,8 @@ def _view(session: Session, row: PaymentAcknowledgement | None) -> Acknowledgeme
 def _required(session: Session, user_id: UUID) -> tuple[bool, CheckoutConfiguration, int]:
     config = checkout_configuration(session)
     successes = successful_payments(session, user_id)
-    required = (
-        config.acknowledgement_seconds > 0
-        and config.acknowledgement_success_threshold > 0
-        and successes < config.acknowledgement_success_threshold
+    required = 0 < config.acknowledgement_success_threshold and (
+        successes < config.acknowledgement_success_threshold
     )
     return required, config, successes
 
@@ -95,7 +97,7 @@ def present_acknowledgement(
             .values(
                 attempt_id=attempt_id,
                 user_id=user_id,
-                required_seconds=config.acknowledgement_seconds,
+                required_seconds=ACKNOWLEDGEMENT_SECONDS,
                 success_threshold=config.acknowledgement_success_threshold,
                 prior_successes=successes,
                 presented_at=now(session),

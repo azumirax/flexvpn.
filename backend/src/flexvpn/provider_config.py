@@ -313,5 +313,3 @@ def resolve_mapping(
     if mapping is None:
         raise ValueError("No enabled provider mapping")
     return version, mapping, enabled_group(session, mapping.provider_group_id)
-
-

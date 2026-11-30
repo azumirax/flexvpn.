@@ -167,9 +167,11 @@ def test_wallet_configuration_defaults_off_and_requires_explicit_values():
     assert tiered.bonus_for(1_000_000 * TOMAN) == (1000, 800_000)
     assert tiered.bonus_for(5_000_000 * TOMAN) == (1000, 800_000)
     assert WalletConfiguration(**TOPUP).bonus_for(5_000_000 * TOMAN) == (0, 0)
-    assert CheckoutConfiguration() == CheckoutConfiguration(
-        acknowledgement_seconds=5, acknowledgement_success_threshold=2
-    )
+    assert CheckoutConfiguration() == CheckoutConfiguration(acknowledgement_success_threshold=2)
+    # Versions stored while the pause length was a setting still load (it is fixed now).
+    assert CheckoutConfiguration.model_validate(
+        {"acknowledgement_seconds": 9, "acknowledgement_success_threshold": 3}
+    ) == CheckoutConfiguration(acknowledgement_success_threshold=3)
 
 
 def test_topup_disabled_by_default_and_bounds(engine, setup, data, phase2_owner):
@@ -447,9 +449,7 @@ def test_acknowledgement_reading_time_threshold_and_settings(
             session,
             phase2_owner.principal,
             key="ack",
-            data=CheckoutConfiguration(
-                acknowledgement_seconds=1, acknowledgement_success_threshold=2
-            ),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=2),
         )
         _, view = attempt(session, data)
     attempt_id = _attempt_id(engine, view)
@@ -458,14 +458,14 @@ def test_acknowledgement_reading_time_threshold_and_settings(
             checkout_experience.require_acknowledged(session, data.actor.user_id, attempt_id)
     with Session(engine) as session, session.begin():
         state = checkout_experience.present_acknowledgement(session, data.actor, attempt_id)
-        assert state.required and state.seconds == 1 and not state.acknowledged
+        assert state.required and state.seconds == 5 and not state.acknowledged
     with Session(engine) as session, session.begin():
         with pytest.raises(checkout_experience.AcknowledgementRequired):
             checkout_experience.acknowledge(session, data.actor, attempt_id)
     with Session(engine) as session, session.begin():
         # Repeat visits keep the original start time instead of restarting the timer.
         checkout_experience.present_acknowledgement(session, data.actor, attempt_id)
-    db_clock.advance(1.1)
+    db_clock.advance(5.1)
     with Session(engine) as session, session.begin():
         assert checkout_experience.acknowledge(session, data.actor, attempt_id).acknowledged
         checkout_experience.require_acknowledged(session, data.actor.user_id, attempt_id)
@@ -480,7 +480,7 @@ def test_acknowledgement_disabled_or_threshold_reached(engine, setup, data, phas
             session,
             phase2_owner.principal,
             key="off",
-            data=CheckoutConfiguration(acknowledgement_seconds=0),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=0),
         )
         _, view = attempt(session, data)
     attempt_id = _attempt_id(engine, view)

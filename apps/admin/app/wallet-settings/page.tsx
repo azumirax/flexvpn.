@@ -133,10 +133,10 @@ function WalletSection() {
 function CheckoutSection() {
   const { status, data, reload } = useLoad<CheckoutSettings>("/api/admin/customer-controls/configuration/checkout");
   const action = useAction();
-  const [draft, setDraft] = useState<{ seconds: string; threshold: string } | null>(null);
+  const [draft, setDraft] = useState<{ threshold: string } | null>(null);
   const [saved, setSaved] = useState(false);
-  const form = draft ?? (data ? { seconds: String(data.acknowledgement_seconds), threshold: String(data.acknowledgement_success_threshold) } : null);
-  const built = form ? buildCheckout(form.seconds, form.threshold) : null;
+  const form = draft ?? (data ? { threshold: String(data.acknowledgement_success_threshold) } : null);
+  const built = form ? buildCheckout(form.threshold) : null;
   const submit = async () => {
     if (!built?.ok) return;
     const result = await action.run("POST", "/api/admin/customer-controls/checkout", built.payload);
@@ -152,12 +152,9 @@ function CheckoutSection() {
         <>
           <SettingGroup
             title="مکث مطالعه پیش از پرداخت"
-            text="در صفحهٔ پرداخت، دکمهٔ «متوجه شدم» تا پایان این مدت غیرفعال است و زمان آن در سرور کنترل می‌شود. این مکث تأیید پرداخت نیست و شرط تسویه هم نیست."
+            text="در صفحهٔ پرداخت، دکمهٔ «متوجه شدم» پنج ثانیه غیرفعال می‌ماند تا مشتری اطلاعات را بخواند."
           >
-            <SettingRow label="مدت مکث" hint="ثانیه؛ 0 یعنی خاموش">
-              <input dir="ltr" inputMode="numeric" aria-label="مدت مکث (ثانیه، 0 = خاموش)" value={form.seconds} onChange={(e) => setDraft({ ...form, seconds: e.target.value })} />
-            </SettingRow>
-            <SettingRow label="تا چند پرداخت موفق نمایش داده شود" hint="0 یعنی خاموش. فقط پرداخت‌های بانکی تأییدشده شمرده می‌شوند؛ رسید ارسالی، رد شده یا لغوشده شمرده نمی‌شود.">
+            <SettingRow label="تا چند پرداخت موفق نمایش داده شود" hint="0 یعنی خاموش. فقط پرداخت‌های بانکی تأییدشده شمرده می‌شوند.">
               <input dir="ltr" inputMode="numeric" aria-label="تا چند پرداخت موفق نمایش داده شود (0 = خاموش)" value={form.threshold} onChange={(e) => setDraft({ ...form, threshold: e.target.value })} />
             </SettingRow>
           </SettingGroup>
@@ -185,7 +182,7 @@ export default function WalletSettingsPage() {
   const help = routeFor("/wallet-settings")?.help;
   return (
     <>
-      <Masthead title="تنظیمات کیف پول" help={help} lede="شارژ، پاداش و انتقال کیف پول مشتری و مکث مطالعهٔ صفحهٔ پرداخت. تغییرات فقط پس از تأیید ذخیره می‌شوند." />
+      <Masthead title="تنظیمات کیف پول" help={help} lede="شارژ و پاداش کیف پول مشتری و مکث مطالعهٔ صفحهٔ پرداخت." />
       <div className="settings-page">
         {can("wallet_settings.manage") ? <WalletSection /> : null}
         {can("payments.manage") ? <CheckoutSection /> : null}

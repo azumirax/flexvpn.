@@ -604,18 +604,28 @@ class WalletConfiguration(BaseModel):
 
 
 class CheckoutConfiguration(BaseModel):
-    """Pre-payment reading acknowledgment (F16); 0 in either field turns it off."""
+    """Pre-payment reading acknowledgment (F16): a fixed 5-second pause until the customer has
+    this many successful payments; 0 turns it off."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    acknowledgement_seconds: int = Field(default=5, strict=True, ge=0, le=60)
     acknowledgement_success_threshold: int = Field(default=2, strict=True, ge=0, le=1000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fixed_pause(cls, data: object) -> object:
+        # The pause length is fixed (owner decision); stored versions may still carry it.
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if key != "acknowledgement_seconds"}
+        return data
+
+
+ACKNOWLEDGEMENT_SECONDS = 5
 
 
 class ChatRetentionConfiguration(BaseModel):
-    """How long routine bot messages stay in a chat (spec §4.8; panel setting, stage 5E).
+    """How long routine bot messages stay in a chat (spec §4.8; Admin-only setting, stage 5E).
 
-    Same bounds as the environment settings, all below Telegram's 48-hour deletion window. An
-    explicitly set environment value still wins (spec §6.3); the defaults equal `Settings`.
+    All bounds stay below Telegram's 48-hour deletion window.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)

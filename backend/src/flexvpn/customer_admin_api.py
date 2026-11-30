@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -197,18 +197,16 @@ def support(
 
 
 @router.get("/chat-retention")
-def chat_retention_settings(
-    request: Request, session: Database, actor: CurrentAdmin
-) -> dict[str, object]:
-    """Stage 5E: the retention in force, its source per value and the published panel values."""
+def chat_retention_settings(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    """Stage 5E: the retention in force and the published panel values."""
+    from dataclasses import asdict
+
     from flexvpn.chat_retention import effective_policy
 
     require_admin_permission(session, actor, PermissionCode.NOTIFICATION_SETTINGS_READ)
-    policy, sources = effective_policy(session, request.app.state.settings)
     row = controls.latest_configuration(session, "chat_retention")
     return {
-        "effective": {name: getattr(policy, name) for name in sources},
-        "sources": sources,
+        "effective": asdict(effective_policy(session)),
         "panel": row.settings if row else None,
         "revision": str(row.id) if row else None,
         "limits": {

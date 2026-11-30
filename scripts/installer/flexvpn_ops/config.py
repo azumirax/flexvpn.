@@ -418,7 +418,7 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
         origin, key, _ = PASARGUARD_SLOTS[slot]
         provider_env |= {origin: "${" + origin + "}", key: "${" + key + "}"}
     has_ops = compose_defines(instance.app_dir, "ops")
-    mutations = {"FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"}
+    mutations = {"FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-auto}"}
     lifetime = env_values.get("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS") or "600"
     per_service: dict[str, dict[str, str]] = {
         "migrate": {},

@@ -8,11 +8,13 @@ rows: outbox claims (leases, fencing tokens) and due `provider_polls`; per-subsc
 advisory mutexes and the operation state machine still prevent duplicate writes during
 failover. NOTIFY only shortens the wait; a 5-second sweep recovers anything missed.
 
-FLEXVPN_PROVIDER_MUTATIONS_ENABLED=1 is required for provider-writing work; read-only
-status polls, customer-requested refreshes and the bounded compatibility checks (Issue #83:
-one connection at a time, at most every COMPAT_SWEEP seconds) run regardless. If the control
-connection is lost, no new work starts; in-flight jobs finish under their own locks and the process
-exits so the container restarts and re-acquires (or waits for) the lock.
+Provider-writing work starts automatically once the panel taking new services is ready (its
+key is configured, its last compatibility check succeeded and its groups were synchronized).
+FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0 is the operator's emergency stop and always wins; =1 forces
+writes on. Read-only status polls, customer-requested refreshes and the bounded compatibility
+checks (Issue #83: one connection at a time, at most every COMPAT_SWEEP seconds) run regardless.
+If the control connection is lost, no new work starts; in-flight jobs finish under their own locks
+and the process exits so the container restarts and re-acquires (or waits for) the lock.
 """
 
 import asyncio
@@ -55,6 +57,8 @@ PROVIDER_JOBS = 4
 POLL_JOBS = 4
 DRAIN_SECONDS = 25.0
 COMPAT_SWEEP = 60.0
+# Automatic mode re-reads provider readiness at most this often.
+READY_CHECK_SECONDS = 30.0
 
 Handler = Callable[[Engine, Claim, provisioning.AdapterFactory], Awaitable[None]]
 # Highest priority first: accepted purchases, then trials/admin services/rotations/renewals,
@@ -77,8 +81,41 @@ WORK_CLASSES: tuple[tuple[timedelta, tuple[str, ...], bool, Handler], ...] = (
 )
 
 
-def mutations_enabled() -> bool:
-    return os.environ.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1"
+def mutations_enabled() -> bool | None:
+    """False: emergency stop (0). True: forced on (1). None: automatic (unset or anything else)."""
+    value = os.environ.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED", "").strip()
+    return {"0": False, "1": True}.get(value)
+
+
+def writes_ready(engine: Engine) -> bool:
+    """Automatic mode: the enabled connection taking new services has its key configured, a
+    completed compatibility check without error for its current origin and slot, and a
+    successful group synchronization. Per-write gates (restricted capabilities, presale
+    checks) still apply to every operation."""
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from flexvpn.models import ProviderCompatibility, ProviderConnection
+
+    with Session(engine) as session:
+        row = session.execute(
+            select(ProviderConnection, ProviderCompatibility)
+            .join(
+                ProviderCompatibility,
+                ProviderCompatibility.connection_id == ProviderConnection.id,
+            )
+            .where(ProviderConnection.enabled, ProviderConnection.new_services)
+        ).first()
+    if row is None:
+        return False
+    connection, check = row
+    return bool(
+        provisioning.slot_configured(connection.secret_ref)
+        and (check.endpoint, check.secret_ref) == (connection.endpoint, connection.secret_ref)
+        and check.completed_at is not None
+        and check.last_error_code is None
+        and check.group_sync_success_at is not None
+    )
 
 
 class Clients:
@@ -109,17 +146,27 @@ class Executor:
         engine: Engine,
         factory: provisioning.AdapterFactory,
         *,
-        mutations: bool,
+        mutations: bool | None,
         provider_jobs: int = PROVIDER_JOBS,
         poll_jobs: int = POLL_JOBS,
     ) -> None:
-        self.engine, self.factory, self.mutations = engine, factory, mutations
+        self.engine, self.factory, self.switch = engine, factory, mutations
         self.provider_jobs, self.poll_jobs = provider_jobs, poll_jobs
+        self._ready, self._ready_at = False, -READY_CHECK_SECONDS
         self.wake = asyncio.Event()
         self._provider: set[asyncio.Task[None]] = set()
         self._polls: dict[UUID, asyncio.Task[None]] = {}
         self._compat: asyncio.Task[None] | None = None
         self._compat_due_at = 0.0
+
+    async def mutations(self) -> bool:
+        """The operator switch, else automatic readiness (re-read at most every 30 seconds)."""
+        if self.switch is not None:
+            return self.switch
+        if time.monotonic() - self._ready_at >= READY_CHECK_SECONDS:
+            self._ready = await asyncio.to_thread(writes_ready, self.engine)
+            self._ready_at = time.monotonic()
+        return self._ready
 
     async def _check(self, connection_id: UUID) -> None:
         try:
@@ -222,7 +269,7 @@ class Executor:
         if not active():
             return 0
         free = self.provider_jobs - len(self._provider)
-        if self.mutations and free > 0:
+        if free > 0 and await self.mutations():
             for claim, handler in await asyncio.to_thread(self._claims, free):
                 if not active():
                     await release(claim)
@@ -308,7 +355,7 @@ async def run(
     engine: Engine,
     factory: provisioning.AdapterFactory,
     *,
-    mutations: bool,
+    mutations: bool | None,
     stopping: asyncio.Event,
     sweep_seconds: float = SWEEP_SECONDS,
 ) -> int:
@@ -319,8 +366,8 @@ async def run(
     executor = Executor(engine, factory, mutations=mutations)
     listener = asyncio.create_task(pg_wakeup.listen(control, CHANNEL, executor.wake))
     stop_wait = asyncio.create_task(stopping.wait())
-    if not mutations:
-        logger.warning("provider mutations disabled; running read-only status polls only")
+    if mutations is False:
+        logger.warning("provider mutations stopped; running read-only status polls only")
     status = 0
     try:
         while not stopping.is_set():

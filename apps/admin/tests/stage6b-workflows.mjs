@@ -176,15 +176,13 @@ await check("G13 gifts: list, detail links, purchaser deep link and RBAC route",
   await support.close();
 });
 
-await check("5E chat retention: environment value locked, minutes within limits, exact payload", async () => {
+await check("5E chat retention: minutes within limits, saved directly, exact payload", async () => {
   const tab = await open(desk, "/bot-settings", errors);
   const short = tab.getByRole("textbox", { name: "پیام‌های کوتاه (دقیقه)" });
-  assert.ok(await tab.getByRole("textbox", { name: "پیام‌های وضعیت (دقیقه)" }).isDisabled(), "environment value is not editable");
   await short.fill("90");
   await tab.getByText("باید بین", { exact: false }).waitFor();
   await short.fill("15");
-  await tab.getByRole("button", { name: "بررسی و ذخیره" }).click();
-  await dialog(tab).getByRole("button", { name: "ذخیره" }).click();
+  await tab.getByRole("button", { name: "ذخیره" }).click();
   await tab.waitForTimeout(500);
   assert.deepEqual(lastPost("chat-retention").body, { short_seconds: 900, status_seconds: 10800, rejection_seconds: 7200 });
   await tab.close();

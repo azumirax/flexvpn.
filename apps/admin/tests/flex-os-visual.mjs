@@ -133,7 +133,7 @@ const routes = (role, url) => {
   if (path === "catalog/categories") return [{ id: UUID(39), name: "ویژه", description: "پلن‌های پرسرعت با پشتیبانی اولویت‌دار", display_order: 1, state: "available" }, { id: UUID(38), name: "اقتصادی", description: null, display_order: 2, state: "disabled" }];
   if (/^catalog\/categories\/[^/]+\/products$/.test(path)) return [{ id: UUID(40), name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت", state: "available" }];
   if (path === "customer-controls/configuration/wallet") return { topup_enabled: true, topup_min_rial: 100_000, topup_max_rial: 50_000_000, topup_presets_rial: [1_000_000, 5_000_000], bonus_enabled: false, bonus_tiers: [], bonus_expiry_days: null };
-  if (path === "customer-controls/configuration/checkout") return { acknowledgement_seconds: 5, acknowledgement_success_threshold: 3 };
+  if (path === "customer-controls/configuration/checkout") return { acknowledgement_success_threshold: 3 };
   if (path === "wallet-topups") return [{ id: UUID(97), customer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), amount_rial: 1_000_000, bonus_rate_bps: 0, bonus_rial: 0, status: "pending", payment_state: "awaiting_evidence", created_at: iso(15) }];
   if (path === "wallet-transfers") return [{ id: UUID(98), sender: customer(1, "Ali_Rezaei_Very_Long_Username_32"), recipient: customer(2, null), amount_rial: 500_000, created_at: iso(60), reversed_at: null, reversal_reason: null }];
   if (path === "providers/operations") return q.get("status") === "uncertain" ? [{ id: UUID(87), subscription_id: UUID(21), business_key: UUID(88), term_id: UUID(89), operation_type: "renew", status: "uncertain", created_at: iso(40), started_at: iso(40), completed_at: null, evidence_ref: null, error_code: "provider.timeout" }] : [];

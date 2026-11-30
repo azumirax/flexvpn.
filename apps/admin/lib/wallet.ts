@@ -112,17 +112,15 @@ export function bonusPreview(settings: WalletSettings, amountRial: number): numb
   return tier.max_bonus_rial === null ? bonus : Math.min(bonus, tier.max_bonus_rial);
 }
 
+// The reading pause is a fixed 5 seconds; only how many successful payments keep it is a setting.
 export interface CheckoutSettings {
-  acknowledgement_seconds: number;
   acknowledgement_success_threshold: number;
 }
 
-export function buildCheckout(seconds: string, threshold: string): { ok: true; payload: CheckoutSettings } | { ok: false; error: string } {
-  const s = seconds.trim() === "0" ? 0 : positiveInt(seconds, 60);
+export function buildCheckout(threshold: string): { ok: true; payload: CheckoutSettings } | { ok: false; error: string } {
   const t = threshold.trim() === "0" ? 0 : positiveInt(threshold, 1000);
-  if (s === null) return { ok: false, error: "مدت مکث باید بین 0 تا 60 ثانیه باشد." };
   if (t === null) return { ok: false, error: "تعداد پرداخت موفق باید بین 0 تا 1000 باشد." };
-  return { ok: true, payload: { acknowledgement_seconds: s, acknowledgement_success_threshold: t } };
+  return { ok: true, payload: { acknowledgement_success_threshold: t } };
 }
 
 export const TOPUP_STATUS: Record<string, string> = {

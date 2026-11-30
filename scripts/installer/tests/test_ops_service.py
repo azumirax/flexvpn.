@@ -34,7 +34,7 @@ def test_override_gives_ops_the_mutation_switch_and_keeps_it_off_the_worker(inst
     values["PASARGUARD_E2_TEST_API_KEY"] = "key-for-tests-only"
     text = config.render_override(instance, values)
     ops = block(text, "ops")
-    assert 'FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"' in ops
+    assert 'FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-auto}"' in ops
     assert "PASARGUARD_E2_TEST_API_KEY" in ops and "restart: unless-stopped" in ops
     assert "flexvpn-demo-backend" in ops and "io.flexvpn.instance-id" in ops
     worker = text[text.index("\n  worker:\n") : text.index("\n  ops:\n")]
@@ -178,3 +178,10 @@ def test_effective_configuration_runs_one_executor_with_the_instance_secrets(tmp
     assert legacy["FLEXVPN_DATABASE_URL"] == f"postgresql+psycopg://flexvpn:{'c' * 48}@db:5432/flexvpn"
     assert legacy["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] == "1"
     assert legacy["PASARGUARD_E2_TEST_API_KEY"] == "key-for-tests-only"
+
+
+def test_provider_mutation_modes_default_to_automatic() -> None:
+    from flexvpn_ops.cli import mutation_mode
+
+    assert mutation_mode(None) == mutation_mode("auto") == "automatic"
+    assert mutation_mode("0").startswith("STOPPED") and mutation_mode("1") == "always on"

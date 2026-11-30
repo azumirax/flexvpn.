@@ -88,23 +88,14 @@ TERMINAL = ("deleted", "disarmed", "expired", "failed")
 
 @dataclass(frozen=True)
 class Policy:
-    """Defaults equal `Settings` (owner decision 2026-11-02: STATUS 3 h, rejection 1 h).
-
-    A configured value always wins; rows already tracked keep the `delete_after` they were
-    given, so a changed setting applies only to messages delivered afterwards.
+    """Defaults (owner decision 2026-11-02: STATUS 3 h, rejection 1 h); the Admin setting
+    replaces them. Rows already tracked keep the `delete_after` they were given, so a changed
+    setting applies only to messages delivered afterwards.
     """
 
     short_seconds: int = 600
     status_seconds: int = 10_800
     rejection_seconds: int = 3_600
-
-    @classmethod
-    def from_settings(cls, settings: Any) -> Policy:
-        return cls(
-            settings.chat_short_retention_seconds,
-            settings.chat_status_retention_seconds,
-            settings.chat_rejection_retention_seconds,
-        )
 
     def delay(self, retention: Retention) -> timedelta | None:
         """Time before deletion; None = keep (KEEP) or until replaced (REPLACED)."""
@@ -123,55 +114,33 @@ class RetentionPolicy(Protocol):
     def delay(self, retention: Retention) -> timedelta | None: ...
 
 
-# Panel field -> environment setting (stage 5E, spec §6.3).
-SETTING_FIELDS = {
-    "short_seconds": "chat_short_retention_seconds",
-    "status_seconds": "chat_status_retention_seconds",
-    "rejection_seconds": "chat_rejection_retention_seconds",
-}
-
-
-def effective_policy(session: Session, settings: Any) -> tuple[Policy, dict[str, str]]:
-    """The retention in force and where each value comes from (spec §6.3).
-
-    Precedence per value: an explicitly set environment variable, then the latest published
-    panel configuration, then the default. Changes apply only to messages delivered afterwards.
-    """
-    from flexvpn.customer_controls import latest_configuration
+def effective_policy(session: Session) -> Policy:
+    """The retention in force: the latest published Admin setting, else the defaults."""
+    from flexvpn.customer_controls import ChatRetentionConfiguration, latest_configuration
 
     row = latest_configuration(session, "chat_retention")
-    panel = row.settings if row else {}
-    default = Policy()
-    explicit: set[str] = set(getattr(settings, "model_fields_set", set()))
-    values: dict[str, int] = {}
-    sources: dict[str, str] = {}
-    for name, setting in SETTING_FIELDS.items():
-        if setting in explicit:
-            values[name], sources[name] = int(getattr(settings, setting)), "environment"
-        elif name in panel:
-            values[name], sources[name] = int(str(panel[name])), "panel"
-        else:
-            values[name], sources[name] = int(getattr(default, name)), "default"
-    return Policy(**values), sources
+    if row is None:
+        return Policy()
+    return Policy(**ChatRetentionConfiguration.model_validate(row.settings).model_dump())
 
 
 class LivePolicy:
     """The bot process's retention, refreshed from the database without a restart (5E).
 
-    `delay` never does I/O: it reads the last refreshed policy. Until the first refresh it uses
-    the environment and the defaults, as before.
+    `delay` never does I/O: it reads the last refreshed policy (the defaults until the first
+    refresh).
     """
 
-    def __init__(self, engine: Engine, settings: Any, *, interval: float = 60.0) -> None:
-        self.engine, self.settings, self.interval = engine, settings, interval
-        self.current = Policy.from_settings(settings)
+    def __init__(self, engine: Engine, *, interval: float = 60.0) -> None:
+        self.engine, self.interval = engine, interval
+        self.current = Policy()
 
     def delay(self, retention: Retention) -> timedelta | None:
         return self.current.delay(retention)
 
     def refresh(self) -> Policy:
         with Session(self.engine) as session:
-            self.current = effective_policy(session, self.settings)[0]
+            self.current = effective_policy(session)
         return self.current
 
     async def run_forever(self) -> None:

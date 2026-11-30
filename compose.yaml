@@ -94,7 +94,7 @@ services:
     command: ["python", "-m", "flexvpn.ops"]
     environment:
       <<: *backend-env
-      FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-0}"
+      FLEXVPN_PROVIDER_MUTATIONS_ENABLED: "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-auto}"
       PASARGUARD_E2_TEST_PANEL_ORIGIN: "${PASARGUARD_E2_TEST_PANEL_ORIGIN:-}"
       PASARGUARD_E2_TEST_API_KEY: "${PASARGUARD_E2_TEST_API_KEY:-}"
       # Issue #78: secret slots 2 and 3 for further PasarGuard panels (one per panel).

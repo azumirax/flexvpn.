@@ -38,16 +38,18 @@ def _receipt(browser, credential, path="/customer/payment/receipt", idem=None):
 
 
 def test_receipt_requires_server_timed_acknowledgement(
-    engine, setup, data, phase2_owner, bootstrap_config, payment_browser
+    engine, setup, data, phase2_owner, bootstrap_config, payment_browser, monkeypatch
 ):
+    from flexvpn import checkout_experience
+
+    # The pause is a fixed 5 seconds; shortened here so the test does not sleep that long.
+    monkeypatch.setattr(checkout_experience, "ACKNOWLEDGEMENT_SECONDS", 1)
     with Session(engine) as session, session.begin():
         save_configuration(
             session,
             phase2_owner.principal,
             key="ack",
-            data=CheckoutConfiguration(
-                acknowledgement_seconds=1, acknowledgement_success_threshold=2
-            ),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=2),
         )
         _, payment = attempt(session, data)
     credential = exchange(payment_browser, bootstrap_config, payment.public_token).json()[
@@ -153,7 +155,7 @@ def test_topup_checkout_purpose_and_admin_review_queue(
             session,
             phase2_owner.principal,
             key="no-ack",
-            data=CheckoutConfiguration(acknowledgement_seconds=0),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=0),
         )
     topup, view = topup_attempt(engine, data.actor, 100_000 * 10)
     credential = exchange(payment_browser, bootstrap_config, view.public_token).json()["credential"]
@@ -198,7 +200,7 @@ def test_wallet_settings_permissions_validation_and_audit(engine, admin_client):
     checkout = admin_client.post(
         "/admin/customer-controls/checkout",
         headers=key(),
-        json={"acknowledgement_seconds": 5, "acknowledgement_success_threshold": 3},
+        json={"acknowledgement_success_threshold": 3},
     )
     assert checkout.status_code == 200
     # Without the dedicated permission an admin can neither read nor change wallet rules.
