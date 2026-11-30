@@ -128,7 +128,6 @@ def build_runtime(
     domain = BotDomain(
         engine, config, readiness=dependency_probe(engine, settings.redis_url.get_secret_value())
     )
-    domain.rich_default_new_customers = settings.telegram_rich_default_new_customers
     # P5 chat hygiene: routine messages are deleted durably by this bot (it owns the token).
     # Stage 5E: panel-managed retention (explicit environment value first), refreshed live.
     policy = LivePolicy(engine)

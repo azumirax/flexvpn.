@@ -19,7 +19,6 @@ from flexvpn.telegram_bot.guides import (
     guide_platforms,
 )
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.preferences import modes
 from flexvpn.telegram_bot.routers.common import (
     MAIN_MENU_EMOJI_KEYS,
     ensure_current_membership,
@@ -39,7 +38,7 @@ from flexvpn.telegram_bot.wallet_domain import joined_text
 router = Router(name="customer")
 
 
-def account_view(summary: object, *, rich: bool, notice: str | None = None) -> p.Screen:
+def account_view(summary: object) -> p.Screen:
     from flexvpn.customer_wallet import AccountSummary
 
     assert isinstance(summary, AccountSummary)
@@ -68,14 +67,6 @@ def account_view(summary: object, *, rich: bool, notice: str | None = None) -> p
             p.Field("تراکنش‌ها", summary.transactions),
             p.Field("زیرمجموعه‌ها", summary.referrals),
         ),
-        p.note(
-            notice
-            or (
-                "نمایش: پیشرفته (Rich) — بازگشت با /classic"
-                if rich
-                else "نمایش: کلاسیک — برای نمایش پیشرفته /rich"
-            )
-        ),
     )
 
 
@@ -101,10 +92,8 @@ async def account_screen(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     presentation: p.Presentation | None = None,
-    notice: str | None = None,
 ) -> None:
     summary = await asyncio.to_thread(bot_domain.account_summary, customer)
-    rich = presentation is not None and await presentation.rich()
     rows = [
         # Owner clarification (2026-11-08, #86): the ID itself is the one-tap copy control —
         # Telegram's native copy_text with the exact digits as label and clipboard value. Older
@@ -131,46 +120,13 @@ async def account_screen(
             if policies[key]
         ]
     )
-    rows.append(
-        [
-            button("نمایش کلاسیک", callback_data="pref:classic", icon="settings")
-            if rich
-            else button("نمایش پیشرفته (Rich)", callback_data="pref:rich", icon="star")
-        ]
-    )
-    view = account_view(summary, rich=rich, notice=notice)
+    view = account_view(summary)
     await edit_or_send(
         callback,
         view.html(),
         keyboard(add_navigation(rows, Navigation(2, "menu:more"))),
-        rich=view if rich else None,
+        rich=await p.rich_form(presentation, view),
     )
-
-
-@router.callback_query(F.data.in_({"pref:rich", "pref:classic"}))
-async def presentation_toggle(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    presentation: p.Presentation | None = None,
-) -> None:
-    """Opt in or out from the account screen; /rich and /classic do the same by message."""
-    if presentation is None or presentation.telegram_id is None:
-        await answer(callback, "این تنظیم فعلاً در دسترس نیست.", show_alert=True)
-        return
-    rich = callback.data == "pref:rich"
-    await modes.set(bot_domain.engine, customer.user_id, presentation.telegram_id, rich)
-    await account_screen(callback, customer, bot_domain, presentation)
-    if rich and modes.blocked(presentation.telegram_id):
-        # Telegram refused the Rich screen; the classic one was shown instead. Stay classic.
-        await modes.set(bot_domain.engine, customer.user_id, presentation.telegram_id, False)
-        await account_screen(
-            callback,
-            customer,
-            bot_domain,
-            presentation,
-            notice="تلگرام نمایش پیشرفته را برای این گفت‌وگو نپذیرفت؛ نمایش کلاسیک فعال ماند.",
-        )
 
 
 @router.callback_query(F.data.in_({"account:terms", "account:privacy"}))

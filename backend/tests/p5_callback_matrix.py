@@ -24,9 +24,6 @@ start|membership_recheck|membership:recheck|-|nav|-|rerender|test_phase4a_bot
 start|home|nav:home|M|nav|-|rerender|test_phase4a_bot,test_p5_bot_flows
 start|maintenance_recheck|maintenance:recheck|-|nav|-|rerender|test_phase5b2b_communications
 start|command_start|/start|C|nav|-|rerender|test_phase4a_bot
-start|rich_on|/rich|C|write|-|rerender|test_p2_telegram_ux
-start|rich_off|/classic|C|write|-|rerender|test_p2_telegram_ux
-start|rich_preview_choice|richpv:ok / richpv:classic|C|write|-|rerender|test_stage55_bot_ux
 start|command_cancel|/cancel|-|state|-|rerender|test_p5_bot_flows
 start|typed_cancel|لغو / انصراف (in a step)|-|state|-|rerender|test_p5_bot_flows
 start|other_command_in_flow|/<other> (in a step)|-|state|-|rerender|test_p5_bot_flows
@@ -103,7 +100,6 @@ history|attempts|oh-p:|C|read|-|alert|test_customer_history
 history|payment_support|oh-s:|C|state|-|alert|test_customer_history
 customer|more_screen|menu:more|C|read|-|rerender|test_stage55_bot_ux
 customer|account_screen|menu:account|C|read|-|rerender|test_phase4a_bot
-customer|presentation_toggle|pref:rich / pref:classic|C|write|-|rerender|test_p2_telegram_ux
 customer|account_policy|account:terms / account:privacy|C|read|-|rerender|test_phase4a_bot
 customer|account_copy_fallback|account:copy|-|nav|-|alert|test_phase4a_bot
 customer|referral_screen|menu:referrals|C|read|-|rerender|test_phase4a_bot

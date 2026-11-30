@@ -34,13 +34,11 @@ from flexvpn.models import (
     TelegramPresentationPreference,
 )
 from flexvpn.outbox import enqueue
-from flexvpn.telegram_bot import preferences
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
 from flexvpn.telegram_bot.domain import BotDomain, DashboardView, ServiceView
-from flexvpn.telegram_bot.preferences import modes
-from flexvpn.telegram_bot.routers import common, customer, services, start
+from flexvpn.telegram_bot.routers import common, customer, services
 from flexvpn.telegram_bot.routers.common import (
     MAIN_MENU_EMOJI_KEYS,
     home_caption,
@@ -185,11 +183,9 @@ def _screens():
         987654321, "user", datetime(2026, 1, 1, tzinfo=UTC), 1_234_565, 2, 3, 1, 1, 4
     )
     return [
-        customer.account_view(summary, rich=False),
+        customer.account_view(summary),
         services.service_view(_service()),
         services.service_view(_service(state="expired", renewal_closed=True)),
-        start.RICH_PREVIEW,
-        start.RICH_DEMO,
         p.screen(p.Title("info", "عنوان"), p.Rule(), p.line("متن"), p.Section(None, "بخش")),
     ]
 
@@ -235,7 +231,7 @@ def test_numeric_id_is_copyable_code_and_its_own_copy_button(monkeypatch):
     assert len(copy) == 1
     assert copy[0].copy_text.text == "987654321" and _plain(copy[0].text) == "987654321"
     # Rich: the ID is a code run in its own paragraph, outside the table.
-    rich = customer.account_view(summary, rich=True).rich()
+    rich = customer.account_view(summary).rich()
     paragraph = next(block for block in rich.blocks if block.type == "paragraph")
     codes = [part for part in paragraph.text if getattr(part, "type", None) == "code"]
     assert [part.text for part in codes] == ["987654321"]
@@ -305,7 +301,7 @@ def test_active_service_prioritizes_link_and_keeps_every_action(monkeypatch):
     assert labels["لینک اتصال و QR"][1] == "primary" and labels["تمدید"][1] is None
     assert "تنظیمات سرویس" in labels and "بروزرسانی" in labels
     every = _labelled(settings)
-    for label in ("تغییر نام", "تغییر لینک", "تاریخچه", "تمدید خودکار", "کد تمدید هدیه"):
+    for label in ("تغییر لینک", "تاریخچه", "تمدید خودکار"):
         assert label in every
     assert every["حذف سرویس"][1] == "danger"
     assert [b.callback_data for b in settings][-2:][1] == "nav:home"
@@ -647,199 +643,23 @@ def test_invite_and_commission_windows_are_independent(
     assert (invite.item_count, commission.item_count, commission.total_rial) == (1, 1, 35000)
 
 
-# ---------------------------------------------------------------- Rich first login
+# ---------------------------------------------------------------- Rich by default
 
 
-def _message(chat_id=880001, *, rich_error=None):
-    sent = iter(range(500, 600))
-    message = MagicMock()
-    message.chat = SimpleNamespace(id=chat_id)
-    message.from_user = SimpleNamespace(id=chat_id)
-    if rich_error is None:
-        message.answer_rich = AsyncMock(
-            side_effect=lambda *a, **k: SimpleNamespace(message_id=next(sent))
-        )
-    else:
-        message.answer_rich = AsyncMock(side_effect=rich_error)
-    message.answer = AsyncMock(side_effect=lambda *a, **k: SimpleNamespace(message_id=next(sent)))
-    return message
+def test_rich_is_automatic_and_a_known_classic_customer_stays_classic(engine):
+    from flexvpn.telegram_bot.preferences import modes
 
-
-def _preference(engine, user_id):
-    with Session(engine) as s:
-        return s.get(TelegramPresentationPreference, user_id)
-
-
-@pytest.fixture
-def new_customer(engine, bootstrap_config):
-    modes.clear()
-    domain = BotDomain(engine, bootstrap_config)
-    domain.rich_default_new_customers = True
-    (person,) = _people(engine, 880001)
-    yield domain, person
-    modes.clear()
-
-
-def test_rich_preview_is_sent_once_with_an_independent_classic_question(new_customer, engine):
-    domain, person = new_customer
-    message = _message()
-    run_async(start.first_login_preview(message, domain, person))
-    message.answer_rich.assert_awaited_once()
-    markup = message.answer.await_args.kwargs["reply_markup"]
-    labels = [(_plain(b.text), b.callback_data) for b in _buttons(markup)]
-    assert labels == [
-        ("نمایش درست است", "richpv:ok"),
-        ("بازگشت به حالت کلاسیک", "richpv:classic"),
-    ]
-    # The question is ordinary classic HTML, not a Rich Message.
-    assert "<b>آیا پیام نمونهٔ بالا درست نمایش داده می‌شود؟</b>" in message.answer.await_args.args[0]
-    stored = _preference(engine, person.user_id)
-    assert stored.rich_messages and stored.rich_preview_sent_at is not None
-    assert (stored.rich_preview_message_id, stored.rich_question_message_id) == (500, 501)
-    # A repeated /start, a restart (cache cleared) or another device: never again.
-    modes.clear()
-    again = _message()
-    run_async(start.first_login_preview(again, domain, person))
-    again.answer_rich.assert_not_awaited() and again.answer.assert_not_awaited()
-    assert asyncio.run(modes.rich(engine, person.user_id, 880001)) is True
-
-
-@pytest.mark.parametrize(
-    ("data", "rich", "choice"),
-    [("richpv:ok", True, "confirmed"), ("richpv:classic", False, "classic")],
-)
-def test_preview_choice_is_stored_and_cleans_up_after_the_decision(
-    new_customer, engine, monkeypatch, data, rich, choice
-):
-    domain, person = new_customer
-    run_async(start.first_login_preview(_message(), domain, person))
-    dashboard = AsyncMock()
-    monkeypatch.setattr(start, "show_dashboard", dashboard)
-    bot = SimpleNamespace(delete_message=AsyncMock())
-    question = MagicMock(spec=start.Message)
-    question.message_id = 501
-    callback = SimpleNamespace(
-        id=f"pv-{choice}",
-        data=data,
-        from_user=SimpleNamespace(id=880001),
-        message=question,
-        answer=AsyncMock(),
-    )
-    run_async(start.rich_preview_choice(callback, bot, person, domain))
-
-    async def settled():
-        await start.background.__globals__["settle"]()
-
-    run_async(settled())
-    stored = _preference(engine, person.user_id)
-    assert stored.rich_messages is rich and stored.rich_preview_choice == choice
-    # Only the sample is deleted; the question message becomes the Home screen.
-    bot.delete_message.assert_awaited_once_with(880001, 500)
-    dashboard.assert_awaited_once()
-    modes.clear()
-    assert asyncio.run(modes.rich(engine, person.user_id, 880001)) is rich
-    # A second tap is harmless: nothing left to delete, the choice stays applied.
-    callback.id = f"pv-{choice}-again"
-    run_async(start.rich_preview_choice(callback, bot, person, domain))
-    run_async(settled())
-    bot.delete_message.assert_awaited_once()
-
-
-def test_rejected_rich_preview_keeps_classic_and_sends_no_question(new_customer, engine):
-    domain, person = new_customer
-    message = _message(rich_error=bad("Bad Request: RICH_MESSAGE_INVALID"))
-    run_async(start.first_login_preview(message, domain, person))
-    message.answer.assert_not_awaited()
-    stored = _preference(engine, person.user_id)
-    assert stored.rich_messages is False and stored.rich_preview_choice == "rejected"
-    assert asyncio.run(modes.rich(engine, person.user_id, 880001)) is False
-
-
-def test_premium_emoji_rejection_is_not_a_rich_rejection(new_customer, engine):
-    domain, person = new_customer
-    message = _message()
-    sent = SimpleNamespace(message_id=600)
-    message.answer_rich = AsyncMock(side_effect=[bad("Bad Request: DOCUMENT_INVALID emoji"), sent])
-    try:
-        run_async(start.first_login_preview(message, domain, person))
-    finally:
-        p.appearance.reset()
-    assert message.answer_rich.await_count == 2
-    message.answer.assert_awaited_once()
-    assert _preference(engine, person.user_id).rich_messages is True
-
-
-def test_failed_question_never_leaves_rich_on_without_the_escape(new_customer, engine):
-    domain, person = new_customer
-    message = _message()
-    message.answer = AsyncMock(side_effect=TelegramNetworkError(method=MagicMock(), message="x"))
-    message.bot = SimpleNamespace(delete_message=AsyncMock())
-    run_async(start.first_login_preview(message, domain, person))
-    run_async(start.background.__globals__["settle"]())
-    stored = _preference(engine, person.user_id)
-    assert stored.rich_messages is False and stored.rich_preview_choice == "rejected"
-    message.bot.delete_message.assert_awaited_once_with(880001, 500)
-
-
-def test_classic_button_works_without_any_preview_record(new_customer, engine, monkeypatch):
-    domain, person = new_customer
-    monkeypatch.setattr(start, "show_dashboard", AsyncMock())
-    callback = SimpleNamespace(
-        id="pv-orphan",
-        data="richpv:classic",
-        from_user=SimpleNamespace(id=880001),
-        message=None,
-        answer=AsyncMock(),
-    )
-    run_async(start.rich_preview_choice(callback, SimpleNamespace(), person, domain))
-    assert _preference(engine, person.user_id).rich_messages is False
-
-
-def test_existing_preferences_and_rollout_switch_are_respected(new_customer, engine):
-    domain, person = new_customer
+    new, known = _people(engine, 880001, 880002)
     with Session(engine) as s, s.begin():
-        s.add(TelegramPresentationPreference(user_id=person.user_id, rich_messages=False))
-    message = _message()
-    run_async(start.first_login_preview(message, domain, person))
-    message.answer_rich.assert_not_awaited()
-    assert _preference(engine, person.user_id).rich_preview_sent_at is None
-    (other,) = _people(engine, 880002)
-    domain.rich_default_new_customers = False
-    message = _message(880002)
-    run_async(start.first_login_preview(message, domain, other))
-    message.answer_rich.assert_not_awaited()
-    assert _preference(engine, other.user_id) is None  # still classic by absence
-
-
-def test_start_shows_home_then_the_preview_only_on_first_onboarding(
-    new_customer, engine, monkeypatch
-):
-    domain, person = new_customer
-    calls: list[str] = []
-    monkeypatch.setattr(start, "ensure_current_membership", AsyncMock(return_value=True))
-    monkeypatch.setattr(
-        start, "show_dashboard", AsyncMock(side_effect=lambda *a, **k: calls.append("home"))
-    )
-    monkeypatch.setattr(
-        start, "first_login_preview", AsyncMock(side_effect=lambda *a: calls.append("preview"))
-    )
-    monkeypatch.setattr(start, "discard_input", lambda message: None)
-    message = _message()
-    message.text = "/start"
-    run_async(start.command_start(message, object(), person, domain))
-    run_async(start.command_start(message, object(), person, domain))
-    assert calls == ["home", "preview", "home"]
-
-
-def test_preview_claim_is_atomic_under_concurrency(new_customer, engine):
-    _, person = new_customer
-    from concurrent.futures import ThreadPoolExecutor
-
-    with ThreadPoolExecutor(4) as pool:
-        results = list(
-            pool.map(lambda _: preferences.claim_preview(engine, person.user_id), range(8))
-        )
-    assert results.count(True) == 1
+        # An earlier release stored «بازگشت به حالت کلاسیک» for this customer.
+        s.add(TelegramPresentationPreference(user_id=known.user_id, rich_messages=False))
+    modes.clear()
+    assert run_async(p.Presentation(engine, new.user_id, 880001).rich()) is True
+    assert run_async(p.Presentation(engine, known.user_id, 880002).rich()) is False
+    # A chat whose Telegram rejected Rich is not retried on every request.
+    modes.reject(880001)
+    assert run_async(p.Presentation(engine, new.user_id, 880001).rich()) is False
+    modes.clear()
 
 
 def test_common_dashboard_keys_include_more():
@@ -1042,140 +862,3 @@ def test_a_reclaimed_event_is_counted_once(engine, bootstrap_config, db_clock):
     run_async(delivery.deliver(engine, sender, again, delivery.BatchResult()))
     assert len(sender.sent) == 1 and sender.edits == []
     assert _notice(engine, referrer.user_id, "invite").item_count == 1
-
-
-# ---------------------------------------------------------------- Rich preview end to end (V3)
-
-
-class RecordingCleaner:
-    """Stands in for chat_retention.Cleaner: records every message it is asked to remove."""
-
-    def __init__(self):
-        self.removed: list[int] = []
-        self.shown_ids: list[int] = []
-
-    def shown(self, chat_id, message_id, retire=()):
-        self.shown_ids.append(message_id)
-        self.removed.extend(retire)
-
-    def retire(self, chat_id, message_id):
-        self.removed.append(message_id)
-
-    def later(self, chat_id, message_id, category):
-        self.removed.append(message_id)
-
-    def discard_input(self, chat_id, message_id):
-        self.removed.append(message_id)
-
-
-@pytest.mark.parametrize("cleaner", [False, True])
-def test_preview_survives_navigation_and_cleanup_until_the_decision(
-    engine, bootstrap_config, phase2_owner, fsm_storage, cleaner
-):
-    from bot_harness import Harness
-
-    from flexvpn.telegram_bot import ui
-
-    modes.clear()
-    domain = BotDomain(engine, bootstrap_config)
-    domain.rich_default_new_customers = True
-    recorder = RecordingCleaner()
-    if cleaner:
-        ui.configure_cleanup(recorder)
-    user = 880101
-
-    async def scenario():
-        h = Harness(engine, domain)
-        await h.text(user, "/start")
-        names = [c.method for c in h.session.calls]
-        assert names.count("SendRichMessage") == 1
-        rich = h.session.named("SendRichMessage")[0]
-        question = [c for c in h.session.named("SendMessage") if "richpv:ok" in str(c.params)]
-        assert len(question) == 1
-        # Home first, then the sample, then the plain question: ids grow in that order.
-        sends = [c.method for c in h.session.calls if c.method.startswith("Send")]
-        assert sends == ["SendPhoto", "SendRichMessage", "SendMessage"]
-        sample_id, question_id = 5001, 5002  # FakeSession numbers messages from 5000
-        assert "rich_message" in rich.params
-        # Ordinary use before deciding: navigation, a typed command, a repeated /start.
-        await h.press(user, "menu:services", message_id=5000)
-        await h.press(user, "nav:home", message_id=5003)
-        await h.press(user, "menu:more", message_id=5003)
-        await h.text(user, "/start")
-        removed = {c.params.get("message_id") for c in h.session.named("DeleteMessage")}
-        removed |= {
-            i for c in h.session.named("DeleteMessages") for i in c.params.get("message_ids", [])
-        }
-        disarmed = {c.params.get("message_id") for c in h.session.named("EditMessageReplyMarkup")}
-        assert not {sample_id, question_id} & (removed | disarmed | set(recorder.removed))
-        assert h.session.named("SendRichMessage").__len__() == 1  # never a second preview
-        await h.press(user, "richpv:classic", message_id=question_id)
-        deleted = {c.params.get("message_id") for c in h.session.named("DeleteMessage")}
-        assert sample_id in deleted and question_id not in deleted
-
-    try:
-        asyncio.run(scenario())
-    finally:
-        ui.configure_cleanup(None)
-        modes.clear()
-    with Session(engine) as s:
-        user_id = s.scalar(
-            select(TelegramPresentationPreference.user_id).where(
-                TelegramPresentationPreference.rich_preview_choice.is_not(None)
-            )
-        )
-        stored = s.get(TelegramPresentationPreference, user_id)
-    assert stored.rich_messages is False and stored.rich_preview_choice == "classic"
-
-
-def test_membership_recheck_shows_the_preview_on_first_onboarding(new_customer, monkeypatch):
-    domain, person = new_customer
-    calls: list[str] = []
-    monkeypatch.setattr(start, "ensure_current_membership", AsyncMock(return_value=True))
-    monkeypatch.setattr(
-        start, "show_dashboard", AsyncMock(side_effect=lambda *a, **k: calls.append("home"))
-    )
-    monkeypatch.setattr(
-        start, "first_login_preview", AsyncMock(side_effect=lambda *a: calls.append("preview"))
-    )
-    screen = MagicMock(spec=start.Message)
-    callback = SimpleNamespace(id="recheck", data="membership:recheck", message=screen)
-    run_async(start.membership_recheck(callback, object(), person, domain))
-    run_async(start.membership_recheck(callback, object(), person, domain))
-    assert calls == ["home", "preview", "home"]
-    assert start.first_login_preview.await_args.args[0] is screen
-
-
-def test_unknown_rich_method_disables_rich_everywhere_and_stays_classic(new_customer, engine):
-    from aiogram.exceptions import TelegramNotFound
-
-    domain, person = new_customer
-    message = _message(rich_error=TelegramNotFound(method=MagicMock(), message="Not Found"))
-    run_async(start.first_login_preview(message, domain, person))
-    message.answer.assert_not_awaited()
-    assert _preference(engine, person.user_id).rich_preview_choice == "rejected"
-    assert modes.blocked(123456789)  # an unknown method disables Rich for the whole process
-
-
-def test_classic_command_works_while_the_preview_is_pending(new_customer, engine, monkeypatch):
-    domain, person = new_customer
-    run_async(start.first_login_preview(_message(), domain, person))
-    monkeypatch.setattr(start, "edit_or_send", AsyncMock())
-    command = _message()
-    run_async(start.rich_off(command, person, domain))
-    assert _preference(engine, person.user_id).rich_messages is False
-    # The pending question's classic button still works afterwards and cleans up the sample.
-    monkeypatch.setattr(start, "show_dashboard", AsyncMock())
-    bot = SimpleNamespace(delete_message=AsyncMock())
-    callback = SimpleNamespace(
-        id="pv-late",
-        data="richpv:classic",
-        from_user=SimpleNamespace(id=880001),
-        message=None,
-        answer=AsyncMock(),
-    )
-    run_async(start.rich_preview_choice(callback, bot, person, domain))
-    run_async(start.background.__globals__["settle"]())
-    stored = _preference(engine, person.user_id)
-    assert stored.rich_messages is False and stored.rich_preview_choice == "classic"
-    assert {c.args[1] for c in bot.delete_message.await_args_list} == {500, 501}

@@ -45,10 +45,6 @@ class Settings(BaseSettings):
 
     # Report exports above this many rows are refused (never silently truncated).
     report_export_max_rows: int = Field(default=50_000, ge=1, le=1_000_000)
-    # Stage 5.5 (#86): genuinely new customers start in Rich mode with a one-time first-login
-    # preview (classic fallback and opt-out kept). On by owner decision in Issue #95; `false`
-    # turns it off. Existing customers' stored choices never change either way.
-    telegram_rich_default_new_customers: bool = True
     # Issue #102: bot process model (bot_plan): `auto` (usable CPUs minus one, bounded by
     # memory and the PostgreSQL connection budget), a number of workers, or `single`.
     bot_workers: str = Field(default="auto", pattern=r"^(auto|single|[0-9]{1,3})$")

@@ -358,7 +358,6 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         self.readiness = readiness
         # Stage 5.5 (#86) rollout switch: new customers start in Rich mode with a first-login
         # preview only once the operator enables it after real-device compatibility checks.
-        self.rich_default_new_customers = False
 
     def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
         with Session(self.engine) as session, session.begin():

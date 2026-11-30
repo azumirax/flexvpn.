@@ -78,8 +78,8 @@ TEXT_KEYS = {
 }
 OPAQUE_KEYS = {"callback_data", "url", "copy_text", "web_app", "login_url", "custom_emoji_id"}
 # Pressed only after everything else (`Crawl.last`): they delete or rotate the services this
-# audit inspects, switch the presentation mode or send a broadcast / execute an Admin action.
-LAST = ("svc-del-ok:", "svc-rot-ok:", "pref:", "richpv:", "adm-bco:", "qx:", "qk:")
+# audit inspects, send a broadcast / execute an Admin action.
+LAST = ("svc-del-ok:", "svc-rot-ok:", "adm-bco:", "qx:", "qk:")
 PER_SHAPE = 4
 MAX_PRESSES = 500
 # Steps that continue with buttons, not text: the flow stays open for the next presses.
@@ -539,7 +539,7 @@ def test_legacy_installation_with_the_production_guard_renders_no_internal_name(
     _legacy(engine, phase_data, phase2_owner)
     _payments(engine, setup, data)
     # Typed answers that themselves spell the name: refused or shown with the brand.
-    hostile = {"RenameService": f"تست {INTERNAL}", "AdminInput:broadcast": f"خبر {INTERNAL}"}
+    hostile = {"AdminInput:broadcast": f"خبر {INTERNAL}"}
 
     async def scenario() -> tuple[list[Crawl], list[Crawl], list[Crawl]]:
         h = Harness(engine, _domain(engine, bootstrap_config, setup))
@@ -554,9 +554,7 @@ def test_legacy_installation_with_the_production_guard_renders_no_internal_name(
     _assert_clean(customer)
     _assert_clean(payer, payer=True)
     _assert_clean(owner, admin=True)
-    refused = [v for c in customer for _, v in c.texts if "این نام قابل استفاده نیست" in v]
-    assert refused, "the hostile rename step was never exercised"
-    with Session(engine) as s:  # the hostile rename was refused, nothing stored it
+    with Session(engine) as s:  # the stored legacy label is shown clean and never rewritten
         labels = s.scalars(select(ServicePresentation.label)).all()
     assert f"تست {INTERNAL}" in labels and labels.count(f"تست {INTERNAL}") == 1
 

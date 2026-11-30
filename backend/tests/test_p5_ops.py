@@ -313,9 +313,7 @@ def test_disabled_provider_writes_still_allow_status_polls(engine, ready):
     assert panel.posts == 1
 
 
-def test_automatic_writes_need_a_ready_panel_and_the_stop_always_wins(
-    engine, ready, monkeypatch
-):
+def test_automatic_writes_need_a_ready_panel_and_the_stop_always_wins(engine, ready, monkeypatch):
     from flexvpn import provider_compatibility
     from flexvpn.models import ProviderConnection
 
