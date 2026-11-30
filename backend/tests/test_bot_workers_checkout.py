@@ -73,3 +73,67 @@ def test_a_wallet_payment_redelivered_after_a_crash_debits_once(
     assert asyncio.run(scenario()) == [1, 2]
     assert counts(engine)["service_orders"] == 1
     assert cash(engine, data) == 7  # one debit of exactly the price
+
+
+def _callback(update_id: int, data: str) -> dict:
+    return {
+        "update_id": update_id,
+        "callback_query": {
+            "id": f"cb-{update_id}",
+            "from": {"id": PAYER, "is_bot": False, "first_name": "c", "username": "u"},
+            "chat_instance": "ci",
+            "data": data,
+            "message": {
+                "message_id": 901,
+                "date": int(datetime.now(UTC).timestamp()),
+                "chat": {"id": PAYER, "type": "private"},
+                "from": BOT_USER.model_dump(mode="json", by_alias=True),
+                "text": "screen",
+            },
+        },
+    }
+
+
+def test_a_card_purchase_handled_twice_or_by_two_workers_at_once_makes_one_attempt(
+    engine, setup, data, bootstrap_config, fsm_storage, no_provider_io
+):
+    """A redelivery after a crash, and the rare overlap where a stalled worker finishes while
+    its replacement adopted the same entry: one order, one payment attempt, no hold."""
+    bot_domain = domain(engine, bootstrap_config, setup)
+
+    async def scenario() -> None:
+        h = Harness(engine, bot_domain)
+        await to_plan(h, data)
+        [card] = [d for _, d in checkout(h) if d.endswith(":n")]
+        client = Redis.from_url(REDIS_URL)
+        async for key in client.scan_iter(f"flexvpn:bot:{BOT}:*"):
+            await client.delete(key)
+        queue = Queue(client, BOT)
+        try:
+            await queue.prepare(2)
+            assert await queue.enqueue([_callback(777_101, card)], 2) == 1
+            shard = PAYER % 2
+            [entry] = await queue.read(shard, f"shard-{shard}", pending=False, block_ms=100)
+            update = Update.model_validate_json(entry.data, context={"bot": h.bot})
+            # two workers at once, then one more redelivery
+            await asyncio.gather(
+                *(h.dispatcher.feed_update(h.bot, update, bot_domain=bot_domain) for _ in range(2))
+            )
+            [again] = await queue.read(shard, f"shard-{shard}", pending=True, block_ms=100)
+            assert again.deliveries == 2
+            await h.dispatcher.feed_update(
+                h.bot,
+                Update.model_validate_json(again.data, context={"bot": h.bot}),
+                bot_domain=bot_domain,
+            )
+            await queue.done(again)
+        finally:
+            await client.aclose()
+
+    asyncio.run(scenario())
+    assert counts(engine) == {
+        "service_orders": 1,
+        "order_funding": 1,
+        "wallet_holds": 0,
+        "payment_attempts": 1,
+    }
