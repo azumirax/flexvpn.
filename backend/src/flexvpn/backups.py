@@ -1019,12 +1019,17 @@ def execute(engine: Engine, settings: Settings, run_id: UUID) -> BackupRun:
 def _retention(
     session: Session, settings: Settings, policy: BackupPolicyInput, *, keep: UUID
 ) -> None:
-    """Remove only finalized, non-emergency archives beyond the retention count."""
+    """Remove only finalized, non-emergency archives beyond the retention count. An archive
+    held by history retention (Issue #102, `retention_hold`) is neither removed nor counted."""
     _lock(session)
     rows = list(
         session.scalars(
             select(BackupRun)
-            .where(BackupRun.state == "succeeded", BackupRun.trigger != "emergency")
+            .where(
+                BackupRun.state == "succeeded",
+                BackupRun.trigger != "emergency",
+                BackupRun.retention_hold.is_(False),
+            )
             .order_by(BackupRun.finished_at.desc(), BackupRun.id.desc())
             .with_for_update()
         )

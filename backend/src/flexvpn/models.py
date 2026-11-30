@@ -12,6 +12,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -3663,6 +3664,9 @@ class BackupRun(Base):
     delivery_state: Mapped[str] = mapped_column(String(16), server_default="not_configured")
     delivery_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Issue #102: the backup that guards the history-retention backlog is never removed by
+    # automatic backup retention while this is set (data_retention clears it).
+    retention_hold: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class MediaAsset(Base):
@@ -3909,3 +3913,27 @@ class BotProfileSync(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class DataRetentionState(Base):
+    """Issue #102: when history retention was installed and the backlog's guarding backup."""
+
+    __tablename__ = "data_retention_state"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_data_retention_single"),)
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    installed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+    backlog_backup_id: Mapped[UUID | None] = mapped_column(ForeignKey("backup_runs.id"))
+    backlog_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    backlog_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_result: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+
+
+# Issue #102 (0044): the reference checks and foreign keys that history retention touches.
+Index("ix_term_usage_snapshot", SubscriptionTerm.usage_snapshot_id)
+Index("ix_rollback_usage_snapshot", RenewalRollback.usage_snapshot_id)
+Index("ix_replan_usage_snapshot", PaidRenewalReplan.usage_snapshot_id)
+Index("ix_operation_subscription", ProviderOperation.subscription_id)
+Index("ix_refund_case_subscription", RefundCase.subscription_id)

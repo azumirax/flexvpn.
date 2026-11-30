@@ -17,7 +17,7 @@ from flexvpn.models import SemanticEmoji
 from flexvpn.schema import migration_heads
 
 BEFORE = "0042_provider_compatibility"
-HEAD = "0043_stage55_bot_ux"
+HEAD = "0044_data_retention"  # the repository head (0043 is checked below)
 
 
 def config() -> Config:

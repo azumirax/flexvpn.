@@ -381,3 +381,21 @@ def test_operator_cli_verify_drill_and_stage_guards(engine, seeded, phase2_owner
         backup_cli.create_database(settings, live)  # never restore over the live database
     with Session(engine) as s:
         assert s.scalar(select(func.count()).where(BackupRun.trigger == "emergency")) == 0
+
+
+def test_a_backup_held_by_history_retention_is_neither_removed_nor_counted(
+    engine, seeded, phase2_owner, settings
+):
+    """Issue #102: the backup guarding the history-retention backlog survives backup retention
+    until data_retention releases it, and does not take a regular backup's place."""
+    policy(engine, phase2_owner, retention_count=1)
+    held = manual(engine, phase2_owner, settings)
+    with Session(engine) as s, s.begin():
+        s.get(BackupRun, held.id).retention_hold = True
+    second = manual(engine, phase2_owner, settings)
+    third = manual(engine, phase2_owner, settings)
+    with Session(engine) as s:
+        assert s.get(BackupRun, held.id).state == "succeeded"
+        assert s.get(BackupRun, second.id).state == "deleted"  # the one regular slot moved on
+        assert s.get(BackupRun, third.id).state == "succeeded"
+    assert (settings.backup_root / held.archive_name).exists()

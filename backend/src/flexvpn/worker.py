@@ -34,6 +34,8 @@ app.conf.beat_schedule = {
     "customer-operations": {"task": "flexvpn.customer_operations", "schedule": 60.0},
     "subscription-operations": {"task": "flexvpn.subscription_operations", "schedule": 60.0},
     "backup-operations": {"task": "flexvpn.backup_operations", "schedule": 60.0},
+    # Issue #102: bounded provider history and expired payment-page sessions (data_retention).
+    "data-retention": {"task": "flexvpn.data_retention", "schedule": 600.0},
 }
 
 # Liveness for the container healthcheck: refreshed whenever a task finishes (beat sends the
@@ -43,7 +45,7 @@ HEARTBEAT = Path("/tmp/flexvpn-worker-heartbeat")
 # Key 3 belongs to the `flexvpn.ops` provider executor (the pre-P5 provider task used it), so
 # alerts take key 5 and an old worker image left running cannot start provider writes.
 TASK_LOCK_CLASS = 830010
-TASK_LOCKS = {"payment": 1, "customer": 2, "backup": 4, "alerts": 5}
+TASK_LOCKS = {"payment": 1, "customer": 2, "backup": 4, "alerts": 5, "retention": 6}
 
 _engines: dict[str, Engine] = {}
 _engines_lock = threading.Lock()
@@ -174,6 +176,17 @@ def backup_operations() -> None:
     with _exclusive(engine, "backup") as acquired:
         if acquired:
             process(engine, settings, telegram_sender(settings))
+
+
+@app.task(name="flexvpn.data_retention")  # type: ignore[untyped-decorator]
+def data_retention() -> None:
+    """One bounded retention round (one instance at a time; a busy service waits a round)."""
+    from flexvpn import data_retention as retention
+
+    engine = _engine()
+    with _exclusive(engine, "retention") as acquired:
+        if acquired:
+            retention.run(engine, init_data_max_age=settings.telegram_init_data_max_age_seconds)
 
 
 @app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]

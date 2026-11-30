@@ -232,6 +232,24 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
   per-chat buckets for messages, flood waits that pause other processes' background senders,
   and one bounded retry of an interactive reply after a short 429.
 
+## Bounded history (Issue #102, migration 0044)
+
+- Each service keeps its newest provider observation and usage snapshot; older polls are
+  removed by `data_retention` (worker schedule, every 10 minutes, small per-service batches
+  inside the service's provider mutex). What may go is defined once, in the database
+  (`flexvpn_observation_deletable`, `flexvpn_usage_deletable`), and enforced again by DELETE
+  triggers that also require `flexvpn.retention = on`: rows younger than an hour, the newest
+  row, rows a foreign key or a text reference names (paid mutation results, renewal replans,
+  terms, rollbacks, subscription/operation evidence, a usage row's observation, refund
+  evidence) and the oldest never-used observation (`paid_mutations.affected_later_reenable`)
+  always stay; a service permanently removed at the provider keeps only such evidence.
+- History from before 0044 is removed only after a verified backup finished after it; that
+  backup is held from backup retention (`backup_runs.retention_hold`) until the backlog is gone
+  and 30 days have passed. `python -m flexvpn.data_retention --dry-run` counts one round.
+- Expired payment-page sessions go once initData's maximum age plus 30 minutes has passed;
+  each payment attempt keeps its first session, which payment attribution reads as proof that
+  the card and amount were shown (`payments.unpaid_engaged`).
+
 ## Phase 4-B notifications, support and service lifecycle
 
 - **Delivery** reuses the transactional outbox. The bot process (the supervisor in the
