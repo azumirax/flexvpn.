@@ -142,7 +142,7 @@ export function AlertThresholds() {
               ذخیرهٔ فعلی: مصرف {load.data.settings.usage.filter((t) => t.enabled).map((t) => `${t.percentage.toLocaleString("fa-IR-u-nu-latn")}٪`).join("، ") || "—"} · زمان {load.data.settings.time.filter((t) => t.enabled).map((t) => durationLabel(t.seconds)).join("، ") || "—"}
               {load.data.version ? "" : " (پیش‌فرض سامانه)"}
             </p>
-            <p className="muted">اعلان‌های «پایان حجم» و «پایان اعتبار» همیشه ارسال می‌شوند و به این آستانه‌ها وابسته نیستند. تغییر در دورهٔ جاری فقط برای آستانه‌هایی که هنوز ارسال نشده‌اند اثر دارد.</p>
+            <p className="muted">اعلان‌های «پایان حجم» و «پایان اعتبار» به این آستانه‌ها وابسته نیستند؛ زمان آن‌ها و یادآوری‌های بعدی در برگهٔ «پایان سرویس» تنظیم می‌شود. تغییر در دورهٔ جاری فقط برای آستانه‌هایی که هنوز ارسال نشده‌اند اثر دارد.</p>
           </section>
           {problem ? <Notice>{problem}</Notice> : null}
           {notice ? <Notice tone="warn">{notice}</Notice> : null}

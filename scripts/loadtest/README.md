@@ -9,7 +9,7 @@ contacts Telegram, a PasarGuard panel or a bank. Results of the November 2026 ru
 | --- | --- |
 | `compose.bench.yaml` | Override for `compose.yaml`: project `fvbench`, loopback ports, `flexvpn_test` database, stack pinned to `BENCH_STACK_CPUS`, bot pointed at the mock Bot API. |
 | `sitecustomize.py` | Loaded by every backend process of the bench stack. It points aiogram at the mock server. With `BENCH_COUNT=1` it also counts brand_guard calls, regex searches and SQL statements. |
-| `loadgen.py` | Runs the mock Bot API and closed-loop simulated customers. Also samples per-container CPU and memory from cgroup v1. |
+| `loadgen.py` | Runs the mock Bot API and closed-loop (or, with `--rates`, open-loop) simulated customers. Also samples per-container CPU and memory from cgroup v1. |
 | `soak.py` | Long varying-load run with periodic resource, connection, Redis, disk, restart and log-error samples. |
 | `run.sh` | Restores the seeded database and an empty Redis, recreates the stack and runs `loadgen.py`. |
 | `scale_seed.py` | Grows the seeded database to more registered customers (for database-size tests). |
@@ -29,9 +29,21 @@ Each simulated customer is a closed loop. It sends `/start`, then repeats this c
 A Mini App visit is three requests to the payment app: the page, `POST /api/session` with
 signed `initData`, and `GET /api/checkout`. The app relays them to the API.
 
-Latency is measured from the moment an update is offered to the bot's `getUpdates` until the
-bot's first visible send/edit for that chat. Customers only navigate; they never confirm
-purchases, payments or other changes.
+Latency is measured from the moment an update is queued for `getUpdates` until the bot's
+first visible send/edit for that chat; the time it waited before the bot fetched it is also
+reported as `queue_wait_ms`. A reply that arrives for an update that already timed out, or
+before the bot fetched the current update, is counted in `late_replies` and never completes a
+later request; further messages for an update whose first reply already counted (e.g. the
+second message of `/start`) are reported as `extra_messages`. A request belongs to the window
+it started in: requests begun during the measurement are waited for after it ends, and warm-up
+requests are not counted. Customers only navigate; they never confirm purchases, payments or
+other changes.
+
+`--rates 5,10,20` replaces the closed loop with an open-loop arrival process: Poisson arrivals at
+each rate (requests per second) over a pool of `--pool` customers, each request given to an idle
+customer; every customer of the pool sends its first `/start` before the warm-up, never as a
+measured arrival. Arrivals do not wait for the bot, so a slow bot shows up as latency and as
+`open_loop_skipped` (arrivals that found every customer of the pool still waiting).
 
 ## Run
 

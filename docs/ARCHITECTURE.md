@@ -216,10 +216,64 @@ APPROVED / DEFERRED TO TRIAL-PROVIDER IMPLEMENTATION PHASE. The historical Phase
 allowance is not this model. Human admin options use simple Persian titles and one-sentence
 explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminology stays precise.
 
+## Bot process model (Issue #102)
+
+- `FLEXVPN_BOT_WORKERS=auto` (default) runs a supervisor and N worker processes in the bot
+  container (`bot_plan`, `bot_cluster`, `bot_queue`); `single` keeps the original process. The
+  supervisor polls `getUpdates`, queues each update in a Redis Stream of its chat's shard
+  (deduplicated by a watermark and appended in one Lua script) and confirms the offset to
+  Telegram only after `WAITAOF` reports the entry on disk. Worker `i` owns shard `i` under a
+  Redis lease, handles a chat's updates in order and acknowledges (and deletes) each one after
+  its handler; a crash redelivers rather than loses an update, and money-moving handlers are
+  idempotent by confirmation nonce or offer id. Updates failing `MAX_DELIVERIES` times go to a
+  capped dead-letter stream. Outbox delivery, the chat-cleanup executor and the heartbeat run
+  once, in the supervisor.
+- Telegram limits are shared by every process of the token (`telegram_bot.rate_limits`):
+  per-chat buckets for messages, flood waits that pause other processes' background senders,
+  and one bounded retry of an interactive reply after a short 429.
+
+## Bounded history (Issue #102, migration 0044)
+
+- Each service keeps its newest provider observation and usage snapshot; older polls are
+  removed by `data_retention` (worker schedule, every 10 minutes, small per-service batches
+  inside the service's provider mutex). What may go is defined once, in the database
+  (`flexvpn_observation_deletable`, `flexvpn_usage_deletable`), and enforced again by DELETE
+  triggers that also require `flexvpn.retention = on`: rows younger than an hour, the newest
+  row, rows a foreign key or a text reference names (paid mutation results, renewal replans,
+  terms, rollbacks, subscription/operation evidence, a usage row's observation, refund
+  evidence) and the oldest never-used observation (`paid_mutations.affected_later_reenable`)
+  always stay; a service permanently removed at the provider keeps only such evidence.
+- History from before 0044 is removed only after a verified backup finished after it; that
+  backup is held from backup retention (`backup_runs.retention_hold`) until the backlog is gone
+  and 30 days have passed. `python -m flexvpn.data_retention --dry-run` counts one round.
+- Expired payment-page sessions go once initData's maximum age plus 30 minutes has passed;
+  each payment attempt keeps its first session, which payment attribution reads as proof that
+  the card and amount were shown (`payments.unpaid_engaged`).
+
+## Ended services: reminders, then removal (Issue #102, migration 0045)
+
+- `service_end` records, once per service and entitlement cycle (`service_end_cycles`), a
+  provider-verified end of traffic or validity. The first message is the existing end notice
+  (same event and deduplication key); with the default policy a reminder follows after 3 days
+  and a removal warning after 6, each at most once, and the service is removed after 7 days.
+  Settings: `renewal_settings.ServiceEndConfiguration`, Flex OS › استودیوی اعلان‌ها › پایان سرویس.
+- A renewal, reactivation or new traffic cancels the cycle; queued messages of a cancelled cycle
+  are dropped at send time, a message more than 24 h late is skipped, and ends found later than
+  24 h (older services, long outages) get no first message and a fresh grace spread over a day.
+- Removal re-checks under the payment pipeline lock: same cycle, still ended per a provider read
+  from the last hour (else a read is requested), no open or undelivered order, refund case,
+  auto-renew decision, unresolved provider operation, restriction or sync problem. It then reuses
+  the customer deletion path (`service_revocations`, marked `automatic`, reconciled by
+  `flexvpn.ops`) with an `ENDED_REMOVED` restriction; the service leaves the customer's list
+  once the provider confirms. Orders, payments, ledger, terms and trial grants stay.
+- Every message has «خرید سرویس», which names the plan only (`endbuy:`): the plan while it is on
+  sale, else the purchase menu, also after the service is gone.
+
 ## Phase 4-B notifications, support and service lifecycle
 
-- **Delivery** reuses the transactional outbox. The bot process runs
-  `telegram_delivery.run_forever` beside polling (same token and rate budget). It claims the
+- **Delivery** reuses the transactional outbox. The bot process (the supervisor in the
+  multi-process model) runs `telegram_delivery.run_forever` beside polling (same token and
+  rate budget). It claims the
   customer/admin intents registered in `notifications.py` plus `broadcast.deliver` and
   `broadcast.expand`. `notification_deliveries` is the per-recipient ledger: a row is committed
   as `sending` before the Telegram call and `sent` only after a message ID returns. An expired

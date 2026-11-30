@@ -176,7 +176,12 @@ def _eligibility(
     restriction = session.get(SubscriptionRestriction, sub.id) if sub else None
     if sub and sub.kind != "paid":
         reason = "TRIAL"
-    elif restriction and restriction.reason in {"VOLUNTARY_DELETE", "REFUNDED", "REFUND_PENDING"}:
+    elif restriction and restriction.reason in {
+        "VOLUNTARY_DELETE",
+        "REFUNDED",
+        "REFUND_PENDING",
+        "ENDED_REMOVED",
+    }:
         reason = restriction.reason
     elif sub and term and sub.confirmed_term_id not in {None, term.id} and order.kind == "purchase":
         reason = "LATER_ENTITLEMENT"
@@ -277,6 +282,7 @@ REASONS = {
     "TIME_LIMIT": "مهلت درخواست بازپرداخت گذشته است.",
     "TRAFFIC_LIMIT": "مصرف سرویس از حد مجاز بازپرداخت بیشتر است.",
     "VOLUNTARY_DELETE": "با حذف سرویس، حق بازپرداخت از بین رفته است.",
+    "ENDED_REMOVED": "این سرویس پس از پایان حجم یا اعتبار حذف شده است.",
     "USAGE_UNVERIFIABLE": "اطلاعات مصرف قابل تأیید نیست؛ با پشتیبانی تماس بگیرید.",
 }
 

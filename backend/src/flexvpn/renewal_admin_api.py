@@ -123,6 +123,38 @@ def save_notification_settings(
     return Reference(id=renewal_settings.configure(session, actor, key=key, data=data))
 
 
+# Issue #102: what happens to a service whose traffic or validity ended (reminder times,
+# removal after the grace period, the buy button). The message texts are notification
+# templates (first: traffic_exhausted / service_expired / test_expired, then
+# service_end_reminder and service_end_final), edited in the notification studio.
+SERVICE_END_TEMPLATES = (
+    ("traffic_exhausted", "service_expired", "test_expired"),
+    ("service_end_reminder",),
+    ("service_end_final",),
+)
+
+
+@router.get("/service-end-settings")
+def service_end_settings(session: Database, actor: CurrentAdmin) -> dict[str, object]:
+    require_admin_permission(session, actor, PermissionCode.SUBSCRIPTIONS_READ)
+    revision, config = renewal_settings.current(session)
+    return {
+        "version": revision,
+        "settings": config.service_end.model_dump(),
+        "templates": [list(keys) for keys in SERVICE_END_TEMPLATES],
+    }
+
+
+@router.post("/service-end-settings", response_model=Reference)
+def save_service_end_settings(
+    data: renewal_settings.ServiceEndConfiguration,
+    key: Key,
+    session: Database,
+    actor: CurrentAdmin,
+) -> Reference:
+    return Reference(id=renewal_settings.configure(session, actor, key=key, data=data))
+
+
 def _view(sub: Subscription, pref: AutoRenewPreference) -> dict[str, object]:
     return {
         "subscription_id": sub.id,

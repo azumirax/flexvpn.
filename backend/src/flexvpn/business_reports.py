@@ -76,7 +76,7 @@ from flexvpn.models import (
 TEHRAN = ZoneInfo("Asia/Tehran")
 Rows = Select[Any]
 APPROVED_REFUND = ("BANK_PAYOUT_PENDING", "COMPLETED")
-SUSPENDED = ("REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE")
+SUSPENDED = ("REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE", "ENDED_REMOVED")
 MAX_SERIES_DAYS = 92
 MAX_SERIES_MONTHS = 24
 
@@ -1240,6 +1240,7 @@ REPORTS: dict[str, ReportSpec] = {
                         "REFUND_PENDING": "در انتظار بازپرداخت",
                         "REFUNDED": "بازپرداخت‌شده",
                         "VOLUNTARY_DELETE": "حذف‌شده",
+                        "ENDED_REMOVED": "حذف خودکار پس از پایان",
                         "ROLLBACK": "بازگشت تمدید",
                     },
                 ),

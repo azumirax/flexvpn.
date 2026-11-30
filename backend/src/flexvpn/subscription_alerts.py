@@ -3,17 +3,15 @@
 import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from sqlalchemy import String, case, cast, func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from flexvpn.models import (
     AlertDelivery,
     AutoRenewPreference,
-    OutboxEvent,
     Subscription,
     SubscriptionEvaluation,
     SubscriptionRestriction,
@@ -74,7 +72,11 @@ def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
             # Exhaustion is the most urgent notice; record the threshold without a warning.
             (silent if usage.remaining_bytes == 0 else chosen).append(("usage", max(crossed)))
         if usage.remaining_bytes == 0:
-            _notice(session, sub, term.id, "traffic_exhausted")
+            # Issue #102: the end notice is the first message of the service-end policy (same
+            # event and deduplication key as before), recorded once per cycle
+            from flexvpn import service_end
+
+            service_end.ended(session, sub, term.id, "traffic", usage.observed_at, at=now(session))
     seconds = (sub.expiry_at - now(session)).total_seconds()
     crossed_time = [t.seconds for t in config.time if t.enabled and seconds <= t.seconds]
     if crossed_time and (not time_thresholds or min(crossed_time) < min(time_thresholds)):
@@ -106,35 +108,19 @@ def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
     return len(chosen)
 
 
-def _notice(session: Session, sub: Subscription, cycle_id: UUID, kind: str) -> None:
-    """One terminal notice per entitlement cycle; a renewal starts a new cycle."""
-    session.execute(
-        insert(OutboxEvent)
-        .values(
-            id=uuid4(),
-            event_type=f"subscription.{kind}",
-            aggregate_type="subscription",
-            aggregate_id=sub.id,
-            payload={"subscription_id": str(sub.id), "cycle_id": str(cycle_id)},
-            deduplication_key=f"notice.{kind}.{cycle_id}",
-        )
-        .on_conflict_do_nothing(index_elements=["deduplication_key"])
-    )
-
-
 def expiry_notices(session: Session, *, limit: int = 200) -> int:
     """Expired paid services and TestOffers, bounded to recently elapsed validity."""
+    from flexvpn import service_end
+    from flexvpn.models import ServiceEndCycle
+
     at = now(session)
+    # Issue #102: one end per cycle (service_end_cycles); traffic that ran out earlier in the
+    # same cycle already sent its notice, so the expiry adds no second one
     pending = (
-        select(OutboxEvent.id)
+        select(ServiceEndCycle.subscription_id)
         .where(
-            OutboxEvent.deduplication_key
-            == func.concat(
-                case(
-                    (Subscription.kind == "trial", "notice.test_expired."), else_="notice.expired."
-                ),
-                cast(Subscription.confirmed_term_id, String),
-            )
+            ServiceEndCycle.subscription_id == Subscription.id,
+            ServiceEndCycle.cycle_id == Subscription.confirmed_term_id,
         )
         .exists()
     )
@@ -162,13 +148,8 @@ def expiry_notices(session: Session, *, limit: int = 200) -> int:
         )
     )
     for sub in rows:
-        assert sub.confirmed_term_id is not None
-        _notice(
-            session,
-            sub,
-            sub.confirmed_term_id,
-            "test_expired" if sub.kind == "trial" else "expired",
-        )
+        assert sub.confirmed_term_id is not None and sub.expiry_at is not None
+        service_end.ended(session, sub, sub.confirmed_term_id, "expiry", sub.expiry_at, at=at)
     return len(rows)
 
 
@@ -230,6 +211,10 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
         )
     with Session(engine) as session, session.begin():
         expiry_notices(session)
+    from flexvpn import service_end
+
+    # Issue #102: reminders, cancellations after a renewal, backlog ends and removals
+    service_end.run(engine)
     from flexvpn.auto_renew import process
     from flexvpn.provisioning import runtime_adapter
 

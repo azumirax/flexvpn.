@@ -105,8 +105,11 @@ def test_first_update_to_the_ops_release_starts_ops_with_the_worker(instance, ui
     monkeypatch.setattr(update.proxy, "ensure_access", lambda *a, **k: None)
     monkeypatch.setattr(update.backup, "create", lambda *a, **k: SimpleNamespace(id="pre"))
     monkeypatch.setattr(instance, "save", lambda: None)
+    cleanups: list[object] = []  # Issue #102: old safety copies go only after a healthy update
+    monkeypatch.setattr(update.cleanup, "after_update", lambda *a, **k: cleanups.append(k["previous_commit"]))
     plan = UpdatePlan("a" * 40, Target("b" * 40, "v9.9.9", "release"), "")
     assert update.apply(instance, compose, SimpleNamespace(), ui, plan, confirmed=True) == 0
+    assert cleanups == ["a" * 40]
     stop = next(call for call in compose.calls if call[0] == "stop")
     assert "ops" in stop  # the target release defines it; stopping all writers is complete
     started = next(call for call in compose.calls if call[0] == "start")

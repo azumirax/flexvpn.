@@ -57,7 +57,7 @@ TEMPLATES: dict[str, Template] = {
     ),
     "test_expired": Template(
         "🧪 مهلت سرویس تست «{service}» به پایان رسید.",
-        frozenset({"customer_name", "service"}),
+        frozenset({"customer_name", "service", "end_reason", "removal_in"}),
     ),
     "service_activated": Template(
         "🛡️ اولین اتصال سرویس «{service}» ثبت شد.\nاعتبار تا: {expiry}",
@@ -73,11 +73,23 @@ TEMPLATES: dict[str, Template] = {
     ),
     "traffic_exhausted": Template(
         "⚠️ حجم سرویس «{service}» به پایان رسید. برای ادامه، سرویس را تمدید کنید.",
-        frozenset({"customer_name", "service", "expiry"}),
+        frozenset({"customer_name", "service", "expiry", "end_reason", "removal_in"}),
     ),
     "service_expired": Template(
         "⚠️ اعتبار سرویس «{service}» به پایان رسید. برای ادامه، سرویس را تمدید کنید.",
-        frozenset({"customer_name", "service"}),
+        frozenset({"customer_name", "service", "end_reason", "removal_in"}),
+    ),
+    # Issue #102: the second and third messages while an ended service waits for removal
+    # ({end_reason}: «اتمام حجم» or «پایان اعتبار»; {removal_in}: time left before removal).
+    "service_end_reminder": Template(
+        "⏳ سرویس «{service}» به دلیل {end_reason} متوقف شده است.\n"
+        "هر زمان بخواهید می‌توانید سرویس جدید بخرید.",
+        frozenset({"customer_name", "service", "end_reason", "removal_in"}),
+    ),
+    "service_end_final": Template(
+        "🗑 سرویس «{service}» ({end_reason}) تا {removal_in} دیگر حذف می‌شود.\n"
+        "برای ادامه استفاده، سرویس جدید بخرید.",
+        frozenset({"customer_name", "service", "end_reason", "removal_in"}),
     ),
     "auto_renew_waiting_balance": Template(
         "💰 تمدید خودکار سرویس «{service}» به دلیل کافی نبودن موجودی کیف پول انجام نشد.\n"

@@ -4,6 +4,8 @@
 
 // ------------------------------------------------------------------ broadcasts
 
+import { containsInternalName } from "./internal-name.ts";
+
 export type Audience = "all" | "buyers";
 
 export const AUDIENCES: Record<Audience, { title: string; text: string }> = {
@@ -128,6 +130,7 @@ export const TEMPLATE_GROUPS: readonly TemplateGroup[] = [
   { key: "referrals", title: "معرفی و پورسانت" },
   { key: "support", title: "گفت‌وگوهای پشتیبانی" },
   { key: "links", title: "تغییر لینک و حذف سرویس" },
+  { key: "service_end", title: "پایان سرویس و یادآوری‌ها" },
   { key: "other", title: "سایر اعلان‌ها" },
 ];
 
@@ -144,8 +147,10 @@ export const TEMPLATE_INFO: Record<string, { group: string; title: string; help:
   service_activated: { group: "provisioning", title: "اولین اتصال", help: "وقتی اولین اتصال سرویس ثبت و اعتبار آن شروع می‌شود." },
   traffic_warning: { group: "usage", title: "هشدار مصرف حجم", help: "با رسیدن مصرف به آستانه‌های تنظیم‌شده؛ در هر دوره فقط بالاترین آستانه یک‌بار." },
   time_warning: { group: "usage", title: "هشدار زمان باقی‌مانده", help: "با رسیدن زمان باقی‌مانده به آستانه‌های تنظیم‌شده؛ فقط فوری‌ترین مورد یک‌بار." },
-  traffic_exhausted: { group: "usage", title: "پایان حجم", help: "یک‌بار در هر دوره، وقتی حجم سرویس تمام می‌شود." },
-  service_expired: { group: "usage", title: "پایان اعتبار", help: "یک‌بار در هر دوره، وقتی اعتبار زمانی سرویس تمام می‌شود." },
+  traffic_exhausted: { group: "service_end", title: "پیام اول: پایان حجم", help: "یک‌بار در هر دوره، وقتی حجم سرویس تمام می‌شود؛ زمان آن در «پایان سرویس» تنظیم می‌شود." },
+  service_expired: { group: "service_end", title: "پیام اول: پایان اعتبار", help: "یک‌بار در هر دوره، وقتی اعتبار زمانی سرویس تمام می‌شود؛ زمان آن در «پایان سرویس» تنظیم می‌شود." },
+  service_end_reminder: { group: "service_end", title: "پیام دوم: یادآوری خرید مجدد", help: "در مهلت پیش از حذف سرویس پایان‌یافته، یک‌بار در هر دوره." },
+  service_end_final: { group: "service_end", title: "پیام سوم: نزدیک بودن حذف", help: "آخرین یادآوری پیش از حذف خودکار سرویس، یک‌بار در هر دوره." },
   renewal_succeeded: { group: "renewals", title: "تمدید موفق", help: "پس از تمدید دستی موفق سرویس." },
   renewal_disabled: { group: "renewals", title: "تمدید سرویس غیرفعال", help: "تمدید ثبت شده اما سرویس تا فعال‌سازی مجاز غیرفعال می‌ماند." },
   auto_renew_succeeded: { group: "renewals", title: "تمدید خودکار موفق", help: "پس از تمدید خودکار موفق از کیف پول." },
@@ -156,7 +161,7 @@ export const TEMPLATE_INFO: Record<string, { group: string; title: string; help:
   auto_renew_sold_out: { group: "renewals", title: "ظرفیت پلن تمدید خودکار تمام شده", help: "موجودی پلن برای تمدید خودکار کافی نبود." },
   auto_renew_paused: { group: "renewals", title: "توقف تمدید خودکار توسط مدیریت", help: "وقتی مدیریت تمدید خودکار را موقتاً متوقف کرده است." },
   test_ready: { group: "trials", title: "آماده شدن سرویس تست", help: "پس از ساخت سرویس تست رایگان." },
-  test_expired: { group: "trials", title: "پایان سرویس تست", help: "وقتی مهلت سرویس تست تمام می‌شود." },
+  test_expired: { group: "service_end", title: "پیام اول: پایان سرویس تست", help: "وقتی مهلت سرویس تست تمام می‌شود؛ زمان آن در «پایان سرویس» تنظیم می‌شود." },
   gift_purchaser: { group: "gifts", title: "وضعیت هدیه برای خریدار", help: "وضعیت هدیهٔ خریداری‌شده برای فرستنده." },
   gift_recipient: { group: "gifts", title: "دریافت هدیه", help: "برای گیرندهٔ هدیه با مشخصات حجم و مدت." },
   refund_update: { group: "refunds", title: "به‌روزرسانی بازپرداخت", help: "تغییر وضعیت درخواست بازپرداخت مشتری." },
@@ -190,6 +195,8 @@ export const VARIABLE_INFO: Record<string, { title: string; sample: string }> = 
   bonus: { title: "سطر پاداش شارژ (در صورت وجود)", sample: "\n🎁 پاداش شارژ: 25,000 تومان اعتبار هدیه" },
   title: { title: "عنوان پرداخت", sample: "شارژ کیف پول" },
   reason: { title: "دلیل رد", sample: "مبلغ رسید با مبلغ سفارش یکسان نیست." },
+  end_reason: { title: "علت پایان سرویس", sample: "اتمام حجم" },
+  removal_in: { title: "زمان باقی‌مانده تا حذف", sample: "4 روز" },
 };
 
 export function templateInfo(key: string): { group: string; title: string; help: string } {
@@ -343,6 +350,53 @@ export function sortedThresholds(settings: AlertSettings): AlertSettings {
     usage: [...settings.usage].sort((a, b) => a.percentage - b.percentage),
     time: [...settings.time].sort((a, b) => b.seconds - a.seconds),
   };
+}
+
+// ------------------------------------------------------------------ service end (Issue #102)
+
+// Mirrors renewal_settings.ServiceEndConfiguration (the backend validates again).
+export interface ServiceEndSettings {
+  auto_delete_enabled: boolean;
+  retention_days: number;
+  reminders_enabled: boolean;
+  reminders: number[]; // hours after the end, in order; 0-3 messages
+  buy_button_text: string;
+}
+export const MAX_REMINDERS = 3;
+export const BUTTON_TEXT_MAX = 40;
+// The template each message uses, by position (the first has one per end reason).
+export const REMINDER_TEMPLATES: string[][] = [
+  ["traffic_exhausted", "service_expired", "test_expired"],
+  ["service_end_reminder"],
+  ["service_end_final"],
+];
+export const REMINDER_TITLES = ["پیام اول: اعلام پایان سرویس", "پیام دوم: یادآوری خرید مجدد", "پیام سوم: نزدیک بودن حذف"];
+
+export function serviceEndProblem(settings: ServiceEndSettings): string | null {
+  const days = settings.retention_days;
+  if (!Number.isInteger(days) || days < 1 || days > 90) return "مدت نگهداری باید عددی صحیح بین 1 تا 90 روز باشد.";
+  if (settings.reminders.length > MAX_REMINDERS) return "حداکثر سه پیام یادآوری مجاز است.";
+  if (settings.reminders.some((hours) => !Number.isInteger(hours) || hours < 0 || hours > 90 * 24)) return "زمان هر پیام باید تعداد ساعت صحیح پس از پایان سرویس باشد.";
+  if (settings.reminders.some((hours, index) => index > 0 && hours <= settings.reminders[index - 1])) return "زمان پیام‌ها باید به ترتیب و هر پیام بعد از پیام قبلی باشد.";
+  if (settings.auto_delete_enabled && settings.reminders.length && settings.reminders[settings.reminders.length - 1] >= days * 24) return "همهٔ پیام‌ها باید پیش از زمان حذف سرویس ارسال شوند.";
+  const text = settings.buy_button_text.trim();
+  if (!text) return "متن دکمهٔ خرید لازم است.";
+  if (settings.buy_button_text.length > BUTTON_TEXT_MAX) return "متن دکمهٔ خرید حداکثر 40 نویسه است.";
+  if (containsInternalName(settings.buy_button_text)) return "نام داخلی پروژه در متن دکمه مجاز نیست.";
+  return null;
+}
+
+// What a customer sees after a service ends, in order (preview only).
+export function serviceEndTimeline(settings: ServiceEndSettings): { at: number; label: string }[] {
+  const steps = (settings.reminders_enabled ? settings.reminders : []).map((hours, index) => ({ at: hours, label: REMINDER_TITLES[index] ?? `پیام ${index + 1}` }));
+  if (settings.auto_delete_enabled) steps.push({ at: settings.retention_days * 24, label: "حذف دائمی سرویس از پنل" });
+  return steps;
+}
+
+export function hoursLabel(hours: number): string {
+  if (hours === 0) return "همان لحظهٔ پایان";
+  if (hours % 24 === 0) return `${(hours / 24).toLocaleString("fa-IR-u-nu-latn")} روز بعد`;
+  return `${hours.toLocaleString("fa-IR-u-nu-latn")} ساعت بعد`;
 }
 
 // ------------------------------------------------------------------ support settings

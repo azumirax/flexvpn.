@@ -230,6 +230,27 @@ brand-audit exemption for visible copy.
 - Gift purchases and renewals require an existing verified recipient account, displayed verified identity and purchaser confirmation. Resolve gift renewal from the recipient's FlexVPN subscription link without exposing secret configuration; any currently available plan may be selected. Purchaser error after confirming the wrong recipient has no refund.
 - Support volume-and-duration products, reseller-specific catalogs/prices, admin-controlled discounts and stock/configuration validity.
 
+### 2.0 Owner amendment 2026-11-29 (Issue #102): ended services are reminded, then removed
+- A service whose traffic or validity ended, as verified by the provider, and that is not renewed
+  or reactivated is **removed permanently after 7 days by default** (configurable 1–90 days, or
+  off): its account is deleted at the provider through the customer-deletion executor, it leaves
+  the customer's service list once the provider confirms, polls stop and its non-evidence state
+  history is pruned. Orders, payments, ledger, terms, trial grants (repeat-test prevention) and
+  the subscription tombstone stay. A purchase afterwards creates a new service.
+- During the grace period the customer gets by default three messages, each at most once per
+  service and cycle: at the end (the existing end notice), after 3 days and after 6 days (0–3
+  messages, times and texts editable in Flex OS; every message before the removal). Every
+  message has a buy button for the same plan, or the purchase menu when it is no longer sold.
+- Never removed: a service with traffic or time left (admin disabling, a customer block, a
+  provider outage or an unknown state are not an end), or while a payment, renewal, traffic
+  purchase, refund, auto-renew decision, unresolved provider operation or sync problem is open;
+  a provider read from the last hour must confirm the end. A renewal or reactivation cancels the
+  pending reminders and removal. Ends found late (before this policy or after a long outage) get
+  no old notice and a fresh grace, spread out so nothing is removed or sent in bulk.
+- An automatic removal is not a voluntary deletion and never records a forfeited refund right.
+  This supersedes the earlier "hide only" expectation for ended services; §5 (voluntary deletion)
+  is unchanged.
+
 ### 2.1 Test Offers — backend foundation in E.1; delivery deferred to E.2
 
 The native bot entry is **🧪 دریافت کانفیگ تست**. Admin may define ANY NUMBER of test offers.

@@ -272,6 +272,29 @@ def test_error_handler_never_answers_a_callback_twice():
     )
     run(fallback.unexpected_error(failure))
     event.answer.assert_awaited_once()
+    # The alert could not show, so the chat says it: a failed tap never ends silently.
+    assert "خطای موقتی" in event.message.answer.await_args.args[0]
+
+
+def test_a_failed_tap_too_old_to_answer_is_reported_in_the_chat():
+    from aiogram.exceptions import TelegramBadRequest
+
+    from flexvpn.telegram_bot.routers import fallback
+
+    event = callback(message(photo=False), "err-old")
+    event.answer.side_effect = TelegramBadRequest(method=MagicMock(), message="query is too old")
+    failure = SimpleNamespace(
+        update=SimpleNamespace(update_id=2, callback_query=event, message=None),
+        exception=RuntimeError("x"),
+    )
+    assert run(fallback.unexpected_error(failure)) is True
+    event.message.answer.assert_awaited_once()
+
+    fresh = callback(message(photo=False), "err-fresh")
+    failure.update.callback_query = fresh
+    run(fallback.unexpected_error(failure))
+    fresh.answer.assert_awaited_once()  # the alert showed: no extra chat message
+    fresh.message.answer.assert_not_awaited()
 
 
 # -- U07/U08: Persian layout, escaping, bidi and Premium emoji ------------------------------

@@ -8,6 +8,13 @@ No release has been tagged yet.
 ## [Unreleased]
 
 ### Performance
+- Issue #102: the bot reads Home's repeated checks (customer status, configuration, wallet) once
+  per screen transaction (`transaction_memo.py`; never across a flush, rollback or commit) and
+  takes chat-retention times from the statement it already runs: 29.5 → 24.6 SQL statements
+  and 5.38 → 4.79 connection checkouts per reply. brand_guard's code/pre scan is linear in the
+  number of openers. Results: `docs/performance/ISSUE102_RESULTS_2026-11.md`.
+- Load harness: latency counts from when an update was queued, late replies are told apart from
+  extra messages, an open-loop (Poisson) mode with a primed customer pool.
 - Bot: aiogram's parametrized `Response[...]` reply models are built once per process
   (`telegram_bot/response_types.py`). Pydantic held them only weakly and rebuilt them about 14%
   of the time. Measured on 3 cores: −20% stack CPU at 10 active customers, −15.5% at 50,
@@ -47,6 +54,37 @@ No release has been tagged yet.
   22.04). The secret scan prints redacted locations.
 
 ### Added
+- Issue #102 (owner decisions 2026-11-29): a multi-process bot (`FLEXVPN_BOT_WORKERS`, default
+  `auto` = usable CPUs − 1, at least 1, bounded by memory and the PostgreSQL connection budget;
+  a number; or `single`). One receiver/supervisor confirms updates to Telegram only after Redis
+  wrote them to its append-only file; workers keep per-chat order through leases; queued
+  updates survive worker, receiver and Redis restarts and worker-count changes; streams, keys
+  and the dead-letter list are bounded. Telegram limits (private chat 1/s, group 20/min, the
+  bulk 30/s lane) are shared by every process through Redis; an interactive reply is repeated
+  once after a 429 only when `retry_after` ≤ 5 s, its screen is unchanged and no newer update
+  came from that chat.
+- Issue #102: data retention (migration `0044`, `flexvpn.data_retention` every 10 minutes):
+  provider observations and usage snapshots keep each service's latest valid state and every
+  row that evidence refers to (first connection, renewal, top-up, refund, revocation); a
+  database trigger refuses any other delete even with the retention flag set. The first backlog
+  cleanup waits for a succeeded backup, which is held for 30 days. Expired payment-page
+  sessions are removed 30 minutes after their session and `initData` age ended.
+- Issue #102: ended services (migration `0045`, spec §2.0 amendment): when traffic or validity
+  ended and the service was not renewed, up to three reminders (default at the end, day 3,
+  day 6) with a buy button, then removal through the provider after 7 days (Flex OS ›
+  Notifications › Service end: on/off, days, reminder count, times, texts, button text). Never
+  after an admin disable, a customer block, a provider error or an unknown state; stopped by
+  any renewal, payment, top-up, refund, auto-renew or open provider operation; financial
+  records and test-repeat records are kept. Services that ended before the upgrade start their
+  grace at the upgrade, spread over a day.
+- Issue #102: `flexvpn watch` (systemd timer every 5 minutes, installed by install/update):
+  owner alerts for disk use (80/90/95%), failed or stale backups, stopped or unhealthy
+  containers, restarts (3 per hour), bot heartbeat, workers and backlogs. One alert, a daily
+  reminder and one recovery message; state survives restarts and Telegram outages.
+- Issue #102: after a healthy `flexvpn update`, the 3 newest pre-update and 3 newest
+  pre-restore backups stay and older ones are removed; manual backups and those an unfinished
+  operation refers to are never removed. Old images of this instance are removed except the
+  current and previous healthy version; no global prune.
 - `docs/installation/FIRST_INSTALL_UBUNTU_24.04.fa.md`: step-by-step Persian guide for the first
   real installation (resources, DNS, firewall, anonymous clone check, every wizard question,
   health checks, PasarGuard, SMS gateway, backup, test purchase and renewal, opening sales).

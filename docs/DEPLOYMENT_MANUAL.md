@@ -146,6 +146,18 @@ curl -fsSI https://pay.<your-domain>/ | head -1
 fx logs --tail=50 bot worker ops                        # no tracebacks; bot polling started
 ```
 
+Owner alerts (Issue #102): the installer and `flexvpn update` enable a systemd timer
+(`flexvpn-watch-<instance>.timer`) that runs `sudo flexvpn watch` every 5 minutes. It messages
+only the owner, through the instance's bot: when a problem starts or gets worse, every 24 hours
+while it lasts, and once when it is resolved. It checks disk space where the application,
+Docker, PostgreSQL and the backups live (80/90/95 % by default), a failed or overdue scheduled
+backup, stopped or unhealthy containers, three or more restarts within an hour, a silent bot or
+stalled bot workers, and backlogs of the bot's update queue and of background tasks. State is
+kept in `state/watch-state.json`, so restarts never repeat an alert; during a Telegram outage the
+messages wait there. `sudo flexvpn watch --status` shows the active alerts;
+`--disk-levels 75,90,95` and `--restarts 5` change the thresholds; `--remove-timer` turns it off.
+Without systemd, run `sudo flexvpn watch` from cron every 5 minutes.
+
 ## 6. First configuration in the Admin (Flex OS)
 
 Open the Admin from the bot as the owner, then:
@@ -168,6 +180,15 @@ test node has been verified.
 
 Choose the path by what exists in the database. **A rollback never removes money that already
 moved; any restore discards everything recorded after its backup.**
+
+Rollback points kept by `flexvpn update` (Issue #102): only after the new version passed its
+health check does it remove older safety copies, keeping the 3 newest pre-update and the 3
+newest pre-restore server backups, every manual or imported backup and any backup an unfinished
+or failed operation refers to, and this instance's images of the current and the previous healthy
+version (never a global prune, never another project's image). Migrations 0044 (bounded
+history) and 0045 (ended-service removal) are additive; rolling back below 0044 keeps the rows
+retention already removed only in the pre-update backup, and 0045 refuses to downgrade once an
+automatic removal exists (restore the pre-update backup instead).
 
 Provider problems after P5 rarely need a rollback: `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0` then
 `fx up -d ops` stops PasarGuard writes (status reads continue), and `fx stop ops` pauses all

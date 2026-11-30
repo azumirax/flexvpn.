@@ -34,6 +34,7 @@ commerce|buy_menu|menu:buy|M|nav|-|rerender|test_phase4a_bot
 commerce|purchase_categories|buy:self|C|read|-|rerender|test_phase4a_bot
 commerce|purchase_plans|cat:|C|read|-|alert|test_phase4a_bot
 commerce|purchase_confirmation|plan:|C|read|-|alert|test_paid_selection
+commerce|ended_service_buy|endbuy:|M|read|-|fallback|test_service_end
 commerce|purchase_plans_from_product|plans:|C|read|-|alert|test_paid_selection
 commerce|create_purchase_order|order-new:|C|nav|-|rerender|test_stage4a_checkout
 commerce|checkout_choice|co:|M|money|key|alert|test_stage4a_checkout

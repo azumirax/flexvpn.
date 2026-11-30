@@ -20,6 +20,7 @@ from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     PaymentAttempt,
 )
+from flexvpn.transaction_memo import display_reads
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ class WalletMixin:
     def wallet_overview(self, actor: VerifiedCustomerPrincipal) -> WalletOverview:
         from flexvpn.models import TelegramIdentity
 
-        with Session(self.engine) as session:
+        with Session(self.engine) as session, display_reads(session):
             user_id = require_customer(session, actor)
             balances = {item.source.value: item for item in wallet.read_wallets(session, actor)}
             _, config = customer_wallet.wallet_configuration(session)

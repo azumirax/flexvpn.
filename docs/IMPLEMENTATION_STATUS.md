@@ -1,6 +1,39 @@
 # Implementation status
 
-## Resource use and long-term stability review (2026-11-29) — on the audit branch; not merged; not deployed
+## Issue #102: capacity, bounded growth and operations (2026-11-30) — PR open for review on the audit branch; not merged, not deployed
+
+Evidence: [performance/ISSUE102_RESULTS_2026-11.md](performance/ISSUE102_RESULTS_2026-11.md),
+harness `scripts/loadtest/`. Owner decisions 1–10 of 2026-11-29; spec §2.0 amendment (ended
+services). Migrations `0044_data_retention`, `0045_service_end`.
+- Multi-process bot (`FLEXVPN_BOT_WORKERS`; `bot_cluster.py`, `bot_queue.py`, `bot_plan.py`;
+  `tests/test_bot_workers.py`, `tests/test_bot_workers_checkout.py`): 2 workers on 3 cores serve
+  57.5 replies/s where one process saturates near 40/s; `single` keeps the original model.
+- SQL per reply −17% (`transaction_memo.py`, `tests/test_transaction_memo.py`); Telegram limits
+  shared through Redis with one bounded 429 retry (`telegram_bot/rate_limits.py`,
+  `tests/test_telegram_rate_limits.py`).
+- Bounded provider history and payment-page sessions (`data_retention.py`,
+  `tests/test_data_retention.py`): about 962k observation rows to 1,002 in the 10k-customer
+  test; evidence rows are never deleted.
+- Q45/F22: ended services get up to three reminders and are removed through the provider after
+  7 days, never while disabled by an admin, restricted, pending at the provider or still valid
+  there (`service_end.py`, `tests/test_service_end.py`); Flex OS settings under Notifications.
+- Q54/Q55: after a healthy update, 3 pre-update and 3 pre-restore backups are kept (manual and
+  in-use ones never removed), plus the current and previous healthy images
+  (`scripts/installer/tests/test_cleanup.py`); `flexvpn watch` alerts on disk, backups,
+  containers, workers and backlog (`scripts/installer/tests/test_watch.py`).
+- Review fixes (owner request of 2026-11-30): the receiver stops fetching at 10,000 queued
+  updates (Telegram keeps the rest; nothing is dropped); one receiver lease per bot guards
+  polling, layout changes and the single-process drain; a worker that cannot refresh its
+  shard lease exits before the lease can expire; the bot's connection budget is exactly what
+  `max_connections` leaves (20 of PostgreSQL's default 100); `auto` memory is the host's
+  available memory minus a quarter of its total; a failed tap whose alert cannot show is
+  reported in the chat; a stalled Redis no longer holds a reply (2 s, then in-process limits).
+- Open: about 50 ms p95 queue wait with workers; about 30 s to the first reply after the bot
+  container is killed (leases); expired services are polled until removal (item 64 replaced by
+  automatic removal; items 31/32 cancelled; item 81's hardware limit accepted, owner
+  decisions of 2026-11-30); 100k customers and other hardware not tested.
+
+## Resource use and long-term stability review (2026-11-29) — merged (PR #103, `60320f0`); not deployed
 
 Evidence: [performance/LOAD_AND_STABILITY_2026-11.md](performance/LOAD_AND_STABILITY_2026-11.md),
 harness `scripts/loadtest/`. No migration and no change to business, financial or UI behaviour;

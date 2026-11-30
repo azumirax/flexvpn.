@@ -148,6 +148,11 @@ def screen_version(message: Message) -> int:
     return int(_versions.get(_message_key(message)) or 0)
 
 
+def version_of(chat_id: object, message_id: object) -> int:
+    """The render count of one screen, by its chat and message id (rate_limits' retry)."""
+    return int(_versions.get((chat_id, message_id)) or 0)
+
+
 def _claim(message: Message, expected: int | None) -> bool:
     """Inside the chat lock: refuse a follow-up whose screen was re-rendered meanwhile."""
     key = _message_key(message)
@@ -164,12 +169,13 @@ def _message_unchanged(error: TelegramBadRequest) -> bool:
 
 async def answer(
     event: CallbackQuery, text: str | None = None, *, show_alert: bool = False
-) -> None:
-    """Answer a callback exactly once; later calls for the same callback do nothing."""
+) -> bool:
+    """Answer a callback exactly once; later calls for the same callback do nothing. True when
+    this call's answer reached Telegram."""
     key = _key(event)
     if key is not None:
         if key in _answered:
-            return
+            return False
         _answered.put(key)
     try:
         if show_alert:
@@ -179,7 +185,8 @@ async def answer(
         else:
             await event.answer()
     except TelegramBadRequest:
-        pass  # expired or already-answered query: nothing left to acknowledge
+        return False  # expired or already-answered query: nothing left to acknowledge
+    return True
 
 
 def answered(event: CallbackQuery) -> bool:

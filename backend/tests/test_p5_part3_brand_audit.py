@@ -24,6 +24,7 @@ import ast
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from flexvpn import brand_guard
 
@@ -164,12 +165,38 @@ def test_every_server_manager_telegram_message_is_neutral():
                 messages.append((path.name, text.value))
             elif isinstance(text, ast.Name) and text.id in constants:
                 messages.append((path.name, constants[text.id]))
+            elif path.name == "cli.py" and isinstance(text, ast.Name) and text.id == "text":
+                # Issue #102: `flexvpn watch` sends only watch.MESSAGES, reviewed below
+                messages.append(("watch", None))
             else:  # a computed text must be reviewed and added to this audit
                 raise AssertionError(f"{path.name}:{node.lineno}: unreviewed Telegram text")
-    assert {name for name, _ in messages} == {"cli.py", "install.py"}
-    assert len(messages) == 3  # owner test message, switch-bot test, installation test
+    assert {name for name, _ in messages} == {"cli.py", "install.py", "watch"}
+    assert len(messages) == 4  # owner test message, switch-bot test, installation test, watch
     for name, text in messages:
-        assert not brand_guard.contains_internal(text, strict=True), (name, text)
+        assert text is None or not brand_guard.contains_internal(text, strict=True), (name, text)
+    watch = _watch_module()
+    samples = {
+        "used": 91, "label": "backups", "free": "1.0", "name": "worker", "state": "exited",
+        "count": 3, "age": "never", "minutes": 15, "depth": 9, "wait": 5, "text": "x",
+    }  # fmt: skip
+    for key, template in watch.MESSAGES.items():
+        assert not brand_guard.contains_internal(template.format(**samples), strict=True), key
+    for label in watch.DISK_LABELS:
+        assert not brand_guard.contains_internal(label, strict=True), label
+    # the server label falls back to a neutral one when the instance name is not neutral
+    named = SimpleNamespace(name="Flex" + "VPN")
+    assert watch.server_label(named) == "this server"
+
+
+def _watch_module():  # type: ignore[no-untyped-def]
+    import importlib
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts/installer"))
+    try:
+        return importlib.import_module("flexvpn_ops.watch")
+    finally:
+        sys.path.remove(str(ROOT / "scripts/installer"))
 
 
 def test_exemptions_never_hide_a_visible_spelling():

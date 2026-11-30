@@ -580,14 +580,14 @@ for (const [method, path] of [
   ["GET", "broadcasts"], ["GET", "broadcasts/audiences"], ["GET", `broadcasts/${uuid}`], ["POST", "customer-controls/broadcasts"],
   ["GET", "customer-controls/notification-templates"], ["POST", "customer-controls/notification-templates/test_ready"],
   ["GET", "notification-settings"], ["POST", "notification-settings"], ["GET", "customer-controls/configuration/support"],
-  ["POST", "customer-controls/support"],
+  ["POST", "customer-controls/support"], ["GET", "service-end-settings"], ["POST", "service-end-settings"],
 ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 for (const [method, path] of [
   ["GET", `support/tickets/${uuid}/messages/${uuid}/attachment`], ["POST", `support/tickets/${uuid}/attachment-reply`],
   ["POST", "support/tickets"], ["POST", `support/tickets/${uuid}`], ["GET", "support/tickets/1234"], ["POST", "broadcasts"],
   ["POST", `broadcasts/${uuid}`], ["GET", "broadcasts/abc"], ["POST", "customer-controls/notification-templates/Test-Ready"],
   ["POST", "customer-controls/notification-templates/../notifications"], ["POST", "customer-controls/notifications"],
-  ["PUT", "notification-settings"], ["PUT", "customer-controls/channels"],
+  ["PUT", "notification-settings"], ["PUT", "customer-controls/channels"], ["PUT", "service-end-settings"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 // Phase 5-B3 helpers: chart geometry, comparisons, filters, export names and validation.
 {
@@ -1774,4 +1774,21 @@ try {
     new Promise((resolve) => setTimeout(resolve, 5000)),
   ]);
   await new Promise((resolve) => backend.close(resolve));
+}
+
+// --- Issue #102: service-end settings mirror ServiceEndConfiguration; the timeline is the preview.
+{
+  const c = await import("../lib/communications.ts");
+  const base = { auto_delete_enabled: true, retention_days: 7, reminders_enabled: true, reminders: [0, 72, 144], buy_button_text: "🛒 خرید سرویس" };
+  assert.equal(c.serviceEndProblem(base), null);
+  assert.match(c.serviceEndProblem({ ...base, reminders: [0, 72, 168] }), /پیش از زمان حذف/);
+  assert.match(c.serviceEndProblem({ ...base, reminders: [72, 0] }), /به ترتیب/);
+  assert.match(c.serviceEndProblem({ ...base, reminders: [0, 1, 2, 3] }), /سه پیام/);
+  assert.match(c.serviceEndProblem({ ...base, retention_days: 0 }), /1 تا 90/);
+  assert.match(c.serviceEndProblem({ ...base, buy_button_text: " " }), /دکمه/);
+  assert.match(c.serviceEndProblem({ ...base, buy_button_text: "Flex" + "VPN" }), /نام داخلی/);
+  assert.equal(c.serviceEndProblem({ ...base, auto_delete_enabled: false, reminders: [0, 300] }), null);
+  assert.deepEqual(c.serviceEndTimeline(base).map((s) => s.at), [0, 72, 144, 168]);
+  assert.deepEqual(c.serviceEndTimeline({ ...base, reminders_enabled: false, auto_delete_enabled: false }), []);
+  assert.equal(c.hoursLabel(72), "3 روز بعد");
 }

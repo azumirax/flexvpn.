@@ -71,11 +71,51 @@ class ValidityConfiguration(BaseModel):
     )
 
 
+class ServiceEndConfiguration(BaseModel):
+    """Issue #102: a service whose traffic or validity ended — reminders, then removal.
+
+    `reminders` are the hours after the end at which each message is sent, in order: the first
+    is the end notice (`traffic_exhausted` / `service_expired` / `test_expired`), the second
+    `service_end_reminder`, the third `service_end_final`; zero to three messages. With
+    automatic removal every message must come before the removal, in increasing order.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    auto_delete_enabled: bool = Field(default=True, strict=True)
+    retention_days: int = Field(default=7, strict=True, ge=1, le=90)
+    reminders_enabled: bool = Field(default=True, strict=True)
+    reminders: list[int] = Field(default_factory=lambda: [0, 72, 144], max_length=3)
+    buy_button_text: str = Field(default="🛒 خرید سرویس", min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def ordered(self) -> "ServiceEndConfiguration":
+        hours = self.reminders
+        if any(type(h) is not int or h < 0 or h > 90 * 24 for h in hours):
+            raise ValueError("Reminder times must be whole hours after the end")
+        if any(later <= earlier for earlier, later in zip(hours, hours[1:], strict=False)):
+            raise ValueError("Reminders must be in increasing order")
+        if self.auto_delete_enabled and hours and hours[-1] >= self.retention_days * 24:
+            raise ValueError("Every reminder must come before the removal")
+        if not self.buy_button_text.strip():
+            raise ValueError("Button text required")
+        from flexvpn import brand_guard
+
+        if brand_guard.contains_internal(self.buy_button_text):
+            raise ValueError("The button text names the internal project")
+        return self
+
+    @property
+    def slots(self) -> list[int]:
+        """The reminder hours actually in force (none when reminders are off)."""
+        return list(self.reminders) if self.reminders_enabled else []
+
+
 class Configuration(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     auto: AutoRenewConfiguration = Field(default_factory=AutoRenewConfiguration)
     alerts: AlertConfiguration = Field(default_factory=AlertConfiguration)
     validity: ValidityConfiguration = Field(default_factory=ValidityConfiguration)
+    service_end: ServiceEndConfiguration = Field(default_factory=ServiceEndConfiguration)
 
 
 def current(session: Session) -> tuple[UUID | None, Configuration]:
@@ -92,13 +132,18 @@ def configure(
     actor: AuthenticatedAdmin,
     *,
     key: str,
-    data: AutoRenewConfiguration | AlertConfiguration | ValidityConfiguration,
+    data: AutoRenewConfiguration
+    | AlertConfiguration
+    | ValidityConfiguration
+    | ServiceEndConfiguration,
 ) -> UUID:
     kind = (
         "auto"
         if isinstance(data, AutoRenewConfiguration)
         else "validity"
         if isinstance(data, ValidityConfiguration)
+        else "service_end"
+        if isinstance(data, ServiceEndConfiguration)
         else "alerts"
     )
     require_admin_permission(
@@ -107,7 +152,7 @@ def configure(
         PermissionCode.AUTO_RENEW_MANAGE
         if kind == "auto"
         else PermissionCode.SUBSCRIPTIONS_MANAGE
-        if kind == "validity"
+        if kind in ("validity", "service_end")
         else PermissionCode.NOTIFICATION_SETTINGS_MANAGE,
     )
     pipeline_lock(session)

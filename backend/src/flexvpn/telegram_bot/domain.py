@@ -59,6 +59,7 @@ from flexvpn.models import (
     RefundCase,
     RefundEffect,
     ServiceOrder,
+    ServiceRevocation,
     Subscription,
     SubscriptionRestriction,
     SubscriptionTerm,
@@ -89,6 +90,7 @@ from flexvpn.telegram_bot.dashboard import DashboardStats
 from flexvpn.telegram_bot.media_cache import Photo, photos
 from flexvpn.telegram_bot.operations import OperationsMixin
 from flexvpn.telegram_bot.wallet_domain import WalletMixin
+from flexvpn.transaction_memo import display_reads
 
 
 def _sells_new_services(session: Session, version_id: UUID) -> bool:
@@ -419,7 +421,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         text_keys: tuple[str, ...],
     ) -> tuple[DashboardView, dict[str, EffectiveEmoji], dict[str, str]]:
         """Everything Home shows, read in one session and one worker-thread hop."""
-        with Session(self.engine) as session:
+        with Session(self.engine) as session, display_reads(session):
             return (
                 self._dashboard(session, actor),
                 effective_many(session, emoji_keys),
@@ -430,13 +432,15 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         user_id = require_customer(session, actor)
         balances = wallet.read_wallets(session, actor)
         total = sum(item.available_balance_rial for item in balances)
-        at = now(session)
+        # Display only (the active-service count): the database clock inside the count itself
+        # instead of a separate round trip for it
+        at = func.clock_timestamp()
         blocked = (
             select(SubscriptionRestriction.subscription_id)
             .where(
                 SubscriptionRestriction.subscription_id == Subscription.id,
                 SubscriptionRestriction.reason.in_(
-                    ["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE"]
+                    ["REFUND_PENDING", "REFUNDED", "VOLUNTARY_DELETE", "ENDED_REMOVED"]
                 ),
             )
             .exists()
@@ -1171,6 +1175,15 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                         SubscriptionRestriction.reason.in_(["VOLUNTARY_DELETE", "REFUNDED"]),
                     )
                     .exists(),
+                    # Issue #102: an automatically removed service leaves the list once the
+                    # provider confirmed the removal (until then it shows as ended)
+                    ~select(ServiceRevocation.subscription_id)
+                    .where(
+                        ServiceRevocation.subscription_id == Subscription.id,
+                        ServiceRevocation.automatic.is_(True),
+                        ServiceRevocation.status == "succeeded",
+                    )
+                    .exists(),
                 )
                 .order_by(Subscription.created_at.desc(), Subscription.id)
             )
@@ -1231,6 +1244,9 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         restriction = session.get(SubscriptionRestriction, sub.id)
         if restriction and restriction.reason in {"VOLUNTARY_DELETE", "REFUNDED"}:
             raise LookupError("Service not found")
+        revocation = session.get(ServiceRevocation, sub.id)
+        if revocation is not None and revocation.automatic and revocation.status == "succeeded":
+            raise LookupError("Service not found")  # Issue #102: removed after it ended
         # Reading an existing label takes no lock; only first allocation serializes.
         presentation = active_label(session, user_id, sub.id) or ensure_label(
             session, actor, sub.id
