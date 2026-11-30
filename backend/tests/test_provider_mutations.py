@@ -1,6 +1,5 @@
 import asyncio
 import json
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
@@ -125,11 +124,6 @@ def test_exact_by_id_transitions_terms_and_cleanup():
 
     client = adapter(handler)
     asyncio.run(client.set_disabled("12", disabled=False))
-    asyncio.run(client.set_on_hold_for_test("12", duration_seconds=3600))
-    when = datetime(2027, 1, 1, tzinfo=UTC)
-    asyncio.run(client.update_terms("12", limit_bytes=1000, expires_at=when))
     asyncio.run(client.delete_account("12"))
     assert requests[0] == ("PUT", "/api/user/by-id/12/disabled", {"disabled": False})
-    assert requests[1][2]["on_hold_timeout"] == 0
-    assert requests[2][2]["expire"] == when.isoformat()
-    assert requests[3][:2] == ("DELETE", "/api/user/by-id/12")
+    assert requests[1][:2] == ("DELETE", "/api/user/by-id/12")

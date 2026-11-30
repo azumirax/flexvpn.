@@ -47,12 +47,6 @@ Only these keys are accepted (anything else is rejected when the file is read):
 | `PASARGUARD_E2_TEST_PANEL_ORIGIN` / `_API_KEY` | empty | PasarGuard slot 1: panel URL and API key used by the provider adapter | `flexvpn config set-pasarguard` / `clear-pasarguard` |
 | `PASARGUARD_PANEL_2_ORIGIN` / `_API_KEY`, `PASARGUARD_PANEL_3_ORIGIN` / `_API_KEY` | empty | PasarGuard slots 2 and 3, one per further panel | `flexvpn config set-pasarguard --slot 2\|3` / `clear-pasarguard --slot 2\|3` |
 
-The developer-only live harness `python -m flexvpn.e2_live` (never run by the installer or any
-service) additionally requires `FLEXVPN_E2_APPROVED_TEST_ORIGIN` to equal
-`PASARGUARD_E2_TEST_PANEL_ORIGIN` exactly (a bare `https://host[:port]` of a **test** panel), a
-dedicated `flexvpn_e2_*_test` database in `FLEXVPN_E2_DATABASE_URL` and an existing private run
-directory. Never set the approval on a production server.
-
 Each PasarGuard panel has its own server secret slot (Issue #78, spec §6.4). The provider
 adapter resolves a key only for a slot's reference — slot 1 `secret://pasarguard/e2-test`, slot 2
 `secret://pasarguard/panel-2`, slot 3 `secret://pasarguard/panel-3` — and only when the

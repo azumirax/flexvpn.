@@ -202,9 +202,8 @@ brand-audit exemption for visible copy.
 - **Stored data.** Older stored values (brand, custom texts, templates, plan, category and
   TestOffer names, service labels, support/guide/channel/maintenance settings) are shown with
   the brand, or without the name for short names («تست FlexVPN» → «تست»); the bot's Telegram
-  guard replaces anything a source missed. Stored rows are never rewritten silently: service
-  labels are renamed only by the owner-run `python -m flexvpn.brand_cleanup labels --apply`;
-  settings, plans and TestOffers are fixed in the Admin (versioned and audited). Links,
+  guard replaces anything a source missed. Stored rows are never rewritten silently; settings,
+  plans and TestOffers are fixed in the Admin (versioned and audited). Links,
   @usernames, e-mail addresses, code blocks, callback data, provider usernames and financial,
   provider and audit records are never changed.
 - **Exact Admin names (owner clarification, same day).** Every visible name is the exact value

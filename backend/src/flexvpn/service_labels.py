@@ -2,8 +2,7 @@
 
 Issue #93: no label is created from, or renamed to, the project's internal name. A plan or
 TestOffer name that still spells it gives a label without it («تست FlexVPN» → «تست»); labels an
-older release already stored are shown without it (`telegram_bot.domain.ServiceView`) and are
-fixed in the database only by the owner-run `python -m flexvpn.brand_cleanup labels`.
+older release already stored are shown without it (`telegram_bot.domain.ServiceView`).
 """
 
 import re

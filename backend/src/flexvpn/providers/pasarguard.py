@@ -481,9 +481,6 @@ class PasarGuardAdapter:
         except (ValueError, OverflowError, OSError):
             raise ProviderError(Code.MALFORMED_RESPONSE) from None
 
-    async def mutate(self, operation: str) -> None:
-        raise ProviderError(Code.UNSUPPORTED)
-
     async def read_group(self, external_id: str) -> ProviderGroupDescriptor:
         self._identity(external_id)
         group = await self._read(f"/api/group/{external_id}", _Group)
@@ -646,44 +643,6 @@ class PasarGuardAdapter:
             {"disabled": disabled},
             200,
             capability="disable",
-        )
-
-    async def update_terms(
-        self, external_id: str, *, limit_bytes: int, expires_at: datetime
-    ) -> None:
-        self._identity(external_id)
-        if (
-            type(limit_bytes) is not int
-            or not 0 < limit_bytes <= 2**63 - 1
-            or expires_at.tzinfo is None
-        ):
-            raise ProviderError(Code.INVALID_REQUEST)
-        await self._write(
-            "PUT",
-            f"/api/user/by-id/{external_id}",
-            {
-                "data_limit": limit_bytes,
-                "expire": expires_at.astimezone(UTC).isoformat(),
-                "data_limit_reset_strategy": "no_reset",
-            },
-            200,
-            capability="modify",
-        )
-
-    async def set_on_hold_for_test(self, external_id: str, *, duration_seconds: int) -> None:
-        self._identity(external_id)
-        if type(duration_seconds) is not int or not 0 < duration_seconds <= 2**31 - 1:
-            raise ProviderError(Code.INVALID_REQUEST)
-        await self._write(
-            "PUT",
-            f"/api/user/by-id/{external_id}",
-            {
-                "status": "on_hold",
-                "on_hold_expire_duration": duration_seconds,
-                "on_hold_timeout": 0,
-            },
-            200,
-            capability="modify",
         )
 
     async def renew_account(

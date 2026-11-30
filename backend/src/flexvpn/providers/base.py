@@ -1,27 +1,9 @@
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
 from uuid import UUID
 
 from pydantic import SecretStr
-
-
-@dataclass(frozen=True)
-class SubscriptionSnapshot:
-    """Application vocabulary, not a claimed PasarGuard response schema."""
-
-    external_id: str
-    remaining_bytes: int
-    activated_at: datetime | None
-    expires_at: datetime | None
-
-
-class SubscriptionReader(Protocol):
-    async def read_subscription(self, external_id: str) -> SubscriptionSnapshot: ...
-
-
-# Mutation contracts await verified provider semantics for idempotency and quota resets.
 
 
 @dataclass(frozen=True)
@@ -180,10 +162,3 @@ class ProviderAccountSnapshot:
     next_plan_observed: bool = False
     # (protocol, sha256 digest) of proxy credentials; raw credentials never leave the adapter.
     credentials: tuple[tuple[str, str], ...] = field(default=(), repr=False)
-
-
-class VPNProviderAdapter(Protocol):
-    async def health(self) -> ProviderHealth: ...
-    async def list_groups(self, *, offset: int = 0, limit: int = 100) -> ProviderGroupPage: ...
-    async def read_account(self, external_id: str) -> ProviderAccountSnapshot: ...
-    async def mutate(self, operation: str) -> None: ...
