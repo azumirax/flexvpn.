@@ -21,6 +21,7 @@ from flexvpn.admin_sessions import IssuedAdminSession
 from flexvpn.models import (
     OutboxEvent,
     ProviderObservation,
+    ProviderOperation,
     ProviderPoll,
     ServiceEndCycle,
     ServiceRevocation,
@@ -270,6 +271,61 @@ def test_open_financial_work_or_a_valid_service_is_never_removed(
     assert result.removals == 0 and result.cancelled == 1
     with Session(engine) as session:
         assert session.get(ServiceRevocation, sub.id) is None
+
+
+def _block(engine: Engine, sub: Subscription, kind: str) -> None:
+    with Session(engine) as session, session.begin():
+        if kind == "admin_disabled":
+            session.execute(text("ALTER TABLE subscriptions DISABLE TRIGGER USER"))
+            session.execute(
+                update(Subscription).where(Subscription.id == sub.id).values(state="disabled")
+            )
+            session.execute(text("ALTER TABLE subscriptions ENABLE TRIGGER USER"))
+        elif kind == "refund_restriction":
+            # fixture shortcut for a refund in progress (its guard wants the whole refund case)
+            session.execute(text("ALTER TABLE subscription_restrictions DISABLE TRIGGER USER"))
+            session.add(SubscriptionRestriction(subscription_id=sub.id, reason="REFUND_PENDING"))
+            session.flush()
+            session.execute(text("ALTER TABLE subscription_restrictions ENABLE TRIGGER USER"))
+        elif kind == "uncertain_provider_operation":
+            session.execute(text("ALTER TABLE provider_operations DISABLE TRIGGER USER"))
+            session.execute(
+                update(ProviderOperation)
+                .where(ProviderOperation.subscription_id == sub.id)
+                .values(status="uncertain", started_at=func.now(), completed_at=None)
+            )
+            session.execute(text("ALTER TABLE provider_operations ENABLE TRIGGER USER"))
+
+
+@pytest.mark.parametrize(
+    ("kind", "outcome"),
+    [
+        ("admin_disabled", "cancelled"),  # a disable is never an end: the cycle is dropped
+        ("refund_restriction", "held"),
+        ("uncertain_provider_operation", "held"),
+        ("provider_still_valid", "held"),  # the provider does not confirm the end
+    ],
+)
+def test_a_disable_an_open_operation_or_valid_rights_never_lead_to_removal(
+    engine: Engine, phase2_owner: IssuedAdminSession, kind: str, outcome: str
+) -> None:
+    sub = _service(engine, phase2_owner)
+    _end(engine, sub, "expiry", 0.1)
+    _shift(engine, sub, 7 * 24 + 1)
+    _read(engine, sub, "active" if kind == "provider_still_valid" else "expired")
+    _block(engine, sub, kind)
+    for _ in range(2):  # and again on the next round
+        result = service_end.run(engine)
+        assert result.removals == 0
+    assert (result.cancelled, result.held) == ((0, 0) if outcome == "cancelled" else (0, 1))
+    with Session(engine) as session:
+        assert session.get(ServiceRevocation, sub.id) is None
+        row = session.scalar(
+            select(ServiceEndCycle).where(ServiceEndCycle.subscription_id == sub.id)
+        )
+        assert row is not None and row.removal_requested_at is None
+        assert (row.cancelled_at is not None) is (outcome == "cancelled")
+    assert _events(engine, "subscription.ended_removal") == []
 
 
 def test_an_unresolved_sync_problem_holds_the_removal(
