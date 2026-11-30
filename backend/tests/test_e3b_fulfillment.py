@@ -5,7 +5,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from gift_helpers import renewal_confirmation
+from gift_helpers import earlier_renewal_gift
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data  # noqa: F401
@@ -125,12 +125,8 @@ def test_gift_purchase_and_renewal_use_beneficiary_service_and_one_pipeline(
         subscription = session.get(Subscription, purchase_term.subscription_id)
         assert subscription.user_id == data.recipient.user_id
         assert subscription.state == "on_hold" and subscription.expiry_at is None
-        renewal = gifts.create_gift_order(
-            session,
-            data.actor,
-            key="gift-renewal",
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(session, data.actor, subscription),
+        renewal = earlier_renewal_gift(
+            session, data.actor, subscription, key="gift-renewal", product_id=data.product_id
         )
         subscription_id = subscription.id
         original_duration = purchase_term.duration_seconds

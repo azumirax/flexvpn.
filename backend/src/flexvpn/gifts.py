@@ -1,13 +1,10 @@
-"""Internal gift boundary. Verified handoffs are never accepted from customer JSON.
-
-Renewal targets come from `renewal_codes` (one-time owner-issued codes), which implements
-CurrentGiftLink; no subscription/config link is ever resolved or accepted.
+"""Internal gift boundary: a new service bought for a verified recipient. Verified handoffs are
+never accepted from customer JSON; no subscription/config link is ever resolved or accepted.
 """
 
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -68,49 +65,14 @@ class ResolvedGiftRecipient:
 
 
 @dataclass(frozen=True)
-class VerifiedGiftRenewalTarget:
-    """Trusted renewal-code resolution, not an authorization claim from a client.
-
-    locator_version is the non-secret internal renewal-code record id, never the raw code.
-    The issuer must revalidate it in the confirmation transaction through CurrentGiftLink.
-    """
-
-    subscription_id: UUID
-    beneficiary_user_id: UUID
-    locator_version: UUID
-
-    def __post_init__(self) -> None:
-        if not all(
-            isinstance(v, UUID)
-            for v in (self.subscription_id, self.beneficiary_user_id, self.locator_version)
-        ):
-            raise TypeError("Verified current-link target required")
-
-
-class CurrentGiftLink(Protocol):
-    def is_current(self, session: Session, target: VerifiedGiftRenewalTarget) -> bool:
-        """Check authoritative local registry under the pipeline lock; no network I/O."""
-        ...
-
-    def consume(
-        self, session: Session, target: VerifiedGiftRenewalTarget, order: ServiceOrder
-    ) -> None:
-        """At settlement, atomically bind the target to the paid order; raise if it is no
-        longer available (Issue #95: an unpaid order never consumes it)."""
-        ...
-
-
-@dataclass(frozen=True)
 class ConfirmedGift:
     recipient: ResolvedGiftRecipient
-    target: VerifiedGiftRenewalTarget | None = None
-    current_link: CurrentGiftLink | None = None
 
     def fingerprint(self) -> dict[str, object]:
         return {
             "recipient": self.recipient.identity.model_dump(),
             "method": self.recipient.method,
-            "locator_version": str(self.target.locator_version) if self.target else None,
+            "locator_version": None,
         }
 
 
@@ -202,35 +164,6 @@ def resolve_recipient(
     return _preview(session, buyer, identity.user_id, method)
 
 
-def resolve_renewal_target(
-    session: Session,
-    actor: VerifiedCustomerPrincipal,
-    target: VerifiedGiftRenewalTarget,
-    current_link: CurrentGiftLink,
-) -> ResolvedGiftRecipient:
-    buyer = _buyer(session, actor)
-    _check_target(session, target, current_link)
-    return _preview(session, buyer, target.beneficiary_user_id, "current_link")
-
-
-def _check_target(
-    session: Session,
-    target: VerifiedGiftRenewalTarget,
-    current_link: CurrentGiftLink,
-) -> Subscription:
-    from flexvpn.refunds import assert_service_available
-
-    if not isinstance(target, VerifiedGiftRenewalTarget):
-        raise TypeError("Verified current-link target required")
-    if not current_link.is_current(session, target):
-        raise PermissionError(UNAVAILABLE)
-    sub = session.get(Subscription, target.subscription_id, populate_existing=True)
-    if sub is None or sub.user_id != target.beneficiary_user_id or sub.kind != "paid":
-        raise PermissionError(UNAVAILABLE)
-    assert_service_available(session, sub.id)
-    return sub
-
-
 def validate_confirmation(
     session: Session,
     buyer: UUID,
@@ -252,17 +185,8 @@ def validate_confirmation(
         )
         if resolved.beneficiary_user_id != beneficiary:
             raise PermissionError(UNAVAILABLE)
-    if target_id is not None:
-        if (
-            confirmation.target is None
-            or confirmation.current_link is None
-            or confirmation.target.subscription_id != target_id
-            or confirmation.target.beneficiary_user_id != beneficiary
-            or preview.method != "current_link"
-        ):
-            raise PermissionError("Verified current-link target required")
-        _check_target(session, confirmation.target, confirmation.current_link)
-    elif confirmation.target is not None or preview.method not in {"telegram_id", "username"}:
+    # Gift renewals (renewal codes) were removed: a gift is a new service for the recipient.
+    if target_id is not None or preview.method not in {"telegram_id", "username"}:
         raise PermissionError(UNAVAILABLE)
 
 
@@ -277,12 +201,9 @@ def save_confirmation(session: Session, order: ServiceOrder, confirmation: Confi
             sender_telegram_id=sender.telegram_id,
             sender_username=sender.username,
             method=confirmation.recipient.method,
-            locator_version=confirmation.target.locator_version if confirmation.target else None,
         )
     )
     session.flush()
-    # The target was revalidated as current above; it is consumed only when this order settles
-    # (renewal_codes.consume_for_order), so an unpaid or cancelled order does not burn it.
     record_order_action(
         session,
         actor_user_id=order.purchaser_user_id,
@@ -310,10 +231,7 @@ def create_gift_order(
         data=OrderInput(
             product_id=product_id,
             beneficiary_user_id=confirmation.recipient.beneficiary_user_id,
-            kind=OrderKind.RENEWAL if confirmation.target else OrderKind.PURCHASE,
-            target_subscription_id=confirmation.target.subscription_id
-            if confirmation.target
-            else None,
+            kind=OrderKind.PURCHASE,
         ),
         confirmation=confirmation,
     )

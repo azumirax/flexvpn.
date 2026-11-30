@@ -121,9 +121,9 @@ def test_service_detail_lifecycle_buttons_and_trial(monkeypatch):
         callback.data = f"svc-set:{pack_uuid(item.id)}"
         asyncio.run(services.service_settings(callback, ACTOR, domain))
         settings = _texts(rendered.await_args.args[2])
-        assert ("کد تمدید هدیه" in settings) is renew
         assert ("تمدید خودکار" in settings) is renew
-        assert {"تغییر نام", "تغییر لینک", "تاریخچه", "حذف سرویس"} <= set(settings)
+        assert {"تغییر لینک", "تاریخچه", "حذف سرویس"} <= set(settings)
+        assert not {"کد تمدید هدیه", "تغییر نام"} & set(settings)  # removed features
         assert {"بازگشت", "خانه"} <= set(settings)
 
 
@@ -535,41 +535,3 @@ def test_replaced_screen_is_retired_when_edit_is_impossible():
     assert asyncio.run(flow()) == "new"
     old.answer.assert_awaited_once()
     old.delete.assert_awaited_once()
-
-
-def test_gift_renewal_code_screens_show_code_once_with_revoke(monkeypatch):
-    from flexvpn.renewal_codes import IssuedRenewalCode, RenewalCodeError
-
-    rendered = AsyncMock()
-    monkeypatch.setattr(services, "edit_or_send", rendered)
-    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
-    sub_id = uuid4()
-    issued = IssuedRenewalCode("ABCD-EFGH-IJKL-MNOP-QRST-UVWX", datetime.now(UTC))
-    domain = SimpleNamespace(issue_renewal_code=MagicMock(return_value=issued))
-    callback = SimpleNamespace(data=f"gcode:{pack_uuid(sub_id)}", answer=AsyncMock())
-    asyncio.run(services.gift_code_issue(callback, ACTOR, MagicMock(), domain))
-    text = rendered.await_args.args[1]
-    assert issued.raw in text and "دسترسی به سرویس" in text and "یک‌بار" in text
-    assert "لغو این کد" in _texts(rendered.await_args.args[2])
-    domain.issue_renewal_code.side_effect = RenewalCodeError("unavailable")
-    asyncio.run(services.gift_code_issue(callback, ACTOR, MagicMock(), domain))
-    assert callback.answer.await_args.args[0].startswith("این سرویس")
-
-
-def test_gift_code_for_a_legacy_service_offers_a_new_plan(monkeypatch):
-    """Issue #78: after a cutover the old panel's service gets no renewal code; the owner sees
-    the legacy message with «خرید سرویس», like the renewal button."""
-    from flexvpn.orders import LegacyRenewalClosed
-
-    rendered = AsyncMock()
-    monkeypatch.setattr(services, "edit_or_send", rendered)
-    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
-    sub_id = uuid4()
-    domain = SimpleNamespace(issue_renewal_code=MagicMock(side_effect=LegacyRenewalClosed()))
-    callback = SimpleNamespace(data=f"gcode:{pack_uuid(sub_id)}", answer=AsyncMock())
-    asyncio.run(services.gift_code_issue(callback, ACTOR, MagicMock(), domain))
-    text = rendered.await_args.args[1]
-    assert "پلن فعلی دیگر قابل تمدید نیست" in text and "پلن‌های جدید" in text
-    assert "خرید سرویس" in _texts(rendered.await_args.args[2])
-    assert "لغو این کد" not in _texts(rendered.await_args.args[2])
-    callback.answer.assert_not_awaited()

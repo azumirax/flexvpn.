@@ -18,7 +18,7 @@ from flexvpn.service_lifecycle import LINK_STATES, TIMELINE_LABELS, ServiceBusy,
 from flexvpn.service_refresh import RefreshStatus, RefreshThrottled
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
 from flexvpn.telegram_bot.formatting import bytes_text, clock, expiry_text, jalali
 from flexvpn.telegram_bot.guides import (
@@ -213,9 +213,8 @@ def _service_markup(service: ServiceView, page: int) -> InlineKeyboardMarkup:
 
 
 def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
-    """«تنظیمات سرویس»: every former detail action, nothing removed. Auto-renew and renewal gift
-    codes are not offered for a legacy service (auto-renew stays reachable while it is on, so
-    the customer can still turn it off)."""
+    """«تنظیمات سرویس». Auto-renew is not offered for a legacy service (it stays reachable while
+    it is on, so the customer can still turn it off)."""
     renewable = service.kind == "paid" and not service.renewal_closed
     rows = [
         [
@@ -226,8 +225,6 @@ def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
     if renewable or (service.kind == "paid" and service.auto_renew_enabled):
         history.append(button("تمدید خودکار", callback_data=cb("auto", service.id), icon="auto"))
     rows.append(history)
-    if renewable:
-        rows.append([button("کد تمدید هدیه", callback_data=cb("gcode", service.id), icon="gift")])
     rows.append(
         [button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger", icon="trash")]
     )
@@ -1489,68 +1486,3 @@ async def rotation_status(
         await answer(callback, "این سرویس در دسترس نیست.", show_alert=True)
         return
     await _rotation_status(callback, status, subscription_id)
-
-
-@router.callback_query(F.data.startswith("gcode:"))
-async def gift_code_issue(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
-        return
-    try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        issued = await member_call(
-            callback, bot, bot_domain, customer, bot_domain.issue_renewal_code, subscription_id
-        )
-    except LegacyRenewalClosed as error:
-        await _legacy_renewal(callback, subscription_id, error)
-        return
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
-        return
-    rows = [
-        [
-            button(
-                "لغو این کد",
-                callback_data=cb("gcode-x", subscription_id),
-                style="danger",
-                icon="trash",
-            )
-        ]
-    ]
-    text = p.screen(
-        p.Title("gift", "کد تمدید هدیه"),
-        p.line(p.Code(issued.raw)),
-        p.line("این کد را برای کسی که هزینهٔ تمدید را می‌پردازد بفرستید."),
-        p.note(
-            "کد دسترسی به سرویس یا کانفیگ نمی‌دهد، فقط یک‌بار قابل استفاده است "
-            "و 48 ساعت اعتبار دارد. صدور کد جدید، کد قبلی را باطل می‌کند."
-        ),
-    ).html()
-    await edit_or_send(
-        callback,
-        text,
-        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
-    )
-
-
-@router.callback_query(F.data.startswith("gcode-x:"))
-async def gift_code_revoke(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    bot: Bot | None = None,
-) -> None:
-    try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        revoked = await member_call(
-            callback, bot, bot_domain, customer, bot_domain.revoke_renewal_code, subscription_id
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
-        return
-    await answer(callback, "کد لغو شد." if revoked else "کد فعالی وجود ندارد.", show_alert=True)
-    await _show_service(callback, bot_domain, customer, pack_uuid(subscription_id))

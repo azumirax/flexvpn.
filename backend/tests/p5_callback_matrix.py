@@ -49,11 +49,6 @@ commerce|gift_categories|gift:categories|M|read|-|fallback|test_gifts
 commerce|gift_plans|gift-cat:|C|read|-|fallback|test_gifts
 commerce|gift_plan_confirmation|gift-plan:|C|read|-|fallback|test_gifts
 commerce|gift_create|gift-buy:|M|write|nonce|fallback|test_gifts
-commerce|giftcode_start|giftcode:start|-|state|-|rerender|test_p5_bot_flows
-commerce|giftcode_resolve|GiftRenewal.code|C|state|-|alert|test_p5_bot_flows
-commerce|giftcode_plans|giftcode:plans|M|read|-|fallback|test_p5_bot_flows
-commerce|giftcode_confirmation|giftcode-plan:|C|read|-|fallback|test_p5_bot_flows
-commerce|giftcode_create|giftcode-buy:|M|write|nonce|fallback|test_p5_bot_flows
 services|service_refresh|svc-rf:|C|provider|key|alert|test_p5_bot_services
 services|service_refresh_check|svc-rf-st:|C|read|-|alert|test_p5_bot_services
 services|services_list|menu:services|C|read|-|rerender|test_phase4a_bot
@@ -78,8 +73,6 @@ services|service_delete|svc-del-ok:|M|provider|once|alert|test_phase4b_bot
 services|rotation_confirm|svc-rot:|M|read|-|alert|test_phase4b_rotation
 services|rotation_request|svc-rot-ok:|M|provider|nonce|alert|test_phase4b_rotation
 services|rotation_status|svc-rot-st:|C|read|-|alert|test_p5_bot_services
-services|gift_code_issue|gcode:|M|write|once|alert|test_renewal_codes
-services|gift_code_revoke|gcode-x:|C|write|once|alert|test_renewal_codes
 support|support_home|menu:support|-|nav|-|rerender|test_phase4b_support
 support|new_ticket|tk:new|C|nav|-|rerender|test_phase4b_support
 support|ticket_category|tk-cat:|C|state|-|alert|test_phase4b_support

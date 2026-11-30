@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
-from gift_helpers import CurrentLinkFixture, renewal_confirmation
+from gift_helpers import earlier_renewal_gift
 from paid_fixtures import availability, create_order
 from pydantic import ValidationError
 from sqlalchemy import func, select
@@ -293,8 +293,6 @@ def test_raw_ids_cannot_bypass_confirmation(engine, data):
                     "confirmation": {},
                 }
             )
-        with pytest.raises(TypeError):
-            gifts.resolve_renewal_target(s, data.actor, uuid4(), CurrentLinkFixture(None))
 
 
 def test_paid_gift_buyer_privacy_ownership_outbox_and_refund(engine, data, phase2_owner):
@@ -405,30 +403,13 @@ def test_recipient_block_after_payment_fences_delivery_and_preserves_refund(
         assert s.get(RefundCase, rid).state == "COMPLETED"
 
 
-def test_renewal_trusted_target_rotation_and_owner(engine, data, phase2_owner):
-    with Session(engine) as s, s.begin():
-        _, sub = delivered(s, phase2_owner, data)
-        context = renewal_confirmation(s, data.actor, sub)
-        context.current_link.current = False
-        with pytest.raises(PermissionError):
-            gifts.create_gift_order(
-                s, data.actor, key="stale", product_id=data.product_id, confirmation=context
-            )
-        target = gifts.VerifiedGiftRenewalTarget(sub.id, data.actor.user_id, uuid4())
-        with pytest.raises(PermissionError):
-            gifts.resolve_renewal_target(s, data.actor, target, CurrentLinkFixture(target))
-
-
 def test_gift_renewal_entitlement_rollback_and_fence(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         policy(s, phase2_owner)
         _, sub = delivered(s, phase2_owner, data)
         observe(s, sub, remaining=2000000000)
         previous, expiry = sub.confirmed_term_id, sub.expiry_at
-        context = renewal_confirmation(s, data.actor, sub)
-        gift = gifts.create_gift_order(
-            s, data.actor, key="renew", product_id=data.product_id, confirmation=context
-        )
+        gift = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
         credit(s, data, cash=500001)
         orders.reserve_funding(
             s,
@@ -686,10 +667,7 @@ def test_refund_renewal_restores_prior_gift_even_when_blocked(engine, data, phas
         _, sub = delivered(s, phase2_owner, data)
         observe(s, sub, remaining=2000000000)
         previous, expiry = sub.confirmed_term_id, sub.expiry_at
-        context = renewal_confirmation(s, data.actor, sub)
-        gift = gifts.create_gift_order(
-            s, data.actor, key="renew", product_id=data.product_id, confirmation=context
-        )
+        gift = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
         credit(s, data, cash=500001)
         orders.reserve_funding(
             s,
@@ -739,13 +717,7 @@ def test_concurrent_gift_renewal_vs_gift_or_normal(engine, data, phase2_owner, o
     with Session(engine) as s, s.begin():
         _, sub = delivered(s, phase2_owner, data)
         observe(s, sub)
-        gift = gifts.create_gift_order(
-            s,
-            data.actor,
-            key="renew",
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(s, data.actor, sub),
-        )
+        gift = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
         credit(s, data, cash=500001)
         orders.reserve_funding(
             s,
@@ -760,13 +732,7 @@ def test_concurrent_gift_renewal_vs_gift_or_normal(engine, data, phase2_owner, o
         )
         if other_gift:
             other = VerifiedCustomerPrincipal(link_telegram_identity(s, telegram_id=555).user_id)
-            view = gifts.create_gift_order(
-                s,
-                other,
-                key="renew",
-                product_id=data.product_id,
-                confirmation=renewal_confirmation(s, other, sub),
-            )
+            view = earlier_renewal_gift(s, other, sub, key="renew", product_id=data.product_id)
             second_id = view.order_id
         else:
             other = data.recipient
@@ -958,21 +924,6 @@ def test_frozen_gift_quote_and_wrong_owner_fulfillment(engine, data, phase2_owne
         )
 
 
-def test_renewal_current_plan_and_compatible_group(engine, data, phase2_owner):
-    from flexvpn import catalog
-
-    with Session(engine) as s, s.begin():
-        _, sub = delivered(s, phase2_owner, data)
-        context = renewal_confirmation(s, data.actor, sub)
-        catalog.set_product_state(
-            s, phase2_owner.principal, data.product_id, catalog.Availability.DISABLED
-        )
-        with pytest.raises(ValueError, match="unavailable"):
-            gifts.create_gift_order(
-                s, data.actor, key="renew", product_id=data.product_id, confirmation=context
-            )
-
-
 def test_gift_admin_permission_revocation(engine, data, phase2_owner, phase2_browser):
     from flexvpn.models import Admin
 
@@ -1022,43 +973,12 @@ def test_confirmation_vs_identity_or_block_change(engine, data, phase2_owner, ch
             )
 
 
-def test_current_alternative_regular_plan_allowed(engine, data, phase2_owner):
-    from test_catalog import seed
-
-    from flexvpn.models import ProductProviderMapping
-
-    with Session(engine) as s, s.begin():
-        _, sub = delivered(s, phase2_owner, data)
-        _, product, version = seed(s, phase2_owner)
-        mapping = s.scalar(
-            select(ProductProviderMapping).where(
-                ProductProviderMapping.product_version_id == version.id,
-                ProductProviderMapping.enabled,
-            )
-        )
-        assert mapping.provider_group_id == sub.provider_group_id
-        gift = gifts.create_gift_order(
-            s,
-            data.actor,
-            key="other_plan",
-            product_id=product.id,
-            confirmation=renewal_confirmation(s, data.actor, sub),
-        )
-        assert gift.product_version_id == version.id and product.id != data.product_id
-
-
 def test_refund_vs_gift_renewal_fulfillment(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         policy(s, phase2_owner)
         oid, sub = delivered(s, phase2_owner, data)
         observe(s, sub)
-        gift = gifts.create_gift_order(
-            s,
-            data.actor,
-            key="renew",
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(s, data.actor, sub),
-        )
+        gift = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
         credit(s, data, cash=500001)
         orders.reserve_funding(
             s,
@@ -1112,13 +1032,7 @@ def test_same_transaction_quotes_cannot_hide_later_paid_renewal(engine, data, ph
     with Session(engine) as s, s.begin():
         policy(s, phase2_owner)
         oid, sub = delivered(s, phase2_owner, data)
-        later = gifts.create_gift_order(
-            s,
-            data.actor,
-            key="renew",
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(s, data.actor, sub),
-        )
+        later = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
         assert s.get(ServiceOrder, oid).created_at == s.get(ServiceOrder, later.order_id).created_at
         credit(s, data, cash=500001)
         orders.reserve_funding(

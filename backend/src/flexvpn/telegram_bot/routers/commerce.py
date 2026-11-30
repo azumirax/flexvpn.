@@ -12,9 +12,8 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 from flexvpn.access import PermissionCode
 from flexvpn.identity import VerifiedCustomerPrincipal
-from flexvpn.orders import LegacyRenewalClosed
 from flexvpn.payment_config import UPLOAD_RECEIPT_TYPES
-from flexvpn.renewal_codes import MESSAGES, RenewalCodeConsumed
+from flexvpn.renewal_codes import RenewalCodeConsumed
 from flexvpn.support import sniff
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
@@ -58,11 +57,6 @@ class GiftPurchase(StatesGroup):
     selecting = State()
 
 
-class GiftRenewal(StatesGroup):
-    code = State()
-    selecting = State()
-
-
 def split_intent(data: str, prefix: str, *, identities: int = 1) -> tuple[list[UUID], str]:
     """Parse `prefix:<uuid>...:<nonce>`; the nonce is minted when the confirmation is rendered."""
     parts = data.split(":")
@@ -103,15 +97,6 @@ def _retry_markup() -> InlineKeyboardMarkup:
     return keyboard(add_navigation([], Navigation(2, "menu:buy")))
 
 
-def _code_error(error: PermissionError) -> str:
-    """Persian refusal text of a renewal-code step; never an internal English message."""
-    from flexvpn.customer_controls import MembershipRequired
-
-    if isinstance(error, MembershipRequired):
-        return MESSAGES["unavailable"]
-    return str(error) or MESSAGES["invalid"]
-
-
 def _title(emoji: str, title: str, *lines: str) -> str:
     return p.screen(p.Title(emoji, title), *(p.line(item) for item in lines)).html()
 
@@ -137,7 +122,6 @@ async def buy_menu(
         )
     rows += [
         [button("خرید هدیه جدید", callback_data="gift:start", icon="gift")],
-        [button("تمدید هدیه با کد", callback_data="giftcode:start", icon="renew")],
     ]
     intro = (await asyncio.to_thread(bot_domain.texts, ("store_intro",)))["store_intro"]
     await screen(
@@ -630,7 +614,7 @@ async def _pay(
             bot_username=me.username,
         )
     except RenewalCodeConsumed:
-        await answer(callback, MESSAGES["used"], show_alert=True)
+        await answer(callback, "این سفارش دیگر قابل پرداخت نیست.", show_alert=True)
         return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "پرداخت فعلاً آماده نیست؛ کمی بعد تلاش کنید.", show_alert=True)
@@ -1064,202 +1048,6 @@ async def gift_create(
         )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "گیرنده یا پلن دیگر معتبر نیست؛ دوباره شروع کنید.", show_alert=True)
-        return
-    await state.clear()
-    await _show_order(callback, bot, customer, bot_domain, gift.order_id)
-
-
-@router.callback_query(F.data == "giftcode:start")
-async def giftcode_start(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.set_state(GiftRenewal.code)
-    await edit_or_send(
-        callback,
-        _title(
-            "renew", "تمدید هدیه با کد", "کد تمدید هدیه را که صاحب سرویس به شما داده است بفرستید."
-        ),
-        keyboard(add_navigation([], Navigation(2, "menu:buy"))),
-    )
-
-
-@router.message(GiftRenewal.code)
-async def giftcode_resolve(
-    message: Message,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-    bot: Bot | None = None,
-) -> None:
-    try:
-        target = await member_call(
-            message, bot, bot_domain, customer, bot_domain.resolve_renewal_code, message.text or ""
-        )
-    except PermissionError as error:
-        await routine(message, _code_error(error), reply_markup=_retry_markup())
-        return
-    except LegacyRenewalClosed as error:
-        # Issue #78: the service's panel was replaced; it is not renewable by anyone.
-        await state.clear()
-        rows = [[button("خرید سرویس", callback_data="menu:buy", style="primary", icon="buy")]]
-        await routine(message, str(error), reply_markup=keyboard(rows))
-        return
-    except (ValueError, LookupError):
-        await routine(message, MESSAGES["invalid"], reply_markup=_retry_markup())
-        return
-    await state.set_state(GiftRenewal.selecting)
-    await state.update_data(giftcode_id=pack_uuid(target.code_id))
-    username = (
-        f"@{target.beneficiary_username}" if target.beneficiary_username else "بدون نام کاربری"
-    )
-    rows = [
-        [
-            button(
-                "تأیید و انتخاب پلن",
-                callback_data="giftcode:plans",
-                style="success",
-                icon="success",
-            )
-        ]
-    ]
-    text = p.screen(
-        p.Title("renew", "تمدید هدیه"),
-        p.fields(
-            p.Field("سرویس", target.label, "service"),
-            p.Field("صاحب سرویس", username, "account"),
-            p.Field("شناسه", p.Code(str(target.beneficiary_telegram_id)), "id"),
-        ),
-    ).html()
-    await edit_or_send(message, text, keyboard(add_navigation(rows, Navigation(2, "menu:buy"))))
-    # The code is a one-time secret: once accepted it is removed from the chat (P5-U13).
-    discard_input(message)
-
-
-async def _code_id(callback: CallbackQuery, state: FSMContext) -> UUID | None:
-    value = (await state.get_data()).get("giftcode_id")
-    try:
-        return unpack_uuid(value) if isinstance(value, str) else None
-    except ValueError:
-        return None
-
-
-@router.callback_query(F.data == "giftcode:plans", GiftRenewal.selecting)
-async def giftcode_plans(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
-        return
-    code_id = await _code_id(callback, state)
-    try:
-        if code_id is None:
-            raise ValueError("expired")
-        plans = await asyncio.to_thread(bot_domain.code_renewal_plans, customer, code_id)
-    except (ValueError, LookupError, PermissionError):
-        await state.clear()
-        await answer(callback, MESSAGES["unavailable"], show_alert=True)
-        return
-    rows = [
-        [
-            button(
-                f"{item.name} — {money_toman(item.price_rial)} تومان",
-                callback_data=cb("giftcode-plan", item.id),
-                icon="plan",
-            )
-        ]
-        for item in plans
-    ]
-    await edit_or_send(
-        callback,
-        _title("plan", "پلن تمدید هدیه", "پلن موردنظر را انتخاب کنید.")
-        if rows
-        else _title("plan", "پلن تمدید هدیه", "در حال حاضر پلن سازگاری برای این سرویس وجود ندارد."),
-        keyboard(add_navigation(rows, Navigation(3, "menu:buy"))),
-    )
-
-
-@router.callback_query(F.data.startswith("giftcode-plan:"), GiftRenewal.selecting)
-async def giftcode_confirmation(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    code_id = await _code_id(callback, state)
-    try:
-        if code_id is None:
-            raise ValueError("expired")
-        product_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        plan, service_state = await asyncio.to_thread(
-            bot_domain.code_renewal_preview, customer, code_id, product_id
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, MESSAGES["unavailable"], show_alert=True)
-        return
-    from flexvpn.telegram_bot.routers.services import _renewal_validity
-
-    nonce = new_nonce()
-    await open_session(state, nonce)
-    rows = [
-        [
-            button(
-                "تأیید و ساخت سفارش",
-                callback_data=cb("giftcode-buy", product_id, nonce),
-                style="success",
-                icon="success",
-            )
-        ]
-    ]
-    await edit_or_send(
-        callback,
-        p.screen(
-            p.Title("plan", plan.name),
-            p.line(p.Html(_renewal_validity(service_state, plan.duration_days))),
-            p.fields(p.Field("مبلغ", f"{money_toman(plan.price_rial)} تومان", "payment")),
-        ).html(),
-        keyboard(add_navigation(rows, Navigation(4, "giftcode:plans"))),
-    )
-
-
-@router.callback_query(F.data.startswith("giftcode-buy:"), GiftRenewal.selecting)
-async def giftcode_create(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
-        return
-    code_id = await _code_id(callback, state)
-    try:
-        (product_id,), nonce = split_intent(callback.data or "", "giftcode-buy")
-    except ValueError:
-        await session_expired(callback)
-        return
-    if not await session_valid(state, nonce):
-        await session_expired(callback)
-        return
-    try:
-        if code_id is None:
-            raise ValueError("expired")
-        gift = await member_call(
-            callback,
-            bot,
-            bot_domain,
-            customer,
-            bot_domain.create_code_renewal_order,
-            code_id,
-            product_id,
-            key=f"telegram-giftrenew:{pack_uuid(code_id)}:{product_id}:{nonce}",
-        )
-    except PermissionError as error:
-        await state.clear()
-        await answer(callback, _code_error(error), show_alert=True)
-        return
-    except (ValueError, LookupError):
-        await answer(callback, MESSAGES["unavailable"], show_alert=True)
         return
     await state.clear()
     await _show_order(callback, bot, customer, bot_domain, gift.order_id)

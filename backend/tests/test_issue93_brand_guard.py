@@ -103,7 +103,7 @@ def test_brand_input_refuses_every_spelling_in_every_field():
 
 @pytest.mark.integration
 def test_gift_renewal_identity_error_is_neutral_persian(engine):
-    """The bot shows this PermissionError text verbatim (commerce.giftcode_resolve)."""
+    """The bot shows this PermissionError text verbatim (gift recipient lookup)."""
     from flexvpn.identity import require_verified_user
 
     with Session(engine) as s, pytest.raises(PermissionError) as raised:

@@ -89,7 +89,6 @@ PROBES = {
     "AdminQuick:quick_reason": "رسید نامعتبر است",
     "AdminQuick:lookup": str(CUSTOMER),
     "GiftPurchase": str(OWNER),
-    "GiftRenewal": "ABCDEFGHJK",
 }
 
 
@@ -224,7 +223,6 @@ COMMON_REQUIRED = {
     "checkout_choice",
     "funding_choice",
     "gift_start",
-    "giftcode_start",
     "services_list",
     "support_home",
     "new_ticket",
@@ -252,7 +250,6 @@ SERVICE_REQUIRED = {
     "renewal_plans",
     "renewal_confirmation",
     "auto_page",
-    "gift_code_issue",
     "rotation_confirm",
     "service_delete_confirm",
 }

@@ -164,20 +164,25 @@ def test_renewal_target_ownership_and_private_projection(engine, phase2_owner, g
         if not gift:
             actor = recipient
         sub = provision(session, seed)
-        from gift_helpers import renewal_confirmation
+        from gift_helpers import earlier_renewal_gift
 
-        order = create_order(
-            session,
-            actor,
-            key="renew",
-            confirmation=renewal_confirmation(session, actor, sub) if gift else None,
-            data=orders.OrderInput(
-                product_id=seed.product,
-                beneficiary_user_id=recipient.user_id,
-                kind=orders.OrderKind.RENEWAL,
-                target_subscription_id=sub.id,
-            ),
-        )
+        if gift:
+            gift_id = earlier_renewal_gift(
+                session, actor, sub, key="renew", product_id=seed.product
+            ).order_id
+            order = orders.read_order(session, actor, gift_id)
+        else:
+            order = create_order(
+                session,
+                actor,
+                key="renew",
+                data=orders.OrderInput(
+                    product_id=seed.product,
+                    beneficiary_user_id=recipient.user_id,
+                    kind=orders.OrderKind.RENEWAL,
+                    target_subscription_id=sub.id,
+                ),
+            )
         assert order.target_subscription_id == (None if gift else sub.id)
         assert (order.purchaser_user_id != order.beneficiary_user_id) is gift
         assert sub.provider_account_id not in order.model_dump_json()
