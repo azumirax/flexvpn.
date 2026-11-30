@@ -66,6 +66,7 @@ NOTIFICATION_EVENTS = (
     "subscription.link_rotated",
     "subscription.link_rotation_failed",
     "subscription.revoked",
+    "subscription.service_end_reminder",
     "subscription.test_expired",
     "subscription.time_warning",
     "subscription.traffic_exhausted",
