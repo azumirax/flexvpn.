@@ -525,7 +525,7 @@ def keyboard_labels(markup):
 
 def test_menu_keyboard_shows_only_permitted_destinations():
     narrow = QuickAccess(False, {P.PAYMENT_REVIEW_READ: Scope.GLOBAL, P.USERS_READ: Scope.OWN})
-    markup = quick.admin_keyboard(narrow, "https://a.test/")
+    markup = quick.admin_keyboard(narrow)
     assert keyboard_labels(markup) == [
         "جست‌وجوی مشتری",
         "بررسی پرداخت‌ها",
@@ -534,13 +534,38 @@ def test_menu_keyboard_shows_only_permitted_destinations():
         quick.LEAVE,
     ]
     assert markup.is_persistent and markup.resize_keyboard
-    web = next(b for row in markup.keyboard for b in row if b.text == quick.WEB_ADMIN)
-    assert web.web_app.url == "https://a.test/"
+    # Telegram gives a reply-keyboard Mini App no initData: the label is plain text.
+    assert all(b.web_app is None for row in markup.keyboard for b in row)
     owner = QuickAccess(True, {code: Scope.GLOBAL for code in P})
-    assert keyboard_labels(quick.admin_keyboard(owner, None)) == [
+    assert keyboard_labels(quick.admin_keyboard(owner)) == [
         *(label for label, _ in quick.KEYBOARD),
+        quick.WEB_ADMIN,
         quick.LEAVE,
     ]
+
+
+def test_web_admin_press_answers_with_an_inline_mini_app_button(monkeypatch):
+    sent = AsyncMock()
+    monkeypatch.setattr(quick, "reply", sent)
+    monkeypatch.setattr(quick, "discard_input", lambda message: None)
+    domain = SimpleNamespace(
+        quick_access=MagicMock(return_value=QuickAccess(False, {})),
+        config=SimpleNamespace(admin_url="https://admin.example.test"),
+    )
+    from flexvpn.identity import VerifiedCustomerPrincipal
+
+    actor = VerifiedCustomerPrincipal(uuid4())
+    message = SimpleNamespace(text=quick.WEB_ADMIN)
+    asyncio.run(quick.keyboard_menu(message, None, actor, domain, None, None, AsyncMock()))
+    markup = sent.await_args.args[2]
+    opener = markup.inline_keyboard[0][0]
+    # An inline web_app button launches the Mini App with initData (server-verified login).
+    assert opener.web_app.url == "https://admin.example.test/"
+    domain.quick_access.return_value = None  # a customer's text is not a menu press
+    from aiogram.dispatcher.event.bases import SkipHandler
+
+    with pytest.raises(SkipHandler):
+        asyncio.run(quick.keyboard_menu(message, None, actor, domain, None, None, AsyncMock()))
 
 
 def test_keyboard_press_reaches_the_inline_handler_and_answers_as_messages(monkeypatch):

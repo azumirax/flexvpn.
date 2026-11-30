@@ -30,7 +30,6 @@ from aiogram.types import (
     ReplyKeyboardMarkup,
     ReplyKeyboardRemove,
     Update,
-    WebAppInfo,
 )
 
 from flexvpn.access import PermissionCode, PermissionDenied
@@ -391,11 +390,12 @@ def _allowed(access: QuickAccess, target: str) -> bool:
     return False
 
 
-def admin_keyboard(access: QuickAccess, web_url: str | None) -> ReplyKeyboardMarkup:
+def admin_keyboard(access: QuickAccess) -> ReplyKeyboardMarkup:
     labels = [KeyboardButton(text=label) for label, target in KEYBOARD if _allowed(access, target)]
     rows = [labels[index : index + 2] for index in range(0, len(labels), 2)]
-    if web_url:
-        rows.append([KeyboardButton(text=WEB_ADMIN, web_app=WebAppInfo(url=web_url))])
+    # A plain label: Telegram gives a Mini App opened from a reply-keyboard button no initData,
+    # so the press answers with an inline web_app button (full initData, server-verified login).
+    rows.append([KeyboardButton(text=WEB_ADMIN)])
     rows.append([KeyboardButton(text=LEAVE)])
     return ReplyKeyboardMarkup(
         keyboard=rows, resize_keyboard=True, is_persistent=True, input_field_placeholder="مدیریت"
@@ -434,7 +434,7 @@ async def quick_menu(
         text += f"\nپرداخت در انتظار بررسی: {_count(min(pending, 99), pending > 99)}"
     await callback.message.answer(
         admin_heading(text),
-        reply_markup=admin_keyboard(access, f"{bot_domain.config.admin_url}/"),
+        reply_markup=admin_keyboard(access),
     )
 
 
@@ -442,7 +442,7 @@ async def quick_menu(
 keys = Router(name="admin-keyboard")
 
 
-@keys.message(F.chat.type == "private", F.text.in_({*TARGETS, LEAVE}))
+@keys.message(F.chat.type == "private", F.text.in_({*TARGETS, WEB_ADMIN, LEAVE}))
 async def keyboard_menu(
     message: Message,
     bot: Bot,
@@ -463,6 +463,11 @@ async def keyboard_menu(
         from flexvpn.telegram_bot.routers.common import show_dashboard
 
         await show_dashboard(message, bot_domain, customer)
+        return
+    if message.text == WEB_ADMIN:
+        opener = button("باز کردن پنل مدیریت", web_app_url=f"{bot_domain.config.admin_url}/")
+        await reply(message, "پنل مدیریت وب:", keyboard([[opener]]))
+        discard_input(message)
         return
     press = keyboard_press(message, TARGETS[message.text or ""])
     await dispatcher.feed_update(
