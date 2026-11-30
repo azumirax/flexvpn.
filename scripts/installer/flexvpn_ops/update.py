@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from flexvpn_ops import OFFICIAL_REPOSITORY, backup, health, install, manifest, proxy, system
+from flexvpn_ops import OFFICIAL_REPOSITORY, backup, cleanup, health, install, manifest, proxy, system
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.manifest import Instance
 from flexvpn_ops.system import CommandError, Runner
@@ -361,6 +361,11 @@ def apply(
     except (proxy.ProxyError, CommandError, OSError) as error:
         ui.warn(f"Reverse proxy: {error} Run `sudo flexvpn repair`.")
     install._watch_timer(instance, runner, ui)
+    # Issue #102: only now (healthy, rollback point kept) are older safety copies removed.
+    try:
+        cleanup.after_update(instance, runner, ui, previous_commit=old_commit)
+    except (CommandError, OSError, ValueError) as error:
+        ui.warn(f"Old backups and images were not cleaned up: {error}")
     ui.ok(f"Updated to {target.label} ({target.commit[:12]}).")
     if not bot_ok:
         ui.warn(f"Bot: {bot_detail}")

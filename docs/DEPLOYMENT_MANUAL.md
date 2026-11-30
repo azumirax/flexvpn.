@@ -181,6 +181,15 @@ test node has been verified.
 Choose the path by what exists in the database. **A rollback never removes money that already
 moved; any restore discards everything recorded after its backup.**
 
+Rollback points kept by `flexvpn update` (Issue #102): only after the new version passed its
+health check does it remove older safety copies, keeping the 3 newest pre-update and the 3
+newest pre-restore server backups, every manual or imported backup and any backup an unfinished
+or failed operation refers to, and this instance's images of the current and the previous healthy
+version (never a global prune, never another project's image). Migrations 0044 (bounded
+history) and 0045 (ended-service removal) are additive; rolling back below 0044 keeps the rows
+retention already removed only in the pre-update backup, and 0045 refuses to downgrade once an
+automatic removal exists (restore the pre-update backup instead).
+
 Provider problems after P5 rarely need a rollback: `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0` then
 `fx up -d ops` stops PasarGuard writes (status reads continue), and `fx stop ops` pauses all
 provider work in the durable queue. Migration 0026 is additive; pre-P5 code runs on it.
