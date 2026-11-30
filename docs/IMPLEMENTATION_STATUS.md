@@ -1,6 +1,6 @@
 # Implementation status
 
-## Resource use and long-term stability review (2026-11-29) — on the audit branch; not merged; not deployed
+## Resource use and long-term stability review (2026-11-29) — merged (PR #103, `60320f0`); not deployed
 
 Evidence: [performance/LOAD_AND_STABILITY_2026-11.md](performance/LOAD_AND_STABILITY_2026-11.md),
 harness `scripts/loadtest/`. No migration and no change to business, financial or UI behaviour;
