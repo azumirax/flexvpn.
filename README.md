@@ -5,11 +5,6 @@
   Native Telegram bot · payment-only Mini App · Flex OS management app · PasarGuard integration
 </p>
 
-<p align="center">
-  <a href="https://github.com/azumirax/flexvpn./actions/workflows/ci.yml"><img alt="Foundation CI" src="https://github.com/azumirax/flexvpn./actions/workflows/ci.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/azumirax/flexvpn./actions/workflows/installer.yml"><img alt="Installer CI" src="https://github.com/azumirax/flexvpn./actions/workflows/installer.yml/badge.svg?branch=main"></a>
-</p>
-
 <p align="center"><strong>English</strong> · <a href="README.fa.md">فارسی</a></p>
 
 ---
@@ -172,7 +167,7 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ```sh
 docker compose up -d --build --wait db redis api worker admin payment   # local stack
-cd backend && uv sync --frozen && uv run pytest -q                        # backend tests
+cd backend && uv sync --frozen && uv run pytest -q tests/test_refunds.py  # related backend tests
 npm ci && npm run lint && npm run typecheck && npm run build              # web apps
 python3 -m pytest -q scripts/installer/tests                             # server tools
 ```

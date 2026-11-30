@@ -8,11 +8,8 @@
 
 ## Tests
 
-<!-- Exact commands you ran and their results. Do not list checks you did not run. -->
-
-- [ ] Backend lint, types and tests
-- [ ] Web lint, typecheck and build
-- [ ] Installer/manager tests (if `scripts/` changed)
+<!-- Exact commands you ran and their results, with skip counts: only the checks related to the
+change. Do not list checks you did not run. -->
 
 ## Safety
 

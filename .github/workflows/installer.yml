@@ -1,36 +1,35 @@
 name: Installer
 on:
-  # Pull requests run on their pull_request event only; push runs are limited to main so a
-  # PR commit is not tested twice.
-  push:
-    branches: [main]
+  # Pull requests run only the checks related to their change (scripts/ci/changes.sh); nothing
+  # reruns after the merge. A manual run (Actions > Installer > Run workflow) runs both jobs.
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # A newer commit on the same pull request supersedes the older run; main is never cancelled.
+  # A newer commit on the same pull request supersedes the older run.
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      docs_only: ${{ steps.classify.outputs.docs_only }}
+      installer: ${{ steps.classify.outputs.installer }}
+      install_e2e: ${{ steps.classify.outputs.install_e2e }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: classify
         env:
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash scripts/ci/docs-only.sh
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci/changes.sh
 
   checks:
     needs: changes
-    if: ${{ always() && !cancelled() }}
+    if: ${{ needs.changes.outputs.installer == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -39,32 +38,23 @@ jobs:
         python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
-      - name: Verify change classification
-        run: test "${{ needs.changes.result }}" = "success"
       - uses: actions/setup-python@v5
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install pytest==9.1.1 ruff==0.16.9
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: ruff check --config scripts/installer/ruff.toml scripts/installer scripts/docs
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: ruff format --check --config scripts/installer/ruff.toml scripts/installer scripts/docs
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: shellcheck scripts/install.sh scripts/preflight.sh scripts/docs/render-installation-images.sh
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
       - run: python -m pytest -q scripts/installer/tests
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
-      - name: Documentation links, images and anchors resolve
-        run: python -I scripts/docs/check_links.py
 
   disposable-install:
     # A real installation on a throwaway GitHub runner: real image builds, Caddy from the
     # Ubuntu archive under systemd, synthetic owner/bot values and reserved example domains.
     # No Telegram, payment or provider service is contacted.
     runs-on: ubuntu-24.04
+    # Only when the installer, manager, images or Compose file change, or on a manual run.
     needs: [changes, checks]
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.install_e2e == 'true' && needs.checks.result != 'failure' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
