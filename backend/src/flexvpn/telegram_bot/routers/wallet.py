@@ -1,4 +1,4 @@
-"""Wallet: balances, history, direct top-up and cash transfers (Phase 6)."""
+"""Wallet: balances, history and direct top-up (Phase 6)."""
 
 import asyncio
 from uuid import UUID
@@ -12,7 +12,7 @@ from flexvpn.customer_wallet import TransferLimit, WalletFeatureUnavailable
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid, valid_nonce
+from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import jalali
 from flexvpn.telegram_bot.navigation import Navigation
@@ -34,8 +34,6 @@ DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "012345678901
 
 class WalletInput(StatesGroup):
     topup_amount = State()
-    transfer_recipient = State()
-    transfer_amount = State()
 
 
 def parse_toman(text: str | None) -> int | None:
@@ -99,11 +97,6 @@ async def wallet_screen(
             ]
         )
     second = [button("تراکنش‌ها", callback_data="wallet:hist:0", icon="history")]
-    if view.transfer_enabled:
-        second.insert(
-            0,
-            button("انتقال موجودی", callback_data="wallet:transfer", icon="transfer"),
-        )
     rows.append(second)
     rows.append([button("درخواست‌های شارژ", callback_data="wallet:topups", icon="receipt")])
     await edit_or_send(
@@ -438,203 +431,3 @@ async def topups_list(
     from flexvpn.telegram_bot.routers.history import render_list
 
     await render_list(callback, customer, bot_domain, "t", 0)
-
-
-# ---------------------------------------------------------------- transfer
-
-
-@router.callback_query(F.data == "wallet:transfer")
-async def transfer_start(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
-        return
-    try:
-        allowance = await asyncio.to_thread(bot_domain.transfer_allowance, customer)
-        view = await asyncio.to_thread(bot_domain.wallet_overview, customer)
-    except (WalletFeatureUnavailable, ValueError, LookupError):
-        await answer(callback, "انتقال موجودی فعلاً در دسترس نیست.", show_alert=True)
-        return
-    if allowance["remaining_count"] <= 0:
-        await answer(callback, "سقف تعداد انتقال امروز شما پر شده است.", show_alert=True)
-        return
-    await state.set_state(WalletInput.transfer_recipient)
-    rows = [
-        [
-            button(
-                "کپی شناسه من",
-                callback_data="account:copy",
-                copy_value=str(view.telegram_id),
-                icon="copy",
-            )
-        ]
-    ]
-    text = p.screen(
-        p.Title("transfer", "انتقال موجودی نقدی"),
-        p.fields(
-            p.Field("قابل انتقال", f"{money_toman(view.cash_rial)} تومان", "wallet"),
-            p.Field(
-                "هر انتقال",
-                f"{money_toman(allowance['min_rial'])} تا "
-                f"{money_toman(allowance['max_rial'])} تومان",
-            ),
-            p.Field("شناسه شما", p.Code(str(view.telegram_id)), "id"),
-        ),
-        p.line("شناسه عددی تلگرام گیرنده را بفرستید."),
-        p.note("گیرنده باید قبلاً عضو ربات شده باشد."),
-    ).html()
-    await edit_or_send(callback, text, _wallet_nav(rows))
-
-
-@router.message(WalletInput.transfer_recipient)
-async def transfer_recipient(
-    message: Message,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    value = parse_toman(message.text)
-    try:
-        if value is None or value <= 0:
-            raise LookupError("Invalid ID")
-        recipient = await asyncio.to_thread(bot_domain.transfer_recipient, customer, value)
-    except (LookupError, ValueError, WalletFeatureUnavailable):
-        await message.answer(
-            f"{p.icon('warning')} گیرنده با این شناسه پیدا نشد یا امکان دریافت ندارد.",
-            reply_markup=_wallet_nav([]),
-        )
-        return
-    await state.update_data(transfer_to=recipient.telegram_id)
-    await state.set_state(WalletInput.transfer_amount)
-    who = f"@{recipient.username}" if recipient.username else "بدون نام کاربری"
-    text = p.screen(
-        p.Title("account", "گیرنده"),
-        p.fields(
-            p.Field("نام کاربری", who),
-            p.Field("شناسه", p.Code(str(recipient.telegram_id)), "id"),
-        ),
-        p.line("اگر گیرنده درست است، مبلغ انتقال را به تومان بفرستید."),
-    ).html()
-    await edit_or_send(message, text, _wallet_nav([], 3, "wallet:transfer"))
-    discard_input(message)
-
-
-@router.message(WalletInput.transfer_amount)
-async def transfer_amount(
-    message: Message,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    toman = parse_toman(message.text)
-    data = await state.get_data()
-    recipient = data.get("transfer_to")
-    if toman is None or toman <= 0 or not isinstance(recipient, int):
-        await message.answer("مبلغ را فقط به عدد و به تومان بفرستید.", reply_markup=_wallet_nav([]))
-        return
-    try:
-        allowance = await asyncio.to_thread(bot_domain.transfer_allowance, customer)
-        target = await asyncio.to_thread(bot_domain.transfer_recipient, customer, recipient)
-    except (LookupError, ValueError, WalletFeatureUnavailable):
-        await state.clear()
-        await message.answer("انتقال فعلاً در دسترس نیست.", reply_markup=_wallet_nav([]))
-        return
-    amount = toman * 10
-    if not allowance["min_rial"] <= amount <= allowance["max_rial"]:
-        await message.answer(
-            "این مبلغ در محدوده مجاز انتقال نیست؛ مبلغ دیگری بفرستید.",
-            reply_markup=_wallet_nav([]),
-        )
-        return
-    # The confirmation is bound to this exact amount and recipient: an older confirm button
-    # (shown for a different amount) can never execute the newest entry.
-    nonce = new_nonce()
-    await state.update_data(transfer_amount=amount, transfer_nonce=nonce)
-    who = f"@{target.username}" if target.username else "بدون نام کاربری"
-    rows = [
-        [
-            # Irreversible money movement: a clear primary action, not a "positive" green.
-            button("تأیید انتقال", callback_data=f"tr-ok:{nonce}", style="primary", icon="transfer")
-        ],
-        [button("انصراف", callback_data="menu:wallet")],
-    ]
-    text = p.screen(
-        p.Title("transfer", "تأیید انتقال"),
-        p.fields(
-            p.Field("مبلغ", f"{money_toman(amount)} تومان", "wallet"),
-            p.Field("گیرنده", who, "account"),
-            p.Field("شناسه گیرنده", p.Code(str(target.telegram_id)), "id"),
-        ),
-        p.line(p.Emoji("warning"), " لطفاً شناسه گیرنده را با دقت بررسی کنید؛ انتقال برگشت ندارد."),
-        p.note("انتقال فقط از موجودی نقدی است؛ اعتبار هدیه قابل انتقال نیست."),
-    ).html()
-    # A fresh screen disarms an older confirmation for a different amount.
-    await edit_or_send(message, text, keyboard(rows))
-    discard_input(message)
-
-
-@router.callback_query(F.data.startswith("tr-ok:"), WalletInput.transfer_amount)
-async def transfer_confirm(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
-        return
-    data = await state.get_data()
-    recipient, amount = data.get("transfer_to"), data.get("transfer_amount")
-    try:
-        nonce = valid_nonce((callback.data or "").split(":", 1)[1])
-        if (
-            not isinstance(recipient, int)
-            or not isinstance(amount, int)
-            or nonce != data.get("transfer_nonce")
-        ):
-            await answer(
-                callback, "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
-            )
-            return
-        view = await member_call(
-            callback,
-            bot,
-            bot_domain,
-            customer,
-            bot_domain.create_transfer,
-            recipient,
-            amount,
-            key=f"telegram-transfer:{pack_uuid(customer.user_id)}:{nonce}",
-        )
-    except TransferLimit:
-        await answer(callback, "سقف انتقال امروز یا محدوده مبلغ رعایت نشده است.", show_alert=True)
-        return
-    except (ValueError, LookupError, PermissionError, WalletFeatureUnavailable):
-        await answer(
-            callback,
-            "انتقال انجام نشد؛ موجودی نقدی یا شرایط گیرنده را بررسی کنید.",
-            show_alert=True,
-        )
-        return
-    await state.clear()
-    text = p.screen(
-        p.Title("success", "انتقال انجام شد"),
-        p.fields(
-            p.Field("مبلغ", f"{money_toman(view.amount_rial)} تومان", "wallet"),
-            p.Field("گیرنده", p.Code(str(view.recipient_telegram_id)), "id"),
-        ),
-    ).html()
-    await edit_or_send(
-        callback,
-        text,
-        keyboard(
-            add_navigation(
-                [[button("کیف پول", callback_data="menu:wallet", style="primary", icon="wallet")]],
-                Navigation(1, "nav:home"),
-            )
-        ),
-    )

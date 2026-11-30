@@ -35,7 +35,6 @@ from flexvpn.models import (
     TelegramIdentity,
     User,
     WalletTopup,
-    WalletTransfer,
 )
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
@@ -661,20 +660,10 @@ def _review_completed(session: Session, claim: Claim) -> Resolved:
     return payer(session, attempt), "payment_rejected", context
 
 
-def _transfer_received(session: Session, claim: Claim) -> Resolved:
-    transfer = session.get(WalletTransfer, claim.aggregate_id)
-    if transfer is None or transfer.reversed_at is not None:
-        return None
-    context = Context({"amount": toman(transfer.amount_rial)})
-    context.buttons.append([("کیف پول", "menu:wallet", "callback")])
-    return transfer.recipient_user_id, "transfer_received", context
-
-
 CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     "customer.topup_credited": _topup_credited,
     "customer.cash_credited": _cash_credited,
     "customer.credit_reconciled": _credit_reconciled,
-    "customer.transfer_received": _transfer_received,
     "payment.review_completed": _review_completed,
     "customer.order_paid": _order_paid,
     "customer.service_ready": _service_ready,

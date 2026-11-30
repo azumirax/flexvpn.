@@ -535,12 +535,21 @@ class BonusTier(BaseModel):
 
 
 class WalletConfiguration(BaseModel):
-    """Owner-set wallet top-up, top-up bonus and transfer rules; every feature defaults OFF.
+    """Owner-set wallet top-up and top-up bonus rules; every feature defaults OFF.
 
     No amount, rate or limit has a built-in value: an enabled feature requires explicit values.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_transfers(cls, data: object) -> object:
+        # Customer transfers were removed; stored versions may still carry their keys.
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if not key.startswith("transfer_")}
+        return data
+
     topup_enabled: bool = False
     topup_min_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
     topup_max_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
@@ -548,20 +557,12 @@ class WalletConfiguration(BaseModel):
     bonus_enabled: bool = False
     bonus_tiers: list[BonusTier] = Field(default_factory=list, max_length=10)
     bonus_expiry_days: int | None = Field(default=None, strict=True, ge=1, le=3650)
-    transfer_enabled: bool = False
-    transfer_min_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
-    transfer_max_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
-    transfer_daily_count: int | None = Field(default=None, strict=True, ge=1, le=100)
-    transfer_daily_max_rial: int | None = Field(default=None, strict=True, gt=0, le=MAX_RIAL)
 
     @model_validator(mode="after")
     def coherent(self) -> "WalletConfiguration":
         for value in (
             self.topup_min_rial,
             self.topup_max_rial,
-            self.transfer_min_rial,
-            self.transfer_max_rial,
-            self.transfer_daily_max_rial,
             *self.topup_presets_rial,
         ):
             _whole_toman(value)
@@ -586,18 +587,6 @@ class WalletConfiguration(BaseModel):
             raise ValueError("Duplicate bonus tier thresholds")
         if self.bonus_enabled and (not self.topup_enabled or not self.bonus_tiers):
             raise ValueError("Enabled bonus requires enabled top-up and at least one tier")
-        if (
-            self.transfer_min_rial
-            and self.transfer_max_rial
-            and self.transfer_min_rial > self.transfer_max_rial
-        ):
-            raise ValueError("Transfer minimum exceeds maximum")
-        if self.transfer_enabled and (
-            self.transfer_min_rial is None
-            or self.transfer_max_rial is None
-            or self.transfer_daily_count is None
-        ):
-            raise ValueError("Enabled transfer requires amount limits and a daily count")
         return self
 
     def bonus_for(self, amount_rial: int) -> tuple[int, int]:

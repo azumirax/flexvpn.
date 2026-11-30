@@ -3,7 +3,6 @@
 QR progress/caption/privacy (U05/U12), rename idempotency (U07/X12) and rotation status (U04)."""
 
 import asyncio
-import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -13,6 +12,7 @@ from bot_harness import Harness, detached_routers, fsm_storage  # noqa: F401
 from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from test_p5_part3_labels import legacy_rename
 from test_phase4a_bot import phase_data  # noqa: F401
 
 from flexvpn.identity import VerifiedCustomerPrincipal, link_telegram_identity
@@ -20,10 +20,9 @@ from flexvpn.models import (
     ProviderBinding,
     ProviderObservation,
     ProviderPoll,
-    ServicePresentation,
 )
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
-from flexvpn.service_labels import LabelSuperseded, normalize_label
+from flexvpn.service_labels import normalize_label
 from flexvpn.service_refresh import RefreshThrottled
 from flexvpn.telegram_bot import ui
 from flexvpn.telegram_bot.callbacks import pack_uuid
@@ -211,9 +210,8 @@ def test_qr_acknowledges_first_and_captions_the_service_name(
         plan = phase_data.domain.service(phase_data.actor, sub).plan_name
         assert f"QR اتصال — {plan}" in caption  # auto label: the plan name
         assert "secret-token" not in caption
-        # A customer-chosen label replaces the plan name; HTML in it stays text.
-        proposal = phase_data.domain.propose_service_label(phase_data.actor, sub, "<b>خانه</b>")
-        phase_data.domain.confirm_service_label(phase_data.actor, proposal.id)
+        # A stored label (an earlier customer rename) replaces the plan name; HTML stays text.
+        legacy_rename(engine, phase_data.actor.user_id, sub, "<b>خانه</b>")
         first_qr = h.session.named("SendPhoto")[0]
         await h.press(CUSTOMER, f"svc-qr:{pack_uuid(sub)}")
         caption = h.session.named("SendPhoto")[-1].params["caption"]
@@ -251,68 +249,7 @@ def test_qr_caption_is_bounded_and_escaped():
     assert "QR اتصال — &lt;i&gt;نام" in services.qr_caption("<i>نام")
 
 
-# ---------------------------------------------------------------- rename
-
-
-def test_rename_success_replay_and_superseded_proposals(engine, phase_data, fsm_storage):
-    sub = phase_data.first_service
-    domain = phase_data.domain
-
-    async def scenario() -> None:
-        h = Harness(engine, domain)
-        await h.press(CUSTOMER, f"label:{pack_uuid(sub)}")
-        typed = await h.text(CUSTOMER, "خانه")
-        old_ok = next(b for b in h.buttons() if b.startswith("label-ok:"))
-        # Typed name is removed once processed into a proposal (P5-U13).
-        assert any(
-            c.params["message_id"] == typed.message_id for c in h.session.named("DeleteMessage")
-        )
-        await h.text(CUSTOMER, "دفتر")  # a newer proposal while still in the step
-        new_ok = next(b for b in h.buttons() if b.startswith("label-ok:"))
-        await h.press(CUSTOMER, old_ok)  # older proposal: refused, nothing written
-        assert "پیشنهاد جدیدتری" in h.answers()[-1]["text"]
-        assert domain.service(phase_data.actor, sub).label != "خانه"
-        await h.press(CUSTOMER, new_ok)
-        assert h.answers()[-1]["text"] == services.RENAMED
-        assert services.RENAMED in h.last_text()
-        assert domain.service(phase_data.actor, sub).label == "دفتر"
-        await h.press(CUSTOMER, new_ok)  # double tap: the same success, no second write
-        assert h.answers()[-1]["text"] == services.RENAMED
-        # A later rename, then the earlier confirm button again: never overwrites.
-        await h.press(CUSTOMER, f"label:{pack_uuid(sub)}")
-        await h.text(CUSTOMER, "کار")
-        await h.press(CUSTOMER, next(b for b in h.buttons() if b.startswith("label-ok:")))
-        await h.press(CUSTOMER, new_ok)
-        assert "قبلاً انجام شده بود" in h.last_text()
-        assert domain.service(phase_data.actor, sub).label == "کار"
-
-    asyncio.run(scenario())
-
-
-def test_rename_domain_rules_and_concurrent_confirmation(engine, phase_data):
-    domain, sub = phase_data.domain, phase_data.first_service
-    first = domain.propose_service_label(phase_data.actor, sub, "الف")
-    second = domain.propose_service_label(phase_data.actor, sub, "ب")
-    with pytest.raises(LabelSuperseded):
-        domain.confirm_service_label(phase_data.actor, first.id)
-    results, barrier = [], threading.Barrier(2)
-
-    def confirm() -> None:
-        barrier.wait()
-        results.append(domain.confirm_service_label(phase_data.actor, second.id))
-
-    threads = [threading.Thread(target=confirm) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert sorted(item.replayed for item in results) == [False, True]
-    assert {item.service.label for item in results} == {"ب"}
-    other = VerifiedCustomerPrincipal(phase_data.owner_actor.user_id)
-    with pytest.raises((ValueError, LookupError, PermissionError)):
-        domain.confirm_service_label(other, second.id)
-    with Session(engine) as s:
-        assert s.get(ServicePresentation, sub).label == "ب"
+# ---------------------------------------------------------------- labels
 
 
 def test_label_normalization_handles_persian_letters_joiners_and_controls():
@@ -418,29 +355,13 @@ def test_committed_change_with_failed_telegram_reply_is_never_applied_twice(
     from aiogram.exceptions import TelegramNetworkError
     from aiogram.methods import EditMessageText
 
-    from flexvpn.models import LinkRotation, ServiceLabelProposal
+    from flexvpn.models import LinkRotation
 
     sub = phase_data.first_service
     monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
 
     async def scenario() -> None:
         h = Harness(engine, phase_data.domain)
-        await h.press(CUSTOMER, f"label:{pack_uuid(sub)}")
-        await h.text(CUSTOMER, "سفر")
-        ok = next(b for b in h.buttons() if b.startswith("label-ok:"))
-        h.session.fail["EditMessageText"] = TelegramNetworkError(EditMessageText(text="x"), "lost")
-        await h.press(CUSTOMER, ok)
-        assert "خطای موقتی" in h.answers()[-1]["text"]  # honest: the screen did not update
-        assert phase_data.domain.service(phase_data.actor, sub).label == "سفر"  # but it did commit
-        await h.press(CUSTOMER, ok)
-        assert h.answers()[-1]["text"] == services.RENAMED
-        with Session(engine) as s:
-            confirmed = s.scalars(
-                select(ServiceLabelProposal.confirmed_at).where(
-                    ServiceLabelProposal.subscription_id == sub
-                )
-            ).all()
-            assert len([value for value in confirmed if value is not None]) == 1
         # Link change: same per-screen nonce after a lost reply is the same single request.
         h.session.fail["EditMessageText"] = TelegramNetworkError(EditMessageText(text="x"), "lost")
         await h.press(CUSTOMER, f"svc-rot-ok:{pack_uuid(sub)}:abcdef")

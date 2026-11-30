@@ -102,21 +102,6 @@ function WalletSection() {
             ) : null}
           </SettingGroup>
 
-          <SettingGroup
-            title="انتقال موجودی بین کاربران"
-            status={<OnOff on={form.transferEnabled} />}
-            text="فقط موجودی نقدی قابل انتقال است. برگشت یک انتقال فقط از «شارژ و انتقال کیف پول» و فقط وقتی گیرنده هنوز همان مبلغ را دارد ممکن است."
-          >
-            <div className="setrow inline">
-              <div className="setrow-label"><span>انتقال موجودی نقدی</span><small>با شناسهٔ عددی تلگرام گیرنده</small></div>
-              <Switch label="انتقال موجودی نقدی با شناسهٔ عددی تلگرام گیرنده" checked={form.transferEnabled} onChange={(on) => set({ transferEnabled: on })} />
-            </div>
-            <SettingRow label="حداقل هر انتقال" hint="تومان">{num(form.transferMin, (v) => set({ transferMin: v }), "حداقل هر انتقال (تومان)")}</SettingRow>
-            <SettingRow label="حداکثر هر انتقال" hint="تومان">{num(form.transferMax, (v) => set({ transferMax: v }), "حداکثر هر انتقال (تومان)")}</SettingRow>
-            <SettingRow label="تعداد مجاز در 24 ساعت">{num(form.transferDailyCount, (v) => set({ transferDailyCount: v }), "تعداد مجاز در 24 ساعت")}</SettingRow>
-            <SettingRow label="سقف مجموع در 24 ساعت" hint="تومان، اختیاری">{num(form.transferDailyMax, (v) => set({ transferDailyMax: v }), "سقف مجموع در 24 ساعت (تومان، اختیاری)")}</SettingRow>
-          </SettingGroup>
-
           {draft ? (
             <SaveBar
               text="تنظیمات کیف پول تغییر کرده است؛ هر ذخیره نسخهٔ جدیدی می‌سازد."
@@ -131,7 +116,7 @@ function WalletSection() {
           {confirm && built?.ok ? (
             <ConfirmDialog
               title="ذخیرهٔ تنظیمات کیف پول"
-              summary={`شارژ ${built.payload.topup_enabled ? "فعال" : "خاموش"} · پاداش ${built.payload.bonus_enabled ? `فعال با ${built.payload.bonus_tiers.length.toLocaleString("fa-IR-u-nu-latn")} پله` : "خاموش"} · انتقال ${built.payload.transfer_enabled ? "فعال" : "خاموش"}. درخواست‌های ثبت‌شده تغییر نمی‌کنند.`}
+              summary={`شارژ ${built.payload.topup_enabled ? "فعال" : "خاموش"} · پاداش ${built.payload.bonus_enabled ? `فعال با ${built.payload.bonus_tiers.length.toLocaleString("fa-IR-u-nu-latn")} پله` : "خاموش"}. درخواست‌های ثبت‌شده تغییر نمی‌کنند.`}
               confirmLabel="ذخیره"
               busy={action.busy}
               error={action.error}

@@ -1,4 +1,4 @@
-"""Phase 6 bot facade: wallet, top-up, transfers, funding choice and payment details.
+"""Phase 6 bot facade: wallet, top-up, funding choice and payment details.
 
 Each method opens a short transaction around the authoritative domain service and returns
 detached presentation values; no Telegram or provider I/O happens inside a transaction.
@@ -9,7 +9,6 @@ from datetime import datetime
 from urllib.parse import urlencode
 from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -33,8 +32,6 @@ class WalletOverview:
     topup_max_rial: int | None
     topup_presets_rial: tuple[int, ...]
     bonus_enabled: bool
-    transfer_enabled: bool
-    telegram_id: int
     support: SupportConfiguration
 
 
@@ -54,16 +51,10 @@ class WalletMixin:
     config: BootstrapConfig
 
     def wallet_overview(self, actor: VerifiedCustomerPrincipal) -> WalletOverview:
-        from flexvpn.models import TelegramIdentity
-
         with Session(self.engine) as session, display_reads(session):
-            user_id = require_customer(session, actor)
+            require_customer(session, actor)
             balances = {item.source.value: item for item in wallet.read_wallets(session, actor)}
             _, config = customer_wallet.wallet_configuration(session)
-            telegram_id = session.scalar(
-                select(TelegramIdentity.telegram_id).where(TelegramIdentity.user_id == user_id)
-            )
-            assert telegram_id is not None
             return WalletOverview(
                 balances["cash"].available_balance_rial,
                 balances["promotional"].available_balance_rial,
@@ -73,8 +64,6 @@ class WalletMixin:
                 config.topup_max_rial,
                 tuple(config.topup_presets_rial),
                 config.bonus_enabled,
-                config.transfer_enabled,
-                telegram_id,
                 SupportConfiguration.model_validate(customer_content(session, actor, "support")),
             )
 
@@ -178,28 +167,6 @@ class WalletMixin:
             if attempt is None or payer(session, attempt) != user_id:
                 raise LookupError("Attempt not found")
             return attempt_purpose(session, attempt)[1]
-
-    def transfer_allowance(self, actor: VerifiedCustomerPrincipal) -> dict[str, int]:
-        with Session(self.engine) as session:
-            return customer_wallet.transfer_allowance(session, actor)
-
-    def transfer_recipient(
-        self, actor: VerifiedCustomerPrincipal, telegram_id: int
-    ) -> customer_wallet.TransferRecipient:
-        with Session(self.engine) as session:
-            return customer_wallet.resolve_transfer_recipient(session, actor, telegram_id)
-
-    def create_transfer(
-        self, actor: VerifiedCustomerPrincipal, telegram_id: int, amount_rial: int, *, key: str
-    ) -> customer_wallet.TransferView:
-        with Session(self.engine) as session, session.begin():
-            return customer_wallet.create_transfer(
-                session,
-                actor,
-                key=key,
-                recipient_telegram_id=telegram_id,
-                amount_rial=amount_rial,
-            )
 
     def account_summary(self, actor: VerifiedCustomerPrincipal) -> customer_wallet.AccountSummary:
         with Session(self.engine) as session:

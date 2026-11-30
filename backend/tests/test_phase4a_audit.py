@@ -22,7 +22,7 @@ from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.identity import VerifiedCustomerPrincipal, link_telegram_identity
 from flexvpn.ledger import LineInput, create_entry, post_entry
 from flexvpn.models import ReferralRelationship, ServicePresentation, SubscriptionRestriction
-from flexvpn.service_labels import ensure_label, propose_label
+from flexvpn.service_labels import ensure_label
 from flexvpn.telegram_bot import domain as domain_module
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
@@ -160,7 +160,6 @@ def test_refund_termination_releases_service_label(engine, data, phase2_owner):
         policy(s, phase2_owner)
         oid = wallet_order(s, data)
         sub = deliver(s, phase2_owner, data, oid)
-        subscription_id = sub.id
         observe(s, sub, used=0)
         label = ensure_label(s, data.actor, sub.id)
         refunds.request_refund(s, data.actor, oid, key="refund")
@@ -179,13 +178,6 @@ def test_refund_termination_releases_service_label(engine, data, phase2_owner):
             )
             is None
         )
-    with Session(engine) as s, s.begin():
-        try:
-            propose_label(s, data.actor, subscription_id, "تازه")
-        except LookupError:
-            pass
-        else:
-            raise AssertionError("A refunded service must not accept a new label")
 
 
 def test_service_list_is_always_compact_first(monkeypatch):
@@ -320,12 +312,6 @@ def test_stale_text_flow_is_left_on_unrelated_buttons():
     handled = AsyncMock(return_value="done")
 
     async def exercise():
-        await state.set_state(services.RenameService.waiting_label)
-        await middleware(handled, SimpleNamespace(data="label-ok:x"), {"state": state})
-        assert await state.get_state() == services.RenameService.waiting_label.state
-        await middleware(handled, SimpleNamespace(data="renew:x"), {"state": state})
-        assert await state.get_state() is None
-
         await state.set_state(commerce.GiftPurchase.selecting)
         await middleware(handled, SimpleNamespace(data="gift-plan:x"), {"state": state})
         assert await state.get_state() == commerce.GiftPurchase.selecting.state

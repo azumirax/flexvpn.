@@ -101,12 +101,6 @@ def test_brand_input_refuses_every_spelling_in_every_field():
     assert branding.suggested_wordmark(f"{INTERNAL} Shop") is None
 
 
-def test_customer_rename_refuses_the_internal_name_before_any_lock():
-    for value in (f"تست {INTERNAL}", PERSIAN, "flex-os"):
-        with pytest.raises(ValueError, match="قابل استفاده نیست"):
-            service_labels.propose_label(None, None, None, value)  # type: ignore[arg-type]
-
-
 @pytest.mark.integration
 def test_gift_renewal_identity_error_is_neutral_persian(engine):
     """The bot shows this PermissionError text verbatim (commerce.giftcode_resolve)."""

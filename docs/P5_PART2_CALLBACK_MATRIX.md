@@ -44,9 +44,6 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | services | services_page | `svcs:` | C | read | - | alert | test_phase4a_bot |
 | services | service_detail | `svc:` | C | read | - | alert | test_p5_bot_services |
 | services | service_settings | `svc-set:` | C | read | - | alert | test_stage55_bot_ux |
-| services | label_start | `label:` | C | state | - | alert | test_p5_bot_services |
-| services | label_proposal | `RenameService.waiting_label` | C | write | latest | alert | test_p5_bot_services |
-| services | label_confirm | `label-ok:` | C | write | latest | alert | test_p5_bot_services |
 | services | renewal_durations | `renew:` | M | read | - | alert | test_phase4a_bot |
 | services | renewal_plans | `renew-days:` | C | read | - | alert | test_phase4a_bot |
 | services | renewal_confirmation | `renew-plan:` | C | read | - | alert | test_phase4a_bot |
@@ -95,10 +92,6 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | history | topup_detail | `oh-t:` | C | read | - | alert | test_customer_history |
 | history | attempts | `oh-p:` | C | read | - | alert | test_customer_history |
 | history | payment_support | `oh-s:` | C | state | - | alert | test_customer_history |
-| wallet | transfer_start | `wallet:transfer` | M | state | - | rerender | test_phase6_bot |
-| wallet | transfer_recipient | `WalletInput.transfer_recipient` | C | state | - | alert | test_phase6_bot |
-| wallet | transfer_amount | `WalletInput.transfer_amount` | C | state | nonce | alert | test_phase6_bot |
-| wallet | transfer_confirm | `tr-ok:` | M | money | nonce | fallback | test_phase6_bot |
 | customer | more_screen | `menu:more` | C | read | - | rerender | test_stage55_bot_ux |
 | customer | account_screen | `menu:account` | C | read | - | rerender | test_phase4a_bot |
 | customer | presentation_toggle | `pref:rich / pref:classic` | C | write | - | rerender | test_p2_telegram_ux |

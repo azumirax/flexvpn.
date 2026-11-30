@@ -85,10 +85,7 @@ MAX_PRESSES = 500
 # Steps that continue with buttons, not text: the flow stays open for the next presses.
 BUTTON_STEPS = {"GiftPurchase:selecting", "AdminQuick:choose", "AdminQuick:confirm"}
 PROBES = {
-    "RenameService": "خانه",
     "WalletInput:topup_amount": "500000",
-    "WalletInput:transfer_recipient": str(OWNER),
-    "WalletInput:transfer_amount": "10000",
     "AdminQuick:quick_reason": "رسید نامعتبر است",
     "AdminQuick:lookup": str(CUSTOMER),
     "GiftPurchase": str(OWNER),
@@ -235,7 +232,6 @@ COMMON_REQUIRED = {
     "ticket_list",
     "wallet_screen",
     "topup_start",
-    "transfer_start",
     "history_home",
     "more_screen",
     "account_screen",
@@ -252,7 +248,6 @@ SERVICE_REQUIRED = {
     "service_link",
     "service_refresh",
     "service_timeline",
-    "label_start",
     "renewal_durations",
     "renewal_plans",
     "renewal_confirmation",

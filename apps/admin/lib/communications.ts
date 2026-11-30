@@ -141,7 +141,6 @@ export const TEMPLATE_INFO: Record<string, { group: string; title: string; help:
   payment_rejected: { group: "payments", title: "رد رسید پرداخت", help: "وقتی رسید رد می‌شود؛ دلیل نوشته‌شده توسط بررسی‌کننده به مشتری نمایش داده می‌شود." },
   payment_cash_credited: { group: "payments", title: "واریز مبلغ واقعی به کیف پول", help: "وقتی بررسی‌کننده مبلغ واقعی واریزی را به کیف پول نقدی اضافه می‌کند." },
   topup_credited: { group: "payments", title: "تأیید شارژ کیف پول", help: "پس از تأیید پرداخت شارژ؛ پاداش در صورت وجود در همین پیام ذکر می‌شود." },
-  transfer_received: { group: "payments", title: "دریافت انتقال کیف پول", help: "برای گیرندهٔ انتقال نقدی از کاربر دیگر؛ هویت فرستنده نمایش داده نمی‌شود." },
   fulfillment_delayed: { group: "provisioning", title: "تأخیر در آماده‌سازی", help: "وقتی پرداخت ثبت شده ولی ساخت سرویس طول کشیده است." },
   service_ready: { group: "provisioning", title: "آماده شدن سرویس", help: "پس از ساخت موفق سرویس؛ زمان سرویس از اولین اتصال شروع می‌شود." },
   service_activated: { group: "provisioning", title: "اولین اتصال", help: "وقتی اولین اتصال سرویس ثبت و اعتبار آن شروع می‌شود." },

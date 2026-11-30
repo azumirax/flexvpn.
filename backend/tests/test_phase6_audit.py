@@ -15,9 +15,9 @@ from test_phase6_wallet import (
     BONUS,
     TOMAN,
     TOPUP,
-    TRANSFER,
     balances,
     configure_wallet,
+    earlier_transfer,
     review_for,
     topup_attempt,
 )
@@ -162,10 +162,8 @@ def test_duplicate_and_repeated_sms_never_credit_a_topup_twice(
         }
 
 
-def test_topup_and_transfer_journals_balance_and_bonus_stays_promotional(
-    engine, setup, data, phase2_owner
-):
-    configure_wallet(engine, phase2_owner, **TOPUP, **BONUS, **TRANSFER)
+def test_topup_journals_balance_and_bonus_stays_promotional(engine, setup, data, phase2_owner):
+    configure_wallet(engine, phase2_owner, **TOPUP, **BONUS)
     _, view = topup_attempt(engine, data.actor, 100_000 * TOMAN)
     submit(engine, setup, data, view)
     review = review_for(engine, view)
@@ -176,20 +174,6 @@ def test_topup_and_transfer_journals_balance_and_bonus_stays_promotional(
             review,
             DecisionInput(action="ACCEPT", note="ok", actual_amount_rial=view.expected_amount_rial),
             key="accept",
-        )
-    with Session(engine) as session, session.begin():
-        # Cash is the paid amount only; the bonus (P6-3) never covers a transfer.
-        with pytest.raises(ValueError):
-            customer_wallet.create_transfer(
-                session,
-                data.actor,
-                key="too-much",
-                recipient_telegram_id=222,
-                amount_rial=view.expected_amount_rial + 10 * TOMAN,
-            )
-    with Session(engine) as session, session.begin():
-        customer_wallet.create_transfer(
-            session, data.actor, key="t", recipient_telegram_id=222, amount_rial=50_000 * TOMAN
         )
     with Session(engine) as session:
         grant = session.scalar(select(PromotionalGrant))
@@ -208,16 +192,15 @@ def test_topup_and_transfer_journals_balance_and_bonus_stays_promotional(
         ).all()
         assert unbalanced == []
         assert balances(session, data.actor)["promotional"] == 100_000 * TOMAN * 500 // 10000
-        assert balances(session, data.recipient)["promotional"] == 0
+        # Cash is the paid amount only; the bonus (P6-3) stays promotional.
+        assert balances(session, data.actor)["cash"] == view.expected_amount_rial
 
 
 def test_reversal_racing_recipient_spending_never_overdraws(engine, setup, data, phase2_owner):
-    configure_wallet(engine, phase2_owner, **{**TRANSFER, "transfer_daily_count": 10})
+    configure_wallet(engine, phase2_owner, **TOPUP)
     with Session(engine) as session, session.begin():
         credit(session, data, cash=100_000 * TOMAN)
-        transfer = customer_wallet.create_transfer(
-            session, data.actor, key="t", recipient_telegram_id=222, amount_rial=80_000 * TOMAN
-        )
+        transfer_id = earlier_transfer(session, data.actor, data.recipient, 80_000 * TOMAN)
     barrier = Barrier(2)
 
     def reverse() -> bool:
@@ -225,7 +208,7 @@ def test_reversal_racing_recipient_spending_never_overdraws(engine, setup, data,
         try:
             with Session(engine) as session, session.begin():
                 customer_wallet.reverse_transfer(
-                    session, phase2_owner.principal, transfer.id, key="r", reason="mistake"
+                    session, phase2_owner.principal, transfer_id, key="r", reason="mistake"
                 )
             return True
         except ValueError:
@@ -235,13 +218,7 @@ def test_reversal_racing_recipient_spending_never_overdraws(engine, setup, data,
         barrier.wait()
         try:
             with Session(engine) as session, session.begin():
-                customer_wallet.create_transfer(
-                    session,
-                    data.recipient,
-                    key="spend",
-                    recipient_telegram_id=111,
-                    amount_rial=80_000 * TOMAN,
-                )
+                earlier_transfer(session, data.recipient, data.actor, 80_000 * TOMAN)
             return True
         except ValueError:
             return False

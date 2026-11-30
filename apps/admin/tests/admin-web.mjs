@@ -74,20 +74,18 @@ const names = await import("../lib/internal-name.ts");
 {
   const off = walletForm({
     topup_enabled: false, topup_min_rial: null, topup_max_rial: null, topup_presets_rial: [], bonus_enabled: false,
-    bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null,
-    transfer_daily_count: null, transfer_daily_max_rial: null,
+    bonus_tiers: [], bonus_expiry_days: null,
   });
   assert.deepEqual(buildWallet(off), { ok: true, payload: {
     topup_enabled: false, topup_min_rial: null, topup_max_rial: null, topup_presets_rial: [], bonus_enabled: false,
-    bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null,
-    transfer_daily_count: null, transfer_daily_max_rial: null,
+    bonus_tiers: [], bonus_expiry_days: null,
   } });
   assert.equal(buildWallet({ ...off, topupEnabled: true }).ok, false);
   assert.equal(buildWallet({ ...off, bonusEnabled: true, tiers: [{ minToman: "100000", percent: "5", capToman: "" }] }).ok, false);
   const enabled = buildWallet({
     ...off, topupEnabled: true, topupMin: "۱۰٬۰۰۰", topupMax: "5000000", presets: "100000، 500000",
     bonusEnabled: true, tiers: [{ minToman: "100000", percent: "5", capToman: "" }, { minToman: "1000000", percent: "10", capToman: "80000" }],
-    bonusExpiryDays: "30", transferEnabled: true, transferMin: "1000", transferMax: "200000", transferDailyCount: "2",
+    bonusExpiryDays: "30",
   });
   assert.equal(enabled.ok, true);
   assert.deepEqual(enabled.payload.topup_presets_rial, [1_000_000, 5_000_000]);

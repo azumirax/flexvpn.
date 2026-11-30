@@ -6,8 +6,6 @@ from uuid import UUID
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 from pydantic import SecretStr
 
@@ -16,7 +14,6 @@ from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.orders import LegacyRenewalClosed, RenewalGroupUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
-from flexvpn.service_labels import LabelSuperseded
 from flexvpn.service_lifecycle import LINK_STATES, TIMELINE_LABELS, ServiceBusy, qr_png
 from flexvpn.service_refresh import RefreshStatus, RefreshThrottled
 from flexvpn.telegram_bot import presentation as p
@@ -46,7 +43,6 @@ from flexvpn.telegram_bot.ui import (
     answer,
     background,
     button,
-    discard_input,
     edit_or_send,
     keyboard,
     money_toman,
@@ -58,10 +54,6 @@ from flexvpn.telegram_bot.ui import reply as routine
 router = Router(name="services")
 BUSY = "این سرویس یک سفارش یا عملیات در جریان دارد؛ پس از تکمیل یا لغو آن دوباره تلاش کنید."
 __all__ = ["builtin_guide_text"]
-
-
-class RenameService(StatesGroup):
-    waiting_label = State()
 
 
 STATE_LABELS = {
@@ -227,7 +219,6 @@ def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
     renewable = service.kind == "paid" and not service.renewal_closed
     rows = [
         [
-            button("تغییر نام", callback_data=cb("label", service.id), icon="edit"),
             button("تغییر لینک", callback_data=cb("svc-rot", service.id), icon="security"),
         ],
     ]
@@ -560,119 +551,6 @@ async def service_settings(
         p.note("تغییر لینک و حذف سرویس پیش از انجام، تأیید جداگانه می‌خواهند."),
     )
     await edit_or_send(callback, content.html(), _settings_markup(service))
-
-
-def _rename_retry_markup(subscription_id: UUID) -> InlineKeyboardMarkup:
-    return keyboard(add_navigation([], Navigation(3, cb("svc-set", subscription_id))))
-
-
-@router.callback_query(F.data.startswith("label:"))
-async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
-    try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-    except ValueError:
-        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
-        return
-    await state.set_state(RenameService.waiting_label)
-    await state.update_data(label_subscription=pack_uuid(subscription_id))
-    text = p.screen(
-        p.Title("edit", "تغییر نام سرویس"),
-        p.line("یک نام کوتاه فارسی یا ایموجی‌دار برای سرویس بفرستید."),
-        p.note("برای انصراف «بازگشت» را بزنید یا /cancel بفرستید."),
-    ).html()
-    await edit_or_send(callback, text, _rename_retry_markup(subscription_id))
-
-
-@router.message(RenameService.waiting_label)
-async def label_proposal(
-    message: Message,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    data = await state.get_data()
-    try:
-        subscription_id = unpack_uuid(str(data.get("label_subscription", "")))
-    except ValueError:
-        await state.clear()
-        await routine(
-            message,
-            f"{p.icon('warning')} این مرحله منقضی شده است؛ از منوی سرویس دوباره شروع کنید.",
-            reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
-        )
-        return
-    try:
-        proposal = await asyncio.to_thread(
-            bot_domain.propose_service_label,
-            customer,
-            subscription_id,
-            message.text or "",
-        )
-    except (ValueError, LookupError, PermissionError):
-        await routine(
-            message,
-            f"{p.icon('warning')} این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید.",
-            reply_markup=_rename_retry_markup(subscription_id),
-        )
-        return
-    text = p.screen(
-        p.Title("edit", "نام جدید سرویس"),
-        p.line("این نام قبلاً استفاده شده است؛ پیشنهاد ما:") if proposal.adjusted else None,
-        p.fields(p.Field("نام", proposal.proposed, "service")),
-        p.note("می‌توانید به‌جای تأیید، نام دیگری بفرستید."),
-    ).html()
-    rows = [
-        [
-            button(
-                "تأیید نام",
-                callback_data=cb("label-ok", proposal.id),
-                style="success",
-                icon="success",
-            )
-        ]
-    ]
-    # A fresh screen disarms the previous prompt or proposal keyboard (P5-X12/U13).
-    await edit_or_send(
-        message,
-        text,
-        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
-    )
-    discard_input(message)
-
-
-@router.callback_query(F.data.startswith("label-ok:"))
-async def label_confirm(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    try:
-        proposal_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        result = await asyncio.to_thread(bot_domain.confirm_service_label, customer, proposal_id)
-    except LabelSuperseded:
-        await answer(
-            callback, "پیشنهاد جدیدتری ثبت شده است؛ آخرین پیشنهاد را تأیید کنید.", show_alert=True
-        )
-        return
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این پیشنهاد دیگر معتبر نیست؛ دوباره نام بفرستید.", show_alert=True)
-        return
-    await state.clear()
-    lead: p.Block
-    if result.replayed and result.service.label != result.applied:
-        notice = "این تغییر قبلاً انجام شده بود."
-        lead = p.note(f"این تغییر قبلاً انجام شده بود؛ نام فعلی سرویس «{result.service.label}» است.")
-    else:
-        # A first confirmation and its replay (double tap, redelivery) read the same.
-        notice = RENAMED
-        lead = p.line(p.Emoji("success"), " ", p.Bold(RENAMED))
-    await _show_service(
-        callback, bot_domain, customer, pack_uuid(result.service.id), notice=notice, lead=lead
-    )
-
-
-RENAMED = "نام سرویس تغییر کرد."
 
 
 async def _legacy_renewal(

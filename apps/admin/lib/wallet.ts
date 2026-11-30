@@ -17,11 +17,6 @@ export interface WalletForm {
   bonusEnabled: boolean;
   tiers: BonusTierInput[];
   bonusExpiryDays: string;
-  transferEnabled: boolean;
-  transferMin: string;
-  transferMax: string;
-  transferDailyCount: string;
-  transferDailyMax: string;
 }
 
 export interface WalletSettings {
@@ -32,11 +27,6 @@ export interface WalletSettings {
   bonus_enabled: boolean;
   bonus_tiers: { min_amount_rial: number; rate_bps: number; max_bonus_rial: number | null }[];
   bonus_expiry_days: number | null;
-  transfer_enabled: boolean;
-  transfer_min_rial: number | null;
-  transfer_max_rial: number | null;
-  transfer_daily_count: number | null;
-  transfer_daily_max_rial: number | null;
 }
 
 const toman = (rial: number | null): string => (rial === null ? "" : String(rial / 10));
@@ -54,11 +44,6 @@ export function walletForm(settings: WalletSettings): WalletForm {
       capToman: toman(tier.max_bonus_rial),
     })),
     bonusExpiryDays: settings.bonus_expiry_days === null ? "" : String(settings.bonus_expiry_days),
-    transferEnabled: settings.transfer_enabled,
-    transferMin: toman(settings.transfer_min_rial),
-    transferMax: toman(settings.transfer_max_rial),
-    transferDailyCount: settings.transfer_daily_count === null ? "" : String(settings.transfer_daily_count),
-    transferDailyMax: toman(settings.transfer_daily_max_rial),
   };
 }
 
@@ -103,19 +88,6 @@ export function buildWallet(form: WalletForm): Built {
     expiry = positiveInt(form.bonusExpiryDays, 3650);
     if (expiry === null) return { ok: false, error: "انقضای پاداش باید بین 1 تا 3650 روز باشد یا خالی بماند." };
   }
-  const transferMin = optionalRial(form.transferMin);
-  const transferMax = optionalRial(form.transferMax);
-  const dailyMax = optionalRial(form.transferDailyMax);
-  if (transferMin === undefined || transferMax === undefined || dailyMax === undefined) return { ok: false, error: "مبالغ انتقال باید عدد صحیح تومان باشند." };
-  let dailyCount: number | null = null;
-  if (form.transferDailyCount.trim()) {
-    dailyCount = positiveInt(form.transferDailyCount, 100);
-    if (dailyCount === null) return { ok: false, error: "تعداد انتقال روزانه باید بین 1 تا 100 باشد." };
-  }
-  if (form.transferEnabled && (transferMin === null || transferMax === null || dailyCount === null)) {
-    return { ok: false, error: "برای فعال‌کردن انتقال، حداقل، حداکثر و تعداد مجاز روزانه را وارد کنید." };
-  }
-  if (transferMin !== null && transferMax !== null && transferMin > transferMax) return { ok: false, error: "حداقل انتقال از حداکثر بیشتر است." };
   return {
     ok: true,
     payload: {
@@ -126,11 +98,6 @@ export function buildWallet(form: WalletForm): Built {
       bonus_enabled: form.bonusEnabled,
       bonus_tiers: tiers,
       bonus_expiry_days: expiry,
-      transfer_enabled: form.transferEnabled,
-      transfer_min_rial: transferMin,
-      transfer_max_rial: transferMax,
-      transfer_daily_count: dailyCount,
-      transfer_daily_max_rial: dailyMax,
     },
   };
 }

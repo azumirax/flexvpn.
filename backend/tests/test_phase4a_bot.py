@@ -49,11 +49,11 @@ from flexvpn.models import (
     User,
 )
 from flexvpn.provisioning import bind_operation
-from flexvpn.service_labels import LabelProposal, normalize_label
+from flexvpn.service_labels import ensure_label, normalize_label
 from flexvpn.telegram_bot import domain as bot_domain_module
 from flexvpn.telegram_bot.callbacks import callback, pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats, render_png, render_preview_svg
-from flexvpn.telegram_bot.domain import BotDomain, DashboardView, RenameResult
+from flexvpn.telegram_bot.domain import BotDomain, DashboardView
 from flexvpn.telegram_bot.middleware import NavigationStateMiddleware, TrustedIdentityMiddleware
 from flexvpn.telegram_bot.navigation import Navigation, labels
 from flexvpn.telegram_bot.routers import admin_emoji, common, customer, services, start
@@ -264,17 +264,7 @@ def test_dashboard_preview_is_deterministic():
     assert artifact.read_text(encoding="utf-8").strip() == svg.strip()
 
 
-def test_service_label_conflict_confirmation_release_and_provider_identity(phase_data, engine):
-    first = phase_data.domain.propose_service_label(
-        phase_data.actor, phase_data.first_service, "  خانه  "
-    )
-    assert first.proposed == "خانه" and not first.adjusted
-    phase_data.domain.confirm_service_label(phase_data.actor, first.id)
-    second = phase_data.domain.propose_service_label(
-        phase_data.actor, phase_data.second_service, "خانه"
-    )
-    assert second.adjusted and second.proposed == "خانه-2"
-    phase_data.domain.confirm_service_label(phase_data.actor, second.id)
+def test_service_label_normalization_and_provider_identity(phase_data, engine):
     assert normalize_label("  NaMe  ")[1] == "name"
     assert normalize_label("خونه 👨‍👩‍👧")[0] == "خونه 👨‍👩‍👧"
     with Session(engine) as session, session.begin():
@@ -283,6 +273,7 @@ def test_service_label_conflict_confirmation_release_and_provider_identity(phase
         assert binding.username == phase_data.first_provider_username
         # The panel username (8 random characters for new accounts) is not the label.
         assert re.fullmatch(r"[a-z0-9]{8}", binding.username)
+        ensure_label(session, phase_data.actor, phase_data.first_service)
         refunds.voluntarily_delete(session, phase_data.actor, phase_data.first_service)
     with Session(engine) as session:
         released = session.get(ServicePresentation, phase_data.first_service)
@@ -629,7 +620,7 @@ def test_navigation_home_clears_active_fsm_state():
     asyncio.run(exercise())
 
 
-def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_data):
+def test_services_compact_list_and_detail(monkeypatch, phase_data):
     first = phase_data.domain.services(phase_data.actor)[0]
     second = phase_data.domain.services(phase_data.actor)[1]
     rendered = AsyncMock()
@@ -640,10 +631,6 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
             return_value=SimpleNamespace(items=[first, second], page=0, pages=1)
         ),
         service_detail=MagicMock(return_value=(first, 0)),
-        propose_service_label=MagicMock(
-            return_value=LabelProposal(uuid4(), "خانه", "خانه-2", True)
-        ),
-        confirm_service_label=MagicMock(return_value=RenameResult(first, first.label, False)),
     )
 
     async def exercise():
@@ -658,18 +645,8 @@ def test_services_compact_list_detail_and_label_confirmation(monkeypatch, phase_
         await services.service_detail(callback, phase_data.actor, domain)
         callback.answer.assert_awaited_with("این سرویس دیگر در دسترس نیست.", show_alert=True)
 
-        state = AsyncMock()
-        state.get_data.return_value = {"label_subscription": pack_uuid(first.id)}
-        message = SimpleNamespace(text="خانه", answer=AsyncMock())
-        await services.label_proposal(message, phase_data.actor, domain, state)
-        assert "خانه-2" in rendered.await_args.args[1]
-
-        callback.data = f"label-ok:{pack_uuid(uuid4())}"
-        await services.label_confirm(callback, phase_data.actor, domain, state)
-        state.clear.assert_awaited_once()
-
     asyncio.run(exercise())
-    assert domain.service_detail.call_count == 2
+    assert domain.service_detail.call_count == 1
 
 
 def test_emoji_management_event_rechecks_authorization(monkeypatch, phase_data):

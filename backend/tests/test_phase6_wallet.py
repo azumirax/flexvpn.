@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""Phase 6: wallet top-up (+bonus), transfers, acknowledgment and payment-support handoff."""
+"""Phase 6: wallet top-up (+bonus), earlier transfers, acknowledgment, payment-support handoff."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -20,7 +20,6 @@ from flexvpn.customer_controls import (
     CheckoutConfiguration,
     WalletConfiguration,
     save_configuration,
-    set_block,
 )
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.models import (
@@ -55,12 +54,57 @@ BONUS = dict(
     ],
     bonus_expiry_days=30,
 )
-TRANSFER = dict(
+LEGACY_TRANSFER = dict(
     transfer_enabled=True,
     transfer_min_rial=1_000 * TOMAN,
     transfer_max_rial=200_000 * TOMAN,
     transfer_daily_count=2,
 )
+
+
+def earlier_transfer(session, sender, recipient, amount_rial):
+    """A customer transfer made while the feature still existed (history only now); its id."""
+    from flexvpn.customer_controls import latest_configuration
+    from flexvpn.ledger import LineInput, create_entry, post_entry
+    from flexvpn.wallet import lock_wallets, spendable
+
+    wallets = {
+        (w.user_id, w.source): w
+        for user in sorted((sender.user_id, recipient.user_id))
+        for w in lock_wallets(session, user)
+    }
+    if spendable(session, wallets[(sender.user_id, "cash")]) < amount_rial:
+        raise ValueError("Insufficient cash balance")
+    transfer_id = uuid4()
+    entry = create_entry(
+        session,
+        description="Customer cash wallet transfer",
+        business_reference=f"transfer.{transfer_id}",
+        lines=[
+            LineInput(
+                account_id=wallets[(sender.user_id, "cash")].account_id,
+                side="debit",
+                amount_rials=amount_rial,
+            ),
+            LineInput(
+                account_id=wallets[(recipient.user_id, "cash")].account_id,
+                side="credit",
+                amount_rials=amount_rial,
+            ),
+        ],
+    )
+    post_entry(session, entry.id)
+    transfer = WalletTransfer(
+        id=transfer_id,
+        sender_user_id=sender.user_id,
+        recipient_user_id=recipient.user_id,
+        amount_rial=amount_rial,
+        configuration_id=latest_configuration(session, "wallet").id,
+        journal_entry_id=entry.id,
+    )
+    session.add(transfer)
+    session.flush()
+    return transfer_id
 
 
 def balances(session, actor):
@@ -103,13 +147,15 @@ def review_for(engine, view):
 
 def test_wallet_configuration_defaults_off_and_requires_explicit_values():
     config = WalletConfiguration()
-    assert not (config.topup_enabled or config.bonus_enabled or config.transfer_enabled)
+    assert not (config.topup_enabled or config.bonus_enabled)
+    # Stored versions written while customer transfers existed still load.
+    assert WalletConfiguration.model_validate({**TOPUP, **LEGACY_TRANSFER}) == WalletConfiguration(
+        **TOPUP
+    )
     with pytest.raises(ValueError):
         WalletConfiguration(topup_enabled=True)
     with pytest.raises(ValueError):
         WalletConfiguration(**TOPUP, bonus_enabled=True)
-    with pytest.raises(ValueError):
-        WalletConfiguration(transfer_enabled=True, transfer_min_rial=10, transfer_max_rial=20)
     with pytest.raises(ValueError):
         WalletConfiguration(**{**TOPUP, "topup_min_rial": 10_005})  # not a whole toman
     with pytest.raises(ValueError):
@@ -353,162 +399,33 @@ def test_concurrent_reviewers_credit_topup_once(engine, setup, data, phase2_owne
         assert balances(session, data.actor)["cash"] == view.expected_amount_rial
 
 
-# ---------------------------------------------------------------- transfers
-
-
-def test_transfer_cash_only_with_limits_and_audit(engine, setup, data, phase2_owner):
-    with Session(engine) as session, session.begin():
-        credit(session, data, cash=300_000 * TOMAN, promotional=500_000 * TOMAN)
-        with pytest.raises(customer_wallet.WalletFeatureUnavailable):
-            customer_wallet.resolve_transfer_recipient(session, data.actor, 222)
-    configure_wallet(engine, phase2_owner, **TRANSFER)
-    with Session(engine) as session, session.begin():
-        with pytest.raises(LookupError):
-            customer_wallet.resolve_transfer_recipient(session, data.actor, 111)  # self
-        with pytest.raises(LookupError):
-            customer_wallet.resolve_transfer_recipient(session, data.actor, 999_999)
-        recipient = customer_wallet.resolve_transfer_recipient(session, data.actor, 222)
-        assert recipient.user_id == data.recipient.user_id
-    for amount, error in ((500 * TOMAN, customer_wallet.TransferLimit),):
-        with Session(engine) as session, session.begin():
-            with pytest.raises(error):
-                customer_wallet.create_transfer(
-                    session,
-                    data.actor,
-                    key=str(uuid4()),
-                    recipient_telegram_id=222,
-                    amount_rial=amount,
-                )
-    with Session(engine) as session, session.begin():
-        view = customer_wallet.create_transfer(
-            session, data.actor, key="t1", recipient_telegram_id=222, amount_rial=200_000 * TOMAN
-        )
-        assert view.recipient_telegram_id == 222
-    with Session(engine) as session, session.begin():
-        # Same key replays, never debits twice.
-        customer_wallet.create_transfer(
-            session, data.actor, key="t1", recipient_telegram_id=222, amount_rial=200_000 * TOMAN
-        )
-        assert balances(session, data.actor) == {
-            "cash": 100_000 * TOMAN,
-            "promotional": 500_000 * TOMAN,
-        }
-        assert balances(session, data.recipient)["cash"] == 200_000 * TOMAN
-        # Promotional credit is never transferable: only 100,000 toman cash remains.
-        with pytest.raises(ValueError):
-            customer_wallet.create_transfer(
-                session,
-                data.actor,
-                key="t2",
-                recipient_telegram_id=222,
-                amount_rial=150_000 * TOMAN,
-            )
-    with Session(engine) as session, session.begin():
-        customer_wallet.create_transfer(
-            session, data.actor, key="t3", recipient_telegram_id=222, amount_rial=10_000 * TOMAN
-        )
-    with Session(engine) as session, session.begin():
-        with pytest.raises(customer_wallet.TransferLimit):  # daily count of 2 reached
-            customer_wallet.create_transfer(
-                session,
-                data.actor,
-                key="t4",
-                recipient_telegram_id=222,
-                amount_rial=10_000 * TOMAN,
-            )
-        assert session.scalar(select(func.count()).select_from(WalletTransfer)) == 2
-        items, _ = customer_wallet.history(session, data.recipient)
-        assert items[0].label == "دریافت از کاربر دیگر" and items[0].signed_rial > 0
-        assert "customer.transfer_received" in set(session.scalars(select(OutboxEvent.event_type)))
-
-
-def test_transfer_to_blocked_recipient_is_refused(engine, setup, data, phase2_owner):
-    configure_wallet(engine, phase2_owner, **TRANSFER)
-    with Session(engine) as session, session.begin():
-        credit(session, data, cash=100_000 * TOMAN)
-        set_block(
-            session,
-            phase2_owner.principal,
-            key="b",
-            user_id=data.recipient.user_id,
-            blocked=True,
-            reason="test",
-        )
-    with Session(engine) as session, session.begin():
-        with pytest.raises(LookupError):
-            customer_wallet.create_transfer(
-                session,
-                data.actor,
-                key="t",
-                recipient_telegram_id=222,
-                amount_rial=10_000 * TOMAN,
-            )
-
-
-def test_concurrent_transfers_never_overspend(engine, setup, data, phase2_owner):
-    configure_wallet(engine, phase2_owner, **{**TRANSFER, "transfer_daily_count": 10})
-    with Session(engine) as session, session.begin():
-        credit(session, data, cash=150_000 * TOMAN)
-    barrier = Barrier(3)
-
-    def send(key: str) -> bool:
-        barrier.wait()
-        try:
-            with Session(engine) as session, session.begin():
-                customer_wallet.create_transfer(
-                    session,
-                    data.actor,
-                    key=key,
-                    recipient_telegram_id=222,
-                    amount_rial=100_000 * TOMAN,
-                )
-            return True
-        except Exception:  # noqa: BLE001
-            return False
-
-    with ThreadPoolExecutor(3) as pool:
-        results = list(pool.map(send, ["x", "y", "z"]))
-    assert results.count(True) == 1
-    with Session(engine) as session:
-        assert balances(session, data.actor)["cash"] == 50_000 * TOMAN
+# ---------------------------------------------------------------- earlier transfers
 
 
 def test_admin_reversal_only_when_recipient_still_holds_cash(engine, setup, data, phase2_owner):
-    configure_wallet(engine, phase2_owner, **TRANSFER)
+    configure_wallet(engine, phase2_owner, **TOPUP)
     with Session(engine) as session, session.begin():
         credit(session, data, cash=100_000 * TOMAN)
-        transfer = customer_wallet.create_transfer(
-            session, data.actor, key="t", recipient_telegram_id=222, amount_rial=50_000 * TOMAN
-        )
+        transfer_id = earlier_transfer(session, data.actor, data.recipient, 50_000 * TOMAN)
     with Session(engine) as session, session.begin():
         customer_wallet.reverse_transfer(
-            session, phase2_owner.principal, transfer.id, key="r", reason="wrong recipient"
+            session, phase2_owner.principal, transfer_id, key="r", reason="wrong recipient"
         )
     with Session(engine) as session, session.begin():
         assert balances(session, data.actor)["cash"] == 100_000 * TOMAN
         assert balances(session, data.recipient)["cash"] == 0
         with pytest.raises(ValueError):
             customer_wallet.reverse_transfer(
-                session, phase2_owner.principal, transfer.id, key="r2", reason="again"
+                session, phase2_owner.principal, transfer_id, key="r2", reason="again"
             )
     # Spent cash is never clawed back into a negative balance.
     with Session(engine) as session, session.begin():
-        second = customer_wallet.create_transfer(
-            session, data.actor, key="t2", recipient_telegram_id=222, amount_rial=50_000 * TOMAN
-        )
-    configure_wallet(engine, phase2_owner, **TRANSFER)
-    with Session(engine) as session, session.begin():
-        customer_wallet.create_transfer(
-            session,
-            data.recipient,
-            key="back",
-            recipient_telegram_id=111,
-            amount_rial=40_000 * TOMAN,
-        )
+        second_id = earlier_transfer(session, data.actor, data.recipient, 50_000 * TOMAN)
+        earlier_transfer(session, data.recipient, data.actor, 40_000 * TOMAN)
     with Session(engine) as session, session.begin():
         with pytest.raises(ValueError):
             customer_wallet.reverse_transfer(
-                session, phase2_owner.principal, second.id, key="r3", reason="too late"
+                session, phase2_owner.principal, second_id, key="r3", reason="too late"
             )
 
 
@@ -596,12 +513,10 @@ def test_support_handoff_is_owner_bound_and_opaque(engine, setup, data):
 
 
 def test_account_summary_counts_history_and_current_state(engine, setup, data, phase2_owner):
-    configure_wallet(engine, phase2_owner, **TRANSFER)
+    configure_wallet(engine, phase2_owner, **TOPUP)
     with Session(engine) as session, session.begin():
         credit(session, data, cash=100_000 * TOMAN)
-        customer_wallet.create_transfer(
-            session, data.actor, key="t", recipient_telegram_id=222, amount_rial=10_000 * TOMAN
-        )
+        earlier_transfer(session, data.actor, data.recipient, 10_000 * TOMAN)
     with Session(engine) as session:
         summary = customer_wallet.account_summary(session, data.actor)
         assert summary.telegram_id == 111 and summary.total_purchase_rial == 0

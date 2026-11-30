@@ -73,13 +73,10 @@ from flexvpn.models import (
 from flexvpn.reseller_pricing import quote
 from flexvpn.service_labels import (
     GENERIC_LABEL,
-    LabelProposal,
     active_label,
     commercial_name,
-    confirm_label,
     customer_chosen,
     ensure_label,
-    propose_label,
 )
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.storage import FileService
@@ -250,13 +247,6 @@ class ServiceView:
     def __post_init__(self) -> None:
         # Issue #93: older labels and plan names («تست FlexVPN») are shown without the name.
         _clean_names(self, GENERIC_LABEL, "label", "plan_name")
-
-
-@dataclass(frozen=True)
-class RenameResult:
-    service: ServiceView
-    applied: str
-    replayed: bool
 
 
 @dataclass(frozen=True)
@@ -1395,26 +1385,6 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 key=f"telegram-auto:{subscription_id}:{enabled}:{uuid4()}",
             )
         return self.service(actor, subscription_id)
-
-    def propose_service_label(
-        self,
-        actor: VerifiedCustomerPrincipal,
-        subscription_id: UUID,
-        requested: str,
-    ) -> LabelProposal:
-        with Session(self.engine) as session, session.begin():
-            return propose_label(session, actor, subscription_id, requested)
-
-    def confirm_service_label(
-        self, actor: VerifiedCustomerPrincipal, proposal_id: UUID
-    ) -> RenameResult:
-        with Session(self.engine) as session, session.begin():
-            confirmed = confirm_label(session, actor, proposal_id)
-            subscription_id = confirmed.presentation.subscription_id
-        # Committed above: a later read failure cannot undo or repeat the rename.
-        return RenameResult(
-            self.service(actor, subscription_id), confirmed.applied, confirmed.replayed
-        )
 
     def wallet(self, actor: VerifiedCustomerPrincipal) -> tuple[int, int, SupportConfiguration]:
         with Session(self.engine) as session:
