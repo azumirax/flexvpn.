@@ -3,8 +3,11 @@
 import { Masthead } from "../../components/console";
 import { ReviewQueue } from "../../components/review-queue";
 import { routeFor } from "../../lib/routes";
+import { useCan } from "../../components/finance";
+import UnmatchedCredits from "../../components/pages/unmatched-credits";
+import { Sections, useSection } from "../../components/sections";
 
-export default function Payments() {
+function Review() {
   const help = routeFor("/payments")?.help;
   return (
     <>
@@ -15,5 +18,18 @@ export default function Payments() {
       />
       <ReviewQueue />
     </>
+  );
+}
+
+export default function PaymentsPage() {
+  const can = useCan();
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "review", title: "بررسی پرداخت‌ها", allowed: can("payment_review.read"), render: () => <Review /> },
+        { key: "unmatched", title: "واریزهای بدون سفارش", allowed: allowed("/unmatched-credits"), render: () => <UnmatchedCredits /> },
+      ]}
+    />
   );
 }

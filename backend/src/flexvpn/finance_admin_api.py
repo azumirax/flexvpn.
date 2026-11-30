@@ -163,10 +163,14 @@ def list_orders(
     kind: Literal["purchase", "renewal"] | None = None,
     user_id: UUID | None = None,
     fulfillment: FulfillmentFilter | None = None,
+    gift: bool | None = None,
 ) -> Page[OrderSummary]:
     require_admin_permission(session, actor, PermissionCode.ORDERS_READ)
     page, page_size = _bounds(page, page_size)
     conditions: list[ColumnElement[bool]] = [true()]
+    if gift is not None:
+        bought_for_other = ServiceOrder.purchaser_user_id != ServiceOrder.beneficiary_user_id
+        conditions.append(bought_for_other if gift else ~bought_for_other)
     if status:
         conditions.append(ServiceOrder.status == status)
     if kind:

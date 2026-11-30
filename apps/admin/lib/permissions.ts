@@ -33,7 +33,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "backups.read": "مشاهدهٔ وضعیت پشتیبان‌گیری", "backups.manage": "مدیریت و دانلود پشتیبان",
   "backups.restore": "اعتبارسنجی پشتیبان برای بازیابی", "maintenance.manage": "حالت نگهداری ربات",
   "content.manage": "متن‌ها و بنرهای ربات",
-  "wallet_settings.manage": "تنظیمات شارژ، پاداش و انتقال کیف پول",
+  "wallet_settings.manage": "تنظیمات شارژ و پاداش کیف پول",
   "branding.manage": "برند فروشگاه (نام تجاری این نصب)",
 };
 

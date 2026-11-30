@@ -4,11 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { CustomerName, Money, type CustomerRef } from "../../components/finance";
+import { CustomerName, Money, useCan, type CustomerRef } from "../../components/finance";
 import { useLoad, usePersistedState } from "../../components/hooks";
 import { useAdmin } from "../../components/session";
 import { Field, HelpTip, LoadGate, Notice, StateCard } from "../../components/ui";
 import { normalizeDigits } from "../../lib/money";
+import WalletActivity from "../../components/pages/wallet-activity";
+import WalletSettings from "../../components/pages/wallet-settings";
+import { Sections, useSection } from "../../components/sections";
 
 interface WalletRow {
   user_id: string;
@@ -19,7 +22,7 @@ interface WalletRow {
   customer: CustomerRef;
 }
 
-export default function Wallets() {
+function WalletList() {
   const router = useRouter();
   const { api } = useAdmin();
   // Cursor pagination: each page starts after the last user of the previous one.
@@ -99,5 +102,19 @@ export default function Wallets() {
         ) : null}
       </LoadGate>
     </>
+  );
+}
+
+export default function WalletsPage() {
+  const can = useCan();
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "wallets", title: "کیف پول کاربران", allowed: can("wallet_admin.read"), render: () => <WalletList /> },
+        { key: "activity", title: "فعالیت‌ها", allowed: allowed("/wallet-activity"), render: () => <WalletActivity /> },
+        { key: "settings", title: "تنظیمات", allowed: allowed("/wallet-settings"), render: () => <WalletSettings /> },
+      ]}
+    />
   );
 }

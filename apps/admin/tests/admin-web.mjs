@@ -10,7 +10,7 @@ import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBy
 import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
 import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, backStep, canAccess, canOpen, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { ADMIN_ROUTES, backStep, canAccess, canOpen, canOpenSection, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
@@ -19,7 +19,7 @@ import { cardNumber, FULFILLMENT_FILTER } from "../lib/finance.ts";
 import { archiveQuery, BLOCKER_TEXT, COUNT_LABELS, countLines, EFFECT_LABELS, effectLines, matchesArchiveFilter, reasonProblem } from "../lib/removal.ts";
 import { readFileSync } from "node:fs";
 import { serviceQuery } from "../lib/services.ts";
-import { giftFiltersFrom, giftsPath, giftTone } from "../lib/gifts.ts";
+import { giftTone } from "../lib/gifts.ts";
 import { buildRetention, minutesText, retentionForm } from "../lib/chat-retention.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
@@ -59,7 +59,7 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(names.containsInternalName(brand.INTERNAL_NAME_PROBLEM, true), false);
   // Screenshot 1 regression: the Brand page help said «مثلاً «Flex»» and its dialog named the
   // project; no line of the page (help, hints, previews, dialogs) may name it again.
-  const page = readFileSync(new URL("../app/branding/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../components/pages/branding.tsx", import.meta.url), "utf8");
   const code = page.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
   assert.equal(names.containsInternalName(code, true), false);
   assert.match(page, /internal_name_saved/);
@@ -101,7 +101,7 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(isAllowedAdminCall("GET", "customer-controls/configuration/wallet"), true);
   assert.equal(isAllowedAdminCall("POST", "wallet-transfers/00000000-0000-0000-0000-000000000000/reverse"), true);
   assert.equal(isAllowedAdminCall("GET", "wallet-transfers/x/reverse"), false);
-  assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ، پاداش و انتقال کیف پول");
+  assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ و پاداش کیف پول");
 }
 
 // --- Route registry and permission-aware navigation (presentation only).
@@ -184,16 +184,27 @@ assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").r
 assert.deepEqual(
   workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
     .find((w) => w.key === "commerce").routes.map((r) => r.path),
-  ["/orders", "/payments", "/banks", "/sms", "/unmatched-credits", "/wallets", "/wallet-activity", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings", "/wallet-settings"],
+  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
 );
+// Merged pages are sections of their host: not in the menu, still guarded by their own permissions,
+// and the host opens for anyone who may open one of its sections.
+for (const route of ADMIN_ROUTES.filter((item) => item.host)) {
+  assert.equal(visibleRoutes(everything).some((item) => item.path === route.path), false, route.path);
+  // The gift list is the orders list's filter (orders.read); a gift's detail keeps gifts.read.
+  if (route.path === "/gifts") continue;
+  const host = routeFor(route.host);
+  for (const code of route.permissions) assert.ok(host.permissions.length === 0 || host.permissions.includes(code), `${route.path} ${code}`);
+}
+assert.equal(canOpenSection("/unmatched-credits", ["sms.read"]), true);
+assert.equal(canOpenSection("/unmatched-credits", ["payment_review.read"]), false);
 assert.equal(workspaceFor("/payments/x")?.key, "commerce");
 assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
 // Every route belongs to a declared workspace.
 for (const route of ADMIN_ROUTES) assert.ok(["business", "operations", "customers", "commerce", "support", "catalog", "settings", "system"].includes(route.group), route.path);
-// Mobile bar: خانه always; کارتابل only with a readable queue (search/«بیشتر» are buttons).
+// Mobile bar: خانه always; پرداخت‌ها with payment review (search/«بیشتر» are buttons).
 assert.deepEqual(mobileTabs([]).map((r) => r.path), ["/"]);
 assert.deepEqual(mobileTabs(["admins.read"]).map((r) => r.path), ["/"]);
-assert.deepEqual(mobileTabs(["refunds.read"]).map((r) => r.path), ["/", "/workboard"]);
+assert.deepEqual(mobileTabs(["payment_review.read"]).map((r) => r.path), ["/", "/payments"]);
 assert.equal(canAccess(routeFor("/workboard"), ["users.read"]), false);
 // orders.read and payment_review.read are independent (owner decision P1).
 assert.equal(canAccess(routeFor("/orders"), ["payment_review.read"]), false);
@@ -1201,9 +1212,6 @@ let b3Mode = "csv";
 // G13: gift list filters accept customer user ids only; deep links from the customer page.
 {
   const id = "00000000-0000-4000-8000-000000000001";
-  assert.equal(giftsPath({ purchaser: "", beneficiary: "", page: 1 }), "/api/admin/gifts?limit=25&offset=0");
-  assert.equal(giftsPath({ purchaser: id, beneficiary: "x;drop", page: 3 }), `/api/admin/gifts?limit=25&offset=50&purchaser_user_id=${id}`);
-  assert.deepEqual(giftFiltersFrom(new URLSearchParams(`beneficiary=${id}&purchaser=not-a-uuid`)), { purchaser: "", beneficiary: id, page: 1 });
   assert.equal(giftTone("succeeded"), "good");
   assert.equal(giftTone("manual_review"), "warn");
   assert.ok(canAccess(ADMIN_ROUTES.find((r) => r.path === "/gifts"), ["gifts.read"]));

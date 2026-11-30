@@ -574,6 +574,11 @@ def test_admin_safe_gift_view(engine, data, phase2_browser):
         & response.json().keys()
     )
     assert phase2_browser.get("/admin/gifts").json()[0]["order_id"] == str(oid)
+    # The orders list filters gifts (the Admin's gift view is this filter).
+    gifts = phase2_browser.get("/admin/orders", params={"gift": "true"}).json()["items"]
+    assert [item["id"] for item in gifts] == [str(oid)] and gifts[0]["gift"] is True
+    others = phase2_browser.get("/admin/orders", params={"gift": "false"}).json()["items"]
+    assert str(oid) not in {item["id"] for item in others}
 
 
 @pytest.mark.parametrize("spent", [False, True])

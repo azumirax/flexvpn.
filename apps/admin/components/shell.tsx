@@ -83,7 +83,7 @@ function Frame({ children }: { children: ReactNode }) {
   const shownKey = pick && pick.path === pathname ? pick.key : (space?.key ?? groups[0]?.key);
   const shown = groups.find((group) => group.key === shownKey) ?? groups[0];
   const home = !current || current.path === "/";
-  const workboard = tabs.find((route) => route.path === "/workboard");
+  const workboard = tabs.find((route) => route.path === "/payments");
 
   // Desktop: Ctrl/Cmd+K, or "/" outside text fields, opens Spotlight.
   useEffect(() => {
@@ -158,7 +158,7 @@ function Frame({ children }: { children: ReactNode }) {
                 <li key={route.path}>
                   <Link href={route.path} className="navlink" aria-current={isActive(route, pathname) ? "page" : undefined}>
                     <span>{route.path === "/" ? "خانه" : route.title}</span>
-                    {route.path === "/workboard" ? <Count value={waiting} label="مورد در انتظار" /> : null}
+                    {route.path === "/payments" ? <Count value={waiting} label="مورد در انتظار" /> : null}
                   </Link>
                 </li>
               ))}
@@ -215,9 +215,9 @@ function Frame({ children }: { children: ReactNode }) {
           <span>خانه</span>
         </Link>
         {workboard ? (
-          <Link href="/workboard" className="dock-item" aria-current={isActive(workboard, pathname) ? "page" : undefined}>
+          <Link href="/payments" className="dock-item" aria-current={isActive(workboard, pathname) ? "page" : undefined}>
             <Icon name={workboard.icon} size={21} />
-            <span>کارتابل</span>
+            <span>پرداخت‌ها</span>
             <Count value={waiting} label="مورد در انتظار" />
           </Link>
         ) : null}

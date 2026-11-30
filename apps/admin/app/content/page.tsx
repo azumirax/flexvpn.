@@ -11,6 +11,12 @@ import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "
 import { contentProblem, type Asset, type ContentState, type TextSlot } from "../../lib/b3";
 import { dateTime, isolate, ratio } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
+import { useCan } from "../../components/finance";
+import Branding from "../../components/pages/branding";
+import Channels from "../../components/pages/channels";
+import Emoji from "../../components/pages/emoji";
+import Guides from "../../components/pages/guides";
+import { Sections, useSection } from "../../components/sections";
 
 function TextEditor({ slot, revision, emojiKeys, onSaved }: { slot: TextSlot; revision: string | null; emojiKeys: string[]; onSaved: () => void }) {
   const [text, setText] = useState(slot.effective);
@@ -100,7 +106,7 @@ function Banners({ state, onChanged }: { state: ContentState; onChanged: () => v
   );
 }
 
-export default function Content() {
+function Texts() {
   const { profile } = useAdmin();
   const load = useLoad<ContentState>("/api/admin/content");
   const data = load.data;
@@ -123,5 +129,23 @@ export default function Content() {
         ) : null}
       </LoadGate>
     </>
+  );
+}
+
+// Everything customers see of the bot itself: texts and banners, brand, required channels,
+// connection guides and emoji.
+export default function ContentPage() {
+  const can = useCan();
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "texts", title: "متن‌ها و بنرها", allowed: can("content.manage"), render: () => <Texts /> },
+        { key: "branding", title: "برند", allowed: allowed("/branding"), render: () => <Branding /> },
+        { key: "channels", title: "کانال‌ها", allowed: allowed("/channels"), render: () => <Channels /> },
+        { key: "guides", title: "راهنمای اتصال", allowed: allowed("/guides"), render: () => <Guides /> },
+        { key: "emoji", title: "ایموجی", allowed: allowed("/emoji"), render: () => <Emoji /> },
+      ]}
+    />
   );
 }

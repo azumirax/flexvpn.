@@ -196,8 +196,6 @@ export default function CustomerDetail() {
       {can("subscriptions.manage") ? <Link className="btn ghost sm" href="/services/new">ساخت سرویس دستی</Link> : null}
       {can("wallet_admin.read") ? <Link className="btn ghost sm" href={`/wallets/${data.user_id}`}>مدیریت کیف پول</Link> : null}
       {can("resellers.read") ? <Link className="btn ghost sm" href="/resellers">وضعیت نمایندگی</Link> : null}
-      {can("gifts.read") ? <Link className="btn ghost sm" href={`/gifts?purchaser=${data.user_id}`}>هدیه‌های خریداری‌شده</Link> : null}
-      {can("gifts.read") ? <Link className="btn ghost sm" href={`/gifts?beneficiary=${data.user_id}`}>هدیه‌های دریافتی</Link> : null}
       {can("support_tickets.read") && tickets.data?.items.some((ticket) => ticket.status === "open") ? (
         <Link className="btn ghost sm" href={`/support/${tickets.data.items.find((ticket) => ticket.status === "open")?.id}`}>گفت‌وگوی باز پشتیبانی</Link>
       ) : null}

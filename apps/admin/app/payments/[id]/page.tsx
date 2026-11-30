@@ -392,7 +392,7 @@ export default function ReviewDetail() {
                                 {credit.linked_by_old_rule ? <Pill tone="warn">پیوست‌شده با قاعدهٔ قدیمی</Pill> : null}
                               </>
                             }
-                            trail={can("sms.read") ? <Link className="btn ghost sm" href="/unmatched-credits">واریزهای بدون سفارش</Link> : null}
+                            trail={can("sms.read") ? <Link className="btn ghost sm" href="/payments#unmatched">واریزهای بدون سفارش</Link> : null}
                           />
                         ))}
                       </Ledger>

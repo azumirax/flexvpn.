@@ -50,7 +50,6 @@ export default function GiftDetail() {
               {can("users.read") ? <Link className="btn ghost sm" href={`/customers/${data.purchaser_user_id}`}>خریدار</Link> : null}
               {can("users.read") ? <Link className="btn ghost sm" href={`/customers/${data.beneficiary_user_id}`}>گیرنده</Link> : null}
               {data.subscription_id && can("subscriptions.read") ? <Link className="btn ghost sm" href={`/services/${data.subscription_id}`}>سرویس تحویل‌شده</Link> : null}
-              {can("users.read") ? <Link className="btn quiet sm" href={`/gifts?purchaser=${data.purchaser_user_id}`}>هدیه‌های دیگر این خریدار</Link> : null}
             </div>
           </Region>
         </div>
