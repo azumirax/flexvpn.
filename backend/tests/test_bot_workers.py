@@ -9,7 +9,15 @@ import pytest
 from redis.asyncio import Redis
 
 from flexvpn import bot_plan
-from flexvpn.bot_queue import GROUP, MAX_DELIVERIES, RECEIVER, Queue, chat_key, shard_of
+from flexvpn.bot_queue import (
+    GROUP,
+    MAX_DELIVERIES,
+    RECEIVER,
+    Queue,
+    QueueUnavailable,
+    chat_key,
+    shard_of,
+)
 
 REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://127.0.0.1:6379/15")
 BOT = 4242
@@ -129,7 +137,12 @@ def test_enqueue_is_deduplicated_and_records_the_newest_update_per_chat() -> Non
             first = await queue.enqueue([message(10, 7), message(11, 8), callback(12, 7)], 2)
             # Telegram resends an unconfirmed batch: nothing is queued twice.
             again = await queue.enqueue([message(10, 7), message(11, 8), callback(12, 7)], 2)
-            await queue.durable()
+            # Durable only with AOF (compose.yaml); without it the queue is refused (CI's Redis).
+            if (await client.config_get("appendonly")).get("appendonly") == "yes":
+                await queue.durable()
+            else:
+                with pytest.raises(QueueUnavailable):
+                    await queue.durable()
             ids = []
             for shard in range(2):
                 for _, fields in await client.xrange(queue.stream(shard)):
