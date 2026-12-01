@@ -229,12 +229,15 @@ def secret_slots(session: Database, actor: CurrentAdmin) -> list[dict[str, objec
 
     require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
     used: dict[object, UUID] = {
-        slot_number(connection.secret_ref): connection.id
+        (connection.provider_type, slot_number(connection.secret_ref)): connection.id
         for connection in session.scalars(
             select(ProviderConnection).where(ProviderConnection.enabled.is_(True))
         )
     }
-    return [{**slot, "connection_id": used.get(slot["slot"])} for slot in slots()]
+    return [
+        {**slot, "connection_id": used.get((slot["provider_type"], slot["slot"]))}
+        for slot in slots()
+    ]
 
 
 class EndpointInput(BaseModel):
@@ -720,6 +723,54 @@ async def refresh_provider_groups(
         # Issue #83: a sanitized code per cause (missing_scope, schema_incompatible,
         # rate_limited, panel_unreachable, ...); the stored groups are unchanged.
         raise HTTPException(503, public_code(error.code)) from None
+
+
+@router.get("/providers/connections/{connection_id}/inbounds")
+async def xui_inbounds(
+    connection_id: UUID,
+    session: Database,
+    actor: CurrentAdmin,
+    offset: Offset = 0,
+    limit: int = Query(20, ge=1, le=100),
+) -> dict[str, object]:
+    """Issue #101: the X-UI panel's inbounds as they are now (one read, paged here): name, ID,
+    protocol, port, on/off, client count and whether a new independent Shadowsocks client may be
+    sold there (else a stable reason). Never a key, client or link. Choosing one for a product
+    uses the synchronized destinations (`groups/refresh`)."""
+    from flexvpn import xui_service
+    from flexvpn.providers.base import ProviderError
+    from flexvpn.providers.compatibility import public_code
+
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_READ)
+    connection = session.get(ProviderConnection, connection_id)
+    if connection is None or connection.provider_type != "xui":
+        raise HTTPException(404, "Record not found")
+    endpoint, secret_ref = connection.endpoint, connection.secret_ref
+    session.rollback()  # no transaction stays open during panel I/O
+    try:
+        page = await xui_service.adapter(endpoint, secret_ref).list_inbounds(
+            offset=offset, limit=limit
+        )
+    except ProviderError as error:
+        raise HTTPException(503, public_code(error.code)) from None
+    return {
+        "total": page.total,
+        "offset": page.offset,
+        "items": [
+            {
+                "inbound_id": item.inbound_id,
+                "name": item.remark or item.tag,
+                "protocol": item.protocol,
+                "port": item.port,
+                "enabled": item.enabled,
+                "clients": item.client_count,
+                "sellable": item.ineligible is None,
+                "reason": item.ineligible,
+                "external_id": xui_service.external_id(item) if item.fingerprint else None,
+            }
+            for item in page.inbounds
+        ],
+    }
 
 
 @router.get("/providers/compatibility")

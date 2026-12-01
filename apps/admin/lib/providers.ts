@@ -9,7 +9,13 @@ export const PASARGUARD_SECRET_REF = "secret://pasarguard/e2-test";
 // backend `provisioning.SECRET_SLOTS` in order (pinned by test_issue78_providers.py).
 export const SECRET_SLOT_REFS = ["secret://pasarguard/e2-test", "secret://pasarguard/panel-2", "secret://pasarguard/panel-3"];
 
-export function slotRef(slot: number | null | undefined): string {
+// Issue #101: one X-UI panel (`sudo flexvpn config set-xui`), mirrors backend xui_service.SECRET_REF.
+export const XUI_SECRET_REF = "secret://xui/panel-1";
+export type ProviderType = "pasarguard" | "xui";
+export const PROVIDER_NAMES: Record<ProviderType, string> = { pasarguard: "پاسارگارد", xui: "X-UI" };
+
+export function slotRef(slot: number | null | undefined, type: ProviderType = "pasarguard"): string {
+  if (type === "xui") return XUI_SECRET_REF;
   return SECRET_SLOT_REFS[(slot ?? 1) - 1] ?? PASARGUARD_SECRET_REF;
 }
 
@@ -20,7 +26,7 @@ export function archivePhrase(outcome: string, services: number): string | null 
   return services > 0 ? `${services.toLocaleString("fa-IR-u-nu-latn")} سرویس دیگر از ربات مدیریت نمی‌شود` : "بایگانی اتصال";
 }
 
-export interface SecretSlot { slot: number; configured: boolean; origin: string | null; connection_id: string | null }
+export interface SecretSlot { provider_type?: ProviderType; slot: number; configured: boolean; origin: string | null; connection_id: string | null }
 
 export const CONNECTION_STATE: Record<string, { text: string; tone: "good" | "warn" | "neutral" | "bad" }> = {
   primary: { text: "فروش و سرویس‌های جدید", tone: "good" },
@@ -38,6 +44,7 @@ export interface ConnectionForm {
   endpoint: string;
   enabled: boolean;
   slot?: number;
+  type?: ProviderType;
 }
 
 // Mirrors the backend ConnectionInput: the panel origin only (HTTPS, host, optional port), no path,
@@ -56,6 +63,13 @@ export function connectionProblem(form: ConnectionForm): string | null {
   }
   if (url.protocol !== "https:" || !url.hostname) return "نشانی پنل باید با https:// شروع شود.";
   if (url.search || url.hash || value.includes("?") || value.includes("#")) return "نشانی پنل نباید پارامتر یا # داشته باشد.";
+  if (form.type === "xui") {
+    // X-UI: the full panel address with its base path, exactly as saved on the server.
+    const path = value.replace(/^https:\/\/[^/\\]*/i, "");
+    if (!/^(\/[A-Za-z0-9._~-]+)*\/?$/.test(path) || value.includes("%"))
+      return "مسیر پنل فقط حروف انگلیسی، عدد و . _ ~ - دارد؛ مثلاً https://panel.example.com:2053/abc";
+    return null;
+  }
   // Checked on the typed text: URL() normalizes away segments such as "/." before pathname.
   if (!["", "/"].includes(value.replace(/^https:\/\/[^/\\]*/i, "")))
     return "فقط نشانی اصلی پنل را وارد کنید، بدون مسیرهایی مانند /dashboard/ یا /api؛ مثلاً https://panel.example.com:8443";
@@ -63,7 +77,26 @@ export function connectionProblem(form: ConnectionForm): string | null {
 }
 
 export function connectionPayload(form: ConnectionForm) {
-  return { provider_type: "pasarguard", name: form.name.trim(), endpoint: form.endpoint.trim(), secret_ref: slotRef(form.slot), enabled: form.enabled };
+  const type = form.type ?? "pasarguard";
+  return { provider_type: type, name: form.name.trim(), endpoint: form.endpoint.trim(), secret_ref: slotRef(form.slot, type), enabled: form.enabled };
+}
+
+// Issue #101: why an X-UI inbound cannot take new sales (stable codes from the adapter).
+export const INBOUND_REASONS: Record<string, string> = {
+  protocol_not_supported: "پروتکل Shadowsocks نیست",
+  inbound_disabled: "اینباند در پنل خاموش است",
+  shared_key_or_unsupported_method: "رمز مشترک همهٔ کاربران یا رمزنگاری پشتیبانی‌نشده",
+  ss2022_restarts_xray: "Shadowsocks-2022 (ساخت کاربر Xray را ری‌استارت می‌کند)",
+  method_not_approved: "رمزنگاری غیر از aes-256-gcm",
+  inbound_key_missing: "کلید اینباند تنظیم نشده است",
+  stream_unreadable: "تنظیمات انتقال خوانا نیست",
+  transport_not_supported: "انتقال غیر از TCP ساده (TLS یا پراکسی خارجی)",
+  inbound_limit_or_reset: "حجم، تاریخ پایان یا ریست دوره‌ای برای کل اینباند",
+  settings_unreadable: "تنظیمات اینباند خوانا نیست",
+};
+
+export function inboundReason(code: string | null): string {
+  return code ? (INBOUND_REASONS[code] ?? "برای فروش مستقل مناسب نیست") : "قابل فروش";
 }
 
 // Cutover preview counts → Persian (Operation B).
@@ -177,10 +210,22 @@ export const COMPAT_DETAIL: Record<string, string> = {
   identity_mismatch: "حساب نمونه با سابقهٔ ربات یکی نیست.",
   rate_limited: "محدودیت تعداد درخواست.",
   panel_unreachable: "پنل در دسترس نبود.",
+  subscription_disabled: "سرویس لینک اشتراک (Subscription) در تنظیمات پنل X-UI خاموش است؛ آن را در خود پنل روشن کنید.",
+  subscription_address_invalid: "نشانی لینک اشتراک در تنظیمات پنل X-UI امن یا معتبر نیست (HTTPS با دامنه یا IP عمومی لازم است)؛ آن را در خود پنل اصلاح کنید.",
+  subscription_unreachable: "نشانی لینک اشتراک پنل X-UI فعلاً پیدا یا باز نشد.",
 };
 
-export function capabilityLabel(capability: string): string {
-  return CAPABILITY_LABELS[capability] ?? capability;
+// Issue #101: the same capability names on an X-UI panel mean its own reads.
+const XUI_CAPABILITY_LABELS: Record<string, string> = {
+  system: "ورود و تنظیمات لینک اشتراک",
+  groups: "فهرست اینباندها",
+  group: "جزئیات اینباند",
+  account: "کاربر، مصرف و مالکیت سرویس",
+  modify: "تمدید و تغییر حجم/زمان",
+};
+
+export function capabilityLabel(capability: string, type: ProviderType = "pasarguard"): string {
+  return (type === "xui" ? XUI_CAPABILITY_LABELS[capability] : undefined) ?? CAPABILITY_LABELS[capability] ?? capability;
 }
 
 export function readStatus(status: string) {

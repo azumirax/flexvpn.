@@ -139,10 +139,22 @@ def test_secret_slots_bind_each_reference_to_its_own_origin_and_never_expose_key
         with pytest.raises(ProviderError) as error:
             provisioning.runtime_adapter(endpoint, reference)._resolve(reference)
         assert error.value.code is ProviderErrorCode.AUTH_CONFIGURATION
-    slots = provisioning.secret_slots()
-    assert [item["slot"] for item in slots] == [1, 2, 3]
-    assert slots[1] == {"slot": 2, "configured": True, "origin": NEW_PANEL}
-    assert "panel-two-key" not in str(slots) and "secret://" not in str(slots)
+    every = provisioning.secret_slots()
+    # Issue #101: the one X-UI slot follows the PasarGuard slots, each named by type and number.
+    assert [(item["provider_type"], item["slot"]) for item in every] == [
+        ("pasarguard", 1),
+        ("pasarguard", 2),
+        ("pasarguard", 3),
+        ("xui", 1),
+    ]
+    slots = [item for item in every if item["provider_type"] == "pasarguard"]
+    assert slots[1] == {
+        "provider_type": "pasarguard",
+        "slot": 2,
+        "configured": True,
+        "origin": NEW_PANEL,
+    }
+    assert "panel-two-key" not in str(every) and "secret://" not in str(every)
     assert [provisioning.slot_number(ref) for ref in provisioning.SECRET_SLOTS] == [1, 2, 3]
     assert provisioning.slot_number("secret://synthetic/unknown") is None
     # The admin UI posts the slot's reference from its own copy of this list

@@ -212,6 +212,51 @@ def test_pasarguard_slots_keep_slot_one_names_and_pass_only_configured_slots(ins
     assert shown["PASARGUARD_PANEL_2_ORIGIN"] == "https://two.example.test"
 
 
+def test_xui_slot_is_private_passed_only_when_complete_and_never_rendered(instance) -> None:
+    # Issue #101: one X-UI panel next to PasarGuard; the password stays in instance.env only.
+    url, user, password, reference = config.XUI_SLOT
+    assert reference == "secret://xui/panel-1"
+    assert {url, user, password} <= set(config.ENV_KEYS) and password in config.SECRET_KEYS
+    assert url not in config.SECRET_KEYS
+    values = {"FLEXVPN_DB_PASSWORD": "b" * 48, url: "https://x.example.test:2053/abc", user: "admin"}
+    assert not config.xui_configured(values)
+    assert "XUI_" not in config.render_override(instance, values)  # incomplete: not passed
+    values[password] = "synthetic-xui-pass"
+    assert config.xui_configured(values)
+    text = config.render_override(instance, values)
+    assert "${XUI_PASSWORD}" in text and "${XUI_PANEL_URL}" in text
+    assert "synthetic-xui-pass" not in text
+    shown = config.redacted_env(config.parse_env(config.render_env(values, instance)))
+    assert shown[password] == "set (hidden)" and shown[url] == "https://x.example.test:2053/abc"
+
+
+@pytest.mark.parametrize(
+    ("value", "ok"),
+    [
+        ("https://x.example.test:2053/abc/", True),
+        ("https://x.example.test", True),
+        ("http://x.example.test/abc", False),
+        ("https://u@x.example.test/abc", False),
+        ("https://x.example.test/a%2e/", False),
+        ("https://x.example.test/abc?x=1", False),
+    ],
+)
+def test_xui_url_keeps_the_base_path_and_refuses_unsafe_addresses(value: str, ok: bool) -> None:
+    if ok:
+        assert config.xui_url(value) == value.rstrip("/")
+    else:
+        with pytest.raises(ValueError):
+            config.xui_url(value)
+
+
+def test_xui_password_is_never_altered() -> None:
+    assert config.xui_password("Pass.word-123") == "Pass.word-123"
+    for bad in ("short", "has space in it", "dollar$sign1", "x" * 129):
+        with pytest.raises(ValueError) as error:
+            config.xui_password(bad)
+        assert bad not in str(error.value)
+
+
 def test_override_trusts_forwarded_headers_only_from_loopback_and_the_instance_gateway(instance) -> None:
     # Proxied SMS webhooks need their HTTPS scheme; trusting any other address would let a
     # container on another network forge it.

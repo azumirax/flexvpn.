@@ -110,6 +110,10 @@ _STATUS: dict[str, str] = {
     "identity_mismatch": "incompatible",
     "rate_limited": "unavailable",
     "panel_unreachable": "unavailable",
+    # X-UI subscription settings (Issue #101): fixed in the panel's own settings.
+    "subscription_disabled": "incompatible",
+    "subscription_address_invalid": "incompatible",
+    "subscription_unreachable": "unavailable",
 }
 
 

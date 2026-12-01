@@ -101,6 +101,12 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(isAllowedAdminCall("GET", "customer-controls/configuration/wallet"), true);
   assert.equal(isAllowedAdminCall("POST", "wallet-transfers/00000000-0000-0000-0000-000000000000/reverse"), true);
   assert.equal(isAllowedAdminCall("GET", "wallet-transfers/x/reverse"), false);
+  // Issue #101: the live X-UI inbound list (read) and a product's sale destination (write).
+  const uuid = "00000000-0000-0000-0000-000000000000";
+  assert.equal(isAllowedAdminCall("GET", `providers/connections/${uuid}/inbounds`), true);
+  assert.equal(isAllowedAdminCall("POST", `providers/connections/${uuid}/inbounds`), false);
+  assert.equal(isAllowedAdminCall("POST", `catalog/products/${uuid}/destination`), true);
+  assert.equal(isAllowedAdminCall("GET", `catalog/products/${uuid}/destination`), false);
   assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ و پاداش کیف پول");
 }
 
@@ -466,6 +472,10 @@ assert.equal(formatBytes(null), "—");
   const terms = buildTerms({ name: "تست ساعتی", description: "", trafficGb: "0.5", amount: "2", unit: "hour", profileId: "p" });
   assert.equal(terms.ok && terms.payload.duration_seconds, 7200);
   assert.equal(buildTerms({ name: " ", description: "", trafficGb: "1", amount: "1", unit: "day", profileId: "p" }).ok, false);
+  // Issue #101: a product's own test may leave the profile empty (the product's destination).
+  const productTest = buildTerms({ name: "تست آلمان", description: "", trafficGb: "1", amount: "1", unit: "day", profileId: "", productId: "x" });
+  assert.equal(productTest.ok && productTest.payload.profile_id, null);
+  assert.equal(buildTerms({ name: "تست", description: "", trafficGb: "1", amount: "1", unit: "day", profileId: "" }).ok, false);
 }
 
 // --- Query builders only emit validated values.
@@ -1066,6 +1076,14 @@ assert.equal(bpsToPercent(500), "5");
   assert.equal(connectionPayload({ name: "A", endpoint: "https://a.example.test", enabled: true }).secret_ref, "secret://pasarguard/e2-test");
   assert.deepEqual(SECRET_SLOT_REFS, ["secret://pasarguard/e2-test", "secret://pasarguard/panel-2", "secret://pasarguard/panel-3"]);
   assert.equal(slotRef(3), "secret://pasarguard/panel-3");
+  // Issue #101: one X-UI panel slot; its URL keeps the panel base path; PasarGuard is unchanged.
+  const xuiForm = { name: "X-UI", endpoint: "https://x.example.test:2053/abc", enabled: true, type: "xui" };
+  assert.equal(connectionPayload(xuiForm).secret_ref, "secret://xui/panel-1");
+  assert.equal(connectionPayload(xuiForm).provider_type, "xui");
+  assert.equal(connectionProblem(xuiForm), null);
+  assert.notEqual(connectionProblem({ ...xuiForm, endpoint: "https://x.example.test/a%2e/" }), null);
+  assert.notEqual(connectionProblem({ ...xuiForm, type: "pasarguard" }), null);
+  assert.equal(slotRef(2, "xui"), "secret://xui/panel-1");
   assert.equal(archivePhrase("delete", 0), null);
   assert.equal(archivePhrase("archive", 0), "بایگانی اتصال");
   assert.match(archivePhrase("archive", 2) ?? "", /2 سرویس/);

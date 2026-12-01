@@ -88,6 +88,8 @@ LOCK_NAMESPACE = 830012
 TRANSIENT = frozenset({"panel_unreachable", "rate_limited"})
 RESTRICTING = frozenset({"incompatible", "permission_denied"})
 NOTICE_PLANS = 8
+XUI_READS = ("system", "groups", "group", "account")
+XUI_WRITES = ("create", "modify", "disable", "revoke_sub", "delete")
 
 Result = tuple[str, str | None]  # (status, sanitized error code)
 
@@ -848,16 +850,30 @@ async def run_check(
                     .limit(1)
                 )
             revision: str | None = None
-            try:
-                adapter = factory(endpoint, secret_ref)
-            except ProviderError as error:
-                # Invalid origin or secret slot: recorded once per TTL, no request is possible.
-                results: dict[str, Result] = {"system": failure(error)}
-                version: str | None = None
-                retry_after: float | None = None
+            results: dict[str, Result]
+            version: str | None = None
+            retry_after: float | None = None
+            if secret_ref.startswith("secret://xui/"):
+                # X-UI (Issue #101): its own real reads; no version is reported.
+                from flexvpn import xui_service
+
+                try:
+                    panel = xui_service.adapter(endpoint, secret_ref)
+                except ProviderError as error:
+                    results = {"system": failure(error)}
+                else:
+                    results = await xui_service.probe(
+                        panel, sample.binding if sample is not None else None, known_group
+                    )
             else:
-                revision = _key_revision(adapter)
-                results, version, retry_after = await _probe(adapter, sample, known_group)
+                try:
+                    adapter = factory(endpoint, secret_ref)
+                except ProviderError as error:
+                    # Invalid origin or secret slot: recorded once per TTL, no request possible.
+                    results = {"system": failure(error)}
+                else:
+                    revision = _key_revision(adapter)
+                    results, version, retry_after = await _probe(adapter, sample, known_group)
             with Session(engine) as session, session.begin():
                 connection = session.get(
                     ProviderConnection, connection_id, with_for_update=True, populate_existing=True
@@ -919,6 +935,8 @@ def key_changed(engine: Engine, factory: "AdapterFactory") -> list[UUID]:
         ).all()
     changed = []
     for connection_id, endpoint, secret_ref, stored in rows:
+        if secret_ref.startswith("secret://xui/"):
+            continue  # no PasarGuard API key in an X-UI slot
         try:
             current = _key_revision(factory(endpoint, secret_ref))
         except ProviderError:
@@ -999,8 +1017,10 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
             or (changed_at is not None and at < changed_at)
         )
 
+    xui = connection.provider_type == "xui"
     reads: list[dict[str, object]] = []
-    for capability in READ_CAPABILITIES:
+    # X-UI (Issue #101) has no account lookup and no next-plan requests: never shown for it.
+    for capability in XUI_READS if xui else READ_CAPABILITIES:
         item = items.get(capability)
         if item is None:
             reads.append(
@@ -1029,7 +1049,7 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
             }
         )
     writes: list[dict[str, object]] = []
-    for capability in WRITE_CAPABILITIES:
+    for capability in XUI_WRITES if xui else WRITE_CAPABILITIES:
         item = items.get(capability)
         same = item is not None and (item.endpoint, item.secret_ref) == (
             connection.endpoint,
@@ -1087,6 +1107,7 @@ def view(session: Session, connection: ProviderConnection) -> dict[str, object]:
     sync_current = row is not None and current
     return {
         "connection_id": connection.id,
+        "provider_type": connection.provider_type,
         "observed_version": version,
         "normalized_version": normalized,
         "source_reviewed": normalized in SOURCE_REVIEWED,

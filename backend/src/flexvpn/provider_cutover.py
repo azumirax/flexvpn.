@@ -151,38 +151,11 @@ def _proof(session: Session, connection_id: UUID) -> PanelProof:
     return PanelProof(tuple(sorted(used_groups)), accounts)
 
 
-async def change_endpoint(
-    session: Session,
-    actor: AuthenticatedAdmin,
-    connection_id: UUID,
-    *,
-    endpoint: str,
-    expected_endpoint: str,
-    reason: str,
-    factory: "AdapterFactory",
-) -> ProviderConnection:
-    """Operation A. The server's slot must already carry the new address (installer), and the
-    panel there must prove it is the same panel; otherwise nothing changes
-    (`panel_identity_unproven`). Provider I/O happens before the row is re-locked."""
+async def _prove_pasarguard(
+    endpoint: str, secret_ref: str, proof: PanelProof, factory: "AdapterFactory"
+) -> None:
     from flexvpn.providers.base import ProviderError, ProviderErrorCode
-    from flexvpn.provisioning import slot_origin
 
-    authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
-    reason = reason_text(reason)
-    endpoint = ConnectionInput(name="x", endpoint=endpoint, secret_ref="secret://x").endpoint
-    connection = session.get(ProviderConnection, connection_id, populate_existing=True)
-    if connection is None:
-        raise LookupError("Provider connection not found")
-    if connection.archived_at is not None or not connection.enabled:
-        raise ManagementError("connection_unavailable")
-    if connection.endpoint != expected_endpoint:
-        raise Stale()
-    if endpoint == connection.endpoint:
-        raise ManagementError("unchanged")
-    if slot_origin(connection.secret_ref) != endpoint:
-        raise ManagementError("slot_origin_mismatch")
-    proof = _proof(session, connection_id)
-    secret_ref = connection.secret_ref
     adapter = factory(endpoint, secret_ref)
     try:
         await adapter.health()
@@ -216,6 +189,70 @@ async def change_endpoint(
         ):
             raise
         raise ManagementError("panel_identity_unproven") from None
+
+
+async def _prove_xui(endpoint: str, secret_ref: str, proof: PanelProof) -> None:
+    """X-UI: every used inbound with the SAME identity (its fingerprint is keyed by the
+    inbound's own server key) and recent clients with this service's ownership markers."""
+    from flexvpn import xui_service
+    from flexvpn.providers.base import ProviderError, ProviderErrorCode
+
+    try:
+        panel = xui_service.adapter(endpoint, secret_ref)
+        found = {group.external_id for group in await xui_service.groups(panel)}
+        if not set(proof.group_ids) <= found:
+            raise ManagementError("panel_identity_unproven")
+        for _account, username, marker, group_id in proof.accounts:
+            inbound_id, fingerprint = xui_service.destination_of(group_id)
+            await panel.read_owned(inbound_id, fingerprint, username, marker)
+    except ProviderError as error:
+        if error.code in (
+            ProviderErrorCode.AUTH_CONFIGURATION,
+            ProviderErrorCode.TIMEOUT,
+            ProviderErrorCode.NETWORK,
+            ProviderErrorCode.PROVIDER_UNAVAILABLE,
+        ):
+            raise
+        raise ManagementError("panel_identity_unproven") from None
+
+
+async def change_endpoint(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    connection_id: UUID,
+    *,
+    endpoint: str,
+    expected_endpoint: str,
+    reason: str,
+    factory: "AdapterFactory",
+) -> ProviderConnection:
+    """Operation A. The server's slot must already carry the new address (installer), and the
+    panel there must prove it is the same panel; otherwise nothing changes
+    (`panel_identity_unproven`). Provider I/O happens before the row is re-locked."""
+    from flexvpn.provisioning import slot_origin
+
+    authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    reason = reason_text(reason)
+    connection = session.get(ProviderConnection, connection_id, populate_existing=True)
+    if connection is None:
+        raise LookupError("Provider connection not found")
+    endpoint = ConnectionInput(
+        provider_type=connection.provider_type, name="x", endpoint=endpoint, secret_ref="secret://x"
+    ).endpoint
+    if connection.archived_at is not None or not connection.enabled:
+        raise ManagementError("connection_unavailable")
+    if connection.endpoint != expected_endpoint:
+        raise Stale()
+    if endpoint == connection.endpoint:
+        raise ManagementError("unchanged")
+    if slot_origin(connection.secret_ref) != endpoint:
+        raise ManagementError("slot_origin_mismatch")
+    proof = _proof(session, connection_id)
+    secret_ref = connection.secret_ref
+    if connection.provider_type == "xui":
+        await _prove_xui(endpoint, secret_ref, proof)
+    else:
+        await _prove_pasarguard(endpoint, secret_ref, proof, factory)
     connection = _locked(session, connection_id)
     if connection.endpoint != expected_endpoint or connection.secret_ref != secret_ref:
         raise Stale()
@@ -295,7 +332,7 @@ def cutover_preview(
         raise LookupError("Provider connection not found")
     from flexvpn.provider_config import _primary
 
-    current = _primary(session)
+    current = _primary(session, target.provider_type)
     counts: dict[str, int] = {"sellable_plans": _sellable_on(session, connection_id)}
     if current is not None and current.id != connection_id:
         sold = select(ProductProviderMapping.product_version_id).join(
@@ -396,8 +433,10 @@ def set_primary(
     reason = reason_text(reason)
     # Serialized with checkout, matching and fulfillment decisions.
     pipeline_lock(session)
-    current = _primary(session, lock=True)
     target = _locked(session, connection_id)
+    # Issue #101: one connection per provider type takes new services; switching the X-UI
+    # panel never touches PasarGuard and vice versa.
+    current = _primary(session, target.provider_type, lock=True)
     if (current.id if current else None) != expected_primary_id:
         raise Stale()
     preview = cutover_preview(session, actor, connection_id)

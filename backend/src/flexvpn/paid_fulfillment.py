@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -25,12 +26,14 @@ from flexvpn.models import (
     SubscriptionTerm,
 )
 from flexvpn.outbox import Claim, claim_events, settle
-from flexvpn.paid_provider_contract import plan_renewal
+from flexvpn.paid_provider_contract import RenewalIntent, plan_renewal
 from flexvpn.payment_matching import notify
 from flexvpn.providers.base import (
+    AccountReading,
     ProviderAccountSnapshot,
     ProviderError,
     VerifiedUsageObservation,
+    account_reading,
 )
 from flexvpn.provisioning import (
     AdapterFactory,
@@ -120,9 +123,15 @@ def record_problem(
 
 
 def _prepare_renewal(
-    session: Session, order: ServiceOrder, snapshot: ProviderAccountSnapshot
+    session: Session,
+    order: ServiceOrder,
+    snapshot: ProviderAccountSnapshot | AccountReading,
+    plan: Callable[..., RenewalIntent] = plan_renewal,
 ) -> ProviderOperation:
+    """Term, rollback, operation and the absolute intent, committed BEFORE any write. `plan`
+    is the panel's planner over the one shared policy (`paid_provider_contract`)."""
     assert order.target_subscription_id is not None
+    reading = account_reading(snapshot)
     sub = subscriptions._subscription(session, order.target_subscription_id)
     subscriptions._unresolved(session, sub.id)
     subscriptions._business_key(session, order.id)
@@ -133,7 +142,7 @@ def _prepare_renewal(
         or sub.state not in ("active", "on_hold", "expired", "disabled")
     ):
         raise ValueError("Confirmed paid service required")
-    if (sub.state == "disabled") != (snapshot.state == "disabled"):
+    if (sub.state == "disabled") != (reading.state == "disabled"):
         raise ValueError("Disabled state must be reconciled first")
     version, mapping, group = subscriptions._order_mapping(
         session,
@@ -156,7 +165,7 @@ def _prepare_renewal(
             )
         )
     at = datetime.now(UTC)
-    intent = plan_renewal(
+    intent = plan(
         snapshot,
         purchased_bytes=order.traffic_bytes,
         duration_seconds=order.duration_days * 86400,
@@ -166,18 +175,18 @@ def _prepare_renewal(
         if baseline is not None
         else None,
     )
-    observation = _observation(session, sub, snapshot)
+    observation = _observation(session, sub, reading)
     usage = subscriptions.append_verified_usage(
         session,
         VerifiedUsageObservation(
             sub.id,
             sub.provider_connection_id,
-            snapshot.external_id,
+            reading.external_id,
             intent.carried_bytes,
-            snapshot.observed_at,
-            snapshot.observed_at + timedelta(seconds=120),
+            reading.observed_at,
+            reading.observed_at + timedelta(seconds=120),
             str(observation.id),
-            snapshot.usage.used_bytes,
+            reading.used_bytes,
         ),
     )
     term = SubscriptionTerm(
@@ -352,17 +361,29 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
             ):
                 raise ValueError("Provider configuration requires review")
             endpoint, secret_ref = connection.endpoint, connection.secret_ref
+            provider_type = connection.provider_type
     if operation_id is None:
         assert sub is not None and sub.provider_account_id is not None and binding is not None
-        adapter = factory(endpoint, secret_ref)
-        await adapter.health()
-        snapshot = await adapter.read_account(sub.provider_account_id)
-        _owned(snapshot, binding, sub.provider_account_id)
-        with Session(engine) as session, session.begin():
-            row = _delivery(session, order_id)
-            order = _accepted(session, order_id)
-            operation = _prepare_renewal(session, order, snapshot)
-            row.operation_id = operation_id = operation.id
+        if provider_type == "xui":
+            from flexvpn import xui_service
+
+            # Ownership (marker) and destination identity are proven before planning money.
+            reading = await xui_service.read_owned(endpoint, secret_ref, binding)
+            with Session(engine) as session, session.begin():
+                row = _delivery(session, order_id)
+                order = _accepted(session, order_id)
+                operation = _prepare_renewal(session, order, reading, xui_service.plan_renewal)
+                row.operation_id = operation_id = operation.id
+        else:
+            adapter = factory(endpoint, secret_ref)
+            await adapter.health()
+            snapshot = await adapter.read_account(sub.provider_account_id)
+            _owned(snapshot, binding, sub.provider_account_id)
+            with Session(engine) as session, session.begin():
+                row = _delivery(session, order_id)
+                order = _accepted(session, order_id)
+                operation = _prepare_renewal(session, order, snapshot)
+                row.operation_id = operation_id = operation.id
     await _execute_operation(engine, operation_id, factory)
     with Session(engine) as session, session.begin():
         row = _delivery(session, order_id)

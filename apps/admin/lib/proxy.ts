@@ -65,6 +65,8 @@ const READ = [
   // Issue #83: per-connection compatibility (version metadata, READ results, WRITE state from real
   // outcomes, group sync).
   "providers/compatibility",
+  // Issue #101: the X-UI panel's inbounds as they are now (read-only, never a key or client).
+  "providers/connections/{id}/inbounds",
 ].map(re);
 
 const WRITE = [
@@ -139,6 +141,8 @@ const WRITE = [
   "business/expenses",
   // Automatic Telegram reports (spec §3.2): the owner turns each on or off and picks admins.
   "business/report-settings",
+  // Issue #101: where a product's new sales are created (PasarGuard Group or X-UI Inbound).
+  "catalog/products/{id}/destination",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

@@ -62,7 +62,8 @@ class TermsInput(Input):
     # Issue #93: the TestOffer name and description are shown exactly as saved.
     _visible = field_validator("display_name", "description")(brand_guard.refuse_internal)
     emoji_key: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,63}$")
-    profile_id: UUID
+    # Empty for a product's test: the product's own destination (its current plan's profile).
+    profile_id: UUID | None = None
     traffic_bytes: int = Field(strict=True, gt=0, le=2**63 - 1)
     duration_seconds: int = Field(strict=True, gt=0, le=2**31 - 1)
     policy: Policy = Field(default_factory=Policy)
@@ -75,6 +76,27 @@ class OfferInput(Input):
 
 class CreateOfferInput(OfferInput):
     terms: TermsInput
+    # Issue #101: the product this test belongs to (one test per product, never changed later).
+    product_id: UUID | None = None
+
+
+def product_profile(session: Session, product_id: UUID) -> UUID:
+    """The default destination of a product's test: the profile of the product's current
+    sellable plan (same panel and Group or Inbound as the product)."""
+    from flexvpn.models import ProductProviderMapping, ProductVersion
+
+    profile_id = session.scalar(
+        select(ProductProviderMapping.profile_id)
+        .join(ProductVersion, ProductVersion.id == ProductProviderMapping.product_version_id)
+        .where(
+            ProductVersion.product_id == product_id,
+            ProductVersion.is_current.is_(True),
+            ProductProviderMapping.enabled.is_(True),
+        )
+    )
+    if profile_id is None:
+        raise ValueError("The product has no current destination")
+    return profile_id
 
 
 def _target(
@@ -104,7 +126,7 @@ def _target(
 
 
 def save_profile(
-    session: Session, actor: AuthenticatedAdmin, data: ProfileInput, profile_id: UUID | None = None
+    session: Session, actor: AdminActor, data: ProfileInput, profile_id: UUID | None = None
 ) -> ProvisioningProfile:
     authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
     pipeline_lock(session)
@@ -130,8 +152,13 @@ def publish_terms(
 ) -> TestOfferVersion:
     authorize(session, actor, PermissionCode.TRIALS_MANAGE)
     pipeline_lock(session)
-    if session.get(TestOffer, offer_id, with_for_update=True) is None:
+    offer = session.get(TestOffer, offer_id, with_for_update=True)
+    if offer is None:
         raise LookupError("Offer not found")
+    if data.profile_id is None:
+        if offer.product_id is None:
+            raise ValueError("A destination profile is required")
+        data = data.model_copy(update={"profile_id": product_profile(session, offer.product_id)})
     if session.get(ProvisioningProfile, data.profile_id) is None:
         raise LookupError("Profile not found")
     number = (
@@ -175,7 +202,19 @@ def publish_terms(
 def create_offer(session: Session, actor: AuthenticatedAdmin, data: CreateOfferInput) -> TestOffer:
     authorize(session, actor, PermissionCode.TRIALS_MANAGE)
     pipeline_lock(session)
-    offer = TestOffer(enabled=data.enabled, display_order=data.display_order)
+    if data.product_id is not None:
+        from flexvpn.admin_directory import ManagementError
+        from flexvpn.models import Product
+
+        product = session.get(Product, data.product_id)
+        if product is None or product.state == "archived":
+            raise LookupError("Product not found")
+        if session.scalar(select(TestOffer.id).where(TestOffer.product_id == data.product_id)):
+            # One test per product for good: recreating it never resets customers' grants.
+            raise ManagementError("product_test_exists")
+    offer = TestOffer(
+        enabled=data.enabled, display_order=data.display_order, product_id=data.product_id
+    )
     session.add(offer)
     session.flush()
     publish_terms(session, actor, offer.id, data.terms)

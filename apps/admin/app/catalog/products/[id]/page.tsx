@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { DestinationCard } from "../../../../components/destination";
 import { BackLink } from "../../../../components/finance";
 import { useAction, useLoad } from "../../../../components/hooks";
 import { RemoveDialog } from "../../../../components/remove-dialog";
@@ -171,6 +172,9 @@ export default function ProductPage() {
                 </ul>
               </LoadGate>
             </section>
+            {canPublish && profile.permissions.includes("providers.manage") && product.data.state !== "archived" && versions.data?.some((version) => version.is_current) ? (
+              <DestinationCard productId={id} onChanged={() => { versions.reload(); product.reload(); }} />
+            ) : null}
             {canPublish && product.data.state !== "archived" ? (
               <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (built.ok) setConfirming(true); }}>
                 <h2>انتشار نسخهٔ جدید</h2>

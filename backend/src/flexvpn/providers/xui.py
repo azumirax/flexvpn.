@@ -36,9 +36,10 @@ import ipaddress
 import json
 import re
 import secrets
+import socket
 import time
 import weakref
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -275,6 +276,29 @@ def _subscription_url(sub_uri: str, sub_id: str) -> str:
     return sub_uri + sub_id
 
 
+def _allowed_address(value: str) -> bool:
+    """A public unicast address (no private, loopback, link-local, shared, reserved, multicast or
+    IPv4-mapped/6to4 private target)."""
+    try:
+        address = ipaddress.ip_address(value.split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address):
+        mapped = address.ipv4_mapped or address.sixtofour
+        if mapped is not None and not mapped.is_global:
+            return False
+    return bool(address.is_global and not address.is_multicast)
+
+
+Resolver = Callable[[str, int], Awaitable[list[str]]]
+
+
+async def _system_resolver(host: str, port: int) -> list[str]:
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
 def _applied_expiry(actual: object, expected: int, started_ms: int, now_ms: int) -> bool:
     """The client holds the wanted expiry, or a waiting (negative) one the panel's traffic job
     turned into `first traffic + duration` after the operation started."""
@@ -467,6 +491,7 @@ class XuiAdapter:
         client: httpx.AsyncClient | None = None,
         attempts: int = 3,
         writer: bool = False,
+        resolver: Resolver | None = None,
     ) -> None:
         try:
             self._base = _base(endpoint)
@@ -483,6 +508,9 @@ class XuiAdapter:
         # Only the ops executor (the one process holding the executor advisory lock) may
         # construct a writer; every other adapter is read-only (stage B wiring).
         self._writer = writer is True
+        # The subscription host is resolved here and connected to by that checked address only
+        # (a later DNS answer cannot redirect the request to a private target).
+        self._resolver = resolver or _system_resolver
         # Requests sent to the panel origin in this adapter's lifetime, for diagnostics.
         self.requests = 0
         self.logins = 0
@@ -519,6 +547,7 @@ class XuiAdapter:
             verify=_verified_tls(),
             timeout=timeout,
             follow_redirects=False,
+            trust_env=not isolated,
         ) as client:
             yield client
 
@@ -532,12 +561,15 @@ class XuiAdapter:
         timeout: httpx.Timeout = READ_TIMEOUT,
         limit: int = MAX_BYTES,
         isolated: bool = False,
+        sni: str | None = None,
     ) -> tuple[int, list[str], bytes | None]:
         """(status, Set-Cookie headers, body or None when larger than `limit` or encoded).
-        `isolated`: a new client with an empty cookie jar, never the shared panel client."""
+        `isolated`: a new client with an empty cookie jar, never the shared panel client.
+        `sni`: the certificate host name when `url` names an already checked address."""
+        extensions = {"sni_hostname": sni} if sni else None
         async with asyncio.timeout(30), self._client(timeout, isolated) as client:
             async with client.stream(
-                method, url, data=data, headers=headers, timeout=timeout
+                method, url, data=data, headers=headers, timeout=timeout, extensions=extensions
             ) as response:
                 cookies = response.headers.get_list("set-cookie")
                 if response.headers.get("content-encoding", "identity") != "identity":
@@ -729,11 +761,9 @@ class XuiAdapter:
             reason,
         )
 
-    async def list_inbounds(self, *, offset: int = 0, limit: int = 20) -> XuiInboundPage:
-        """Destination choices for the admin (GET /panel/api/inbounds/list). The panel has no
-        pagination, so one request is paged locally; never called per customer."""
-        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
-            raise ProviderError(Code.INVALID_REQUEST)
+    async def all_inbounds(self) -> tuple[XuiInbound, ...]:
+        """Every inbound described (GET /panel/api/inbounds/list, one request): the admin's
+        destination choices and their synchronization; never called per customer."""
         raw = await self._call("GET", "/panel/api/inbounds/list", limit=MAX_INBOUND_BYTES)
         try:
             inbounds = [_Inbound.model_validate(item) for item in raw or []]
@@ -742,8 +772,46 @@ class XuiAdapter:
         if len({i.id for i in inbounds}) != len(inbounds):
             raise ProviderError(Code.MALFORMED_RESPONSE)
         inbounds.sort(key=lambda i: i.id)
-        page = tuple(self._describe(i) for i in inbounds[offset : offset + limit])
-        return XuiInboundPage(page, len(inbounds), offset)
+        return tuple(self._describe(i) for i in inbounds)
+
+    async def list_inbounds(self, *, offset: int = 0, limit: int = 20) -> XuiInboundPage:
+        """One page of `all_inbounds` (the panel has no pagination; paged locally)."""
+        if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
+            raise ProviderError(Code.INVALID_REQUEST)
+        inbounds = await self.all_inbounds()
+        return XuiInboundPage(inbounds[offset : offset + limit], len(inbounds), offset)
+
+    async def destination(self, inbound_id: int, fingerprint: str) -> XuiInbound:
+        """The recorded destination as it is now: same id and fingerprint (CONFLICT otherwise)
+        and still sellable (CONFLICT `inbound_not_eligible` otherwise)."""
+        if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
+            raise ProviderError(Code.INVALID_REQUEST)
+        inbound, _ = await self._checked_inbound(inbound_id, fingerprint, eligible=True)
+        return self._describe(inbound)
+
+    async def read_owned(
+        self, inbound_id: int, fingerprint: str, email: str, marker: str
+    ) -> XuiClientState:
+        """State of a sold client after proving the destination (id + fingerprint) and that the
+        client carries this service's ownership marker and no other client does. Used before
+        financial, renewal, refund and service-change decisions; status polls use read_client."""
+        _binding(fingerprint, email, marker)
+        _, settings = await self._inbound(inbound_id, fingerprint)
+        _owned(settings, email, marker)
+        return await self.read_client(inbound_id, email)
+
+    async def email_free(self, email: str) -> bool:
+        """True when the panel has no usage row for this email (getClientTraffics answers
+        success=false); any row, on any inbound, means the name is taken."""
+        if not _EMAIL.fullmatch(email):
+            raise ProviderError(Code.INVALID_REQUEST)
+        try:
+            raw = await self._call("GET", f"/panel/api/inbounds/getClientTraffics/{email}")
+        except ProviderError as error:
+            if error.code == Code.NOT_FOUND:
+                return True
+            raise
+        return raw is None
 
     async def _inbound(self, inbound_id: int, fingerprint: str) -> tuple[_Inbound, dict[str, Any]]:
         """GET /panel/api/inbounds/get/{id}, checked against the recorded destination."""
@@ -1067,6 +1135,20 @@ class XuiAdapter:
         session.defaults = (defaults, time.monotonic() + SETTINGS_TTL)
         return defaults
 
+    async def subscription_check(self) -> str | None:
+        """Why customers could not get subscription links from this panel now (None: fine):
+        subscription service off, an unsafe announced address, or a host that does not resolve
+        only to public addresses. Panel settings are never changed."""
+        defaults = await self._defaults()
+        if not defaults.subEnable:
+            return "subscription_disabled"
+        try:
+            url = _subscription_url(defaults.subURI, "a" * 16)
+        except ValueError:
+            return "subscription_address_invalid"
+        address, problem = await self._checked_address(url)
+        return None if address is not None else problem
+
     async def links(self, inbound_id: int, fingerprint: str, email: str, marker: str) -> XuiLinks:
         """The subscription link (the panel's announced `subURI` + subId, as its UI builds it)
         and the direct `ss://` config the panel itself generates in that subscription. Fetching
@@ -1087,9 +1169,33 @@ class XuiAdapter:
             return XuiLinks(
                 None, None, "subscription_address_invalid", "subscription_address_invalid"
             )
+        address, problem = await self._checked_address(url)
+        if address is None:
+            return XuiLinks(None, None, problem, problem)
         expected = self._expected_userinfo(settings, client)
-        config, error = await self._fetch_config(url, expected, inbound.port)
+        config, error = await self._fetch_config(url, address, expected, inbound.port)
         return XuiLinks(SecretStr(url), config, None, error)
+
+    async def _checked_address(self, url: str) -> tuple[str | None, str]:
+        """The address the subscription host resolves to now, when EVERY answer is a public
+        unicast address; otherwise None and why. The fetch then connects only to it."""
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            try:
+                async with asyncio.timeout(5):
+                    found = await self._resolver(host, parsed.port or 443)
+            except (OSError, TimeoutError, UnicodeError):
+                return None, "subscription_unreachable"
+        else:
+            found = [host]
+        if not found:
+            return None, "subscription_unreachable"
+        if not all(_allowed_address(item) for item in found):
+            return None, "subscription_address_invalid"
+        return found[0].split("%", 1)[0], ""
 
     @staticmethod
     def _expected_userinfo(settings: dict[str, Any], client: dict[str, Any]) -> str:
@@ -1099,17 +1205,26 @@ class XuiAdapter:
         return f"{method}:{client['password']}"
 
     async def _fetch_config(
-        self, url: str, expected: str, port: int
+        self, url: str, address: str, expected: str, port: int
     ) -> tuple[SecretStr | None, str | None]:
-        """GET the subscription WITHOUT the panel cookie; accept exactly one ss:// line whose
+        """GET the subscription WITHOUT the panel cookie, connected to the checked `address`
+        (TLS still verified for the announced host name); accept exactly one ss:// line whose
         method and keys are this client's and whose port is the inbound's."""
+        parsed = urlsplit(url)
+        host = f"[{address}]" if ":" in address else address
+        pinned = parsed._replace(netloc=f"{host}:{parsed.port or 443}").geturl()
         try:
             status, _, body = await self._send(
                 "GET",
-                url,
-                headers={"Accept": "text/plain", "Accept-Encoding": "identity"},
+                pinned,
+                headers={
+                    "Accept": "text/plain",
+                    "Accept-Encoding": "identity",
+                    "Host": parsed.netloc,
+                },
                 limit=MAX_SUBSCRIPTION_BYTES,
                 isolated=True,
+                sni=parsed.hostname,
             )
         except (TimeoutError, httpx.HTTPError):
             return None, "subscription_unreachable"

@@ -33,6 +33,7 @@ from flexvpn.models import (
 from flexvpn.provider_compatibility import require_writable, version_scope
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
 from flexvpn.provisioning import AdapterFactory, runtime_adapter, same_panel
+from flexvpn.xui_service import is_xui_ref
 
 if TYPE_CHECKING:
     from flexvpn.orders import ExpectedFunding, FundingMode, OrderView
@@ -216,26 +217,16 @@ async def verify(
         await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=False)
         raise
     # The read transaction and its connection are closed before any provider I/O.
-    adapter = factory(selection.endpoint, selection.secret_ref)
     try:
-        # Issue #83: the reported version is metadata and never closes a sale; a missing
-        # `system.read` scope neither. Only a real recorded failure of the write this order
-        # needs, on this connection (for a create: panel-wide or this plan version), closes this
-        # plan's sale before any money is taken; the group's other plans keep selling.
-        try:
-            await adapter.health()
-        except ProviderError as error:
-            if error.code != ProviderErrorCode.PERMISSION_DENIED:
-                raise
-        await asyncio.to_thread(
-            partial(require_writable, scope=version_scope(selection.product_version_id)),
-            engine,
-            selection.provider_connection_id,
-            "modify" if renewal else "create",
-        )
-        group = await adapter.read_group(selection.group_external_id)
-        if group.external_id != selection.group_external_id or not group.enabled:
-            raise ProviderError(ProviderErrorCode.CONFLICT)
+        if is_xui_ref(selection.secret_ref):
+            # X-UI: the recorded inbound (id + identity) still exists and sells (one request).
+            from flexvpn.xui_service import verify_destination
+
+            await verify_destination(
+                selection.endpoint, selection.secret_ref, selection.group_external_id
+            )
+        else:
+            await _pasarguard_ready(engine, selection, factory, renewal)
     except ProviderError:
         await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=False)
         raise ProviderUnavailable() from None
@@ -248,6 +239,30 @@ async def verify(
         raise VerificationExpired()
     await asyncio.to_thread(_sale_health, engine, product_id, started_at, healthy=True)
     return VerifiedAvailability(selection, started_at)
+
+
+async def _pasarguard_ready(
+    engine: Engine, selection: Selection, factory: AdapterFactory, renewal: bool
+) -> None:
+    adapter = factory(selection.endpoint, selection.secret_ref)
+    # Issue #83: the reported version is metadata and never closes a sale; a missing
+    # `system.read` scope neither. Only a real recorded failure of the write this order
+    # needs, on this connection (for a create: panel-wide or this plan version), closes this
+    # plan's sale before any money is taken; the group's other plans keep selling.
+    try:
+        await adapter.health()
+    except ProviderError as error:
+        if error.code != ProviderErrorCode.PERMISSION_DENIED:
+            raise
+    await asyncio.to_thread(
+        partial(require_writable, scope=version_scope(selection.product_version_id)),
+        engine,
+        selection.provider_connection_id,
+        "modify" if renewal else "create",
+    )
+    group = await adapter.read_group(selection.group_external_id)
+    if group.external_id != selection.group_external_id or not group.enabled:
+        raise ProviderError(ProviderErrorCode.CONFLICT)
 
 
 def _sale_health(engine: Engine, product_id: UUID, checked_at: datetime, *, healthy: bool) -> None:

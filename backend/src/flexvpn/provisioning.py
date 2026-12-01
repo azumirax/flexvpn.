@@ -20,7 +20,6 @@ from flexvpn import inventory, subscriptions
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import (
     AdminActor,
-    AuthenticatedAdmin,
     require_admin_permission,
     require_admin_scope,
 )
@@ -45,11 +44,14 @@ from flexvpn.models import (
 )
 from flexvpn.outbox import Claim, claim_events, enqueue, settle
 from flexvpn.providers.base import (
+    AccountReading,
     ProviderAccountSnapshot,
     ProviderError,
+    ProviderGroupDescriptor,
     VerifiedFirstConnection,
     VerifiedOperationSuccess,
     VerifiedUsageObservation,
+    account_reading,
 )
 from flexvpn.providers.base import (
     ProviderErrorCode as Code,
@@ -65,6 +67,9 @@ USERNAME_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 USERNAME_ATTEMPTS = 5
 PROVIDER_EVENTS = ("provider.execute", "test_grant.fulfillment_requested")
 PROVIDER_LEASE = timedelta(minutes=5)
+# Panel types whose writes are ready (set by the ops executor in automatic mode, Issue #101);
+# None: no per-type gate (operator forced writes on, tests, maintenance sweeps).
+READY_TYPES: frozenset[str] | None = None
 POLL_LEASE = timedelta(seconds=60)
 
 
@@ -91,31 +96,56 @@ SECRET_SLOTS: dict[str, tuple[str, str]] = {
 
 
 def slot_origin(reference: str) -> str | None:
+    from flexvpn import xui_service
+
+    if reference == xui_service.SECRET_REF:
+        return xui_service.slot_origin()
     names = SECRET_SLOTS.get(reference)
     return (os.environ.get(names[0]) or None) if names else None
 
 
 def slot_configured(reference: str) -> bool:
+    from flexvpn import xui_service
+
+    if reference == xui_service.SECRET_REF:
+        return xui_service.slot_configured()
     names = SECRET_SLOTS.get(reference)
     return bool(names and os.environ.get(names[0]) and os.environ.get(names[1]))
 
 
 def slot_number(reference: str) -> int | None:
-    """The slot's number (1–3, as in `set-pasarguard --slot N`); responses name only this."""
+    """The slot's number within its panel type (PasarGuard 1–3 as in `set-pasarguard --slot N`,
+    X-UI 1 as in `set-xui`); responses name only this and the type."""
+    from flexvpn import xui_service
+
+    if reference == xui_service.SECRET_REF:
+        return 1
     return list(SECRET_SLOTS).index(reference) + 1 if reference in SECRET_SLOTS else None
 
 
 def secret_slots() -> list[dict[str, object]]:
-    """Each slot's number, whether the server configured it and its panel origin; never a key
-    or the internal secret reference."""
-    return [
+    """Each slot's type, number, whether the server configured it and its panel URL; never a
+    key, password or the internal secret reference."""
+    from flexvpn import xui_service
+
+    slots: list[dict[str, object]] = [
         {
+            "provider_type": "pasarguard",
             "slot": index,
             "configured": slot_configured(reference),
             "origin": slot_origin(reference),
         }
         for index, reference in enumerate(SECRET_SLOTS, start=1)
     ]
+    slots.append(
+        {
+            "provider_type": "xui",
+            "slot": 1,
+            "configured": xui_service.slot_configured(),
+            "origin": xui_service.slot_origin(),
+        }
+    )
+    return slots
 
 
 def runtime_adapter(
@@ -160,7 +190,7 @@ def same_panel(session: Session, connection: ProviderConnection | None, endpoint
 
 async def refresh_groups(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     connection_id: UUID,
     factory: AdapterFactory = runtime_adapter,
 ) -> list[ProviderGroup]:
@@ -171,46 +201,14 @@ async def refresh_groups(
     from flexvpn import provider_compatibility as compat
 
     origin, secret_ref = connection.endpoint, connection.secret_ref
-    adapter = factory(origin, secret_ref)
-    # Issue #83: group synchronization is separate from the API compatibility check (its own
-    # attempt/success times and error). The reported version is recorded as metadata and never
-    # refuses the sync; a missing `system.read` scope does not block `groups.read`.
-    version: str | None = None
-    try:
-        version = (await adapter.health()).version
-    except ProviderError as error:
-        if compat.sanitized(error) in compat.TRANSIENT:
-            # Unreachable or rate limited: no further burst; stored groups stay unchanged.
-            compat.record_sync_failure(
-                session, connection_id, origin, secret_ref, compat.sanitized(error), None
-            )
-            raise
-    found = {}
-    offset = 0
-    total: int | None = None
-    try:
-        for _ in range(100):
-            page = await adapter.list_groups(offset=offset)
-            if total is not None and page.total != total:
-                # The list changed between pages: no partial snapshot is committed.
-                raise ProviderError(Code.MALFORMED_RESPONSE)
-            total = page.total
-            for group in page.groups:
-                if group.external_id in found:
-                    raise ProviderError(Code.MALFORMED_RESPONSE)
-                found[group.external_id] = group
-            offset += len(page.groups)
-            if offset == page.total:
-                break
-            if not page.groups or offset > page.total:
-                raise ProviderError(Code.MALFORMED_RESPONSE)
-        else:
-            raise ProviderError(Code.MALFORMED_RESPONSE)
-    except ProviderError as error:
-        compat.record_sync_failure(
-            session, connection_id, origin, secret_ref, compat.sanitized(error), version
+    if connection.provider_type == "xui":
+        found, version, key_revision = await _xui_inbounds(
+            session, connection_id, origin, secret_ref
         )
-        raise
+    else:
+        found, version, key_revision = await _pasarguard_groups(
+            session, connection_id, origin, secret_ref, factory
+        )
     connection = session.get(ProviderConnection, connection_id, populate_existing=True)
     if (
         connection is None
@@ -260,7 +258,7 @@ async def refresh_groups(
         at=now,
         count=len(found),
         version=version,
-        key_revision=compat._key_revision(adapter),
+        key_revision=key_revision,
     )
     if tracked:
         compat.group_changes(session, connection, removed, restored)
@@ -272,6 +270,76 @@ async def refresh_groups(
         target_id=connection_id,
     )
     return list(rows.values())
+
+
+async def _pasarguard_groups(
+    session: Session,
+    connection_id: UUID,
+    origin: str,
+    secret_ref: str,
+    factory: AdapterFactory,
+) -> tuple[dict[str, ProviderGroupDescriptor], str | None, str | None]:
+    from flexvpn import provider_compatibility as compat
+
+    adapter = factory(origin, secret_ref)
+    # Issue #83: group synchronization is separate from the API compatibility check (its own
+    # attempt/success times and error). The reported version is recorded as metadata and never
+    # refuses the sync; a missing `system.read` scope does not block `groups.read`.
+    version: str | None = None
+    try:
+        version = (await adapter.health()).version
+    except ProviderError as error:
+        if compat.sanitized(error) in compat.TRANSIENT:
+            # Unreachable or rate limited: no further burst; stored groups stay unchanged.
+            compat.record_sync_failure(
+                session, connection_id, origin, secret_ref, compat.sanitized(error), None
+            )
+            raise
+    found = {}
+    offset = 0
+    total: int | None = None
+    try:
+        for _ in range(100):
+            page = await adapter.list_groups(offset=offset)
+            if total is not None and page.total != total:
+                # The list changed between pages: no partial snapshot is committed.
+                raise ProviderError(Code.MALFORMED_RESPONSE)
+            total = page.total
+            for group in page.groups:
+                if group.external_id in found:
+                    raise ProviderError(Code.MALFORMED_RESPONSE)
+                found[group.external_id] = group
+            offset += len(page.groups)
+            if offset == page.total:
+                break
+            if not page.groups or offset > page.total:
+                raise ProviderError(Code.MALFORMED_RESPONSE)
+        else:
+            raise ProviderError(Code.MALFORMED_RESPONSE)
+    except ProviderError as error:
+        compat.record_sync_failure(
+            session, connection_id, origin, secret_ref, compat.sanitized(error), version
+        )
+        raise
+    return found, version, compat._key_revision(adapter)
+
+
+async def _xui_inbounds(
+    session: Session, connection_id: UUID, origin: str, secret_ref: str
+) -> tuple[dict[str, ProviderGroupDescriptor], str | None, str | None]:
+    """X-UI destinations: every Shadowsocks inbound (one list request); only a sellable one is
+    enabled. A deleted and recreated inbound has a new identity, so the old group is removed."""
+    from flexvpn import provider_compatibility as compat
+    from flexvpn import xui_service
+
+    try:
+        listed = await xui_service.groups(xui_service.adapter(origin, secret_ref))
+    except ProviderError as error:
+        compat.record_sync_failure(
+            session, connection_id, origin, secret_ref, compat.sanitized(error), None
+        )
+        raise
+    return {group.external_id: group for group in listed}, None, None
 
 
 def _profile(session: Session, profile_id: UUID, *, lock: bool = False) -> ProvisioningProfile:
@@ -562,22 +630,37 @@ async def _fresh_group(adapter: PasarGuardAdapter, binding: ProviderBinding) -> 
 
 
 def _observation(
-    session: Session, sub: Subscription, snapshot: ProviderAccountSnapshot
+    session: Session, sub: Subscription, snapshot: ProviderAccountSnapshot | AccountReading
 ) -> ProviderObservation:
+    reading = account_reading(snapshot)
     observation = ProviderObservation(
         subscription_id=sub.id,
-        external_id=snapshot.external_id,
-        state=snapshot.state,
-        used_bytes=snapshot.usage.used_bytes,
-        lifetime_bytes=snapshot.usage.lifetime_used_bytes,
-        limit_bytes=snapshot.usage.limit_bytes,
-        observed_traffic_at=snapshot.connection.latest_traffic_at,
-        expires_at=snapshot.expires_at,
-        observed_at=snapshot.observed_at,
+        external_id=reading.external_id,
+        state=reading.state,
+        used_bytes=reading.used_bytes,
+        lifetime_bytes=reading.lifetime_used_bytes,
+        limit_bytes=reading.limit_bytes,
+        observed_traffic_at=reading.latest_traffic_at,
+        expires_at=reading.expires_at,
+        observed_at=reading.observed_at,
     )
     session.add(observation)
     session.flush()
     return observation
+
+
+def provider_type(engine: Engine, operation_id: UUID) -> str:
+    """The panel type of the operation's service (fixed when the service was created)."""
+    with Session(engine) as session:
+        value = session.scalar(
+            select(ProviderConnection.provider_type)
+            .join(Subscription, Subscription.provider_connection_id == ProviderConnection.id)
+            .join(ProviderOperation, ProviderOperation.subscription_id == Subscription.id)
+            .where(ProviderOperation.id == operation_id)
+        )
+    if value is None:
+        raise LookupError("Provider operation not found")
+    return value
 
 
 async def execute_operation(
@@ -605,6 +688,15 @@ async def _execute_operation(
 ) -> None:
     from flexvpn import paid_mutations
 
+    kind = provider_type(engine, operation_id)
+    if READY_TYPES is not None and kind not in READY_TYPES:
+        # Nothing sent: retried with backoff until this panel type is ready again.
+        raise ValueError("Provider writes are not ready for this panel")
+    if kind == "xui":
+        from flexvpn import xui_service
+
+        await xui_service.execute_operation(engine, operation_id)
+        return
     if not _paid_selection_safe(engine, operation_id):
         return
 
@@ -823,90 +915,138 @@ async def _execute_operation(
             else:
                 raise ProviderError(Code.UNSUPPORTED)
         except ProviderError as error:
-            with Session(engine) as session, session.begin():
-                _, current = subscriptions._locked_operation(
-                    session, operation_id, check_beneficiary=False
-                )
-                if current.status not in ("running", "uncertain"):
-                    return
-                # Reads and lost-response conflicts cannot prove an earlier write did not happen.
-                definitive = (
-                    not mutation_possible
-                    and previous == "pending"
-                    and error.code
-                    in (
-                        Code.INVALID_REQUEST,
-                        Code.AUTH_CONFIGURATION,
-                        Code.PERMISSION_DENIED,
-                        Code.UNSUPPORTED,
-                        Code.REENABLE_MANUAL_REVIEW,
-                    )
-                )
-                if error.code == Code.REENABLE_MANUAL_REVIEW and affected_reenable:
-                    # This proven lifecycle never dispatches a write, including on recovery.
-                    definitive = True
-                if error.code == Code.ROTATION_NOT_APPLIED:
-                    # Read-back after a lost response proves no credential changed.
-                    definitive = True
-                if error.code == Code.RENEWAL_MANUAL_REVIEW:
-                    from flexvpn.models import PaidMutationDispatch
-
-                    definitive = session.get(PaidMutationDispatch, (operation_id, "renew")) is None
-                status = (
-                    subscriptions.OperationStatus.FAILED
-                    if definitive
-                    else subscriptions.OperationStatus.UNCERTAIN
-                )
-                if current.status == "running" or status == subscriptions.OperationStatus.FAILED:
-                    subscriptions.record_operation_problem(
-                        session,
-                        operation_id,
-                        status=status,
-                        evidence_ref=f"provider:{operation_id}",
-                        error_code=error.code.value,
-                        reconciled=current.status == "uncertain",
-                    )
-                if definitive:
-                    inventory.finish_manual(session, current.subscription_id, success=False)
-                    if current.operation_type == "rotate_link":
-                        from flexvpn import link_rotation
-
-                        link_rotation.notify(session, current, succeeded=False)
-            raise
-        with Session(engine) as session, session.begin():
-            current_sub, current_op = subscriptions._locked_operation(session, operation_id)
-            if current_op.status == "succeeded":
-                return
-            observation = _observation(session, current_sub, snapshot)
-            paid_mutations.retain_result(session, current_sub, current_op, snapshot, observation)
-            subscriptions.apply_verified_operation_success(
-                session,
-                VerifiedOperationSuccess(
+            if (
+                settle_problem(
+                    engine,
                     operation_id,
-                    binding.provider_connection_id,
-                    snapshot.external_id,
-                    snapshot.observed_at,
-                    str(observation.id),
-                    reconciled=current_op.status == "uncertain",
-                ),
-            )
-            if current_op.operation_type == "rotate_link":
-                from flexvpn import link_rotation
+                    error,
+                    mutation_possible=mutation_possible,
+                    previous=previous,
+                    affected_reenable=affected_reenable,
+                )
+                is None
+            ):
+                return
+            raise
 
-                link_rotation.notify(session, current_op, succeeded=True)
-            else:
-                inventory.finish_manual(session, current_sub.id, success=True)
-            soon = datetime.now(UTC) + timedelta(seconds=60)
-            poll = session.get(ProviderPoll, current_sub.id, with_for_update=True)
-            if poll is None:
-                session.add(ProviderPoll(subscription_id=current_sub.id, next_poll_at=soon))
-            elif poll.next_poll_at > soon:
-                # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
-                poll.next_poll_at = soon
+        def retain(
+            session: Session,
+            sub: Subscription,
+            op: ProviderOperation,
+            observation: ProviderObservation,
+        ) -> None:
+            assert snapshot is not None
+            paid_mutations.retain_result(session, sub, op, snapshot, observation)
+
+        assert snapshot is not None
+        settle_success(engine, operation_id, binding, account_reading(snapshot), retain)
     finally:
         _record_outcomes(
             engine, adapter, connection_id, endpoint, secret_ref, create_scope=create_scope
         )
+
+
+def settle_problem(
+    engine: Engine,
+    operation_id: UUID,
+    error: ProviderError,
+    *,
+    mutation_possible: bool,
+    previous: str,
+    affected_reenable: bool = False,
+) -> bool | None:
+    """Record a failed or uncertain provider operation (shared by every panel). Returns True
+    when the failure is definitive (nothing can have been applied), None when the operation
+    was already settled elsewhere (the caller then stops quietly)."""
+    with Session(engine) as session, session.begin():
+        _, current = subscriptions._locked_operation(session, operation_id, check_beneficiary=False)
+        if current.status not in ("running", "uncertain"):
+            return None
+        # Reads and lost-response conflicts cannot prove an earlier write did not happen.
+        definitive = (
+            not mutation_possible
+            and previous == "pending"
+            and error.code
+            in (
+                Code.INVALID_REQUEST,
+                Code.AUTH_CONFIGURATION,
+                Code.PERMISSION_DENIED,
+                Code.UNSUPPORTED,
+                Code.REENABLE_MANUAL_REVIEW,
+            )
+        )
+        if error.code == Code.REENABLE_MANUAL_REVIEW and affected_reenable:
+            # This proven lifecycle never dispatches a write, including on recovery.
+            definitive = True
+        if error.code == Code.ROTATION_NOT_APPLIED:
+            # Read-back after a lost response proves no credential changed.
+            definitive = True
+        if error.code == Code.RENEWAL_MANUAL_REVIEW:
+            from flexvpn.models import PaidMutationDispatch
+
+            definitive = session.get(PaidMutationDispatch, (operation_id, "renew")) is None
+        status = (
+            subscriptions.OperationStatus.FAILED
+            if definitive
+            else subscriptions.OperationStatus.UNCERTAIN
+        )
+        if current.status == "running" or status == subscriptions.OperationStatus.FAILED:
+            subscriptions.record_operation_problem(
+                session,
+                operation_id,
+                status=status,
+                evidence_ref=f"provider:{operation_id}",
+                error_code=error.code.value,
+                reconciled=current.status == "uncertain",
+            )
+        if definitive:
+            inventory.finish_manual(session, current.subscription_id, success=False)
+            if current.operation_type == "rotate_link":
+                from flexvpn import link_rotation
+
+                link_rotation.notify(session, current, succeeded=False)
+    return definitive
+
+
+def settle_success(
+    engine: Engine,
+    operation_id: UUID,
+    binding: ProviderBinding,
+    reading: AccountReading,
+    retain: Callable[[Session, Subscription, ProviderOperation, ProviderObservation], None],
+) -> None:
+    """Record a verified provider operation (shared by every panel): the observation, the
+    panel's retained paid result (`retain`), the confirmed state and a prompt status poll."""
+    with Session(engine) as session, session.begin():
+        current_sub, current_op = subscriptions._locked_operation(session, operation_id)
+        if current_op.status == "succeeded":
+            return
+        observation = _observation(session, current_sub, reading)
+        retain(session, current_sub, current_op, observation)
+        subscriptions.apply_verified_operation_success(
+            session,
+            VerifiedOperationSuccess(
+                operation_id,
+                binding.provider_connection_id,
+                reading.external_id,
+                reading.observed_at,
+                str(observation.id),
+                reconciled=current_op.status == "uncertain",
+            ),
+        )
+        if current_op.operation_type == "rotate_link":
+            from flexvpn import link_rotation
+
+            link_rotation.notify(session, current_op, succeeded=True)
+        else:
+            inventory.finish_manual(session, current_sub.id, success=True)
+        soon = datetime.now(UTC) + timedelta(seconds=60)
+        poll = session.get(ProviderPoll, current_sub.id, with_for_update=True)
+        if poll is None:
+            session.add(ProviderPoll(subscription_id=current_sub.id, next_poll_at=soon))
+        elif poll.next_poll_at > soon:
+            # A changed lifecycle (renewal, re-enable) is observed promptly, not in 30 minutes.
+            poll.next_poll_at = soon
 
 
 # A write request that was refused this way was never applied by the panel.
@@ -1078,19 +1218,26 @@ async def _poll_subscription(
         else:
             assert connection is not None
             endpoint, secret_ref = connection.endpoint, connection.secret_ref
+            kind = connection.provider_type
     if changed:
         raise ValueError("Provider configuration changed")
     if sub.provider_account_id is None:
         return False
     try:
-        snapshot = await factory(endpoint, secret_ref).read_account(sub.provider_account_id)
-        _owned(snapshot, binding, sub.provider_account_id)
+        if kind == "xui":
+            from flexvpn import xui_service
+
+            reading = await xui_service.read_status(endpoint, secret_ref, binding)
+        else:
+            snapshot = await factory(endpoint, secret_ref).read_account(sub.provider_account_id)
+            _owned(snapshot, binding, sub.provider_account_id)
+            reading = account_reading(snapshot)
         activation_error = None
         with Session(engine) as session, session.begin():
             current = subscriptions._subscription(session, subscription_id)
             poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
             assert poll is not None
-            if poll.last_observed_at and snapshot.observed_at <= poll.last_observed_at:
+            if poll.last_observed_at and reading.observed_at <= poll.last_observed_at:
                 return False
             if session.scalar(
                 select(ProviderOperation.id).where(
@@ -1103,26 +1250,26 @@ async def _poll_subscription(
                 poll.next_poll_at = at + timedelta(seconds=30)
                 poll.last_error_code, poll.last_error_at = "operation_in_progress", at
                 return False
-            observation = _observation(session, current, snapshot)
-            poll.last_observed_at = snapshot.observed_at
+            observation = _observation(session, current, reading)
+            poll.last_observed_at = reading.observed_at
             term = session.get(SubscriptionTerm, current.confirmed_term_id)
-            if term is None or snapshot.usage.limit_bytes != paid_mutations.confirmed_limit(
+            if term is None or reading.limit_bytes != paid_mutations.confirmed_limit(
                 session, current
             ):
                 raise ProviderError(Code.CONFLICT)
             if current.state == "on_hold":
-                traffic_at = snapshot.connection.latest_traffic_at
+                traffic_at = reading.latest_traffic_at
                 if (
-                    paid_mutations.qualifying_cycle_usage(session, current, snapshot)
+                    paid_mutations.qualifying_cycle_usage(session, current, reading)
                     and traffic_at
                     and traffic_at >= max(binding.created_at, term.effective_at)
                 ):
                     if poll.observed_activation_at is None:
                         poll.observed_activation_at = traffic_at
-                    if snapshot.state == "active":
+                    if reading.state == "active":
                         if (
-                            snapshot.expires_at is None
-                            or snapshot.expires_at <= poll.observed_activation_at
+                            reading.expires_at is None
+                            or reading.expires_at <= poll.observed_activation_at
                         ):
                             activation_error = ProviderError(Code.UNSUPPORTED)
                         else:
@@ -1131,10 +1278,10 @@ async def _poll_subscription(
                                 VerifiedFirstConnection(
                                     current.id,
                                     current.provider_connection_id,
-                                    snapshot.external_id,
+                                    reading.external_id,
                                     poll.observed_activation_at,
                                     str(observation.id),
-                                    snapshot.expires_at,
+                                    reading.expires_at,
                                 ),
                             )
                             enqueue(
@@ -1145,22 +1292,22 @@ async def _poll_subscription(
                                 payload={},
                                 deduplication_key=f"activated:{current.id}:{term.id}",
                             )
-            if snapshot.usage.remaining_bytes is not None:
+            if reading.remaining_bytes is not None:
                 # The freshness window is unchanged: a 2-5 minute cadence never widens trust.
                 subscriptions.append_verified_usage(
                     session,
                     VerifiedUsageObservation(
                         current.id,
                         current.provider_connection_id,
-                        snapshot.external_id,
-                        snapshot.usage.remaining_bytes,
-                        snapshot.observed_at,
-                        snapshot.observed_at + timedelta(seconds=120),
+                        reading.external_id,
+                        reading.remaining_bytes,
+                        reading.observed_at,
+                        reading.observed_at + timedelta(seconds=120),
                         str(observation.id),
-                        snapshot.usage.used_bytes,
+                        reading.used_bytes,
                     ),
                 )
-            if current.state != snapshot.state:
+            if current.state != reading.state:
                 subscriptions.mark_sync_problem(
                     session, current.id, error_code="provider_divergence"
                 )
@@ -1168,7 +1315,7 @@ async def _poll_subscription(
             poll.failure_count, poll.last_error_code = 0, None
             poll.next_poll_at = (
                 at  # a manual request arrived after this read started: serve it again
-                if poll.refresh_requested_at and poll.refresh_requested_at > snapshot.observed_at
+                if poll.refresh_requested_at and poll.refresh_requested_at > reading.observed_at
                 else at + poll_interval(current.state, current.id, binding.created_at, at)
             )
         # Retain the first observed traffic evidence even when expiry blocks activation.

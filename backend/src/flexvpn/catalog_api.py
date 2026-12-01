@@ -195,6 +195,19 @@ def publish_version(
     return catalog.publish_version(session, actor, product_id, data)
 
 
+class DestinationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider_group_id: UUID
+
+
+@router.post("/products/{product_id}/destination", response_model=VersionView, status_code=201)
+def change_destination(
+    product_id: UUID, data: DestinationInput, session: CatalogDatabase, actor: CurrentAdmin
+) -> ProductVersion:
+    """Issue #101: sell the product on another Group or X-UI Inbound (new sales only)."""
+    return catalog.change_destination(session, actor, product_id, data.provider_group_id)
+
+
 @router.post("/products/{product_id}/selection", response_model=VersionView | None)
 def select_version(
     product_id: UUID, data: SelectionInput, session: CatalogDatabase, actor: CurrentAdmin

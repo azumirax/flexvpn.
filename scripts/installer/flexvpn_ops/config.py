@@ -60,10 +60,15 @@ PASARGUARD_SLOTS = {
     2: ("PASARGUARD_PANEL_2_ORIGIN", "PASARGUARD_PANEL_2_API_KEY", "secret://pasarguard/panel-2"),
     3: ("PASARGUARD_PANEL_3_ORIGIN", "PASARGUARD_PANEL_3_API_KEY", "secret://pasarguard/panel-3"),
 }
+# One X-UI panel (3x-ui v2.8.11, Issue #101): its full URL (with the panel's base path), the
+# panel username and password. The Admin connection names the reference; the password never
+# leaves this private file and the containers that talk to the panel.
+XUI_SLOT = ("XUI_PANEL_URL", "XUI_USERNAME", "XUI_PASSWORD", "secret://xui/panel-1")
 SECRET_KEYS = (
     "FLEXVPN_DB_PASSWORD",
     "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN",
     *(key for _, key, _ in PASARGUARD_SLOTS.values()),
+    "XUI_PASSWORD",
 )
 # Values the environment file may hold; anything else is rejected when it is read back.
 ENV_KEYS = (
@@ -73,6 +78,7 @@ ENV_KEYS = (
     "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN",
     "FLEXVPN_BACKUP_TELEGRAM_CHAT_ID",
     *(name for origin, key, _ in PASARGUARD_SLOTS.values() for name in (origin, key)),
+    *XUI_SLOT[:3],
 )
 
 
@@ -81,6 +87,11 @@ def configured_slots(env_values: dict[str, str]) -> list[int]:
     return [
         slot for slot, (origin, key, _) in PASARGUARD_SLOTS.items() if env_values.get(origin) and env_values.get(key)
     ]
+
+
+def xui_configured(env_values: dict[str, str]) -> bool:
+    """The X-UI panel URL, username and password are all set."""
+    return all(env_values.get(name) for name in XUI_SLOT[:3])
 
 
 ENV_VALUE = re.compile(r"^[A-Za-z0-9._~+/=:@%,-]*$")
@@ -219,6 +230,54 @@ def https_origin(value: str) -> str:
         raise ValueError(
             "Use the panel's https:// address only, without a path such as /dashboard/ or /api, credentials, "
             "query or fragment, for example https://panel.example.com:8443"
+        )
+    return value
+
+
+def xui_url(value: str) -> str:
+    """The X-UI panel's full HTTPS address including its base path (`webBasePath`), as the
+    official panel prints it; the backend accepts the connection only for exactly this URL."""
+    value = value.strip().rstrip("/")
+    parsed = urlsplit(value)
+    try:
+        port = parsed.port
+    except ValueError:
+        raise ValueError("Invalid port in the URL.") from None
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or not re.fullmatch(r"(/[A-Za-z0-9._~-]+)*", parsed.path)
+        or "%" in value
+        or "@" in value
+        or any(c.isspace() for c in value)
+        or (port is not None and not 1 <= port <= 65535)
+        or not ENV_VALUE.fullmatch(value)
+    ):
+        raise ValueError(
+            "Use the panel's full https:// address with its base path, without credentials, query "
+            "or fragment, for example https://panel.example.com:2053/abc"
+        )
+    return value
+
+
+def xui_username(value: str) -> str:
+    value = value.strip()
+    if not 1 <= len(value) <= 64 or not ENV_VALUE.fullmatch(value):
+        raise ValueError("Use 1-64 characters of letters, digits and ._~+/=:@%,-")
+    return value
+
+
+def xui_password(value: str) -> str:
+    """Not echoed. Restricted to characters the private environment file stores safely; a
+    password with others is changed in the panel first (never escaped or cut here)."""
+    if not 8 <= len(value) <= 128 or not ENV_VALUE.fullmatch(value):
+        raise ValueError(
+            "The password must be 8-128 characters of letters, digits and ._~+/=:@%,- ; "
+            "change it in the X-UI panel first if it uses other characters."
         )
     return value
 
@@ -417,6 +476,8 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
     for slot in configured_slots(env_values):
         origin, key, _ = PASARGUARD_SLOTS[slot]
         provider_env |= {origin: "${" + origin + "}", key: "${" + key + "}"}
+    if xui_configured(env_values):
+        provider_env |= {name: "${" + name + "}" for name in XUI_SLOT[:3]}
     has_ops = compose_defines(instance.app_dir, "ops")
     mutations = {"FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-auto}"}
     lifetime = env_values.get("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS") or "600"

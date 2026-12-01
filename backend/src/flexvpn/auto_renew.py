@@ -115,6 +115,8 @@ def _eligible(session: Session, sub: Subscription) -> bool:
         assert_service_available(session, sub.id)
     except (ValueError, PermissionError):
         return False
+    if xui_service_only(session, sub):
+        return False
     # Only lifecycle states with an authoritative active renewal contract are supported.
     return bool(
         sub.kind == "paid"
@@ -123,6 +125,16 @@ def _eligible(session: Session, sub: Subscription) -> bool:
         and sub.expiry_at
         and sub.expiry_at > now(session)
     )
+
+
+def xui_service_only(session: Session, sub: Subscription) -> bool:
+    """Issue #101 §20: FlexVPN's automatic renewal stays off for X-UI services (and is not
+    offered) until its own financial, retry and reconciliation tests for X-UI are done; manual
+    renewal works. PasarGuard services are unchanged."""
+    from flexvpn.models import ProviderConnection
+
+    connection = session.get(ProviderConnection, sub.provider_connection_id)
+    return connection is not None and connection.provider_type == "xui"
 
 
 def _state(

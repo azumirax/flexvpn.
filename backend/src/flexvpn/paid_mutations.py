@@ -1,5 +1,6 @@
 """Reconciled paid mutations, including at-most-once next-plan activation dispatch."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -32,7 +33,13 @@ from flexvpn.paid_provider_contract import (
     verify_renewal,
 )
 from flexvpn.provider_compatibility import require_writable
-from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError, VerifiedUsageObservation
+from flexvpn.providers.base import (
+    AccountReading,
+    ProviderAccountSnapshot,
+    ProviderError,
+    VerifiedUsageObservation,
+    account_reading,
+)
 from flexvpn.providers.base import ProviderErrorCode as Code
 from flexvpn.providers.pasarguard import PasarGuardAdapter
 
@@ -140,12 +147,19 @@ def _active_dispatch(
     engine: Engine,
     operation: ProviderOperation,
     binding: ProviderBinding,
-    snapshot: ProviderAccountSnapshot,
+    snapshot: ProviderAccountSnapshot | AccountReading,
+    *,
+    owned: Callable[[], None] | None = None,
+    plan: Callable[..., RenewalIntent] | None = None,
 ) -> RenewalIntent:
+    """Final pre-dispatch revision of an active renewal and its dispatch marker, committed
+    together BEFORE the write. `owned`/`plan` default to the PasarGuard snapshot checks; the
+    X-UI path passes its own ownership proof (already read) and planner on a neutral reading."""
     from flexvpn import subscriptions
     from flexvpn.paid_checkout import selected
     from flexvpn.provisioning import _observation, _owned, same_panel
 
+    reading = account_reading(snapshot)
     with Session(engine) as session, session.begin():
         sub, current = subscriptions._locked_operation(session, operation.id)
         if session.get(PaidMutationDispatch, (operation.id, "renew")) is not None:
@@ -158,7 +172,11 @@ def _active_dispatch(
             if order is None or term is None or rollback is None:
                 raise ValueError("Missing paid renewal evidence")
             selection = selected(session, order, lock=True)
-            _owned(snapshot, binding, sub.provider_account_id)
+            if owned is not None:
+                owned()
+            else:
+                assert isinstance(snapshot, ProviderAccountSnapshot)
+                _owned(snapshot, binding, sub.provider_account_id)
             if (
                 not same_panel(
                     session,
@@ -167,18 +185,20 @@ def _active_dispatch(
                 )
                 or selection.provider_connection_id != binding.provider_connection_id
                 or selection.group_external_id != binding.group_external_id
+                or reading.external_id != sub.provider_account_id
                 or sub.state != "active"
-                or snapshot.state != "active"
+                or reading.state != "active"
                 or sub.confirmed_term_id != rollback.previous_term_id
-                or snapshot.usage.limit_bytes != original.previous_limit
-                or snapshot.usage.used_bytes < original.previous_used
-                or snapshot.usage.lifetime_used_bytes - snapshot.usage.used_bytes
+                or reading.limit_bytes != original.previous_limit
+                or reading.used_bytes < original.previous_used
+                or reading.lifetime_used_bytes - reading.used_bytes
                 != original.previous_lifetime - original.previous_used
                 or original.purchased_bytes != order.traffic_bytes
                 or original.duration_seconds != order.duration_days * 86400
             ):
                 raise ValueError("Changed renewal evidence")
-            intent = plan_renewal(
+            planner: Callable[..., RenewalIntent] = plan if plan is not None else plan_renewal
+            intent = planner(
                 snapshot,
                 purchased_bytes=order.traffic_bytes,
                 duration_seconds=order.duration_days * 86400,
@@ -187,21 +207,21 @@ def _active_dispatch(
             )
         except (ValueError, ProviderError):
             raise ProviderError(Code.RENEWAL_MANUAL_REVIEW) from None
-        observation = _observation(session, sub, snapshot)
+        observation = _observation(session, sub, reading)
         usage = subscriptions.append_verified_usage(
             session,
             VerifiedUsageObservation(
                 sub.id,
                 sub.provider_connection_id,
-                snapshot.external_id,
+                reading.external_id,
                 intent.carried_bytes,
-                snapshot.observed_at,
-                snapshot.observed_at + timedelta(seconds=120),
+                reading.observed_at,
+                reading.observed_at + timedelta(seconds=120),
                 str(observation.id),
-                snapshot.usage.used_bytes,
+                reading.used_bytes,
             ),
         )
-        assert snapshot.expires_at is not None
+        assert reading.expires_at is not None
         session.add(
             PaidRenewalReplan(
                 operation_id=operation.id,
@@ -209,7 +229,7 @@ def _active_dispatch(
                 observation_id=observation.id,
                 usage_snapshot_id=usage.id,
                 previous_term_id=rollback.previous_term_id,
-                previous_expiry_at=snapshot.expires_at,
+                previous_expiry_at=reading.expires_at,
                 previous_activation_at=sub.activation_at,
                 previous_state="active",
                 remaining_bytes=intent.carried_bytes,
@@ -411,9 +431,10 @@ def confirmed_limit(session: Session, sub: Subscription) -> int:
 
 
 def qualifying_cycle_usage(
-    session: Session, sub: Subscription, snapshot: ProviderAccountSnapshot
+    session: Session, sub: Subscription, snapshot: ProviderAccountSnapshot | AccountReading
 ) -> bool:
     """Renewed first use requires an increase beyond the confirmed new-cycle baseline."""
+    reading = account_reading(snapshot)
     baseline = session.scalar(
         select(ProviderObservation)
         .join(PaidMutationResult, PaidMutationResult.observation_id == ProviderObservation.id)
@@ -423,11 +444,11 @@ def qualifying_cycle_usage(
     )
     if baseline is None:
         term = session.get(SubscriptionTerm, sub.confirmed_term_id)
-        return term is not None and term.grant_kind != "renewal" and snapshot.usage.used_bytes > 0
+        return term is not None and term.grant_kind != "renewal" and reading.used_bytes > 0
     return bool(
-        snapshot.usage.used_bytes > baseline.used_bytes
-        and snapshot.usage.lifetime_used_bytes - snapshot.usage.used_bytes
+        reading.used_bytes > baseline.used_bytes
+        and reading.lifetime_used_bytes - reading.used_bytes
         == baseline.lifetime_bytes - baseline.used_bytes
-        and snapshot.connection.latest_traffic_at is not None
-        and snapshot.connection.latest_traffic_at >= baseline.observed_at
+        and reading.latest_traffic_at is not None
+        and reading.latest_traffic_at >= baseline.observed_at
     )

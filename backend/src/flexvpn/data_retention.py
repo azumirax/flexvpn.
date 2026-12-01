@@ -18,7 +18,8 @@ advisory lock), in small batches so locks, WAL and autovacuum stay bounded:
 - expired payment-page sessions are removed once `telegram_init_data_max_age_seconds` plus 30
   minutes have passed after their expiry (their initData can no longer authenticate anyway),
   except the first session of each payment attempt: payment attribution treats a session as
-  proof that the customer saw the card and amount (`payments.unpaid_engaged`).
+  proof that the customer saw the card and amount (`payments.unpaid_engaged`);
+- X-UI client keys kept for a retry (`xui_pending_identities`) of settled operations.
 
 `python -m flexvpn.data_retention --dry-run` prints what one round would remove.
 """
@@ -233,6 +234,17 @@ def run(engine: Engine, *, dry_run: bool = False, init_data_max_age: int = 300) 
             if not dry_run:
                 time.sleep(PAUSE_SECONDS)
         result.sessions_deleted = _sessions(connection, init_data_max_age, dry_run)
+        if not dry_run:
+            # Issue #101: an X-UI client key kept for a retry is never needed once its operation
+            # is settled (normally deleted right then; this also covers refunded operations).
+            with connection.begin():
+                connection.execute(
+                    text(
+                        "DELETE FROM xui_pending_identities i USING provider_operations o "
+                        "WHERE o.id = i.operation_id "
+                        "AND o.status IN ('succeeded', 'failed', 'refunded')"
+                    )
+                )
         if dry_run:
             return result
         with connection.begin():

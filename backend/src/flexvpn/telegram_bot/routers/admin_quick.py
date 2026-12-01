@@ -16,6 +16,7 @@ Security model (on top of private-chat-only identity middleware):
 import asyncio
 import re
 from collections.abc import Callable
+from html import escape
 from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 
@@ -42,6 +43,7 @@ from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.inventory import SoldOut
 from flexvpn.payment_reasons import DECISION_ERRORS, QUICK_DECISION_ERRORS, REVIEW_REASON_LABELS
 from flexvpn.payment_review import QUICK_REASON_MAX, DecisionInput, QuickAction
+from flexvpn.providers.base import ProviderError
 from flexvpn.telegram_bot.admin_quick import (
     LOW_STOCK_UNITS,
     AdminService,
@@ -349,6 +351,7 @@ KEYBOARD: tuple[tuple[str, str], ...] = (
     ("ایموجی‌های ربات", "emoji:menu"),
     ("وضعیت سامانه و مشکلات", "qa:status"),
     ("خلاصهٔ فروش", "qa:sales"),
+    ("مقصد فروش محصولات", "qd:0"),
 )
 # Labels of keyboards already sent with earlier wording keep working until replaced.
 LEGACY_LABELS = {
@@ -399,6 +402,8 @@ def _allowed(access: QuickAccess, target: str) -> bool:
         return access.is_global(p.BUSINESS_DASHBOARD_READ)
     if target == "emoji:menu":
         return access.is_global(p.BOT_APPEARANCE_MANAGE)
+    if target == "qd:0":
+        return access.is_global(p.PRICING_MANAGE) and access.is_global(p.PROVIDERS_MANAGE)
     return False
 
 
@@ -2508,3 +2513,154 @@ async def _done(
         await show_customer(callback, customer, bot_domain, UUID(params["user"]))
     except _Stop:
         return
+
+
+# ------------------------------------------------------------- sale destinations (Issue #101)
+
+PANEL_NAMES = {"pasarguard": "پاسارگارد", "xui": "X-UI"}
+DESTINATION_NOTE = (
+    "تغییر مقصد فقط برای فروش‌های جدید است؛ سفارش‌ها، سرویس‌ها و تمدیدهای قبلی "
+    "روی همان مقصد قبلی خود می‌مانند."
+)
+
+
+def _pager(
+    prefix: str, page: int, total: int, size: int, *extra: UUID
+) -> list[InlineKeyboardButton]:
+    row = []
+    if page > 0:
+        row.append(button("قبلی", callback_data=cb(prefix, *extra, page - 1)))
+    if (page + 1) * size < total:
+        row.append(button("بعدی", callback_data=cb(prefix, *extra, page + 1)))
+    return row
+
+
+@router.callback_query(F.data.startswith("qd:"))
+async def destination_products(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    """«مقصد فروش محصولات»: where each product sells now (PasarGuard Group or X-UI Inbound)."""
+    try:
+        page = int(_parts(callback, "qd", 1)[0])
+        items, total = await _load(callback, bot_domain.destination_products, customer, page)
+    except _Stop:
+        return
+    except ValueError:
+        await answer(callback, EXPIRED, show_alert=True)
+        return
+    rows = [
+        [button(f"{item.name} — {item.destination}", callback_data=cb("qdp", item.id, 0))]
+        for item in items
+    ]
+    pager = _pager("qd", page, total, bot_domain.DESTINATION_PAGE)
+    if pager:
+        rows.append(pager)
+    text = (
+        "<b>مقصد فروش محصولات</b>\nمحصول را انتخاب کنید (نام محصول — مقصد فعلی).\n"
+        + DESTINATION_NOTE
+        if items
+        else "<b>مقصد فروش محصولات</b>\nمحصول منتشرشده‌ای وجود ندارد."
+    )
+    await edit_or_send(callback, text, _nav(rows, HOME, 1))
+
+
+async def _destination_screen(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    product_id: UUID,
+    page: int,
+    notice: str | None = None,
+) -> None:
+    try:
+        product, choices, total = await _load(
+            callback, bot_domain.destination_choices, customer, product_id, page
+        )
+    except _Stop:
+        return
+    rows = [
+        [
+            button(
+                f"{PANEL_NAMES.get(item.provider_type, item.provider_type)} — {item.name}",
+                callback_data=cb("qds", product.id, item.id),
+                style="primary" if item.name == product.destination else None,
+            )
+        ]
+        for item in choices
+    ]
+    pager = _pager("qdp", page, total, bot_domain.DESTINATION_PAGE, product.id)
+    if pager:
+        rows.append(pager)
+    rows.append(
+        [button("دریافت دوباره اینباندهای X-UI", callback_data=cb("qdx", product.id), icon="renew")]
+    )
+    lines = [
+        f"<b>مقصد فروش «{escape(product.name)}»</b>",
+        f"مقصد فعلی: {escape(product.destination)}",
+        "مقصد جدید را انتخاب کنید. فقط اینباندهای Shadowsocks با رمزنگاری aes-256-gcm که "
+        "روشن‌اند و محدودیت یا ریست کلی ندارند قابل انتخاب‌اند.",
+        DESTINATION_NOTE,
+    ]
+    if notice:
+        lines.insert(1, notice)
+    if not choices:
+        lines.append("مقصد قابل انتخابی پیدا نشد.")
+    await edit_or_send(callback, "\n".join(lines), _nav(rows, "qd:0", 2))
+
+
+@router.callback_query(F.data.startswith("qdp:"))
+async def destination_choices(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        packed, page = _parts(callback, "qdp", 2)
+        product_id, number = unpack_uuid(packed), int(page)
+    except ValueError:
+        await answer(callback, EXPIRED, show_alert=True)
+        return
+    await _destination_screen(callback, customer, bot_domain, product_id, number)
+
+
+@router.callback_query(F.data.startswith("qds:"))
+async def destination_set(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        product, group = _parts(callback, "qds", 2)
+        product_id, group_id = unpack_uuid(product), unpack_uuid(group)
+    except ValueError:
+        await answer(callback, EXPIRED, show_alert=True)
+        return
+    try:
+        name = await _load(callback, bot_domain.set_destination, customer, product_id, group_id)
+    except _Stop:
+        return
+    await _destination_screen(
+        callback,
+        customer,
+        bot_domain,
+        product_id,
+        0,
+        f"✅ فروش‌های جدید این محصول از این پس روی «{escape(name)}» ساخته می‌شوند.",
+    )
+
+
+@router.callback_query(F.data.startswith("qdx:"))
+async def destination_sync(
+    callback: CallbackQuery, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
+) -> None:
+    try:
+        product_id = unpack_uuid(_parts(callback, "qdx", 1)[0])
+    except ValueError:
+        await answer(callback, EXPIRED, show_alert=True)
+        return
+    await answer(callback, "در حال دریافت فهرست اینباندها…")
+    try:
+        count = await bot_domain.sync_xui_destinations(customer)
+    except LookupError:
+        notice = "پنل X-UI برای سرویس‌های جدید تنظیم نشده است."
+    except (ProviderError, ValueError, PermissionError):
+        notice = "دریافت فهرست اینباندها از پنل X-UI ممکن نشد؛ کمی بعد دوباره تلاش کنید."
+    else:
+        notice = f"فهرست اینباندها دریافت شد: {count} اینباند قابل فروش."
+    await _destination_screen(callback, customer, bot_domain, product_id, 0, notice)

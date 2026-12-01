@@ -22,7 +22,7 @@ from ui_helpers import plain
 from flexvpn.access import PermissionCode
 from flexvpn.bot_appearance import DEFAULT_EMOJIS, EffectiveEmoji
 from flexvpn.models import LatePaymentClaim, PaymentReceipt
-from flexvpn.service_lifecycle import DeletionPreview, ServiceBusy
+from flexvpn.service_lifecycle import DeletionPreview, ServiceBusy, ServiceLinks
 from flexvpn.support import MessageView, TicketSummary, TicketView
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
@@ -139,7 +139,7 @@ def test_link_screen_copy_button_and_no_activation_claim(monkeypatch):
     from flexvpn.customer_controls import GuideConfiguration
 
     domain = SimpleNamespace(
-        access_link=AsyncMock(return_value=SecretStr("https://x.test/s/t")),
+        access_link=AsyncMock(return_value=ServiceLinks(SecretStr("https://x.test/s/t"))),
         guides=MagicMock(return_value=GuideConfiguration()),
     )
     callback = SimpleNamespace(data=f"svc-link:{pack_uuid(sub_id)}", answer=AsyncMock())
@@ -153,6 +153,46 @@ def test_link_screen_copy_button_and_no_activation_claim(monkeypatch):
     callback.answer = AsyncMock()
     asyncio.run(services.service_link(callback, object(), ACTOR, domain))
     callback.answer.assert_awaited_with("لینک این سرویس در دسترس نیست.", show_alert=True)
+
+
+def test_xui_link_screen_shows_both_links_and_retries_the_missing_one(monkeypatch):
+    """Issue #101: subscription and direct config at once, each with copy and QR; a missing one
+    never hides the other; a link longer than Telegram's copy button stays copyable as text."""
+    rendered = AsyncMock()
+    monkeypatch.setattr(services, "edit_or_send", rendered)
+    monkeypatch.setattr(services, "ensure_current_membership", AsyncMock(return_value=True))
+    from flexvpn.customer_controls import GuideConfiguration
+
+    sub_id = uuid4()
+    config = "ss://" + "A" * 300 + "@sub.x.test:8388#de"
+    domain = SimpleNamespace(
+        access_link=AsyncMock(
+            return_value=ServiceLinks(
+                SecretStr("https://sub.x.test/sub/abc"), SecretStr(config), xui=True
+            )
+        ),
+        guides=MagicMock(return_value=GuideConfiguration()),
+    )
+    callback = SimpleNamespace(data=f"svc-link:{pack_uuid(sub_id)}", answer=AsyncMock())
+    asyncio.run(services.service_link(callback, object(), ACTOR, domain))
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
+    assert "https://sub.x.test/sub/abc" in text and config in text
+    buttons = {plain(b.text): b for b in _buttons(markup)}
+    assert {"کپی لینک اشتراک", "کپی کانفیگ", "نمایش QR اشتراک", "نمایش QR کانفیگ"} <= set(buttons)
+    assert buttons["کپی لینک اشتراک"].copy_text.text == "https://sub.x.test/sub/abc"
+    assert buttons["کپی کانفیگ"].copy_text is None  # over 256 characters: copy from the text
+    assert "دریافت دوباره" not in buttons
+
+    domain.access_link = AsyncMock(
+        return_value=ServiceLinks(
+            SecretStr("https://sub.x.test/sub/abc"), None, None, "config_mismatch", xui=True
+        )
+    )
+    asyncio.run(services.service_link(callback, object(), ACTOR, domain))
+    text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
+    buttons = {plain(b.text): b for b in _buttons(markup)}
+    assert "https://sub.x.test/sub/abc" in text and "کانفیگ مستقیم" in text
+    assert "دریافت دوباره" in buttons and "کپی کانفیگ" not in buttons
 
 
 def test_delete_requires_explicit_confirmation_with_warnings(monkeypatch):

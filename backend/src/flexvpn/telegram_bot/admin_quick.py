@@ -306,6 +306,20 @@ class ManualStatus:
     error_code: str | None
 
 
+@dataclass(frozen=True)
+class DestinationProduct:
+    id: UUID
+    name: str
+    destination: str
+
+
+@dataclass(frozen=True)
+class DestinationChoice:
+    id: UUID
+    name: str
+    provider_type: str
+
+
 class AdminQuickMixin:
     engine: Engine
     readiness: Callable[[], dict[str, bool]] | None = None
@@ -1249,3 +1263,119 @@ class AdminQuickMixin:
                 )
                 or 0
             )
+
+    # ------------------------------------------------------------- sale destinations (#101)
+
+    DESTINATION_PAGE = 8
+
+    def _destination_admin(self, session: Session, actor: VerifiedCustomerPrincipal) -> Any:
+        admin = self._admin(session, actor)
+        require_admin_permission(session, admin, PermissionCode.PRICING_MANAGE)
+        require_admin_permission(session, admin, PermissionCode.PROVIDERS_MANAGE)
+        return admin
+
+    def destination_products(
+        self, actor: VerifiedCustomerPrincipal, page: int
+    ) -> tuple[list[DestinationProduct], int]:
+        """Products with a published plan and the name of where they sell now."""
+        with Session(self.engine) as session:
+            self._destination_admin(session, actor)
+            rows = sorted(self._all_products(session), key=lambda item: (item.name, item.id))
+            size = self.DESTINATION_PAGE
+            return rows[page * size : (page + 1) * size], len(rows)
+
+    def destination_choices(
+        self, actor: VerifiedCustomerPrincipal, product_id: UUID, page: int
+    ) -> tuple[DestinationProduct, list[DestinationChoice], int]:
+        """Sellable destinations on the connections taking new services: PasarGuard Groups and
+        X-UI Inbounds (only synchronized, enabled, sellable ones)."""
+        from flexvpn.models import ProviderConnection, ProviderGroup
+
+        with Session(self.engine) as session:
+            self._destination_admin(session, actor)
+            current = next(
+                (item for item in self._all_products(session) if item.id == product_id), None
+            )
+            if current is None:
+                raise LookupError("Product not found")
+            rows = session.execute(
+                select(ProviderGroup.id, ProviderGroup.name, ProviderConnection.provider_type)
+                .join(
+                    ProviderConnection,
+                    ProviderConnection.id == ProviderGroup.provider_connection_id,
+                )
+                .where(
+                    ProviderConnection.enabled.is_(True),
+                    ProviderConnection.new_services.is_(True),
+                    ProviderGroup.enabled.is_(True),
+                    ProviderGroup.verified_at.is_not(None),
+                    ProviderGroup.verified_origin == ProviderConnection.endpoint,
+                )
+                .order_by(ProviderConnection.provider_type, ProviderGroup.name, ProviderGroup.id)
+            ).all()
+            size = self.DESTINATION_PAGE
+            choices = [DestinationChoice(*row) for row in rows[page * size : (page + 1) * size]]
+            return current, choices, len(rows)
+
+    def _all_products(self, session: Session) -> list[DestinationProduct]:
+        from flexvpn.models import Product, ProductProviderMapping, ProductVersion, ProviderGroup
+
+        return [
+            DestinationProduct(*row)
+            for row in session.execute(
+                select(Product.id, Product.name, ProviderGroup.name)
+                .join(ProductVersion, ProductVersion.product_id == Product.id)
+                .join(
+                    ProductProviderMapping,
+                    ProductProviderMapping.product_version_id == ProductVersion.id,
+                )
+                .join(ProviderGroup, ProviderGroup.id == ProductProviderMapping.provider_group_id)
+                .where(
+                    ProductVersion.is_current.is_(True),
+                    ProductProviderMapping.enabled.is_(True),
+                    Product.state != "archived",
+                )
+            ).all()
+        ]
+
+    def set_destination(
+        self, actor: VerifiedCustomerPrincipal, product_id: UUID, group_id: UUID
+    ) -> str:
+        """The same backend path as Flex OS (`catalog.change_destination`): new sales only."""
+        from flexvpn import catalog
+        from flexvpn.models import ProviderGroup
+
+        with Session(self.engine) as session, session.begin():
+            admin = self._destination_admin(session, actor)
+            catalog.change_destination(session, admin, product_id, group_id)
+            group = session.get(ProviderGroup, group_id)
+            assert group is not None
+            return group.name
+
+    async def sync_xui_destinations(self, actor: VerifiedCustomerPrincipal) -> int:
+        """Fetch the X-UI panel's inbounds again (the same synchronization as Flex OS)."""
+        import asyncio
+
+        from flexvpn.models import ProviderConnection
+        from flexvpn.provisioning import refresh_groups
+
+        def connection_id() -> UUID:
+            with Session(self.engine) as session:
+                self._destination_admin(session, actor)
+                found = session.scalar(
+                    select(ProviderConnection.id).where(
+                        ProviderConnection.provider_type == "xui",
+                        ProviderConnection.enabled.is_(True),
+                        ProviderConnection.new_services.is_(True),
+                    )
+                )
+                if found is None:
+                    raise LookupError("No X-UI panel")
+                return found
+
+        target = await asyncio.to_thread(connection_id)
+        with Session(self.engine) as session:
+            admin = self._admin(session, actor)
+            groups = await refresh_groups(session, admin, target)
+            session.commit()
+            return sum(1 for group in groups if group.enabled)

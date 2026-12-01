@@ -386,7 +386,7 @@ def _new_services_default(context: Any) -> bool:
 class ProviderConnection(Base):
     __tablename__ = "provider_connections"
     __table_args__ = (
-        CheckConstraint("provider_type = 'pasarguard'", name="ck_provider_type"),
+        CheckConstraint("provider_type IN ('pasarguard', 'xui')", name="ck_provider_type"),
         CheckConstraint("length(trim(name)) > 0", name="ck_provider_name"),
         CheckConstraint(
             "endpoint ~ '^https://[^/@?#]+(:[0-9]+)?(/[^?#]*)?$'", name="ck_provider_endpoint"
@@ -397,12 +397,13 @@ class ProviderConnection(Base):
             name="ck_connection_archived",
         ),
         # Issue #78 (0041): one connection takes new services; earlier ones may stay enabled
-        # (legacy) for their own services. One enabled connection per server secret slot.
+        # (legacy) for their own services. Issue #101 (0048): one per provider type, so one
+        # PasarGuard and one X-UI panel sell at the same time. One enabled connection per slot.
         Index(
-            "uq_pasarguard_new_services",
+            "uq_new_services_per_type",
             "provider_type",
             unique=True,
-            postgresql_where=text("new_services AND provider_type = 'pasarguard'"),
+            postgresql_where=text("new_services"),
         ),
         Index(
             "uq_provider_secret_slot", "secret_ref", unique=True, postgresql_where=text("enabled")
@@ -3089,7 +3090,10 @@ class ProvisioningProfile(Base):
 
 class TestOffer(Base):
     __tablename__ = "test_offers"
+    __table_args__ = (UniqueConstraint("product_id", name="uq_test_offer_product"),)
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    # Issue #101: the product this test belongs to (one per product, set once at creation).
+    product_id: Mapped[UUID | None] = mapped_column(ForeignKey("products.id"))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     display_order: Mapped[int] = mapped_column(Integer, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -3197,6 +3201,25 @@ class ProviderBinding(Base):
     group_external_id: Mapped[str] = mapped_column(String(200))
     username: Mapped[str] = mapped_column(String(32))
     ownership_marker: Mapped[str] = mapped_column(String(44))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
+class XuiPendingIdentity(Base):
+    """X-UI client key and subscription id of one create or link change, stored before the first
+    write and deleted once the operation is settled (Issue #101; never logged or shown)."""
+
+    __tablename__ = "xui_pending_identities"
+    __table_args__ = (
+        CheckConstraint("client_key ~ '^[A-Za-z0-9+/]{22,44}={0,2}$'", name="ck_xui_key"),
+        CheckConstraint("sub_id ~ '^[a-z0-9]{16}$'", name="ck_xui_sub_id"),
+    )
+    operation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("provider_operations.id"), primary_key=True
+    )
+    client_key: Mapped[str] = mapped_column(String(64))
+    sub_id: Mapped[str] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

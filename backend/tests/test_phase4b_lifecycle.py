@@ -106,7 +106,9 @@ def test_link_and_qr_are_owner_only_and_never_activate(engine, phase_data):
     sub_id = phase_data.first_service
     adapter, factory = factory_for(engine, sub_id)
     before = snapshot_state(engine, sub_id)
-    link = asyncio.run(service_lifecycle.access_link(engine, phase_data.actor, sub_id, factory))
+    links = asyncio.run(service_lifecycle.access_link(engine, phase_data.actor, sub_id, factory))
+    link = links.subscription
+    assert link is not None and links.config is None and not links.xui
     assert link.get_secret_value() == LINK and "synthetic-token" not in repr(link)
     png = service_lifecycle.qr_png(link)
     assert png.startswith(b"\x89PNG\r\n\x1a\n")

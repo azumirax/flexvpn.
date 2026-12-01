@@ -231,6 +231,9 @@ async def answer_quietly(event: CallbackQuery) -> None:
     await answer(event)
 
 
+COPY_TEXT_LIMIT = 256
+
+
 def button(
     text: str,
     *,
@@ -248,7 +251,13 @@ def button(
     otherwise its Unicode fallback in the label, never both.
     """
     payload: dict[str, object] = {"text": text}
-    if copy_value is not None and "copy_text" in InlineKeyboardButton.model_fields:
+    if (
+        copy_value is not None
+        # Telegram's copy button holds at most 256 characters; a longer value is never cut:
+        # the button falls back to its callback and the full text stays copyable in the message.
+        and len(copy_value) <= COPY_TEXT_LIMIT
+        and "copy_text" in InlineKeyboardButton.model_fields
+    ):
         payload["copy_text"] = {"text": copy_value}
     elif callback_data is not None:
         if len(callback_data.encode("utf-8")) > 64:

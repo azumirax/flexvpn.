@@ -242,6 +242,7 @@ EXPECTED_REFERENCES = {
         ("product_copies", "source_product_id"),
         ("product_copies", "product_id"),
         ("cutover_fulfillment_holds", "product_id"),
+        ("test_offers", "product_id"),
     },
     "product_versions": {
         ("product_provider_mappings", "product_version_id"),
