@@ -1506,7 +1506,7 @@ def unmatched_credits(
     amount_toman: Annotated[int | None, Query(gt=0, le=(2**63 - 1) // 10)] = None,
     status: Literal["all", "open", "reviewed", "reconciled", "settled"] = "all",
 ) -> dict[str, object]:
-    """«واریزهای بدون سفارش همخوان»: genuine credits no exact-amount invoice can own (#41)."""
+    """«واریزهای بدون سفارش»: genuine credits no exact-amount invoice can own (#41)."""
     from flexvpn.sms_reconciliation import UnmatchedFilters, list_unmatched
 
     page, page_size = _bounds(page, page_size)

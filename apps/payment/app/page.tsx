@@ -441,7 +441,7 @@ export default function Home() {
 
   const lateClaim = () =>
     run(async () => {
-      await post("/api/late-claim", "مهلت واریز خارج از زمان تموم شده.");
+      await post("/api/late-claim", "مهلت اعلام واریز بعد از پایان مهلت تموم شده.");
       await refresh();
     });
 
@@ -803,13 +803,13 @@ export default function Home() {
               <h2>قبل از تموم شدن مهلت واریز کردی؟</h2>
               <p>عکس رسیدت رو بفرست تا دستی بررسی بشه. این مبلغ دوباره رزرو نمی‌شه و تأییدش خودکار نیست.</p>
               <button className="btn secondary block" type="button" disabled={busy} onClick={() => void lateClaim()}>
-                واریز خارج از زمان
+                واریز بعد از پایان مهلت
               </button>
             </section>
           )}
           {lateUpload && (
             <section className="part">
-              <h2>درخواست واریز خارج از زمان ثبت شد</h2>
+              <h2>اعلام واریز بعد از پایان مهلت ثبت شد</h2>
               <p>عکس رسیدت رو با دکمهٔ پایین صفحه بفرست تا دستی بررسی بشه؛ نتیجه رو توی ربات بهت خبر می‌دیم.</p>
             </section>
           )}

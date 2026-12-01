@@ -172,7 +172,7 @@ export default function UnmatchedCredits() {
     <div className="stack">
       <section className="card stack">
         <h1>
-          واریزهای بدون سفارش همخوان{" "}
+          واریزهای بدون سفارش{" "}
           <HelpTip title="این فهرست چیست؟" text="واریزهای واقعی بانکی که هیچ سفارشی با همان مبلغ دقیق روی همان کارت در زمان واریز نداشته‌اند. به هیچ سفارشی وصل نمی‌شوند و هیچ کیف پولی خودکار شارژ نمی‌شود. پیامک‌ها حذف نمی‌شوند." />
         </h1>
         <div className="field-grid">
@@ -215,7 +215,7 @@ export default function UnmatchedCredits() {
                     <Badge>{label(MATCH_CLASS, credit.match_class)}</Badge>
                   </div>
                   <dl className="facts">
-                    <dt>بانک و کارت</dt><dd>{credit.bank_name ?? "—"} <span dir="ltr">{credit.number_masked ?? "حساب نگاشت‌نشده"}</span></dd>
+                    <dt>بانک و کارت</dt><dd>{credit.bank_name ?? "—"} <span dir="ltr">{credit.number_masked ?? "کارت نامعلوم"}</span></dd>
                     <dt>زمان واریز در پیامک بانک</dt><dd>{credit.bank_at ? `${dateTime(credit.bank_at)} (دقت دقیقه)` : "در پیامک نیست"}</dd>
                     <dt>رسیدن به سرور</dt><dd>{dateTime(credit.received_at)}</dd>
                     <dt>گوشی / سیم</dt><dd>{credit.device_label} · سیم {credit.sim_number?.toLocaleString("fa-IR-u-nu-latn") ?? "—"}</dd>

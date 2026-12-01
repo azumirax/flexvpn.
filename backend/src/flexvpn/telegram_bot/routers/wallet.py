@@ -98,7 +98,7 @@ async def wallet_screen(
         )
     second = [button("تراکنش‌ها", callback_data="wallet:hist:0", icon="history")]
     rows.append(second)
-    rows.append([button("درخواست‌های شارژ", callback_data="wallet:topups", icon="receipt")])
+    rows.append([button("درخواست‌های شارژ کیف پول", callback_data="wallet:topups", icon="receipt")])
     await edit_or_send(
         callback,
         content.html(),
@@ -345,7 +345,7 @@ TOPUP_DETAIL = {
         "🧾 رسید شما در حال بررسی است. پس از تأیید، موجودی اضافه می‌شود.\n"
         "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا 24 ساعت طول بکشد."
     ),
-    "late_review": "🧾 رسید واریز خارج از زمان در حال بررسی است؛ پرداخت دوباره لازم نیست.",
+    "late_review": "🧾 رسید واریز بعد از پایان مهلت در حال بررسی است؛ پرداخت دوباره لازم نیست.",
     "expired": "مهلت پرداخت تمام شده است؛ برای پرداخت دوباره روی «پرداخت» بزنید.",
     "paid": "✅ شارژ تأیید و به کیف پول اضافه شد.",
     "cash_credited": "💰 مبلغ واریزی پس از بررسی به کیف پول نقدی اضافه شد.",

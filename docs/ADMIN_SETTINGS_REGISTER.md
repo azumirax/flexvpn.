@@ -118,7 +118,7 @@ Still **not** implemented (owner/legal/phase dependency, no fake forms): manual 
 abuse thresholds (Q63), campaigns/lotteries (Q46), non-buyer/reseller broadcast segments (Q51), Admin
 login throttling (release hardening), data-retention/erasure deadlines (legal). Net-profit recognition is an
 owner-approved fixed policy (`PHASE5B3_CHECKPOINT.md` §4), not an editable setting; a VAT rate
-is not configured. Business expenses (spec §3.1) are business records, not settings.
+is not configured. Monthly expenses (spec §3.1) are owner-entered business records, not settings.
 
 ## Phase 6 (2026-10-11)
 

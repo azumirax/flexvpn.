@@ -135,8 +135,8 @@ const WRITE = [
   "providers/connections/{id}/endpoint", "providers/connections/{id}/primary",
   "providers/connections/{id}/remove", "providers/connections/{id}/restore", "providers/plan-copies",
   "providers/cutover-holds/{id}/deliver", "providers/cutover-holds/{id}/release",
-  // Business expenses for the profit statement (spec §3, 2026-12-01): add, edit, remove.
-  "business/expenses", "business/expenses/{id}", "business/expenses/{id}/remove",
+  // Monthly business expenses (spec §3.1): the owner sets the current month's totals.
+  "business/expenses",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

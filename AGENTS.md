@@ -182,8 +182,11 @@ Short docs and reports; no re-auditing finished work or repeated designs.
     production: never modify, reset, restart or migrate it without approval.
 19. The installer and manager stay English-only and never touch resources they did not create
     (no global Docker prune, no stopping other services, no edits to other proxy sites).
-20. Customer, payment and admin interfaces are Persian RTL. Customer service management lives
-    in native bot flows. Flex OS follows `docs/FLEX_OS_MASTER_PLAN.md`, except its visual
+20. Customer, payment and admin interfaces are Persian RTL. Every visible label, button,
+    option, message and error says exactly what it does in plain, complete Persian (e.g. «شارژ
+    کیف پول مشتری», not «اعتبار»; «ساخت سرویس رایگان», not «ساخت دستی»); no jargon, cryptic
+    short forms or machine translation, and the same feature has the same name in the bot,
+    the Telegram admin and Flex OS. Customer service management lives in native bot flows. Flex OS follows `docs/FLEX_OS_MASTER_PLAN.md`, except its visual
     identity, which spec §1.2 supersedes; no restyle before the owner approves a direction
     recorded in `DESIGN.md`.
 21. No visible output names the internal project in any spelling (spec §1.6, Issue #93): bot,

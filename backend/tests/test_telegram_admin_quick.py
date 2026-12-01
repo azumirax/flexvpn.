@@ -529,7 +529,7 @@ def test_menu_keyboard_shows_only_permitted_destinations():
     assert keyboard_labels(markup) == [
         "جست‌وجوی مشتری",
         "بررسی پرداخت‌ها",
-        "وضعیت و مشکلات",
+        "وضعیت سامانه و مشکلات",
         quick.WEB_ADMIN,
         quick.LEAVE,
     ]
@@ -580,7 +580,7 @@ def test_keyboard_press_reaches_the_inline_handler_and_answers_as_messages(monke
         date=0,
         chat=Chat(id=5, type="private"),
         from_user=TgUser(id=5, is_bot=False, first_name="a"),
-        text="گزارش فروش",
+        text="خلاصهٔ فروش",
     )
     press = ui.keyboard_press(typed, "qa:sales")
     assert press.data == "qa:sales" and press.message is typed
@@ -608,7 +608,7 @@ def test_purchase_plan_screen_offers_free_creation_only_with_manual_free(monkeyp
         query = SimpleNamespace(data=f"plan:{pack_uuid(product_id)}", answer=AsyncMock())
         asyncio.run(commerce.purchase_confirmation(query, SimpleNamespace(user_id=uuid4()), domain))
         markup = rendered.await_args.args[2]
-        assert ("🎁 ساخت رایگان سرویس" in texts(markup)) is shown
+        assert ("🎁 ساخت سرویس رایگان" in texts(markup)) is shown
         # #51: the purchase button itself is on the plan screen (checkout offer).
         assert f"co:{pack_uuid(offer.offer_id)}:n" in callbacks(markup)
 

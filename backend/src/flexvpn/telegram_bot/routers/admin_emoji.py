@@ -120,23 +120,23 @@ async def _show_detail(
     text = (
         f"<b>{safe(row.description or key)}</b>\n"
         f"کلید: <code>{safe(key)}</code>\n"
-        f"جایگزین یونیکد: {row.unicode_fallback}\n"
+        f"ایموجی معمولی جایگزین: {row.unicode_fallback}\n"
         f"شناسه پرمیوم: <code>{safe(mapping)}</code>\n"
         f"فعال: {'بله' if row.enabled else 'خیر'}\n"
-        f"پیام: {'بله' if row.message_available else 'خیر'} | "
-        f"دکمه: {'بله' if row.button_available else 'خیر'}\n"
-        f"پیش‌نمایش مؤثر: {detail.preview}"
+        f"در پیام‌ها: {'بله' if row.message_available else 'خیر'} | "
+        f"در دکمه‌ها: {'بله' if row.button_available else 'خیر'}\n"
+        f"نمایش فعلی: {detail.preview}"
     )
     rows: list[list[InlineKeyboardButton]] = [
         [button("ثبت ایموجی پرمیوم", callback_data=f"emoji:set:{key}", style="primary")],
         [
-            button("حذف نگاشت", callback_data=f"emoji:remove:{key}", style="danger"),
-            button("بازنشانی پیش‌فرض", callback_data=f"emoji:reset:{key}"),
+            button("حذف ایموجی پرمیوم", callback_data=f"emoji:remove:{key}", style="danger"),
+            button("برگشت به حالت پیش‌فرض", callback_data=f"emoji:reset:{key}"),
         ],
         [
-            button("فعال/غیرفعال", callback_data=f"emoji:toggle:{key}"),
-            button("پیام", callback_data=f"emoji:message:{key}"),
-            button("دکمه", callback_data=f"emoji:button:{key}"),
+            button("روشن یا خاموش", callback_data=f"emoji:toggle:{key}"),
+            button("در پیام‌ها", callback_data=f"emoji:message:{key}"),
+            button("در دکمه‌ها", callback_data=f"emoji:button:{key}"),
         ],
     ]
     await edit_or_send(
@@ -170,7 +170,7 @@ async def emoji_menu(
     )
     await edit_or_send(
         callback,
-        "<b>مدیریت ایموجی‌ها</b>\nنگاشت معنایی موردنظر را انتخاب کنید.",
+        "<b>ایموجی‌های ربات</b>\nجایی از ربات را که می‌خواهید ایموجی‌اش را عوض کنید انتخاب کنید.",
         keyboard(add_navigation(rows, Navigation(2, "admin:menu"))),
     )
 
@@ -293,7 +293,7 @@ async def emoji_set_message(
     await state.clear()
     await routine(
         message,
-        "نگاشت ایموجی ذخیره شد.",
+        "ایموجی پرمیوم ذخیره شد.",
         reply_markup=keyboard(add_navigation([], Navigation(3, f"emoji:key:{key}"))),
         category="admin_transient",
     )

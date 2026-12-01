@@ -96,7 +96,7 @@ SERVICE_STATE = {
     "disabled": "غیرفعال",
     "error": "خطا",
 }
-ORIGIN = {"manual": "ساخت دستی", "trial": "تست رایگان", "paid": "خرید"}
+ORIGIN = {"manual": "سرویس رایگان (ساخت مدیر)", "trial": "تست رایگان", "paid": "خرید"}
 OPERATION = {
     "provision": "ساخت",
     "renew": "تمدید",
@@ -107,7 +107,7 @@ OPERATION = {
 OPERATION_STATUS = {
     "pending": "در صف",
     "running": "در حال اجرا",
-    "uncertain": "نامشخص (نیازمند تطبیق)",
+    "uncertain": "نتیجه نامعلوم (در پنل وب بررسی شود)",
     "failed": "ناموفق",
     "succeeded": "موفق",
     "refunded": "بازپرداخت‌شده",
@@ -165,7 +165,7 @@ ATTEMPT_STATUS = {
 DECISION_LABEL = {
     "ACCEPT": "تأیید و تسویهٔ سفارش",
     "AUTO_ACCEPT": "تأیید خودکار",
-    "CASH_CREDIT": "شارژ کیف پول نقدی",
+    "CASH_CREDIT": "شارژ کیف پول مشتری",
     "REJECT": "رد پرداخت",
 }
 REVIEW_REASONS = REVIEW_REASON_LABELS
@@ -342,15 +342,25 @@ def _icon(
 KEYBOARD: tuple[tuple[str, str], ...] = (
     ("جست‌وجوی مشتری", "qa:find:card"),
     ("بررسی پرداخت‌ها", "qp:0"),
-    ("شارژ کیف پول", "qa:find:wallet"),
-    ("مدیریت سرویس", "qa:find:services"),
-    ("ساخت سرویس دستی", "qa:create"),
-    ("ریست تست", "qa:find:trials"),
-    ("مدیریت ایموجی", "emoji:menu"),
-    ("وضعیت و مشکلات", "qa:status"),
-    ("گزارش فروش", "qa:sales"),
+    ("شارژ کیف پول مشتری", "qa:find:wallet"),
+    ("مدیریت سرویس مشتری", "qa:find:services"),
+    ("ساخت سرویس رایگان", "qa:create"),
+    ("بازنشانی امکان دریافت تست رایگان", "qa:find:trials"),
+    ("ایموجی‌های ربات", "emoji:menu"),
+    ("وضعیت سامانه و مشکلات", "qa:status"),
+    ("خلاصهٔ فروش", "qa:sales"),
 )
-TARGETS = dict(KEYBOARD)
+# Labels of keyboards already sent before the 2026-12-01 wording keep working until replaced.
+LEGACY_LABELS = {
+    "شارژ کیف پول": "qa:find:wallet",
+    "مدیریت سرویس": "qa:find:services",
+    "ساخت سرویس دستی": "qa:create",
+    "ریست تست": "qa:find:trials",
+    "مدیریت ایموجی": "emoji:menu",
+    "وضعیت و مشکلات": "qa:status",
+    "گزارش فروش": "qa:sales",
+}
+TARGETS = {**LEGACY_LABELS, **dict(KEYBOARD)}
 WEB_ADMIN = "پنل مدیریت وب"
 LEAVE = "بازگشت به منوی مشتری"
 
@@ -465,7 +475,7 @@ async def keyboard_menu(
         await show_dashboard(message, bot_domain, customer)
         return
     if message.text == WEB_ADMIN:
-        opener = button("باز کردن پنل مدیریت", web_app_url=f"{bot_domain.config.admin_url}/")
+        opener = button("باز کردن پنل مدیریت وب", web_app_url=f"{bot_domain.config.admin_url}/")
         await reply(message, "پنل مدیریت وب:", keyboard([[opener]]))
         discard_input(message)
         return
@@ -903,12 +913,12 @@ async def show_wallet(
 ) -> None:
     card = await _load(event, bot_domain.wallet_card, customer, user_id)
     action = {
-        "cash_grant": "شارژ نقدی دستی",
-        "promotional_grant": "اعتبار هدیه",
-        "zero_cash": "صفر کردن نقدی",
-        "zero_promotional": "صفر کردن هدیه",
-        "zero_all": "صفر کردن کامل",
-        "grant_reversal": "برگشت اعتبار اشتباه",
+        "cash_grant": "شارژ کیف پول مشتری",
+        "promotional_grant": "دادن اعتبار هدیه",
+        "zero_cash": "صفر کردن موجودی نقدی",
+        "zero_promotional": "صفر کردن اعتبار هدیه",
+        "zero_all": "صفر کردن کل کیف پول",
+        "grant_reversal": "برگشت شارژ یا هدیهٔ اشتباه",
     }
     lines = [
         "<b>کیف پول مشتری</b>",
@@ -928,7 +938,7 @@ async def show_wallet(
     rows = []
     if card.can_grant and not card.identity.blocked:
         rows.append(
-            [button("➕ شارژ نقدی دستی", callback_data=cb("qwg", user_id), style="primary")]
+            [button("➕ شارژ کیف پول مشتری", callback_data=cb("qwg", user_id), style="primary")]
         )
     rows.append([button("🔄 بروزرسانی", callback_data=cb("qcw", user_id))])
     back = await _customer_back(bot_domain, customer, user_id, "qa:find:wallet")
@@ -970,7 +980,7 @@ async def cash_grant_start(
         state,
         {"kind": "cash", "user": str(user_id)},
         "amount",
-        f"<b>شارژ نقدی دستی</b>\n{_who(card.identity)}\n\n"
+        f"<b>شارژ کیف پول مشتری</b>\n{_who(card.identity)}\n\n"
         "مبلغ را به <b>تومان</b> و بدون اعشار بفرستید (مثلاً 50000).\n"
         "این شارژ دستی است و هیچ پرداخت یا سفارشی را تأیید نمی‌کند.",
         cb("qcw", user_id),
@@ -1038,14 +1048,14 @@ async def show_trials(
         )
     else:
         lines.append("تاکنون تستی دریافت نکرده است.")
-    lines.append(f"ریست‌های قبلی: {card.resets}")
+    lines.append(f"بازنشانی‌های قبلی: {card.resets}")
     rows = []
     if card.can_reset:
         for line in claimed:
             rows.append(
                 [
                     button(
-                        f"♻️ ریست {line.name}",
+                        f"♻️ بازنشانی تست {line.name}",
                         callback_data=cb("qtr", user_id, line.offer_id),
                         style="primary",
                     )
@@ -1055,7 +1065,7 @@ async def show_trials(
             rows.append(
                 [
                     button(
-                        "♻️ ریست همهٔ تست‌ها",
+                        "♻️ بازنشانی همهٔ تست‌های رایگان",
                         callback_data=cb("qtr", user_id, "all"),
                         style="primary",
                     )
@@ -1111,8 +1121,8 @@ async def trial_reset_start(
             "label": label,
         },
         "trial",
-        f"<b>ریست تست رایگان — {safe(label)}</b>\n{_who(card.identity)}\n"
-        "پس از ریست، مشتری می‌تواند دوباره همین تست را دریافت کند.",
+        f"<b>بازنشانی امکان دریافت تست رایگان — {safe(label)}</b>\n{_who(card.identity)}\n"
+        "پس از بازنشانی، مشتری می‌تواند دوباره همین تست رایگان را دریافت کند.",
         cb("qct", user_id),
     )
 
@@ -1196,7 +1206,7 @@ async def problem_operations(
     if not items:
         lines.append("موردی وجود ندارد.")
     else:
-        lines.append("\nتطبیق عملیات نامشخص از پنل وب و طبق قواعد سرویس‌دهنده انجام می‌شود.")
+        lines.append("\nعملیاتی که نتیجه‌اش نامعلوم است در پنل مدیریت وب بررسی و تعیین تکلیف می‌شود.")
     await edit_or_send(callback, "\n".join(lines), _nav(rows, "qa:status"))
 
 
@@ -1392,7 +1402,7 @@ def review_text(card: ReviewCard) -> str:
             "دلیل بررسی: " + "، ".join(REVIEW_REASONS.get(item, item) for item in card.reasons)
         )
     if card.late_claim_at:
-        lines.append(f"ادعای پرداخت دیرهنگام: {jalali(card.late_claim_at)}")
+        lines.append(f"اعلام واریز بعد از پایان مهلت: {jalali(card.late_claim_at)}")
     lines.append(f"رسیدها: {card.receipts}")
     if card.sms:
         lines.append("پیامک‌های بانکی هم‌مبلغ:")
@@ -1407,7 +1417,7 @@ def review_text(card: ReviewCard) -> str:
     if card.other_credits:
         lines.append(
             f"واریزهای دیگر همین کارت با مبلغ متفاوت: {card.other_credits} "
-            "(شاهد این سفارش نیستند؛ در پنل «واریزهای بدون سفارش همخوان»)"
+            "(شاهد این سفارش نیستند؛ در پنل «واریزهای بدون سفارش»)"
         )
     if card.decision:
         amount = f" · {toman(card.actual_amount_rial)} تومان" if card.actual_amount_rial else ""
@@ -1566,7 +1576,7 @@ async def _pay_next(
                 draft,
                 "amount",
                 head + "مبلغ با مبلغ سفارش برابر نیست. مبلغ دقیق را دوباره بفرستید؛ برای مبلغ "
-                "متفاوت، تصمیم «شارژ کیف پول نقدی» را انتخاب کنید.",
+                "متفاوت، تصمیم «شارژ کیف پول مشتری» را انتخاب کنید.",
                 back,
             )
             return
@@ -2120,7 +2130,7 @@ def _manual_status_text(status: Any) -> str:
         reason = PROVIDER_ERROR.get(status.error_code or "", "نامشخص")
         line = f"❌ <b>خطا</b> — ساخت انجام نشد ({safe(reason)}). موجودی رزروشده آزاد می‌شود."
     elif status.operation_status == "uncertain":
-        line = "⚠️ <b>نامشخص</b> — نتیجهٔ سرویس‌دهنده هنوز تطبیق نشده است."
+        line = "⚠️ <b>نتیجه نامعلوم</b> — هنوز معلوم نیست این عملیات روی پنل انجام شده یا نه."
     else:
         line = "⏳ <b>در صف ساخت</b> — درخواست ثبت شد و به‌زودی ساخته می‌شود."
     return f"<b>سرویس رایگان</b>\n{_who(status.recipient)}\n{line}"
@@ -2312,9 +2322,10 @@ async def _advance(
             event,
             state,
             draft,
-            f"<b>تأیید ریست تست — {safe(draft['label'])}</b>\n{_who(trial.identity)}\n"
+            f"<b>بازنشانی امکان دریافت تست رایگان — {safe(draft['label'])}</b>\n"
+            f"{_who(trial.identity)}\n"
             f"دلیل: {safe(draft['reason'])}",
-            "تأیید ریست",
+            "بازنشانی شود",
             back,
         )
         return
@@ -2477,7 +2488,7 @@ async def _done(
             await show_service(callback, customer, bot_domain, UUID(params["sub"]))
             return
         if kind == "trial":
-            await answer(callback, "✅ تست ریست شد.")
+            await answer(callback, "✅ امکان دریافت تست رایگان بازنشانی شد.")
             await show_trials(callback, customer, bot_domain, UUID(params["user"]))
             return
         await answer(callback, "✅ انجام شد.")

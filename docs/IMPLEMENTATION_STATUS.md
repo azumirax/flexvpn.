@@ -43,8 +43,9 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
   (X-UI) and [ARCHITECTURE.md](ARCHITECTURE.md#provider-boundary).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
 - Physical SMS phone and live PasarGuard checks are verified only on owner servers, not in CI.
-- Business expenses in net profit (spec §3.1, Q49/F21): PR open, not merged — expense entry on
-  `/business`, exact Jalali-day share of monthly costs, history kept on amount changes, traffic
-  in a fixed cost never re-counted per GB, uncertain profit marked, top-up bonus now a credit
-  expense; `profit` and new `expenses` reports (`backend/tests/test_business_expenses.py`).
+- Monthly business expenses in net profit (spec §3.1, Q49/F21): PR #107 open, not merged — one
+  owner-entered record per Jalali month (five fields, not-entered ≠ zero), one per-GB service
+  cost choice per month, approximate day shares, top-up bonus now a credit expense; visible
+  wording reviewed in the bot and Flex OS (AGENTS.md rule 20)
+  (`backend/tests/test_business_expenses.py`).
 - Automatic periodic Telegram financial reports: not started.

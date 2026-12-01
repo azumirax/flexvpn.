@@ -434,13 +434,13 @@ function BankList() {
                       {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق" : label(PARSER_MODE, bank.parser.mode)}
                     </Pill>
                   ) : (
-                    <Pill tone="warn">بدون تحلیل‌گر پیامک</Pill>
+                    <Pill tone="warn">بدون الگوی خواندن پیامک</Pill>
                   )}
                 </div>
                 <div className="form-actions">
                   <button type="button" className="btn sm" onClick={() => setAdding(bank)}><Icon name="plus" size={16} />افزودن مقصد واریز</button>
                   <button type="button" className="btn ghost sm" onClick={() => setEditing(bank)}>ویرایش بانک</button>
-                  {can("sms.read") ? <Link className="btn quiet sm" href="/sms">تحلیل‌گر و پیامک <Icon name="chevron" size={14} /></Link> : null}
+                  {can("sms.read") ? <Link className="btn quiet sm" href="/sms">پیامک بانکی <Icon name="chevron" size={14} /></Link> : null}
                 </div>
               </div>
               <div className="bank-tools">

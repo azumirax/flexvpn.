@@ -61,15 +61,15 @@ export default function NewService() {
     if (result.ok) layers.navigate(`/services/${result.data.id}`, { force: true });
   };
   const ready = Boolean(customer && chosen && !customer.blocked);
-  useUnsavedGuard(Boolean(telegram.trim() || productId) && !create.busy, "فرم ساخت سرویس دستی تکمیل نشده است. بدون ساخت خارج می‌شوید؟");
+  useUnsavedGuard(Boolean(telegram.trim() || productId) && !create.busy, "فرم ساخت سرویس رایگان تکمیل نشده است. بدون ساخت خارج می‌شوید؟");
 
   return (
     <>
       <BackLink href="/services">بازگشت به سرویس‌ها</BackLink>
       <h1>
-        ساخت سرویس دستی{" "}
+        ساخت سرویس رایگان{" "}
         <HelpTip
-          title="سرویس دستی"
+          title="سرویس رایگان"
           text="سرویس رایگان توسط ادمین برای کاربر ساخته می‌شود؛ هیچ مبلغی از کیف پول کاربر کم نمی‌شود و سفارش پرداختی ایجاد نمی‌شود."
           warning="در پلن‌های با موجودی محدود، یک واحد از موجودی کم می‌شود."
         />

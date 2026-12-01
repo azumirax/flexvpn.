@@ -101,7 +101,7 @@ export function PrimaryDialog({ connection, onDone, onCancel }: { connection: Cu
       title={`انتخاب «${connection.name}» برای سرویس‌های جدید`}
       summary={
         <>
-          <p>از این لحظه خرید جدید، تست، هدیه و سرویس دستی فقط روی این پنل ساخته می‌شوند{data?.current_primary_name ? ` و «${data.current_primary_name}» فقط برای لینک، مصرف و مدیریت سرویس‌های قبلی خودش می‌ماند` : ""}.</p>
+          <p>از این لحظه خرید جدید، تست، هدیه و سرویس رایگان فقط روی این پنل ساخته می‌شوند{data?.current_primary_name ? ` و «${data.current_primary_name}» فقط برای لینک، مصرف و مدیریت سرویس‌های قبلی خودش می‌ماند` : ""}.</p>
           <p><strong>تمدید سرویس‌های پنل قبلی، حتی تمدید خودکار، دیگر انجام نمی‌شود</strong> و ربات به مشتری می‌گوید «پلن فعلی دیگر قابل تمدید نیست؛ لطفاً از پلن‌های جدید خرید کنید.». هیچ کاربر، سرویس یا کانفیگی جابه‌جا، حذف یا غیرفعال نمی‌شود و VPN مشتریان قطع نمی‌شود.</p>
           {preview.status === "loading" ? <p className="muted">در حال بررسی…</p> : null}
           {data ? <ul className="list-plain">{cutoverLines(data.counts).map((line) => <li key={line}>{line}</li>)}</ul> : null}

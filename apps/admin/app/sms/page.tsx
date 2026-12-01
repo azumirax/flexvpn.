@@ -283,7 +283,7 @@ function CopyMapping({ item, devices, banks, onDone, onCancel }: { item: Mapping
   };
   return (
     <ConfirmDialog
-      title="انتقال/کپی نگاشت"
+      title="انتقال یا کپی اتصال پیامک به کارت"
       summary={`${item.device_label} · سیم ${item.sim_number.toLocaleString("fa-IR-u-nu-latn")} · ${item.bank_name} ${item.number_masked ?? ""}. حساب ذخیره‌شده دوباره پرسیده نمی‌شود. ${moving ? "با انتقال، نگاشت مبدأ در همین لحظه غیرفعال می‌شود." : "با کپی، نگاشت مبدأ فعال می‌ماند."}${otherCard ? " انتقال به کارت دیگر فقط وقتی ممکن است که پرداخت‌های کارت مبدأ تمام شده باشد." : ""}`}
       confirmLabel={moving ? "منتقل شود" : "کپی شود"}
       busy={action.busy}
@@ -303,7 +303,7 @@ function CopyMapping({ item, devices, banks, onDone, onCancel }: { item: Mapping
           {cards.map((option) => <option key={option.id} value={option.id}>{item.bank_name} · {label(DESTINATION_KIND, option.kind)} · {dateTime(option.created_at)}{option.is_active ? "" : " (غیرفعال)"}</option>)}
         </select>
       </Field>
-      <label className="check"><input type="checkbox" checked={moving} disabled={otherCard} onChange={(e) => setMove(e.target.checked)} /> انتقال (نگاشت مبدأ غیرفعال شود)</label>
+      <label className="check"><input type="checkbox" checked={moving} disabled={otherCard} onChange={(e) => setMove(e.target.checked)} /> انتقال (اتصال قبلی غیرفعال شود)</label>
       {cards.length === 0 ? <Notice tone="warn">کارت فعالی از همین بانک برای مقصد وجود ندارد.</Notice> : null}
       {unchanged ? <Notice tone="warn">گوشی، سیم یا کارت دیگری انتخاب کنید.</Notice> : null}
       <Field label="دلیل (الزامی)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -380,7 +380,7 @@ function Mappings({ manage, devices, banks, onChanged }: { manage: boolean; devi
                               {item.enabled ? "غیرفعال‌سازی" : "فعال‌سازی دوباره"}
                             </button>
                           ) : null}
-                          <button type="button" className="btn ghost sm" onClick={() => setCopying(item)}>انتقال/کپی نگاشت</button>
+                          <button type="button" className="btn ghost sm" onClick={() => setCopying(item)}>انتقال یا کپی اتصال</button>
                           <button type="button" className="btn sm risk" onClick={() => setRemoving(item)}>حذف</button>
                         </>
                       ) : null}
@@ -628,7 +628,7 @@ function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) 
         </Field>
         <Field
           label="حالت"
-          help={{ title: "حالت تحلیل‌گر", text: "خاموش: پیامک نادیده گرفته می‌شود. آزمایشی: فقط نتیجه ثبت می‌شود و هیچ اثر مالی ندارد. خودکار: واریز دقیق و بدون ابهام، سفارش را تسویه می‌کند.", warning: "قالب جدید یا تغییرکرده ابتدا باید در حالت آزمایشی اجرا شود." }}
+          help={{ title: "حالت الگوی خواندن پیامک", text: "خاموش: پیامک نادیده گرفته می‌شود. آزمایشی: فقط نتیجه ثبت می‌شود و هیچ اثر مالی ندارد. خودکار: واریز دقیق و بدون ابهام، سفارش را تسویه می‌کند.", warning: "قالب جدید یا تغییرکرده ابتدا باید در حالت آزمایشی اجرا شود." }}
         >
           <select value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value })}>
             {(archived ? ["OFF", "SHADOW"] : ["OFF", "SHADOW", "AUTO"]).map((mode) => <option key={mode} value={mode}>{label(PARSER_MODE, mode)}</option>)}
@@ -649,19 +649,19 @@ function ParserForm({ bank, onDone }: { bank: ParserBank; onDone: () => void }) 
         </div>
       ) : null}
       {current?.suspended ? (
-        <label className="check"><input type="checkbox" checked={draft.recover} onChange={(e) => setDraft({ ...draft, recover: e.target.checked })} /> بازیابی تحلیل‌گر معلق (پس از بررسی پیامک‌های ناشناخته)</label>
+        <label className="check"><input type="checkbox" checked={draft.recover} onChange={(e) => setDraft({ ...draft, recover: e.target.checked })} /> بازیابی الگوی خواندن پیامک معلق (پس از بررسی پیامک‌های ناشناخته)</label>
       ) : null}
-      {archived ? <Notice tone="warn">این تحلیل‌گر بایگانی است؛ ذخیرهٔ دوباره آن را برمی‌گرداند، ولی فقط در حالت «آزمایشی» یا «خاموش».</Notice> : null}
+      {archived ? <Notice tone="warn">این الگوی خواندن پیامک بایگانی است؛ ذخیرهٔ دوباره آن را برمی‌گرداند، ولی فقط در حالت «آزمایشی» یا «خاموش».</Notice> : null}
       {autoBlocked ? <Notice tone="warn">قالب جدید، تغییرکرده یا بایگانی‌شده را ابتدا در حالت «آزمایشی» ذخیره کنید.</Notice> : null}
       {action.error && !confirm ? <Notice>{action.error}</Notice> : null}
       <div className="row">
         <button type="button" className="btn sm" disabled={autoBlocked || action.busy || (draft.parser_key === "structured" && !draft.template.trim())} onClick={() => setConfirm(true)}>
-          ذخیرهٔ تحلیل‌گر
+          ذخیرهٔ الگوی خواندن پیامک
         </button>
       </div>
       {confirm ? (
         <ConfirmDialog
-          title={`تحلیل‌گر پیامک ${bank.name}`}
+          title={`الگوی خواندن پیامک ${bank.name}`}
           summary={draft.mode === "AUTO" ? "پیامک‌های واریز این بانک از این پس می‌توانند سفارش را به‌صورت خودکار تسویه کنند." : `حالت «${label(PARSER_MODE, draft.mode)}» هیچ سفارشی را خودکار تسویه نمی‌کند.`}
           confirmLabel="ذخیره"
           danger={draft.mode === "AUTO"}
@@ -755,8 +755,8 @@ function Parsers() {
       <div className="stack">
         {banks.data?.length === 0 ? <StateCard title="بانکی ثبت نشده" text="ابتدا در «بانک‌ها و کارت‌ها» بانک اضافه کنید." /> : null}
         {banks.data?.length ? (
-          <Region title="تحلیل‌گر پیامک هر بانک">
-            <Ledger label="تحلیل‌گرهای پیامک">
+          <Region title="الگوی خواندن پیامک هر بانک">
+            <Ledger label="الگوهای خواندن پیامک">
               {banks.data.map((bank) => (
                 <Row
                   key={bank.id}
@@ -765,7 +765,7 @@ function Parsers() {
                   title={bank.name}
                   status={
                     bank.parser?.archived_at ? (
-                      <Pill>تحلیل‌گر بایگانی‌شده (خاموش)</Pill>
+                      <Pill>الگوی خواندن پیامک بایگانی‌شده (خاموش)</Pill>
                     ) : bank.parser ? (
                       <Pill tone={bank.parser.suspended ? "bad" : bank.parser.mode === "AUTO" ? "good" : "neutral"}>
                         {label(PARSER_KEYS, bank.parser.parser_key)} · {bank.parser.suspended ? "معلق به‌دلیل پیامک‌های ناشناخته" : label(PARSER_MODE, bank.parser.mode)}
@@ -776,9 +776,9 @@ function Parsers() {
                     manage ? (
                       open === bank.id ? <div className="stack" style={{ width: "100%" }}><ParserForm bank={bank} onDone={() => { setOpen(null); banks.reload(); }} /></div> : (
                         <>
-                          <button type="button" className="btn ghost sm" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی تحلیل‌گر" : "تنظیم تحلیل‌گر"}</button>
+                          <button type="button" className="btn ghost sm" onClick={() => setOpen(bank.id)}>{bank.parser?.archived_at ? "بازیابی الگوی خواندن پیامک" : "تنظیم الگوی خواندن پیامک"}</button>
                           {bank.parser && !bank.parser.archived_at ? (
-                            <button type="button" className="btn sm risk" onClick={() => setRemoving(bank)}>حذف تحلیل‌گر</button>
+                            <button type="button" className="btn sm risk" onClick={() => setRemoving(bank)}>حذف الگوی خواندن پیامک</button>
                           ) : null}
                         </>
                       )
@@ -791,8 +791,8 @@ function Parsers() {
         ) : null}
         {removing ? (
           <RemoveDialog
-            title={`حذف تحلیل‌گر پیامک ${removing.name}`}
-            subject={`تحلیل‌گر پیامک بانک ${removing.name}`}
+            title={`حذف الگوی خواندن پیامک ${removing.name}`}
+            subject={`الگوی خواندن پیامک بانک ${removing.name}`}
             planPath={`/api/admin/payments/banks/${removing.id}/parser/removal`}
             removePath={`/api/admin/payments/banks/${removing.id}/parser/remove`}
             onDone={() => { setRemoving(null); banks.reload(); senders.reload(); }}

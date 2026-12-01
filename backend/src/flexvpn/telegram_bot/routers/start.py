@@ -154,7 +154,7 @@ ADMIN_HOMES = {"AdminQuick": "admin:menu", "EmojiInput": "emoji:menu"}
 def exit_markup(group: str | None) -> InlineKeyboardMarkup:
     rows = []
     if group in ADMIN_HOMES:
-        rows.append([button("پنل مدیریت", callback_data=ADMIN_HOMES[group], icon="admin")])
+        rows.append([button("منوی مدیریت", callback_data=ADMIN_HOMES[group], icon="admin")])
     rows.append([button("منوی اصلی", callback_data="nav:home", style="primary", icon="home")])
     return keyboard(rows)
 

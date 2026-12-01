@@ -141,7 +141,6 @@ class AuditAction(StrEnum):
     TRIAL_ISSUED = "trial.issued"
     SUBSCRIPTION_DISABLE_REQUESTED = "subscription.disable_requested"
     EXPENSE_SAVED = "expense.saved"
-    EXPENSE_DELETED = "expense.deleted"
 
 
 class AuditTarget(StrEnum):

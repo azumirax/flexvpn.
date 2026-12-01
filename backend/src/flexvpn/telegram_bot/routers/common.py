@@ -107,11 +107,11 @@ def more_menu_rows(
     if view.topup_enabled:
         rows.append([item("payment", "شارژ سریع کیف پول", "wallet:topup")])
     if view.admin_panel:
-        rows.append([item("admin", "پنل مدیریت", "admin:menu")])
+        rows.append([item("admin", "منوی مدیریت", "admin:menu")])
     elif view.emoji_admin:
-        rows.append([item("admin", "مدیریت ایموجی‌ها", "emoji:menu")])
+        rows.append([item("admin", "ایموجی‌های ربات", "emoji:menu")])
     if view.admin_app_url:
-        rows.append([button("وب‌اپ مدیریت", web_app_url=view.admin_app_url, icon="admin")])
+        rows.append([button("پنل مدیریت وب", web_app_url=view.admin_app_url, icon="admin")])
     return rows
 
 

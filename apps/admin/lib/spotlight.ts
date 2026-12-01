@@ -82,7 +82,7 @@ export interface LocalEntry {
 
 // Existing editable settings sections (see docs/ADMIN_SETTINGS_REGISTER.md); navigation only.
 const SETTINGS: readonly Omit<LocalEntry, "kind">[] = [
-  { id: "set-payment-policy", title: "مهلت پرداخت و افزایش یکتا", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "settings", keywords: ["مهلت", "uplift", "رسید"], permissions: ["payments.manage"] },
+  { id: "set-payment-policy", title: "مهلت پرداخت و مبلغ اضافهٔ یکتاسازی", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "settings", keywords: ["مهلت", "uplift", "رسید"], permissions: ["payments.manage"] },
   { id: "set-sms-policy", title: "روش تأیید پیامکی و سلامت گوشی", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "settings", keywords: ["پیامک", "heartbeat", "تأیید"], permissions: ["sms.read"] },
   { id: "set-refund-policy", title: "سیاست بازپرداخت", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "refund", keywords: ["بازپرداخت", "refund"], permissions: ["refunds.read"] },
   { id: "set-referral-rate", title: "نرخ پورسانت معرفی", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "referral", keywords: ["پورسانت", "referral"], permissions: ["referral.read"] },
@@ -104,7 +104,7 @@ const SETTINGS: readonly Omit<LocalEntry, "kind">[] = [
 
 // Navigational shortcuts to existing create/manage forms. They open the form; nothing runs here.
 const ACTIONS: readonly Omit<LocalEntry, "kind">[] = [
-  { id: "act-manual-service", title: "ساخت سرویس دستی", subtitle: "باز کردن فرم ساخت (بدون کسر از کیف پول)", href: "/services/new", icon: "services", keywords: ["سرویس جدید", "manual"], permissions: ["subscriptions.manage"] },
+  { id: "act-manual-service", title: "ساخت سرویس رایگان", subtitle: "باز کردن فرم ساخت (بدون کسر از کیف پول)", href: "/services/new", icon: "services", keywords: ["سرویس جدید", "سرویس دستی", "manual"], permissions: ["subscriptions.manage"] },
   { id: "act-new-admin", title: "افزودن ادمین", subtitle: "باز کردن فرم افزودن ادمین", href: "/admins/new", icon: "admins", keywords: ["ادمین جدید"], permissions: ["admins.manage"] },
   { id: "act-new-role", title: "ساخت نقش", subtitle: "باز کردن فرم نقش جدید", href: "/roles/new", icon: "roles", keywords: ["نقش جدید"], permissions: ["roles.manage"] },
   { id: "act-pending-reviews", title: "پرداخت‌های در انتظار بررسی", subtitle: "صف بررسی پرداخت", href: "/payments", icon: "payments", keywords: ["رسید", "تأیید"], permissions: ["payment_review.read"] },

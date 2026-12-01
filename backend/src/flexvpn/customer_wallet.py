@@ -480,11 +480,11 @@ HISTORY_LABELS = (
     ("refund.payout.", "بازپرداخت بانکی"),
     ("refund.", "بازپرداخت"),
     ("transfer.reversal.", "برگشت انتقال توسط پشتیبانی"),
-    ("adjustment.reversal.", "اصلاح اعتبار توسط پشتیبانی"),
+    ("adjustment.reversal.", "اصلاح شارژ کیف پول توسط پشتیبانی"),
     ("transfer.", "انتقال کیف پول"),
 )
 DESCRIPTION_LABELS = {
-    "Authorized wallet credit": "اعتبار از طرف پشتیبانی",
+    "Authorized wallet credit": "شارژ کیف پول توسط پشتیبانی",
     "Authorized cash availability zeroing": "اصلاح موجودی توسط پشتیبانی",
     "Promotional availability adjustment": "انقضا یا اصلاح اعتبار هدیه",
 }

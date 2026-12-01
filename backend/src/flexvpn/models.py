@@ -3604,50 +3604,31 @@ class ReportExport(Base):
     )
 
 
-class BusinessExpense(Base):
-    """Owner-entered operating cost (spec §3, 2026-12-01). Read by the profit statement only;
-    never a ledger posting. A monthly cost counts per Tehran day as a share of its Jalali month;
-    a one-time cost on its date. NULL amount = not known yet: profit is shown as uncertain."""
+class MonthlyExpense(Base):
+    """Owner-entered business costs of one Jalali month (spec §3.1): one row per month, five
+    totals in rial. NULL = not entered (never taken as zero). Read by the profit statement only;
+    never a ledger posting. Only the current month is written; earlier months stay as saved."""
 
-    __tablename__ = "business_expenses"
+    __tablename__ = "monthly_expenses"
     __table_args__ = (
-        CheckConstraint("length(trim(title)) BETWEEN 1 AND 200", name="ck_expense_title"),
-        CheckConstraint("kind IN ('monthly','one_time')", name="ck_expense_kind"),
-        CheckConstraint("amount_rial IS NULL OR amount_rial > 0", name="ck_expense_amount"),
         CheckConstraint(
-            "ends_on IS NULL OR (kind = 'monthly' AND ends_on >= starts_on)",
-            name="ck_expense_dates",
+            "coalesce(panels_rial, 0) >= 0 AND coalesce(servers_rial, 0) >= 0 AND "
+            "coalesce(traffic_rial, 0) >= 0 AND coalesce(ip_rial, 0) >= 0 AND "
+            "coalesce(other_rial, 0) >= 0",
+            name="ck_monthly_expense_amounts",
         ),
-        CheckConstraint(
-            "num_nonnulls(provider_connection_id, product_id, server_name) <= 1",
-            name="ck_expense_target",
-        ),
-        CheckConstraint(
-            "server_name IS NULL OR length(trim(server_name)) BETWEEN 1 AND 200",
-            name="ck_expense_server",
-        ),
-        # Traffic included in a fixed cost replaces the per-GB cost of the covered sales.
-        CheckConstraint(
-            "NOT includes_traffic OR (kind = 'monthly' AND server_name IS NULL)",
-            name="ck_expense_traffic",
-        ),
-        CheckConstraint("note IS NULL OR length(note) <= 1000", name="ck_expense_note"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    title: Mapped[str] = mapped_column(String(200))
-    kind: Mapped[str] = mapped_column(String(16))
-    amount_rial: Mapped[int | None] = mapped_column(BigInteger)
-    starts_on: Mapped[date] = mapped_column(Date)
-    ends_on: Mapped[date | None] = mapped_column(Date)
-    provider_connection_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("provider_connections.id")
-    )
-    product_id: Mapped[UUID | None] = mapped_column(ForeignKey("products.id"))
-    server_name: Mapped[str | None] = mapped_column(String(200))
-    includes_traffic: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    note: Mapped[str | None] = mapped_column(Text)
-    created_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Gregorian date of the first day of the Jalali month.
+    month: Mapped[date] = mapped_column(Date, unique=True)
+    panels_rial: Mapped[int | None] = mapped_column(BigInteger)
+    servers_rial: Mapped[int | None] = mapped_column(BigInteger)
+    traffic_rial: Mapped[int | None] = mapped_column(BigInteger)
+    ip_rial: Mapped[int | None] = mapped_column(BigInteger)
+    other_rial: Mapped[int | None] = mapped_column(BigInteger)
+    # Also deduct the plans' per-GB cost of services sold (false: these totals already cover it).
+    per_gb_cost: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    updated_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

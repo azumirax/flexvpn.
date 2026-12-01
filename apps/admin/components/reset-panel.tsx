@@ -78,9 +78,9 @@ export function ResetPanel({ userId }: { userId: string }) {
   return (
     <div className="stack">
       <Region
-        title="ریست کانفیگ تست کاربر"
-        help={{ title: "ریست کانفیگ تست", text: "با این گزینه کاربر می‌تواند دوباره از پلن تست انتخاب‌شده استفاده کند. سابقهٔ تست‌های قبلی حفظ می‌شود." }}
-        aside={canManage && offers && offers.length > 1 ? <button type="button" className="btn ghost sm" onClick={() => setTarget("all")}>ریست همهٔ تست‌ها</button> : null}
+        title="بازنشانی امکان دریافت تست رایگان"
+        help={{ title: "بازنشانی امکان دریافت تست رایگان", text: "با این گزینه مشتری می‌تواند دوباره از پلن تست انتخاب‌شده استفاده کند. سابقهٔ تست‌های قبلی حفظ می‌شود." }}
+        aside={canManage && offers && offers.length > 1 ? <button type="button" className="btn ghost sm" onClick={() => setTarget("all")}>بازنشانی همهٔ تست‌های رایگان</button> : null}
       >
         {done ? <Notice tone="good">{done}</Notice> : null}
         {failed ? <Notice>دریافت پلن‌های تست ممکن نبود.</Notice> : offers === null ? <Skeleton lines={2} /> : offers.length === 0 ? (
@@ -93,7 +93,7 @@ export function ResetPanel({ userId }: { userId: string }) {
                 lead={<Icon name="test" size={18} />}
                 title={offer.name}
                 status={offer.enabled ? <Pill tone="good">فعال</Pill> : <Pill>غیرفعال</Pill>}
-                trail={canManage ? <button type="button" className="btn ghost sm" onClick={() => setTarget(offer)}>ریست</button> : null}
+                trail={canManage ? <button type="button" className="btn ghost sm" onClick={() => setTarget(offer)}>بازنشانی</button> : null}
               />
             ))}
           </Ledger>
@@ -102,13 +102,13 @@ export function ResetPanel({ userId }: { userId: string }) {
       <TrialHistory key={generation} userId={userId} names={names} />
       {target ? (
         <ConfirmDialog
-          title={target === "all" ? "ریست همهٔ تست‌های کاربر" : `ریست تست «${target.name}»`}
+          title={target === "all" ? "بازنشانی همهٔ تست‌های رایگان این مشتری" : `بازنشانی امکان دریافت تست «${target.name}»`}
           summary={
             target === "all"
               ? "کاربر می‌تواند دوباره از همهٔ پلن‌های تست استفاده کند."
               : `کاربر می‌تواند دوباره از پلن تست «${target.name}» استفاده کند.`
           }
-          confirmLabel="ریست انجام شود"
+          confirmLabel="بازنشانی شود"
           danger={target === "all"}
           busy={action.busy}
           error={action.error}
@@ -154,23 +154,23 @@ function TrialHistory({ userId, names }: { userId: string; names: Map<string, st
                   lead={<Icon name="test" size={18} />}
                   title={offer(grant.offer_id)}
                   sub={<><bdi dir="ltr">{formatBytes(grant.traffic_bytes)}</bdi> · {durationText(grant.duration_seconds)} · {dateTime(grant.created_at)}</>}
-                  status={<Pill>دورهٔ ریست <bdi dir="ltr">{grant.reset_generation}</bdi></Pill>}
+                  status={<Pill>دفعهٔ بازنشانی <bdi dir="ltr">{grant.reset_generation}</bdi></Pill>}
                 />
               ))}
             </Ledger>
           ) : null}
         </LoadGate>
       </Region>
-      <Region title="سابقهٔ ریست تست" aside={<span>فقط‌خواندنی</span>}>
+      <Region title="سابقهٔ بازنشانی تست رایگان" aside={<span>فقط‌خواندنی</span>}>
         <LoadGate status={resets.status === "ready" && !resets.data ? "loading" : resets.status} onRetry={resets.reload}>
-          {resets.data?.length === 0 ? <EmptyLine glyph="dot">ریستی برای این کاربر ثبت نشده است.</EmptyLine> : null}
+          {resets.data?.length === 0 ? <EmptyLine glyph="dot">برای این مشتری بازنشانی‌ای ثبت نشده است.</EmptyLine> : null}
           {resets.data?.length ? (
-            <Ledger label="ریست‌های تست">
+            <Ledger label="بازنشانی‌های تست رایگان">
               {resets.data.map((reset) => (
                 <Row
                   key={reset.id}
                   lead={<Icon name="refresh" size={18} />}
-                  title={`ریست ${offer(reset.offer_id)}`}
+                  title={`بازنشانی ${offer(reset.offer_id)}`}
                   sub={`${reset.reason} · ${dateTime(reset.created_at)}`}
                   status={<Pill>ادمین <bdi dir="ltr">{reset.actor_admin_id.slice(0, 8)}</bdi></Pill>}
                 />
