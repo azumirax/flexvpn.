@@ -7,8 +7,8 @@ import { useAction, useLoad } from "../../components/hooks";
 import { useAdmin } from "../../components/session";
 import { Field, LoadGate, Notice, PageHeader, Pager, StateCard, StatusChip } from "../../components/ui";
 import {
-  buildExpenses, change, EXPENSE_FIELDS, expenseForm, missingText, seriesLabel, signedBars, TOP_PERIODS, toman,
-  type Dashboard, type ExpenseForm, type ExpensesView, type Period, type Series, type SeriesPoint, type TopCustomers,
+  buildExpenses, change, EXPENSE_FIELDS, expenseForm, missingText, profitComplete, REPORT_KINDS, seriesLabel, signedBars, TOP_PERIODS, toman,
+  type Dashboard, type ExpenseForm, type ExpensesView, type Period, type ReportKind, type ReportSettingsView, type Series, type SeriesPoint, type TopCustomers,
 } from "../../lib/b3";
 import { dateTime, ratio, telegramLabel } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
@@ -68,7 +68,7 @@ function SalesChart() {
   const width = Math.max(points.length, 1) * 16;
   const total = points.reduce((sum, p) => sum + value(p), 0);
   const empty = points.every((p) => p.count === 0 && p.net_profit_rial === 0);
-  const incomplete = metric === "profit" && points.some((p) => !p.expenses_complete);
+  const incomplete = metric === "profit" && points.some((p) => !p.expenses_complete || p.zero_cost_orders > 0);
   return (
     <section className="card stack">
       <div className="section-head">
@@ -110,7 +110,7 @@ function SalesChart() {
               جمع بازه: <span className="money">{toman(total)}</span> · روزها و ماه‌ها به وقت تهران · راست‌ترین ستون قدیمی‌ترین دوره است. روی ستون‌ها نگه دارید تا مقدار دقیق را ببینید.
               {metric === "profit" && granularity === "day" ? " سود هر روز با سهم تقریبی هزینه‌های ماه (به نسبت روزهای ماه) حساب شده است." : ""}
             </p>
-            {incomplete ? <Notice tone="warn">هزینه‌های بعضی از این دوره‌ها کامل وارد نشده؛ سود آن‌ها ممکن است بیشتر از واقعیت باشد.</Notice> : null}
+            {incomplete ? <Notice tone="warn">در بعضی از این دوره‌ها هزینه‌ها کامل وارد نشده یا فروشی با هزینهٔ هر گیگ صفر هست؛ سود آن‌ها ممکن است بیشتر از واقعیت باشد.</Notice> : null}
           </>
         )}
       </LoadGate>
@@ -127,8 +127,8 @@ function ProfitStatement({ title, period, compare, compareLabel }: { title: stri
     </>
   );
   const loss = p.net_profit_rial < 0;
-  // Profits are compared only when both periods have every expense entered.
-  const comparable = p.missing_expenses.length === 0 && compare.profit.missing_expenses.length === 0;
+  // Profits are compared only when both periods have complete cost information.
+  const comparable = profitComplete(p) && profitComplete(compare.profit);
   const expenses = p.expenses_approximate ? "سهم تقریبی هزینه‌های ماهانهٔ ثبت‌شده" : "هزینه‌های ماهانهٔ ثبت‌شده (کل ماه)";
   return (
     <section className="card stack">
@@ -141,7 +141,7 @@ function ProfitStatement({ title, period, compare, compareLabel }: { title: stri
           label={loss ? "زیان براساس هزینه‌های ثبت‌شده" : "سود براساس هزینه‌های ثبت‌شده"}
           value={toman(p.net_profit_rial)}
           delta={comparable ? change(p.net_profit_rial, compare.profit.net_profit_rial) : null}
-          hint={comparable ? undefined : "مقایسه نمی‌شود: همهٔ هزینه‌های ماه وارد نشده"}
+          hint={comparable ? undefined : "مقایسه نمی‌شود: اطلاعات هزینهٔ یکی از دو دوره کامل نیست"}
         />
         <Kpi label="درآمد پس از بازپرداخت" value={toman(p.net_revenue_rial)} delta={change(p.net_revenue_rial, compare.profit.net_revenue_rial)} />
         <Kpi label="جمع هزینه‌ها" value={toman(p.total_cost_rial)} delta={change(p.total_cost_rial, compare.profit.total_cost_rial, { lowerIsBetter: true })} />
@@ -187,7 +187,7 @@ function PeriodComparison() {
                 <tr key={point.key}>
                   <td>{seriesLabel(point, "month")}</td>
                   <td className="num money">{toman(point.net_revenue_rial)}</td>
-                  <td className="num">{point.expenses_complete ? <span className="money">{toman(point.expenses_rial)}</span> : <><span className="money">{toman(point.expenses_rial)}</span> <StatusChip tone="warn">ناقص</StatusChip></>}</td>
+                  <td className="num">{point.expenses_complete && point.zero_cost_orders === 0 ? <span className="money">{toman(point.expenses_rial)}</span> : <><span className="money">{toman(point.expenses_rial)}</span> <StatusChip tone="warn">ناقص</StatusChip></>}</td>
                   <td className="num money">{toman(point.total_cost_rial)}</td>
                   <td className="num money">{toman(point.net_profit_rial)}</td>
                 </tr>
@@ -195,7 +195,7 @@ function PeriodComparison() {
             </tbody>
           </table>
         </div>
-        <p className="muted">«ناقص» یعنی بعضی هزینه‌های آن ماه وارد نشده‌اند؛ سود آن ماه بیشتر از واقعیت نشان داده می‌شود.</p>
+        <p className="muted">«ناقص» یعنی بعضی هزینه‌های آن ماه وارد نشده‌اند یا فروشی با هزینهٔ هر گیگ صفر دارد؛ سود آن ماه ممکن است بیشتر از واقعیت باشد.</p>
       </LoadGate>
     </section>
   );
@@ -300,6 +300,55 @@ function ExpenseEditor({ view, onSaved, onStale }: { view: ExpensesView; onSaved
   );
 }
 
+function TelegramReports() {
+  const load = useLoad<ReportSettingsView>("/api/admin/business/report-settings");
+  const save = useAction();
+  const view = load.data;
+  const update = async (kind: ReportKind, enabled: boolean, adminIds: string[]) => {
+    const result = await save.run("POST", "/api/admin/business/report-settings", { kind, enabled, admin_ids: adminIds });
+    if (result.ok) load.reload();
+  };
+  return (
+    <section className="card stack">
+      <div className="section-head">
+        <h2>ارسال خودکار گزارش فروش در تلگرام</h2>
+      </div>
+      <p className="muted">گزارش فقط برای مدیرانی فرستاده می‌شود که اینجا انتخاب شده‌اند و هنگام ارسال هنوز فعال‌اند و اجازهٔ دیدن داشبورد کسب‌وکار را دارند. اعداد همان اعداد این صفحه‌اند.</p>
+      {save.error ? <Notice>{save.error}</Notice> : null}
+      <LoadGate status={load.status === "ready" && !view ? "loading" : load.status} onRetry={load.reload}>
+        {view ? (
+          view.reports.map((report) => (
+            <fieldset key={report.kind} className="stack" disabled={save.busy}>
+              <legend>{REPORT_KINDS[report.kind].title}</legend>
+              <label className="check">
+                <input type="checkbox" checked={report.enabled} onChange={(e) => update(report.kind, e.target.checked, report.admin_ids)} />
+                <span>ارسال {REPORT_KINDS[report.kind].title} <span className="muted">— {REPORT_KINDS[report.kind].when}</span></span>
+              </label>
+              {view.admins.length ? (
+                <div className="row">
+                  {view.admins.map((admin) => {
+                    const checked = report.admin_ids.includes(admin.admin_id);
+                    const next = checked ? report.admin_ids.filter((id) => id !== admin.admin_id) : [...report.admin_ids, admin.admin_id];
+                    return (
+                      <label key={admin.admin_id} className="check">
+                        <input type="checkbox" checked={checked} onChange={() => update(report.kind, report.enabled, next)} />
+                        <span dir="auto">{admin.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="muted">هیچ مدیر فعالی اجازهٔ دیدن داشبورد کسب‌وکار را ندارد.</p>
+              )}
+              {report.enabled && !report.admin_ids.length ? <Notice tone="warn">هیچ مدیری انتخاب نشده؛ این گزارش برای کسی فرستاده نمی‌شود.</Notice> : null}
+            </fieldset>
+          ))
+        ) : null}
+      </LoadGate>
+    </section>
+  );
+}
+
 function TopSpenders() {
   const [period, setPeriod] = useState<"all" | "month" | "30d">("all");
   const [page, setPage] = useState(1);
@@ -397,6 +446,7 @@ export default function BusinessDashboard() {
               </dl>
             </section>
             <MonthlyExpenses onSaved={() => { load.reload(); setVersion((value) => value + 1); }} />
+            {profile.is_owner ? <TelegramReports /> : null}
             <PeriodComparison key={`compare-${version}`} />
             <SalesChart key={version} />
             <TopSpenders />

@@ -17,10 +17,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -3628,6 +3629,22 @@ class MonthlyExpense(Base):
     other_rial: Mapped[int | None] = mapped_column(BigInteger)
     # Also deduct the plans' per-GB cost of services sold (false: these totals already cover it).
     per_gb_cost: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    updated_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class BusinessReportSetting(Base):
+    """Owner's automatic Telegram business report (one row per kind): on/off and the chosen
+    admins. Each send rechecks the choice and the admin's `business_dashboard.read`."""
+
+    __tablename__ = "business_report_settings"
+    __table_args__ = (
+        CheckConstraint("kind IN ('daily', 'weekly', 'monthly')", name="ck_report_setting_kind"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    kind: Mapped[str] = mapped_column(String(16), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    admin_ids: Mapped[list[UUID]] = mapped_column(ARRAY(Uuid), server_default=text("'{}'::uuid[]"))
     updated_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

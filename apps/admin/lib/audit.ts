@@ -127,6 +127,7 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "fulfillment.approved",
   "fulfillment.released",
   "expense.saved",
+  "report_setting.saved",
 ];
 
 const NOUNS: Record<string, string> = {
@@ -146,6 +147,7 @@ const NOUNS: Record<string, string> = {
   sms_credit: "واریز بدون سفارش",
   fulfillment: "تحویل سفارش پس از تعویض پنل",
   expense: "هزینه‌های ماهانه",
+  report_setting: "ارسال خودکار گزارش فروش در تلگرام",
 };
 
 const VERBS: Record<string, string> = {

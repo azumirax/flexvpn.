@@ -598,6 +598,8 @@ for (const [method, path] of [
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 for (const [method, path] of [["GET", "business/expenses"], ["POST", "business/expenses"]]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
 assert.equal(isAllowedAdminCall("POST", "business/expenses/123e4567-e89b-12d3-a456-426614174000/remove"), false);
+for (const [method, path] of [["GET", "business/report-settings"], ["POST", "business/report-settings"]]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+assert.equal(isAllowedAdminCall("PUT", "business/report-settings"), false);
 // Phase 5-B3 helpers: chart geometry, comparisons, filters, export names and validation.
 {
   const b3 = await import("../lib/b3.ts");
@@ -608,6 +610,11 @@ assert.equal(isAllowedAdminCall("POST", "business/expenses/123e4567-e89b-12d3-a4
   assert.deepEqual(signed.bars, [{ y: 0, h: 90, negative: false }, { y: 90, h: 30, negative: true }, { y: 90, h: 0, negative: false }]);
   assert.equal(b3.cellText({ key: "d", label: "", kind: "date", labels: {} }, "2026-10-11"), new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" }));
   assert.equal(b3.change(0, 0), null);
+  // Profit is compared only with complete cost information on both sides (spec §3.1/§3.2).
+  assert.equal(b3.profitComplete({ missing_expenses: [], zero_cost_orders: 0 }), true);
+  assert.equal(b3.profitComplete({ missing_expenses: [], zero_cost_orders: 1 }), false);
+  assert.equal(b3.profitComplete({ missing_expenses: ["ip_rial"], zero_cost_orders: 0 }), false);
+  assert.match(errorMessage("report_recipient_not_allowed"), /داشبورد کسب‌وکار/);
   // Monthly expenses (spec §3.1): empty = not entered, 0 = real zero, whole tomans only.
   const month = { month: "2026-11-22", label: "1405/09", panels_rial: 400_000_000, servers_rial: 0, traffic_rial: null, ip_rial: null, other_rial: null, per_gb_cost: false, total_rial: 400_000_000, missing: ["traffic_rial", "ip_rial", "other_rial"] };
   const form = b3.expenseForm(month);

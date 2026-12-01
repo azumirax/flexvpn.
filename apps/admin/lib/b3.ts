@@ -37,7 +37,7 @@ export interface Dashboard {
 export interface SeriesPoint {
   key: string; start: string; count: number; net_service_rial: number; discount_rial: number;
   net_revenue_rial: number; net_cogs_rial: number; expenses_rial: number; total_cost_rial: number; net_profit_rial: number;
-  expenses_complete: boolean;
+  expenses_complete: boolean; zero_cost_orders: number;
 }
 export interface Series { granularity: "day" | "month"; timezone: string; points: SeriesPoint[]; generated_at: string }
 export interface TopCustomer {
@@ -91,6 +91,23 @@ export function buildExpenses(form: ExpenseForm): { ok: true; payload: ExpensePa
   }
   return { ok: true, payload };
 }
+
+// Profits are compared only when both periods have every expense entered and no sale with a zero
+// per-GB cost while that cost is deducted (its profit would look too high).
+export function profitComplete(profit: Pick<Profit, "missing_expenses" | "zero_cost_orders">): boolean {
+  return profit.missing_expenses.length === 0 && profit.zero_cost_orders === 0;
+}
+
+// ---------------------------------------------------------------- automatic Telegram reports
+
+export type ReportKind = "daily" | "weekly" | "monthly";
+export interface ReportSetting { kind: ReportKind; enabled: boolean; admin_ids: string[] }
+export interface ReportSettingsView { reports: ReportSetting[]; admins: { admin_id: string; label: string }[] }
+export const REPORT_KINDS: Record<ReportKind, { title: string; when: string }> = {
+  daily: { title: "گزارش روزانه", when: "هر شب ساعت 00:00 به وقت ایران، برای کل روز قبل" },
+  weekly: { title: "گزارش هفتگی", when: "شنبه ساعت 00:00 به وقت ایران، برای کل هفتهٔ قبل (شنبه تا جمعه)" },
+  monthly: { title: "گزارش ماهانه", when: "روز اول هر ماه شمسی ساعت 00:00 به وقت ایران، برای کل ماه قبل" },
+};
 
 export function missingText(keys: readonly ExpenseField[]): string {
   return EXPENSE_FIELDS.filter(([key]) => keys.includes(key)).map(([, text]) => text).join("، ");

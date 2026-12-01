@@ -302,6 +302,11 @@ class AiogramSender:
         )
 
         markup = _markup(item.buttons)
+        if item.html:  # built as escaped HTML by the backend (business reports)
+            message = await bot.send_message(
+                chat_id, item.text, parse_mode="HTML", reply_markup=markup
+            )
+            return message.message_id
         # Template values are never interpreted as Telegram markup: the text is sent plain, or
         # fully escaped with only mapped Premium emoji added.
         premium = premium_plain(item.text)

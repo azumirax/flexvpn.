@@ -711,6 +711,92 @@ def dashboard(session: Session) -> Dashboard:
     )
 
 
+# ------------------------------------------------------------------ scheduled report extras
+
+
+def new_customers(session: Session, start: datetime, end: datetime) -> int:
+    """Customers who started the bot in [start, end) (same base as `registered`)."""
+    return _int(
+        session.scalar(
+            select(func.count())
+            .select_from(TelegramIdentity)
+            .join(User, User.id == TelegramIdentity.user_id)
+            .where(
+                User.is_active.is_(True),
+                TelegramIdentity.created_at >= start,
+                TelegramIdentity.created_at < end,
+            )
+        )
+    )
+
+
+def product_sales(
+    session: Session, start: datetime, end: datetime, limit: int
+) -> tuple[list[tuple[str, int, int]], int]:
+    """(name, sales, net service rial) of the best-selling products by sales count, and the
+    traffic sold (new bytes of every settled order) in [start, end)."""
+    rows = session.execute(
+        select(
+            Product.name,
+            func.count(),
+            func.coalesce(func.sum(ServiceOrder.service_amount_rial), 0),
+        )
+        .select_from(OrderSettlement)
+        .join(ServiceOrder, ServiceOrder.id == OrderSettlement.order_id)
+        .join(Product, Product.id == ServiceOrder.product_id)
+        .where(_settled_window(start, end))
+        .group_by(Product.id, Product.name)
+        .order_by(
+            func.count().desc(), func.sum(ServiceOrder.service_amount_rial).desc(), Product.id
+        )
+        .limit(limit)
+    ).all()
+    traffic = session.scalar(
+        select(func.coalesce(func.sum(ServiceOrder.traffic_bytes), 0))
+        .select_from(OrderSettlement)
+        .join(ServiceOrder, ServiceOrder.id == OrderSettlement.order_id)
+        .where(_settled_window(start, end))
+    )
+    return [(name, _int(count), _int(net)) for name, count, net in rows], _int(traffic)
+
+
+def best_sales_day(session: Session, start: datetime, end: datetime) -> tuple[date, int] | None:
+    """Tehran day with the highest sales after discount in [start, end); None without sales."""
+    day = cast(func.timezone("Asia/Tehran", OrderSettlement.created_at), Date)
+    total = func.sum(ServiceOrder.service_amount_rial)
+    row = session.execute(
+        select(day, total)
+        .join(ServiceOrder, ServiceOrder.id == OrderSettlement.order_id)
+        .where(_settled_window(start, end))
+        .group_by(day)
+        .order_by(total.desc(), day)
+        .limit(1)
+    ).first()
+    return (cast_date(row[0]), _int(row[1])) if row and _int(row[1]) > 0 else None
+
+
+def open_problems(session: Session) -> dict[str, int]:
+    """Order and refund problems still open now (counts only, capped like Mission Control)."""
+    from flexvpn.models import PaidFulfillment
+
+    def count(where: ColumnElement[bool], identity: Any) -> int:
+        bounded = select(identity).where(where).limit(1000).subquery()
+        return _int(session.scalar(select(func.count()).select_from(bounded)))
+
+    return {
+        "refunds_pending_review": count(RefundCase.state == "PENDING_REVIEW", RefundCase.id),
+        "refunds_payout_pending": count(RefundCase.state == "BANK_PAYOUT_PENDING", RefundCase.id),
+        "fulfillment_problem": count(
+            and_(
+                PaidFulfillment.state.in_(("pending", "manual_review")),
+                (PaidFulfillment.state == "manual_review")
+                | PaidFulfillment.first_problem_at.is_not(None),
+            ),
+            PaidFulfillment.order_id,
+        ),
+    }
+
+
 class SeriesPoint(BaseModel):
     key: str
     start: datetime
@@ -724,6 +810,8 @@ class SeriesPoint(BaseModel):
     net_profit_rial: int
     # All five expense fields entered for the month(s) of this point.
     expenses_complete: bool
+    # Sales without a per-GB cost while it is deducted: the profit may look too high.
+    zero_cost_orders: int
 
 
 class Series(BaseModel):
@@ -801,6 +889,7 @@ def sales_series(session: Session, granularity: Literal["day", "month"], length:
                 total_cost_rial=profit.total_cost_rial,
                 net_profit_rial=profit.net_profit_rial,
                 expenses_complete=components["expenses_entered"] > 0,
+                zero_cost_orders=components["zero_cost_orders"],
             )
         )
     return Series(granularity=granularity, timezone="Asia/Tehran", points=points, generated_at=at)
@@ -1264,6 +1353,7 @@ def _profit_statement(session: Session, filters: ReportFilters) -> Rows:
             total("expenses"),
             net,
             total("expenses_entered") > 0,
+            total("zero_cost_orders"),
         )
         .where(filters.window(parts.c.at))
         .group_by(day)
@@ -1350,6 +1440,7 @@ PROFIT_COLUMNS = (
     Column("expenses_rial", "سهم تقریبی هزینه‌های ماهانهٔ ثبت‌شده (ریال)", "money"),
     Column("net_profit_rial", "سود براساس هزینه‌های ثبت‌شده (ریال)", "money"),
     Column("expenses_complete", "همهٔ هزینه‌های ماه وارد شده", "bool"),
+    Column("zero_cost_orders", "فروش بدون هزینهٔ هر گیگ (صفر ثبت شده)", "int"),
 )
 
 EXPENSE_COLUMNS = (
