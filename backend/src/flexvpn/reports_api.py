@@ -3,23 +3,25 @@
 Every endpoint re-reads the actor's permissions; aggregates need `business_dashboard.read`
 and each report family keeps its own read permission(s) with GLOBAL scope. Reads never write
 or trigger any financial/provider effect; only an export appends its audited intent record.
+Business expenses (spec §3, 2026-12-01) are read with `business_dashboard.read` and recorded
+with `pricing.manage` as well; they feed the profit statement only and never post to the ledger.
 """
 
 from collections.abc import Iterator
-from datetime import date
-from typing import Annotated, Literal
+from datetime import date, timedelta
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from flexvpn import business_reports as reports
 from flexvpn.access import PermissionCode, Scope, permission_scope
 from flexvpn.admin_auth import CurrentAdmin
-from flexvpn.admin_management_api import Database
+from flexvpn.admin_management_api import Database, Reference
 from flexvpn.admin_sessions import (
     AuthenticatedAdmin,
     AuthenticationRequired,
@@ -27,7 +29,8 @@ from flexvpn.admin_sessions import (
     require_admin_permission,
 )
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
-from flexvpn.models import ReportExport
+from flexvpn.idempotency import Outcome, execute_once
+from flexvpn.models import BusinessExpense, Product, ProviderConnection, ReportExport
 from flexvpn.report_export import csv_stream, xlsx_stream
 
 router = APIRouter(prefix="/admin", tags=["business reports"])
@@ -68,6 +71,255 @@ def top_customers(
     result = reports.top_customers(session, period_key=period, page=page, page_size=page_size)
     profile = permission_scope(session, actor.admin_id, PermissionCode.USERS_READ) is Scope.GLOBAL
     return TopCustomersView(**result.model_dump(), can_open_profile=profile)
+
+
+# ------------------------------------------------------------------ business expenses
+
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=8, max_length=100)]
+MAX_EXPENSE_RIAL = 10**15
+
+
+class ExpenseInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=200)
+    kind: Literal["monthly", "one_time"]
+    # None = the amount is not known yet; the profit of its days is shown as uncertain.
+    amount_rial: int | None = Field(default=None, gt=0, le=MAX_EXPENSE_RIAL, strict=True)
+    starts_on: date | None = None  # default: today (Tehran)
+    ends_on: date | None = None
+    provider_connection_id: UUID | None = None
+    product_id: UUID | None = None
+    server_name: str | None = Field(default=None, max_length=200)
+    includes_traffic: bool = False
+    note: str | None = Field(default=None, max_length=1000)
+    # Edit only: a monthly amount, link or traffic change counts from this day; earlier days keep
+    # their figures. On or before the start date the expense is corrected in place.
+    effective_from: date | None = None
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        self.server_name = self.server_name or None
+        self.note = self.note or None
+        targets = (self.provider_connection_id, self.product_id, self.server_name)
+        if sum(value is not None for value in targets) > 1:
+            raise ValueError("One link at most: panel, product or server")
+        if self.kind == "one_time" and (self.ends_on or self.includes_traffic):
+            raise ValueError("A one-time expense has no end date or traffic coverage")
+        if self.includes_traffic and self.server_name:
+            raise ValueError("Traffic coverage needs the whole business, a panel or a product")
+        if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
+            raise ValueError("The end date is before the start date")
+        return self
+
+
+class ExpenseView(BaseModel):
+    id: UUID
+    title: str
+    kind: str
+    amount_rial: int | None
+    starts_on: date
+    ends_on: date | None
+    provider_connection_id: UUID | None
+    product_id: UUID | None
+    server_name: str | None
+    target_name: str | None
+    includes_traffic: bool
+    note: str | None
+
+
+class Choice(BaseModel):
+    id: UUID
+    name: str
+
+
+class ExpenseList(BaseModel):
+    items: list[ExpenseView]
+    panels: list[Choice]
+    products: list[Choice]
+    today: date
+    can_manage: bool
+
+
+def _can_manage(session: Session, admin_id: UUID) -> bool:
+    return all(
+        permission_scope(session, admin_id, code) is Scope.GLOBAL
+        for code in (PermissionCode.BUSINESS_DASHBOARD_READ, PermissionCode.PRICING_MANAGE)
+    )
+
+
+def _manager(session: Session, actor: AuthenticatedAdmin) -> UUID:
+    admin_id = current_admin_id(session, actor)
+    if not _can_manage(session, admin_id):
+        raise HTTPException(403, "Admin permission required")
+    return admin_id
+
+
+@router.get("/business/expenses", response_model=ExpenseList)
+def list_expenses(session: Database, actor: CurrentAdmin) -> ExpenseList:
+    require_admin_permission(session, actor, PermissionCode.BUSINESS_DASHBOARD_READ)
+    panels = {row.id: row.name for row in session.scalars(select(ProviderConnection))}
+    products = {row.id: row.name for row in session.scalars(select(Product))}
+    rows = session.scalars(
+        select(BusinessExpense).order_by(
+            BusinessExpense.starts_on.desc(), BusinessExpense.created_at.desc()
+        )
+    )
+    return ExpenseList(
+        items=[
+            ExpenseView(
+                id=row.id,
+                title=row.title,
+                kind=row.kind,
+                amount_rial=row.amount_rial,
+                starts_on=row.starts_on,
+                ends_on=row.ends_on,
+                provider_connection_id=row.provider_connection_id,
+                product_id=row.product_id,
+                server_name=row.server_name,
+                target_name=(
+                    panels.get(row.provider_connection_id) if row.provider_connection_id else None
+                )
+                or (products.get(row.product_id) if row.product_id else None)
+                or row.server_name,
+                includes_traffic=row.includes_traffic,
+                note=row.note,
+            )
+            for row in rows
+        ],
+        panels=[Choice(id=key, name=name) for key, name in panels.items()],
+        products=[Choice(id=key, name=name) for key, name in products.items()],
+        today=reports.local_date(reports.now_at(session)),
+        can_manage=_can_manage(session, current_admin_id(session, actor)),
+    )
+
+
+TERMS = ("amount_rial", "provider_connection_id", "product_id", "server_name", "includes_traffic")
+
+
+def _apply(row: BusinessExpense, data: ExpenseInput, starts_on: date) -> None:
+    for name in (*TERMS, "title", "kind", "ends_on", "note"):
+        setattr(row, name, getattr(data, name))
+    row.starts_on = starts_on
+
+
+def _check_links(session: Session, data: ExpenseInput) -> None:
+    if data.provider_connection_id and not session.get(
+        ProviderConnection, data.provider_connection_id
+    ):
+        raise HTTPException(422, "invalid")
+    if data.product_id and not session.get(Product, data.product_id):
+        raise HTTPException(422, "invalid")
+
+
+def _saved(session: Session, admin_id: UUID, expense_id: UUID) -> Outcome:
+    record_admin_action(
+        session,
+        actor_admin_id=admin_id,
+        action=AuditAction.EXPENSE_SAVED,
+        target_type=AuditTarget.EXPENSE,
+        target_id=expense_id,
+    )
+    return Outcome("business.expense", expense_id)
+
+
+@router.post("/business/expenses", response_model=Reference)
+def create_expense(
+    data: ExpenseInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    admin_id = _manager(session, actor)
+    _check_links(session, data)
+    if data.effective_from is not None:
+        raise HTTPException(422, "invalid")
+
+    def effect() -> Outcome:
+        starts_on = data.starts_on or reports.local_date(reports.now_at(session))
+        if data.ends_on and data.ends_on < starts_on:
+            raise HTTPException(422, "invalid")
+        row = BusinessExpense(created_by_admin_id=admin_id)
+        _apply(row, data, starts_on)
+        session.add(row)
+        session.flush()
+        return _saved(session, admin_id, row.id)
+
+    outcome = execute_once(
+        session,
+        scope=f"business.expense.create.{admin_id}",
+        key=key,
+        request=data.model_dump(mode="json"),
+        effect=effect,
+    )
+    return Reference(id=outcome.result_id)
+
+
+@router.post("/business/expenses/{expense_id}", response_model=Reference)
+def update_expense(
+    expense_id: UUID, data: ExpenseInput, key: Key, session: Database, actor: CurrentAdmin
+) -> Reference:
+    """Title, note and end date change in place. A monthly expense whose terms change from a day
+    after its start is ended the day before and continued by a new row, so the days already
+    reported keep their figures; anything else is a correction in place."""
+    admin_id = _manager(session, actor)
+    _check_links(session, data)
+
+    def effect() -> Outcome:
+        row = session.get(BusinessExpense, expense_id, with_for_update=True)
+        if row is None:
+            raise LookupError("Expense not found")
+        starts_on = data.starts_on or row.starts_on
+        changed = any(getattr(row, name) != getattr(data, name) for name in TERMS)
+        since = data.effective_from
+        split = (
+            since is not None
+            and changed
+            and row.kind == data.kind == "monthly"
+            and row.starts_on < since
+            and (row.ends_on is None or since <= row.ends_on)
+        )
+        if split:
+            assert since is not None
+            if data.ends_on and data.ends_on < since:
+                raise HTTPException(422, "invalid")
+            row.ends_on = since - timedelta(days=1)
+            row.updated_at = reports.now_at(session)
+            row = BusinessExpense(created_by_admin_id=admin_id)
+            _apply(row, data, since)
+            session.add(row)
+        else:
+            if data.ends_on and data.ends_on < starts_on:
+                raise HTTPException(422, "invalid")
+            _apply(row, data, starts_on)
+            row.updated_at = reports.now_at(session)
+        session.flush()
+        return _saved(session, admin_id, row.id)
+
+    outcome = execute_once(
+        session,
+        scope=f"business.expense.update.{admin_id}",
+        key=key,
+        request={"id": str(expense_id), **data.model_dump(mode="json")},
+        effect=effect,
+    )
+    return Reference(id=outcome.result_id)
+
+
+@router.post("/business/expenses/{expense_id}/remove", status_code=204)
+def remove_expense(expense_id: UUID, session: Database, actor: CurrentAdmin) -> None:
+    """Permanent removal of a mistaken entry (one confirmation in the Admin); audited."""
+    admin_id = _manager(session, actor)
+    row = session.get(BusinessExpense, expense_id, with_for_update=True)
+    if row is None:
+        raise LookupError("Expense not found")
+    session.delete(row)
+    record_admin_action(
+        session,
+        actor_admin_id=admin_id,
+        action=AuditAction.EXPENSE_DELETED,
+        target_type=AuditTarget.EXPENSE,
+        target_id=expense_id,
+    )
+
+
+# ------------------------------------------------------------------ reports
 
 
 class ColumnView(BaseModel):

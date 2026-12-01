@@ -126,6 +126,8 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "fulfillment.held",
   "fulfillment.approved",
   "fulfillment.released",
+  "expense.saved",
+  "expense.deleted",
 ];
 
 const NOUNS: Record<string, string> = {
@@ -144,6 +146,7 @@ const NOUNS: Record<string, string> = {
   brand: "برند فروشگاه", bot_profile: "پروفایل تلگرام ربات",
   sms_credit: "واریز بدون سفارش همخوان",
   fulfillment: "تحویل سفارش پس از تعویض پنل",
+  expense: "هزینه",
 };
 
 const VERBS: Record<string, string> = {

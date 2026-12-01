@@ -12,11 +12,14 @@ Definitions (also documented in docs/PHASE5B3_CHECKPOINT.md):
   never rewrite the original sale; top-customer net spend subtracts them.
 - Calendar boundaries are Asia/Tehran days and Jalali months over UTC-stored timestamps.
 
-Net profit follows the owner-approved recognition policy (2026-10-11, PHASE5B3_CHECKPOINT §4):
-revenue at settlement; COGS for the newly purchased bytes from the order's cost snapshot (carried
-renewal bytes are never re-costed); refunds, recovered commissions and never-incurred COGS in the
-refund decision period; grant/expiry credit expense from the ledger; no VAT deduction. It is a
-read-side statement over immutable records and posts nothing.
+Net profit follows the owner-approved recognition policy (2026-10-11, PHASE5B3_CHECKPOINT §4)
+with business expenses (spec §3, 2026-12-01): revenue at settlement; COGS for the newly purchased
+bytes from the order's cost snapshot (carried renewal bytes are never re-costed) unless a monthly
+expense that includes traffic covers the sale; refunds, recovered commissions and never-incurred
+COGS in the refund decision period; grant/bonus/expiry credit expense from the ledger; monthly
+expenses per Tehran day as a share of the Jalali month, one-time expenses on their date; no VAT
+deduction. An unknown expense amount or a sale without any traffic cost marks profit uncertain.
+It is a read-side statement over immutable records and posts nothing.
 """
 
 from collections.abc import Callable, Iterator, Sequence
@@ -34,16 +37,19 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    column,
     exists,
     func,
     literal,
+    or_,
     select,
     true,
     union_all,
+    values,
 )
 from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.elements import ColumnElement
-from sqlalchemy.types import Date, Numeric, Text
+from sqlalchemy.types import Date, DateTime, Numeric, Text
 
 from flexvpn.access import PermissionCode, Scope, permission_scope
 from flexvpn.audit import AuditAction
@@ -51,15 +57,18 @@ from flexvpn.models import (
     Admin,
     AdminAuditLog,
     BroadcastJob,
+    BusinessExpense,
     CustomerBlock,
     JournalEntry,
     JournalLine,
     LedgerAccount,
     OrderFunding,
+    OrderProviderSelection,
     OrderSettlement,
     PaymentAllocation,
     Product,
     ProductInventory,
+    ProviderConnection,
     ProviderOperation,
     ReferralCommission,
     RefundCase,
@@ -156,7 +165,17 @@ class Profit(BaseModel):
     commission_recovered_rial: int
     net_commission_rial: int
     credit_expense_rial: int
+    # Per-GB cost of sales covered by a monthly expense that includes traffic (not deducted).
+    cogs_covered_rial: int
+    fixed_expense_rial: int
+    one_time_expense_rial: int
+    # Everything deducted from net revenue: net COGS, commission, credit and expenses.
+    total_cost_rial: int
     net_profit_rial: int
+    # Profit is certain only when no expense amount is unknown and every sale has a traffic cost.
+    unknown_expense_count: int
+    uncosted_order_count: int
+    certain: bool
 
 
 class Period(BaseModel):
@@ -365,8 +384,13 @@ def customer_counts(session: Session, at: datetime) -> CustomerCounts:
 # Historic decimal GB: the cost-per-GB denominator of every order before P5 Part 3. Each order
 # now carries its own snapshot `traffic_unit_bytes` (10^9 legacy, 2^30 GiB for new versions).
 GB_BYTES = 1_000_000_000
-# Ledger expense accounts for admin/campaign credit grants and their expiry/zeroing reversals.
-CREDIT_EXPENSE_ACCOUNTS = ("admin.wallet_adjustments", "promotions.adjustments")
+# Ledger expense accounts for admin/campaign credit grants, top-up bonus credit and their
+# expiry/zeroing reversals (expiry of any promotional grant posts to promotions.adjustments).
+CREDIT_EXPENSE_ACCOUNTS = (
+    "admin.wallet_adjustments",
+    "promotions.adjustments",
+    "wallet.topup_bonus",
+)
 # A provider operation in these states may have applied the entitlement: its cost stays incurred.
 POSSIBLY_DELIVERED = ("succeeded", "running", "uncertain")
 PROFIT_COMPONENTS = (
@@ -374,11 +398,18 @@ PROFIT_COMPONENTS = (
     "refunds",
     "cogs",
     "cogs_reversed",
+    "cogs_covered",
     "commission",
     "commission_recovered",
     "credit_expense",
+    "fixed_expense",
+    "one_time_expense",
+    # Counts, not money: expense-days with an unknown amount and sales without a traffic cost.
+    "unknown_expense",
+    "uncosted",
 )
-PROFIT_POLICY = "owner_approved_2026_10_11"
+PROFIT_POLICY = "owner_approved_2026_12_01"
+ExpenseRow = tuple[datetime, str, int]
 
 
 def order_cogs(traffic_bytes: int, cost_per_gb_rial: int, unit_bytes: int = GB_BYTES) -> int:
@@ -395,8 +426,94 @@ def _cogs(order: type[ServiceOrder]) -> ColumnElement[Any]:
     return func.div(cast(order.traffic_bytes, Numeric) * order.cost_per_gb_rial + unit / 2, unit)
 
 
-def _profit_parts() -> Any:
-    """(at, component, amount) rows from immutable records; nothing is derived from the catalog."""
+def expense_days(
+    kind: str, amount: int | None, starts_on: date, ends_on: date | None, first: date, last: date
+) -> Iterator[tuple[date, int | None]]:
+    """(Tehran day, amount) of one expense within [first, last]; None = amount unknown.
+
+    A monthly amount is spread over the actual days of each Jalali month (29-31). Day i of a
+    month of D days gets floor(A*(i+1)/D) - floor(A*i/D): exact integer rials whose sum over any
+    run of days telescopes, so a whole month is exactly A and no rounding drifts between periods.
+    """
+    if kind == "one_time":
+        if first <= starts_on <= last:
+            yield starts_on, amount
+        return
+    day = max(first, starts_on)
+    stop = min(last, ends_on) if ends_on is not None else last
+    while day <= stop:
+        month, following = jalali_month_start(day), next_jalali_month(day)
+        length = (following - month).days
+        until = min(stop, following - timedelta(days=1))
+        for i in range((day - month).days, (until - month).days + 1):
+            yield (
+                month + timedelta(days=i),
+                (None if amount is None else amount * (i + 1) // length - amount * i // length),
+            )
+        day = following
+
+
+def now_at(session: Session) -> datetime:
+    at = session.scalar(select(func.now()))
+    assert isinstance(at, datetime)
+    return at
+
+
+def _today(session: Session) -> date:
+    return local_date(now_at(session))
+
+
+def _expenses(session: Session, first: date, last: date) -> tuple[list[ExpenseRow], set[UUID]]:
+    """Per-day expense parts (at Tehran midnight) for [first, last] and the unknown-amount ids.
+
+    Computed on read from the few expense rows: no daily records are stored. Future days never
+    count, so a monthly cost is incurred only for days that have started."""
+    last = min(last, _today(session))
+    if first > last:
+        return [], set()
+    totals: dict[tuple[date, str], int] = {}
+    unknown: set[UUID] = set()
+    for expense in session.scalars(
+        select(BusinessExpense).where(
+            BusinessExpense.starts_on <= last,
+            or_(BusinessExpense.ends_on.is_(None), BusinessExpense.ends_on >= first),
+        )
+    ):
+        component = "fixed_expense" if expense.kind == "monthly" else "one_time_expense"
+        for day, amount in expense_days(
+            expense.kind, expense.amount_rial, expense.starts_on, expense.ends_on, first, last
+        ):
+            if amount is None:
+                unknown.add(expense.id)
+                key, amount = (day, "unknown_expense"), 1
+            else:
+                key = (day, component)
+            totals[key] = totals.get(key, 0) + amount
+    rows = [(local_start(day), name, value) for (day, name), value in sorted(totals.items())]
+    return [row for row in rows if row[2]], unknown
+
+
+def _covered() -> ColumnElement[bool]:
+    """A monthly expense that includes traffic covers this settled sale on its Tehran day (whole
+    business, its product or its panel): its per-GB cost is then not counted a second time.
+    Needs ServiceOrder, OrderSettlement and OrderProviderSelection in the enclosing query."""
+    day = cast(func.timezone("Asia/Tehran", OrderSettlement.created_at), Date)
+    expense = BusinessExpense
+    return exists().where(
+        expense.includes_traffic,
+        expense.starts_on <= day,
+        or_(expense.ends_on.is_(None), expense.ends_on >= day),
+        or_(
+            and_(expense.provider_connection_id.is_(None), expense.product_id.is_(None)),
+            expense.product_id == ServiceOrder.product_id,
+            expense.provider_connection_id == OrderProviderSelection.provider_connection_id,
+        ),
+    )
+
+
+def _profit_parts(expenses: Sequence[ExpenseRow] = ()) -> Any:
+    """(at, component, amount) rows from immutable records plus the given expense parts;
+    nothing is derived from the catalog."""
     approved = RefundCase.state.in_(APPROVED_REFUND)
     possibly_delivered = (
         select(ProviderOperation.id)
@@ -416,21 +533,37 @@ def _profit_parts() -> Any:
         )
 
     settled = OrderSettlement.order_id == ServiceOrder.id
+    selection = OrderProviderSelection.order_id == ServiceOrder.id
     refunded_order = RefundCase.order_id == ServiceOrder.id
-    return union_all(
+    covered = _covered()
+
+    def sale(name: str, amount: Any) -> Select[Any]:
+        return (
+            part(name, OrderSettlement.created_at, amount)
+            .join(ServiceOrder, settled)
+            .outerjoin(OrderProviderSelection, selection)
+        )
+
+    parts = [
         part("revenue", OrderSettlement.created_at, ServiceOrder.service_amount_rial).join(
             ServiceOrder, settled
         ),
-        part("cogs", OrderSettlement.created_at, _cogs(ServiceOrder)).join(ServiceOrder, settled),
+        sale("cogs", _cogs(ServiceOrder)).where(~covered),
+        sale("cogs_covered", _cogs(ServiceOrder)).where(covered),
+        # No per-GB cost and no traffic-inclusive expense: the traffic cost is unknown, not zero.
+        sale("uncosted", literal(1)).where(ServiceOrder.cost_per_gb_rial == 0, ~covered),
         part(
             "refunds",
             RefundCase.decided_at,
             RefundCase.cash_rial + RefundCase.promo_rial + RefundCase.bank_rial,
         ).where(approved),
-        # Cost is reversed only when the records prove the entitlement was never applied.
+        # Cost is reversed only when the records prove the entitlement was never applied, and
+        # only when it was counted (a covered sale had no per-GB cost to reverse).
         part("cogs_reversed", RefundCase.decided_at, _cogs(ServiceOrder))
         .join(ServiceOrder, refunded_order)
-        .where(approved, ~possibly_delivered),
+        .outerjoin(OrderSettlement, settled)
+        .outerjoin(OrderProviderSelection, selection)
+        .where(approved, ~possibly_delivered, ~covered),
         part("commission", ReferralCommission.created_at, ReferralCommission.amount_rial),
         part("commission_recovered", RefundCase.decided_at, RefundEffect.amount_rial)
         .join(RefundCase, RefundCase.id == RefundEffect.refund_id)
@@ -440,13 +573,30 @@ def _profit_parts() -> Any:
         .join(JournalEntry, JournalEntry.id == JournalLine.entry_id)
         .join(LedgerAccount, LedgerAccount.id == JournalLine.account_id)
         .where(JournalEntry.status == "posted", LedgerAccount.code.in_(CREDIT_EXPENSE_ACCOUNTS)),
-    ).subquery("profit_parts")
+    ]
+    if expenses:
+        rows = values(
+            column("at", DateTime(timezone=True)),
+            column("component", Text),
+            column("amount", Numeric),
+            name="expense_parts",
+        ).data(list(expenses))
+        parts.append(select(rows.c.at, rows.c.component, cast(rows.c.amount, Numeric)))
+    return union_all(*parts).subquery("profit_parts")
 
 
-def _profit(values: dict[str, int]) -> Profit:
+def _profit(values: dict[str, int], unknown_expenses: int | None = None) -> Profit:
     net_revenue = values["revenue"] - values["refunds"]
     net_cogs = values["cogs"] - values["cogs_reversed"]
     net_commission = values["commission"] - values["commission_recovered"]
+    total_cost = (
+        net_cogs
+        + net_commission
+        + values["credit_expense"]
+        + values["fixed_expense"]
+        + values["one_time_expense"]
+    )
+    unknown = values["unknown_expense"] if unknown_expenses is None else unknown_expenses
     return Profit(
         recognized_revenue_rial=values["revenue"],
         refunds_rial=values["refunds"],
@@ -458,12 +608,28 @@ def _profit(values: dict[str, int]) -> Profit:
         commission_recovered_rial=values["commission_recovered"],
         net_commission_rial=net_commission,
         credit_expense_rial=values["credit_expense"],
-        net_profit_rial=net_revenue - net_cogs - net_commission - values["credit_expense"],
+        cogs_covered_rial=values["cogs_covered"],
+        fixed_expense_rial=values["fixed_expense"],
+        one_time_expense_rial=values["one_time_expense"],
+        total_cost_rial=total_cost,
+        net_profit_rial=net_revenue - total_cost,
+        unknown_expense_count=unknown,
+        uncosted_order_count=values["uncosted"],
+        certain=unknown == 0 and values["uncosted"] == 0,
     )
 
 
+def _day_span(start: datetime, end: datetime) -> tuple[date, date]:
+    """Tehran days whose midnight falls in [start, end): the days an expense counts for."""
+    first = local_date(start)
+    if local_start(first) < start:
+        first += timedelta(days=1)
+    return first, local_date(end - timedelta(microseconds=1))
+
+
 def profit_totals(session: Session, start: datetime, end: datetime) -> Profit:
-    parts = _profit_parts()
+    expenses, unknown = _expenses(session, *_day_span(start, end))
+    parts = _profit_parts(expenses)
     row = session.execute(
         select(
             *(
@@ -472,16 +638,18 @@ def profit_totals(session: Session, start: datetime, end: datetime) -> Profit:
             )
         ).where(parts.c.at >= start, parts.c.at < end)
     ).one()
-    return _profit({name: _int(value) for name, value in zip(PROFIT_COMPONENTS, row, strict=True)})
+    totals = {name: _int(value) for name, value in zip(PROFIT_COMPONENTS, row, strict=True)}
+    return _profit(totals, len(unknown))
 
 
-def daily_profit(session: Session, since: datetime) -> dict[date, dict[str, int]]:
-    parts = _profit_parts()
+def daily_profit(session: Session, first: date) -> dict[date, dict[str, int]]:
+    expenses, _ = _expenses(session, first, _today(session))
+    parts = _profit_parts(expenses)
     day = cast(func.timezone("Asia/Tehran", parts.c.at), Date)
     result: dict[date, dict[str, int]] = {}
     for when, component, amount in session.execute(
         select(day, parts.c.component, func.sum(parts.c.amount))
-        .where(parts.c.at >= since)
+        .where(parts.c.at >= local_start(first))
         .group_by(day, parts.c.component)
     ).tuples():
         result.setdefault(when, dict.fromkeys(PROFIT_COMPONENTS, 0))[component] = _int(amount)
@@ -541,8 +709,11 @@ class SeriesPoint(BaseModel):
     count: int
     net_service_rial: int
     discount_rial: int
+    net_revenue_rial: int
     net_cogs_rial: int
+    total_cost_rial: int
     net_profit_rial: int
+    certain: bool
 
 
 class Series(BaseModel):
@@ -581,7 +752,7 @@ def sales_series(session: Session, granularity: Literal["day", "month"], length:
             .group_by(local_day)
         ).tuples()
     }
-    profits = daily_profit(session, local_start(first))
+    profits = daily_profit(session, first)
     points = []
     for index, start in enumerate(starts):
         end = starts[index + 1] if index + 1 < len(starts) else today + timedelta(days=1)
@@ -604,8 +775,11 @@ def sales_series(session: Session, granularity: Literal["day", "month"], length:
                 count=totals[0],
                 net_service_rial=totals[1],
                 discount_rial=totals[2],
+                net_revenue_rial=profit.net_revenue_rial,
                 net_cogs_rial=profit.net_cogs_rial,
+                total_cost_rial=profit.total_cost_rial,
                 net_profit_rial=profit.net_profit_rial,
+                certain=profit.certain,
             )
         )
     return Series(granularity=granularity, timezone="Asia/Tehran", points=points, generated_at=at)
@@ -747,7 +921,7 @@ class ReportSpec:
     # Every listed permission must be held with GLOBAL scope (reports are never object-scoped).
     permissions: tuple[PermissionCode, ...]
     columns: tuple[Column, ...]
-    build: Callable[[ReportFilters], Rows]
+    build: Callable[[Session, ReportFilters], Rows]
     kinds: frozenset[str] = frozenset()
     states: frozenset[str] = frozenset()
     date_note: str = ""
@@ -777,7 +951,7 @@ TICKET_PRIORITY = {"normal": "عادی", "high": "فوری"}
 AUDIENCE = {"all": "همه", "buyers": "خریداران"}
 
 
-def _sales(filters: ReportFilters) -> Rows:
+def _sales(session: Session, filters: ReportFilters) -> Rows:
     buyer = aliased(TelegramIdentity)
     refund = aliased(RefundCase)
     query = (
@@ -815,7 +989,7 @@ def _sales(filters: ReportFilters) -> Rows:
     return query
 
 
-def _customers(filters: ReportFilters) -> Rows:
+def _customers(session: Session, filters: ReportFilters) -> Rows:
     refunds = _refunded_by_order().subquery()
     spend = (
         select(
@@ -857,7 +1031,7 @@ def _customers(filters: ReportFilters) -> Rows:
     return query
 
 
-def _refunds(filters: ReportFilters) -> Rows:
+def _refunds(session: Session, filters: ReportFilters) -> Rows:
     query = (
         select(
             RefundCase.created_at,
@@ -880,7 +1054,7 @@ def _refunds(filters: ReportFilters) -> Rows:
     return query
 
 
-def _commissions(filters: ReportFilters) -> Rows:
+def _commissions(session: Session, filters: ReportFilters) -> Rows:
     recovered = (
         select(func.coalesce(func.sum(RefundEffect.amount_rial), 0))
         .join(RefundCase, RefundCase.id == RefundEffect.refund_id)
@@ -915,7 +1089,7 @@ def _commissions(filters: ReportFilters) -> Rows:
     )
 
 
-def _ledger(filters: ReportFilters) -> Rows:
+def _ledger(session: Session, filters: ReportFilters) -> Rows:
     debit = func.coalesce(
         select(func.sum(JournalLine.amount_rials))
         .where(JournalLine.entry_id == JournalEntry.id, JournalLine.side == "debit")
@@ -952,7 +1126,7 @@ def _ledger(filters: ReportFilters) -> Rows:
     return query
 
 
-def _services(filters: ReportFilters) -> Rows:
+def _services(session: Session, filters: ReportFilters) -> Rows:
     restricted = (
         select(SubscriptionRestriction.reason)
         .where(SubscriptionRestriction.subscription_id == Subscription.id)
@@ -980,7 +1154,7 @@ def _services(filters: ReportFilters) -> Rows:
     return query
 
 
-def _inventory(filters: ReportFilters) -> Rows:
+def _inventory(session: Session, filters: ReportFilters) -> Rows:
     return (
         select(
             Product.name,
@@ -995,7 +1169,7 @@ def _inventory(filters: ReportFilters) -> Rows:
     )
 
 
-def _tickets(filters: ReportFilters) -> Rows:
+def _tickets(session: Session, filters: ReportFilters) -> Rows:
     # No customer identity or message content: the support report is operational only.
     query = (
         select(
@@ -1019,7 +1193,7 @@ def _tickets(filters: ReportFilters) -> Rows:
     return query
 
 
-def _broadcasts(filters: ReportFilters) -> Rows:
+def _broadcasts(session: Session, filters: ReportFilters) -> Rows:
     return (
         select(
             BroadcastJob.created_at,
@@ -1033,8 +1207,12 @@ def _broadcasts(filters: ReportFilters) -> Rows:
     )
 
 
-def _profit_statement(filters: ReportFilters) -> Rows:
-    parts = _profit_parts()
+def _profit_statement(session: Session, filters: ReportFilters) -> Rows:
+    first = filters.date_from or session.scalar(select(func.min(BusinessExpense.starts_on)))
+    expenses, _ = (
+        _expenses(session, first, filters.date_to or _today(session)) if first else ([], set())
+    )
+    parts = _profit_parts(expenses)
     day = cast(func.timezone("Asia/Tehran", parts.c.at), Date)
 
     def total(name: str) -> ColumnElement[Any]:
@@ -1048,6 +1226,8 @@ def _profit_statement(filters: ReportFilters) -> Rows:
         - total("commission")
         + total("commission_recovered")
         - total("credit_expense")
+        - total("fixed_expense")
+        - total("one_time_expense")
     )
     return (
         select(
@@ -1056,10 +1236,16 @@ def _profit_statement(filters: ReportFilters) -> Rows:
             total("refunds"),
             total("cogs"),
             total("cogs_reversed"),
+            total("cogs_covered"),
             total("commission"),
             total("commission_recovered"),
             total("credit_expense"),
+            total("fixed_expense"),
+            total("one_time_expense"),
             net,
+            total("unknown_expense"),
+            total("uncosted"),
+            and_(total("unknown_expense") == 0, total("uncosted") == 0),
         )
         .where(filters.window(parts.c.at))
         .group_by(day)
@@ -1067,7 +1253,43 @@ def _profit_statement(filters: ReportFilters) -> Rows:
     )
 
 
-def _audit(filters: ReportFilters) -> Rows:
+EXPENSE_KIND = {"monthly": "ماهانه", "one_time": "یک‌باره"}
+
+
+def _expense_list(session: Session, filters: ReportFilters) -> Rows:
+    expense = BusinessExpense
+    # Expenses that count in the chosen days: a monthly one overlaps them, a one-time one is in.
+    last_day = func.coalesce(
+        expense.ends_on, case((expense.kind == "one_time", expense.starts_on), else_=date.max)
+    )
+    target = func.coalesce(
+        ProviderConnection.name, Product.name, expense.server_name, literal("کل کسب‌وکار")
+    )
+    query = (
+        select(
+            expense.starts_on,
+            expense.ends_on,
+            expense.title,
+            expense.kind,
+            expense.amount_rial,
+            target,
+            expense.includes_traffic,
+            expense.note,
+        )
+        .outerjoin(ProviderConnection, ProviderConnection.id == expense.provider_connection_id)
+        .outerjoin(Product, Product.id == expense.product_id)
+        .order_by(expense.starts_on.desc(), expense.id)
+    )
+    if filters.date_from is not None:
+        query = query.where(last_day >= filters.date_from)
+    if filters.date_to is not None:
+        query = query.where(expense.starts_on <= filters.date_to)
+    if filters.kind:
+        query = query.where(expense.kind == filters.kind)
+    return query
+
+
+def _audit(session: Session, filters: ReportFilters) -> Rows:
     actor = aliased(TelegramIdentity)
     query = (
         select(
@@ -1118,10 +1340,16 @@ PROFIT_COLUMNS = (
     Column("refunds_rial", "بازپرداخت تأییدشده (ریال)", "money"),
     Column("cogs_rial", "هزینهٔ حجم فروخته‌شده (ریال)", "money"),
     Column("cogs_reversed_rial", "برگشت هزینهٔ سرویس تحویل‌نشده (ریال)", "money"),
+    Column("cogs_covered_rial", "هزینهٔ حجمِ داخل هزینهٔ ثابت — کسر نشده (ریال)", "money"),
     Column("commission_rial", "پورسانت معرفی (ریال)", "money"),
     Column("commission_recovered_rial", "پورسانت برگشتی (ریال)", "money"),
-    Column("credit_expense_rial", "هزینهٔ اعتبار هدیه/دستی (ریال)", "money"),
+    Column("credit_expense_rial", "هزینهٔ اعتبار هدیه/پاداش/دستی (ریال)", "money"),
+    Column("fixed_expense_rial", "هزینهٔ ثابت ماهانه — سهم روز (ریال)", "money"),
+    Column("one_time_expense_rial", "هزینهٔ یک‌باره (ریال)", "money"),
     Column("net_profit_rial", "سود خالص (ریال)", "money"),
+    Column("unknown_expenses", "هزینه با مبلغ نامشخص (تعداد)", "int"),
+    Column("uncosted_orders", "فروش بدون هزینهٔ حجم (تعداد)", "int"),
+    Column("certain", "سود قطعی", "bool"),
 )
 
 REPORTS: dict[str, ReportSpec] = {
@@ -1143,6 +1371,24 @@ REPORTS: dict[str, ReportSpec] = {
             PROFIT_COLUMNS,
             _profit_statement,
             date_note="روز شناسایی (تهران)",
+        ),
+        ReportSpec(
+            "expenses",
+            "هزینه‌های ثبت‌شده",
+            (PermissionCode.BUSINESS_DASHBOARD_READ,),
+            (
+                Column("starts_on", "شروع / تاریخ", "date"),
+                Column("ends_on", "پایان", "date"),
+                Column("title", "عنوان", "text"),
+                Column("kind", "نوع", "enum", EXPENSE_KIND),
+                Column("amount_rial", "مبلغ (ریال؛ خالی = نامشخص)", "money"),
+                Column("target", "مربوط به", "text"),
+                Column("includes_traffic", "شامل هزینهٔ ترافیک", "bool"),
+                Column("note", "توضیح", "text"),
+            ),
+            _expense_list,
+            kinds=frozenset(EXPENSE_KIND),
+            date_note="روزهای هزینه",
         ),
         ReportSpec(
             "customers",
@@ -1345,7 +1591,7 @@ def validate_filters(spec: ReportSpec, filters: ReportFilters) -> None:
 
 
 def count_rows(session: Session, spec: ReportSpec, filters: ReportFilters) -> int:
-    query = spec.build(filters).order_by(None)
+    query = spec.build(session, filters).order_by(None)
     return _int(session.scalar(select(func.count()).select_from(query.subquery())))
 
 
@@ -1354,7 +1600,7 @@ def page_rows(
 ) -> list[dict[str, object]]:
     keys = [column.key for column in spec.columns]
     rows = session.execute(
-        spec.build(filters).limit(page_size).offset((page - 1) * page_size)
+        spec.build(session, filters).limit(page_size).offset((page - 1) * page_size)
     ).all()
     # Aggregated money arrives as exact Decimal; every amount here is a whole rial.
     return [
@@ -1367,7 +1613,9 @@ def stream_rows(
     session: Session, spec: ReportSpec, filters: ReportFilters, *, limit: int
 ) -> Iterator[Sequence[object]]:
     result = session.execute(
-        spec.build(filters).limit(limit).execution_options(yield_per=500, stream_results=True)
+        spec.build(session, filters)
+        .limit(limit)
+        .execution_options(yield_per=500, stream_results=True)
     )
     for row in result:
         yield tuple(row)

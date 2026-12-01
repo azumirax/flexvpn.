@@ -141,7 +141,7 @@ def test_purchase_discount_mixed_funding_commission_refund_and_credit(
     assert profit["net_profit_rial"] == revenue - (PRICE - DISCOUNT) - 2 * cogs - 50_000 - 100_000
     assert body["profit"] == {
         "available": True,
-        "policy": "owner_approved_2026_10_11",
+        "policy": "owner_approved_2026_12_01",
         "vat_applied": False,
         "promotional_liability_rial": 0,  # the granted credit was spent on order A
     }

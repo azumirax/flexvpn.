@@ -140,6 +140,8 @@ class AuditAction(StrEnum):
     TRIAL_POLICY_UPDATED = "trial_policy.updated"
     TRIAL_ISSUED = "trial.issued"
     SUBSCRIPTION_DISABLE_REQUESTED = "subscription.disable_requested"
+    EXPENSE_SAVED = "expense.saved"
+    EXPENSE_DELETED = "expense.deleted"
 
 
 class AuditTarget(StrEnum):
@@ -189,6 +191,7 @@ class AuditTarget(StrEnum):
     TRIAL_POLICY = "trial_policy"
     TRIAL_GRANT = "trial_grant"
     SUBSCRIPTION = "subscription"
+    EXPENSE = "expense"
 
 
 def record_admin_action(

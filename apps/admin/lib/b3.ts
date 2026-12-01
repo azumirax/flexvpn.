@@ -1,7 +1,7 @@
 // Phase 5-B3 presentation helpers: business dashboard, reports, backups, settings and content.
 // Values come from the backend; nothing here computes money that the server did not return.
 
-import { formatTomanExact } from "./money.ts";
+import { formatTomanExact, rialsToToman, tomanToRials } from "./money.ts";
 
 // ---------------------------------------------------------------- business dashboard
 
@@ -19,7 +19,9 @@ export interface Profit {
   recognized_revenue_rial: number; refunds_rial: number; net_revenue_rial: number;
   cogs_rial: number; cogs_reversed_rial: number; net_cogs_rial: number;
   commission_rial: number; commission_recovered_rial: number; net_commission_rial: number;
-  credit_expense_rial: number; net_profit_rial: number;
+  credit_expense_rial: number; cogs_covered_rial: number; fixed_expense_rial: number; one_time_expense_rial: number;
+  total_cost_rial: number; net_profit_rial: number;
+  unknown_expense_count: number; uncosted_order_count: number; certain: boolean;
 }
 export interface Period {
   start: string; end: string; label: string;
@@ -33,7 +35,10 @@ export interface Dashboard {
   latest_settlement_at: string | null;
   profit: { available: boolean; policy: string; vat_applied: boolean; promotional_liability_rial: number };
 }
-export interface SeriesPoint { key: string; start: string; count: number; net_service_rial: number; discount_rial: number; net_cogs_rial: number; net_profit_rial: number }
+export interface SeriesPoint {
+  key: string; start: string; count: number; net_service_rial: number; discount_rial: number;
+  net_revenue_rial: number; net_cogs_rial: number; total_cost_rial: number; net_profit_rial: number; certain: boolean;
+}
 export interface Series { granularity: "day" | "month"; timezone: string; points: SeriesPoint[]; generated_at: string }
 export interface TopCustomer {
   rank: number; user_id: string; telegram_id: number | null; username: string | null; orders: number;
@@ -48,6 +53,94 @@ export const TOP_PERIODS: readonly { key: "all" | "month" | "30d"; label: string
 ];
 
 export const toman = (rials: number): string => formatTomanExact(rials);
+
+// Why a period's profit is not final: unknown costs are never counted as zero.
+export function uncertainty(profit: Pick<Profit, "unknown_expense_count" | "uncosted_order_count">): string | null {
+  const parts: string[] = [];
+  if (profit.unknown_expense_count) parts.push(`مبلغ ${profit.unknown_expense_count.toLocaleString("fa-IR-u-nu-latn")} هزینه هنوز مشخص نیست`);
+  if (profit.uncosted_order_count) parts.push(`${profit.uncosted_order_count.toLocaleString("fa-IR-u-nu-latn")} فروش هزینهٔ حجم ندارد (نه در پلن و نه در هزینهٔ ثابت پنل)`);
+  return parts.length ? `سود این دوره قطعی نیست: ${parts.join(" · ")}.` : null;
+}
+
+// ---------------------------------------------------------------- business expenses
+
+export interface Expense {
+  id: string; title: string; kind: "monthly" | "one_time"; amount_rial: number | null;
+  starts_on: string; ends_on: string | null; provider_connection_id: string | null; product_id: string | null;
+  server_name: string | null; target_name: string | null; includes_traffic: boolean; note: string | null;
+}
+export interface ExpenseList {
+  items: Expense[]; panels: { id: string; name: string }[]; products: { id: string; name: string }[];
+  today: string; can_manage: boolean;
+}
+export type ExpenseLink = "business" | "panel" | "product" | "server";
+export interface ExpenseForm {
+  title: string; kind: "monthly" | "one_time"; amountToman: string; unknownAmount: boolean;
+  startsOn: string; endsOn: string; link: ExpenseLink; panelId: string; productId: string; serverName: string;
+  includesTraffic: boolean; note: string; effectiveFrom: string;
+}
+export const EXPENSE_KINDS = { monthly: "ماهانه", one_time: "یک‌باره" } as const;
+export const EXPENSE_LINKS: Record<ExpenseLink, string> = { business: "کل کسب‌وکار", panel: "یک پنل", product: "یک محصول", server: "یک سرور" };
+
+// Jalali day for a YYYY-MM-DD date (the backend's Tehran day).
+export function dayText(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.valueOf()) ? "—" : date.toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" });
+}
+
+export function expenseForm(today: string, expense?: Expense): ExpenseForm {
+  if (!expense) {
+    return {
+      title: "", kind: "monthly", amountToman: "", unknownAmount: false, startsOn: today, endsOn: "", link: "business",
+      panelId: "", productId: "", serverName: "", includesTraffic: false, note: "", effectiveFrom: today,
+    };
+  }
+  const link: ExpenseLink = expense.provider_connection_id ? "panel" : expense.product_id ? "product" : expense.server_name ? "server" : "business";
+  return {
+    title: expense.title, kind: expense.kind,
+    amountToman: expense.amount_rial === null ? "" : String(rialsToToman(expense.amount_rial)),
+    unknownAmount: expense.amount_rial === null, startsOn: expense.starts_on, endsOn: expense.ends_on ?? "", link,
+    panelId: expense.provider_connection_id ?? "", productId: expense.product_id ?? "", serverName: expense.server_name ?? "",
+    includesTraffic: expense.includes_traffic, note: expense.note ?? "",
+    // A change to a cost already counted applies from today unless the admin picks its start (a correction).
+    effectiveFrom: expense.starts_on < today ? today : expense.starts_on,
+  };
+}
+
+export interface ExpensePayload {
+  title: string; kind: "monthly" | "one_time"; amount_rial: number | null; starts_on: string; ends_on: string | null;
+  provider_connection_id: string | null; product_id: string | null; server_name: string | null;
+  includes_traffic: boolean; note: string | null; effective_from?: string;
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+export function buildExpense(form: ExpenseForm, editing: boolean): { ok: true; payload: ExpensePayload } | { ok: false; error: string } {
+  const title = form.title.trim();
+  if (!title || title.length > 200) return { ok: false, error: "عنوان هزینه را بنویسید (حداکثر 200 حرف)." };
+  const amount = form.unknownAmount ? null : tomanToRials(form.amountToman);
+  if (!form.unknownAmount && amount === null) return { ok: false, error: "مبلغ را به تومان و بدون اعشار بنویسید، یا «مبلغ هنوز مشخص نیست» را بزنید." };
+  if (!ISO_DAY.test(form.startsOn)) return { ok: false, error: form.kind === "monthly" ? "تاریخ شروع را انتخاب کنید." : "تاریخ هزینه را انتخاب کنید." };
+  const endsOn = form.kind === "monthly" && form.endsOn ? form.endsOn : null;
+  if (endsOn && (!ISO_DAY.test(endsOn) || endsOn < form.startsOn)) return { ok: false, error: "تاریخ پایان باید بعد از تاریخ شروع باشد." };
+  const serverName = form.link === "server" ? form.serverName.trim() : "";
+  if (form.link === "server" && !serverName) return { ok: false, error: "نام سرور را بنویسید." };
+  if (form.link === "panel" && !form.panelId) return { ok: false, error: "پنل را انتخاب کنید." };
+  if (form.link === "product" && !form.productId) return { ok: false, error: "محصول را انتخاب کنید." };
+  const note = form.note.trim() || null;
+  if (note && note.length > 1000) return { ok: false, error: "توضیح حداکثر 1000 حرف است." };
+  const payload: ExpensePayload = {
+    title, kind: form.kind, amount_rial: amount, starts_on: form.startsOn, ends_on: endsOn,
+    provider_connection_id: form.link === "panel" ? form.panelId : null,
+    product_id: form.link === "product" ? form.productId : null,
+    server_name: serverName || null,
+    includes_traffic: form.kind === "monthly" && form.link !== "server" && form.includesTraffic,
+    note,
+  };
+  if (editing && form.kind === "monthly" && ISO_DAY.test(form.effectiveFrom)) payload.effective_from = form.effectiveFrom;
+  return { ok: true, payload };
+}
 
 // Signed change vs a comparison period; null when there is nothing meaningful to compare.
 export function change(current: number, previous: number): { text: string; tone: "good" | "bad" | "neutral" } | null {

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -3601,6 +3602,53 @@ class ReportExport(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class BusinessExpense(Base):
+    """Owner-entered operating cost (spec §3, 2026-12-01). Read by the profit statement only;
+    never a ledger posting. A monthly cost counts per Tehran day as a share of its Jalali month;
+    a one-time cost on its date. NULL amount = not known yet: profit is shown as uncertain."""
+
+    __tablename__ = "business_expenses"
+    __table_args__ = (
+        CheckConstraint("length(trim(title)) BETWEEN 1 AND 200", name="ck_expense_title"),
+        CheckConstraint("kind IN ('monthly','one_time')", name="ck_expense_kind"),
+        CheckConstraint("amount_rial IS NULL OR amount_rial > 0", name="ck_expense_amount"),
+        CheckConstraint(
+            "ends_on IS NULL OR (kind = 'monthly' AND ends_on >= starts_on)",
+            name="ck_expense_dates",
+        ),
+        CheckConstraint(
+            "num_nonnulls(provider_connection_id, product_id, server_name) <= 1",
+            name="ck_expense_target",
+        ),
+        CheckConstraint(
+            "server_name IS NULL OR length(trim(server_name)) BETWEEN 1 AND 200",
+            name="ck_expense_server",
+        ),
+        # Traffic included in a fixed cost replaces the per-GB cost of the covered sales.
+        CheckConstraint(
+            "NOT includes_traffic OR (kind = 'monthly' AND server_name IS NULL)",
+            name="ck_expense_traffic",
+        ),
+        CheckConstraint("note IS NULL OR length(note) <= 1000", name="ck_expense_note"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    title: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(16))
+    amount_rial: Mapped[int | None] = mapped_column(BigInteger)
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    provider_connection_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("provider_connections.id")
+    )
+    product_id: Mapped[UUID | None] = mapped_column(ForeignKey("products.id"))
+    server_name: Mapped[str | None] = mapped_column(String(200))
+    includes_traffic: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class BackupPolicy(Base):

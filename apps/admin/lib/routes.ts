@@ -74,8 +74,8 @@ export const SUPPORT_READ = "support_tickets.read";
 export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
     path: "/business", title: "داشبورد کسب‌وکار", icon: "chart", group: "business", permissions: ["business_dashboard.read"], order: 5,
-    keywords: ["فروش", "درآمد", "سود", "مشتری برتر", "kpi", "dashboard", "sales"],
-    help: { title: "داشبورد کسب‌وکار", text: "فروش‌های تسویه‌شده با مبلغ ثبت‌شده در سفارش، مشتریان فعال و پرخریدترین مشتریان. سود خالص تا تأیید روش محاسبه توسط مالک نمایش داده نمی‌شود." },
+    keywords: ["فروش", "درآمد", "سود", "زیان", "هزینه", "هزینه پنل", "مشتری برتر", "kpi", "dashboard", "sales", "expense"],
+    help: { title: "داشبورد کسب‌وکار", text: "فروش، درآمد، هزینه‌ها و سود یا زیان هر دوره از رکوردهای قطعی، همراه مقایسهٔ ماه‌ها و ثبت هزینه‌های ماهانه و یک‌باره (پنل، سرور، ترافیک، IP و …). هزینهٔ نامشخص صفر حساب نمی‌شود و سود آن دوره «غیرقطعی» نشان داده می‌شود." },
   },
   {
     path: "/reports", title: "گزارش‌ها و خروجی‌ها", icon: "report", group: "business", permissions: REPORT_PERMISSIONS, order: 6,

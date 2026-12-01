@@ -5,7 +5,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "subscriptions.read": "مشاهدهٔ سرویس‌ها", "subscriptions.manage": "مدیریت سرویس‌ها و ساخت دستی",
   "subscriptions.manual_free": "ساخت رایگان سرویس از ربات تلگرام",
   "catalog.read": "مشاهدهٔ دسته‌ها و پلن‌ها", "catalog.manage": "مدیریت دسته‌ها و پلن‌ها",
-  "pricing.read": "مشاهدهٔ قیمت‌ها", "pricing.manage": "انتشار قیمت و نسخهٔ پلن",
+  "pricing.read": "مشاهدهٔ قیمت‌ها", "pricing.manage": "انتشار قیمت و نسخهٔ پلن، ثبت هزینه‌ها",
   "inventory.read": "مشاهدهٔ موجودی", "inventory.manage": "مدیریت موجودی",
   "providers.read": "مشاهدهٔ سرویس‌دهنده", "providers.manage": "مدیریت سرویس‌دهنده و پروفایل",
   "trials.read": "مشاهدهٔ تست‌ها", "trials.manage": "مدیریت تست‌ها و ریست",
