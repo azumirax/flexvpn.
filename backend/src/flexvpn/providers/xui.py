@@ -28,6 +28,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import hmac
 import ipaddress
 import json
 import re
@@ -241,9 +242,10 @@ def _public_host(hostname: str) -> None:
 
 
 def inbound_fingerprint(tag: str, method: str, server_key: str) -> str:
-    """Stable identity of one inbound; the server key itself never leaves the adapter."""
-    raw = f"xui-inbound:{tag}:{method}:{server_key}".encode()
-    return hashlib.sha256(raw).hexdigest()[:24]
+    """Stable identity of one inbound: HMAC keyed by its random server key, so the key itself
+    never leaves the adapter and a recreated inbound (new key) never matches."""
+    message = f"xui-inbound:{tag}:{method}".encode()
+    return hmac.new(server_key.encode(), message, hashlib.sha256).hexdigest()[:24]
 
 
 def _settings(inbound: _Inbound) -> dict[str, Any]:
@@ -328,6 +330,9 @@ def _state(traffic: _Traffic, observed: datetime) -> XuiClientState:
 
 @dataclass
 class _Session:
+    # The credential this session was opened with (process memory only, like the environment
+    # it comes from); a different one discards the cookie and any login block.
+    credential: str = field(default="", repr=False)
     cookie: str | None = None
     valid_until: float = 0.0
     blocked_until: float = 0.0
@@ -336,7 +341,7 @@ class _Session:
     defaults: tuple[_Defaults, float] | None = None
 
 
-# Per event loop (asyncio locks are loop-bound), per panel URL, account and secret digest.
+# Per event loop (asyncio locks are loop-bound), per panel URL, account and secret slot.
 _SESSIONS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, dict[tuple[str, ...], _Session]]"
 _SESSIONS = weakref.WeakKeyDictionary()
 
@@ -393,12 +398,13 @@ class XuiAdapter:
             raise ProviderError(Code.AUTH_CONFIGURATION) from None
 
     def _session(self, password: str) -> _Session:
-        digest = hashlib.sha256(f"{self._username}\0{password}".encode()).hexdigest()
         loop = asyncio.get_running_loop()
         sessions = _SESSIONS.setdefault(loop, {})
-        return sessions.setdefault(
-            (self._base, self._username, self._secret_ref, digest), _Session()
-        )
+        session = sessions.setdefault((self._base, self._username, self._secret_ref), _Session())
+        if not hmac.compare_digest(session.credential, password):
+            session.credential, session.cookie, session.defaults = password, None, None
+            session.valid_until = session.blocked_until = 0.0
+        return session
 
     @contextlib.asynccontextmanager
     async def _client(self, timeout: httpx.Timeout) -> AsyncIterator[httpx.AsyncClient]:
