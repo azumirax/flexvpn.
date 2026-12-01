@@ -8,8 +8,9 @@ achieved with the simplest sufficient work.
 
 ## Repository map
 - `backend/src/flexvpn/`: Python backend, Telegram bot, API, workers, Alembic migrations.
-- `backend/src/flexvpn/providers/`: provider adapter; read `docs/PASARGUARD_CONTRACT.md` before
-  changing PasarGuard behavior, and do not bypass the adapter boundary.
+- `backend/src/flexvpn/providers/`: provider adapters; read `docs/PASARGUARD_CONTRACT.md` before
+  changing PasarGuard behavior (`docs/XUI_CONTRACT.md` for X-UI), and do not bypass the adapter
+  boundary.
 - `apps/admin/`: Flex OS administration Mini App (Next.js, Persian RTL).
 - `apps/payment/`: payment-only customer Telegram Mini App.
 - `scripts/installer/`: server installer and `flexvpn` manager (English-only).

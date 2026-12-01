@@ -1,0 +1,166 @@
+# 3x-ui v2.8.11 contract (Issue #101, stage A)
+
+VERIFIED CONTRACT: official tag `v2.8.11`, commit
+`52fdf5d4296b4534e25d6221d82ec7d819a9b952` (released 2026-03-04). Source links below point to
+that immutable tree.
+Lab: the official release archive `x-ui-linux-amd64.tar.gz` of that tag (SHA-256
+`0abee91c…0f52`, bundled Xray 26.2.6), run unmodified in a disposable container with synthetic
+data. No owner server, panel or customer data was used. Adapter:
+`backend/src/flexvpn/providers/xui.py`; tests: `backend/tests/test_xui.py`. Stage A adds no
+sales path: nothing in the bot, Flex OS, provisioning or ops calls the adapter yet.
+
+## Authentication and session
+
+| Item | Contract | Source |
+| --- | --- | --- |
+| URL | Every route is under `webBasePath` (e.g. `/abc/`); the configured panel URL is the full HTTPS address including it | `web/web.go` `engine.Group(basePath)` |
+| Login | `POST {base}/login`, form `username`, `password` (`twoFactorCode` unused: no TOTP); always HTTP 200 JSON `{success,msg,obj}` | [index.go#L58](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/controller/index.go#L58) |
+| Session | Cookie `3x-ui` (gin cookie store signed with the panel secret kept in its DB; survives restarts), `Max-Age` = `sessionMaxAge` minutes (default 360) | [web.go#L216](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/web.go#L216) |
+| Expired session | `/panel/api/*` → **HTTP 404, empty body** (`checkAPIAuth`); `/panel/*` with `X-Requested-With: XMLHttpRequest` → HTTP 401 JSON | [api.go#L29](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/controller/api.go#L29), [base.go#L19](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/controller/base.go#L19) |
+| Response | `{"success": bool, "msg": str, "obj": any}` with HTTP 200 also for failures; `msg` is localized text | `web/controller/util.go` |
+
+Security facts: a failed login writes the **submitted password** into the panel log
+([index.go#L80](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/controller/index.go#L80); seen in the lab log). The cookie value carries
+the admin's bcrypt hash (gob-encoded user), so it is a secret. The panel discards Gin's error
+output ([web.go#L179](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/web.go#L179)), so an HTTP 500 leaves no log line.
+
+Adapter: one login per process and credential, cookie only in memory and sent only to the
+panel URL; re-login once after a 404-with-empty-body / 401, then fail; a rejected password is not
+tried again for 300 s (no retry storm, no repeated password in the panel log); a changed
+secret is a new session. TLS is always verified (system trust store; no opt-out).
+
+## Endpoints used (exactly the requests the official web UI sends)
+
+| Operation | Request | Notes |
+| --- | --- | --- |
+| Destination list | `GET /panel/api/inbounds/list` | Whole list incl. every client's JSON; admin choice only, paged locally |
+| One inbound | `GET /panel/api/inbounds/get/{id}` | `settings` (client JSON) as a string; `clientStats` is null here |
+| Usage of one client | `GET /panel/api/inbounds/getClientTraffics/{email}` | `client_traffics` row; `success=false` when unknown |
+| Create | `POST /panel/api/inbounds/addClient`, form `id`, `settings={"clients":[client]}` | [inbound.go#L561](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/service/inbound.go#L561) |
+| Renew, enable, rotate | `POST /panel/api/inbounds/updateClient/{email}`, same form | **replaces the whole client** ([#L767](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/service/inbound.go#L767)); Shadowsocks client id = email |
+| Delete | `POST /panel/api/inbounds/{id}/delClient/{email}` | success even for an unknown id; refused for the last client of an inbound |
+| Subscription settings | `POST /panel/setting/defaultSettings` → `subEnable`, `subURI` | as `inbounds.html` `getDefaultSettings` |
+| Subscription | `GET {subURI}{subId}` on the subscription server, no cookie | plain lines or base64 (`subEncrypt`); 400 `Error!` when no enabled client |
+
+Not used: inbound add/update/delete, `updateClientTraffic`, any reset, `resetAllTraffics`,
+`delDepletedClients`, settings updates, Xray restart, the database, `x-ui` CLI.
+
+## Client fields, units and Shadowsocks rules
+
+Client JSON (from `Inbound.ShadowsocksSettings.Shadowsocks.toJson`, `web/assets/js/model/inbound.js`):
+`method, password, email, limitIp, totalGB, expiryTime, enable, tgId, subId, comment, reset`
+(+ `created_at`, `updated_at` set by the panel).
+
+- `totalGB` is **bytes**; `expiryTime` is **milliseconds**: `>0` absolute, `0` none, **`<0` a
+  waiting duration** that `adjustTraffics` ([#L1068](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/service/inbound.go#L1068)) turns
+  into `now + duration` when the 10 s traffic job first records bytes for the client.
+- The panel round-trips client JSON through float64 maps: quotas and times are kept ≤ 2^53.
+- Email is the panel-wide, case-insensitive unique key (`checkEmailsExistForClients`), so a
+  repeated create with the same email cannot make a second client.
+- `method` per client: the inbound method for legacy ciphers, `""` for 2022 ciphers
+  (`inbound_modal.html`). A legacy client without it makes Xray refuse to start (*all* users
+  down) — reproduced in the lab.
+- Client key: random 32 bytes base64 (16 for `2022-blake3-aes-128-gcm`); subId: 16 of `[a-z0-9]`.
+- `reset` = 0 (no panel auto-renewal; FlexVPN renews only after payment).
+
+Eligible destination (`_eligibility`): protocol `shadowsocks`, inbound enabled, multi-user
+legacy method (`aes-256-gcm`, `chacha20-poly1305`, `chacha20-ietf-poly1305`,
+`xchacha20-ietf-poly1305`), TCP without TLS or `externalProxy`, no inbound-wide quota, expiry or
+`trafficReset`. `2022-blake3-chacha20-poly1305` is single-user (one shared key) and refused;
+other **Shadowsocks-2022 methods are refused (`ss2022_restarts_xray`)** — see bugs. Identity of
+a destination: id + fingerprint (SHA-256 of tag, method, server key). In the lab a deleted and
+re-added inbound got a new id; the fingerprint still refuses any reuse.
+
+## State, renewal, links
+
+- State from `getClientTraffics`: `disabled` (JSON enable false), `limited` (`total>0`,
+  `up+down ≥ total`), `on_hold` (`expiryTime<0`), `expired`, else `active`. v2.8.11 replaces the
+  row's enable with the JSON flag ([#L2027](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/service/inbound.go#L2027)), so depleted and
+  expired clients are derived from counters and times.
+- Renewal sends absolute values decided by `paid_provider_contract` (quota = used + remaining +
+  purchased; validity = the new plan duration; active → absolute expiry, waiting → negative
+  duration) and keeps every other field. `updateClient` never touches `up/down/allTime`.
+  A repeat with the same values sends nothing. A waiting renewal that the traffic job activated
+  meanwhile is accepted when the expiry equals that duration after a moment since the request.
+- Links: subscription = `subURI + subId` (as `inbound_info_modal.html`); config = the single
+  `ss://` line the panel generates, accepted only when its decoded `method:key` is this client's
+  and its port is the inbound's. Several lines, another client's key or an unknown format are
+  not delivered; the subscription link stays deliverable. Fetching it reads only the panel DB
+  (`GetSubs`): no traffic, no validity start (lab: 3 fetches, still `on_hold`, 0 bytes).
+
+## Writes, locking and SQLite
+
+`AddInboundClient`/`UpdateInboundClient` read the inbound **outside** their transaction, edit
+the whole client JSON and save it; the traffic job saves whole `client_traffics` rows and
+rewrites inbound JSON on first use. SQLite runs in `delete` journal mode, 5 s busy timeout.
+Lab: 20 parallel raw `addClient` calls → 10 HTTP 500 (empty), 10 success, **2 "successful"
+clients missing**, 20 usage rows written (12 orphans). Therefore:
+
+- the adapter serializes its writes per panel (one asyncio lock; the ops executor is already the
+  only provider-writing process, cluster-wide advisory lock);
+- any write whose result is unknown (timeout, connection loss, 5xx, `success=false`, non-JSON)
+  is `UNCERTAIN_MUTATION`, never resent; the caller re-runs the same absolute operation, which
+  reads first and verifies by read-back (JSON fields + usage row). Only a session rejection
+  (404 empty / 401, before any handler) is resent after re-login;
+- FlexVPN cannot lock the panel's own job or an admin's manual edit: read-back detects a lost
+  write; an admin changing the ownership comment makes later writes refuse (`CONFLICT`).
+
+## Lab evidence (official v2.8.11 + Xray 26.2.6, real Shadowsocks traffic through an Xray client)
+
+| Check | Result |
+| --- | --- |
+| Create (4 requests, ~20–25 ms), retry with same identity, lost `addClient` reply | one client, verified, no duplicate |
+| First use: 8 MB download | `on_hold` → `active`, expiry = job tick + exact duration (≈1.6–8 s after the connection) |
+| Usage | up/down/allTime recorded; kept on renewal, rotation, enable/disable, panel restart |
+| Active renewal with remaining quota; repeat | absolute quota/expiry set, usage kept; repeat sends no write |
+| Quota exhausted | `limited` after ≤10 s; new connections refused; **overrun** (8.0 MB on a 5 MiB quota) |
+| Renewal of limited / expired | re-enabled / back to On Hold, usage kept; next first use starts the new duration |
+| Disable / enable | new connections refused / restored; subscription returns no config while disabled |
+| Rotation (key + subId) | old config refused, new works, quota/usage/expiry kept |
+| Already open connection after disable or rotation | **kept running** until it ended (no Xray restart) |
+| Delete, repeat delete | client and usage row gone; old config refused; repeat is a no-op |
+| Rejected session, panel restart, wrong password, wrong base path, panel down | 1 re-login; restart keeps session; 1 login then blocked; `not_found`; fails closed, applies once after restart |
+| 20 concurrent adapter creates during traffic + 6 renewals of streaming clients | all present and verified, quotas kept, no `database is locked`, 0.025 s/create |
+| SQLite after all tests and after restart (`integrity_check`, duplicates, JSON vs usage rows) | ok; 0 duplicates, 0 mismatches; only the 12+12 orphans of the raw parallel test |
+
+## Bugs and risks found
+
+| # | Finding | Versions | Effect | FlexVPN handling |
+| --- | --- | --- | --- | --- |
+| 1 | Shadowsocks-2022 user cannot be added live: `Unknown account type: xray.proxy.shadowsocks_2022.ServerConfig` ([api.go#L165](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/xray/api.go#L165)) → panel restarts the whole Xray (≤30 s later) | 2.8.11 lab; **2.9.4 lab: same error** | every create/renew/enable on a 2022 inbound drops all connections of the panel; new client works only after the restart | 2022 inbounds not sellable (owner decision below) |
+| 2 | Issue #4046: after an admin edits an inbound, expired clients work again; the job does not cut them again | 2.8.11 reproduced (Shadowsocks); `UpdateInbound` re-adds every JSON client | free service until Xray restarts (restart restored the cut-off in the lab) | operating rule: after editing a sold inbound, restart Xray; not fixable from the adapter |
+| 3 | Lost updates / orphan usage rows under concurrent client writes | 2.8.11 lab; same code in 2.9.4 | lost clients, partial commits on HTTP 500 | serialized writes, read-back, uncertain → reconcile |
+| 4 | Legacy client without `method` (or a broken client) stops Xray from starting | 2.8.11 lab | full outage at next restart | adapter sends the official field; no panel edits |
+| 5 | Failed login logs the password; cookie holds the password hash | 2.8.11, 2.9.4 source | credential exposure in panel logs | single attempt, 300 s block, cookie memory-only |
+| 6 | Enforcement delay ≤10 s; open connections not cut | 2.8.11 lab (Shadowsocks); #4119 reports it on 2.9.3 VLESS | quota overrun; disabled/rotated users keep an open session | report only (would need an Xray restart) |
+| 7 | GHSA-jm48-m3rr-9hgg (CVE-2026-55477, High 7.2): authenticated admin arbitrary file write via DB import + Xray log path | `v2 ≤ 2.9.4`, no v2 fix; fixed in 3.3.1 | needs panel admin access | restrict the panel's admin URL to trusted IPs (incl. the bot server), never the client or subscription ports; strong unique password; not a fix |
+
+Other reports checked: #4026 (undeletable clients, 2.8.11, no fix, protocol not stated — not
+reproduced), #4119 (2.9.3 VLESS, see 6), #4310 (auto-renew re-enable, 2.9.4/3.x; FlexVPN uses
+`reset=0`), #4112 (`x-ui update` 2.8.11→2.9.2 wiped data; FlexVPN never updates the panel),
+#4414 (3.0.2 bulk Shadowsocks-2022 breaks Xray; not 2.x), #3989/#4040/#4005 (VLESS/Reality/mKCP
+links, not Shadowsocks), #3895 (IP limit, fixed in 2.9.1; FlexVPN sets `limitIp` 0).
+Several advisories published in Sept–Oct 2026 list no version range on the advisory page; their
+effect on 2.8.11 is not established.
+
+## v2.8.11 vs v2.9.4 (tag `v2.9.4`, commit `50603fd43005e45f0cf56585f67708b9c5fb050c`, Xray 26.4.25)
+
+Relevant changes (source diff, 112 commits): `getClientTraffics` keeps the row's enable
+(7f7ae0c, v2.9.1); the job also writes `enable=false` into client JSON for depleted/expired
+clients (so they read as `disabled` and the state mapping above would change — seen in the
+2.9.4 lab); `updateClientTraffic` keeps `allTime`; `delClient` reports an unknown id; O(N)
+traffic merge for large inbounds; SSRF protection; session cookie centralization; optional
+Xray restart on auto-disable. Unchanged: unsynchronized client JSON writes (bug 3), the
+Shadowsocks-2022 live-add failure (bug 1, lab-confirmed), password logging (bug 5),
+GHSA-jm48 (bug 7). The 2.9.4 lab also showed its `inbounds/add` dropping the legacy client
+`method`, breaking Xray the same way (bug 4). Conclusion: no evidence that 2.9.4 is more
+reliable for this use; the target stays 2.8.11 (owner decision required to change it).
+
+## Limits of these tests
+
+Single host, loopback network, synthetic data; one panel and one inbound family; no reverse
+proxy, separate subscription domain or custom paths beyond `webBasePath` (the adapter uses the
+panel-announced `subURI` and rejects non-HTTPS or loopback addresses); no multi-day validity,
+no Xray crash mid-request, no long soak or load test. A passing lab run is not live verification
+on the owner's panel. FlexVPN backups do not include the panel database: back up `x-ui.db`
+separately.

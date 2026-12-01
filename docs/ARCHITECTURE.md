@@ -477,7 +477,8 @@ User-facing documentation: [installation guide](installation/README.md),
 
 Core code (orders, payments, provisioning, Ops) calls the provider through `PasarGuardAdapter`
 (`providers/pasarguard.py`); `providers/base.py` holds the provider-neutral snapshot and error
-types. Issue #101 (X-UI, not started) follows spec §6.6: one shared financial and business
+types. Issue #101 (X-UI) follows spec §6.6; stage A adds only `providers/xui.py` (3x-ui v2.8.11,
+Shadowsocks, [contract](XUI_CONTRACT.md)), not yet called by any sales path: one shared financial and business
 logic; the PasarGuard and X-UI adapters handle only real panel differences; the database
 `CHECK` that allows only `pasarguard` in `provider_connections.provider_type` and the
 new-services index are changed for two provider types; no X-UI snapshot or capability value is

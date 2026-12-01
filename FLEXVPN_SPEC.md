@@ -788,7 +788,8 @@ supersedes the sentences it names elsewhere.
   back. Zeroing a balance keeps its confirmation and reason.
 - **Flex OS** groups related pages on one page with sections (operations, wallet, payments,
   banks, bot content); each section keeps its own permission.
-- **X-UI (Issue #101, not started):** one shared financial and business logic; the PasarGuard
+- **X-UI (Issue #101; stage A: 3x-ui v2.8.11 contract and Shadowsocks adapter only, no sales
+  path, `docs/XUI_CONTRACT.md`):** one shared financial and business logic; the PasarGuard
   and X-UI adapters handle only real panel differences; the PasarGuard-only `CHECK` on
   `provider_connections.provider_type` and the new-services index are changed for two provider
   types; no X-UI snapshot or capability value is invented; destination selection from the
