@@ -236,16 +236,21 @@ def report_settings(session: Database, actor: CurrentAdmin) -> ReportSettingsVie
     """Owner only: which automatic reports are on and which admins receive each."""
     _owner(session, actor)
     rows = {row.kind: row for row in session.scalars(select(BusinessReportSetting))}
+    admins = _report_recipients(session)
+    eligible = {admin.admin_id for admin in admins}
     return ReportSettingsView(
         reports=[
             ReportSettingView(
                 kind=kind,
                 enabled=bool(rows[kind].enabled) if kind in rows else False,
-                admin_ids=list(rows[kind].admin_ids) if kind in rows else [],
+                # A deactivated admin or one without business read no longer counts as chosen.
+                admin_ids=[a for a in rows[kind].admin_ids if a in eligible]
+                if kind in rows
+                else [],
             )
             for kind in KINDS
         ],
-        admins=_report_recipients(session),
+        admins=admins,
     )
 
 
@@ -257,9 +262,18 @@ def save_report_setting(
     Only active admins with `business_dashboard.read` can be chosen; each send checks again."""
     admin_id = _owner(session, actor)
     allowed = {row.admin_id for row in _report_recipients(session)}
+    stored = set(
+        session.scalar(
+            select(BusinessReportSetting.admin_ids).where(BusinessReportSetting.kind == data.kind)
+        )
+        or ()
+    )
     chosen = list(dict.fromkeys(data.admin_ids))
-    if any(item not in allowed for item in chosen):
+    # A newly added admin must be eligible; one already stored who lost access or was
+    # deactivated is simply dropped, so it never blocks a change or turning the report off.
+    if any(item not in allowed and item not in stored for item in chosen):
         raise HTTPException(422, "report_recipient_not_allowed")
+    chosen = [item for item in chosen if item in allowed]
     values = {
         "enabled": data.enabled,
         "admin_ids": chosen,

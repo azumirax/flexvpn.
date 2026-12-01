@@ -42,6 +42,7 @@ from flexvpn.outbox import Claim
 from flexvpn.payment_reasons import reason_label
 from flexvpn.scheduled_reports import EVENTS as REPORT_EVENTS
 from flexvpn.scheduled_reports import chosen as report_chosen
+from flexvpn.scheduled_reports import fresh as report_fresh
 from flexvpn.telegram_bot.formatting import (
     bytes_text,
     expiry_text,
@@ -155,6 +156,8 @@ class Message:
     referral: ReferralBatch | None = None
     # Issue #98: reaction Telegram shows on this notice once it is delivered (None: none).
     reaction: str | None = None
+    # Text already built as Telegram HTML with every value escaped (business reports).
+    html: bool = False
 
 
 @dataclass(frozen=True)
@@ -737,6 +740,8 @@ class AdminNotice:
     render: Callable[..., "Content | None"] | None = None
     # Only admins the owner chose (business reports), rechecked before every send.
     chosen: Callable[[Session, UUID], bool] | None = None
+    # The text is escaped Telegram HTML (bold headings in business reports).
+    html: bool = False
 
     def allowed(self, session: Session, admin_id: UUID) -> bool:
         if self.chosen is not None and not self.chosen(session, admin_id):
@@ -973,9 +978,12 @@ def _ticket_buttons(
 
 
 def _report_text(session: Session, claim: Claim) -> str | None:
-    """Written once per period when queued (scheduled_reports); each admin gets the same text."""
+    """Written once per period when queued (scheduled_reports); each admin gets the same text.
+    None (skip) once the period is older than its late limit, e.g. after a Telegram outage."""
     text = claim.payload.get("text")
-    return text if isinstance(text, str) and text else None
+    if not isinstance(text, str) or not text:
+        return None
+    return text if report_fresh(session, claim.event_type, claim.payload.get("period")) else None
 
 
 def _report_buttons(
@@ -985,7 +993,7 @@ def _report_buttons(
     origin = session.scalar(select(Installation.admin_url))
     if not origin:
         return []
-    return [[("مشاهدهٔ گزارش کامل", f"{origin}/business", "web_app")]]
+    return [[("مشاهده داشبورد مالی", f"{origin}/business", "web_app")]]
 
 
 def _category(value: str) -> str:
@@ -1170,6 +1178,7 @@ for _kind, _event in REPORT_EVENTS.items():
         _report_text,
         _report_buttons,
         chosen=report_chosen(_kind),
+        html=True,
     )
 
 DELIVERABLE_EVENTS = (*CUSTOMER_EVENTS, *ADMIN_EVENTS, "broadcast.deliver")
@@ -1220,7 +1229,7 @@ def content(
         if text is None:
             return None
         rows = notice.buttons(session, claim, admin_id)
-        return Message(text, tuple(tuple(row) for row in rows), claim.event_type)
+        return Message(text, tuple(tuple(row) for row in rows), claim.event_type, html=notice.html)
     if not delivery_allowed(session, user_id):
         return None
     if claim.event_type == "broadcast.deliver":

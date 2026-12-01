@@ -4,6 +4,7 @@ period, no old backlog, owner-chosen recipients rechecked at send, figures from 
 profit statement with incomplete costs never compared."""
 
 import threading
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import jdatetime
@@ -29,7 +30,16 @@ from flexvpn.business_reports import (
 from flexvpn.models import Admin, AdminAuditLog, OutboxEvent
 from flexvpn.notifications import content, recipients
 from flexvpn.outbox import Claim
-from flexvpn.scheduled_reports import _versus, due_period, enqueue_due, last_period, render
+from flexvpn.scheduled_reports import (
+    _change,
+    _toman,
+    due_period,
+    enqueue_due,
+    fa,
+    last_period,
+    problems_text,
+    render,
+)
 
 SATURDAY = date(2026, 11, 28)  # 1405/09/07, a Saturday
 
@@ -73,14 +83,20 @@ def test_midnight_is_asia_tehran_and_old_periods_are_never_sent():
     assert due_period("monthly", local_start(first_azar) + timedelta(days=4)) is None
 
 
-def test_comparison_never_gives_a_misleading_percentage():
-    money = str
-    assert _versus(150, 100, "روز قبل", money) == " (روز قبل: 100، +50٪)"
-    assert _versus(0, 100, "روز قبل", money) == " (روز قبل: 100، −100٪)"
-    assert _versus(5, 0, "روز قبل", money) == " (روز قبل: 0)"
-    assert _versus(-5, -50, "روز قبل", money) == " (روز قبل: -50)"
-    assert _versus(7, 7, "روز قبل", money) == " (روز قبل: بدون تغییر)"
-    assert "٪" not in _versus(1_000_001, 1_000_000, "روز قبل", money)
+def test_persian_numbers_and_notable_changes_only():
+    assert fa(1_250_000) == "۱٬۲۵۰٬۰۰۰" and fa(0) == "۰"
+    assert _toman(1_500_003) == "۱۵۰٬۰۰۰ تومان" and _toman(1_500_005) == "۱۵۰٬۰۰۱ تومان"
+    assert _change(150, 100, "روز قبل") == " — ۵۰٪ بیشتر از روز قبل"
+    assert _change(0, 100, "روز قبل") == " — ۱۰۰٪ کمتر از روز قبل"
+    # No percentage against zero or a loss, for a loss, or for a small change.
+    assert _change(5, 0, "روز قبل") == _change(-5, 50, "روز قبل") == ""
+    assert _change(-5, -50, "روز قبل") == _change(105, 100, "روز قبل") == ""
+    assert problems_text({"refunds_pending_review": 0, "fulfillment_problem": 0}) is None
+    capped = problems_text({"refunds_pending_review": 1000, "fulfillment_problem": 2})
+    assert capped == (
+        "🔴 <b>نیازمند رسیدگی</b>: بازپرداخت منتظر بررسی: ۱٬۰۰۰ مورد یا بیشتر، "
+        "سفارش پرداخت‌شدهٔ تحویل‌نشده: ۲ مورد"
+    )
 
 
 @pytest.mark.integration
@@ -123,14 +139,17 @@ def test_report_text_uses_shared_figures_and_flags_incomplete_costs(engine, data
         text = render(s, costs, "daily", today, end)
         profit = profit_totals(s, local_start(today), local_start(end), costs=costs)
     assert profit.recognized_revenue_rial == 2 * 500_001 and profit.zero_cost_orders == 1
-    assert "🛒 فروش: 2 خرید · 0 تمدید (روز قبل: 0 فروش)" in text
-    assert "سهم تقریبی هزینه‌های ماهانه" in text and "(تقریبی)" in text
-    assert "هزینهٔ سرویس‌های فروخته‌شده (هزینهٔ هر گیگ)" in text  # per-GB cost deducted
-    assert "1 فروش هزینهٔ هر گیگ صفر دارد" in text
+    # Persian digits only (no ASCII digit anywhere), bold key figures, zero parts left out.
+    assert not any(char.isascii() and char.isdigit() for char in text)
+    assert "🛒 فروش: <b>۲</b> خرید" in text and "تمدید" not in text
+    assert "💰 درآمد پس از بازپرداخت: <b>۱۰۰٬۰۰۰ تومان</b>" in text
+    assert "🧾 هزینه‌ها (با سهم تقریبی هزینه‌های ماه): <b>" in text  # the per-GB service cost
+    assert "سود تقریبی: <b>" in text
+    assert "⚠️ ۱ فروش هزینهٔ هر گیگ ندارد" in text
     # No expense entered this month: listed as missing (never zero) and profit not compared.
-    assert "واردنشده و در سود حساب‌نشده" in text and "مقایسه نشد" in text
-    assert "پرفروش‌ترین محصول" in text
-    assert "٪" not in text.split("سود براساس")[-1].split("\n")[0]
+    assert "هزینه‌های واردنشده: پنل‌ها، سرورها، ترافیک اضافه، IP، سایر" in text
+    assert "سود مقایسه نمی‌شود" in text and "٪" not in text
+    assert "🏆 پرفروش‌ترین محصول: «" in text
     # The fixed-cost choice drops the per-GB line and the zero-cost warning.
     _month(
         engine,
@@ -147,6 +166,16 @@ def test_report_text_uses_shared_figures_and_flags_incomplete_costs(engine, data
         text = render(s, load_costs(s), "daily", today, end)
     assert "هزینهٔ هر گیگ" not in text and "واردنشده" not in text
     assert len(text) < 4096
+    with Session(engine) as s:
+        weekly = render(s, load_costs(s), "weekly", today - timedelta(days=6), end)
+        monthly = render(s, load_costs(s), "monthly", jalali_month_start(today), end)
+    # Distinct reports: the week and the month add their own points, never approximate months.
+    assert "گزارش هفتگی" in weekly and "📶 حجم فروخته‌شده: " in weekly
+    assert "📅 بهترین روز فروش" in weekly and "سود تقریبی" in weekly
+    assert "گزارش ماهانه" in monthly and "🧮 میانگین هر فروش" in monthly
+    assert "سود: <b>" in monthly and "تقریبی" not in monthly
+    for text in (weekly, monthly):
+        assert not any(char.isascii() and char.isdigit() for char in text)
 
 
 def _setting(client, kind, enabled, admin_ids):
@@ -232,7 +261,7 @@ def test_owner_chooses_recipients_once_per_period_and_send_rechecks(
             )
         }
         message = content(s, claim, users[viewer.principal.admin_id])
-        assert message is not None and message.text.startswith("📊 گزارش روزانهٔ فروش")
+        assert message is not None and message.text.startswith("📊 <b>گزارش روزانه</b> · ")
         # Revoked access or a removed choice stops the send right before it happens.
         from flexvpn.models import RolePermission
 
@@ -242,9 +271,43 @@ def test_owner_chooses_recipients_once_per_period_and_send_rechecks(
         s.flush()
         assert content(s, claim, users[other.principal.admin_id]) is None
         assert content(s, claim, users[owner_id]) is not None
+        message = content(s, claim, users[owner_id])
+        assert message is not None and message.html
+        assert message.buttons[0][0][0] == "مشاهده داشبورد مالی"
+        # A report still queued after a long Telegram outage is not sent.
+        old = replace(claim, payload={**claim.payload, "period": "2026-01-01"})
+        assert content(s, old, users[owner_id]) is None
     with phase2_browser as client:
         as_admin(client, phase2_owner)
-        assert _setting(client, "daily", True, [viewer.principal.admin_id]).status_code == 422
+        # Newly adding an admin without access is refused; admins who lost access while chosen
+        # are dropped and never block a change or turning the report off.
+        new, _ = make_admin(engine, [(P.USERS_READ, "global")])
+        assert _setting(client, "weekly", True, [new.principal.admin_id]).status_code == 422
+        view = client.get("/admin/business/report-settings").json()
+        assert view["reports"][0]["admin_ids"] == [str(owner_id)]
+        # Saving the stored list (with both admins who lost access) works and drops them.
+        kept = _setting(client, "daily", True, chosen)
+        assert kept.status_code == 200 and kept.json()["reports"][0]["admin_ids"] == [str(owner_id)]
         assert _setting(client, "daily", False, [owner_id]).status_code == 200
     with Session(engine) as s:
         assert content(s, claim, users[owner_id]) is None  # the report was turned off
+
+
+def test_report_is_sent_as_escaped_html():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, MagicMock
+
+    from aiogram import Bot
+
+    from flexvpn.notifications import Message
+    from flexvpn.scheduled_reports import _short
+    from flexvpn.telegram_delivery import AiogramSender
+
+    assert _short("<b>پلن</b> & ویژه") == "&lt;b&gt;پلن&lt;/b&gt; &amp; ویژه"
+    bot = MagicMock(spec=Bot)
+    bot.send_message = AsyncMock(return_value=SimpleNamespace(message_id=9))
+    item = Message("📊 <b>گزارش روزانه</b>", (), "business_report.daily", html=True)
+    assert asyncio.run(AiogramSender(bot).send(1, item)) == 9
+    call = bot.send_message.await_args
+    assert call.args[1] == item.text and call.kwargs["parse_mode"] == "HTML"
