@@ -126,14 +126,15 @@ export const AUDIT_ACTIONS: readonly string[] = [
   "fulfillment.held",
   "fulfillment.approved",
   "fulfillment.released",
+  "expense.saved",
 ];
 
 const NOUNS: Record<string, string> = {
   admin: "ادمین", asset: "تصویر", attempt: "تلاش پرداخت", backup: "پشتیبان",
   content: "محتوای ربات", maintenance: "حالت نگهداری", report: "گزارش", bank: "بانک", broadcast: "پیام همگانی",
   category: "دسته‌بندی", customer: "کاربر", destination: "مقصد پرداخت", gift: "هدیه",
-  group: "گروه", inventory: "موجودی", late_claim: "پرداخت دیرهنگام", mapping: "نگاشت",
-  order: "سفارش", owner: "مالک", parser: "تحلیل‌گر پیامک", payment_policy: "سیاست پرداخت",
+  group: "گروه", inventory: "موجودی", late_claim: "واریز بعد از پایان مهلت", mapping: "اتصال پلن به پنل",
+  order: "سفارش", owner: "مالک", parser: "الگوی خواندن پیامک", payment_policy: "سیاست پرداخت",
   product: "محصول", profile: "پروفایل", promotion: "تخفیف", provider: "ارائه‌دهنده",
   receipt: "رسید", refund: "بازپرداخت", renewal: "تمدید", reseller: "وضعیت نماینده",
   reseller_price: "قیمت نماینده", review: "بررسی پرداخت",
@@ -142,8 +143,9 @@ const NOUNS: Record<string, string> = {
   trial_policy: "سیاست آزمایشی", user: "کاربر", version: "نسخه",
   topup: "شارژ کیف پول", transfer: "انتقال موجودی",
   brand: "برند فروشگاه", bot_profile: "پروفایل تلگرام ربات",
-  sms_credit: "واریز بدون سفارش همخوان",
+  sms_credit: "واریز بدون سفارش",
   fulfillment: "تحویل سفارش پس از تعویض پنل",
+  expense: "هزینه‌های ماهانه",
 };
 
 const VERBS: Record<string, string> = {

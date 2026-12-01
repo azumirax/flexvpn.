@@ -102,7 +102,7 @@ export default function InventoryDetail() {
                   <input type="checkbox" checked={form.enabled && form.renewals} disabled={!form.enabled} onChange={(e) => setDraft({ ...form, renewals: e.target.checked })} />
                   تمدید هم از موجودی کم کند
                 </label>
-                <p className="muted">پیش‌فرض خاموش است: فقط خرید جدید (و ساخت دستی) یک واحد مصرف می‌کند. در صورت روشن‌بودن، تمدید عادی، هدیه و خودکار هم می‌شمارند.</p>
+                <p className="muted">پیش‌فرض خاموش است: فقط خرید جدید (و ساخت سرویس رایگان) یک واحد مصرف می‌کند. در صورت روشن‌بودن، تمدید عادی، هدیه و خودکار هم می‌شمارند.</p>
                 <button type="submit" className="btn" disabled={!valid || action.busy}>بررسی و ثبت</button>
               </form>
             ) : null}

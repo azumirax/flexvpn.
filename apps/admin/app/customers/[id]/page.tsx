@@ -193,7 +193,7 @@ export default function CustomerDetail() {
     <div className="actionstrip" role="group" aria-label="اقدامات مشتری">
       {can("users.block") ? <BlockControl customer={data} onDone={done} /> : null}
       {globalManage && can("users.manage") ? <AssignmentControl customer={data} onDone={done} /> : null}
-      {can("subscriptions.manage") ? <Link className="btn ghost sm" href="/services/new">ساخت سرویس دستی</Link> : null}
+      {can("subscriptions.manage") ? <Link className="btn ghost sm" href="/services/new">ساخت سرویس رایگان</Link> : null}
       {can("wallet_admin.read") ? <Link className="btn ghost sm" href={`/wallets/${data.user_id}`}>مدیریت کیف پول</Link> : null}
       {can("resellers.read") ? <Link className="btn ghost sm" href="/resellers">وضعیت نمایندگی</Link> : null}
       {can("gifts.read") ? <Link className="btn ghost sm" href={`/orders?purchaser=${data.user_id}#gifts`}>هدیه‌های خریداری‌شده</Link> : null}

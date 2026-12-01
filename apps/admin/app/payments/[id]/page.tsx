@@ -295,7 +295,7 @@ export default function ReviewDetail() {
                       <Link href={`/orders/${data.order_id}`}>{order.data ? `${label(ORDER_KIND, order.data.kind)} · ${order.data.product_name ?? ""}` : "مشاهدهٔ سفارش"}</Link>
                     ) : data.order_id ? <ShortId id={data.order_id} /> : "—"],
                     ["مهلت پرداخت", dateTime(data.deadline)],
-                    data.late_claim_at ? ["ادعای دیرهنگام", dateTime(data.late_claim_at)] : ["ثبت پرداخت", data.attempt_created_at ? dateTime(data.attempt_created_at) : "—"],
+                    data.late_claim_at ? ["اعلام واریز بعد از پایان مهلت", dateTime(data.late_claim_at)] : ["ثبت پرداخت", data.attempt_created_at ? dateTime(data.attempt_created_at) : "—"],
                   ]}
                 />
               </section>
@@ -328,7 +328,7 @@ export default function ReviewDetail() {
                       {data.receipt_ids.map((receipt, index) => (
                         <div key={receipt} className="stack tight">
                           {data.receipt_reused?.includes(receipt) ? <Pill tone="bad">فایل تکراری: قبلاً برای پرداخت دیگری استفاده شده</Pill> : null}
-                          {data.receipt_types?.[index] === "late" ? <Pill tone="warn">رسید دیرهنگام</Pill> : null}
+                          {data.receipt_types?.[index] === "late" ? <Pill tone="warn">رسید واریز بعد از پایان مهلت</Pill> : null}
                           <ReceiptPreview reviewId={data.id} receiptId={receipt} at={data.receipt_times[index]} />
                         </div>
                       ))}
@@ -375,7 +375,7 @@ export default function ReviewDetail() {
                   {data.other_credits?.length ? (
                     <Region
                       title="واریزهای دیگر همین کارت (مبلغ متفاوت)"
-                      help={{ title: "فقط برای آگاهی", text: "این واریزها مبلغ این سفارش را ندارند، پس شاهد آن نیستند و قابل انتخاب نیستند. اگر یکی از آن‌ها پول همین مشتری است، پس از بررسی حساب بانکی از صفحهٔ «واریزهای بدون سفارش همخوان» به کیف پول نقدی او واریز کنید." }}
+                      help={{ title: "فقط برای آگاهی", text: "این واریزها مبلغ این سفارش را ندارند، پس شاهد آن نیستند و قابل انتخاب نیستند. اگر یکی از آن‌ها پول همین مشتری است، پس از بررسی حساب بانکی از صفحهٔ «واریزهای بدون سفارش» به کیف پول نقدی او واریز کنید." }}
                       aside={<Pill tone="warn">فقط‌خواندنی</Pill>}
                     >
                       <Ledger label="واریزهای دیگر">

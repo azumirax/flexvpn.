@@ -17,7 +17,7 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 | Issue #102: multi-process bot, bounded history, ended-service removal | Merged (PR #104, 2026-11-30) | [performance/ISSUE102_RESULTS_2026-11.md](performance/ISSUE102_RESULTS_2026-11.md) |
 | CI runs only the checks related to a change; simplicity and test-once rules | Merged (PR #105, 2026-11-30) | `.github/workflows/ci.yml`, `scripts/ci/changes.sh`, `AGENTS.md` |
 
-## Complexity reduction (owner decisions of 2026-11-30, spec §6.6) — PR open, not merged
+## Complexity reduction (owner decisions of 2026-11-30, spec §6.6) — merged (PR #106)
 
 - Removed: gift renewal codes (orders created with a code still settle once), customer wallet
   transfers (earlier transfers stay reversible by an admin), customer service renaming (earlier
@@ -43,4 +43,9 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
   (X-UI) and [ARCHITECTURE.md](ARCHITECTURE.md#provider-boundary).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
 - Physical SMS phone and live PasarGuard checks are verified only on owner servers, not in CI.
-- Financial expense records and periodic financial reports: planned as a separate task.
+- Monthly business expenses in net profit (spec §3.1, Q49/F21): PR #107 open, not merged — one
+  owner-entered record per Jalali month (five fields, not-entered ≠ zero), one per-GB service
+  cost choice per month, approximate day shares, top-up bonus now a credit expense; visible
+  wording reviewed in the bot and Flex OS (AGENTS.md rule 20)
+  (`backend/tests/test_business_expenses.py`).
+- Automatic periodic Telegram financial reports: not started.

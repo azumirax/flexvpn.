@@ -31,7 +31,7 @@ export default function Services() {
     <>
       <div className="section-head">
         <h1>سرویس‌ها</h1>
-        {canCreate ? <Link className="btn sm" href="/services/new">ساخت سرویس دستی</Link> : null}
+        {canCreate ? <Link className="btn sm" href="/services/new">ساخت سرویس رایگان</Link> : null}
       </div>
       <form className="card filters" onSubmit={(event) => { event.preventDefault(); setFilters({ ...draft, page: 1 }); }}>
         <Field label="شناسهٔ تلگرام کاربر">

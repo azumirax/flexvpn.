@@ -109,7 +109,7 @@ function PaymentSettings() {
       {data && current ? (
         <Setting
           title="سیاست پرداخت کارت‌به‌کارت"
-          help="مهلت پرداخت، مهلت اضافهٔ پیامک، رسید دیرهنگام و افزایش یکتای مبلغ. پرداخت‌های در جریان با نسخهٔ خودشان ادامه می‌یابند."
+          help="مهلت پرداخت، مهلت اضافهٔ پیامک، رسید واریز بعد از پایان مهلت و مبلغ اضافهٔ یکتاسازی واریز. پرداخت‌های در جریان با نسخهٔ خودشان ادامه می‌یابند."
           version={data.created_at}
           editable={can("payments.manage")}
           saved={saved}
@@ -120,8 +120,8 @@ function PaymentSettings() {
                 <Field label="مهلت اضافهٔ پیامک (دقیقه)" help={{ title: "مهلت اضافهٔ پیامک", text: "پیامکی که کمی بعد از پایان مهلت برسد ولی زمان بانکی آن داخل مهلت باشد، هنوز قابل تطبیق است." }}>
                   <input dir="ltr" inputMode="numeric" value={current.smsGraceMinutes} onChange={(e) => set({ smsGraceMinutes: e.target.value })} />
                 </Field>
-                <Field label="مهلت رسید دیرهنگام (دقیقه)"><input dir="ltr" inputMode="numeric" value={current.lateWindowMinutes} onChange={(e) => set({ lateWindowMinutes: e.target.value })} /></Field>
-                <Field label="افزایش یکتای اولیه (تومان)" help={{ title: "افزایش یکتا", text: "مبلغ کوچکی که برای یکتاکردن مبلغ واریز اضافه می‌شود؛ هرگز از قیمت کم نمی‌شود.", warning: "مقدار صفر یعنی ابتدا مبلغ دقیق بدون افزایش پیشنهاد شود." }}>
+                <Field label="مهلت فرستادن رسید بعد از پایان مهلت پرداخت (دقیقه)"><input dir="ltr" inputMode="numeric" value={current.lateWindowMinutes} onChange={(e) => set({ lateWindowMinutes: e.target.value })} /></Field>
+                <Field label="مبلغ اضافهٔ یکتاسازی — شروع (تومان)" help={{ title: "مبلغ اضافهٔ یکتاسازی", text: "مبلغ کوچکی که برای یکتاکردن مبلغ واریز اضافه می‌شود؛ هرگز از قیمت کم نمی‌شود.", warning: "مقدار صفر یعنی ابتدا مبلغ دقیق بدون افزایش پیشنهاد شود." }}>
                   <input dir="ltr" inputMode="numeric" value={current.initialUplift} onChange={(e) => set({ initialUplift: e.target.value })} />
                 </Field>
                 <Field label="گام افزایش (تومان)"><input dir="ltr" inputMode="numeric" value={current.step} onChange={(e) => set({ step: e.target.value })} /></Field>
@@ -144,8 +144,8 @@ function PaymentSettings() {
           <dl className="facts">
             <dt>مهلت پرداخت</dt><dd>{formatDuration(data.window_seconds)}</dd>
             <dt>مهلت اضافهٔ پیامک</dt><dd>{formatDuration(data.sms_grace_seconds)}</dd>
-            <dt>مهلت رسید دیرهنگام</dt><dd>{formatDuration(data.late_window_seconds)}</dd>
-            <dt>افزایش یکتا</dt><dd>{formatTomanExact(data.initial_uplift_toman * 10)} + گام {formatTomanExact(data.step_toman * 10)} تا سقف {formatTomanExact(data.max_uplift_toman * 10)}</dd>
+            <dt>مهلت فرستادن رسید بعد از پایان مهلت پرداخت</dt><dd>{formatDuration(data.late_window_seconds)}</dd>
+            <dt>مبلغ اضافهٔ یکتاسازی</dt><dd>{formatTomanExact(data.initial_uplift_toman * 10)} + گام {formatTomanExact(data.step_toman * 10)} تا سقف {formatTomanExact(data.max_uplift_toman * 10)}</dd>
             <dt>رسید</dt><dd>{data.receipt_content_types.map((t) => TYPE_LABELS[t] ?? t).join("، ")} تا {formatBytes(data.receipt_max_bytes)} (خودکار)</dd>
           </dl>
         </Setting>

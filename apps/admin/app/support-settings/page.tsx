@@ -76,7 +76,7 @@ export default function SupportSettings() {
 
   return (
     <>
-      <PageHeader title="تنظیمات پشتیبانی" help={routeFor("/support-settings")?.help} subtitle="آنچه مشتری در بخش پشتیبانی ربات می‌بیند. هر ذخیره نسخهٔ جدید و ثبت در لاگ فعالیت‌ها دارد." />
+      <PageHeader title="تنظیمات پشتیبانی" help={routeFor("/support-settings")?.help} subtitle="آنچه مشتری در بخش پشتیبانی ربات می‌بیند. هر ذخیره نسخهٔ جدید و ثبت در سوابق فعالیت‌ها دارد." />
       <LoadGate status={load.status === "ready" && !load.data ? "loading" : load.status} onRetry={load.reload}>
         {shown ? (
           <EditorLayout

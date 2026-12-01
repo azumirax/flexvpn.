@@ -42,7 +42,7 @@ const QUICK: readonly { href: string; icon: Glyph; text: string; permission: str
   { href: "/customers", icon: "users", text: "مشتریان", permission: "users.read" },
   { href: "/orders", icon: "orders", text: "سفارش‌ها", permission: "orders.read" },
   { href: "/services", icon: "services", text: "سرویس‌ها", permission: "subscriptions.read" },
-  { href: "/services/new", icon: "plus", text: "ساخت سرویس دستی", permission: "subscriptions.manage" },
+  { href: "/services/new", icon: "plus", text: "ساخت سرویس رایگان", permission: "subscriptions.manage" },
   { href: "/wallets", icon: "wallet", text: "کیف پول کاربران", permission: "wallet_admin.read" },
   { href: "/resellers", icon: "reseller", text: "نمایندگان", permission: "resellers.read" },
   { href: "/catalog", icon: "catalog", text: "پلن‌ها و قیمت", permission: "catalog.read" },

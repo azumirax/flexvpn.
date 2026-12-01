@@ -258,7 +258,7 @@ export default function BotSettings() {
   const can = (code: string) => profile.is_owner || profile.permissions.includes(code);
   return (
     <>
-      <PageHeader title="تنظیمات ربات" help={routeFor("/bot-settings")?.help} subtitle="هر بخش با دسترسی خودش نمایش داده می‌شود و هر ذخیره در لاگ فعالیت‌ها ثبت می‌شود." />
+      <PageHeader title="تنظیمات ربات" help={routeFor("/bot-settings")?.help} subtitle="هر بخش با دسترسی خودش نمایش داده می‌شود و هر ذخیره در سوابق فعالیت‌ها ثبت می‌شود." />
       <div className="stack">
         {can("maintenance.manage") ? <MaintenanceSection /> : null}
         {can("auto_renew.read") ? <AutoRenewSection canManage={can("auto_renew.manage")} /> : null}

@@ -33,6 +33,7 @@ const READ = [
   "service-end-settings",
   // Phase 5-B3 (each re-authorized by the backend; exports/downloads use dedicated relays).
   "business/dashboard", "business/sales-series", "business/top-customers", "reports", "reports/{report}",
+  "business/expenses",
   "backups", "maintenance", "content", "assets", "payments/bank-icons", "bot-appearance/emoji",
   "service-validity/settings", "auto-renew/settings", "customer-controls/configuration/channels",
   "customer-controls/configuration/guides",
@@ -134,6 +135,8 @@ const WRITE = [
   "providers/connections/{id}/endpoint", "providers/connections/{id}/primary",
   "providers/connections/{id}/remove", "providers/connections/{id}/restore", "providers/plan-copies",
   "providers/cutover-holds/{id}/deliver", "providers/cutover-holds/{id}/release",
+  // Monthly business expenses (spec §3.1): the owner sets the current month's totals.
+  "business/expenses",
 ].map(re);
 
 const PUT = ["provisioning-profiles/{id}", "test-offers/{id}"].map(re);

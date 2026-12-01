@@ -65,7 +65,7 @@ EXPLAIN = {
     "awaiting": "منتظر واریز و ارسال رسید در صفحه پرداخت هستیم.",
     "in_review": "رسید شما دریافت شده و در حال بررسی است؛ پرداخت دوباره لازم نیست.",
     "late_review": (
-        "رسید واریز خارج از زمان دریافت شده و دستی بررسی می‌شود؛ پرداخت دوباره لازم نیست."
+        "رسید واریز بعد از پایان مهلت دریافت شده و دستی بررسی می‌شود؛ پرداخت دوباره لازم نیست."
     ),
     "expired": "مهلت این پرداخت تمام شده است؛ مبلغ قبلی را واریز نکنید.",
     "cash_credited": "مبلغ واریزی پس از بررسی به کیف پول نقدی شما اضافه شد.",
@@ -79,7 +79,7 @@ EXPLAIN = {
 ATTEMPT_STATES = {
     "awaiting": "در انتظار واریز",
     "in_review": "رسید در حال بررسی",
-    "late_review": "رسید خارج از زمان در حال بررسی",
+    "late_review": "رسید واریز بعد از پایان مهلت در حال بررسی",
     "accepted": "تأیید شد",
     "rejected": "رد شد",
     "cash_credited": "به کیف پول نقدی اضافه شد",
@@ -253,10 +253,10 @@ def _attempt_lines(record: AttemptRecord, *, current: bool) -> list[p.Line]:
         p.line(f"وضعیت: {status}"),
     ]
     if record.receipt_at is not None:
-        kind = "خارج از زمان" if record.receipt_type == "late" else "عادی"
+        kind = "بعد از پایان مهلت" if record.receipt_type == "late" else "عادی"
         lines.append(p.line(f"رسید ({kind}): ارسال شد · ", jalali(record.receipt_at)))
     elif record.late_claimed:
-        lines.append(p.line("واریز خارج از زمان اعلام شد؛ رسید هنوز ارسال نشده است."))
+        lines.append(p.line("واریز بعد از پایان مهلت اعلام شد؛ رسید هنوز ارسال نشده است."))
     else:
         lines.append(p.line("رسید: ارسال نشده"))
     if record.decided_at is not None and record.state in {"accepted", "rejected", "cash_credited"}:
@@ -391,7 +391,7 @@ def _payment_actions(detail: HistoryDetail, late: bool) -> list[list[InlineKeybo
                 rows.append(
                     [
                         button(
-                            "واریز خارج از زمان",
+                            "واریز بعد از پایان مهلت",
                             callback_data=cb("pay-late", detail.id),
                             icon="receipt",
                         )

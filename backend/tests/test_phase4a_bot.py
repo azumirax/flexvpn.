@@ -173,12 +173,12 @@ def test_dynamic_main_menu_labels_conditional_test_and_admin_entry():
     more_labels = [button.text for row in ordinary for button in row]
     for expected in ("حساب کاربری", "زیرمجموعه‌ها", "آموزش اتصال"):
         assert any(label.endswith(expected) for label in more_labels)
-    assert not any(label.endswith("مدیریت ایموجی‌ها") for label in more_labels)
+    assert not any(label.endswith("ایموجی‌های ربات") for label in more_labels)
     privileged = more_menu_rows(
         DashboardView(DashboardStats(0, 0, 0), test_available=True, emoji_admin=True), emoji
     )
     privileged_labels = [button.text for row in privileged for button in row]
-    assert any(label.endswith("مدیریت ایموجی‌ها") for label in privileged_labels)
+    assert any(label.endswith("ایموجی‌های ربات") for label in privileged_labels)
 
 
 def test_membership_checkpoint_rechecks_current_state(monkeypatch):

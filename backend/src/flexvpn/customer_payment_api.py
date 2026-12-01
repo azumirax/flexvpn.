@@ -229,7 +229,7 @@ class LateClaimState(BaseModel):
 
 @router.post("/late-claim", response_model=LateClaimState)
 def late_claim(request: Request, response: Response, principal: CurrentPayment) -> LateClaimState:
-    """Separate «واریز خارج از زمان» path: manual review only, never automatic settlement."""
+    """Separate «واریز بعد از پایان مهلت» path: manual review only, never automatic settlement."""
     response.headers["Cache-Control"] = "no-store"
     try:
         with Session(request.app.state.database_engine) as session, session.begin():

@@ -35,15 +35,15 @@ export const REVIEW_REASONS: Record<string, string> = {
   DEVICE_DISABLED: "گوشی پیامک پیش از بررسی این پیامک توسط مدیر غیرفعال شد",
   NO_SMS_ROUTE: "کارت این پرداخت مسیر کامل پیامک بانکی ندارد؛ رسید فوراً بررسی دستی می‌شود",
   DEVICE_OFFLINE: "گوشی پیامک آفلاین شناخته شد (قاعدهٔ قبلی؛ دیگر مانع تأیید نیست)",
-  LATE_CLAIM: "ادعای پرداخت دیرهنگام",
+  LATE_CLAIM: "اعلام واریز بعد از پایان مهلت",
   MANUAL_MODE: "حالت بررسی دستی",
   MULTIPLE_CANDIDATES: "چند سفارش هم‌زمان با همین مبلغ",
   NO_CANDIDATE: "سفارش هم‌خوان پیدا نشد",
   NO_SMS: "پیامک واریز دریافت نشد؛ واریز را مستقیم در حساب بانکی بررسی کنید",
   NO_VALID_RECEIPT: "رسید به‌موقع ارسال نشده است",
   ORDER_CLOSED: "سفارش بسته شده بود",
-  PARSER_DRIFT: "تحلیل‌گر پیامک معلق است",
-  PARSER_SHADOW_MODE: "تحلیل‌گر در حالت آزمایشی",
+  PARSER_DRIFT: "الگوی خواندن پیامک معلق است",
+  PARSER_SHADOW_MODE: "الگوی خواندن پیامک در حالت آزمایشی",
   PLAN_SOLD_OUT: "موجودی پلن تمام شده است",
   PRIOR_HOLDER_MAY_HAVE_PAID: "خریدار قبلی همین مبلغ ممکن است دیرتر واریز کرده باشد",
   RECEIPT_LATE: "رسید یا ادعای پرداخت پس از مهلت",
@@ -80,12 +80,12 @@ export const SMS_READINESS: Record<string, string> = {
   CARD_ARCHIVED: "کارت بایگانی است",
   NOT_ELIGIBLE: "برای پرداخت جدید غیرفعال است",
   BANK_INACTIVE: "بانک غیرفعال است",
-  NO_MAPPING: "نگاشت پیامک فعالی ندارد",
-  DEVICE_DISABLED: "گوشی نگاشت‌شده غیرفعال است",
-  MAPPING_CONFLICT: "نگاشت با کارت دیگری روی همان گوشی و سیم‌کارت تداخل دارد",
-  PARSER_MISSING: "تحلیل‌گر پیامک بانک خاموش یا ثبت‌نشده است",
-  PARSER_SHADOW: "تحلیل‌گر پیامک بانک در حالت آزمایشی است",
-  PARSER_SUSPENDED: "تحلیل‌گر پیامک بانک معلق است",
+  NO_MAPPING: "اتصال پیامک فعالی به این کارت وجود ندارد",
+  DEVICE_DISABLED: "گوشی متصل به این کارت غیرفعال است",
+  MAPPING_CONFLICT: "این گوشی و سیم‌کارت به کارت دیگری هم وصل است",
+  PARSER_MISSING: "الگوی خواندن پیامک بانک خاموش یا ثبت‌نشده است",
+  PARSER_SHADOW: "الگوی خواندن پیامک بانک در حالت آزمایشی است",
+  PARSER_SUSPENDED: "الگوی خواندن پیامک بانک معلق است",
   NO_SENDER: "فرستندهٔ مجاز پیامک برای این بانک ثبت نشده است",
 };
 export const REFUND_STATES: Record<string, string> = {
@@ -103,9 +103,9 @@ export const REFUND_REASONS: Record<string, string> = {
   ROLLBACK: "بازگشت تمدید", ROLLBACK_UNVERIFIABLE: "بازگشت تمدید قابل تأیید نیست",
 };
 export const WALLET_ACTIONS: Record<string, string> = {
-  cash_grant: "افزایش اعتبار نقدی", promotional_grant: "اعطای اعتبار هدیه", zero_cash: "صفرکردن موجودی نقدی",
-  zero_promotional: "صفرکردن اعتبار هدیه", zero_all: "صفرکردن هر دو",
-  grant_reversal: "برگشت اعتبار اشتباه",
+  cash_grant: "شارژ کیف پول مشتری", promotional_grant: "دادن اعتبار هدیه", zero_cash: "صفر کردن موجودی نقدی",
+  zero_promotional: "صفر کردن اعتبار هدیه", zero_all: "صفر کردن کل کیف پول",
+  grant_reversal: "برگشت شارژ یا هدیهٔ اشتباه",
 };
 export const PAYMENT_PURPOSE: Record<string, string> = { ORDER: "تسویهٔ سفارش", CASH_WALLET: "واریز به کیف پول" };
 export const PROVENANCE: Record<string, string> = { AUTO: "خودکار (پیامک)", MANUAL: "دستی (ادمین)" };
@@ -182,7 +182,7 @@ export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string
   const max = wholeToman(form.maxUplift, { allowZero: true });
   if (initial === null || step === null || max === null) return fail("مبالغ افزایش را به تومان و بدون اعشار وارد کنید.");
   // Owner hard ceiling (backend and database enforce it too): rejected, never clamped.
-  if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("افزایش یکتای مبلغ حداکثر 1,500 تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
+  if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("مبلغ اضافهٔ یکتاسازی واریز حداکثر 1,500 تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
   if (max < initial) return fail("سقف افزایش باید حداقل برابر افزایش اولیه باشد.");
   return {
     ok: true,

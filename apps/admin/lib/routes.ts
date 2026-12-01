@@ -74,13 +74,13 @@ export const SUPPORT_READ = "support_tickets.read";
 export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
     path: "/business", title: "داشبورد کسب‌وکار", icon: "chart", group: "business", permissions: ["business_dashboard.read"], order: 5,
-    keywords: ["فروش", "درآمد", "سود", "مشتری برتر", "kpi", "dashboard", "sales"],
-    help: { title: "داشبورد کسب‌وکار", text: "فروش‌های تسویه‌شده با مبلغ ثبت‌شده در سفارش، مشتریان فعال و پرخریدترین مشتریان. سود خالص تا تأیید روش محاسبه توسط مالک نمایش داده نمی‌شود." },
+    keywords: ["فروش", "درآمد", "سود", "زیان", "هزینه", "هزینه پنل", "مشتری برتر", "kpi", "dashboard", "sales", "expense"],
+    help: { title: "داشبورد کسب‌وکار", text: "فروش، درآمد، هزینه‌ها و سود یا زیان براساس هزینه‌های ثبت‌شده، مقایسهٔ ماه‌ها و فرم هزینه‌های ماه جاری (پنل‌ها، سرورها، ترافیک اضافه، IP و سایر). هزینه‌ای که وارد نشده صفر حساب نمی‌شود و جدا نشان داده می‌شود." },
   },
   {
     path: "/reports", title: "گزارش‌ها و خروجی‌ها", icon: "report", group: "business", permissions: REPORT_PERMISSIONS, order: 6,
     keywords: ["گزارش", "اکسل", "csv", "xlsx", "خروجی", "export"],
-    help: { title: "گزارش‌ها و خروجی‌ها", text: "هر گزارش فقط با دسترسی خودش دیده می‌شود. خروجی CSV/Excel دقیقاً همان فیلتر فعلی را دارد و در لاگ فعالیت‌ها ثبت می‌شود." },
+    help: { title: "گزارش‌ها و خروجی‌ها", text: "هر گزارش فقط با دسترسی خودش دیده می‌شود. خروجی CSV/Excel دقیقاً همان فیلتر فعلی را دارد و در سوابق فعالیت‌ها ثبت می‌شود." },
   },
   {
     path: "/", title: "مرکز عملیات", icon: "home", group: "operations", permissions: [], order: 10,
@@ -92,7 +92,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     help: { title: "کارتابل", text: "نمای فقط‌خواندنی مسیر واقعی سفارش، پرداخت و تحویل. هر تصمیم فقط در صفحهٔ اصلی همان مورد و با دسترسی خودش گرفته می‌شود." },
   },
   {
-    path: "/pulse", title: "وضعیت سامانه", icon: "pulse", group: "operations", permissions: OVERVIEW_PERMISSIONS, order: 14, host: "/",
+    path: "/pulse", title: "وضعیت سامانه و مشکلات", icon: "pulse", group: "operations", permissions: OVERVIEW_PERMISSIONS, order: 14, host: "/",
     keywords: ["pulse", "سلامت", "health"],
     help: { title: "وضعیت سامانه", text: "فقط نشانه‌هایی که سرور واقعاً بررسی می‌کند، با زمان آخرین مشاهده. داده‌ای که در دسترس نیست «نامشخص» نمایش داده می‌شود." },
   },
@@ -111,8 +111,8 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     help: { title: "سفارش‌ها", text: "سفارش‌های خرید و تمدید با قیمت ثبت‌شده، تلاش‌های پرداخت، تسویه و تحویل. فقط‌خواندنی است؛ تصمیم پرداخت در «بررسی پرداخت‌ها» گرفته می‌شود." },
   },
   {
-    path: "/payments", title: "پرداخت‌ها", icon: "payments", group: "commerce", permissions: ["payment_review.read", "sms.read"], order: 34, keywords: ["رسید", "receipt", "review"],
-    help: { title: "بررسی پرداخت‌ها", text: "رسیدها و پیامک‌هایی که تطبیق خودکار نشده‌اند. هر مورد فقط یک‌بار و توسط یک ادمین تصمیم‌گیری می‌شود." },
+    path: "/payments", title: "بررسی پرداخت‌ها", icon: "payments", group: "commerce", permissions: ["payment_review.read", "sms.read"], order: 34, keywords: ["رسید", "receipt", "review"],
+    help: { title: "بررسی پرداخت‌ها", text: "رسیدها و پیامک‌هایی که خودکار تأیید نشده‌اند. هر مورد فقط یک‌بار و توسط یک ادمین تصمیم‌گیری می‌شود." },
   },
   {
     path: "/support", title: "صندوق پشتیبانی", icon: "inbox", group: "support", permissions: [SUPPORT_READ], order: 36,
@@ -141,11 +141,11 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/banks", title: "بانک‌ها و کارت‌ها", icon: "bank", group: "commerce", permissions: ["payments.manage"], order: 72, keywords: ["کارت", "شبا", "bank"] },
   { path: "/sms", title: "پیامک بانکی", icon: "sms", group: "commerce", permissions: ["sms.read"], order: 73, keywords: ["sms", "گوشی", "قالب"] },
   {
-    path: "/unmatched-credits", title: "واریزهای بدون سفارش همخوان", icon: "payments", group: "commerce", permissions: ["sms.read"], order: 73.5, host: "/payments",
+    path: "/unmatched-credits", title: "واریزهای بدون سفارش", icon: "payments", group: "commerce", permissions: ["sms.read"], order: 73.5, host: "/payments",
     keywords: ["واریز", "بدون سفارش", "unmatched", "deposit", "کیف پول"],
-    help: { title: "واریزهای بدون سفارش همخوان", text: "واریزهای واقعی بانکی که هیچ سفارشی با همان مبلغ دقیق روی همان کارت ندارند. هیچ‌کدام خودکار به سفارش یا کیف پول وصل نمی‌شود؛ پس از بررسی حساب بانکی می‌توانید یک واریز را یک‌بار به کیف پول نقدی مشتری واریز کنید." },
+    help: { title: "واریزهای بدون سفارش", text: "واریزهای واقعی بانکی که هیچ سفارشی با همان مبلغ دقیق روی همان کارت ندارند. هیچ‌کدام خودکار به سفارش یا کیف پول وصل نمی‌شود؛ پس از بررسی حساب بانکی می‌توانید یک واریز را یک‌بار به کیف پول نقدی مشتری واریز کنید." },
   },
-  { path: "/wallets", title: "کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read", "wallet_settings.manage", "payments.manage"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
+  { path: "/wallets", title: "کیف پول مشتریان", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read", "wallet_settings.manage", "payments.manage"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
   {
     path: "/wallet-activity", title: "شارژ و انتقال کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74.5, host: "/wallets",
     keywords: ["شارژ کیف پول", "انتقال", "transfer", "topup", "پاداش"],
@@ -220,8 +220,8 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/admins", title: "ادمین‌ها", icon: "admins", group: "system", permissions: ["admins.read"], order: 80, keywords: ["admin", "مدیر"] },
   { path: "/roles", title: "نقش‌ها", icon: "roles", group: "system", permissions: ["roles.read"], order: 85, keywords: ["role", "دسترسی", "permission"] },
   {
-    path: "/audit", title: "لاگ فعالیت‌ها", icon: "audit", group: "system", permissions: ["audit.read"], order: 95, keywords: ["audit", "گزارش", "تاریخچه"],
-    help: { title: "لاگ فعالیت‌ها", text: "فهرست فقط‌خواندنی اقدامات ثبت‌شدهٔ مدیران و سیستم؛ جدیدترین‌ها اول نمایش داده می‌شوند." },
+    path: "/audit", title: "سوابق فعالیت‌ها", icon: "audit", group: "system", permissions: ["audit.read"], order: 95, keywords: ["audit", "گزارش", "تاریخچه"],
+    help: { title: "سوابق فعالیت‌ها", text: "فهرست فقط‌خواندنی اقدامات ثبت‌شدهٔ مدیران و سیستم؛ جدیدترین‌ها اول نمایش داده می‌شوند." },
   },
   { path: "/profile", title: "حساب من", icon: "user", group: "system", permissions: [], order: 99, keywords: ["profile", "خروج", "نشست"] },
 ];

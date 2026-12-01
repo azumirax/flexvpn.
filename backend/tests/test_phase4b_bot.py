@@ -75,7 +75,7 @@ def test_admin_panel_entry_replaces_emoji_shortcut():
     # Stage 5.5 (#86): management entries live in «امکانات بیشتر».
     rows = more_menu_rows(DashboardView(DashboardStats(0, 0, 0), False, True, True), emoji)
     labels = [plain(button.text) for row in rows for button in row]
-    assert "پنل مدیریت" in labels and "مدیریت ایموجی‌ها" not in labels
+    assert "منوی مدیریت" in labels and "ایموجی‌های ربات" not in labels
 
 
 def test_admin_panel_denies_without_fresh_permission(monkeypatch):
@@ -233,10 +233,13 @@ def test_payment_status_offers_late_payment_only_when_available(monkeypatch):
         late_state=MagicMock(return_value=LateState(False, False)),
     )
     asyncio.run(commerce.payment_status(callback, ACTOR, domain))
-    assert "واریز خارج از زمان" not in _texts(rendered.await_args.args[2])
+    assert "اعلام واریز بعد از پایان مهلت" not in _texts(rendered.await_args.args[2])
     domain.late_state.return_value = LateState(True, False)
     asyncio.run(commerce.payment_status(callback, ACTOR, domain))
-    assert _texts(rendered.await_args.args[2])[:2] == ["واریز خارج از زمان", "پرداخت جدید"]
+    assert _texts(rendered.await_args.args[2])[:2] == [
+        "اعلام واریز بعد از پایان مهلت",
+        "پرداخت جدید",
+    ]
 
 
 def test_late_receipt_handler_rejects_untrusted_content(monkeypatch):
@@ -317,7 +320,7 @@ def test_order_intents_use_per_render_nonce_and_reject_nonce_free_callbacks(monk
     async def exercise():
         await commerce.purchase_confirmation(query, ACTOR, domain)
         first = _order_markup_callback(rendered, "co:")
-        assert "🎁 ساخت رایگان سرویس" not in _texts(rendered.await_args.args[2])
+        assert "🎁 ساخت سرویس رایگان" not in _texts(rendered.await_args.args[2])
         await commerce.purchase_confirmation(query, ACTOR, domain)
         second = _order_markup_callback(rendered, "co:")
         assert first != second and len(first.encode()) <= 64

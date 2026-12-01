@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -6,6 +6,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -3601,6 +3602,34 @@ class ReportExport(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class MonthlyExpense(Base):
+    """Owner-entered business costs of one Jalali month (spec §3.1): one row per month, five
+    totals in rial. NULL = not entered (never taken as zero). Read by the profit statement only;
+    never a ledger posting. Only the current month is written; earlier months stay as saved."""
+
+    __tablename__ = "monthly_expenses"
+    __table_args__ = (
+        CheckConstraint(
+            "coalesce(panels_rial, 0) >= 0 AND coalesce(servers_rial, 0) >= 0 AND "
+            "coalesce(traffic_rial, 0) >= 0 AND coalesce(ip_rial, 0) >= 0 AND "
+            "coalesce(other_rial, 0) >= 0",
+            name="ck_monthly_expense_amounts",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    # Gregorian date of the first day of the Jalali month.
+    month: Mapped[date] = mapped_column(Date, unique=True)
+    panels_rial: Mapped[int | None] = mapped_column(BigInteger)
+    servers_rial: Mapped[int | None] = mapped_column(BigInteger)
+    traffic_rial: Mapped[int | None] = mapped_column(BigInteger)
+    ip_rial: Mapped[int | None] = mapped_column(BigInteger)
+    other_rial: Mapped[int | None] = mapped_column(BigInteger)
+    # Also deduct the plans' per-GB cost of services sold (false: these totals already cover it).
+    per_gb_cost: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    updated_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class BackupPolicy(Base):

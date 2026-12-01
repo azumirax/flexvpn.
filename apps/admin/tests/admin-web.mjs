@@ -596,6 +596,8 @@ for (const [method, path] of [
   ["POST", "customer-controls/notification-templates/../notifications"], ["POST", "customer-controls/notifications"],
   ["PUT", "notification-settings"], ["PUT", "customer-controls/channels"], ["PUT", "service-end-settings"],
 ]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
+for (const [method, path] of [["GET", "business/expenses"], ["POST", "business/expenses"]]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+assert.equal(isAllowedAdminCall("POST", "business/expenses/123e4567-e89b-12d3-a456-426614174000/remove"), false);
 // Phase 5-B3 helpers: chart geometry, comparisons, filters, export names and validation.
 {
   const b3 = await import("../lib/b3.ts");
@@ -606,6 +608,19 @@ for (const [method, path] of [
   assert.deepEqual(signed.bars, [{ y: 0, h: 90, negative: false }, { y: 90, h: 30, negative: true }, { y: 90, h: 0, negative: false }]);
   assert.equal(b3.cellText({ key: "d", label: "", kind: "date", labels: {} }, "2026-10-11"), new Date("2026-10-11T00:00:00Z").toLocaleDateString("fa-IR-u-nu-latn", { timeZone: "UTC" }));
   assert.equal(b3.change(0, 0), null);
+  // Monthly expenses (spec §3.1): empty = not entered, 0 = real zero, whole tomans only.
+  const month = { month: "2026-11-22", label: "1405/09", panels_rial: 400_000_000, servers_rial: 0, traffic_rial: null, ip_rial: null, other_rial: null, per_gb_cost: false, total_rial: 400_000_000, missing: ["traffic_rial", "ip_rial", "other_rial"] };
+  const form = b3.expenseForm(month);
+  assert.deepEqual([form.panels_rial, form.servers_rial, form.traffic_rial, form.perGbCost], ["40000000", "0", "", false]);
+  assert.deepEqual(b3.buildExpenses({ ...form, ip_rial: "۲۵,۰۰۰" }), { ok: true, payload: { per_gb_cost: false, panels_rial: 400_000_000, servers_rial: 0, traffic_rial: null, ip_rial: 250_000, other_rial: null } });
+  assert.equal(b3.buildExpenses({ ...form, other_rial: "12.5" }).ok, false);
+  assert.equal(b3.missingText(["ip_rial", "panels_rial"]), "هزینهٔ پنل‌ها، هزینهٔ IP");
+  assert.match(errorMessage("expense_month_changed"), /ماه جدید/);
+  // Comparisons: a cost rise is bad; around zero or a loss no misleading percentage.
+  assert.deepEqual(b3.change(120, 100, { lowerIsBetter: true }), { text: "+20٪", tone: "bad" });
+  assert.deepEqual(b3.change(-50, -100), { text: "بیشتر", tone: "good" });
+  assert.deepEqual(b3.change(0, 100), { text: "−100٪", tone: "bad" });
+  assert.deepEqual(b3.change(5, 0), { text: "بیشتر", tone: "good" });
   assert.deepEqual(b3.change(150, 100), { text: "+50٪", tone: "good" });
   assert.equal(b3.reportFilterProblem({ ...b3.EMPTY_REPORT_FILTERS, date_from: "2026-10-12", date_to: "2026-10-11" }) !== null, true);
   assert.equal(b3.reportQuery("sales", { ...b3.EMPTY_REPORT_FILTERS, kind: "renewal" }, 2), "/api/admin/reports/sales?page=2&page_size=25&kind=renewal");

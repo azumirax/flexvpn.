@@ -78,7 +78,7 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
   };
   return (
     <section className="formcard">
-      <h2>تغییر موجودی <HelpTip title="تغییر مجاز موجودی" text="فقط افزایش اعتبار یا صفرکردن ممکن است؛ بازنویسی مستقیم موجودی وجود ندارد. ساخت سرویس دستی هیچ کسری از کیف پول ندارد." /></h2>
+      <h2>تغییر موجودی <HelpTip title="تغییر مجاز موجودی" text="فقط شارژ کیف پول، دادن اعتبار هدیه یا صفر کردن ممکن است؛ بازنویسی مستقیم موجودی وجود ندارد. ساخت سرویس دستی هیچ کسری از کیف پول ندارد." /></h2>
       <div className="field-grid">
         <Field label="نوع عملیات">
           <select value={form.action} onChange={(e) => { setForm({ ...form, action: e.target.value as WalletForm["action"] }); setProblem(null); }}>

@@ -3,21 +3,24 @@
 Every endpoint re-reads the actor's permissions; aggregates need `business_dashboard.read`
 and each report family keeps its own read permission(s) with GLOBAL scope. Reads never write
 or trigger any financial/provider effect; only an export appends its audited intent record.
+Monthly business expenses (spec §3.1) are read with `business_dashboard.read` and written by the
+owner only; they feed the profit statement and never post to the ledger.
 """
 
 from collections.abc import Iterator
 from datetime import date
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from flexvpn import business_reports as reports
-from flexvpn.access import PermissionCode, Scope, permission_scope
+from flexvpn.access import PermissionCode, Scope, effective_access, permission_scope
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_management_api import Database
 from flexvpn.admin_sessions import (
@@ -27,7 +30,7 @@ from flexvpn.admin_sessions import (
     require_admin_permission,
 )
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
-from flexvpn.models import ReportExport
+from flexvpn.models import MonthlyExpense, ReportExport
 from flexvpn.report_export import csv_stream, xlsx_stream
 
 router = APIRouter(prefix="/admin", tags=["business reports"])
@@ -68,6 +71,116 @@ def top_customers(
     result = reports.top_customers(session, period_key=period, page=page, page_size=page_size)
     profile = permission_scope(session, actor.admin_id, PermissionCode.USERS_READ) is Scope.GLOBAL
     return TopCustomersView(**result.model_dump(), can_open_profile=profile)
+
+
+# ------------------------------------------------------------------ monthly expenses
+
+MAX_EXPENSE_RIAL = 10**15
+Amount = Annotated[int | None, Field(ge=0, le=MAX_EXPENSE_RIAL, strict=True)]
+
+
+class MonthExpenses(BaseModel):
+    """Totals in rial for one Jalali month; None = not entered (never taken as zero)."""
+
+    model_config = ConfigDict(extra="forbid")
+    panels_rial: Amount = None
+    servers_rial: Amount = None
+    traffic_rial: Amount = None
+    ip_rial: Amount = None
+    other_rial: Amount = None
+    # Also deduct the plans' per-GB cost of services sold (false: these totals already cover it).
+    per_gb_cost: bool = True
+
+
+class SaveExpenses(MonthExpenses):
+    # The month the form was opened for: a form left open into a new month never writes it.
+    month: date
+
+
+class MonthView(MonthExpenses):
+    month: date
+    label: str
+    total_rial: int
+    missing: list[str]
+
+
+class ExpensesView(BaseModel):
+    current: MonthView
+    # Earlier months as saved (newest first); they never change from this page.
+    history: list[MonthView]
+    can_edit: bool
+
+
+def _month_view(costs: reports.Costs, month: date) -> MonthView:
+    row = costs.months.get(month)
+    total, missing = costs.month(month)
+    return MonthView(
+        month=month,
+        label=reports.jalali_label(month),
+        total_rial=total,
+        missing=missing,
+        per_gb_cost=costs.per_gb(month),
+        **{name: getattr(row, name) if row else None for name in reports.EXPENSE_FIELDS},
+    )
+
+
+def _owner(session: Session, actor: AuthenticatedAdmin) -> UUID:
+    admin_id = current_admin_id(session, actor)
+    if not effective_access(session, admin_id).is_owner:
+        raise HTTPException(403, "Admin permission required")
+    return admin_id
+
+
+@router.get("/business/expenses", response_model=ExpensesView)
+def monthly_expenses(session: Database, actor: CurrentAdmin) -> ExpensesView:
+    require_admin_permission(session, actor, PermissionCode.BUSINESS_DASHBOARD_READ)
+    costs = reports.load_costs(session)
+    current = reports.jalali_month_start(costs.today)
+    return ExpensesView(
+        current=_month_view(costs, current),
+        history=[
+            _month_view(costs, month)
+            for month in sorted(costs.months, reverse=True)
+            if month < current
+        ],
+        can_edit=effective_access(session, current_admin_id(session, actor)).is_owner,
+    )
+
+
+@router.post("/business/expenses", response_model=ExpensesView)
+def save_monthly_expenses(
+    data: SaveExpenses, session: Database, actor: CurrentAdmin
+) -> ExpensesView:
+    """Owner only: set the current Jalali month's totals (absolute values, so a repeated request
+    has the same effect). Earlier months are never written here."""
+    admin_id = _owner(session, actor)
+    month = reports.jalali_month_start(reports.local_date(reports.now_at(session)))
+    if data.month != month:
+        raise HTTPException(409, "expense_month_changed")
+    values = {
+        **data.model_dump(exclude={"month"}),
+        "updated_by_admin_id": admin_id,
+        "updated_at": func.now(),
+    }
+    row_id = session.scalar(
+        insert(MonthlyExpense)
+        .values(id=uuid4(), month=month, **values)
+        .on_conflict_do_update(index_elements=["month"], set_=values)
+        .returning(MonthlyExpense.id)
+    )
+    assert row_id is not None
+    record_admin_action(
+        session,
+        actor_admin_id=admin_id,
+        action=AuditAction.EXPENSE_SAVED,
+        target_type=AuditTarget.EXPENSE,
+        target_id=row_id,
+    )
+    session.expire_all()
+    return monthly_expenses(session, actor)
+
+
+# ------------------------------------------------------------------ reports
 
 
 class ColumnView(BaseModel):

@@ -146,7 +146,7 @@ function ClaimedCard({ refundId }: { refundId: string }) {
       {open ? (
         <ConfirmDialog
           title="نمایش شمارهٔ کامل کارت"
-          summary="شمارهٔ کارت مبدأ اعلامی مشتری فقط برای تطبیق دستی نمایش داده می‌شود و مشاهدهٔ آن در لاگ فعالیت‌ها ثبت می‌شود."
+          summary="شمارهٔ کارت مبدأ اعلامی مشتری فقط برای تطبیق دستی نمایش داده می‌شود و مشاهدهٔ آن در سوابق فعالیت‌ها ثبت می‌شود."
           confirmLabel="نمایش"
           busy={action.busy}
           error={action.error}

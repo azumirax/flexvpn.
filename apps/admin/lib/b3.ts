@@ -1,7 +1,7 @@
 // Phase 5-B3 presentation helpers: business dashboard, reports, backups, settings and content.
 // Values come from the backend; nothing here computes money that the server did not return.
 
-import { formatTomanExact } from "./money.ts";
+import { formatTomanExact, rialsToToman, tomanToRials } from "./money.ts";
 
 // ---------------------------------------------------------------- business dashboard
 
@@ -19,7 +19,8 @@ export interface Profit {
   recognized_revenue_rial: number; refunds_rial: number; net_revenue_rial: number;
   cogs_rial: number; cogs_reversed_rial: number; net_cogs_rial: number;
   commission_rial: number; commission_recovered_rial: number; net_commission_rial: number;
-  credit_expense_rial: number; net_profit_rial: number;
+  credit_expense_rial: number; expenses_rial: number; expenses_approximate: boolean; missing_expenses: ExpenseField[]; zero_cost_orders: number;
+  total_cost_rial: number; net_profit_rial: number;
 }
 export interface Period {
   start: string; end: string; label: string;
@@ -33,7 +34,11 @@ export interface Dashboard {
   latest_settlement_at: string | null;
   profit: { available: boolean; policy: string; vat_applied: boolean; promotional_liability_rial: number };
 }
-export interface SeriesPoint { key: string; start: string; count: number; net_service_rial: number; discount_rial: number; net_cogs_rial: number; net_profit_rial: number }
+export interface SeriesPoint {
+  key: string; start: string; count: number; net_service_rial: number; discount_rial: number;
+  net_revenue_rial: number; net_cogs_rial: number; expenses_rial: number; total_cost_rial: number; net_profit_rial: number;
+  expenses_complete: boolean;
+}
 export interface Series { granularity: "day" | "month"; timezone: string; points: SeriesPoint[]; generated_at: string }
 export interface TopCustomer {
   rank: number; user_id: string; telegram_id: number | null; username: string | null; orders: number;
@@ -49,12 +54,59 @@ export const TOP_PERIODS: readonly { key: "all" | "month" | "30d"; label: string
 
 export const toman = (rials: number): string => formatTomanExact(rials);
 
-// Signed change vs a comparison period; null when there is nothing meaningful to compare.
-export function change(current: number, previous: number): { text: string; tone: "good" | "bad" | "neutral" } | null {
-  if (previous === 0) return current === 0 ? null : { text: "جدید", tone: "good" };
+// ---------------------------------------------------------------- monthly expenses
+
+export const EXPENSE_FIELDS = [
+  ["panels_rial", "هزینهٔ پنل‌ها"],
+  ["servers_rial", "هزینهٔ سرورها"],
+  ["traffic_rial", "هزینهٔ ترافیک اضافه"],
+  ["ip_rial", "هزینهٔ IP"],
+  ["other_rial", "سایر هزینه‌ها"],
+] as const;
+export type ExpenseField = (typeof EXPENSE_FIELDS)[number][0];
+export type MonthExpenses = Record<ExpenseField, number | null> & {
+  month: string; label: string; per_gb_cost: boolean; total_rial: number; missing: ExpenseField[];
+};
+export interface ExpensesView { current: MonthExpenses; history: MonthExpenses[]; can_edit: boolean }
+export type ExpenseForm = Record<ExpenseField, string> & { perGbCost: boolean };
+export type ExpensePayload = Record<ExpenseField, number | null> & { per_gb_cost: boolean };
+
+// Empty means "not entered" (never zero); a typed 0 is a real zero.
+export function expenseForm(month: MonthExpenses): ExpenseForm {
+  const form = { perGbCost: month.per_gb_cost } as ExpenseForm;
+  for (const [key] of EXPENSE_FIELDS) form[key] = month[key] === null ? "" : String(rialsToToman(month[key]));
+  return form;
+}
+
+export function buildExpenses(form: ExpenseForm): { ok: true; payload: ExpensePayload } | { ok: false; error: string } {
+  const payload = { per_gb_cost: form.perGbCost } as ExpensePayload;
+  for (const [key, text] of EXPENSE_FIELDS) {
+    if (form[key].trim() === "") {
+      payload[key] = null;
+      continue;
+    }
+    const rials = tomanToRials(form[key], { allowZero: true });
+    if (rials === null) return { ok: false, error: `«${text}» را به تومان و بدون اعشار بنویسید، یا خالی بگذارید.` };
+    payload[key] = rials;
+  }
+  return { ok: true, payload };
+}
+
+export function missingText(keys: readonly ExpenseField[]): string {
+  return EXPENSE_FIELDS.filter(([key]) => keys.includes(key)).map(([, text]) => text).join("، ");
+}
+
+// Change vs a comparison period; null when both are zero. The tone follows the meaning (a rise
+// in costs is bad). A percentage only against a positive value: around zero or a loss it says
+// more or less, never a misleading percent.
+export function change(current: number, previous: number, { lowerIsBetter = false } = {}): { text: string; tone: "good" | "bad" | "neutral" } | null {
+  if (current === previous) return current === 0 ? null : { text: "بدون تغییر", tone: "neutral" };
+  const up = current > previous;
+  const tone = up !== lowerIsBetter ? "good" : "bad";
+  if (previous <= 0) return { text: up ? "بیشتر" : "کمتر", tone };
   const percent = Math.round(((current - previous) / previous) * 100);
-  if (percent === 0) return { text: "بدون تغییر", tone: "neutral" };
-  return { text: `${percent > 0 ? "+" : "−"}${Math.abs(percent).toLocaleString("fa-IR-u-nu-latn")}٪`, tone: percent > 0 ? "good" : "bad" };
+  if (percent === 0) return { text: up ? "کمی بیشتر" : "کمی کمتر", tone };
+  return { text: `${percent > 0 ? "+" : "−"}${Math.abs(percent).toLocaleString("fa-IR-u-nu-latn")}٪`, tone };
 }
 
 // Bar geometry for an inline SVG chart; integer heights, never negative, zero-safe.

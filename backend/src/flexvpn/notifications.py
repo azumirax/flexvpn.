@@ -941,11 +941,11 @@ def _credit_text(session: Session, claim: Claim) -> str | None:
     if claim.payload.get("related"):
         return (
             f"🧾 واریز {toman(result.amount_rial)} تومان{where} با سفارش هم‌مبلغ ثبت شد ولی "
-            "تطبیق قطعی نشد و نیازمند بررسی است."
+            "خودکار به آن وصل نشد و باید در «بررسی پرداخت‌ها» بررسی شود."
         )
     return (
-        f"🧾 واریز بدون سفارش هم‌خوان: {toman(result.amount_rial)} تومان{where}.\n"
-        "به هیچ سفارشی وصل نشده است؛ در پنل «واریزهای بدون سفارش همخوان» بررسی کنید."
+        f"🧾 واریز بدون سفارش: {toman(result.amount_rial)} تومان{where}.\n"
+        "به هیچ سفارشی وصل نشده است؛ در پنل «واریزهای بدون سفارش» بررسی کنید."
     )
 
 

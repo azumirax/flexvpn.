@@ -81,6 +81,13 @@ no settlement, refund or ledger logic changed and nothing is posted to produce a
    provably never applied); otherwise the incurred cost stays.
 5. **VAT** — no VAT deduction or rate (`vat_applied=false`): the owner's current reporting
    assumption, not a claim of legal exemption.
+6. **Monthly expenses (owner amendment 2026-12-01, spec §3.1, policy `owner_approved_2026_12_01`)** —
+   one `monthly_expenses` row per Jalali month (five nullable totals; NULL = not entered). A
+   whole-month period takes the month's total at its first day; a day period an approximate share
+   `floor(T·(i+1)/D) − floor(T·i/D)` for day *i* of a *D*-day month. The month's `per_gb_cost`
+   choice (inherited from the latest earlier month, default on) decides whether `cogs` and
+   `cogs_reversed` count for sales settled in that month. `missing_expenses` lists fields not
+   entered.
 
 **Formula (per period, Asia/Tehran days / Jalali months):**
 
@@ -88,8 +95,11 @@ no settlement, refund or ledger logic changed and nothing is posted to produce a
 net_revenue    = Σ service_amount (settled in period) − Σ approved refunds (cash+promo+bank, decided in period)
 net_cogs       = Σ COGS(settled in period) − Σ COGS(refunded in period AND never delivered)
 net_commission = Σ referral commissions (created in period) − Σ recovered commission (refunds decided in period)
-credit_expense = ledger net (debit − credit) on admin.wallet_adjustments + promotions.adjustments, posted in period
-net_profit     = net_revenue − net_cogs − net_commission − credit_expense
+credit_expense = ledger net (debit − credit) on admin.wallet_adjustments + promotions.adjustments
+                 + wallet.topup_bonus, posted in period
+expenses       = recorded monthly expenses (whole months) or their approximate day shares
+total_cost     = net_cogs + net_commission + credit_expense + expenses
+net_profit     = net_revenue − total_cost
 ```
 
 Component treatment and double-count guards:
@@ -116,8 +126,9 @@ without an immutable funding split (expected 0).
 ## 5. Reports and exports
 
 Registry (`business_reports.REPORTS`, no query designer, each with its own GLOBAL permission):
-`profit` (business_dashboard.read; daily Tehran profit statement with every component and net
-profit), `sales` (business_dashboard.read; now includes the order's `cogs_rial`), `customers` (business_dashboard.read + users.read), `refunds`
+`profit` (business_dashboard.read; daily Tehran profit statement with every component, expenses,
+expenses (approximate day share), profit based on recorded expenses and whether the month's
+expenses are complete), `expenses` (business_dashboard.read; the monthly expense records), `sales` (business_dashboard.read; now includes the order's `cogs_rial`), `customers` (business_dashboard.read + users.read), `refunds`
 (refunds.read), `commissions` (referral.read), `ledger` (wallet_admin.read, posted entries with
 debit/credit totals), `services` (subscriptions.read, no links/credentials), `inventory`
 (inventory.read), `tickets` (support_tickets.read, **no customer identity or message content**),

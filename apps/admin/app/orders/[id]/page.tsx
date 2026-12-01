@@ -156,7 +156,7 @@ export default function OrderDetailPage() {
             {data.funding ? (
               <section className="card">
                 <h2>
-                  ترکیب پرداخت <HelpTip title="ترتیب تأمین" text="قیمت پلن ← تخفیف ← اعتبار هدیه ← کیف پول نقدی ← باقی‌ماندهٔ بانکی. افزایش یکتای مبلغ جدا و فقط برای تطبیق است." />
+                  ترکیب پرداخت <HelpTip title="ترتیب تأمین" text="قیمت پلن ← تخفیف ← اعتبار هدیه ← کیف پول نقدی ← باقی‌ماندهٔ بانکی. مبلغ اضافهٔ یکتاسازی واریز جدا و فقط برای تطبیق است." />
                 </h2>
                 <dl className="facts">
                   <dt>روش</dt><dd>{label(FUNDING_MODE, data.funding.mode)}</dd>
@@ -191,13 +191,13 @@ export default function OrderDetailPage() {
                     <dl className="facts">
                       <dt>مبلغ پایه</dt><dd><Money rial={attempt.base_remainder_rial} /></dd>
                       <dt>
-                        افزایش یکتا <HelpTip title="افزایش یکتا" text="مبلغ کوچکی که فقط برای یکتاکردن مبلغ واریز اضافه می‌شود و جزو قیمت سرویس نیست." />
+                        مبلغ اضافهٔ یکتاسازی <HelpTip title="مبلغ اضافهٔ یکتاسازی" text="مبلغ کوچکی که فقط برای یکتاکردن مبلغ واریز اضافه می‌شود و جزو قیمت سرویس نیست." />
                       </dt>
                       <dd><Money rial={attempt.uplift_rial} /></dd>
                       <dt>مهلت پرداخت</dt><dd>{dateTime(attempt.deadline)}</dd>
                       <dt>مهلت اضافهٔ پیامک</dt><dd>{formatDuration(attempt.sms_grace_seconds)}</dd>
                       <dt>رسید</dt><dd>{attempt.receipt_count.toLocaleString("fa-IR-u-nu-latn")} فایل{attempt.evidence_submitted_at ? ` · ${dateTime(attempt.evidence_submitted_at)}` : ""}</dd>
-                      {attempt.late_claim_at ? (<><dt>ادعای دیرهنگام</dt><dd>{dateTime(attempt.late_claim_at)}</dd></>) : null}
+                      {attempt.late_claim_at ? (<><dt>اعلام واریز بعد از پایان مهلت</dt><dd>{dateTime(attempt.late_claim_at)}</dd></>) : null}
                       {attempt.review_id ? (
                         <>
                           <dt>بررسی</dt>

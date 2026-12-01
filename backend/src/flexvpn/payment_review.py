@@ -205,7 +205,7 @@ def _selectable(
 ) -> bool:
     """Linked SMS an admin may spend on this decision: genuine, unconsumed bank credits of
     exactly this attempt's amount. A credit of another amount is never this invoice's evidence;
-    if it is the customer's money, it is reconciled from «واریزهای بدون سفارش همخوان»."""
+    if it is the customer's money, it is reconciled from «واریزهای بدون سفارش»."""
     return (
         not consumed
         and not event.is_test

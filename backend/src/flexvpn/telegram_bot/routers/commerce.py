@@ -229,7 +229,7 @@ async def _purchase_screen(
     # Admin-only shortcut; the free-creation flow re-authorizes subscriptions.manual_free.
     access = await asyncio.to_thread(bot_domain.quick_access, customer)
     if access is not None and access.has(PermissionCode.SUBSCRIPTIONS_MANUAL_FREE):
-        rows.append([button("ساخت رایگان سرویس", callback_data=cb("qfp", product_id), icon="gift")])
+        rows.append([button("ساخت سرویس رایگان", callback_data=cb("qfp", product_id), icon="gift")])
     await edit_or_send(
         callback,
         text,
@@ -679,13 +679,19 @@ async def payment_status(
         content.add(
             p.quote(
                 "مهلت پرداخت عادی تمام شده است. اگر پیش از این واریز کرده‌اید، "
-                "از «واریز خارج از زمان» رسید را برای بررسی دستی بفرستید؛ "
+                "از «اعلام واریز بعد از پایان مهلت» رسید را برای بررسی دستی بفرستید؛ "
                 "در غیر این صورت با «پرداخت» یک پرداخت جدید بسازید."
             )
         )
         rows.insert(
             0,
-            [button("واریز خارج از زمان", callback_data=cb("pay-late", order_id), icon="receipt")],
+            [
+                button(
+                    "اعلام واریز بعد از پایان مهلت",
+                    callback_data=cb("pay-late", order_id),
+                    icon="receipt",
+                )
+            ],
         )
         rows.insert(
             1,
@@ -711,7 +717,7 @@ PAYMENT_STATES = {
         "اگر مبلغ دقیق واریز نشده باشد، بررسی ممکن است تا 24 ساعت طول بکشد."
     ),
     "late_review": (
-        "🧾 رسید واریز خارج از زمان دریافت شد و دستی بررسی می‌شود؛ پرداخت دوباره لازم نیست."
+        "🧾 رسید واریز بعد از پایان مهلت دریافت شد و دستی بررسی می‌شود؛ پرداخت دوباره لازم نیست."
     ),
     "expired": "مهلت پرداخت این سفارش تمام شده است.",
     "paid": "✅ پرداخت تأیید شده و سرویس در حال آماده‌سازی است.",
@@ -756,14 +762,16 @@ async def late_payment_start(
         order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         await asyncio.to_thread(bot_domain.create_late_claim, customer, order_id)
     except (ValueError, LookupError, PermissionError):
-        await answer(callback, "مهلت واریز خارج از زمان به پایان رسیده است.", show_alert=True)
+        await answer(
+            callback, "مهلت اعلام واریز بعد از پایان مهلت به پایان رسیده است.", show_alert=True
+        )
         return
     await state.set_state(LateReceipt.waiting_receipt)
     await state.update_data(late_order=pack_uuid(order_id))
     await edit_or_send(
         callback,
         p.screen(
-            p.Title("receipt", "واریز خارج از زمان"),
+            p.Title("receipt", "واریز بعد از پایان مهلت"),
             p.line("تصویر رسید واریز (JPG یا PNG) را بفرستید."),
             p.note("این رسید به‌صورت دستی بررسی می‌شود و تا تأیید، سفارش پرداخت‌شده محسوب نمی‌شود."),
         ).html(),
