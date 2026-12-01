@@ -161,7 +161,8 @@ def test_0041_provider_connections_backfill_round_trip_and_guarded_downgrade(eng
                 "'https://b.example.test', 'secret://pasarguard/e2-test', true, false)"
             )
         )
-    with pytest.raises(DBAPIError, match="uq_pasarguard_new_services"), engine.begin() as c:
+    # Issue #101 (0048): the same rule is now one new-services connection per provider type.
+    with pytest.raises(DBAPIError, match="uq_new_services_per_type"), engine.begin() as c:
         c.execute(
             text(
                 "INSERT INTO provider_connections (id, provider_type, name, endpoint, secret_ref, "

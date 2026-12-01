@@ -96,8 +96,9 @@ def test_phase2c_seeded_upgrade_retains_catalog_identity_sessions_grants_audit(
         }
         assert expected <= set(db.get_table_names())
         # Issue #78 R9 (0041, spec §6.4): one connection holds new services and one enabled
-        # connection uses each secret slot; this replaces the single enabled master.
-        assert {"uq_pasarguard_new_services", "uq_provider_secret_slot"} <= {
+        # connection uses each secret slot; this replaces the single enabled master. Issue #101
+        # (0048): one new-services connection per provider type.
+        assert {"uq_new_services_per_type", "uq_provider_secret_slot"} <= {
             i["name"] for i in db.get_indexes("provider_connections")
         }
         assert "uq_unresolved_subscription_operation" in {

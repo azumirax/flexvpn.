@@ -47,7 +47,9 @@ class ConnectionInput(BaseModel):
             raise ValueError("Provider endpoint requires HTTPS without credentials/query/fragment")
         if self.provider_type == "pasarguard" and endpoint.path not in ("", "/"):
             # Panel origin only, as the adapter requires: it adds the API paths itself.
-            raise ValueError("Provider endpoint requires an HTTPS origin without a path")
+            raise ValueError(
+                "Provider endpoint requires an HTTPS origin without path/credentials/query/fragment"
+            )
         if self.provider_type == "xui":
             # The full panel address including its base path (`webBasePath`), as the server
             # slot holds it (`config set-xui`); the adapter refuses anything else.

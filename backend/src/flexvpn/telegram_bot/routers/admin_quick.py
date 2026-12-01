@@ -2654,12 +2654,15 @@ async def destination_sync(
     except ValueError:
         await answer(callback, EXPIRED, show_alert=True)
         return
-    await answer(callback, "در حال دریافت فهرست اینباندها…")
+    # One answer per press: the result screen (or the refusal) answers it.
     try:
         count = await bot_domain.sync_xui_destinations(customer)
+    except DENIED_ERRORS:
+        await answer(callback, DENIED, show_alert=True)
+        return
     except LookupError:
         notice = "پنل X-UI برای سرویس‌های جدید تنظیم نشده است."
-    except (ProviderError, ValueError, PermissionError):
+    except (ProviderError, ValueError):
         notice = "دریافت فهرست اینباندها از پنل X-UI ممکن نشد؛ کمی بعد دوباره تلاش کنید."
     else:
         notice = f"فهرست اینباندها دریافت شد: {count} اینباند قابل فروش."
