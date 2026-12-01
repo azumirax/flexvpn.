@@ -50,6 +50,7 @@ NOTIFICATION_EVENTS = (
     "provider.group_restored",
     "provider.presale_resolved",
     "provider.presale_unavailable",
+    "provider.refund_manual_review",
     "provider.reenable_manual_review",
     "provider.rotation_manual_review",
     "referral.earned",

@@ -45,7 +45,8 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
   on branch `claude/flexvpn-phase-b-bkra68`, not merged: one PasarGuard and one X-UI panel sell
   at once, inbound destinations from the Telegram admin and Flex OS, purchase/renewal/test/link
   delivery through the shared flows, `config set-xui`; evidence `backend/tests/test_xui_integration.py`
-  (synthetic transport, real PostgreSQL). Not done: the stage B real-panel lab (agent sandbox
+  (synthetic transport, real PostgreSQL); review follow-ups: renewal checked before payment,
+  X-UI refunds applied to the panel, one write at a time per panel across processes. Not done: the stage B real-panel lab (agent sandbox
   refused a local panel), FlexVPN auto-renew for X-UI, owner pre-launch validation.
   Rules and setup: [XUI_CONTRACT.md](XUI_CONTRACT.md).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).

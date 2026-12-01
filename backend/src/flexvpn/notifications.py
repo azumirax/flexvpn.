@@ -1163,6 +1163,10 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
         (PermissionCode.SUBSCRIPTIONS_MANAGE,),
         _fixed("⚠️ نتیجه تغییر لینک یک سرویس نامشخص است و به بررسی دستی نیاز دارد."),
     ),
+    "provider.refund_manual_review": AdminNotice(
+        (PermissionCode.SUBSCRIPTIONS_MANAGE,),
+        _fixed("⚠️ اعمال بازپرداخت یک سرویس روی سرور X-UI به بررسی دستی نیاز دارد."),
+    ),
     "service.revocation_manual_review": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE,),
         _fixed("⚠️ حذف یک سرویس در سرور به بررسی دستی نیاز دارد."),

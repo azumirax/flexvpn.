@@ -327,9 +327,15 @@ def _notify(session: Session, case: RefundCase, event: str) -> None:
 
 def _provider_intent(session: Session, case: RefundCase, action: str) -> None:
     if case.subscription_id:
+        from flexvpn.models import ProviderConnection
+
+        sub = session.get(Subscription, case.subscription_id)
+        connection = session.get(ProviderConnection, sub.provider_connection_id) if sub else None
+        xui = connection is not None and connection.provider_type == "xui"
         enqueue(
             session,
-            event_type="refund.provider_reconcile",
+            # Issue #101: an X-UI refund is applied to the panel by the ops executor.
+            event_type="xui.refund_reconcile" if xui else "refund.provider_reconcile",
             aggregate_type="subscription",
             aggregate_id=case.subscription_id,
             payload={"refund_id": str(case.id), "action": action},

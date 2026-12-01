@@ -24,17 +24,19 @@ outbox as PasarGuard. Only what the panel really does differently lives here.
 
 import asyncio
 import contextlib
+import hashlib
 import os
 import re
+import time
 import weakref
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import httpx
 from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -52,7 +54,7 @@ from flexvpn.models import (
     SubscriptionTerm,
     XuiPendingIdentity,
 )
-from flexvpn.paid_provider_contract import RenewalIntent, plan_reading
+from flexvpn.paid_provider_contract import RenewalIntent, _finite_reading, plan_reading
 from flexvpn.providers import xui
 from flexvpn.providers.base import (
     AccountReading,
@@ -109,6 +111,42 @@ def writer_scope() -> Iterator[None]:
         yield
     finally:
         set_writer(previous)
+
+
+WRITE_LOCK_NAMESPACE = 830014
+WRITE_LOCK_WAIT = 60.0  # seconds; then the claim is retried later (nothing was sent)
+
+
+@contextlib.asynccontextmanager
+async def panel_write_lock(engine: Engine, endpoint: str) -> AsyncIterator[None]:
+    """Serializes every X-UI client write of one panel ACROSS processes: a PostgreSQL
+    session advisory lock keyed by the panel URL, held from the operation's first read to its
+    read-back. An executor that lost its control lock, or a replaced process still finishing a
+    request, keeps it until done (or until its database session ends), so a new executor never
+    writes beside it. Reads (polls, links, checks) and PasarGuard never take it."""
+    key = int.from_bytes(hashlib.sha256(_normalized(endpoint).encode()).digest()[:4], "big")
+    key -= 2**31 if key >= 2**31 else 0
+    connection = await asyncio.to_thread(
+        lambda: engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    )
+    query = text("SELECT pg_try_advisory_lock(:ns, :key)")
+    params = {"ns": WRITE_LOCK_NAMESPACE, "key": key}
+    try:
+        deadline = time.monotonic() + WRITE_LOCK_WAIT
+        while not await asyncio.to_thread(lambda: bool(connection.scalar(query, params))):
+            if time.monotonic() >= deadline:
+                from flexvpn.provisioning import OperationBusy
+
+                raise OperationBusy("Another X-UI write on this panel is still running")
+            await asyncio.sleep(0.05)
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(
+                connection.execute, text("SELECT pg_advisory_unlock(:ns, :key)"), params
+            )
+    finally:
+        await asyncio.to_thread(connection.close)
 
 
 def adapter(endpoint: str, secret_ref: str) -> xui.XuiAdapter:
@@ -228,6 +266,25 @@ async def read_owned(endpoint: str, secret_ref: str, binding: ProviderBinding) -
         inbound_id, fingerprint, binding.username, binding.ownership_marker
     )
     return reading(state)
+
+
+async def verify_renewal_target(
+    endpoint: str, secret_ref: str, binding: ProviderBinding, service_state: str
+) -> None:
+    """Before any money for a renewal (Issue #101): the client still exists with this service's
+    ownership marker on the same inbound identity, the inbound still sells, and its state can be
+    renewed by the shared policy (fresh, finite, disabled exactly when FlexVPN says so).
+    Fulfillment checks again before the write."""
+    inbound_id, fingerprint = destination_of(binding.group_external_id)
+    state = await adapter(endpoint, secret_ref).read_owned(
+        inbound_id, fingerprint, binding.username, binding.ownership_marker, eligible=True
+    )
+    current = reading(state)
+    _finite_reading(current, datetime.now(UTC))
+    if current.state not in ("active", "on_hold", "expired", "disabled") or (
+        current.state == "disabled"
+    ) != (service_state == "disabled"):
+        raise ProviderError(Code.CONFLICT)
 
 
 def plan_renewal(
@@ -524,73 +581,79 @@ async def execute_operation(engine: Engine, operation_id: UUID) -> None:
     email, marker = binding.username, binding.ownership_marker
     mutation_possible = previous != "pending"
     try:
-        if kind == "provision":
-            assert term is not None
-            with Session(engine) as session:
-                identity = _identity(session, operation_id, email)
-                started = session.scalar(
-                    select(ProviderOperation.started_at).where(ProviderOperation.id == operation_id)
-                )
-            if started is None or not provisioning._paid_selection_safe(engine, operation_id):
-                return
-            mutation_possible = True
-            try:
-                state = await panel.create_client(
-                    inbound_id,
-                    fingerprint,
-                    identity,
-                    limit_bytes=term.resulting_bytes,
-                    duration_seconds=term.duration_seconds,
-                    ownership_marker=marker,
-                    operation_started=started,
-                )
-            except ProviderError as error:
-                if error.code in provisioning.NOTHING_SENT and previous == "pending":
-                    mutation_possible = False
-                raise
-            if (
-                state.state != "on_hold"
-                or state.used_bytes != 0
-                or state.limit_bytes != term.resulting_bytes
-            ):
-                raise ProviderError(Code.UNCERTAIN_MUTATION)
-        elif kind == "renew":
-            if not provisioning._paid_selection_safe(engine, operation_id):
-                return
-            mutation_possible = True
-            state = await _renew(engine, operation_id, binding, panel)
-        elif kind == "rotate_link":
-            with Session(engine) as session:
-                identity = _identity(session, operation_id, email)
-            mutation_possible = True
-            state = await panel.rotate_credentials(inbound_id, fingerprint, email, marker, identity)
-        elif kind in ("disable", "enable"):
-            disabled = kind == "disable"
-            before = await panel.read_owned(inbound_id, fingerprint, email, marker)
-            if not disabled and before.remaining_bytes == 0:
-                raise ProviderError(Code.INVALID_REQUEST)
-            if before.enabled == disabled:
+        # One writer per panel across processes (v2.8.11 loses concurrent client writes).
+        async with panel_write_lock(engine, endpoint):
+            if kind == "provision":
+                assert term is not None
+                with Session(engine) as session:
+                    identity = _identity(session, operation_id, email)
+                    started = session.scalar(
+                        select(ProviderOperation.started_at).where(
+                            ProviderOperation.id == operation_id
+                        )
+                    )
+                if started is None or not provisioning._paid_selection_safe(engine, operation_id):
+                    return
                 mutation_possible = True
-            state = await panel.set_enabled(
-                inbound_id, fingerprint, email, marker, enabled=not disabled
-            )
-            expected = (
-                "disabled"
-                if disabled
-                else "on_hold"
-                if activation_at is None
-                else "expired"
-                if expiry_at and expiry_at <= state.observed_at
-                else "active"
-            )
-            if (
-                reading(state).state != expected
-                or state.expiry_ms != before.expiry_ms
-                or state.limit_bytes != before.limit_bytes
-            ):
-                raise ProviderError(Code.UNCERTAIN_MUTATION)
-        else:
-            raise ProviderError(Code.UNSUPPORTED)
+                try:
+                    state = await panel.create_client(
+                        inbound_id,
+                        fingerprint,
+                        identity,
+                        limit_bytes=term.resulting_bytes,
+                        duration_seconds=term.duration_seconds,
+                        ownership_marker=marker,
+                        operation_started=started,
+                    )
+                except ProviderError as error:
+                    if error.code in provisioning.NOTHING_SENT and previous == "pending":
+                        mutation_possible = False
+                    raise
+                if (
+                    state.state != "on_hold"
+                    or state.used_bytes != 0
+                    or state.limit_bytes != term.resulting_bytes
+                ):
+                    raise ProviderError(Code.UNCERTAIN_MUTATION)
+            elif kind == "renew":
+                if not provisioning._paid_selection_safe(engine, operation_id):
+                    return
+                mutation_possible = True
+                state = await _renew(engine, operation_id, binding, panel)
+            elif kind == "rotate_link":
+                with Session(engine) as session:
+                    identity = _identity(session, operation_id, email)
+                mutation_possible = True
+                state = await panel.rotate_credentials(
+                    inbound_id, fingerprint, email, marker, identity
+                )
+            elif kind in ("disable", "enable"):
+                disabled = kind == "disable"
+                before = await panel.read_owned(inbound_id, fingerprint, email, marker)
+                if not disabled and before.remaining_bytes == 0:
+                    raise ProviderError(Code.INVALID_REQUEST)
+                if before.enabled == disabled:
+                    mutation_possible = True
+                state = await panel.set_enabled(
+                    inbound_id, fingerprint, email, marker, enabled=not disabled
+                )
+                expected = (
+                    "disabled"
+                    if disabled
+                    else "on_hold"
+                    if activation_at is None
+                    else "expired"
+                    if expiry_at and expiry_at <= state.observed_at
+                    else "active"
+                )
+                if (
+                    reading(state).state != expected
+                    or state.expiry_ms != before.expiry_ms
+                    or state.limit_bytes != before.limit_bytes
+                ):
+                    raise ProviderError(Code.UNCERTAIN_MUTATION)
+            else:
+                raise ProviderError(Code.UNSUPPORTED)
     except ProviderError as error:
         definitive = provisioning.settle_problem(
             engine,
@@ -621,9 +684,10 @@ async def delete_client(engine: Engine, endpoint: str, secret_ref: str, binding:
         return "not_ops_executor"
     inbound_id, fingerprint = destination_of(binding.group_external_id)
     try:
-        await adapter(endpoint, secret_ref).delete_client(
-            inbound_id, fingerprint, binding.username, binding.ownership_marker
-        )
+        async with panel_write_lock(engine, endpoint):
+            await adapter(endpoint, secret_ref).delete_client(
+                inbound_id, fingerprint, binding.username, binding.ownership_marker
+            )
     except ProviderError as error:
         if error.code == Code.CONFLICT:
             return "ownership_conflict"
@@ -704,3 +768,134 @@ async def probe(
             continue
         results.setdefault(name, ("compatible", None))
     return results
+
+
+# -- refunds (Issue #101) -------------------------------------------------------------------
+
+REFUND_EVENT = "xui.refund_reconcile"
+REFUND_LEASE = timedelta(minutes=2)
+REFUND_REVIEW_AFTER = 10  # failed attempts before admins are told (retries continue)
+
+
+async def reconcile_refund(engine: Engine, subscription_id: UUID, refund_id: UUID) -> bool:
+    """Apply a decided refund to the panel; True when the panel matches FlexVPN.
+
+    - Purchase refunded (`REFUNDED`): the client is removed (owned client only, proven absence
+      is success), so no refunded quota or validity stays usable; FlexVPN history stays.
+    - Renewal refunded (`ROLLBACK`): exactly that renewal is undone with absolute values from
+      its frozen intent: the previous quota (usage since then counts against the earlier
+      rights, the counters are never reset) and the previous validity; an On Hold renewal kept
+      the same waiting duration, so only the quota returns. Nothing is sent when the renewal
+      never reached the panel or is already undone.
+    """
+    from flexvpn import paid_mutations, provisioning
+    from flexvpn.models import RefundCase, ServiceOrder, SubscriptionRestriction
+
+    if not _WRITER:
+        return False
+    key = int.from_bytes(subscription_id.bytes[:8], "big", signed=True)
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as mutex:
+        if not mutex.scalar(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}):
+            return False  # a provider operation of this service is running: later
+        try:
+            with Session(engine, expire_on_commit=False) as session:
+                case = session.get(RefundCase, refund_id)
+                order = session.get(ServiceOrder, case.order_id) if case else None
+                binding = session.get(ProviderBinding, subscription_id)
+                restriction = session.get(SubscriptionRestriction, subscription_id)
+                if case is None or order is None or case.subscription_id != subscription_id:
+                    raise LookupError("Refund not found")
+                if case.state not in ("COMPLETED", "BANK_PAYOUT_PENDING"):
+                    return False
+                if binding is None:
+                    return True  # never created on the panel
+                if session.scalar(
+                    select(ProviderOperation.id).where(
+                        ProviderOperation.subscription_id == subscription_id,
+                        ProviderOperation.status.in_(("pending", "running", "uncertain")),
+                    )
+                ):
+                    return False
+                connection = session.get(ProviderConnection, binding.provider_connection_id)
+                if connection is None or not provisioning.same_panel(
+                    session, connection, binding.endpoint
+                ):
+                    return False
+                endpoint, secret_ref = connection.endpoint, connection.secret_ref
+                session.expunge(binding)
+                intent: RenewalIntent | None = None
+                if order.kind == "renewal":
+                    operation = session.scalar(
+                        select(ProviderOperation).where(ProviderOperation.business_key == order.id)
+                    )
+                    if operation is None or operation.status in ("refunded", "failed"):
+                        return True  # the renewal never changed the panel
+                    intent = paid_mutations.renewal_intent(session, operation.id)
+                elif restriction is None or restriction.reason != "REFUNDED":
+                    return False
+            if intent is None:
+                if await delete_client(engine, endpoint, secret_ref, binding) is not None:
+                    return False
+                with Session(engine) as session, session.begin():
+                    poll = session.get(ProviderPoll, subscription_id)
+                    if poll is not None:
+                        session.delete(poll)
+                return True
+            inbound_id, fingerprint = destination_of(binding.group_external_id)
+            async with panel_write_lock(engine, endpoint):
+                await adapter(endpoint, secret_ref).restore_client(
+                    inbound_id,
+                    fingerprint,
+                    binding.username,
+                    binding.ownership_marker,
+                    limit_bytes=intent.previous_limit,
+                    expiry_ms=None if intent.state == "on_hold" else _planned_previous_ms(intent),
+                    renewed_limit_bytes=intent.limit_bytes,
+                )
+            with Session(engine) as session, session.begin():
+                poll = session.get(ProviderPoll, subscription_id, with_for_update=True)
+                if poll is not None:
+                    poll.next_poll_at = datetime.now(UTC)  # observe the restored state now
+            return True
+        finally:
+            mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+
+
+async def handle_refund_claim(engine: Engine, claim: Any, factory: Any) -> None:
+    """Ops work class for `xui.refund_reconcile`; retried with backoff until the panel matches,
+    with one admin notice after repeated failures (money was already decided by the refund)."""
+    import logging
+
+    from flexvpn.outbox import settle
+
+    try:
+        done = await reconcile_refund(
+            engine, claim.aggregate_id, UUID(str(claim.payload["refund_id"]))
+        )
+    except ProviderError:
+        done = False
+    except Exception:
+        logging.getLogger(__name__).exception("X-UI refund %s failed", claim.aggregate_id)
+        done = False
+    if done:
+        settle(engine, claim)
+        return
+    if claim.attempt_count == REFUND_REVIEW_AFTER:
+        from flexvpn.outbox import enqueue
+
+        with Session(engine) as session, session.begin():
+            enqueue(
+                session,
+                event_type="provider.refund_manual_review",
+                aggregate_type="subscription",
+                aggregate_id=claim.aggregate_id,
+                payload={"subscription_id": str(claim.aggregate_id)},
+                deduplication_key=f"provider.refund_review.{claim.payload['refund_id']}",
+            )
+    delay = min(30 * 2 ** min(claim.attempt_count, 6), 1800)
+    settle(
+        engine,
+        claim,
+        failure="provider_pending",
+        retry_at=datetime.now(UTC) + timedelta(seconds=delay),
+    )

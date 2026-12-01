@@ -23,6 +23,7 @@ from flexvpn.models import (
     OrderProviderSelection,
     Product,
     ProductProviderMapping,
+    ProviderBinding,
     ProviderConnection,
     ProviderGroup,
     ProviderSaleHealth,
@@ -189,13 +190,22 @@ async def verify(
 ) -> VerifiedAvailability:
     started_at = datetime.now(UTC)
 
-    def owned_product() -> tuple[UUID, bool]:
+    def owned_product() -> tuple[UUID, UUID | None]:
         with Session(engine) as session, session.begin():
             user_id = require_customer(session, actor)
             order = session.get(ServiceOrder, order_id)
             if order is None or order.purchaser_user_id != user_id:
                 raise LookupError("Order not found")
-            return order.product_id, order.target_subscription_id is not None
+            return order.product_id, order.target_subscription_id
+
+    def renewal_target(subscription_id: UUID) -> tuple[ProviderBinding, str]:
+        with Session(engine) as session:
+            sub = session.get(Subscription, subscription_id)
+            binding = session.get(ProviderBinding, subscription_id)
+            if sub is None or binding is None or sub.provider_account_id is None:
+                raise ProviderError(ProviderErrorCode.NOT_FOUND)
+            session.expunge(binding)
+            return binding, sub.state
 
     def current_selection() -> Selection:
         with Session(engine) as session, session.begin():
@@ -210,7 +220,8 @@ async def verify(
             if selected(session, order, lock=True) != selection:
                 raise SelectionChanged()
 
-    product_id, renewal = await asyncio.to_thread(owned_product)
+    product_id, target_id = await asyncio.to_thread(owned_product)
+    renewal = target_id is not None
     try:
         selection = await asyncio.to_thread(current_selection)
     except SelectionChanged:
@@ -222,9 +233,18 @@ async def verify(
             # X-UI: the recorded inbound (id + identity) still exists and sells (one request).
             from flexvpn.xui_service import verify_destination
 
-            await verify_destination(
-                selection.endpoint, selection.secret_ref, selection.group_external_id
-            )
+            if target_id is None:
+                await verify_destination(
+                    selection.endpoint, selection.secret_ref, selection.group_external_id
+                )
+            else:
+                # A renewal is paid for only while its own client can really be renewed.
+                from flexvpn.xui_service import verify_renewal_target
+
+                binding, state = await asyncio.to_thread(renewal_target, target_id)
+                await verify_renewal_target(
+                    selection.endpoint, selection.secret_ref, binding, state
+                )
         else:
             await _pasarguard_ready(engine, selection, factory, renewal)
     except ProviderError:

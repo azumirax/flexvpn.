@@ -79,6 +79,13 @@ WORK_CLASSES: tuple[tuple[timedelta, tuple[str, ...], bool, Handler], ...] = (
         False,
         service_lifecycle.handle_revocation_claim,
     ),
+    # Issue #101: a decided refund of an X-UI service applied to the panel.
+    (
+        xui_service.REFUND_LEASE,
+        (xui_service.REFUND_EVENT,),
+        False,
+        xui_service.handle_refund_claim,
+    ),
 )
 
 

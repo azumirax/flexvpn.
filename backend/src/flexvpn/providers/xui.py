@@ -790,13 +790,14 @@ class XuiAdapter:
         return self._describe(inbound)
 
     async def read_owned(
-        self, inbound_id: int, fingerprint: str, email: str, marker: str
+        self, inbound_id: int, fingerprint: str, email: str, marker: str, *, eligible: bool = False
     ) -> XuiClientState:
         """State of a sold client after proving the destination (id + fingerprint) and that the
         client carries this service's ownership marker and no other client does. Used before
-        financial, renewal, refund and service-change decisions; status polls use read_client."""
+        financial, renewal, refund and service-change decisions; status polls use read_client.
+        `eligible`: the inbound must also still sell (CONFLICT `inbound_not_eligible`)."""
         _binding(fingerprint, email, marker)
-        _, settings = await self._inbound(inbound_id, fingerprint)
+        _, settings = await self._checked_inbound(inbound_id, fingerprint, eligible=eligible)
         _owned(settings, email, marker)
         return await self.read_client(inbound_id, email)
 
@@ -1058,6 +1059,45 @@ class XuiAdapter:
             started_ms=started,
             enabled=state != "disabled",
             previous={"totalGB": previous_limit_bytes, "expiryTime": previous_expiry_ms},
+        )
+
+    async def restore_client(
+        self,
+        inbound_id: int,
+        fingerprint: str,
+        email: str,
+        marker: str,
+        *,
+        limit_bytes: int,
+        expiry_ms: int | None,
+        renewed_limit_bytes: int,
+    ) -> XuiClientState:
+        """Undo one refunded renewal: the quota (and, when given, the expiry) it replaced, as
+        absolute values through the same updateClient. Sent only while the client still holds
+        that renewal's quota (`renewed_limit_bytes`); nothing is sent when it already holds the
+        restored values. Usage counters and `enable` are never touched."""
+        if (
+            type(limit_bytes) is not int
+            or not 0 < limit_bytes <= MAX_LIMIT
+            or type(renewed_limit_bytes) is not int
+            or (
+                expiry_ms is not None and (type(expiry_ms) is not int or abs(expiry_ms) > MAX_LIMIT)
+            )
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        changes: dict[str, Any] = {"totalGB": limit_bytes}
+        if expiry_ms is not None:
+            changes["expiryTime"] = expiry_ms
+        return await self._update(
+            inbound_id,
+            fingerprint,
+            email,
+            marker,
+            changes,
+            ("active", "on_hold", "limited", "expired", "disabled"),
+            started_ms=int(time.time() * 1000),
+            eligible=False,
+            previous={"totalGB": renewed_limit_bytes},
         )
 
     async def set_enabled(
