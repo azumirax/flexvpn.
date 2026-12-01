@@ -565,7 +565,7 @@ async def execute_operation(engine: Engine, operation_id: UUID) -> None:
             connection.secret_ref,
             connection.id,
         )
-        activation_at, expiry_at = sub.activation_at, sub.expiry_at
+        expiry_at = sub.expiry_at
     panel = adapter(endpoint, secret_ref)
     if previous == "pending" and not allocate:
         assert binding is not None
@@ -604,7 +604,8 @@ async def execute_operation(engine: Engine, operation_id: UUID) -> None:
                         fingerprint,
                         identity,
                         limit_bytes=term.resulting_bytes,
-                        duration_seconds=term.duration_seconds,
+                        # A create term always has one; 0 is refused before any request.
+                        duration_seconds=term.duration_seconds or 0,
                         ownership_marker=marker,
                         operation_started=started,
                     )
@@ -644,7 +645,7 @@ async def execute_operation(engine: Engine, operation_id: UUID) -> None:
                     "disabled"
                     if disabled
                     else "on_hold"
-                    if activation_at is None
+                    if expiry_at is None  # never activated (an added one may lack it)
                     else "expired"
                     if expiry_at and expiry_at <= state.observed_at
                     else "active"

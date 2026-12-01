@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_permission
@@ -64,6 +64,13 @@ class ConnectionInput(BaseModel):
         elif self.secret_ref.startswith("secret://xui/"):
             raise ValueError("The X-UI server slot is only for an X-UI panel")
         return self
+
+
+class SubscriptionBasesInput(BaseModel):
+    """Issue #110: the whole list of one connection's subscription base addresses."""
+
+    model_config = ConfigDict(extra="forbid")
+    bases: list[str] = Field(max_length=10)
 
 
 class GroupInput(BaseModel):
@@ -335,3 +342,45 @@ def resolve_mapping(
     if mapping is None:
         raise ValueError("No enabled provider mapping")
     return version, mapping, enabled_group(session, mapping.provider_group_id)
+
+
+def set_subscription_bases(
+    session: Session, actor: AuthenticatedAdmin, connection_id: UUID, data: SubscriptionBasesInput
+) -> list[str]:
+    """Issue #110: the addresses that recognize this connection's subscription links when a
+    customer adds a previously bought service. Detection only (never a request destination);
+    two addresses that could recognize the same link (also across connections) are refused.
+    Changing them never touches registered services, whose identity is their binding."""
+    from flexvpn.admin_directory import ManagementError
+    from flexvpn.service_import import check_bases
+
+    authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    rows = list(
+        session.scalars(
+            select(ProviderConnection)
+            .options(undefer(ProviderConnection.subscription_bases))
+            .order_by(ProviderConnection.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+    connection = next((row for row in rows if row.id == connection_id), None)
+    if connection is None:
+        raise LookupError("Provider connection not found")
+    if connection.archived_at is not None:
+        raise ManagementError("connection_archived")
+    others = [base for row in rows if row.id != connection_id for base in row.subscription_bases]
+    if any(len(item) > 2048 for item in data.bases):
+        raise ManagementError("subscription_base_invalid")
+    try:
+        bases = check_bases(data.bases, others)
+    except ValueError as error:
+        raise ManagementError(
+            "subscription_base_overlap"
+            if "Overlapping" in str(error)
+            else "subscription_base_invalid"
+        ) from None
+    connection.subscription_bases = bases
+    session.flush()
+    audit(session, actor, AuditAction.PROVIDER_UPDATED, AuditTarget.PROVIDER, connection.id)
+    return bases

@@ -33,6 +33,8 @@ Generated from `backend/tests/p5_callback_matrix.py` (column legend there); `tes
 | services | service_refresh | `svc-rf:` | C | provider | key | alert | test_p5_bot_services |
 | services | service_refresh_check | `svc-rf-st:` | C | read | - | alert | test_p5_bot_services |
 | services | services_list | `menu:services` | C | read | - | rerender | test_phase4a_bot |
+| services | import_start | `svc-add` | M | state | - | rerender | test_service_import |
+| services | import_link | `ServiceImport.link` | C | write | once | alert | test_service_import |
 | services | services_page | `svcs:` | C | read | - | alert | test_phase4a_bot |
 | services | service_detail | `svc:` | C | read | - | alert | test_p5_bot_services |
 | services | service_settings | `svc-set:` | C | read | - | alert | test_stage55_bot_ux |

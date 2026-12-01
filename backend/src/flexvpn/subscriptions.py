@@ -443,6 +443,8 @@ def apply_verified_first_connection(
             )
     else:
         # Historical trusted domain integrations retain their established calculation.
+        if term.duration_seconds is None:
+            raise ValueError("Confirmed applicable duration entitlement required")
         expiry = when + timedelta(seconds=term.duration_seconds)
     subscription.activation_at, subscription.expiry_at = when, expiry
     _transition(session, subscription, SubscriptionState.ACTIVE, when, reference)
@@ -658,7 +660,7 @@ def apply_verified_operation_success(session: Session, evidence: VerifiedOperati
     elif operation.operation_type == "enable":
         target = (
             SubscriptionState.ON_HOLD
-            if subscription.activation_at is None
+            if subscription.expiry_at is None  # never activated; an added service may lack it
             else (
                 SubscriptionState.EXPIRED
                 if subscription.expiry_at and subscription.expiry_at <= when

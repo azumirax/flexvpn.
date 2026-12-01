@@ -122,6 +122,14 @@ class _User(_Model):
     proxy_settings: _Proxies | None = Field(default=None, repr=False)
 
 
+class _SubscriptionInfo(_Model):
+    """`SubscriptionUserResponse` of the public `/{token}/info`; only the account id is used
+    (its proxy settings and other fields are never read or kept)."""
+
+    id: ID
+    username: str
+
+
 T = TypeVar("T", bound=_Model)
 
 
@@ -492,6 +500,53 @@ class PasarGuardAdapter:
     def _identity(external_id: str) -> None:
         if not re.fullmatch(r"[1-9][0-9]{0,18}", external_id) or int(external_id) > 2**63 - 1:
             raise ProviderError(Code.INVALID_REQUEST)
+
+    async def subscription_account(self, path: str, token: str) -> str:
+        """Issue #110, only when a customer adds a service: the account id a subscription token
+        belongs to, as the panel itself decides it on its public endpoint
+        `GET {origin}{path}/{token}/info` (v5.4.1 `get_validated_sub`: signature, revocation and
+        account age). The request goes only to this connection's verified HTTPS origin with the
+        configured subscription path, without the API key, cookies or redirects; one attempt,
+        bounded response. NOT_FOUND for an invalid, revoked or unknown token."""
+        if not re.fullmatch(r"(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*", path) or not re.fullmatch(
+            r"[A-Za-z0-9_-][A-Za-z0-9_.-]{14,511}", token
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        try:
+            async with asyncio.timeout(15), self._client(READ_TIMEOUT) as client:
+                async with client.stream(
+                    "GET",
+                    f"{self._origin}{path}/{token}/info",
+                    timeout=READ_TIMEOUT,
+                    headers={"Accept": "application/json", "Accept-Encoding": "identity"},
+                ) as response:
+                    status = response.status_code
+                    if status == 404:
+                        raise ProviderError(Code.NOT_FOUND)
+                    if status == 429:
+                        raise ProviderError(Code.RATE_LIMITED)
+                    if 500 <= status < 600:
+                        raise ProviderError(Code.PROVIDER_UNAVAILABLE)
+                    if status != 200:
+                        raise ProviderError(Code.INVALID_REQUEST)
+                    if response.headers.get("content-encoding", "identity") != "identity":
+                        raise ProviderError(Code.MALFORMED_RESPONSE)
+                    data = bytearray()
+                    async for chunk in response.aiter_bytes(chunk_size=8192):
+                        data.extend(chunk)
+                        if len(data) > self._max_bytes:
+                            raise ProviderError(Code.MALFORMED_RESPONSE)
+        except TimeoutError:
+            raise ProviderError(Code.TIMEOUT) from None
+        except httpx.TimeoutException:
+            raise ProviderError(Code.TIMEOUT) from None
+        except httpx.RequestError:
+            raise ProviderError(Code.NETWORK) from None
+        try:
+            info = _SubscriptionInfo.model_validate_json(data)
+        except (ValueError, ValidationError):
+            raise ProviderError(Code.MALFORMED_RESPONSE) from None
+        return str(info.id)
 
     async def find_account(self, username: str) -> ProviderAccountSnapshot | None:
         if not re.fullmatch(r"[a-z0-9_]{3,32}", username):

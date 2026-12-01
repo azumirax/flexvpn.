@@ -78,6 +78,7 @@ const WRITE = [
   "catalog/products/{id}/state", "catalog/products/{id}/versions", "inventory/{id}",
   "providers/connections/{id}/groups/refresh", "providers/connections/{id}/compatibility/check",
   "providers/connections/{id}/compatibility/{event}/clear",
+  "providers/connections/{id}/subscription-bases",
   "provisioning-profiles", "test-offers",
   "test-offers/{id}/versions", "test-offers/{id}/users/{id2}/reset",
   "test-offers/users/{id}/reset-all", "customer-controls/users/{id}/block",

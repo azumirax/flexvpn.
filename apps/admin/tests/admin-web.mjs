@@ -23,7 +23,7 @@ import { giftFiltersFrom, giftsPath, giftTone } from "../lib/gifts.ts";
 import { buildRetention, minutesText, retentionForm } from "../lib/chat-retention.ts";
 import { bootstrapSession, sharedBootstrap } from "../lib/session.ts";
 import { buildTerms } from "../lib/test-offers.ts";
-import { archivePhrase, capabilityLabel, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, cutoverLines, groupsSnapshot, readStatus, SECRET_SLOT_REFS, slotRef, writeStatus } from "../lib/providers.ts";
+import { archivePhrase, capabilityLabel, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, cutoverLines, groupsSnapshot, readStatus, SECRET_SLOT_REFS, slotRef, subscriptionBaseProblem, writeStatus } from "../lib/providers.ts";
 import { buildResellerPrice, rialToTomanInput, savingPercent } from "../lib/resellers.ts";
 import { bonusPreview, buildCheckout, buildWallet, walletForm } from "../lib/wallet.ts";
 import {
@@ -106,6 +106,11 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(isAllowedAdminCall("GET", `providers/connections/${uuid}/inbounds`), true);
   assert.equal(isAllowedAdminCall("POST", `providers/connections/${uuid}/inbounds`), false);
   assert.equal(isAllowedAdminCall("POST", `catalog/products/${uuid}/destination`), true);
+  // Issue #110: subscription base addresses are written only through their own route.
+  assert.equal(isAllowedAdminCall("POST", `providers/connections/${uuid}/subscription-bases`), true);
+  assert.equal(isAllowedAdminCall("GET", `providers/connections/${uuid}/subscription-bases`), false);
+  for (const ok of ["https://sub.example.test:2096/sub/", "http://sub.example.test/sub", "https://sub.example.test/"]) assert.equal(subscriptionBaseProblem(ok), null, ok);
+  for (const bad of ["", "sub.example.test/sub/", "ftp://sub.example.test/sub/", "https://u:p@sub.example.test/sub/", "https://sub.example.test/sub/?a=1", "https://sub.example.test/sub/#x", "https://sub.example.test/%73ub/", "https://sub.example.test/a/../b/", "https://sub.example.test/a b/"]) assert.notEqual(subscriptionBaseProblem(bad), null, bad);
   assert.equal(isAllowedAdminCall("GET", `catalog/products/${uuid}/destination`), false);
   assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ و پاداش کیف پول");
 }

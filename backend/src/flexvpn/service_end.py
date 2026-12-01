@@ -160,6 +160,8 @@ def ended(
 ) -> bool:
     """Record a provider-verified end of this cycle once; True if it was new. `at` is the
     caller's clock (the alert evaluation's), else the database clock."""
+    if _imported_cycle(session, cycle_id):
+        return False
     at = at or _now(session)
     late = at - ended_at > LATE
     grace_from = at + _spread(sub.id) if late else ended_at
@@ -182,6 +184,16 @@ def ended(
     assert row is not None
     _remind(session, sub, row, config(session), at)
     return True
+
+
+def _imported_cycle(session: Session, cycle_id: UUID) -> bool:
+    """Issue #110: a service a customer added from the panel is never put on the removal path
+    before its first renewal in the bot (no end cycle, reminder or automatic removal) until the
+    owner decides otherwise; after a renewal its new term follows this policy like any other."""
+    return (
+        session.scalar(select(SubscriptionTerm.grant_kind).where(SubscriptionTerm.id == cycle_id))
+        == "imported"
+    )
 
 
 # ---------------------------------------------------------------------------- the checks
@@ -377,11 +389,16 @@ def _backfill(session: Session, at: datetime, limit: int) -> int:
         ),
         exists().where(ServiceRevocation.subscription_id == Subscription.id),
     )
+    imported = exists().where(
+        SubscriptionTerm.id == Subscription.confirmed_term_id,
+        SubscriptionTerm.grant_kind == "imported",
+    )
     base = and_(
         Subscription.confirmed_term_id.is_not(None),
         Subscription.state.in_(("active", "expired")),
         ~recorded,
         ~unavailable,
+        ~imported,
     )
     count = 0
     for sub in session.scalars(

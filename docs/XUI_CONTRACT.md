@@ -240,3 +240,30 @@ the X-UI panel is down. The stage B real-panel lab (official v2.8.11 binary) was
 this stage: the agent sandbox refused configuring a local panel. The stage A lab results above
 cover the adapter's requests on the real panel; owner-side pre-launch validation on a disposable
 panel remains required.
+
+## Issue #110: adding a client sold outside the bot
+
+Read-only, only when a customer adds a service (`backend/src/flexvpn/service_import.py`; tests
+`backend/tests/test_service_import.py`, synthetic v2.8.11 transport, real PostgreSQL):
+
+| Step | Request | Rule |
+| --- | --- | --- |
+| Find | `GET /panel/api/inbounds/list` (one request, existing 16 MiB bound) | v2.8.11 has no client search API. A subscription link's id matches `subId` (exactly one client across all inbounds, else ambiguous: one subscription with several configs is not one service); an `ss://` config matches the Shadowsocks client whose inbound `method` and client `password` equal it (several: narrowed by port, else ambiguous). The server address and `#name` are never used or contacted. |
+| State | `GET /panel/api/inbounds/getClientTraffics/{email}` | the same usage row the poll reads |
+
+- Accepted only on an inbound that sells (`_eligibility`: Shadowsocks `aes-256-gcm`, TCP, …),
+  with a finite quota and validity, enabled, and a synchronized destination.
+- Identity: inbound id + fingerprint, email and the panel's own `created_at` (ms; set at
+  `addClient`, kept by `updateClient`, backfilled by the v2.8.11 migration). The binding stores
+  `imported:<created_at>` instead of an ownership comment; `_owned` then requires that exact
+  creation time, so a deleted and recreated client with the same email is never taken for it.
+  Nothing is written to the panel to register it (no comment, no key or link change).
+- Admin-typed emails and subscription ids are read and managed only when path-safe
+  (`ANY_EMAIL` `[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,31}`, `ANY_SUB_ID` `[A-Za-z0-9_-]{1,64}`); new
+  clients keep the 8-character email and 16-character subscription id.
+- `ss://` accepted as `genShadowsocksLink` builds it (SIP002: standard base64 of
+  `method:key`, `/` percent-encoded in the user part, `@host:port?type=tcp#remark`); URL-safe or
+  unpadded base64 is also read. Shadowsocks-2022 (`method:server key:user key`), other ciphers, a
+  plugin or a non-TCP `type`, and the old whole-base64 form are refused.
+- After adding, every later operation (poll, links, renewal, link change, enable/disable,
+  delete, refund) is the existing one on this binding, under the existing writer and lock rules.

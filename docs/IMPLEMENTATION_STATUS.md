@@ -17,7 +17,9 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 | Issue #102: multi-process bot, bounded history, ended-service removal | Merged (PR #104, 2026-11-30) | [performance/ISSUE102_RESULTS_2026-11.md](performance/ISSUE102_RESULTS_2026-11.md) |
 | CI runs only the checks related to a change; simplicity and test-once rules | Merged (PR #105, 2026-11-30) | `.github/workflows/ci.yml`, `scripts/ci/changes.sh`, `AGENTS.md` |
 | Monthly business expenses in net profit (spec §3.1, Q49/F21) | Merged (PR #107, 2026-12-01) | `backend/tests/test_business_expenses.py` |
-| Automatic Telegram sales reports for chosen admins (spec §3.2, Q49/F21) | Branch `claude/flexvpn-auto-financial-reports-5gci8u`, not merged | `backend/tests/test_scheduled_reports.py` |
+| Automatic Telegram sales reports for chosen admins (spec §3.2, Q49/F21) | Merged (PR #108, 2026-12-01) | `backend/tests/test_scheduled_reports.py` |
+| Issue #101: 3x-ui next to PasarGuard (Q17), stages A and B | Merged (PR #109, #111) | `test_xui.py`, `test_xui_integration.py`, [XUI_CONTRACT.md](XUI_CONTRACT.md) |
+| Issue #110: «افزودن سرویس قبلی» (spec §2.2): subscription link (both panels) or X-UI `ss://`, Flex OS subscription addresses, no panel change, zero financial effect | Branch `claude/flexvpn-issue-110-legacy-services-ou84rz`, not merged | `backend/tests/test_service_import.py`, migration `0049_imported_services` |
 
 ## Complexity reduction (owner decisions of 2026-11-30, spec §6.6) — merged (PR #106)
 
@@ -41,14 +43,10 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 
 ## Open
 
-- Issue #101 (3x-ui next to PasarGuard, Q17): stage A merged (PR #109). Stage B (integration)
-  on branch `claude/flexvpn-phase-b-bkra68`, not merged: one PasarGuard and one X-UI panel sell
-  at once, inbound destinations from the Telegram admin and Flex OS, purchase/renewal/test/link
-  delivery through the shared flows, `config set-xui`; evidence `backend/tests/test_xui_integration.py`
-  (synthetic transport, real PostgreSQL); review follow-ups: renewal checked before payment,
-  X-UI refunds applied to the panel, one write at a time per panel across processes. Not done: the stage B real-panel lab (agent sandbox
-  refused a local panel), FlexVPN auto-renew for X-UI, owner pre-launch validation.
-  Rules and setup: [XUI_CONTRACT.md](XUI_CONTRACT.md).
+- Issue #101: the stage B real-panel lab and owner pre-launch validation are not done; FlexVPN
+  auto-renew for X-UI is not offered. Rules and setup: [XUI_CONTRACT.md](XUI_CONTRACT.md).
+- Issue #110: owner decision pending on automatic removal (spec §2.0) of an added service before
+  its first renewal (held until then); not verified on a real panel (synthetic transports only).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
 - Physical SMS phone and live PasarGuard checks are verified only on owner servers, not in CI.
 - Automatic Telegram reports: daily, weekly and monthly at 00:00 Asia/Tehran through the

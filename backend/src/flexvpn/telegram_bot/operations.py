@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from flexvpn import service_lifecycle, support
+from flexvpn import service_import, service_lifecycle, support
 from flexvpn.access import PermissionCode, require_telegram_admin
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
@@ -208,6 +208,12 @@ class OperationsMixin:
         self, actor: VerifiedCustomerPrincipal, sub_id: UUID
     ) -> service_lifecycle.ServiceLinks:
         return await service_lifecycle.access_link(self.engine, actor, sub_id)
+
+    async def add_previous_service(
+        self, actor: VerifiedCustomerPrincipal, text: str
+    ) -> service_import.Added:
+        """Issue #110: register a service bought outside the bot from its link or config."""
+        return await service_import.add_service(self.engine, actor, text)
 
     def timeline(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> list[tuple[str, object]]:
         with Session(self.engine) as session:

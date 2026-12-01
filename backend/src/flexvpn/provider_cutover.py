@@ -138,6 +138,7 @@ def _proof(session: Session, connection_id: UUID) -> PanelProof:
         .join(ProviderBinding, ProviderBinding.subscription_id == Subscription.id)
         .where(
             ProviderBinding.provider_connection_id == connection_id,
+            ProviderBinding.operation_id.is_not(None),  # created here, not added (Issue #110)
             Subscription.provider_account_id.is_not(None),
             Subscription.state.in_(SERVICE_STATES),
         )
@@ -611,6 +612,8 @@ def connection_view(session: Session, connection: ProviderConnection) -> dict[st
         # still has the old one: management actions fail until «تغییر آدرس پنل».
         "slot_origin_mismatch": origin is not None and origin != connection.endpoint,
         "services": manageable_services(session, connection.id),
+        # Issue #110: detection-only addresses of this connection's subscription links.
+        "subscription_bases": list(connection.subscription_bases or []),
         "created_at": connection.created_at,
         "updated_at": connection.updated_at,
     }

@@ -553,7 +553,15 @@ class AdminQuickMixin:
         manual = session.scalar(
             select(ManualService.id).where(ManualService.subscription_id == sub.id)
         )
-        origin = "manual" if manual else ("trial" if sub.kind == "trial" else "paid")
+        origin = (
+            "manual"
+            if manual
+            else "trial"
+            if sub.kind == "trial"
+            else "imported"  # Issue #110: added by the customer, bought outside the bot
+            if sub.imported_at is not None
+            else "paid"
+        )
         manage = self._visible(
             session, admin.admin_id, PermissionCode.SUBSCRIPTIONS_MANAGE, sub.user_id
         )

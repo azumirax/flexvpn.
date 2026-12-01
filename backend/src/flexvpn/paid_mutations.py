@@ -326,7 +326,8 @@ async def reenable(
         row = session.get(PaidProviderIntent, operation.id)
         if row is None:
             term = session.get(SubscriptionTerm, sub.confirmed_term_id)
-            assert term is not None
+            if term is None or term.duration_seconds is None:
+                raise ProviderError(Code.CONFLICT)  # an added term has no plan duration
             intent = plan_reenable(
                 snapshot, duration_seconds=term.duration_seconds, now=datetime.now(UTC)
             )

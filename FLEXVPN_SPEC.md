@@ -265,6 +265,27 @@ lifetime allowance remains historical implementation evidence and does not alrea
 this per-offer model. E.1 implements the per-offer backend; actual delivery remains E.2.
 D.2 itself added no TestOffer schema, migration or claim/reset execution.
 
+### 2.2 Owner decision 2026-12-01 (Issue #110): adding a service bought outside the bot
+- «سرویس‌های من» → «افزودن سرویس قبلی»: the customer sends the subscription link or (X-UI only)
+  the `ss://` config of a service already on the panel. A valid link or config matched to exactly
+  one real panel account (through the panel's own API) is enough: no admin approval, proof of
+  purchase, OTP or password change. Sharing the config after the sale is the customer's
+  responsibility.
+- The same account is registered as the customer's service: no new client, and nothing on the
+  panel changes (quota, usage, validity, key, link, state). One account is one service: adding it
+  again shows the existing one; an account registered to another customer is never moved or
+  shared (transfer needs a separate owner decision).
+- **Exactly zero financial effect** at adding: no order, payment, ledger entry, wallet, discount,
+  commission, stock, cost, refund right or sale. Only later real operations (a renewal) are
+  financial, through the existing flows.
+- Not added (with a short reason): unlimited quota or validity, a disabled account, several
+  groups, periodic reset, a staged next plan, an On Hold timeout, an X-UI cipher other than
+  `aes-256-gcm` or an inbound that is not sellable, an unsynchronized destination, an ambiguous
+  match.
+- Pending owner decision: whether §2.0 (automatic removal of ended services) applies to an added
+  service before its first renewal in the bot. Until then such a service gets no end cycle,
+  reminder or removal; after a renewal it follows §2.0 like any other.
+
 ## 3. Wallet, money, profit, commission
 - User wallet with history of top-ups, spending, gifts/bonus, earlier transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.
 - Wallet-to-wallet transfer was removed (§6.6): earlier transfers stay in history and an authorized admin may still reverse one with audit while the recipient holds the cash. Promotional/bonus balance is non-transferable, cannot be refunded as cash, and is service-only. An eligible service refund restores its promotional contribution as promotional credit under §5.
