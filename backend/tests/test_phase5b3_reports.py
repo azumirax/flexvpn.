@@ -156,7 +156,7 @@ def test_report_rows_filters_and_exports(engine, sales, phase2_browser):
         assert "attachment;" in response.headers["content-disposition"]
         assert response.content.startswith("﻿".encode())
         rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
-        assert len(rows) == 3 and rows[0][0] == "زمان تأیید پرداخت"
+        assert len(rows) == 3 and rows[0][0] == "زمان ثبت نهایی فروش"
         assert sorted(int(row[10]) for row in rows[1:]) == [PRICE - DISCOUNT, PRICE]
 
         xlsx = client.post(

@@ -92,6 +92,11 @@ class MonthExpenses(BaseModel):
     per_gb_cost: bool = True
 
 
+class SaveExpenses(MonthExpenses):
+    # The month the form was opened for: a form left open into a new month never writes it.
+    month: date
+
+
 class MonthView(MonthExpenses):
     month: date
     label: str
@@ -144,13 +149,19 @@ def monthly_expenses(session: Database, actor: CurrentAdmin) -> ExpensesView:
 
 @router.post("/business/expenses", response_model=ExpensesView)
 def save_monthly_expenses(
-    data: MonthExpenses, session: Database, actor: CurrentAdmin
+    data: SaveExpenses, session: Database, actor: CurrentAdmin
 ) -> ExpensesView:
     """Owner only: set the current Jalali month's totals (absolute values, so a repeated request
     has the same effect). Earlier months are never written here."""
     admin_id = _owner(session, actor)
     month = reports.jalali_month_start(reports.local_date(reports.now_at(session)))
-    values = {**data.model_dump(), "updated_by_admin_id": admin_id, "updated_at": func.now()}
+    if data.month != month:
+        raise HTTPException(409, "expense_month_changed")
+    values = {
+        **data.model_dump(exclude={"month"}),
+        "updated_by_admin_id": admin_id,
+        "updated_at": func.now(),
+    }
     row_id = session.scalar(
         insert(MonthlyExpense)
         .values(id=uuid4(), month=month, **values)

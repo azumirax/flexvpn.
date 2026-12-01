@@ -19,7 +19,7 @@ export interface Profit {
   recognized_revenue_rial: number; refunds_rial: number; net_revenue_rial: number;
   cogs_rial: number; cogs_reversed_rial: number; net_cogs_rial: number;
   commission_rial: number; commission_recovered_rial: number; net_commission_rial: number;
-  credit_expense_rial: number; expenses_rial: number; expenses_approximate: boolean; missing_expenses: ExpenseField[];
+  credit_expense_rial: number; expenses_rial: number; expenses_approximate: boolean; missing_expenses: ExpenseField[]; zero_cost_orders: number;
   total_cost_rial: number; net_profit_rial: number;
 }
 export interface Period {

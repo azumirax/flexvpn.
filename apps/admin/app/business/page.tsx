@@ -68,6 +68,7 @@ function SalesChart() {
   const width = Math.max(points.length, 1) * 16;
   const total = points.reduce((sum, p) => sum + value(p), 0);
   const empty = points.every((p) => p.count === 0 && p.net_profit_rial === 0);
+  const incomplete = metric === "profit" && points.some((p) => !p.expenses_complete);
   return (
     <section className="card stack">
       <div className="section-head">
@@ -109,6 +110,7 @@ function SalesChart() {
               جمع بازه: <span className="money">{toman(total)}</span> · روزها و ماه‌ها به وقت تهران · راست‌ترین ستون قدیمی‌ترین دوره است. روی ستون‌ها نگه دارید تا مقدار دقیق را ببینید.
               {metric === "profit" && granularity === "day" ? " سود هر روز با سهم تقریبی هزینه‌های ماه (به نسبت روزهای ماه) حساب شده است." : ""}
             </p>
+            {incomplete ? <Notice tone="warn">هزینه‌های بعضی از این دوره‌ها کامل وارد نشده؛ سود آن‌ها ممکن است بیشتر از واقعیت باشد.</Notice> : null}
           </>
         )}
       </LoadGate>
@@ -145,11 +147,14 @@ function ProfitStatement({ title, period, compare, compareLabel }: { title: stri
         <Kpi label="جمع هزینه‌ها" value={toman(p.total_cost_rial)} delta={change(p.total_cost_rial, compare.profit.total_cost_rial, { lowerIsBetter: true })} />
         <Kpi label={p.expenses_approximate ? "سهم تقریبی هزینه‌های ماه" : "هزینه‌های ماهانهٔ ثبت‌شده"} value={toman(p.expenses_rial)} hint={p.expenses_approximate ? "به نسبت تعداد روزهای ماه شمسی" : "کل هزینه‌های ثبت‌شدهٔ ماه"} />
       </div>
+      {p.zero_cost_orders ? (
+        <Notice tone="warn">{fa(p.zero_cost_orders)} فروش این دوره هزینهٔ هر گیگ ندارد (صفر ثبت شده)؛ هزینهٔ آن‌ها کم نشده و سود ممکن است بیشتر از واقعیت باشد.</Notice>
+      ) : null}
       {p.missing_expenses.length ? (
         <Notice tone="warn">وارد نشده و در این سود حساب نشده: {missingText(p.missing_expenses)}. خالی یعنی واردنشده، نه صفر.</Notice>
       ) : null}
       <dl className="facts stacked">
-        {line("فروش پس از تخفیف (زمان تأیید پرداخت)", p.recognized_revenue_rial, "+")}
+        {line("فروش پس از تخفیف (زمان ثبت نهایی فروش)", p.recognized_revenue_rial, "+")}
         {line("بازپرداخت تأییدشده در این دوره", p.refunds_rial)}
         {line("هزینهٔ سرویس‌های فروخته‌شده (هزینهٔ هر گیگ پلن)", p.cogs_rial)}
         {line("برگشت هزینهٔ سرویس‌هایی که هرگز تحویل نشدند", p.cogs_reversed_rial, "+")}
@@ -199,6 +204,7 @@ function PeriodComparison() {
 function MonthlyExpenses({ onSaved }: { onSaved: () => void }) {
   const load = useLoad<ExpensesView>("/api/admin/business/expenses");
   const view = load.data;
+  const [stale, setStale] = useState(false);
   return (
     <section className="card stack">
       <div className="section-head">
@@ -208,8 +214,14 @@ function MonthlyExpenses({ onSaved }: { onSaved: () => void }) {
       <LoadGate status={load.status === "ready" && !view ? "loading" : load.status} onRetry={load.reload}>
         {view ? (
           <>
+            {stale ? <Notice tone="warn">ماه جدید شروع شده است و مبالغ ذخیره نشدند. فرم ماه جدید باز شد؛ هزینه‌های این ماه را وارد کنید.</Notice> : null}
             {view.can_edit ? (
-              <ExpenseEditor key={JSON.stringify(view.current)} view={view} onSaved={() => { load.reload(); onSaved(); }} />
+              <ExpenseEditor
+                key={JSON.stringify(view.current)}
+                view={view}
+                onSaved={() => { setStale(false); load.reload(); onSaved(); }}
+                onStale={() => { setStale(true); load.reload(); onSaved(); }}
+              />
             ) : (
               <dl className="facts stacked">
                 {EXPENSE_FIELDS.flatMap(([key, text]) => [
@@ -242,13 +254,23 @@ function MonthlyExpenses({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-function ExpenseEditor({ view, onSaved }: { view: ExpensesView; onSaved: () => void }) {
+function ExpenseEditor({ view, onSaved, onStale }: { view: ExpensesView; onSaved: () => void; onStale: () => void }) {
   const [form, setForm] = useState<ExpenseForm>(() => expenseForm(view.current));
   const save = useAction();
   const built = buildExpenses(form);
   const entered = built.ok ? EXPENSE_FIELDS.reduce((sum, [key]) => sum + (built.payload[key] ?? 0), 0) : null;
   return (
-    <form className="stack" onSubmit={async (event) => { event.preventDefault(); if (built.ok && (await save.run("POST", "/api/admin/business/expenses", built.payload)).ok) onSaved(); }}>
+    <form
+      className="stack"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!built.ok) return;
+        // The form's month goes along: the server refuses it once a new month has started.
+        const result = await save.run("POST", "/api/admin/business/expenses", { ...built.payload, month: view.current.month });
+        if (result.ok) onSaved();
+        else if (result.reason === "conflict" && result.code === "expense_month_changed") onStale();
+      }}
+    >
       <p className="muted">جمع هزینه‌های ماه جاری را به تومان وارد کنید و هر وقت لازم شد تغییر دهید. خالی یعنی «هنوز وارد نشده»، نه صفر. با شروع ماه بعد فرم خالی می‌شود و ماه‌های قبل همان‌طور که ذخیره شده‌اند می‌مانند.</p>
       <div className="field-grid">
         {EXPENSE_FIELDS.map(([key, text]) => (
@@ -285,7 +307,7 @@ function TopSpenders() {
   return (
     <section className="card stack">
       <div className="section-head">
-        <h2>پرخریدترین مشتریان</h2>
+        <h2>مشتریان با بیشترین خرید</h2>
         <select aria-label="بازهٔ رتبه‌بندی" value={period} onChange={(e) => { setPeriod(e.target.value as typeof period); setPage(1); }}>
           {TOP_PERIODS.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
         </select>
@@ -363,7 +385,7 @@ export default function BusinessDashboard() {
               </div>
               <p className="muted">
                 سود براساس هزینه‌های ثبت‌شده = فروش پس از تخفیف − بازپرداخت − هزینهٔ سرویس‌های فروخته‌شده − پورسانت معرفی − اعتبار هدیه، پاداش شارژ
-                و شارژ دستی کیف پول − هزینه‌های ماهانهٔ ثبت‌شده. فروش در زمان تأیید پرداخت حساب می‌شود و شارژ کیف پول فروش نیست. هزینهٔ سرویس‌های
+                و شارژ دستی کیف پول − هزینه‌های ماهانهٔ ثبت‌شده. فروش در زمان ثبت نهایی فروش حساب می‌شود و شارژ کیف پول فروش نیست. هزینهٔ سرویس‌های
                 فروخته‌شده از هزینهٔ هر گیگ پلن، فقط برای حجم تازهٔ هر سفارش است و اگر برای آن ماه «فقط همین هزینه‌های ماهانه» انتخاب شده باشد کم
                 نمی‌شود تا هیچ هزینه‌ای دو بار حساب نشود. ماه جاری با کل هزینه‌های ثبت‌شدهٔ همان ماه حساب می‌شود؛ یک روز با سهم تقریبی آن (به نسبت
                 تعداد روزهای ماه شمسی). هزینه‌ای که وارد نشده صفر حساب نمی‌شود و جدا نشان داده می‌شود. مبلغ اضافهٔ یکتاسازی واریز جزو فروش نیست.

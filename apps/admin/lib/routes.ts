@@ -80,7 +80,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
     path: "/reports", title: "گزارش‌ها و خروجی‌ها", icon: "report", group: "business", permissions: REPORT_PERMISSIONS, order: 6,
     keywords: ["گزارش", "اکسل", "csv", "xlsx", "خروجی", "export"],
-    help: { title: "گزارش‌ها و خروجی‌ها", text: "هر گزارش فقط با دسترسی خودش دیده می‌شود. خروجی CSV/Excel دقیقاً همان فیلتر فعلی را دارد و در لاگ فعالیت‌ها ثبت می‌شود." },
+    help: { title: "گزارش‌ها و خروجی‌ها", text: "هر گزارش فقط با دسترسی خودش دیده می‌شود. خروجی CSV/Excel دقیقاً همان فیلتر فعلی را دارد و در سوابق فعالیت‌ها ثبت می‌شود." },
   },
   {
     path: "/", title: "مرکز عملیات", icon: "home", group: "operations", permissions: [], order: 10,
@@ -220,8 +220,8 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/admins", title: "ادمین‌ها", icon: "admins", group: "system", permissions: ["admins.read"], order: 80, keywords: ["admin", "مدیر"] },
   { path: "/roles", title: "نقش‌ها", icon: "roles", group: "system", permissions: ["roles.read"], order: 85, keywords: ["role", "دسترسی", "permission"] },
   {
-    path: "/audit", title: "لاگ فعالیت‌ها", icon: "audit", group: "system", permissions: ["audit.read"], order: 95, keywords: ["audit", "گزارش", "تاریخچه"],
-    help: { title: "لاگ فعالیت‌ها", text: "فهرست فقط‌خواندنی اقدامات ثبت‌شدهٔ مدیران و سیستم؛ جدیدترین‌ها اول نمایش داده می‌شوند." },
+    path: "/audit", title: "سوابق فعالیت‌ها", icon: "audit", group: "system", permissions: ["audit.read"], order: 95, keywords: ["audit", "گزارش", "تاریخچه"],
+    help: { title: "سوابق فعالیت‌ها", text: "فهرست فقط‌خواندنی اقدامات ثبت‌شدهٔ مدیران و سیستم؛ جدیدترین‌ها اول نمایش داده می‌شوند." },
   },
   { path: "/profile", title: "حساب من", icon: "user", group: "system", permissions: [], order: 99, keywords: ["profile", "خروج", "نشست"] },
 ];

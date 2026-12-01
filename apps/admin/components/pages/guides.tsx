@@ -117,7 +117,7 @@ export default function Guides() {
   const first = next?.platforms.find((g) => g.enabled);
   return (
     <>
-      <PageHeader title="راهنمای اتصال" help={routeFor("/guides")?.help} subtitle="آنچه کاربر در «آموزش اتصال» ربات برای هر سیستم‌عامل می‌بیند. هر ذخیره نسخهٔ جدید و ثبت در لاگ فعالیت‌ها دارد." />
+      <PageHeader title="راهنمای اتصال" help={routeFor("/guides")?.help} subtitle="آنچه کاربر در «آموزش اتصال» ربات برای هر سیستم‌عامل می‌بیند. هر ذخیره نسخهٔ جدید و ثبت در سوابق فعالیت‌ها دارد." />
       <LoadGate status={load.status === "ready" && !draft ? "loading" : load.status} onRetry={load.reload}>
         <EditorLayout
           form={form}

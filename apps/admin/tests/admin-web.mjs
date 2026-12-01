@@ -615,6 +615,7 @@ assert.equal(isAllowedAdminCall("POST", "business/expenses/123e4567-e89b-12d3-a4
   assert.deepEqual(b3.buildExpenses({ ...form, ip_rial: "۲۵,۰۰۰" }), { ok: true, payload: { per_gb_cost: false, panels_rial: 400_000_000, servers_rial: 0, traffic_rial: null, ip_rial: 250_000, other_rial: null } });
   assert.equal(b3.buildExpenses({ ...form, other_rial: "12.5" }).ok, false);
   assert.equal(b3.missingText(["ip_rial", "panels_rial"]), "هزینهٔ پنل‌ها، هزینهٔ IP");
+  assert.match(errorMessage("expense_month_changed"), /ماه جدید/);
   // Comparisons: a cost rise is bad; around zero or a loss no misleading percentage.
   assert.deepEqual(b3.change(120, 100, { lowerIsBetter: true }), { text: "+20٪", tone: "bad" });
   assert.deepEqual(b3.change(-50, -100), { text: "بیشتر", tone: "good" });

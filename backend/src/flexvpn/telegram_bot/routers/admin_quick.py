@@ -345,22 +345,24 @@ KEYBOARD: tuple[tuple[str, str], ...] = (
     ("شارژ کیف پول مشتری", "qa:find:wallet"),
     ("مدیریت سرویس مشتری", "qa:find:services"),
     ("ساخت سرویس رایگان", "qa:create"),
-    ("بازنشانی امکان دریافت تست رایگان", "qa:find:trials"),
+    ("فعال‌سازی مجدد تست رایگان", "qa:find:trials"),
     ("ایموجی‌های ربات", "emoji:menu"),
     ("وضعیت سامانه و مشکلات", "qa:status"),
     ("خلاصهٔ فروش", "qa:sales"),
 )
-# Labels of keyboards already sent before the 2026-12-01 wording keep working until replaced.
+# Labels of keyboards already sent with earlier wording keep working until replaced.
 LEGACY_LABELS = {
     "شارژ کیف پول": "qa:find:wallet",
     "مدیریت سرویس": "qa:find:services",
     "ساخت سرویس دستی": "qa:create",
     "ریست تست": "qa:find:trials",
+    "بازنشانی امکان دریافت تست رایگان": "qa:find:trials",
     "مدیریت ایموجی": "emoji:menu",
     "وضعیت و مشکلات": "qa:status",
     "گزارش فروش": "qa:sales",
 }
 TARGETS = {**LEGACY_LABELS, **dict(KEYBOARD)}
+FULL_WIDTH = 18  # characters; a longer reply-keyboard label gets its own row
 WEB_ADMIN = "پنل مدیریت وب"
 LEAVE = "بازگشت به منوی مشتری"
 
@@ -402,7 +404,18 @@ def _allowed(access: QuickAccess, target: str) -> bool:
 
 def admin_keyboard(access: QuickAccess) -> ReplyKeyboardMarkup:
     labels = [KeyboardButton(text=label) for label, target in KEYBOARD if _allowed(access, target)]
-    rows = [labels[index : index + 2] for index in range(0, len(labels), 2)]
+    # Two short labels share a row; a long one gets the full width so its text stays readable.
+    rows: list[list[KeyboardButton]] = []
+    for label in labels:
+        if (
+            len(label.text) <= FULL_WIDTH
+            and rows
+            and len(rows[-1]) == 1
+            and (len(rows[-1][0].text) <= FULL_WIDTH)
+        ):
+            rows[-1].append(label)
+        else:
+            rows.append([label])
     # A plain label: Telegram gives a Mini App opened from a reply-keyboard button no initData,
     # so the press answers with an inline web_app button (full initData, server-verified login).
     rows.append([KeyboardButton(text=WEB_ADMIN)])
@@ -1048,14 +1061,14 @@ async def show_trials(
         )
     else:
         lines.append("تاکنون تستی دریافت نکرده است.")
-    lines.append(f"بازنشانی‌های قبلی: {card.resets}")
+    lines.append(f"فعال‌سازی‌های مجدد قبلی: {card.resets}")
     rows = []
     if card.can_reset:
         for line in claimed:
             rows.append(
                 [
                     button(
-                        f"♻️ بازنشانی تست {line.name}",
+                        f"♻️ فعال‌سازی مجدد تست {line.name}",
                         callback_data=cb("qtr", user_id, line.offer_id),
                         style="primary",
                     )
@@ -1065,7 +1078,7 @@ async def show_trials(
             rows.append(
                 [
                     button(
-                        "♻️ بازنشانی همهٔ تست‌های رایگان",
+                        "♻️ فعال‌سازی مجدد همهٔ تست‌های رایگان",
                         callback_data=cb("qtr", user_id, "all"),
                         style="primary",
                     )
@@ -1121,8 +1134,8 @@ async def trial_reset_start(
             "label": label,
         },
         "trial",
-        f"<b>بازنشانی امکان دریافت تست رایگان — {safe(label)}</b>\n{_who(card.identity)}\n"
-        "پس از بازنشانی، مشتری می‌تواند دوباره همین تست رایگان را دریافت کند.",
+        f"<b>فعال‌سازی مجدد تست رایگان — {safe(label)}</b>\n{_who(card.identity)}\n"
+        "پس از فعال‌سازی مجدد، مشتری می‌تواند دوباره همین تست رایگان را دریافت کند.",
         cb("qct", user_id),
     )
 
@@ -2322,10 +2335,10 @@ async def _advance(
             event,
             state,
             draft,
-            f"<b>بازنشانی امکان دریافت تست رایگان — {safe(draft['label'])}</b>\n"
+            f"<b>فعال‌سازی مجدد تست رایگان — {safe(draft['label'])}</b>\n"
             f"{_who(trial.identity)}\n"
             f"دلیل: {safe(draft['reason'])}",
-            "بازنشانی شود",
+            "فعال‌سازی مجدد شود",
             back,
         )
         return
@@ -2488,7 +2501,7 @@ async def _done(
             await show_service(callback, customer, bot_domain, UUID(params["sub"]))
             return
         if kind == "trial":
-            await answer(callback, "✅ امکان دریافت تست رایگان بازنشانی شد.")
+            await answer(callback, "✅ تست رایگان دوباره برای این مشتری فعال شد.")
             await show_trials(callback, customer, bot_domain, UUID(params["user"]))
             return
         await answer(callback, "✅ انجام شد.")

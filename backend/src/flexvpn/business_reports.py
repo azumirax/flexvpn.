@@ -168,6 +168,8 @@ class Profit(BaseModel):
     expenses_approximate: bool
     # Expense fields not entered for a month of this period (never counted as zero).
     missing_expenses: list[str]
+    # Sales without a per-GB cost in months that deduct it (none in the fixed-cost choice).
+    zero_cost_orders: int
     # Everything deducted from net revenue: service cost, commission, credit and expenses.
     total_cost_rial: int
     net_profit_rial: int
@@ -399,8 +401,10 @@ PROFIT_COMPONENTS = (
     "commission_recovered",
     "credit_expense",
     "expenses",
-    # A count, not money: one per day (or whole month) whose five expense fields are all entered.
+    # Counts, not money: days (or whole months) whose five expense fields are all entered, and
+    # sales without a per-GB cost in months that deduct it (their profit may look too high).
     "expenses_entered",
+    "zero_cost_orders",
 )
 PROFIT_POLICY = "owner_approved_2026_12_01"
 EXPENSE_FIELDS = ("panels_rial", "servers_rial", "traffic_rial", "ip_rial", "other_rial")
@@ -464,7 +468,11 @@ class Costs:
         """Expense parts for the Tehran days [first, last] (never after today). A whole-month
         period takes each month's total at its first day; a day period an approximate share."""
         rows: list[ExpenseRow] = []
-        day, last = first, min(last, self.today)
+        if not self.months:
+            return rows
+        # Only days from the first recorded month to today can carry an expense part, so an
+        # unusual report range never expands into a long loop or a large VALUES list.
+        day, last = max(first, min(self.months)), min(last, self.today)
         while day <= last:
             month = jalali_month_start(day)
             total, missing = self.month(month)
@@ -482,6 +490,8 @@ class Costs:
         return [row for row in rows if row[2]]
 
     def missing(self, first: date, last: date) -> list[str]:
+        if not self.months or first < min(self.months):
+            return list(EXPENSE_FIELDS)  # a month before any record has nothing entered
         names: set[str] = set()
         month = jalali_month_start(first)
         while month <= min(last, self.today):
@@ -545,6 +555,9 @@ def _profit_parts(costs: Costs, expenses: Sequence[ExpenseRow] = ()) -> Any:
         part("cogs", OrderSettlement.created_at, _cogs(ServiceOrder))
         .join(ServiceOrder, settled)
         .where(per_gb),
+        part("zero_cost_orders", OrderSettlement.created_at, literal(1))
+        .join(ServiceOrder, settled)
+        .where(per_gb, ServiceOrder.cost_per_gb_rial == 0),
         part(
             "refunds",
             RefundCase.decided_at,
@@ -596,6 +609,7 @@ def _profit(values: dict[str, int], *, approximate: bool, missing: list[str]) ->
         expenses_rial=values["expenses"],
         expenses_approximate=approximate,
         missing_expenses=missing,
+        zero_cost_orders=values["zero_cost_orders"],
         total_cost_rial=total_cost,
         net_profit_rial=net_revenue - total_cost,
     )
@@ -1217,10 +1231,11 @@ def _broadcasts(session: Session, filters: ReportFilters) -> Rows:
 def _profit_statement(session: Session, filters: ReportFilters) -> Rows:
     """Daily statement; each day carries an approximate share of its month's expenses."""
     costs = load_costs(session)
-    first = filters.date_from or min(costs.months, default=costs.today)
-    parts = _profit_parts(
-        costs, costs.rows(first, filters.date_to or costs.today, whole_months=False)
+    # Costs.rows clamps to the recorded months up to today, whatever range was asked for.
+    rows = costs.rows(
+        filters.date_from or date.min, filters.date_to or costs.today, whole_months=False
     )
+    parts = _profit_parts(costs, rows)
     day = cast(func.timezone("Asia/Tehran", parts.c.at), Date)
 
     def total(name: str) -> ColumnElement[Any]:
@@ -1299,7 +1314,7 @@ def _audit(session: Session, filters: ReportFilters) -> Rows:
 
 
 SALES_COLUMNS = (
-    Column("settled_at", "زمان تأیید پرداخت", "datetime"),
+    Column("settled_at", "زمان ثبت نهایی فروش", "datetime"),
     Column("order_id", "شناسهٔ سفارش", "id"),
     Column("kind", "نوع", "enum", ORDER_KIND),
     Column("gift", "هدیه", "bool"),
@@ -1314,7 +1329,12 @@ SALES_COLUMNS = (
     Column("promotional_rial", "پرداخت از اعتبار هدیه (ریال)", "money"),
     Column("bank_rial", "پرداخت کارت‌به‌کارت (ریال)", "money"),
     Column("uplift_rial", "مبلغ اضافهٔ یکتاسازی واریز — جزو فروش نیست (ریال)", "money"),
-    Column("cogs_rial", "هزینهٔ سرویس فروخته‌شده (هزینهٔ هر گیگ × حجم تازه) (ریال)", "money"),
+    Column(
+        "cogs_rial",
+        "هزینهٔ هر گیگ ثبت‌شده در پلن × حجم تازه — در حالت «فقط همین هزینه‌های ماهانه» "
+        "از سود کم نمی‌شود (ریال)",
+        "money",
+    ),
     Column("refund_state", "وضعیت بازپرداخت", "enum", REFUND_STATE),
 )
 
@@ -1354,7 +1374,7 @@ REPORTS: dict[str, ReportSpec] = {
             SALES_COLUMNS,
             _sales,
             kinds=frozenset(ORDER_KIND),
-            date_note="زمان تأیید پرداخت",
+            date_note="زمان ثبت نهایی فروش",
         ),
         ReportSpec(
             "profit",
@@ -1533,7 +1553,7 @@ REPORTS: dict[str, ReportSpec] = {
         ),
         ReportSpec(
             "audit",
-            "لاگ فعالیت‌ها",
+            "سوابق فعالیت‌ها",
             (PermissionCode.AUDIT_READ,),
             (
                 Column("created_at", "زمان", "datetime"),

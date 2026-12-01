@@ -3,10 +3,12 @@
 record per Jalali month, not-entered never taken as zero, earlier months unchanged, the per-GB
 cost choice never counts a service cost twice, top-up bonus is an expense, top-up is no sale."""
 
-from datetime import timedelta
+from datetime import date, timedelta
+from types import SimpleNamespace
 
 import jdatetime
 import pytest
+from catalog_fixtures import publish_version
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
@@ -15,9 +17,11 @@ from test_payments import setup, submit  # noqa: F401
 from test_phase6_wallet import BONUS, TOPUP, configure_wallet, review_for, topup_attempt
 from test_refunds import wallet_order
 
-from flexvpn import refunds
+from flexvpn import catalog, refunds
 from flexvpn.access import PermissionCode as P
 from flexvpn.business_reports import (
+    EXPENSE_FIELDS,
+    Costs,
     day_share,
     jalali_month_start,
     load_costs,
@@ -47,6 +51,21 @@ def test_day_share_follows_actual_jalali_days_and_adds_up():
     assert lengths == {29, 30, 31}
 
 
+def test_expense_rows_stay_within_recorded_months_and_today():
+    month = jdatetime.date(1405, 8, 1).togregorian()
+    today = month + timedelta(days=3)
+    record = SimpleNamespace(
+        panels_rial=PANELS, servers_rial=0, traffic_rial=0, ip_rial=0, other_rial=0
+    )
+    costs = Costs(today=today, months={month: record})
+    # An unusual range (year 1 to far future) yields only the four recorded days.
+    rows = costs.rows(date.min, date.max, whole_months=False)
+    assert {local_date(at) for at, _, _ in rows} == {month + timedelta(days=i) for i in range(4)}
+    assert Costs(today=today, months={}).rows(date.min, date.max, whole_months=False) == []
+    assert costs.missing(date.min, today) == list(EXPENSE_FIELDS)
+    assert costs.missing(month, today) == []
+
+
 def _today(engine):
     with Session(engine) as s:
         return local_date(s.scalar(select(func.now())))
@@ -67,7 +86,7 @@ def test_owner_records_current_month_and_profit_uses_it(engine, phase2_owner, ph
     manager, _ = make_admin(
         engine, [(P.BUSINESS_DASHBOARD_READ, "global"), (P.PRICING_MANAGE, "global")]
     )
-    body = {"panels_rial": PANELS, "servers_rial": 0, "per_gb_cost": True}
+    body = {"panels_rial": PANELS, "servers_rial": 0, "per_gb_cost": True, "month": str(month)}
     with phase2_browser as client:
         empty = client.get("/admin/business/expenses").json()
         assert empty["can_edit"] and empty["current"]["month"] == month.isoformat()
@@ -82,6 +101,11 @@ def test_owner_records_current_month_and_profit_uses_it(engine, phase2_owner, ph
         assert client.post("/admin/business/expenses", json=body, headers=key()).json() == (
             saved.json()
         )
+        # A form left open from the previous month never writes the new month.
+        stale = client.post(
+            "/admin/business/expenses", json={**body, "month": str(previous)}, headers=key()
+        )
+        assert stale.status_code == 409 and stale.json()["detail"] == "expense_month_changed"
         bad = {**body, "ip_rial": -1}
         assert client.post("/admin/business/expenses", json=bad, headers=key()).status_code == 422
         history = saved.json()["history"]
@@ -151,6 +175,27 @@ def test_per_gb_choice_never_counts_service_cost_twice(engine, data, phase2_owne
         chosen = profit_totals(s, start, end, whole_months=True)
     assert (chosen.cogs_rial, chosen.cogs_reversed_rial) == (cogs, cogs)
     assert chosen.expenses_rial == 10 and chosen.net_profit_rial == -10
+    assert chosen.zero_cost_orders == 0
+    # A sale without a per-GB cost is flagged while the per-GB cost is deducted, not otherwise.
+    with Session(engine) as s, s.begin():
+        publish_version(
+            s,
+            phase2_owner.principal,
+            data.product_id,
+            catalog.VersionInput(
+                traffic_bytes=TRAFFIC,
+                duration_days=30,
+                selling_price_rials=500_001,
+                cost_per_gb_rials=0,
+            ),
+        )
+        wallet_order(s, data)
+        assert profit_totals(s, start, end, whole_months=True).zero_cost_orders == 1
+        s.get(
+            MonthlyExpense, s.scalar(select(MonthlyExpense.id).where(MonthlyExpense.month == month))
+        ).per_gb_cost = False
+        s.flush()
+        assert profit_totals(s, start, end, whole_months=True).zero_cost_orders == 0
 
 
 @pytest.mark.integration

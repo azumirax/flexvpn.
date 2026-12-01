@@ -57,7 +57,7 @@ export default function Audit() {
   return (
     <>
       <h1>
-        لاگ فعالیت‌ها {help ? <HelpTip title={help.title} text={help.text} /> : null}
+        سوابق فعالیت‌ها {help ? <HelpTip title={help.title} text={help.text} /> : null}
       </h1>
       <form
         className="card filters"

@@ -234,7 +234,7 @@ await check("roles: select all / clear all (global and per group), scope edit an
   const total = await tab.locator('main input[type="checkbox"]').count();
   assert.equal(await tab.locator('main input[type="checkbox"]:checked').count(), total, "everything selected");
   await tab.getByRole("button", { name: "لغو همهٔ لاگ" }).click();
-  assert.ok(!(await tab.getByRole("checkbox", { name: "مشاهدهٔ لاگ فعالیت‌ها" }).isChecked()), "group cleared");
+  assert.ok(!(await tab.getByRole("checkbox", { name: "مشاهدهٔ سوابق فعالیت‌ها" }).isChecked()), "group cleared");
   await tab.getByRole("combobox", { name: "دامنهٔ مشاهدهٔ کاربران" }).selectOption("global");
   await tab.getByRole("button", { name: "ذخیرهٔ تغییرات" }).click();
   await dialog(tab).getByRole("button", { name: "ذخیره" }).click();

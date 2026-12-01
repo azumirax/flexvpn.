@@ -542,6 +542,12 @@ def test_menu_keyboard_shows_only_permitted_destinations():
         quick.WEB_ADMIN,
         quick.LEAVE,
     ]
+    # A long label gets the full width; earlier labels on keyboards already sent still work.
+    rows = [[b.text for b in row] for row in quick.admin_keyboard(owner).keyboard]
+    assert ["فعال‌سازی مجدد تست رایگان"] in rows and ["وضعیت سامانه و مشکلات"] in rows
+    assert ["جست‌وجوی مشتری", "بررسی پرداخت‌ها"] in rows
+    for old in ("ریست تست", "بازنشانی امکان دریافت تست رایگان", "ساخت سرویس دستی"):
+        assert quick.TARGETS[old] in dict(quick.KEYBOARD).values()
 
 
 def test_web_admin_press_answers_with_an_inline_mini_app_button(monkeypatch):

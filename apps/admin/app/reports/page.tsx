@@ -101,7 +101,7 @@ export default function Reports() {
                   ) : <span className="muted">خروجی فایل نیاز به دسترسی «خروجی گرفتن از گزارش‌ها» دارد.</span>}
                 </div>
                 {exportError ? <Notice>{exportError}</Notice> : null}
-                {info.can_export ? <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>خروجی همین فیلتر اعمال‌شده را دارد، در لاگ فعالیت‌ها ثبت می‌شود و اگر از سقف مجاز سرور بیشتر باشد ساخته نمی‌شود (بدون برش پنهان).</p> : null}
+                {info.can_export ? <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>خروجی همین فیلتر اعمال‌شده را دارد، در سوابق فعالیت‌ها ثبت می‌شود و اگر از سقف مجاز سرور بیشتر باشد ساخته نمی‌شود (بدون برش پنهان).</p> : null}
               </div>
               <form className="filters" onSubmit={(event) => { event.preventDefault(); if (!problem) setState({ ...state, report: info.key, filters: draft, page: 1 }); }}>
                 <div className="field-grid">
