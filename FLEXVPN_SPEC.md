@@ -789,7 +789,9 @@ supersedes the sentences it names elsewhere.
 - **Flex OS** groups related pages on one page with sections (operations, wallet, payments,
   banks, bot content); each section keeps its own permission.
 - **X-UI (Issue #101; stage A: 3x-ui v2.8.11 contract and Shadowsocks adapter only, no sales
-  path, `docs/XUI_CONTRACT.md`):** one shared financial and business logic; the PasarGuard
+  path, `docs/XUI_CONTRACT.md`; owner decision 2026-12-01: panel 2.8.11, Shadowsocks `aes-256-gcm`
+  only, Shadowsocks-2022 disabled, no automatic Xray restart, panel-internal bugs after launch):**
+  one shared financial and business logic; the PasarGuard
   and X-UI adapters handle only real panel differences; the PasarGuard-only `CHECK` on
   `provider_connections.provider_type` and the new-services index are changed for two provider
   types; no X-UI snapshot or capability value is invented; destination selection from the

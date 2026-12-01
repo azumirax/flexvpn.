@@ -199,13 +199,14 @@ class Panel:
         )
 
 
-def adapter(panel: Panel, password: str = PASSWORD) -> xui.XuiAdapter:
+def adapter(panel: Panel, password: str = PASSWORD, writer: bool = True) -> xui.XuiAdapter:
     return xui.XuiAdapter(
         "https://panel.example.test/base/",
         "admin",
         "secret://xui/test",
         lambda ref: SecretStr(password),
         transport=httpx.MockTransport(panel.handler),
+        writer=writer,
     )
 
 
@@ -217,7 +218,11 @@ def identity(method: str = "aes-256-gcm") -> xui.XuiClientIdentity:
     return xui.new_client_identity(EMAIL, method)
 
 
-async def create(a: xui.XuiAdapter, ident: xui.XuiClientIdentity | None = None):
+async def create(
+    a: xui.XuiAdapter,
+    ident: xui.XuiClientIdentity | None = None,
+    started: datetime | None = None,
+):
     return await a.create_client(
         3,
         fingerprint(),
@@ -225,6 +230,35 @@ async def create(a: xui.XuiAdapter, ident: xui.XuiClientIdentity | None = None):
         limit_bytes=50 * 2**30,
         duration_seconds=30 * 86400,
         ownership_marker=MARKER,
+        operation_started=started or datetime.now(UTC),
+    )
+
+
+WAITING = -30 * 86400 * 1000  # the expiry of a client created by `create`
+
+
+async def renew(
+    a: xui.XuiAdapter,
+    limit: int,
+    state: str,
+    *,
+    expires: datetime | None = None,
+    duration: int | None = None,
+    previous: tuple[int, int] = (50 * 2**30, WAITING),
+    started: datetime | None = None,
+):
+    return await a.renew_client(
+        3,
+        fingerprint(),
+        EMAIL,
+        MARKER,
+        limit_bytes=limit,
+        state=state,
+        expires_at=expires,
+        duration_seconds=duration,
+        previous_limit_bytes=previous[0],
+        previous_expiry_ms=previous[1],
+        operation_started=started or datetime.now(UTC),
     )
 
 
@@ -324,26 +358,8 @@ def test_renewal_replaces_only_quota_and_validity_and_keeps_admin_fields():
         client = next(c for c in panel.clients if c["email"] == EMAIL)
         client.update(limitIp=2, tgId=55)  # an admin's manual edit in the panel
         panel.rows[EMAIL].update(up=7, down=3, allTime=10)
-        first = await a.renew_client(
-            3,
-            fingerprint(),
-            EMAIL,
-            MARKER,
-            limit_bytes=80 * 2**30,
-            state="active",
-            expires_at=expires,
-            duration_seconds=None,
-        )
-        repeat = await a.renew_client(
-            3,
-            fingerprint(),
-            EMAIL,
-            MARKER,
-            limit_bytes=80 * 2**30,
-            state="active",
-            expires_at=expires,
-            duration_seconds=None,
-        )
+        first = await renew(a, 80 * 2**30, "active", expires=expires)
+        repeat = await renew(a, 80 * 2**30, "active", expires=expires)
         return first, repeat
 
     first, repeat = asyncio.run(run())
@@ -374,16 +390,7 @@ def test_waiting_renewal_accepts_activation_by_first_traffic_meanwhile():
     async def run():
         await create(a)
         panel.write = activate_after_update
-        return await a.renew_client(
-            3,
-            fingerprint(),
-            EMAIL,
-            MARKER,
-            limit_bytes=60 * 2**30,
-            state="on_hold",
-            expires_at=None,
-            duration_seconds=86400,
-        )
+        return await renew(a, 60 * 2**30, "on_hold", duration=86400)
 
     state = asyncio.run(run())
     assert state.state == "active" and state.limit_bytes == 60 * 2**30
@@ -512,6 +519,8 @@ def test_ss2022_and_single_user_methods_are_not_sellable():
         .ineligible
         == "ss2022_restarts_xray"
     )
+    other = asyncio.run(adapter(Panel("chacha20-ietf-poly1305")).list_inbounds())
+    assert other.inbounds[0].ineligible == "method_not_approved"
     single = asyncio.run(adapter(Panel("2022-blake3-chacha20-poly1305")).list_inbounds())
     assert single.inbounds[0].ineligible == "shared_key_or_unsupported_method"
     with pytest.raises(ProviderError) as error:
@@ -523,6 +532,7 @@ def test_ss2022_and_single_user_methods_are_not_sellable():
                 limit_bytes=1,
                 duration_seconds=1,
                 ownership_marker=MARKER,
+                operation_started=datetime.now(UTC),
             )
         )
     assert error.value.code == Code.CONFLICT
@@ -575,9 +585,199 @@ def test_input_and_configuration_bounds():
                 limit_bytes=2**53 + 1,
                 duration_seconds=86400,
                 ownership_marker=MARKER,
+                operation_started=datetime.now(UTC),
             )
         )
     assert error.value.code == Code.INVALID_REQUEST
     with pytest.raises(ProviderError):
         xui.new_client_identity("../x", "aes-256-gcm")
     assert timedelta(seconds=xui.MAX_DURATION).days == 36500
+
+
+def activate(panel: Panel, at_ms: int, duration_ms: int = 30 * 86400 * 1000) -> None:
+    """What the panel's traffic job does at a client's first recorded traffic."""
+    for c in panel.clients:
+        if c["email"] == EMAIL:
+            c["expiryTime"] = at_ms + duration_ms
+    panel.rows[EMAIL].update(expiryTime=at_ms + duration_ms, up=100)
+
+
+def updates(panel: Panel) -> int:
+    return sum("/updateClient/" in r.url.path for r in panel.calls)
+
+
+def test_renewal_never_enables_a_disabled_client():
+    panel = Panel()
+    a = adapter(panel)
+
+    async def run():
+        await create(a)
+        await a.set_enabled(3, fingerprint(), EMAIL, MARKER, enabled=False)
+        state = await renew(a, 80 * 2**30, "disabled", duration=7 * 86400)
+        with pytest.raises(ProviderError) as error:  # a plan made while it looked enabled
+            await renew(
+                a,
+                90 * 2**30,
+                "active",
+                expires=datetime.now(UTC) + timedelta(days=7),
+                previous=(80 * 2**30, -7 * 86400 * 1000),
+            )
+        return state, error.value
+
+    state, error = asyncio.run(run())
+    client = next(c for c in panel.clients if c["email"] == EMAIL)
+    assert client["enable"] is False and client["totalGB"] == 80 * 2**30
+    assert state.state == "disabled" and state.on_hold_duration_seconds == 7 * 86400
+    assert error.code == Code.CONFLICT and error.reason == "enable_state_changed"
+    assert updates(panel) == 2  # the disable and the disabled renewal; nothing else
+
+
+@pytest.mark.parametrize("operation", ["create", "renew"])
+def test_lost_reply_then_first_use_is_not_renewed_or_reset_again(operation):
+    panel = Panel()
+    a = adapter(panel)
+    started = datetime.now(UTC) - timedelta(seconds=5)
+
+    async def run():
+        if operation == "renew":
+            await create(a)
+            panel.fail_write = "lost"
+            with pytest.raises(ProviderError):
+                await renew(a, 80 * 2**30, "on_hold", duration=86400, started=started)
+            activate(panel, int(datetime.now(UTC).timestamp() * 1000), 86400 * 1000)
+            panel.fail_write = None
+            return await renew(a, 80 * 2**30, "on_hold", duration=86400, started=started)
+        ident = identity()  # persisted before the first attempt
+        panel.fail_write = "lost"
+        with pytest.raises(ProviderError):
+            await create(a, ident, started=started)
+        activate(panel, int(datetime.now(UTC).timestamp() * 1000))
+        panel.fail_write = None
+        return await create(a, ident, started=started)
+
+    ident_state = asyncio.run(run())
+    client = next(c for c in panel.clients if c["email"] == EMAIL)
+    assert ident_state.state == "active" and client["expiryTime"] > 0  # validity not reset
+    assert sum(r.url.path.endswith("/addClient") for r in panel.calls) == 1
+    assert updates(panel) == (1 if operation == "renew" else 0)
+
+
+def test_client_changed_since_the_plan_is_refused():
+    panel = Panel()
+    a = adapter(panel)
+
+    async def run():
+        await create(a)
+        activate(panel, int(datetime.now(UTC).timestamp() * 1000) - 60_000)  # before the plan
+        with pytest.raises(ProviderError) as error:  # planned from the waiting snapshot
+            await renew(a, 80 * 2**30, "on_hold", duration=86400)
+        return error.value
+
+    error = asyncio.run(run())
+    assert error.code == Code.CONFLICT and error.reason == "changed_since_plan"
+    assert updates(panel) == 0
+
+
+def test_writes_recheck_the_inbound_but_disable_and_delete_still_work():
+    panel = Panel()
+    a = adapter(panel)
+    asyncio.run(create(a))
+    panel.inbound["trafficReset"] = "monthly"  # an admin made it unsuitable after the sale
+
+    async def refused(coroutine):
+        with pytest.raises(ProviderError) as error:
+            await coroutine
+        return error.value
+
+    async def run():
+        new = xui.new_client_identity(EMAIL, "aes-256-gcm")
+        errors = [
+            await refused(renew(a, 80 * 2**30, "on_hold", duration=86400)),
+            await refused(a.rotate_credentials(3, fingerprint(), EMAIL, MARKER, new)),
+        ]
+        await a.set_enabled(3, fingerprint(), EMAIL, MARKER, enabled=False)
+        errors.append(await refused(a.set_enabled(3, fingerprint(), EMAIL, MARKER, enabled=True)))
+        await a.delete_client(3, fingerprint(), EMAIL, MARKER)
+        return errors
+
+    errors = asyncio.run(run())
+    assert [(e.code, e.reason) for e in errors] == [(Code.CONFLICT, "inbound_not_eligible")] * 3
+    assert updates(panel) == 1 and EMAIL not in panel.rows
+
+
+def test_ownership_marker_must_be_unique_and_binding_complete():
+    panel = Panel()
+    a = adapter(panel)
+    asyncio.run(create(a))
+    panel.clients.append({**panel.clients[-1], "email": "zz99zz99", "subId": "x" * 16})
+    with pytest.raises(ProviderError) as error:  # an admin copied the client with its comment
+        asyncio.run(a.set_enabled(3, fingerprint(), EMAIL, MARKER, enabled=False))
+    assert error.value.code == Code.CONFLICT
+    for bad in [("", EMAIL, MARKER), (fingerprint(), "../etc", MARKER), (fingerprint(), EMAIL, "")]:
+        with pytest.raises(ProviderError) as error:
+            asyncio.run(a.links(3, *bad))
+        assert error.value.code == Code.INVALID_REQUEST
+    assert updates(panel) == 0
+
+
+def test_only_the_ops_executor_adapter_writes():
+    panel = Panel()
+    reader = adapter(panel, writer=False)
+    with pytest.raises(ProviderError) as error:
+        asyncio.run(create(reader))
+    assert error.value.code == Code.CAPABILITY_RESTRICTED
+    assert panel.calls == []
+
+
+def test_admin_cookie_never_reaches_the_subscription_even_on_the_same_host():
+    panel = Panel()
+    panel.defaults["subURI"] = "https://panel.example.test:2096/sub/"
+    original = panel.handler
+
+    def handler(request):
+        if request.url.port == 2096:
+            assert "cookie" not in request.headers
+            request = httpx.Request("GET", str(request.url).replace("panel.", "sub."))
+            return panel.subscription(request)
+        return original(request)
+
+    # A shared client WITH a normal cookie jar: the login's Set-Cookie lands in it.
+    shared = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    a = xui.XuiAdapter(
+        "https://panel.example.test/base/",
+        "admin",
+        "secret://xui/test",
+        lambda ref: SecretStr(PASSWORD),
+        transport=httpx.MockTransport(handler),
+        client=shared,
+        writer=True,
+    )
+
+    async def run():
+        await create(a)
+        return await a.links(3, fingerprint(), EMAIL, MARKER)
+
+    links = asyncio.run(run())
+    assert links.config is not None and shared.cookies  # the jar held the admin cookie
+
+
+@pytest.mark.parametrize(
+    "sub_uri",
+    [
+        "https://10.0.0.5/sub/",
+        "https://[fd00::1]/sub/",
+        "https://sub.example.test/%2e%2e/",
+        "https://sub.example.test/a/../b/",
+        "https://sub.example.test/sub/?x=",
+        "https://user@sub.example.test/sub/",
+        "https://localhost/sub/",
+    ],
+)
+def test_unsafe_subscription_destinations_are_refused(sub_uri):
+    panel = Panel()
+    panel.defaults["subURI"] = sub_uri
+    a = adapter(panel)
+    asyncio.run(create(a))
+    links = asyncio.run(a.links(3, fingerprint(), EMAIL, MARKER))
+    assert links.subscription is None and links.subscription_error == "subscription_address_invalid"
+    assert not any(r.url.host != "panel.example.test" for r in panel.calls)

@@ -9,6 +9,11 @@ data. No owner server, panel or customer data was used. Adapter:
 `backend/src/flexvpn/providers/xui.py`; tests: `backend/tests/test_xui.py`. Stage A adds no
 sales path: nothing in the bot, Flex OS, provisioning or ops calls the adapter yet.
 
+**Owner decision (2026-12-01):** stay on 3x-ui **2.8.11** with Shadowsocks **`aes-256-gcm`**
+only; Shadowsocks-2022 stays disabled; FlexVPN never restarts Xray automatically; fixing the
+panel's own bugs (below) waits until the bot is fully running. No version re-comparison or panel
+upgrade before then.
+
 ## Authentication and session
 
 | Item | Contract | Source |
@@ -25,7 +30,8 @@ the admin's bcrypt hash (gob-encoded user), so it is a secret. The panel discard
 output ([web.go#L179](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/web/web.go#L179)), so an HTTP 500 leaves no log line.
 
 Adapter: one login per process and credential, cookie only in memory and sent only to the
-panel URL; re-login once after a 404-with-empty-body / 401, then fail; a rejected password is not
+panel URL (as an explicit header; the subscription is fetched by a separate client with an
+empty cookie jar, so even a shared client's jar never carries it there); re-login once after a 404-with-empty-body / 401, then fail; a rejected password is not
 tried again for 300 s (no retry storm, no repeated password in the panel log); a changed
 secret is a new session. TLS is always verified (system trust store; no opt-out).
 
@@ -63,13 +69,16 @@ Client JSON (from `Inbound.ShadowsocksSettings.Shadowsocks.toJson`, `web/assets/
 - Client key: random 32 bytes base64 (16 for `2022-blake3-aes-128-gcm`); subId: 16 of `[a-z0-9]`.
 - `reset` = 0 (no panel auto-renewal; FlexVPN renews only after payment).
 
-Eligible destination (`_eligibility`): protocol `shadowsocks`, inbound enabled, multi-user
-legacy method (`aes-256-gcm`, `chacha20-poly1305`, `chacha20-ietf-poly1305`,
-`xchacha20-ietf-poly1305`), TCP without TLS or `externalProxy`, no inbound-wide quota, expiry or
-`trafficReset`. `2022-blake3-chacha20-poly1305` is single-user (one shared key) and refused;
-other **Shadowsocks-2022 methods are refused (`ss2022_restarts_xray`)** — see bugs. Identity of
-a destination: id + fingerprint (SHA-256 of tag, method, server key). In the lab a deleted and
-re-added inbound got a new id; the fingerprint still refuses any reuse.
+Eligible destination (`_eligibility`): protocol `shadowsocks`, inbound enabled, method
+**`aes-256-gcm`** (owner decision; other legacy ciphers `method_not_approved`), TCP without TLS
+or `externalProxy`, no inbound-wide quota, expiry or `trafficReset`.
+`2022-blake3-chacha20-poly1305` is single-user (one shared key) and refused; other
+**Shadowsocks-2022 methods are refused (`ss2022_restarts_xray`)** — see bugs. Identity of a
+destination: id + fingerprint (HMAC-SHA-256 of tag and method keyed by the inbound's random
+server key). In the lab a deleted and re-added inbound got a new id; the fingerprint still
+refuses any reuse. Eligibility is checked again on every write that keeps the user in Xray
+(create, renew, enable, rotate); disable and delete stay possible on a no longer sellable
+inbound.
 
 ## State, renewal, links
 
@@ -80,9 +89,19 @@ re-added inbound got a new id; the fingerprint still refuses any reuse.
 - Renewal sends absolute values decided by `paid_provider_contract` (quota = used + remaining +
   purchased; validity = the new plan duration; active → absolute expiry, waiting → negative
   duration) and keeps every other field. `updateClient` never touches `up/down/allTime`.
-  A repeat with the same values sends nothing. A waiting renewal that the traffic job activated
-  meanwhile is accepted when the expiry equals that duration after a moment since the request.
-- Links: subscription = `subURI + subId` (as `inbound_info_modal.html`); config = the single
+  **Renewal never changes `enable`:** a disabled client gets the quota and a waiting validity
+  and stays disabled (validity starts at first use after an authorized re-enable); a plan made
+  while the client looked enabled is refused once it is disabled (`enable_state_changed`).
+- Retries: the caller persists `operation_started` (and, for renewals, the planned-from
+  `previous_limit_bytes`/`previous_expiry_ms`) before the first attempt. A retry sends nothing
+  when the client already holds the wanted values, also when first traffic has since turned the
+  waiting expiry into `first use + duration` (no second renewal, no validity reset). A client
+  that changed since the plan otherwise is a `CONFLICT` (`changed_since_plan`) to re-plan.
+- Ownership: every operation on a sold service names its whole binding (inbound id, fingerprint,
+  email, marker); the marker must be on that client and on no other one.
+- Links: subscription = `subURI + subId` (as `inbound_info_modal.html`), only when `subURI` is
+  HTTPS to a host name or public IP (no loopback, private, link-local or `localhost`), without
+  credentials, query, fragment, `%`, `..` or unusual path characters; config = the single
   `ss://` line the panel generates, accepted only when its decoded `method:key` is this client's
   and its port is the inbound's. Several lines, another client's key or an unknown format are
   not delivered; the subscription link stays deliverable. Fetching it reads only the panel DB
@@ -96,14 +115,18 @@ rewrites inbound JSON on first use. SQLite runs in `delete` journal mode, 5 s bu
 Lab: 20 parallel raw `addClient` calls → 10 HTTP 500 (empty), 10 success, **2 "successful"
 clients missing**, 20 usage rows written (12 orphans). Therefore:
 
-- the adapter serializes its writes per panel (one asyncio lock; the ops executor is already the
-  only provider-writing process, cluster-wide advisory lock);
+- the adapter serializes its writes per panel with one asyncio lock, and **only an adapter built
+  with `writer=True` may write** (`CAPABILITY_RESTRICTED` otherwise, before any request).
+  Stage B creates the writer only inside the ops executor, the single process that holds the
+  executor advisory lock (`ops.py`, `EXECUTOR_LOCK`), so no two processes write to the panel;
+  every other process reads only;
 - any write whose result is unknown (timeout, connection loss, 5xx, `success=false`, non-JSON)
   is `UNCERTAIN_MUTATION`, never resent; the caller re-runs the same absolute operation, which
   reads first and verifies by read-back (JSON fields + usage row). Only a session rejection
   (404 empty / 401, before any handler) is resent after re-login;
 - FlexVPN cannot lock the panel's own job or an admin's manual edit: read-back detects a lost
-  write; an admin changing the ownership comment makes later writes refuse (`CONFLICT`).
+  write; an admin changing or copying the ownership comment makes later writes refuse
+  (`CONFLICT`). FlexVPN never restarts Xray.
 
 ## Lab evidence (official v2.8.11 + Xray 26.2.6, real Shadowsocks traffic through an Xray client)
 
@@ -127,8 +150,8 @@ clients missing**, 20 usage rows written (12 orphans). Therefore:
 
 | # | Finding | Versions | Effect | FlexVPN handling |
 | --- | --- | --- | --- | --- |
-| 1 | Shadowsocks-2022 user cannot be added live: `Unknown account type: xray.proxy.shadowsocks_2022.ServerConfig` ([api.go#L165](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/xray/api.go#L165)) → panel restarts the whole Xray (≤30 s later) | 2.8.11 lab; **2.9.4 lab: same error** | every create/renew/enable on a 2022 inbound drops all connections of the panel; new client works only after the restart | 2022 inbounds not sellable (owner decision below) |
-| 2 | Issue #4046: after an admin edits an inbound, expired clients work again; the job does not cut them again | 2.8.11 reproduced (Shadowsocks); `UpdateInbound` re-adds every JSON client | free service until Xray restarts (restart restored the cut-off in the lab) | operating rule: after editing a sold inbound, restart Xray; not fixable from the adapter |
+| 1 | Shadowsocks-2022 user cannot be added live: `Unknown account type: xray.proxy.shadowsocks_2022.ServerConfig` ([api.go#L165](https://github.com/MHSanaei/3x-ui/blob/52fdf5d4296b4534e25d6221d82ec7d819a9b952/xray/api.go#L165)) → panel restarts the whole Xray (≤30 s later) | 2.8.11 lab; **2.9.4 lab: same error** | every create/renew/enable on a 2022 inbound drops all connections of the panel; new client works only after the restart | 2022 inbounds not sellable (owner decision 2026-12-01) |
+| 2 | Issue #4046: after an admin edits an inbound, expired clients work again; the job does not cut them again | 2.8.11 reproduced (Shadowsocks); `UpdateInbound` re-adds every JSON client | free service until Xray restarts (restart restored the cut-off in the lab) | not fixable from the adapter; the admin restarts Xray by hand after editing a sold inbound (FlexVPN never restarts it) |
 | 3 | Lost updates / orphan usage rows under concurrent client writes | 2.8.11 lab; same code in 2.9.4 | lost clients, partial commits on HTTP 500 | serialized writes, read-back, uncertain → reconcile |
 | 4 | Legacy client without `method` (or a broken client) stops Xray from starting | 2.8.11 lab | full outage at next restart | adapter sends the official field; no panel edits |
 | 5 | Failed login logs the password; cookie holds the password hash | 2.8.11, 2.9.4 source | credential exposure in panel logs | single attempt, 300 s block, cookie memory-only |
@@ -142,6 +165,9 @@ reproduced), #4119 (2.9.3 VLESS, see 6), #4310 (auto-renew re-enable, 2.9.4/3.x;
 links, not Shadowsocks), #3895 (IP limit, fixed in 2.9.1; FlexVPN sets `limitIp` 0).
 Several advisories published in Sept–Oct 2026 list no version range on the advisory page; their
 effect on 2.8.11 is not established.
+
+Rows 1–6 are the panel's own behavior. By owner decision they stay as known limitations until the
+bot is fully running; the adapter only avoids or detects them.
 
 ## v2.8.11 vs v2.9.4 (tag `v2.9.4`, commit `50603fd43005e45f0cf56585f67708b9c5fb050c`, Xray 26.4.25)
 

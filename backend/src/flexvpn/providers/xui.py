@@ -10,9 +10,12 @@ never whole-inbound edits, never an Xray restart.
   rejects it (404 on `/panel/api/*`, 401 on `/panel/setting/*`), then one controlled re-login.
   A rejected password blocks further logins of that credential for LOGIN_BLOCK seconds, because
   v2.8.11 writes the submitted password of a failed login into its own log.
-- Writes: serialized per panel (one asyncio lock; the ops executor is already the single
-  provider-writing process cluster-wide). v2.8.11 rewrites the inbound's whole client JSON on
-  every client write and reads it outside its transaction, so concurrent writers lose updates.
+- Writes: only an adapter built with `writer=True` writes (stage B builds it only inside the ops
+  executor, the one process holding the executor advisory lock), serialized per panel by one
+  asyncio lock. Every write re-checks the destination (id + fingerprint, still sellable) and the
+  client's ownership marker; renewal never changes `enable`. v2.8.11 rewrites the inbound's
+  whole client JSON on every client write and reads it outside its transaction, so concurrent
+  writers lose updates.
   A write whose outcome is unknown (timeout, connection loss, 5xx, `success=false`, non-JSON)
   is never resent blindly: it raises UNCERTAIN_MUTATION and the caller reconciles by reading.
   The only resend is after the panel's auth middleware rejected the session (HTTP 404 with an
@@ -79,6 +82,9 @@ _KEY_BYTES = {
 _EMAIL = re.compile(r"[a-z0-9]{8}")
 _SUB_ID = re.compile(r"[a-z0-9]{16}")
 _MARKER = re.compile(r"flexvpn:[0-9a-f-]{36}")
+_FINGERPRINT = re.compile(r"[0-9a-f]{24}")
+_URL_PATH = re.compile(r"(/[A-Za-z0-9._~-]+)*/?")
+CLOCK_SKEW_MS = 1000
 _SUB_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 Count = int
 
@@ -241,6 +247,47 @@ def _public_host(hostname: str) -> None:
             raise ValueError("Invalid host")
 
 
+def _subscription_url(sub_uri: str, sub_id: str) -> str:
+    """`subURI + subId` (as inbound_info_modal.html builds it) when the address the panel
+    announces is a safe destination: HTTPS, a public host name or public IP, no credentials,
+    query, fragment, encoded or unusual path characters. ValueError otherwise."""
+    parsed = urlsplit(sub_uri)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or not _URL_PATH.fullmatch(parsed.path)
+        or ".." in parsed.path
+        or any(c.isspace() or ord(c) < 32 or c in "\\%@" for c in sub_uri)
+        or not 0 < (parsed.port or 443) <= 65535
+    ):
+        raise ValueError("Invalid subscription address")
+    _public_host(parsed.hostname)
+    try:
+        address = ipaddress.ip_address(parsed.hostname)
+    except ValueError:
+        address = None  # a host name
+    if address is not None and not address.is_global:
+        raise ValueError("Private subscription address")
+    return sub_uri + sub_id
+
+
+def _applied_expiry(actual: object, expected: int, started_ms: int, now_ms: int) -> bool:
+    """The client holds the wanted expiry, or a waiting (negative) one the panel's traffic job
+    turned into `first traffic + duration` after the operation started."""
+    if actual == expected:
+        return True
+    return (
+        expected < 0
+        and type(actual) is int
+        and actual > 0
+        and started_ms - CLOCK_SKEW_MS <= actual + expected <= now_ms + CLOCK_SKEW_MS
+    )
+
+
 def inbound_fingerprint(tag: str, method: str, server_key: str) -> str:
     """Stable identity of one inbound: HMAC keyed by its random server key, so the key itself
     never leaves the adapter and a recreated inbound (new key) never matches."""
@@ -272,6 +319,8 @@ def _eligibility(inbound: _Inbound, settings: dict[str, Any]) -> str | None:
         # account type: xray.proxy.shadowsocks_2022.ServerConfig"), so every client write
         # restarts the whole Xray and drops every connection on the panel (lab evidence).
         return "ss2022_restarts_xray"
+    if method != "aes-256-gcm":
+        return "method_not_approved"  # owner decision 2026-12-01: aes-256-gcm only (lab-tested)
     if not isinstance(settings.get("password"), str) or not settings["password"]:
         return "inbound_key_missing"
     try:
@@ -287,6 +336,54 @@ def _eligibility(inbound: _Inbound, settings: dict[str, Any]) -> str | None:
         # outside FlexVPN's paid renewals.
         return "inbound_limit_or_reset"
     return None
+
+
+def _clients(settings: dict[str, Any]) -> list[dict[str, Any]]:
+    return [c for c in settings["clients"] if isinstance(c, dict)]
+
+
+def _find(settings: dict[str, Any], email: str) -> dict[str, Any] | None:
+    found = [c for c in _clients(settings) if c.get("email") == email]
+    if len(found) > 1:
+        raise ProviderError(Code.CONFLICT)
+    return found[0] if found else None
+
+
+def _owned(settings: dict[str, Any], email: str, marker: str) -> dict[str, Any]:
+    """The client with this email, carrying this ownership marker, and the only client that
+    carries it: an admin-edited, copied or foreign client is never written for a customer."""
+    client = _find(settings, email)
+    if client is None:
+        raise ProviderError(Code.NOT_FOUND)
+    if (
+        client.get("comment") != marker
+        or sum(c.get("comment") == marker for c in _clients(settings)) != 1
+    ):
+        raise ProviderError(Code.CONFLICT)
+    return client
+
+
+def _binding(fingerprint: str, email: str, marker: str) -> None:
+    """Every operation on a sold service names its whole recorded binding."""
+    if not (
+        isinstance(fingerprint, str)
+        and _FINGERPRINT.fullmatch(fingerprint)
+        and isinstance(email, str)
+        and _EMAIL.fullmatch(email)
+        and isinstance(marker, str)
+        and _MARKER.fullmatch(marker)
+    ):
+        raise ProviderError(Code.INVALID_REQUEST)
+
+
+def _started(value: datetime) -> int:
+    """The persisted start of an operation (ms); not naive, not in the future."""
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        raise ProviderError(Code.INVALID_REQUEST)
+    started = int(value.timestamp() * 1000)
+    if started > int(time.time() * 1000) + CLOCK_SKEW_MS:
+        raise ProviderError(Code.INVALID_REQUEST)
+    return started
 
 
 def _ms(value: int) -> datetime | None:
@@ -369,6 +466,7 @@ class XuiAdapter:
         transport: httpx.AsyncBaseTransport | None = None,
         client: httpx.AsyncClient | None = None,
         attempts: int = 3,
+        writer: bool = False,
     ) -> None:
         try:
             self._base = _base(endpoint)
@@ -382,6 +480,9 @@ class XuiAdapter:
             raise ProviderError(Code.AUTH_CONFIGURATION) from None
         self._username, self._secret_ref, self._resolve = username, secret_ref, resolve_secret
         self._transport, self._shared, self._attempts = transport, client, attempts
+        # Only the ops executor (the one process holding the executor advisory lock) may
+        # construct a writer; every other adapter is read-only (stage B wiring).
+        self._writer = writer is True
         # Requests sent to the panel origin in this adapter's lifetime, for diagnostics.
         self.requests = 0
         self.logins = 0
@@ -407,8 +508,10 @@ class XuiAdapter:
         return session
 
     @contextlib.asynccontextmanager
-    async def _client(self, timeout: httpx.Timeout) -> AsyncIterator[httpx.AsyncClient]:
-        if self._shared is not None:
+    async def _client(
+        self, timeout: httpx.Timeout, isolated: bool = False
+    ) -> AsyncIterator[httpx.AsyncClient]:
+        if self._shared is not None and not isolated:
             yield self._shared
             return
         async with httpx.AsyncClient(
@@ -428,9 +531,11 @@ class XuiAdapter:
         data: dict[str, str] | None = None,
         timeout: httpx.Timeout = READ_TIMEOUT,
         limit: int = MAX_BYTES,
+        isolated: bool = False,
     ) -> tuple[int, list[str], bytes | None]:
-        """(status, Set-Cookie headers, body or None when larger than `limit` or encoded)."""
-        async with asyncio.timeout(30), self._client(timeout) as client:
+        """(status, Set-Cookie headers, body or None when larger than `limit` or encoded).
+        `isolated`: a new client with an empty cookie jar, never the shared panel client."""
+        async with asyncio.timeout(30), self._client(timeout, isolated) as client:
             async with client.stream(
                 method, url, data=data, headers=headers, timeout=timeout
             ) as response:
@@ -656,13 +761,6 @@ class XuiAdapter:
             raise ProviderError(Code.CONFLICT)  # another inbound now holds this id
         return inbound, settings
 
-    @staticmethod
-    def _find(settings: dict[str, Any], email: str) -> dict[str, Any] | None:
-        found = [c for c in settings["clients"] if isinstance(c, dict) and c.get("email") == email]
-        if len(found) > 1:
-            raise ProviderError(Code.CONFLICT)
-        return found[0] if found else None
-
     async def read_client(self, inbound_id: int, email: str) -> XuiClientState:
         """Usage, quota, expiry and state of one client (GET getClientTraffics/{email}); never
         the whole inbound. NOT_FOUND when the panel has no such client."""
@@ -683,16 +781,11 @@ class XuiAdapter:
 
     @contextlib.asynccontextmanager
     async def _serialized(self) -> AsyncIterator[None]:
+        if not self._writer:
+            raise ProviderError(Code.CAPABILITY_RESTRICTED, reason="not_ops_executor")
         session = self._session(self._password())
         async with session.write_lock:
             yield
-
-    def _owned(self, client: dict[str, Any] | None, marker: str) -> dict[str, Any]:
-        if client is None:
-            raise ProviderError(Code.NOT_FOUND)
-        if client.get("comment") != marker:
-            raise ProviderError(Code.CONFLICT)
-        return client
 
     async def _post_client(self, path: str, inbound_id: int, client: dict[str, Any]) -> None:
         await self._call(
@@ -701,6 +794,16 @@ class XuiAdapter:
             data={"id": str(inbound_id), "settings": json.dumps({"clients": [client]})},
             write=True,
         )
+
+    async def _checked_inbound(
+        self, inbound_id: int, fingerprint: str, *, eligible: bool
+    ) -> tuple[_Inbound, dict[str, Any]]:
+        """The recorded destination (id + fingerprint) and, for writes that add or keep the
+        user in Xray, still sellable (enabled, legacy cipher, no inbound limit or reset)."""
+        inbound, settings = await self._inbound(inbound_id, fingerprint)
+        if eligible and _eligibility(inbound, settings) is not None:
+            raise ProviderError(Code.CONFLICT, reason="inbound_not_eligible")
+        return inbound, settings
 
     async def create_client(
         self,
@@ -711,15 +814,17 @@ class XuiAdapter:
         limit_bytes: int,
         duration_seconds: int,
         ownership_marker: str,
+        operation_started: datetime,
     ) -> XuiClientState:
         """New On Hold client: `totalGB` = limit in BYTES, `expiryTime` = -duration in ms (the
         panel sets the real expiry when it first records traffic). Safe to call again with the
-        same identity after any failure: an existing client with the same email, marker, key
-        and subscription id is the earlier attempt and is verified, never created twice."""
+        same identity and `operation_started` (persisted before the first attempt) after any
+        failure: the earlier attempt's client is verified, never created twice, and a first use
+        since then is accepted instead of being reset."""
+        _binding(fingerprint, identity.email, ownership_marker)
+        started = _started(operation_started)
         if (
-            not _EMAIL.fullmatch(identity.email)
-            or not _SUB_ID.fullmatch(identity.sub_id)
-            or not _MARKER.fullmatch(ownership_marker)
+            not _SUB_ID.fullmatch(identity.sub_id)
             or type(limit_bytes) is not int
             or not 0 < limit_bytes <= MAX_LIMIT
             or type(duration_seconds) is not int
@@ -740,10 +845,7 @@ class XuiAdapter:
             "reset": 0,
         }
         async with self._serialized():
-            started = time.time()
-            inbound, settings = await self._inbound(inbound_id, fingerprint)
-            if _eligibility(inbound, settings) is not None:
-                raise ProviderError(Code.CONFLICT, reason="inbound_not_eligible")
+            inbound, settings = await self._checked_inbound(inbound_id, fingerprint, eligible=True)
             key = identity.password.get_secret_value()
             if len(base64.b64decode(key, validate=True)) != _KEY_BYTES[settings["method"]]:
                 raise ProviderError(Code.INVALID_REQUEST)
@@ -751,29 +853,28 @@ class XuiAdapter:
             # empty one stops Xray from starting: "unsupported cipher method"); 2022 needs "".
             method = settings["method"]
             wanted["method"] = "" if method.startswith("2022") else method
-            existing = self._find(settings, identity.email)
-            if existing is None:
+            if _find(settings, identity.email) is None:
+                if any(c.get("comment") == ownership_marker for c in _clients(settings)):
+                    raise ProviderError(Code.CONFLICT)  # marker already on another client
                 await self._post_client("/panel/api/inbounds/addClient", inbound_id, wanted)
                 inbound, settings = await self._inbound(inbound_id, fingerprint)
-                existing = self._find(settings, identity.email)
-            return await self._verify(inbound_id, existing, wanted, ("on_hold",), started)
+            client = _owned(settings, identity.email, ownership_marker)
+            return await self._verify(inbound_id, client, wanted, ("on_hold",), started)
 
     async def _verify(
         self,
         inbound_id: int,
-        client: dict[str, Any] | None,
+        client: dict[str, Any],
         wanted: dict[str, Any],
         states: tuple[str, ...],
-        started: float,
+        started_ms: int,
     ) -> XuiClientState:
-        """Read-back: the client JSON holds exactly the wanted values and its usage row agrees.
-
-        One allowed difference: a waiting (negative) expiry the panel turned into a real one
-        because the first traffic arrived after `started` (its traffic job does that every 10s),
-        provided the new expiry is exactly that waiting duration after a moment since `started`.
-        """
-        if client is None or any(
-            client.get(k) != v for k, v in wanted.items() if k != "expiryTime"
+        """Read-back: the client JSON holds exactly the wanted values (a waiting expiry may have
+        been activated by first traffic since `started_ms`) and its usage row agrees."""
+        now_ms = int(time.time() * 1000)
+        actual = client.get("expiryTime")
+        if any(client.get(k) != v for k, v in wanted.items() if k != "expiryTime") or not (
+            _applied_expiry(actual, wanted["expiryTime"], started_ms, now_ms)
         ):
             raise ProviderError(Code.UNCERTAIN_MUTATION)
         try:
@@ -782,19 +883,9 @@ class XuiAdapter:
             if error.code in (Code.NOT_FOUND, Code.CONFLICT):
                 raise ProviderError(Code.UNCERTAIN_MUTATION) from None
             raise
-        expected = wanted["expiryTime"]
-        actual = client.get("expiryTime")
-        started_ms = int(started * 1000)
-        exact = actual == expected and (state.expiry_ms == expected)
-        activated = (
-            expected < 0
-            and type(actual) is int
-            and actual > 0
-            and actual == state.expiry_ms
-            and started_ms - 1000 <= actual + expected <= int(time.time() * 1000) + 1000
-        )
+        activated = actual != wanted["expiryTime"]
         if (
-            not (exact or activated)
+            state.expiry_ms != actual
             or state.state not in (*states, *(("active", "limited") if activated else ()))
             or state.limit_bytes != (wanted["totalGB"] or None)
         ):
@@ -809,24 +900,43 @@ class XuiAdapter:
         marker: str,
         changes: dict[str, Any],
         states: tuple[str, ...],
+        *,
+        started_ms: int,
+        eligible: bool = True,
+        enabled: bool | None = None,
+        previous: dict[str, Any] | None = None,
     ) -> XuiClientState:
         """POST updateClient/{email}: the panel REPLACES the whole client, so every field of
-        the current JSON is sent back unchanged except `changes`. Counters are untouched."""
-        if not _EMAIL.fullmatch(email) or not _MARKER.fullmatch(marker):
-            raise ProviderError(Code.INVALID_REQUEST)
+        the current JSON is sent back unchanged except `changes`. Counters are untouched.
+
+        Nothing is sent when the client already holds `changes` (a retry after a lost reply,
+        also when first traffic activated it meanwhile). Otherwise `enabled` and `previous`
+        (the values the domain planned from) must still match: a client changed since the plan
+        is a CONFLICT to re-plan, never overwritten."""
+        _binding(fingerprint, email, marker)
         async with self._serialized():
-            started = time.time()
-            _, settings = await self._inbound(inbound_id, fingerprint)
-            current = self._owned(self._find(settings, email), marker)
+            _, settings = await self._checked_inbound(inbound_id, fingerprint, eligible=eligible)
+            current = _owned(settings, email, marker)
             wanted = {**current, **changes}
-            if any(current.get(k) != v for k, v in changes.items()):
+            now_ms = int(time.time() * 1000)
+            applied = all(
+                _applied_expiry(current.get(k), v, started_ms, now_ms)
+                if k == "expiryTime"
+                else current.get(k) == v
+                for k, v in changes.items()
+            )
+            if not applied:
+                if enabled is not None and current.get("enable") is not enabled:
+                    raise ProviderError(Code.CONFLICT, reason="enable_state_changed")
+                if previous and any(current.get(k) != v for k, v in previous.items()):
+                    raise ProviderError(Code.CONFLICT, reason="changed_since_plan")
                 await self._post_client(
                     f"/panel/api/inbounds/updateClient/{email}", inbound_id, wanted
                 )
                 _, settings = await self._inbound(inbound_id, fingerprint)
-            kept = {k: v for k, v in wanted.items() if k not in ("updated_at",)}
+            kept = {k: v for k, v in wanted.items() if k != "updated_at"}
             return await self._verify(
-                inbound_id, self._find(settings, email), kept, states, started
+                inbound_id, _owned(settings, email, marker), kept, states, started_ms
             )
 
     async def renew_client(
@@ -837,24 +947,32 @@ class XuiAdapter:
         marker: str,
         *,
         limit_bytes: int,
-        state: Literal["active", "on_hold"],
+        state: Literal["active", "on_hold", "disabled"],
         expires_at: datetime | None,
         duration_seconds: int | None,
+        previous_limit_bytes: int,
+        previous_expiry_ms: int,
+        operation_started: datetime,
     ) -> XuiClientState:
-        """Absolute quota and validity decided by the domain (`paid_provider_contract`):
-        active -> expiry = `expires_at`; on_hold -> expiry = -duration (starts at first use).
-        Usage counters are never reset; a repeat with the same values sends nothing."""
+        """Absolute quota and validity decided by the domain (`paid_provider_contract`) from a
+        snapshot with `previous_limit_bytes`/`previous_expiry_ms`: active -> expiry =
+        `expires_at`; on_hold -> expiry = -duration (starts at first use); disabled -> the same
+        waiting expiry but the client STAYS disabled (validity starts at first use after an
+        authorized re-enable). Renewal never changes `enable` and never resets usage."""
+        started = _started(operation_started)
         if (
             type(limit_bytes) is not int
             or not 0 < limit_bytes <= MAX_LIMIT
-            or state not in ("active", "on_hold")
+            or state not in ("active", "on_hold", "disabled")
             or (state == "active") != (expires_at is not None)
             or (expires_at is not None and expires_at.tzinfo is None)
-            or (state == "on_hold") != (duration_seconds is not None)
+            or (state != "active") != (duration_seconds is not None)
             or (
                 duration_seconds is not None
                 and (type(duration_seconds) is not int or not 0 < duration_seconds <= MAX_DURATION)
             )
+            or type(previous_limit_bytes) is not int
+            or type(previous_expiry_ms) is not int
         ):
             raise ProviderError(Code.INVALID_REQUEST)
         expiry = (
@@ -867,18 +985,29 @@ class XuiAdapter:
             fingerprint,
             email,
             marker,
-            {"totalGB": limit_bytes, "expiryTime": expiry, "enable": True},
-            ("active",) if state == "active" else ("on_hold",),
+            {"totalGB": limit_bytes, "expiryTime": expiry},
+            (state,),
+            started_ms=started,
+            enabled=state != "disabled",
+            previous={"totalGB": previous_limit_bytes, "expiryTime": previous_expiry_ms},
         )
 
     async def set_enabled(
         self, inbound_id: int, fingerprint: str, email: str, marker: str, *, enabled: bool
     ) -> XuiClientState:
+        """Enable needs a still-sellable inbound; disable works on any recorded destination."""
         if type(enabled) is not bool:
             raise ProviderError(Code.INVALID_REQUEST)
         states = ("active", "on_hold", "limited", "expired") if enabled else ("disabled",)
         return await self._update(
-            inbound_id, fingerprint, email, marker, {"enable": enabled}, states
+            inbound_id,
+            fingerprint,
+            email,
+            marker,
+            {"enable": enabled},
+            states,
+            started_ms=int(time.time() * 1000),
+            eligible=enabled,
         )
 
     async def rotate_credentials(
@@ -894,25 +1023,25 @@ class XuiAdapter:
             marker,
             {"password": new.password.get_secret_value(), "subId": new.sub_id},
             ("active", "on_hold", "limited", "expired", "disabled"),
+            started_ms=int(time.time() * 1000),
         )
 
     async def delete_client(
         self, inbound_id: int, fingerprint: str, email: str, marker: str
     ) -> None:
         """POST /{id}/delClient/{email} (the Shadowsocks client id is the email). v2.8.11
-        answers success even for an unknown id, so absence is proven by reading back."""
-        if not _EMAIL.fullmatch(email) or not _MARKER.fullmatch(marker):
-            raise ProviderError(Code.INVALID_REQUEST)
+        answers success even for an unknown id, so absence is proven by reading back. Allowed
+        on a no longer sellable inbound (cleanup), never on another inbound or client."""
+        _binding(fingerprint, email, marker)
         async with self._serialized():
             _, settings = await self._inbound(inbound_id, fingerprint)
-            client = self._find(settings, email)
-            if client is not None:
-                self._owned(client, marker)
+            if _find(settings, email) is not None:
+                _owned(settings, email, marker)
                 await self._call(
                     "POST", f"/panel/api/inbounds/{inbound_id}/delClient/{email}", write=True
                 )
                 _, settings = await self._inbound(inbound_id, fingerprint)
-                if self._find(settings, email) is not None:
+                if _find(settings, email) is not None:
                     raise ProviderError(Code.UNCERTAIN_MUTATION)
             try:
                 await self.read_client(inbound_id, email)
@@ -941,11 +1070,11 @@ class XuiAdapter:
     async def links(self, inbound_id: int, fingerprint: str, email: str, marker: str) -> XuiLinks:
         """The subscription link (the panel's announced `subURI` + subId, as its UI builds it)
         and the direct `ss://` config the panel itself generates in that subscription. Fetching
-        a subscription only reads the panel database: no traffic, no validity start."""
-        if not _EMAIL.fullmatch(email) or not _MARKER.fullmatch(marker):
-            raise ProviderError(Code.INVALID_REQUEST)
+        a subscription only reads the panel database: no traffic, no validity start. The admin
+        cookie is never sent there (separate client, empty cookie jar)."""
+        _binding(fingerprint, email, marker)
         inbound, settings = await self._inbound(inbound_id, fingerprint)
-        client = self._owned(self._find(settings, email), marker)
+        client = _owned(settings, email, marker)
         sub_id = client.get("subId")
         if not isinstance(sub_id, str) or not _SUB_ID.fullmatch(sub_id):
             raise ProviderError(Code.CONFLICT)
@@ -953,23 +1082,11 @@ class XuiAdapter:
         if not defaults.subEnable:
             return XuiLinks(None, None, "subscription_disabled", "subscription_disabled")
         try:
-            parsed = urlsplit(defaults.subURI)
-            if (
-                parsed.scheme != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-                or any(c.isspace() or ord(c) < 32 or c == "\\" for c in defaults.subURI)
-            ):
-                raise ValueError
-            _public_host(parsed.hostname)
+            url = _subscription_url(defaults.subURI, sub_id)
         except ValueError:
             return XuiLinks(
                 None, None, "subscription_address_invalid", "subscription_address_invalid"
             )
-        url = defaults.subURI + sub_id  # web/html/modals/inbound_info_modal.html genSubLink
         expected = self._expected_userinfo(settings, client)
         config, error = await self._fetch_config(url, expected, inbound.port)
         return XuiLinks(SecretStr(url), config, None, error)
@@ -992,6 +1109,7 @@ class XuiAdapter:
                 url,
                 headers={"Accept": "text/plain", "Accept-Encoding": "identity"},
                 limit=MAX_SUBSCRIPTION_BYTES,
+                isolated=True,
             )
         except (TimeoutError, httpx.HTTPError):
             return None, "subscription_unreachable"

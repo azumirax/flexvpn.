@@ -44,7 +44,8 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 - Issue #101 (3x-ui next to PasarGuard, Q17): stage A on branch
   `claude/x-ui-adapter-phase-a-ewk391`, not merged: v2.8.11 contract, Shadowsocks adapter
   `providers/xui.py` (`backend/tests/test_xui.py`), lab results on the official v2.8.11 and v2.9.4
-  releases in [XUI_CONTRACT.md](XUI_CONTRACT.md). No sales path, migration, bot or Flex OS change;
+  releases in [XUI_CONTRACT.md](XUI_CONTRACT.md); owner decision 2026-12-01: 2.8.11 and
+  `aes-256-gcm` only, no automatic Xray restart. No sales path, migration, bot or Flex OS change;
   stage B (integration) waits for the owner. Rules: spec §6.6 (X-UI) and
   [ARCHITECTURE.md](ARCHITECTURE.md#provider-boundary).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
