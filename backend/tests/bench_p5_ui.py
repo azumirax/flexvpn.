@@ -25,6 +25,7 @@ from test_phase4a_bot import phase_data  # noqa: F401
 from test_promotions_controls import channel_config
 
 from flexvpn import customer_controls as controls
+from flexvpn.service_lifecycle import ServiceLinks
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.media_cache import photos
 from flexvpn.telegram_bot.middleware import MaintenanceMiddleware, TrustedIdentityMiddleware
@@ -102,7 +103,7 @@ def test_p5_ui_benchmark(phase_data, engine, phase2_owner, monkeypatch):  # noqa
 
     async def link(*_a, **_k):
         await asyncio.sleep(PROVIDER_RTT)
-        return SecretStr("https://panel.invalid/sub/bench-only-token")
+        return ServiceLinks(SecretStr("https://panel.invalid/sub/bench-only-token"))
 
     monkeypatch.setattr(domain, "access_link", link)
     fake = Fake()

@@ -41,6 +41,7 @@ from flexvpn import (
     provider_compatibility,
     provisioning,
     service_lifecycle,
+    xui_service,
 )
 from flexvpn.models import ProviderPoll
 from flexvpn.outbox import Claim, claim_events, settle
@@ -78,6 +79,13 @@ WORK_CLASSES: tuple[tuple[timedelta, tuple[str, ...], bool, Handler], ...] = (
         False,
         service_lifecycle.handle_revocation_claim,
     ),
+    # Issue #101: a decided refund of an X-UI service applied to the panel.
+    (
+        xui_service.REFUND_LEASE,
+        (xui_service.REFUND_EVENT,),
+        False,
+        xui_service.handle_refund_claim,
+    ),
 )
 
 
@@ -87,35 +95,39 @@ def mutations_enabled() -> bool | None:
     return {"0": False, "1": True}.get(value)
 
 
-def writes_ready(engine: Engine) -> bool:
-    """Automatic mode: the enabled connection taking new services has its key configured, a
-    completed compatibility check without error for its current origin and slot, and a
-    successful group synchronization. Per-write gates (restricted capabilities, presale
-    checks) still apply to every operation."""
+def ready_types(engine: Engine) -> frozenset[str]:
+    """Automatic mode, per panel type (Issue #101): the enabled connection taking new services
+    has its credentials configured, a completed compatibility check without error for its
+    current address and slot, and a successful group (X-UI: inbound) synchronization. Per-write
+    gates (restricted capabilities, presale checks) still apply to every operation."""
     from sqlalchemy import select
     from sqlalchemy.orm import Session
 
     from flexvpn.models import ProviderCompatibility, ProviderConnection
 
     with Session(engine) as session:
-        row = session.execute(
+        rows = session.execute(
             select(ProviderConnection, ProviderCompatibility)
             .join(
                 ProviderCompatibility,
                 ProviderCompatibility.connection_id == ProviderConnection.id,
             )
             .where(ProviderConnection.enabled, ProviderConnection.new_services)
-        ).first()
-    if row is None:
-        return False
-    connection, check = row
-    return bool(
-        provisioning.slot_configured(connection.secret_ref)
+        ).all()
+    return frozenset(
+        connection.provider_type
+        for connection, check in rows
+        if provisioning.slot_configured(connection.secret_ref)
         and (check.endpoint, check.secret_ref) == (connection.endpoint, connection.secret_ref)
         and check.completed_at is not None
         and check.last_error_code is None
         and check.group_sync_success_at is not None
     )
+
+
+def writes_ready(engine: Engine) -> bool:
+    """At least one panel type is ready (see `ready_types`)."""
+    return bool(ready_types(engine))
 
 
 class Clients:
@@ -164,7 +176,10 @@ class Executor:
         if self.switch is not None:
             return self.switch
         if time.monotonic() - self._ready_at >= READY_CHECK_SECONDS:
-            self._ready = await asyncio.to_thread(writes_ready, self.engine)
+            types = await asyncio.to_thread(ready_types, self.engine)
+            # One panel that is not ready never holds back the other one's work.
+            provisioning.READY_TYPES = types
+            self._ready = bool(types)
             self._ready_at = time.monotonic()
         return self._ready
 
@@ -365,6 +380,9 @@ async def run(
         return 0
     executor = Executor(engine, factory, mutations=mutations)
     listener = asyncio.create_task(pg_wakeup.listen(control, CHANNEL, executor.wake))
+    # Issue #101: X-UI writes are possible only in this process and only while it holds the
+    # executor lock; the scope ends with it (every other process builds read-only adapters).
+    xui_service.set_writer(True)
     stop_wait = asyncio.create_task(stopping.wait())
     if mutations is False:
         logger.warning("provider mutations stopped; running read-only status polls only")
@@ -396,6 +414,8 @@ async def run(
             waiter.cancel()
     finally:
         await executor.drain()
+        xui_service.set_writer(False)
+        provisioning.READY_TYPES = None
         listener.cancel()
         stop_wait.cancel()
         with contextlib.suppress(Exception):

@@ -51,6 +51,7 @@ export const COUNT_LABELS: Record<string, string> = {
   sessions: "نشست فعال",
   copies: "کپی روی پنل دیگر",
   deliveries: "تحویل سفارش پس از تعویض پنل",
+  tests: "تست رایگان مخصوص این محصول",
   panel_history: "سابقهٔ تغییر آدرس یا تعویض پنل",
 };
 

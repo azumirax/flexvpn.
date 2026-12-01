@@ -24,6 +24,7 @@ from flexvpn.customer_controls import (
     PlatformGuide,
     SupportConfiguration,
 )
+from flexvpn.service_lifecycle import ServiceLinks
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import (
     DashboardStats,
@@ -185,7 +186,7 @@ def test_service_guide_offers_copy_and_downloads_never_custom_schemes(monkeypatc
         ]
     )
     domain = SimpleNamespace(
-        access_link=AsyncMock(return_value=SecretStr("https://x.test/sub/t")),
+        access_link=AsyncMock(return_value=ServiceLinks(SecretStr("https://x.test/sub/t"))),
         guides=MagicMock(return_value=guides),
     )
     sub_id = uuid4()
@@ -214,7 +215,7 @@ def test_builtin_guides_name_approved_apps_without_links_and_respect_admin_choic
     assert services.guide_platforms(GuideConfiguration()) == ["android", "ios", "windows", "macos"]
     assert services.guide_platforms(admin) == ["android", "ios", "macos"]
     domain = SimpleNamespace(
-        access_link=AsyncMock(return_value=SecretStr("https://x.test/sub/t")),
+        access_link=AsyncMock(return_value=ServiceLinks(SecretStr("https://x.test/sub/t"))),
         guides=MagicMock(return_value=admin),
     )
     sub_id = uuid4()

@@ -17,7 +17,7 @@ from flexvpn.models import PaymentReview
 from flexvpn.payment_review import DecisionInput, decide_review
 
 PREVIOUS = "0030_payment_sms_reliability"
-HEAD = "0045_service_end"
+HEAD = "0048_xui_integration"
 
 
 def reviewed(engine, setup, data, owner, monkeypatch, key, decision):

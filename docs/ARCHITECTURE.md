@@ -477,10 +477,9 @@ User-facing documentation: [installation guide](installation/README.md),
 
 Core code (orders, payments, provisioning, Ops) calls the provider through `PasarGuardAdapter`
 (`providers/pasarguard.py`); `providers/base.py` holds the provider-neutral snapshot and error
-types. Issue #101 (X-UI) follows spec §6.6; stage A adds only `providers/xui.py` (3x-ui v2.8.11,
-Shadowsocks, [contract](XUI_CONTRACT.md)), not yet called by any sales path: one shared financial and business
-logic; the PasarGuard and X-UI adapters handle only real panel differences; the database
-`CHECK` that allows only `pasarguard` in `provider_connections.provider_type` and the
-new-services index are changed for two provider types; no X-UI snapshot or capability value is
-invented; destination selection from the Telegram admin and Flex OS stays.
+types. Issue #101 (X-UI) follows spec §6.6: `providers/xui.py` (3x-ui v2.8.11, Shadowsocks,
+[contract](XUI_CONTRACT.md)) and `xui_service.py` plug X-UI into the same operations, renewal
+policy (`paid_provider_contract.plan_reading` on a neutral `AccountReading`), polls, links and
+deletion; dispatch is by `provider_connections.provider_type`, with one connection per type
+taking new services. Only the ops executor holding its advisory lock can write to X-UI.
 

@@ -146,6 +146,10 @@ admin-quick|free_status|qfm:|A:subscriptions.manual_free|read|-|alert|test_teleg
 admin-quick|reason_preset|qrs:|A:per draft|state|nonce|alert|test_telegram_admin_quick
 admin-quick|text_input|AdminQuick.text|A:per draft|state|-|alert|test_telegram_admin_quick
 admin-quick|execute|qx:|A:per draft|money|key|alert|test_telegram_admin_quick
+admin-quick|destination_products|qd:|A:pricing.manage+providers.manage|read|-|alert|test_xui_integration
+admin-quick|destination_choices|qdp:|A:pricing.manage+providers.manage|read|-|alert|test_xui_integration
+admin-quick|destination_set|qds:|A:pricing.manage+providers.manage|state|-|alert|test_xui_integration
+admin-quick|destination_sync|qdx:|A:pricing.manage+providers.manage|provider|-|alert|test_xui_integration
 emoji-admin|emoji_menu|emoji:menu|E|read|-|alert|test_phase4a_bot
 emoji-admin|emoji_master|emoji:master|E|write|-|alert|test_phase4a_bot
 emoji-admin|emoji_detail|emoji:key:|E|read|-|alert|test_phase4a_bot

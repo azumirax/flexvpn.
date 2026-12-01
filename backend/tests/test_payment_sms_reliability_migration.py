@@ -22,7 +22,7 @@ from flexvpn.models import (
 )
 
 PREVIOUS = "0029_broadcast_stop"
-HEAD = "0045_service_end"
+HEAD = "0048_xui_integration"
 NEW = ("sms_credit_reconciliations", "sms_credit_notes", "sms_connectivity_incidents")
 
 

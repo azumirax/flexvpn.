@@ -7,7 +7,8 @@ Lab: the official release archive `x-ui-linux-amd64.tar.gz` of that tag (SHA-256
 `0abee91c…0f52`, bundled Xray 26.2.6), run unmodified in a disposable container with synthetic
 data. No owner server, panel or customer data was used. Adapter:
 `backend/src/flexvpn/providers/xui.py`; tests: `backend/tests/test_xui.py`. Stage A adds no
-sales path: nothing in the bot, Flex OS, provisioning or ops calls the adapter yet.
+sales path. Stage B (below) connects it to FlexVPN's existing sales, renewal, test and link
+flows.
 
 **Owner decision (2026-12-01):** stay on 3x-ui **2.8.11** with Shadowsocks **`aes-256-gcm`**
 only; Shadowsocks-2022 stays disabled; FlexVPN never restarts Xray automatically; fixing the
@@ -190,3 +191,52 @@ panel-announced `subURI` and rejects non-HTTPS or loopback addresses); no multi-
 no Xray crash mid-request, no long soak or load test. A passing lab run is not live verification
 on the owner's panel. FlexVPN backups do not include the panel database: back up `x-ui.db`
 separately.
+
+
+## Stage B: integration (Issue #101)
+
+One shared financial and business logic; only real panel differences live in
+`backend/src/flexvpn/xui_service.py`. Tests: `backend/tests/test_xui_integration.py` (real
+PostgreSQL, synthetic v2.8.11 transport), `backend/tests/test_xui.py` (adapter).
+
+| Rule | Implementation |
+| --- | --- |
+| Two panels at once | `provider_connections.provider_type IN ('pasarguard','xui')`; one connection **per type** takes new services (`uq_new_services_per_type`, migration 0048). Switching or losing one panel never stops the other; the ops executor gates writes per panel type (`ops.ready_types`). |
+| Destination | An inbound is a provider group `<inbound id>:<fingerprint>`; only enabled Shadowsocks `aes-256-gcm` inbounds without inbound-wide limit/reset are sellable. A recreated inbound is a new group; the old one is removed and its plans stop selling. Changing a product's destination publishes the same terms as a new version (`catalog.change_destination`), so earlier orders, services and tests keep theirs. Telegram admin «مقصد فروش محصولات» and Flex OS (product page, provider page with the live inbound list) use this one path. |
+| Writer | Only inside `xui_service.writer_scope()`, entered by the ops executor while it holds `ops.EXECUTOR_LOCK`; any other process gets `CAPABILITY_RESTRICTED` before any state change or request. Every write (create, renewal, link change, enable/disable, delete, refund) also holds a PostgreSQL session advisory lock per panel URL (`panel_write_lock`) from its first read to its read-back, so writes are one at a time across processes, also when an executor lost its control lock or a replaced process is still finishing a request. Polls, links, checks and PasarGuard never take it. |
+| Create | Email (8 random characters), ownership marker, client key and subscription id are committed with the operation start before the first `addClient` (`xui_pending_identities`, deleted once settled). A retry reads first and resends exactly the stored values; the panel email is unique, so no duplicate client. Read-back: On Hold, quota, zero usage. |
+| Before payment | A renewal is paid for only after `verify_renewal_target`: the client exists with its ownership marker on the recorded inbound identity, the inbound still sells, and the state is renewable (fresh, finite, disabled exactly when FlexVPN says so); otherwise no money is reserved. Fulfillment checks again before the write. |
+| Before delivery | Links, config and QR exist only for a service whose create was verified and recorded (`provider_account_id`, On Hold or later); an uncertain create shows nothing until it is reconciled. |
+| Refunds | `refunds._provider_intent` queues `xui.refund_reconcile` for an X-UI service (ops work class). A refunded purchase removes the owned client (proven absence is success). A refunded renewal restores, from its frozen intent, the previous quota and the previous validity (an On Hold renewal kept the same waiting duration, so only the quota); usage since the renewal counts against the earlier rights and counters are never reset; nothing is sent when the renewal never reached the panel or is already undone. `suspend`/`resume` (refund under review or rejected) never touch the panel; an event whose refund is not decided that way, or whose renewal was followed by a later one, is settled without any request. Until a decided refund's panel effect is settled (its outbox event completed; the money side is `RefundCase.state`), the service is not renewed (refused before payment) and no new X-UI write starts on it. Repeated failure notifies admins (`provider.refund_manual_review`) and keeps retrying. PasarGuard refunds are unchanged (their panel effect is still the earlier, unimplemented `refund.provider_reconcile`). |
+| Renewal | The one policy (`paid_provider_contract.plan_reading`, shared with PasarGuard): quota = used + remaining + purchased; active → now + plan duration; unused On Hold keeps waiting; expired → On Hold; disabled stays disabled with a waiting validity (starts at the first use after an authorized re-enable); exhausted quota is `active` with nothing remaining. Intent, final revision and dispatch marker are committed before `updateClient`; an uncertain result is reconciled by reading (nothing sent when applied; resent only when the client still holds the planned-from values). Usage counters are never reset. Ownership and inbound identity are proven (`read_owned`) before planning. |
+| First use | Status polls read one usage row (`getClientTraffics`); validity starts only when the panel recorded traffic (negative expiry turned absolute). Links, QR or subscription fetches never start it. |
+| Links | Subscription (`subURI` + subId) and the panel's own `ss://` config, each proven on its own. Both come from the panel itself: the subscription link exactly as `inbounds.html` builds it from `POST /panel/setting/defaultSettings` (`subURI`, computed by `SettingService.GetDefaultSettings` when not set), and the config generated server-side by `SubService.genShadowsocksLink` and served by the panel's subscription server for this client's subId. v2.8.11 has **no other server-side way** to obtain a client config: the admin UI builds it in browser JavaScript (`web/assets/js/model/inbound.js` `genSSLink`) and no API returns it; FlexVPN therefore never generates a config itself. A disabled subscription service means no config either (reported to the admin by the compatibility check); the subscription host must resolve only to public unicast addresses and the fetch connects to that checked address (TLS still verified for the host name). A missing link never hides the other; «دریافت دوباره» only reads again. |
+| Tests | `test_offers.product_id`: one optional test per product (set once), default destination = the product's; grants per offer and reset history as before. |
+| Not offered for X-UI | FlexVPN automatic renewal (until its own financial/retry tests; manual renewal works), PasarGuard next-plan staging, plan copy between panels. Link change, disable/enable, deletion, gifts, manual free services and refunds use the same flows as PasarGuard. A separate traffic top-up order does not exist in the current order model (purchase and renewal only); renewal carries the remaining traffic. |
+
+### Connecting the panel (setup guide)
+
+1. In the X-UI panel: an inbound Shadowsocks `aes-256-gcm`, TCP without TLS, no inbound quota,
+   expiry or periodic reset; Subscription service on with an HTTPS public address (`subURI`).
+   Restrict the panel's admin port to trusted IPs (including the bot server), never the client or
+   subscription ports. Back up `x-ui.db` separately: FlexVPN backups do not include it.
+2. On the bot server: `sudo flexvpn config set-xui` (full panel URL with its base path, username,
+   hidden password; letters, digits and `._~+/=:@%,-`). The values stay in the private
+   `instance.env`, are included in the FlexVPN server backup (owner-only files) like the PasarGuard keys, and are
+   passed only to the API, bot, worker and ops containers.
+3. Flex OS → سرویس‌دهنده‌ها → «افزودن اتصال» → نوع پنل X-UI, the same URL → «بررسی سازگاری API»
+   → «همگام‌سازی اینباندها».
+4. Product page → «مقصد فروش» (or Telegram admin «مقصد فروش محصولات») → the inbound. Optional:
+   پلن‌های تست → «پلن تست جدید» with the product.
+5. Writes start automatically once the check and the synchronization succeeded
+   (`FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0` stays the emergency stop for both panels).
+
+### Stage B verification status
+
+Synthetic transport with real PostgreSQL (CI): purchase, links, first use, renewal of active,
+On Hold, expired, disabled and exhausted services, lost create and renewal replies, writer
+restriction, rotation, deletion, product test, destination change and both panels selling while
+the X-UI panel is down. The stage B real-panel lab (official v2.8.11 binary) was **not run** in
+this stage: the agent sandbox refused configuring a local panel. The stage A lab results above
+cover the adapter's requests on the real panel; owner-side pre-launch validation on a disposable
+panel remains required.

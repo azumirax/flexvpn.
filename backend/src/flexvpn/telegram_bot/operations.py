@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
-from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
@@ -205,7 +204,9 @@ class OperationsMixin:
         )
 
     # Service lifecycle.
-    async def access_link(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> SecretStr:
+    async def access_link(
+        self, actor: VerifiedCustomerPrincipal, sub_id: UUID
+    ) -> service_lifecycle.ServiceLinks:
         return await service_lifecycle.access_link(self.engine, actor, sub_id)
 
     def timeline(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> list[tuple[str, object]]:

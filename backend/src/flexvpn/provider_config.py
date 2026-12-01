@@ -4,7 +4,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -24,15 +24,15 @@ from flexvpn.models import (
 
 class ConnectionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    provider_type: Literal["pasarguard"] = "pasarguard"
+    provider_type: Literal["pasarguard", "xui"] = "pasarguard"
     name: str = Field(min_length=1, max_length=200)
     endpoint: str = Field(max_length=2048)
     secret_ref: str = Field(max_length=512, pattern=r"^secret://[A-Za-z0-9_/-]+$")
     enabled: bool = Field(default=True, strict=True)
 
-    @field_validator("endpoint")
-    @classmethod
-    def validate_endpoint(cls, value: str) -> str:
+    @model_validator(mode="after")
+    def validate_endpoint(self) -> "ConnectionInput":
+        value = self.endpoint
         endpoint = urlsplit(value)
         if (
             endpoint.scheme != "https"
@@ -41,15 +41,29 @@ class ConnectionInput(BaseModel):
             or endpoint.password is not None
             or endpoint.query
             or endpoint.fragment
-            or endpoint.path not in ("", "/")
             or any(c.isspace() for c in value)
             or "@" in value
         ):
+            raise ValueError("Provider endpoint requires HTTPS without credentials/query/fragment")
+        if self.provider_type == "pasarguard" and endpoint.path not in ("", "/"):
             # Panel origin only, as the adapter requires: it adds the API paths itself.
             raise ValueError(
                 "Provider endpoint requires an HTTPS origin without path/credentials/query/fragment"
             )
-        return value
+        if self.provider_type == "xui":
+            # The full panel address including its base path (`webBasePath`), as the server
+            # slot holds it (`config set-xui`); the adapter refuses anything else.
+            from flexvpn.providers.xui import _base
+
+            try:
+                self.endpoint = _base(value)
+            except ValueError:
+                raise ValueError("X-UI panel URL requires HTTPS and a valid base path") from None
+            if not self.secret_ref.startswith("secret://xui/"):
+                raise ValueError("X-UI panels use the X-UI server slot")
+        elif self.secret_ref.startswith("secret://xui/"):
+            raise ValueError("The X-UI server slot is only for an X-UI panel")
+        return self
 
 
 class GroupInput(BaseModel):
@@ -87,9 +101,13 @@ def audit(
     )
 
 
-def _primary(session: Session, *, lock: bool = False) -> ProviderConnection | None:
+def _primary(
+    session: Session, provider_type: str = "pasarguard", *, lock: bool = False
+) -> ProviderConnection | None:
+    """The connection of this provider type taking new services (one per type, Issue #101)."""
     query = select(ProviderConnection).where(
-        ProviderConnection.provider_type == "pasarguard", ProviderConnection.new_services.is_(True)
+        ProviderConnection.provider_type == provider_type,
+        ProviderConnection.new_services.is_(True),
     )
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
@@ -126,7 +144,7 @@ def create_connection(
     # An unknown reference is refused at use (`auth_configuration`, provisioning.SECRET_SLOTS).
     if data.enabled and _slot_taken(session, data.secret_ref, None):
         raise ManagementError("secret_slot_in_use")
-    primary = data.enabled and _primary(session, lock=True) is None
+    primary = data.enabled and _primary(session, data.provider_type, lock=True) is None
     connection = ProviderConnection(**data.model_dump(), new_services=primary)
     session.add(connection)
     session.flush()
@@ -190,7 +208,11 @@ def update_connection(
         setattr(connection, key, value)
     # Off (design §4.2) makes no calls and keeps its designation: turning the primary off
     # stops new services until it is on again or another connection is chosen.
-    if data.enabled and not connection.new_services and _primary(session, lock=True) is None:
+    if (
+        data.enabled
+        and not connection.new_services
+        and _primary(session, connection.provider_type, lock=True) is None
+    ):
         connection.new_services = True
     session.flush()
     audit(session, actor, AuditAction.PROVIDER_UPDATED, AuditTarget.PROVIDER, connection.id)
@@ -230,7 +252,7 @@ def update_group(
 
 def create_mapping(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     version_id: UUID,
     group_id: UUID,
     *,

@@ -788,14 +788,16 @@ supersedes the sentences it names elsewhere.
   back. Zeroing a balance keeps its confirmation and reason.
 - **Flex OS** groups related pages on one page with sections (operations, wallet, payments,
   banks, bot content); each section keeps its own permission.
-- **X-UI (Issue #101; stage A: 3x-ui v2.8.11 contract and Shadowsocks adapter only, no sales
-  path, `docs/XUI_CONTRACT.md`; owner decision 2026-12-01: panel 2.8.11, Shadowsocks `aes-256-gcm`
-  only, Shadowsocks-2022 disabled, no automatic Xray restart, panel-internal bugs after launch):**
-  one shared financial and business logic; the PasarGuard
-  and X-UI adapters handle only real panel differences; the PasarGuard-only `CHECK` on
-  `provider_connections.provider_type` and the new-services index are changed for two provider
-  types; no X-UI snapshot or capability value is invented; destination selection from the
-  Telegram admin and Flex OS stays.
+- **X-UI (Issue #101; owner decision 2026-12-01: panel 3x-ui 2.8.11, Shadowsocks `aes-256-gcm`
+  only, Shadowsocks-2022 disabled, no automatic Xray restart, panel-internal bugs after launch;
+  contract and stage B rules `docs/XUI_CONTRACT.md`):** one PasarGuard and one X-UI connection
+  take new services at the same time (one per provider type); one shared financial and business
+  logic, including the renewal policy (§2); the adapters handle only real panel differences and
+  no X-UI snapshot or capability value is invented. A product's destination (Group or Inbound)
+  is chosen from the Telegram admin and Flex OS and applies to new sales only; each product may
+  have one optional test of its own. X-UI services get the subscription link and the direct
+  config, each delivered on its own. FlexVPN automatic renewal is not offered for X-UI services
+  until its own tests are done (manual renewal works).
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.

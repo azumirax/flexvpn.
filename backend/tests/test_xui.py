@@ -20,6 +20,11 @@ PASSWORD = "synthetic-panel-password"
 SERVER_KEY = base64.b64encode(b"s" * 32).decode()
 MARKER = "flexvpn:00000000-0000-4000-8000-000000000001"
 EMAIL = "ab12cd34"
+PUBLIC_IP = "93.184.216.34"
+
+
+async def resolve(host: str, port: int) -> list[str]:
+    return {"sub.example.test": [PUBLIC_IP], "panel.example.test": [PUBLIC_IP]}[host]
 
 
 class Panel:
@@ -97,7 +102,10 @@ class Panel:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.calls.append(request)
-        if request.url.host == "sub.example.test":
+        if request.headers.get("host", "").startswith("sub.example.test"):
+            # Connected to the checked address; the announced host name is in Host and SNI.
+            assert request.url.host == PUBLIC_IP
+            assert request.extensions.get("sni_hostname") == "sub.example.test"
             return self.subscription(request)
         assert request.url.host == "panel.example.test"
         path = request.url.path.removeprefix("/base")
@@ -207,6 +215,7 @@ def adapter(panel: Panel, password: str = PASSWORD, writer: bool = True) -> xui.
         lambda ref: SecretStr(password),
         transport=httpx.MockTransport(panel.handler),
         writer=writer,
+        resolver=resolve,
     )
 
 
@@ -737,8 +746,8 @@ def test_admin_cookie_never_reaches_the_subscription_even_on_the_same_host():
     def handler(request):
         if request.url.port == 2096:
             assert "cookie" not in request.headers
-            request = httpx.Request("GET", str(request.url).replace("panel.", "sub."))
-            return panel.subscription(request)
+            assert request.url.host == PUBLIC_IP
+            return panel.subscription(httpx.Request("GET", str(request.url)))
         return original(request)
 
     # A shared client WITH a normal cookie jar: the login's Set-Cookie lands in it.
@@ -751,6 +760,7 @@ def test_admin_cookie_never_reaches_the_subscription_even_on_the_same_host():
         transport=httpx.MockTransport(handler),
         client=shared,
         writer=True,
+        resolver=resolve,
     )
 
     async def run():
@@ -781,3 +791,63 @@ def test_unsafe_subscription_destinations_are_refused(sub_uri):
     links = asyncio.run(a.links(3, fingerprint(), EMAIL, MARKER))
     assert links.subscription is None and links.subscription_error == "subscription_address_invalid"
     assert not any(r.url.host != "panel.example.test" for r in panel.calls)
+
+
+@pytest.mark.parametrize(
+    ("answers", "code"),
+    [
+        (["10.1.2.3"], "subscription_address_invalid"),
+        ([PUBLIC_IP, "127.0.0.1"], "subscription_address_invalid"),
+        (["::ffff:192.168.1.1"], "subscription_address_invalid"),
+        (["100.64.0.1"], "subscription_address_invalid"),
+        (["169.254.169.254"], "subscription_address_invalid"),
+        ([], "subscription_unreachable"),
+        (OSError("no such host"), "subscription_unreachable"),
+    ],
+)
+def test_subscription_host_resolving_to_a_private_target_is_refused(answers, code):
+    """The announced host name must resolve only to public unicast addresses; the URL text alone
+    is not enough. Nothing is sent to the subscription host and no link is delivered."""
+    panel = Panel()
+
+    async def resolver(host: str, port: int) -> list[str]:
+        if isinstance(answers, Exception):
+            raise answers
+        return list(answers)
+
+    a = adapter(panel)
+    a._resolver = resolver
+    asyncio.run(create(a))
+    links = asyncio.run(a.links(3, fingerprint(), EMAIL, MARKER))
+    assert links.subscription is None and links.config is None
+    assert links.subscription_error == code == links.config_error
+    assert not any(r.headers.get("host", "").startswith("sub.") for r in panel.calls)
+
+
+def test_subscription_is_fetched_from_the_checked_address_only():
+    panel = Panel()
+    a = adapter(panel)
+    asyncio.run(create(a))
+    links = asyncio.run(a.links(3, fingerprint(), EMAIL, MARKER))
+    assert links.config is not None
+    fetched = [r for r in panel.calls if r.headers.get("host", "").startswith("sub.")]
+    assert len(fetched) == 1 and fetched[0].url.host == PUBLIC_IP
+    assert fetched[0].headers["host"] == "sub.example.test:2096"
+
+
+def test_read_owned_checks_destination_and_marker():
+    panel = Panel()
+    a = adapter(panel)
+    asyncio.run(create(a))
+    state = asyncio.run(a.read_owned(3, fingerprint(), EMAIL, MARKER))
+    assert state.email == EMAIL and state.state == "on_hold"
+    other = "flexvpn:00000000-0000-4000-8000-000000000002"
+    with pytest.raises(ProviderError) as error:
+        asyncio.run(a.read_owned(3, fingerprint(), EMAIL, other))
+    assert error.value.code == Code.CONFLICT
+    with pytest.raises(ProviderError) as error:
+        asyncio.run(a.read_owned(3, "0" * 24, EMAIL, MARKER))
+    assert error.value.code == Code.CONFLICT
+    assert asyncio.run(a.email_free("zz99zz99")) is True
+    assert asyncio.run(a.email_free(EMAIL)) is False
+    assert asyncio.run(a.destination(3, fingerprint())).ineligible is None

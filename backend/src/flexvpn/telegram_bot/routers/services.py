@@ -6,15 +6,26 @@ from uuid import UUID
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
-from pydantic import SecretStr
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Message,
+)
 
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.orders import LegacyRenewalClosed, RenewalGroupUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
-from flexvpn.service_lifecycle import LINK_STATES, TIMELINE_LABELS, ServiceBusy, qr_png
+from flexvpn.service_lifecycle import (
+    LINK_STATES,
+    TIMELINE_LABELS,
+    ServiceBusy,
+    ServiceLinks,
+    qr_png,
+)
 from flexvpn.service_refresh import RefreshStatus, RefreshThrottled
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
@@ -222,7 +233,9 @@ def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
         ],
     ]
     history = [button("تاریخچه", callback_data=cb("svc-tl", service.id), icon="history")]
-    if renewable or (service.kind == "paid" and service.auto_renew_enabled):
+    if (renewable and service.auto_renew_offered) or (
+        service.kind == "paid" and service.auto_renew_enabled
+    ):
         history.append(button("تمدید خودکار", callback_data=cb("auto", service.id), icon="auto"))
     rows.append(history)
     rows.append(
@@ -542,7 +555,7 @@ async def service_settings(
                 "روشن" if service.auto_renew_enabled else "خاموش",
                 "auto",
             )
-            if service.kind == "paid"
+            if service.kind == "paid" and (service.auto_renew_offered or service.auto_renew_enabled)
             else None,
         ),
         p.note("تغییر لینک و حذف سرویس پیش از انجام، تأیید جداگانه می‌خواهند."),
@@ -885,23 +898,84 @@ async def auto_recovery(
 
 async def _link(
     callback: CallbackQuery, bot: Bot, customer: VerifiedCustomerPrincipal, bot_domain: BotDomain
-) -> tuple[UUID, SecretStr] | None:
+) -> tuple[UUID, ServiceLinks] | None:
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        link = await member_call(
+        links = await member_call(
             callback, bot, bot_domain, customer, bot_domain.access_link, subscription_id
         )
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "لینک این سرویس در دسترس نیست.", show_alert=True)
         return None
     except ProviderError:
-        await answer(
-            callback,
-            "دریافت لینک از سرور فعلاً ممکن نیست؛ کمی بعد دوباره تلاش کنید.",
-            show_alert=True,
-        )
+        await answer(callback, LINK_UNAVAILABLE, show_alert=True)
         return None
-    return subscription_id, link
+    return subscription_id, links
+
+
+# Issue #101: what the customer is told when one X-UI link could not be prepared (the other is
+# shown as usual). Asking again («دریافت دوباره») only reads; it never creates or charges.
+LINK_PENDING = {
+    "subscription_disabled": "در تنظیمات سرور غیرفعال است؛ لطفاً به پشتیبانی خبر دهید.",
+    "subscription_address_invalid": (
+        "در تنظیمات سرور نشانی معتبری ندارد؛ لطفاً به پشتیبانی خبر دهید."
+    ),
+}
+
+
+def _pending_text(name: str, code: str | None) -> str:
+    reason = LINK_PENDING.get(
+        code or "", "فعلاً آماده نیست؛ چند دقیقه بعد «دریافت دوباره» را بزنید."
+    )
+    return f"{name} {reason}"
+
+
+def _xui_link_screen(
+    subscription_id: UUID, links: ServiceLinks
+) -> tuple[str, list[list[InlineKeyboardButton]]]:
+    """Both links at once, each with its own copy and QR button; a missing one never hides the
+    other, and «دریافت دوباره» fetches them again (Issue #101)."""
+    rows: list[list[InlineKeyboardButton]] = []
+    parts: list[p.Block | None] = [p.Title("link", "لینک‌های اتصال")]
+    if links.subscription is not None:
+        value = links.subscription.get_secret_value()
+        parts += [p.line("لینک اشتراک:"), p.line(p.Code(value))]
+        rows.append(
+            [
+                button(
+                    "کپی لینک اشتراک",
+                    callback_data="svc-copy",
+                    copy_value=value,
+                    style="primary",
+                    icon="copy",
+                ),
+                button("نمایش QR اشتراک", callback_data=cb("svc-qr", subscription_id), icon="qr"),
+            ]
+        )
+    if links.config is not None:
+        value = links.config.get_secret_value()
+        parts += [p.line("کانفیگ مستقیم:"), p.line(p.Code(value))]
+        rows.append(
+            [
+                button("کپی کانفیگ", callback_data="svc-copy", copy_value=value, icon="copy"),
+                button("نمایش QR کانفیگ", callback_data=cb("svc-qrc", subscription_id), icon="qr"),
+            ]
+        )
+    if links.subscription is None:
+        parts.append(p.note(_pending_text("لینک اشتراک", links.subscription_error)))
+    if links.config is None:
+        parts.append(p.note(_pending_text("کانفیگ مستقیم", links.config_error)))
+    if links.subscription is None or links.config is None:
+        rows.append(
+            [button("دریافت دوباره", callback_data=cb("svc-link", subscription_id), icon="renew")]
+        )
+    parts.append(
+        p.note(
+            "این لینک‌ها شخصی‌اند؛ آن‌ها را در اختیار دیگران قرار ندهید. "
+            "مشاهده یا وارد کردن لینک، زمان سرویس را شروع نمی‌کند."
+        )
+    )
+    return p.screen(*parts).html(), rows
 
 
 @router.callback_query(F.data.startswith("svc-link:"))
@@ -916,8 +990,38 @@ async def service_link(
     result = await _link(callback, bot, customer, bot_domain)
     if result is None:
         return
-    subscription_id, link = result
-    value = link.get_secret_value()
+    subscription_id, links = result
+    if not links.any:
+        # Neither link could be proven: the service is not reported as delivered here.
+        text, rows = _xui_link_screen(subscription_id, links)
+        await edit_or_send(
+            callback,
+            text,
+            keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        )
+        return
+    guides = await asyncio.to_thread(bot_domain.guides, customer)
+    platform_buttons = [
+        button(
+            PLATFORM_NAMES[platform],
+            callback_data=cb("svc-gd", subscription_id, platform),
+            icon="device",
+        )
+        for platform in guide_platforms(guides)
+    ]
+    if links.xui:
+        text, rows = _xui_link_screen(subscription_id, links)
+        rows.extend(
+            platform_buttons[index : index + 2] for index in range(0, len(platform_buttons), 2)
+        )
+        await edit_or_send(
+            callback,
+            text,
+            keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id)))),
+        )
+        return
+    assert links.subscription is not None
+    value = links.subscription.get_secret_value()
     rows = [
         [
             button(
@@ -929,15 +1033,6 @@ async def service_link(
             )
         ],
         [button("نمایش QR", callback_data=cb("svc-qr", subscription_id), icon="qr")],
-    ]
-    guides = await asyncio.to_thread(bot_domain.guides, customer)
-    platform_buttons = [
-        button(
-            PLATFORM_NAMES[platform],
-            callback_data=cb("svc-gd", subscription_id, platform),
-            icon="device",
-        )
-        for platform in guide_platforms(guides)
     ]
     rows.extend(platform_buttons[index : index + 2] for index in range(0, len(platform_buttons), 2))
     # The link stays a plain copyable code entity: no directional marks inside it.
@@ -974,10 +1069,13 @@ async def service_guide(
         if len(parts) != 3 or parts[2] not in PLATFORM_NAMES:
             raise ValueError("Malformed callback")
         subscription_id = unpack_uuid(parts[1])
-        link = await member_call(
+        links = await member_call(
             callback, bot, bot_domain, customer, bot_domain.access_link, subscription_id
         )
         config = await asyncio.to_thread(bot_domain.guides, customer)
+        link = links.subscription or links.config
+        if link is None:
+            raise LookupError("No link")
     except (ValueError, LookupError, PermissionError, ProviderError):
         await answer(callback, "راهنمای این سرویس فعلاً در دسترس نیست.", show_alert=True)
         return
@@ -987,7 +1085,7 @@ async def service_guide(
     rows = [
         [
             button(
-                "کپی لینک اتصال",
+                "کپی لینک اشتراک" if links.xui and links.subscription else "کپی لینک اتصال",
                 callback_data="svc-copy",
                 copy_value=link.get_secret_value(),
                 style="primary",
@@ -1026,7 +1124,8 @@ async def service_guide(
 
 @router.callback_query(F.data == "svc-copy")
 async def service_copy_fallback(callback: CallbackQuery) -> None:
-    await answer(callback, "لینک را از متن پیام کپی کنید.", show_alert=True)
+    # Older Telegram apps, or a link longer than the copy button allows: copy from the text.
+    await answer(callback, "لینک را از متن پیام کپی کنید؛ با لمس آن کپی می‌شود.", show_alert=True)
 
 
 QR_PREPARING = "در حال آماده‌سازی QR…"
@@ -1037,11 +1136,12 @@ QR_NAME_LIMIT = 64
 _qr_photos = Recent(4096)
 
 
-def qr_caption(name: str) -> str:
-    """«QR اتصال — <name>» (P5-U12), escaped; the name is bounded far below Telegram's limit."""
+def qr_caption(name: str, title: str | None = None) -> str:
+    """«QR اتصال — <name>» (P5-U12), escaped; the name is bounded far below Telegram's limit.
+    X-UI services say which link the image holds («QR اشتراک» or «QR کانفیگ»)."""
     shown = name if len(name) <= QR_NAME_LIMIT else name[: QR_NAME_LIMIT - 1] + "…"
     return p.screen(
-        p.Title("qr", f"QR اتصال — {shown}"),
+        p.Title("qr", f"{title or 'QR اتصال'} — {shown}"),
         p.note("این تصویر را با دیگران به اشتراک نگذارید."),
     ).html()
 
@@ -1064,7 +1164,7 @@ async def _qr_failed(message: Message, subscription_id: UUID, text: str) -> None
     )
 
 
-@router.callback_query(F.data.startswith("svc-qr:"))
+@router.callback_query(F.data.startswith("svc-qr:") | F.data.startswith("svc-qrc:"))
 async def service_qr(
     callback: CallbackQuery,
     bot: Bot,
@@ -1082,18 +1182,22 @@ async def service_qr(
     if not isinstance(message, Message):
         await answer(callback, OLD_SCREEN)
         return
+    config_qr = (callback.data or "").startswith("svc-qrc:")
     # Immediate progress (P5-U05): the provider read below can take a few seconds.
     await answer(callback, QR_PREPARING)
     if isinstance(bot, Bot):
         background(bot.send_chat_action(chat_id=message.chat.id, action="upload_photo"))
     try:
         # The caption name is read while the provider answers; both recheck ownership.
-        link, name = await asyncio.gather(
+        links, name = await asyncio.gather(
             member_call(
                 callback, bot, bot_domain, customer, bot_domain.access_link, subscription_id
             ),
             asyncio.to_thread(bot_domain.qr_name, customer, subscription_id),
         )
+        link = links.config if config_qr else links.subscription
+        if link is None:
+            raise LookupError("Link not ready")
     except (ValueError, LookupError, PermissionError):
         await _qr_failed(message, subscription_id, "لینک این سرویس در دسترس نیست.")
         return
@@ -1109,7 +1213,7 @@ async def service_qr(
     image = await asyncio.to_thread(qr_png, link)
     sent = await message.answer_photo(
         BufferedInputFile(image, filename="qr.png"),
-        caption=qr_caption(name),
+        caption=qr_caption(name, "QR کانفیگ" if config_qr else "QR اشتراک" if links.xui else None),
         reply_markup=keyboard(
             [[button("حذف این تصویر", callback_data="svc-qr-x", style="danger", icon="trash")]]
         ),

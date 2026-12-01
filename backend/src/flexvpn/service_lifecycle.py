@@ -50,6 +50,7 @@ from flexvpn.provisioning import (
     runtime_adapter,
     same_panel,
 )
+from flexvpn.xui_service import is_xui_ref
 
 logger = logging.getLogger(__name__)
 
@@ -100,15 +101,33 @@ def link_target(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
     return LinkTarget(sub.id, sub.provider_account_id, connection.endpoint, connection.secret_ref)
 
 
+@dataclass(frozen=True)
+class ServiceLinks:
+    """The links a customer gets for one service. PasarGuard: the subscription link. X-UI
+    (Issue #101): the subscription link and the direct config, each on its own with a stable
+    reason when it could not be proven, so a working link is never hidden by the other."""
+
+    subscription: SecretStr | None
+    config: SecretStr | None = None
+    subscription_error: str | None = None
+    config_error: str | None = None
+    xui: bool = False
+
+    @property
+    def any(self) -> bool:
+        return self.subscription is not None or self.config is not None
+
+
 async def access_link(
     engine: Engine,
     actor: VerifiedCustomerPrincipal,
     sub_id: UUID,
     factory: AdapterFactory = runtime_adapter,
-) -> SecretStr:
+) -> ServiceLinks:
     """Authorized, read-only provider fetch; authorization is rechecked after the read.
 
     Database reads run in worker threads so the calling event loop never blocks on them.
+    Fetching links never creates, renews or charges anything: asking again is the retry.
     """
 
     def target_and_binding() -> tuple[LinkTarget, ProviderBinding]:
@@ -124,10 +143,23 @@ async def access_link(
             link_target(session, actor, sub_id)
 
     target, binding = await asyncio.to_thread(target_and_binding)
-    snapshot = await factory(target.endpoint, target.secret_ref).read_account(target.account_id)
-    _owned(snapshot, binding, target.account_id)
+    if is_xui_ref(target.secret_ref):
+        from flexvpn import xui_service
+
+        found = await xui_service.links(target.endpoint, target.secret_ref, binding)
+        links = ServiceLinks(
+            found.subscription,
+            found.config,
+            found.subscription_error,
+            found.config_error,
+            xui=True,
+        )
+    else:
+        snapshot = await factory(target.endpoint, target.secret_ref).read_account(target.account_id)
+        _owned(snapshot, binding, target.account_id)
+        links = ServiceLinks(snapshot.subscription.url)
     await asyncio.to_thread(recheck)
-    return snapshot.subscription.url
+    return links
 
 
 def qr_png(value: SecretStr) -> bytes:
@@ -363,12 +395,25 @@ async def revoke_provider(
                 if connection is None or not same_panel(session, connection, binding.endpoint):
                     _problem(session, row, "provider_configuration_changed", manual=True)
                     return row.status
+                from flexvpn import provisioning
+
+                ready = provisioning.READY_TYPES
+                if ready is not None and connection.provider_type not in ready:
+                    # This panel type is not ready for writes: nothing sent, retried later.
+                    row.attempt_count -= 1
+                    return row.status
                 session.expunge(binding)
                 endpoint, secret_ref, account = (
                     connection.endpoint,
                     connection.secret_ref,
                     sub.provider_account_id,
                 )
+            if is_xui_ref(secret_ref):
+                from flexvpn import xui_service
+
+                # Read-back decides: an owned client is deleted, a proven absence is success.
+                removal = await xui_service.delete_client(engine, endpoint, secret_ref, binding)
+                return _settle_revocation(engine, sub_id, removal)
             adapter = factory(endpoint, secret_ref)
             outcome: str | None = None
             try:
@@ -393,18 +438,22 @@ async def revoke_provider(
                     else f"provider_{error.code}"
                 )
             _record_outcomes(engine, adapter, binding.provider_connection_id, endpoint, secret_ref)
-            with Session(engine) as session, session.begin():
-                row = session.get(ServiceRevocation, sub_id, with_for_update=True)
-                assert row is not None
-                if row.status != "pending":
-                    return row.status
-                if outcome is None:
-                    _finish(session, row, _clock(session))
-                else:
-                    _problem(session, row, outcome, manual=outcome == "ownership_conflict")
-                return row.status
+            return _settle_revocation(engine, sub_id, outcome)
         finally:
             mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+
+
+def _settle_revocation(engine: Engine, sub_id: UUID, outcome: str | None) -> str:
+    with Session(engine) as session, session.begin():
+        row = session.get(ServiceRevocation, sub_id, with_for_update=True)
+        assert row is not None
+        if row.status != "pending":
+            return row.status
+        if outcome is None:
+            _finish(session, row, _clock(session))
+        else:
+            _problem(session, row, outcome, manual=outcome == "ownership_conflict")
+        return row.status
 
 
 REVOCATION_LEASE = timedelta(minutes=2)

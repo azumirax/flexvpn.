@@ -41,13 +41,14 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 
 ## Open
 
-- Issue #101 (3x-ui next to PasarGuard, Q17): stage A on branch
-  `claude/x-ui-adapter-phase-a-ewk391`, not merged: v2.8.11 contract, Shadowsocks adapter
-  `providers/xui.py` (`backend/tests/test_xui.py`), lab results on the official v2.8.11 and v2.9.4
-  releases in [XUI_CONTRACT.md](XUI_CONTRACT.md); owner decision 2026-12-01: 2.8.11 and
-  `aes-256-gcm` only, no automatic Xray restart. No sales path, migration, bot or Flex OS change;
-  stage B (integration) waits for the owner. Rules: spec §6.6 (X-UI) and
-  [ARCHITECTURE.md](ARCHITECTURE.md#provider-boundary).
+- Issue #101 (3x-ui next to PasarGuard, Q17): stage A merged (PR #109). Stage B (integration)
+  on branch `claude/flexvpn-phase-b-bkra68`, not merged: one PasarGuard and one X-UI panel sell
+  at once, inbound destinations from the Telegram admin and Flex OS, purchase/renewal/test/link
+  delivery through the shared flows, `config set-xui`; evidence `backend/tests/test_xui_integration.py`
+  (synthetic transport, real PostgreSQL); review follow-ups: renewal checked before payment,
+  X-UI refunds applied to the panel, one write at a time per panel across processes. Not done: the stage B real-panel lab (agent sandbox
+  refused a local panel), FlexVPN auto-renew for X-UI, owner pre-launch validation.
+  Rules and setup: [XUI_CONTRACT.md](XUI_CONTRACT.md).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
 - Physical SMS phone and live PasarGuard checks are verified only on owner servers, not in CI.
 - Automatic Telegram reports: daily, weekly and monthly at 00:00 Asia/Tehran through the

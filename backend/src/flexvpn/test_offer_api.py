@@ -56,6 +56,7 @@ class ProfileView(View):
 
 class OfferView(View):
     id: UUID
+    product_id: UUID | None = None
     enabled: bool
     display_order: int
     created_at: datetime

@@ -511,10 +511,29 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             )
             if args.slot != 1:
                 ui.info("A new panel takes new services only after it is chosen for new services in the Admin.")
+        elif action == "set-xui":
+            url_name, user_name, password_name, reference = config.XUI_SLOT
+            url = args.url or ui.ask("X-UI panel URL with its base path (https://...)", validate=config.xui_url)
+            url = config.xui_url(url)
+            username = ui.ask("X-UI panel username", validate=config.xui_username)
+            password = ui.ask_secret("X-UI panel password", validate=config.xui_password)
+            values.update({url_name: url, user_name: config.xui_username(username), password_name: password})
+            restart = ("api", "worker", "ops", "bot")
+            ui.info(f"In the Admin, the X-UI connection must use this exact URL and {reference}.")
+            ui.info("Back up the X-UI panel database (x-ui.db) separately: FlexVPN backups do not include it.")
+        elif action == "clear-xui":
+            values.update({name: "" for name in config.XUI_SLOT[:3]})
+            if not config.configured_slots(values) and values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1":
+                values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "auto"
+            restart = ("api", "worker", "ops", "bot")
         elif action == "clear-pasarguard":
             origin_name, key_name, _ = config.PASARGUARD_SLOTS[args.slot]
             values.update({origin_name: "", key_name: ""})
-            if not config.configured_slots(values) and values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1":
+            if (
+                not config.configured_slots(values)
+                and not config.xui_configured(values)
+                and values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED") == "1"
+            ):
                 values["FLEXVPN_PROVIDER_MUTATIONS_ENABLED"] = "auto"
             restart = ("api", "worker", "ops", "bot")
         elif action == "set-backup-bot":
@@ -532,11 +551,14 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             restart = ("api",)
         elif action == "provider-mutations":
             if args.state == "enable":
-                if not config.configured_slots(values):
-                    ui.fail("Configure the PasarGuard credentials first: sudo flexvpn config set-pasarguard")
+                if not config.configured_slots(values) and not config.xui_configured(values):
+                    ui.fail(
+                        "Configure the panel credentials first: sudo flexvpn config set-pasarguard "
+                        "or sudo flexvpn config set-xui"
+                    )
                     return 1
                 ui.warn("Enabling provider mutations lets the ops service create, renew, disable and delete")
-                ui.warn("real PasarGuard users for paid orders. Enable only after verifying a test node.")
+                ui.warn("real PasarGuard and X-UI users for paid orders. Enable only after verifying a test node.")
                 if not (args.yes or ui.type_to_confirm("enable", "This changes live VPN accounts.")):
                     ui.warn("Unchanged.")
                     return 1
@@ -834,9 +856,13 @@ def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Ins
             (f"PasarGuard slot {slot} panel URL ({reference})", slot_origin or "not set"),
             (f"PasarGuard slot {slot} API key", "set (hidden)" if values.get(key_name) else "not set"),
         ]
+    url_name, user_name, password_name, reference = config.XUI_SLOT
     ui.table(
         [
             *slots,
+            (f"X-UI panel URL ({reference})", values.get(url_name) or "not set"),
+            ("X-UI panel username", values.get(user_name) or "not set"),
+            ("X-UI panel password", "set (hidden)" if values.get(password_name) else "not set"),
             ("Provider mutations", mutation_mode(values.get("FLEXVPN_PROVIDER_MUTATIONS_ENABLED"))),
         ]
     )
@@ -1471,6 +1497,8 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                         ("status", "Provider status"),
                         ("set", "Set PasarGuard credentials"),
                         ("clear", "Remove PasarGuard credentials"),
+                        ("set-xui", "Set X-UI panel credentials"),
+                        ("clear-xui", "Remove X-UI panel credentials"),
                         ("auto", "Provider mutations: automatic (default)"),
                         ("disable", "Provider mutations: emergency stop"),
                         ("enable", "Provider mutations: always on"),
@@ -1482,6 +1510,8 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                     run("config", "set-pasarguard")
                 elif action == "clear":
                     run("config", "clear-pasarguard")
+                elif action in ("set-xui", "clear-xui"):
+                    run("config", action)
                 elif action in ("auto", "enable", "disable"):
                     run("config", "provider-mutations", action)
             elif choice == "8":
@@ -1656,6 +1686,10 @@ def build_parser() -> argparse.ArgumentParser:
     pasarguard.add_argument("--slot", type=int, choices=(1, 2, 3), default=1)
     clear_pasarguard = config_sub.add_parser("clear-pasarguard")
     clear_pasarguard.add_argument("--slot", type=int, choices=(1, 2, 3), default=1)
+    # Issue #101: one X-UI panel; URL and username may be typed, the password is always asked.
+    xui = config_sub.add_parser("set-xui")
+    xui.add_argument("--url")
+    config_sub.add_parser("clear-xui")
     backup_bot = config_sub.add_parser("set-backup-bot")
     backup_bot.add_argument("--chat-id")
     config_sub.add_parser("clear-backup-bot")

@@ -15,9 +15,53 @@ import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
 import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
-import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, readStatus, setupSteps, writeStatus, type Compatibility, type ConnectionForm, type SecretSlot } from "../../lib/providers";
+import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, inboundReason, PROVIDER_NAMES, readStatus, setupSteps, writeStatus, type Compatibility, type ConnectionForm, type ProviderType, type SecretSlot } from "../../lib/providers";
 
-type Connection = CutoverConnection;
+type Connection = CutoverConnection & { provider_type?: ProviderType };
+
+function isXui(connection: Connection): boolean {
+  return connection.provider_type === "xui";
+}
+
+interface Inbound { inbound_id: number; name: string; protocol: string; port: number; enabled: boolean; clients: number; sellable: boolean; reason: string | null }
+interface InboundPage { total: number; offset: number; items: Inbound[] }
+
+// Issue #101: the X-UI panel's inbounds as they are now (read-only, paged), with why one cannot
+// take new sales. Only synchronized, sellable inbounds can be chosen as a product's destination.
+function InboundsPanel({ connection }: { connection: Connection }) {
+  const [offset, setOffset] = useState(0);
+  const page = useLoad<InboundPage>(`/api/admin/providers/connections/${connection.id}/inbounds?offset=${offset}&limit=20`);
+  return (
+    <Region
+      title="اینباندهای پنل X-UI"
+      help={{ title: "اینباندهای پنل", text: "فهرست فعلی اینباندهای پنل (فقط خواندنی). برای فروش مستقل فقط اینباند Shadowsocks روشن با رمزنگاری aes-256-gcm، انتقال TCP ساده و بدون حجم، تاریخ پایان یا ریست دوره‌ای برای کل اینباند قابل انتخاب است. هر سرویس یک کاربر جدا با رمز خودش دارد." }}
+    >
+      <LoadGate status={page.status === "ready" && !page.data ? "loading" : page.status} onRetry={page.reload}>
+        {page.data?.items.length ? (
+          <Ledger label="اینباندهای پنل X-UI">
+            {page.data.items.map((item) => (
+              <Row
+                key={item.inbound_id}
+                lead={<DotGlyph name={item.sellable ? "check" : "dot"} size={14} />}
+                title={<>{item.name} <bdi dir="ltr" className="muted">#{item.inbound_id}</bdi></>}
+                sub={<><bdi dir="ltr">{item.protocol}</bdi> · پورت <bdi dir="ltr">{item.port}</bdi> · {item.clients.toLocaleString("fa-IR-u-nu-latn")} کاربر · {item.enabled ? "روشن" : "خاموش"}</>}
+                status={<Pill tone={item.sellable ? "good" : "warn"}>{inboundReason(item.reason)}</Pill>}
+              />
+            ))}
+          </Ledger>
+        ) : (
+          <EmptyLine glyph="dot">اینباندی در پنل نیست.</EmptyLine>
+        )}
+        {page.data && page.data.total > 20 ? (
+          <div className="row">
+            <button type="button" className="btn ghost sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 20))}>قبلی</button>
+            <button type="button" className="btn ghost sm" disabled={offset + 20 >= page.data.total} onClick={() => setOffset(offset + 20)}>بعدی</button>
+          </div>
+        ) : null}
+      </LoadGate>
+    </Region>
+  );
+}
 
 interface Group { id: string; provider_connection_id: string; external_id: string; name: string; enabled: boolean; verified_at: string | null }
 interface Profile { id: string; label: string; enabled: boolean; provider_connection_id: string; provider_group_id: string | null; display_order: number }
@@ -37,6 +81,7 @@ type ConnectionAction = "endpoint" | "primary" | "copy" | "remove" | "restore";
 // with a real recorded failure on this panel is held, and only its own plans stop selling.
 function CompatibilityPanel({ connection, view, canManage, onChecked }: { connection: Connection; view: Compatibility | undefined; canManage: boolean; onChecked: () => void }) {
   const action = useAction();
+  const type = connection.provider_type ?? "pasarguard";
   const [clearing, setClearing] = useState<string | null>(null);
   const headline = compatibilityHeadline(view);
   const restricted = (view?.writes ?? []).filter((item) => item.status === "restricted");
@@ -51,7 +96,7 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
   return (
     <Region
       title="بررسی سازگاری API"
-      help={{ title: "بررسی سازگاری API", text: "فقط چند درخواست خواندنی (نسخه، صفحهٔ اول گروه‌ها، یک گروه از همان فهرست و در صورت وجود یک حساب ساخته‌شده توسط همین ربات) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود و فهرست ذخیره‌شدهٔ گروه‌ها هم تغییر نمی‌کند. بررسی خودکار جداگانه برای هر اتصال، با فاصله و پس از تغییر نسخه یا کلید زودتر انجام می‌شود." }}
+      help={{ title: "بررسی سازگاری API", text: type === "xui" ? "فقط چند درخواست خواندنی (ورود، تنظیمات لینک اشتراک، فهرست اینباندها، یک اینباند و در صورت وجود یک کاربر ساخته‌شده توسط همین ربات) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود و تنظیمات پنل هم تغییر نمی‌کند." : "فقط چند درخواست خواندنی (نسخه، صفحهٔ اول گروه‌ها، یک گروه از همان فهرست و در صورت وجود یک حساب ساخته‌شده توسط همین ربات) فرستاده می‌شود؛ هیچ کاربری ساخته یا تغییر داده نمی‌شود و فهرست ذخیره‌شدهٔ گروه‌ها هم تغییر نمی‌کند. بررسی خودکار جداگانه برای هر اتصال، با فاصله و پس از تغییر نسخه یا کلید زودتر انجام می‌شود." }}
       aside={
         canManage && connection.enabled ? (
           <button type="button" className="btn ghost sm" onClick={() => void check()} disabled={action.busy} aria-busy={action.busy || undefined}>
@@ -82,7 +127,7 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
                 <Row
                   key={item.capability}
                   lead={<DotGlyph name={item.status === "compatible" ? "check" : item.status === "not_tested" ? "wait" : "alert"} size={14} />}
-                  title={capabilityLabel(item.capability)}
+                  title={capabilityLabel(item.capability, type)}
                   sub={[compatDetail(item.error_code), item.checked_at ? `تلاش: ${dateTime(item.checked_at)}` : "", item.last_success_at ? `موفق: ${dateTime(item.last_success_at)}` : ""].filter(Boolean).join(" · ")}
                   status={<Pill tone={readStatus(item.status).tone}>{readStatus(item.status).text}</Pill>}
                 />
@@ -97,7 +142,7 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
                   key={item.capability}
                   tone={item.status === "restricted" ? "attention" : undefined}
                   lead={<DotGlyph name={item.status === "restricted" ? "alert" : "check"} size={14} />}
-                  title={capabilityLabel(item.capability)}
+                  title={capabilityLabel(item.capability, type)}
                   sub={
                     <>
                       {[item.status === "restricted" ? compatDetail(item.error_code) : "", item.restricted_at ? `از: ${dateTime(item.restricted_at)}` : "", item.last_success_at ? `موفق: ${dateTime(item.last_success_at)}` : ""].filter(Boolean).join(" · ")}
@@ -144,13 +189,16 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
     onRefreshed();
   };
   const state = connectionState(connection.state);
+  const xui = isXui(connection);
+  const unit = xui ? "اینباند" : "گروه";
   return (
     <section className="stack" role="tabpanel" aria-label={connection.name}>
       <div className="bank-head">
         <h2>{connection.name} <code dir="ltr">{host(connection.endpoint)}</code></h2>
         <div className="idband-pills">
           <Pill tone={state.tone}>{state.text}</Pill>
-          {connection.slot ? <Pill tone={connection.slot_configured ? "neutral" : "warn"}>اسلات کلید <bdi dir="ltr">{connection.slot}</bdi>{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Pill> : null}
+          <Pill>{PROVIDER_NAMES[connection.provider_type ?? "pasarguard"]}</Pill>
+          {connection.slot && !xui ? <Pill tone={connection.slot_configured ? "neutral" : "warn"}>اسلات کلید <bdi dir="ltr">{connection.slot}</bdi>{connection.slot_configured ? "" : " (تنظیم‌نشده روی سرور)"}</Pill> : null}
         </div>
         {canManage ? (
           <div className="form-actions">
@@ -161,7 +209,7 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
                 {connection.enabled && !connection.new_services ? <button type="button" className="btn sm" onClick={() => onAction("primary")}>انتخاب برای سرویس‌های جدید</button> : null}
                 <button type="button" className="btn ghost sm" onClick={onEdit}>ویرایش اتصال</button>
                 {connection.enabled ? <button type="button" className="btn ghost sm" onClick={() => onAction("endpoint")}>تغییر آدرس پنل</button> : null}
-                {connection.enabled ? <button type="button" className="btn ghost sm" onClick={() => onAction("copy")}>کپی پلن‌ها به این پنل</button> : null}
+                {connection.enabled && !xui ? <button type="button" className="btn ghost sm" onClick={() => onAction("copy")}>کپی پلن‌ها به این پنل</button> : null}
                 <button type="button" className="btn sm risk" onClick={() => onAction("remove")}>حذف</button>
               </>
             )}
@@ -172,7 +220,7 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
         columns={4}
         items={[
           ["سرویس مشتری روی این پنل", <Fig key="s">{connection.services ?? 0}</Fig>],
-          ["گروه در پنل", compat?.sync.count != null && !syncError ? <Fig key="g">{compat.sync.count}</Fig> : "—"],
+          [xui ? "اینباند Shadowsocks در پنل" : "گروه در پنل", compat?.sync.count != null && !syncError ? <Fig key="g">{compat.sync.count}</Fig> : "—"],
           ["آخرین همگام‌سازی موفق", dateTime(latest)],
           ["آخرین بررسی API", dateTime(compat?.checked_at)],
         ]}
@@ -181,14 +229,16 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
       {connection.slot_origin_mismatch ? (
         <Notice tone="warn">آدرس پنل در تنظیمات سرور با این اتصال یکی نیست؛ تا «تغییر آدرس پنل» انجام نشود مدیریت سرویس‌ها از ربات خطا می‌دهد (VPN مشتریان قطع نمی‌شود).</Notice>
       ) : null}
+      {xui && !connection.slot_configured ? <Notice tone="warn">اطلاعات ورود این پنل روی سرور تنظیم نشده است؛ با فرمان <code dir="ltr">config set-xui</code> در مدیر سرور نشانی کامل پنل، نام کاربری و رمز را وارد کنید.</Notice> : null}
       {connection.enabled && !connection.archived_at ? <CompatibilityPanel connection={connection} view={compat} canManage={canManage} onChecked={onRefreshed} /> : null}
+      {xui && connection.enabled && !connection.archived_at ? <InboundsPanel connection={connection} /> : null}
       <Region
-        title="همگام‌سازی گروه‌ها"
+        title={xui ? "همگام‌سازی اینباندها" : "همگام‌سازی گروه‌ها"}
         help={{ title: "همگام‌سازی گروه‌ها", text: "همهٔ صفحه‌های فهرست گروه‌ها از پنل گرفته، اعتبارسنجی و فقط در صورت کامل بودن یک‌جا ذخیره می‌شود. اگر ناموفق باشد گروه‌های ذخیره‌شده دست‌نخورده می‌مانند. گروهی که در همگام‌سازی کامل دیگر نیست از فهرست و انتخابگرها حذف و فقط پلن‌های همان گروه از فروش خارج می‌شوند؛ سابقه، سرویس‌ها و سفارش‌ها حفظ می‌شوند. نسخهٔ پنل فقط ثبت می‌شود." }}
         aside={
           canManage && connection.enabled ? (
             <button type="button" className="btn ghost sm" onClick={() => void refresh()} disabled={action.busy} aria-busy={action.busy || undefined}>
-              {action.busy ? "در حال همگام‌سازی…" : "همگام‌سازی گروه‌ها"}
+              {action.busy ? "در حال همگام‌سازی…" : xui ? "همگام‌سازی اینباندها" : "همگام‌سازی گروه‌ها"}
             </button>
           ) : null
         }
@@ -200,24 +250,24 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
             {snapshot.attemptAt ? <span className="muted" style={{ fontSize: 12.5 }}>آخرین تلاش: {dateTime(snapshot.attemptAt)}</span> : null}
             {syncError ? <Pill tone="bad">ناموفق</Pill> : null}
           </div>
-          {syncError ? <Notice>{compatDetail(syncError) ?? "همگام‌سازی ناموفق بود."} گروه‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
+          {syncError ? <Notice>{compatDetail(syncError) ?? "همگام‌سازی ناموفق بود."} {unit}‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
           {action.error ? <Notice>{action.error} داده‌های ذخیره‌شده تغییری نکرد.</Notice> : null}
           {snapshot.note && active.length ? <Notice tone="warn">{snapshot.note}</Notice> : null}
-          {!connection.enabled ? <EmptyLine glyph="dot">اتصال غیرفعال است؛ برای دریافت گروه‌ها و ساخت سرویس ابتدا آن را فعال کنید.</EmptyLine> : null}
+          {!connection.enabled ? <EmptyLine glyph="dot">اتصال غیرفعال است؛ برای دریافت {unit}‌ها و ساخت سرویس ابتدا آن را فعال کنید.</EmptyLine> : null}
           {active.length ? (
-            <Ledger label={`گروه‌های ${connection.name}`}>
+            <Ledger label={`${unit}‌های ${connection.name}`}>
               {active.map((group) => (
                 <Row
                   key={group.id}
                   lead={<Icon name="providers" size={18} />}
                   title={group.name}
                   sub={<bdi dir="ltr">#{group.external_id}</bdi>}
-                  status={<Pill tone={group.enabled ? (snapshot.confirmed ? "good" : "neutral") : "warn"}>{group.enabled ? (snapshot.confirmed ? "فعال" : "فعال (ذخیره‌شده، تأییدنشده)") : "غیرفعال در پنل"}</Pill>}
+                  status={<Pill tone={group.enabled ? (snapshot.confirmed ? "good" : "neutral") : "warn"}>{group.enabled ? (snapshot.confirmed ? (xui ? "قابل فروش" : "فعال") : "فعال (ذخیره‌شده، تأییدنشده)") : xui ? "غیرقابل فروش" : "غیرفعال در پنل"}</Pill>}
                 />
               ))}
             </Ledger>
           ) : (
-            <EmptyLine glyph="dot">{snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «همگام‌سازی گروه‌ها» را بزنید."}</EmptyLine>
+            <EmptyLine glyph="dot">{xui ? (snapshot.confirmed ? "پنل اینباند Shadowsocks ندارد." : "هنوز اینباندی دریافت نشده است. «همگام‌سازی اینباندها» را بزنید.") : snapshot.confirmed ? "پنل هیچ گروهی برای این کلید برنگرداند." : "هنوز گروهی دریافت نشده است. «همگام‌سازی گروه‌ها» را بزنید."}</EmptyLine>
           )}
         </div>
       </Region>
@@ -242,66 +292,91 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
 
 function ConnectionEditor({ initial, others, slots, onSaved, onCancel }: { initial?: Connection; others: Connection[]; slots: SecretSlot[]; onSaved: () => void; onCancel: () => void }) {
   const action = useAction();
-  const free = slots.find((slot) => slot.configured && !slot.connection_id) ?? slots[0];
+  const startType: ProviderType = initial?.provider_type ?? "pasarguard";
+  const ofType = (type: ProviderType) => slots.filter((slot) => (slot.provider_type ?? "pasarguard") === type);
+  const free = ofType(startType).find((slot) => slot.configured && !slot.connection_id) ?? ofType(startType)[0];
   const [form, setForm] = useState<ConnectionForm>({
-    name: initial?.name ?? "PasarGuard",
+    type: startType,
+    name: initial?.name ?? PROVIDER_NAMES[startType],
     endpoint: initial?.endpoint ?? free?.origin ?? "",
     enabled: initial?.enabled ?? true,
     slot: initial?.slot ?? free?.slot ?? 1,
   });
   const [confirming, setConfirming] = useState(false);
   useDirtyGuard(form);
+  const type = form.type ?? "pasarguard";
+  const xui = type === "xui";
+  const typeSlots = ofType(type);
   const problem = connectionProblem(form);
   // Issue #78: one enabled connection per server secret slot (one slot per panel).
-  const blocking = form.enabled ? others.find((item) => item.enabled && (item.slot ?? 1) === form.slot) : undefined;
-  const chosen = slots.find((slot) => slot.slot === form.slot);
+  const blocking = form.enabled ? others.find((item) => item.enabled && (item.provider_type ?? "pasarguard") === type && (item.slot ?? 1) === form.slot) : undefined;
+  const chosen = typeSlots.find((slot) => slot.slot === form.slot);
   const changesTarget = Boolean(initial) && (initial?.endpoint !== form.endpoint.trim() || initial?.enabled !== form.enabled);
+  const command = xui ? "config set-xui" : `config set-pasarguard --slot ${chosen?.slot ?? form.slot ?? 1}`;
+  // The server tool's commands are shown without its own name (spec §1.6).
   const submit = async () => {
     if (problem || blocking) return;
     const result = await action.run("POST", initial ? `/api/admin/providers/connections/${initial.id}/details` : "/api/admin/providers/connections", connectionPayload(form));
     if (result.ok) onSaved();
   };
+  const chooseType = (next: ProviderType) => {
+    const slot = ofType(next).find((item) => item.configured && !item.connection_id) ?? ofType(next)[0];
+    setForm({ ...form, type: next, name: PROVIDER_NAMES[next], slot: slot?.slot ?? 1, endpoint: slot?.origin ?? "" });
+  };
   return (
     <form className="card stack" onSubmit={(event) => { event.preventDefault(); if (!problem && !blocking) setConfirming(true); }}>
-      <h2>{initial ? `ویرایش اتصال «${initial.name}»` : "اتصال پنل پاسارگارد"}</h2>
+      <h2>{initial ? `ویرایش اتصال «${initial.name}»` : "اتصال پنل جدید"}</h2>
       <p className="muted">
-        کلید API در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد. هر پنل یک اسلات کلید روی سرور دارد که با فرمان <code dir="ltr">config set-pasarguard --slot N</code> در مدیر سرور تنظیم می‌شود
-        و این اتصال فقط مرجع امن همان اسلات را نگه می‌دارد. نشانی پنل باید دقیقاً همان نشانی ثبت‌شده در سرور باشد. پنل تازه تا «انتخاب برای سرویس‌های جدید» فقط آماده می‌شود و سرویس جدیدی نمی‌سازد.
+        {xui
+          ? "نام کاربری و رمز پنل X-UI در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد؛ با فرمان "
+          : "کلید API در این صفحه وارد نمی‌شود و به مرورگر نمی‌رسد. هر پنل یک اسلات کلید روی سرور دارد که با فرمان "}
+        <code dir="ltr">{command}</code>
+        {xui
+          ? " در مدیر سرور ذخیره می‌شود. نشانی پنل باید دقیقاً همان نشانی کامل (همراه مسیر پنل) ثبت‌شده در سرور باشد. یک پنل پاسارگارد و یک پنل X-UI هم‌زمان و مستقل سرویس می‌فروشند."
+          : " در مدیر سرور تنظیم می‌شود و این اتصال فقط مرجع امن همان اسلات را نگه می‌دارد. نشانی پنل باید دقیقاً همان نشانی ثبت‌شده در سرور باشد. پنل تازه تا «انتخاب برای سرویس‌های جدید» فقط آماده می‌شود و سرویس جدیدی نمی‌سازد."}
       </p>
       <div className="field-grid">
-        <Field label="اسلات کلید روی سرور">
-          <select value={form.slot} disabled={Boolean(initial)} onChange={(e) => {
-            const slot = slots.find((item) => item.slot === Number(e.target.value));
-            setForm({ ...form, slot: Number(e.target.value), endpoint: slot?.origin ?? form.endpoint });
-          }}>
-            {slots.map((slot) => (
-              <option key={slot.slot} value={slot.slot}>
-                اسلات {slot.slot.toLocaleString("fa-IR-u-nu-latn")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
-              </option>
-            ))}
+        <Field label="نوع پنل">
+          <select value={type} disabled={Boolean(initial)} onChange={(e) => chooseType(e.target.value as ProviderType)}>
+            <option value="pasarguard">{PROVIDER_NAMES.pasarguard}</option>
+            <option value="xui">{PROVIDER_NAMES.xui}</option>
           </select>
         </Field>
+        {xui ? null : (
+          <Field label="اسلات کلید روی سرور">
+            <select value={form.slot} disabled={Boolean(initial)} onChange={(e) => {
+              const slot = typeSlots.find((item) => item.slot === Number(e.target.value));
+              setForm({ ...form, slot: Number(e.target.value), endpoint: slot?.origin ?? form.endpoint });
+            }}>
+              {typeSlots.map((slot) => (
+                <option key={slot.slot} value={slot.slot}>
+                  اسلات {slot.slot.toLocaleString("fa-IR-u-nu-latn")} — {slot.configured ? (slot.origin ?? "") : "تنظیم‌نشده"}{slot.connection_id && slot.connection_id !== initial?.id ? " (در حال استفاده)" : ""}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="نام اتصال"><input value={form.name} maxLength={200} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-        <Field label="نشانی پنل (HTTPS)" help={{ title: "نشانی پنل", text: "نشانی کامل پنل پاسارگارد، مثلاً https://panel.example.com:8443 — بدون نام کاربری، رمز یا پارامتر." }}>
-          <input dir="ltr" inputMode="url" autoComplete="off" placeholder="https://panel.example.com:8443" value={form.endpoint} maxLength={2048} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} />
+        <Field label="نشانی پنل (HTTPS)" help={{ title: "نشانی پنل", text: xui ? "نشانی کامل پنل X-UI همراه مسیر پنل، مثلاً https://panel.example.com:2053/abc — بدون نام کاربری، رمز یا پارامتر." : "نشانی کامل پنل پاسارگارد، مثلاً https://panel.example.com:8443 — بدون نام کاربری، رمز یا پارامتر." }}>
+          <input dir="ltr" inputMode="url" autoComplete="off" placeholder={xui ? "https://panel.example.com:2053/abc" : "https://panel.example.com:8443"} value={form.endpoint} maxLength={2048} onChange={(e) => setForm({ ...form, endpoint: e.target.value })} />
         </Field>
       </div>
       <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} /> فعال</label>
       {form.endpoint && problem ? <Notice tone="warn">{problem}</Notice> : null}
-      {blocking ? <Notice tone="warn">اسلات این کلید را اتصال فعال «{blocking.name}» استفاده می‌کند؛ برای پنل دیگر اسلات دیگری روی سرور تنظیم و انتخاب کنید.</Notice> : null}
-      {chosen && !chosen.configured ? <Notice tone="warn">این اسلات روی سرور تنظیم نشده است؛ پیش از استفاده با فرمان <code dir="ltr">config set-pasarguard --slot {chosen.slot}</code> در مدیر سرور آن را تنظیم کنید.</Notice> : null}
-      {initial ? <p className="muted">نشانی اتصالی که سرویس یا گروه دارد از اینجا تغییر نمی‌کند؛ از «تغییر آدرس پنل» استفاده کنید.</p> : null}
+      {blocking ? <Notice tone="warn">{xui ? `پنل X-UI دیگری («${blocking.name}») فعال است؛ فعلاً یک پنل X-UI برای فروش کافی است.` : `اسلات این کلید را اتصال فعال «${blocking.name}» استفاده می‌کند؛ برای پنل دیگر اسلات دیگری روی سرور تنظیم و انتخاب کنید.`}</Notice> : null}
+      {chosen && !chosen.configured ? <Notice tone="warn">{xui ? "اطلاعات ورود X-UI" : "این اسلات"} روی سرور تنظیم نشده است؛ پیش از استفاده با فرمان <code dir="ltr">{command}</code> در مدیر سرور آن را تنظیم کنید.</Notice> : null}
+      {initial ? <p className="muted">نشانی اتصالی که سرویس یا {xui ? "اینباند" : "گروه"} دارد از اینجا تغییر نمی‌کند؛ از «تغییر آدرس پنل» استفاده کنید.</p> : null}
       <div className="row">
         <button type="submit" className="btn sm" disabled={action.busy || Boolean(problem) || Boolean(blocking)}>ذخیره</button>
         <button type="button" className="btn ghost sm" onClick={onCancel}>انصراف</button>
       </div>
       {confirming ? (
         <ConfirmDialog
-          title={initial ? "ذخیرهٔ تغییرات اتصال" : "ثبت اتصال پاسارگارد"}
+          title={initial ? "ذخیرهٔ تغییرات اتصال" : `ثبت اتصال ${PROVIDER_NAMES[type]}`}
           summary={
             initial && changesTarget
-              ? `اتصال «${form.name.trim()}» ${form.enabled ? "به" : "غیرفعال می‌شود؛ نشانی"} ${form.endpoint.trim()} ${form.enabled ? "اشاره می‌کند" : "حفظ می‌شود"}. ساخت، تمدید و همگام‌سازی سرویس‌ها از این پس با همین تنظیم انجام می‌شود؛ پس از ذخیره، گروه‌ها را دوباره بررسی کنید.`
-              : `اتصال «${form.name.trim()}» به ${form.endpoint.trim()} ${initial ? "ذخیره" : "ثبت"} می‌شود. ساخت و تغییر کاربران پنل تا فعال‌سازی صریح روی سرور خاموش می‌ماند.`
+              ? `اتصال «${form.name.trim()}» ${form.enabled ? "به" : "غیرفعال می‌شود؛ نشانی"} ${form.endpoint.trim()} ${form.enabled ? "اشاره می‌کند" : "حفظ می‌شود"}. ساخت، تمدید و همگام‌سازی سرویس‌ها از این پس با همین تنظیم انجام می‌شود؛ پس از ذخیره، ${xui ? "اینباندها" : "گروه‌ها"} را دوباره بررسی کنید.`
+              : `اتصال «${form.name.trim()}» به ${form.endpoint.trim()} ${initial ? "ذخیره" : "ثبت"} می‌شود. ساخت و تغییر کاربران پنل تا بررسی موفق اتصال و همگام‌سازی ${xui ? "اینباندها" : "گروه‌ها"} انجام نمی‌شود.`
           }
           confirmLabel="ذخیره"
           busy={action.busy}
@@ -318,9 +393,9 @@ function SetupPath({ connections, groups, profiles, canManage, onConnect }: { co
   const steps = setupSteps({ connections, groups, profiles });
   if (steps.every((step) => step.done)) return null;
   const text = {
-    connection: "اتصال فعال به پنل پاسارگارد",
-    groups: "بررسی اتصال و دریافت گروه‌ها از پنل",
-    profile: "پروفایل فعال ساخت سرویس با یک گروه",
+    connection: "اتصال فعال به پنل پاسارگارد یا X-UI",
+    groups: "بررسی اتصال و دریافت گروه‌ها یا اینباندها از پنل",
+    profile: "پروفایل فعال ساخت سرویس با یک گروه یا اینباند",
   } as const;
   return (
     <section className="card stack" aria-labelledby="setup-path">
@@ -375,7 +450,7 @@ function ProfileForm({ initial, connections, groups, onSaved, onCancel }: { init
           {connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}
         </select>
       </Field>
-      <Field label="گروه" help={{ title: "گروه", text: "گروه فقط از فهرست دریافت‌شده از پنل انتخاب می‌شود و دستی نوشته نمی‌شود. گروه‌های غیرفعال قابل انتخاب نیستند." }}>
+      <Field label="گروه یا اینباند" help={{ title: "گروه یا اینباند", text: "گروه پاسارگارد یا اینباند X-UI فقط از فهرست دریافت‌شده از پنل انتخاب می‌شود و دستی نوشته نمی‌شود. موارد غیرفعال یا غیرقابل فروش قابل انتخاب نیستند." }}>
         <select value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value })}>
           <option value="">انتخاب کنید…</option>
           {available.map((group) => <option key={group.id} value={group.id}>{group.name}{isStale(group.verified_at) ? " (تأیید قدیمی)" : ""}</option>)}
@@ -430,8 +505,8 @@ export default function Providers() {
   return (
     <>
       <Masthead
-        title="سرویس‌دهنده (پاسارگارد)"
-        lede="پنل‌های پاسارگارد، سازگاری API و گروه‌های هر پنل، پروفایل‌های ساخت سرویس و عملیات روی پنل. کلید API هرگز در این صفحه وارد یا نمایش داده نمی‌شود."
+        title="سرویس‌دهنده‌ها (پاسارگارد و X-UI)"
+        lede="پنل‌های پاسارگارد و X-UI، سازگاری API، گروه‌ها و اینباندهای هر پنل، پروفایل‌های ساخت سرویس و عملیات روی پنل. کلید، نام کاربری و رمز پنل هرگز در این صفحه وارد یا نمایش داده نمی‌شوند."
         actions={canManage && connectionEditing === null && connections.data?.length ? (
           <>
             <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> نمایش اتصال‌های بایگانی</label>
@@ -488,11 +563,11 @@ export default function Providers() {
           ) : null}
           {current ? (
             <div className="bankdesk">
-              <div className="bank-index" role="tablist" aria-label="پنل‌های پاسارگارد">
+              <div className="bank-index" role="tablist" aria-label="پنل‌ها">
                 {(connections.data ?? []).map((connection) => (
                   <button key={connection.id} type="button" role="tab" className="bank-tab" aria-selected={connection.id === current.id} onClick={() => setSelected(connection.id)}>
                     <strong><span className={`state-dot${connection.state === "primary" ? "" : " off"}`} aria-hidden="true" />{connection.name}</strong>
-                    <small>{connectionState(connection.state).text}</small>
+                    <small>{PROVIDER_NAMES[connection.provider_type ?? "pasarguard"]} · {connectionState(connection.state).text}</small>
                   </button>
                 ))}
               </div>

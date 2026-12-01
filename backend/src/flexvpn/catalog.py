@@ -5,12 +5,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, undefer
 from sqlalchemy.sql.elements import ColumnElement
 
 from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
+from flexvpn.admin_sessions import AdminActor, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.models import (
     CutoverFulfillmentHold,
@@ -62,7 +62,7 @@ class VersionInput(BaseModel):
     activate_product: bool = Field(default=False, strict=True)
 
 
-def _authorize(session: Session, actor: AuthenticatedAdmin, permission: PermissionCode) -> None:
+def _authorize(session: Session, actor: AdminActor, permission: PermissionCode) -> None:
     if not session.in_transaction():
         raise ValueError("Catalog management requires a caller-owned transaction")
     require_admin_permission(session, actor, permission)
@@ -70,7 +70,7 @@ def _authorize(session: Session, actor: AuthenticatedAdmin, permission: Permissi
 
 def _event(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     action: AuditAction,
     target: AuditTarget,
     target_id: UUID,
@@ -110,7 +110,7 @@ def _product(session: Session, product_id: UUID) -> Product:
 
 def create_category(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     data: CategoryInput,
 ) -> ProductCategory:
     _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
@@ -123,7 +123,7 @@ def create_category(
 
 def update_category(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     category_id: UUID,
     data: CategoryInput,
 ) -> ProductCategory:
@@ -140,7 +140,7 @@ def update_category(
 
 def create_product(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     category_id: UUID,
     data: ProductInput,
 ) -> Product:
@@ -157,7 +157,7 @@ def create_product(
 
 def update_product(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     product_id: UUID,
     data: ProductInput,
 ) -> Product:
@@ -184,7 +184,7 @@ def update_product(
 
 def set_category_state(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     category_id: UUID,
     state: Availability,
 ) -> ProductCategory:
@@ -207,7 +207,7 @@ def set_category_state(
 
 def set_product_state(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     product_id: UUID,
     state: Availability,
     *,
@@ -229,7 +229,7 @@ def set_product_state(
 
 def publish_version(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     product_id: UUID,
     data: VersionInput,
 ) -> ProductVersion:
@@ -292,7 +292,7 @@ def publish_version(
 
 def select_version(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     product_id: UUID,
     version_id: UUID | None,
 ) -> ProductVersion | None:
@@ -444,7 +444,7 @@ def _current_configuration(session: Session, product_id: UUID) -> None:
 
 def read_historical_version(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     version_id: UUID,
 ) -> ProductVersion:
     require_admin_permission(session, actor, PermissionCode.PRICING_READ)
@@ -461,7 +461,7 @@ def read_historical_version(
 READINESS_LIMIT = 500
 
 
-def product_readiness(session: Session, actor: AuthenticatedAdmin) -> list[dict[str, object]]:
+def product_readiness(session: Session, actor: AdminActor) -> list[dict[str, object]]:
     """Read-only, bounded explanation of catalog visibility; no endpoints, secrets or bank data.
 
     `sellable` is the authoritative selector (`resolve_current_version`); `reasons` only
@@ -595,7 +595,7 @@ def category_removal_plan(session: Session, category_id: UUID) -> RemovalPlan:
 
 
 def remove_category(
-    session: Session, actor: AuthenticatedAdmin, category_id: UUID, *, expected_outcome: str
+    session: Session, actor: AdminActor, category_id: UUID, *, expected_outcome: str
 ) -> str:
     _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
     category = _category(session, category_id)
@@ -611,9 +611,7 @@ def remove_category(
     return "deleted"
 
 
-def restore_category(
-    session: Session, actor: AuthenticatedAdmin, category_id: UUID
-) -> ProductCategory:
+def restore_category(session: Session, actor: AdminActor, category_id: UUID) -> ProductCategory:
     """G11 replaced: an archived category comes back disabled, never straight to sale."""
     from flexvpn.admin_directory import ManagementError
 
@@ -629,7 +627,13 @@ def restore_category(
 
 def product_removal_plan(session: Session, product_id: UUID) -> RemovalPlan:
     """R7: delete a product with no version, order, offer, stock or sale history; else archive."""
-    from flexvpn.models import CheckoutOffer, ProductInventory, ProviderSaleHealth, ServiceOrder
+    from flexvpn.models import (
+        CheckoutOffer,
+        ProductInventory,
+        ProviderSaleHealth,
+        ServiceOrder,
+        TestOffer,
+    )
 
     product = session.get(Product, product_id)
     if product is None:
@@ -648,6 +652,8 @@ def product_removal_plan(session: Session, product_id: UUID) -> RemovalPlan:
         "deliveries": count(
             session, CutoverFulfillmentHold, CutoverFulfillmentHold.product_id == product_id
         ),
+        # Issue #101: the product's own test keeps its grants and history (archive, not delete).
+        "tests": count(session, TestOffer, TestOffer.product_id == product_id),
     }
     if history_free(counts, *counts):
         return RemovalPlan("delete", counts)
@@ -656,7 +662,7 @@ def product_removal_plan(session: Session, product_id: UUID) -> RemovalPlan:
 
 
 def remove_product(
-    session: Session, actor: AuthenticatedAdmin, product_id: UUID, *, expected_outcome: str
+    session: Session, actor: AdminActor, product_id: UUID, *, expected_outcome: str
 ) -> str:
     _authorize(session, actor, PermissionCode.CATALOG_MANAGE)
     product = _product(session, product_id)
@@ -679,7 +685,7 @@ def product_restore_blocker(session: Session, product: Product) -> str | None:
     return None
 
 
-def restore_product(session: Session, actor: AuthenticatedAdmin, product_id: UUID) -> Product:
+def restore_product(session: Session, actor: AdminActor, product_id: UUID) -> Product:
     """G11 replaced: an archived product comes back disabled, after its category."""
     from flexvpn.admin_directory import ManagementError
 
@@ -699,7 +705,7 @@ def restore_product(session: Session, actor: AuthenticatedAdmin, product_id: UUI
 
 def move_product(
     session: Session,
-    actor: AuthenticatedAdmin,
+    actor: AdminActor,
     product_id: UUID,
     *,
     category_id: UUID,
@@ -790,7 +796,7 @@ def version_removal_plan(session: Session, version_id: UUID) -> RemovalPlan:
 
 
 def remove_version(
-    session: Session, actor: AuthenticatedAdmin, version_id: UUID, *, expected_outcome: str
+    session: Session, actor: AdminActor, version_id: UUID, *, expected_outcome: str
 ) -> str:
     from flexvpn.models import ProductProviderMapping
 
@@ -829,3 +835,76 @@ def remove_version(
     guarded_delete(session, drop)
     _event(session, actor, AuditAction.VERSION_DELETED, AuditTarget.PRODUCT_VERSION, version_id)
     return "deleted"
+
+
+# ------------------------------------------ Issue #101: product destination (Group or Inbound)
+
+
+def change_destination(
+    session: Session, actor: AdminActor, product_id: UUID, group_id: UUID
+) -> ProductVersion:
+    """Sell a product on another destination (a PasarGuard Group or an X-UI Inbound of the
+    connection taking new services of that type). The same terms are published as a new version
+    with that destination: only NEW sales use it; earlier orders, services, renewals and tests
+    keep their recorded destination. One backend path for the Telegram admin and Flex OS, with
+    their RBAC (pricing and providers) and the usual audit records."""
+    from flexvpn.models import ProviderConnection, ProviderGroup, ProvisioningProfile
+    from flexvpn.provider_config import enabled_group, require_new_services
+    from flexvpn.traffic_units import NEW_UNIT
+
+    _authorize(session, actor, PermissionCode.PRICING_MANAGE)
+    require_admin_permission(session, actor, PermissionCode.PROVIDERS_MANAGE)
+    _product(session, product_id)
+    current = session.scalar(
+        select(ProductVersion)
+        .where(ProductVersion.product_id == product_id, ProductVersion.is_current.is_(True))
+        .options(undefer(ProductVersion.traffic_unit_bytes))
+        .with_for_update()
+    )
+    if current is None:
+        raise ValueError("A published plan is required")
+    if current.traffic_unit_bytes != NEW_UNIT:
+        # A plan sold in decimal gigabytes is republished from Flex OS (its cost unit differs).
+        raise ValueError("Legacy unit plan: publish a new version instead")
+    group: ProviderGroup = enabled_group(session, group_id)
+    if group.verified_at is None:
+        raise ValueError("Destination not verified by a synchronization")
+    connection = session.get(ProviderConnection, group.provider_connection_id)
+    assert connection is not None
+    if group.verified_origin != connection.endpoint:
+        raise ValueError("Destination not verified by a synchronization")
+    require_new_services(session, connection.id)
+    profile = session.scalar(
+        select(ProvisioningProfile)
+        .where(
+            ProvisioningProfile.provider_group_id == group.id,
+            ProvisioningProfile.provider_connection_id == connection.id,
+            ProvisioningProfile.enabled.is_(True),
+        )
+        .order_by(ProvisioningProfile.display_order, ProvisioningProfile.created_at)
+        .limit(1)
+    )
+    if profile is None:
+        from flexvpn.test_offers import ProfileInput, save_profile
+
+        profile = save_profile(
+            session,
+            actor,
+            ProfileInput(
+                label=group.name,
+                provider_connection_id=connection.id,
+                provider_group_id=group.id,
+            ),
+        )
+    return publish_version(
+        session,
+        actor,
+        product_id,
+        VersionInput(
+            duration_days=current.duration_days,
+            traffic_bytes=current.traffic_bytes,
+            selling_price_rials=current.selling_price_rials,
+            cost_per_gb_rials=current.cost_per_gb_rials,
+            profile_id=profile.id,
+        ),
+    )

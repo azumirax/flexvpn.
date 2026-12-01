@@ -23,6 +23,7 @@ from flexvpn import (
     wallet,
 )
 from flexvpn.access import PermissionCode, effective_access, has_permission
+from flexvpn.auto_renew import xui_service_only
 from flexvpn.bootstrap import BootstrapConfig
 from flexvpn.bot_appearance import EffectiveEmoji, effective_many
 from flexvpn.branding import current_brand, public_name
@@ -242,6 +243,8 @@ class ServiceView:
     # Issue #78: a paid service of a legacy (replaced) panel connection is never renewed; the
     # bot offers a new plan instead of renewal, auto-renew or a renewal gift code (#86).
     renewal_closed: bool = False
+    # Issue #101: FlexVPN's automatic renewal is not offered for X-UI services yet.
+    auto_renew_offered: bool = True
 
     def __post_init__(self) -> None:
         # Issue #93: older labels and plan names («تست FlexVPN») are shown without the name.
@@ -508,6 +511,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 or not profile.enabled
                 or connection is None
                 or not connection.enabled
+                or not connection.new_services
                 or (profile.provider_group_id is not None and (group is None or not group.enabled))
             ):
                 continue
@@ -1198,6 +1202,7 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             checked_at,
             outage,
             sub.kind == "paid" and orders.renewal_closed(session, sub.id),
+            not xui_service_only(session, sub),
         )
 
     def qr_name(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> str:

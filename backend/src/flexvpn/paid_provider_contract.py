@@ -5,7 +5,13 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from flexvpn.providers.base import ProviderAccountSnapshot, ProviderError, ProviderNextPlan
+from flexvpn.providers.base import (
+    AccountReading,
+    ProviderAccountSnapshot,
+    ProviderError,
+    ProviderNextPlan,
+    account_reading,
+)
 from flexvpn.providers.base import ProviderErrorCode as Code
 
 
@@ -55,6 +61,20 @@ def _finite(snapshot: ProviderAccountSnapshot, now: datetime) -> None:
         raise ProviderError(Code.CONFLICT)
 
 
+def _finite_reading(reading: AccountReading, now: datetime) -> None:
+    """The provider-neutral part of `_finite`: a fresh, finite, self-consistent reading."""
+    if (
+        reading.observed_at.tzinfo is None
+        or now.tzinfo is None
+        or not reading.observed_at <= now <= reading.observed_at + timedelta(seconds=120)
+        or reading.limit_bytes is None
+        or not 0 < reading.limit_bytes <= 2**63 - 1
+        or reading.remaining_bytes != max(reading.limit_bytes - reading.used_bytes, 0)
+        or not 0 <= reading.used_bytes <= reading.lifetime_used_bytes <= 2**63 - 1
+    ):
+        raise ProviderError(Code.CONFLICT)
+
+
 def plan_renewal(
     snapshot: ProviderAccountSnapshot,
     *,
@@ -64,10 +84,37 @@ def plan_renewal(
     now: datetime,
     waiting_usage_baseline: tuple[int, int] | None = None,
 ) -> RenewalIntent:
+    """PasarGuard: its own preconditions (no reset strategy, an observed empty next plan, no
+    On Hold timeout), then the shared policy."""
     _finite(snapshot, now)
     if snapshot.next_plan is not None:
         raise ProviderError(Code.CONFLICT)
-    if snapshot.state not in ("active", "limited", "on_hold", "expired", "disabled"):
+    if snapshot.state == "on_hold" and snapshot.on_hold_timeout is not None:
+        raise ProviderError(Code.CONFLICT)
+    return plan_reading(
+        account_reading(snapshot),
+        purchased_bytes=purchased_bytes,
+        duration_seconds=duration_seconds,
+        waiting_duration_seconds=waiting_duration_seconds,
+        now=now,
+        waiting_usage_baseline=waiting_usage_baseline,
+    )
+
+
+def plan_reading(
+    reading: AccountReading,
+    *,
+    purchased_bytes: int,
+    duration_seconds: int,
+    waiting_duration_seconds: int,
+    now: datetime,
+    waiting_usage_baseline: tuple[int, int] | None = None,
+) -> RenewalIntent:
+    """The ONE renewal policy for every panel (spec §2, AGENTS invariant 15): quota = used +
+    remaining + purchased; validity = the new plan duration (active restarts now, unused On Hold
+    keeps waiting, expired returns to On Hold, disabled stays disabled)."""
+    _finite_reading(reading, now)
+    if reading.state not in ("active", "limited", "on_hold", "expired", "disabled"):
         raise ProviderError(Code.CONFLICT)
     if (
         type(purchased_bytes) is not int
@@ -79,48 +126,44 @@ def plan_renewal(
     state: Literal["active", "on_hold", "disabled"] = "active"
     validity: Literal["renewal", "first_connection", "re_enable"] = "renewal"
     expiry: datetime | None = now + timedelta(seconds=duration_seconds)
-    if snapshot.state == "disabled":
+    if reading.state == "disabled":
         state, validity, expiry = "disabled", "re_enable", None
-    elif snapshot.state in ("on_hold", "expired"):
+    elif reading.state in ("on_hold", "expired"):
         state, validity, expiry = "on_hold", "first_connection", None
-        if snapshot.state == "on_hold":
+        if reading.state == "on_hold":
             if (
                 (
-                    (snapshot.usage.used_bytes, snapshot.usage.lifetime_used_bytes)
-                    != waiting_usage_baseline
+                    (reading.used_bytes, reading.lifetime_used_bytes) != waiting_usage_baseline
                     if waiting_usage_baseline is not None
-                    else snapshot.usage.used_bytes != 0
-                    or snapshot.connection.latest_traffic_at is not None
+                    else reading.used_bytes != 0 or reading.latest_traffic_at is not None
                 )
-                or snapshot.expires_at is not None
-                or snapshot.on_hold_timeout is not None
-                or snapshot.on_hold_duration_seconds != waiting_duration_seconds
+                or reading.expires_at is not None
+                or reading.on_hold_duration_seconds != waiting_duration_seconds
                 or type(waiting_duration_seconds) is not int
                 or not 0 < waiting_duration_seconds <= 2**31 - 1
             ):
                 raise ProviderError(Code.CONFLICT)
             duration_seconds = waiting_duration_seconds
-        elif snapshot.expires_at is None or snapshot.expires_at > now:
+        elif reading.expires_at is None or reading.expires_at > now:
             raise ProviderError(Code.CONFLICT)
-    elif snapshot.expires_at is None or snapshot.expires_at <= now:
+    elif reading.expires_at is None or reading.expires_at <= now:
         raise ProviderError(Code.CONFLICT)
-    usage = snapshot.usage
-    assert usage.remaining_bytes is not None and usage.limit_bytes is not None
-    resulting = usage.remaining_bytes + purchased_bytes
-    limit = usage.used_bytes + resulting
+    assert reading.remaining_bytes is not None and reading.limit_bytes is not None
+    resulting = reading.remaining_bytes + purchased_bytes
+    limit = reading.used_bytes + resulting
     if limit > 2**63 - 1:
         raise ProviderError(Code.INVALID_REQUEST)
     return RenewalIntent(
         state=state,
         validity_start=validity,
-        observed_at=snapshot.observed_at,
-        previous_state=snapshot.state,
-        previous_expiry=snapshot.expires_at,
-        previous_on_hold_duration=snapshot.on_hold_duration_seconds,
-        previous_limit=usage.limit_bytes,
-        previous_used=usage.used_bytes,
-        previous_lifetime=usage.lifetime_used_bytes,
-        carried_bytes=usage.remaining_bytes,
+        observed_at=reading.observed_at,
+        previous_state=reading.state,
+        previous_expiry=reading.expires_at,
+        previous_on_hold_duration=reading.on_hold_duration_seconds,
+        previous_limit=reading.limit_bytes,
+        previous_used=reading.used_bytes,
+        previous_lifetime=reading.lifetime_used_bytes,
+        carried_bytes=reading.remaining_bytes,
         purchased_bytes=purchased_bytes,
         resulting_bytes=resulting,
         limit_bytes=limit,

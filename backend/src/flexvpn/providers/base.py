@@ -162,3 +162,39 @@ class ProviderAccountSnapshot:
     next_plan_observed: bool = False
     # (protocol, sha256 digest) of proxy credentials; raw credentials never leave the adapter.
     credentials: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+
+
+@dataclass(frozen=True)
+class AccountReading:
+    """The provider-neutral values every adapter really reports for one account (Issue #101):
+    the shared renewal policy, observations, usage and activation use only these. Built from a
+    PasarGuard snapshot (`account_reading`) or an X-UI client state (`xui_service.reading`);
+    nothing panel-specific is invented for the other panel."""
+
+    external_id: str
+    state: str
+    limit_bytes: int | None
+    used_bytes: int
+    lifetime_used_bytes: int
+    remaining_bytes: int | None
+    expires_at: datetime | None
+    on_hold_duration_seconds: int | None
+    latest_traffic_at: datetime | None
+    observed_at: datetime
+
+
+def account_reading(snapshot: "ProviderAccountSnapshot | AccountReading") -> AccountReading:
+    if isinstance(snapshot, AccountReading):
+        return snapshot
+    return AccountReading(
+        snapshot.external_id,
+        snapshot.state,
+        snapshot.usage.limit_bytes,
+        snapshot.usage.used_bytes,
+        snapshot.usage.lifetime_used_bytes,
+        snapshot.usage.remaining_bytes,
+        snapshot.expires_at,
+        snapshot.on_hold_duration_seconds,
+        snapshot.connection.latest_traffic_at,
+        snapshot.observed_at,
+    )

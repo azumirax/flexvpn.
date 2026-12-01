@@ -23,6 +23,7 @@ from flexvpn.models import (
 )
 from flexvpn.providers.base import ProviderError, ProviderErrorCode
 from flexvpn.service_labels import normalize_label
+from flexvpn.service_lifecycle import ServiceLinks
 from flexvpn.service_refresh import RefreshThrottled
 from flexvpn.telegram_bot import ui
 from flexvpn.telegram_bot.callbacks import pack_uuid
@@ -188,7 +189,7 @@ def _link(monkeypatch, domain, value="https://panel.invalid/sub/secret-token", e
         if error:
             raise error
         domain.service(actor, sub_id)  # ownership as the real adapter path enforces it
-        return SecretStr(value)
+        return ServiceLinks(SecretStr(value))
 
     monkeypatch.setattr(domain, "access_link", link)
 
