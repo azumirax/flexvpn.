@@ -16,6 +16,8 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 | Installer and `flexvpn` manager (install, update, backup/restore, watch) | Implemented | `scripts/installer/tests`, CI `Installer` |
 | Issue #102: multi-process bot, bounded history, ended-service removal | Merged (PR #104, 2026-11-30) | [performance/ISSUE102_RESULTS_2026-11.md](performance/ISSUE102_RESULTS_2026-11.md) |
 | CI runs only the checks related to a change; simplicity and test-once rules | Merged (PR #105, 2026-11-30) | `.github/workflows/ci.yml`, `scripts/ci/changes.sh`, `AGENTS.md` |
+| Monthly business expenses in net profit (spec §3.1, Q49/F21) | Merged (PR #107, 2026-12-01) | `backend/tests/test_business_expenses.py` |
+| Automatic Telegram sales reports for chosen admins (spec §3.2, Q49/F21) | Branch `claude/flexvpn-auto-financial-reports-5gci8u`, not merged | `backend/tests/test_scheduled_reports.py` |
 
 ## Complexity reduction (owner decisions of 2026-11-30, spec §6.6) — merged (PR #106)
 
@@ -43,9 +45,7 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
   (X-UI) and [ARCHITECTURE.md](ARCHITECTURE.md#provider-boundary).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
 - Physical SMS phone and live PasarGuard checks are verified only on owner servers, not in CI.
-- Monthly business expenses in net profit (spec §3.1, Q49/F21): PR #107 open, not merged — one
-  owner-entered record per Jalali month (five fields, not-entered ≠ zero), one per-GB service
-  cost choice per month, approximate day shares, top-up bonus now a credit expense; visible
-  wording reviewed in the bot and Flex OS (AGENTS.md rule 20)
-  (`backend/tests/test_business_expenses.py`).
-- Automatic periodic Telegram financial reports: not started.
+- Automatic Telegram reports: daily, weekly and monthly at 00:00 Asia/Tehran through the
+  existing worker, outbox and Telegram delivery; one event per period, only the latest ended
+  period, no backlog after an outage. Live Telegram delivery is not verified in CI. Purchases
+  and renewals are reported; there is no separate traffic top-up order type to count.

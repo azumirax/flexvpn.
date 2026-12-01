@@ -4,7 +4,8 @@ Every endpoint re-reads the actor's permissions; aggregates need `business_dashb
 and each report family keeps its own read permission(s) with GLOBAL scope. Reads never write
 or trigger any financial/provider effect; only an export appends its audited intent record.
 Monthly business expenses (spec §3.1) are read with `business_dashboard.read` and written by the
-owner only; they feed the profit statement and never post to the ledger.
+owner only; they feed the profit statement and never post to the ledger. The owner also turns
+the automatic Telegram reports on or off and chooses their admins (spec §3.2).
 """
 
 from collections.abc import Iterator
@@ -20,7 +21,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from flexvpn import business_reports as reports
-from flexvpn.access import PermissionCode, Scope, effective_access, permission_scope
+from flexvpn.access import (
+    PermissionCode,
+    Scope,
+    effective_access,
+    has_permission,
+    permission_scope,
+)
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_management_api import Database
 from flexvpn.admin_sessions import (
@@ -30,8 +37,9 @@ from flexvpn.admin_sessions import (
     require_admin_permission,
 )
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
-from flexvpn.models import MonthlyExpense, ReportExport
+from flexvpn.models import BusinessReportSetting, MonthlyExpense, ReportExport
 from flexvpn.report_export import csv_stream, xlsx_stream
+from flexvpn.scheduled_reports import KINDS
 
 router = APIRouter(prefix="/admin", tags=["business reports"])
 MAX_REPORT_PAGE = 100
@@ -178,6 +186,102 @@ def save_monthly_expenses(
     )
     session.expire_all()
     return monthly_expenses(session, actor)
+
+
+# ------------------------------------------------------------------ automatic Telegram reports
+
+
+class ReportSettingView(BaseModel):
+    kind: Literal["daily", "weekly", "monthly"]
+    enabled: bool
+    admin_ids: list[UUID]
+
+
+class ReportRecipient(BaseModel):
+    admin_id: UUID
+    label: str
+
+
+class ReportSettingsView(BaseModel):
+    reports: list[ReportSettingView]
+    # Active admins who may read business figures: the only ones a report can go to.
+    admins: list[ReportRecipient]
+
+
+class SaveReportSetting(ReportSettingView):
+    model_config = ConfigDict(extra="forbid")
+    admin_ids: list[UUID] = Field(max_length=200)
+
+
+def _report_recipients(session: Session) -> list[ReportRecipient]:
+    from flexvpn.models import Admin, TelegramIdentity, User
+    from flexvpn.notifications import admin_label
+
+    rows = session.scalars(
+        select(Admin.id)
+        .join(User, User.id == Admin.user_id)
+        .join(TelegramIdentity, TelegramIdentity.user_id == Admin.user_id)
+        .where(Admin.is_active.is_(True), User.is_active.is_(True))
+        .order_by(Admin.created_at, Admin.id)
+    ).all()
+    return [
+        ReportRecipient(admin_id=admin_id, label=admin_label(session, admin_id))
+        for admin_id in rows
+        if has_permission(session, admin_id, PermissionCode.BUSINESS_DASHBOARD_READ)
+    ]
+
+
+@router.get("/business/report-settings", response_model=ReportSettingsView)
+def report_settings(session: Database, actor: CurrentAdmin) -> ReportSettingsView:
+    """Owner only: which automatic reports are on and which admins receive each."""
+    _owner(session, actor)
+    rows = {row.kind: row for row in session.scalars(select(BusinessReportSetting))}
+    return ReportSettingsView(
+        reports=[
+            ReportSettingView(
+                kind=kind,
+                enabled=bool(rows[kind].enabled) if kind in rows else False,
+                admin_ids=list(rows[kind].admin_ids) if kind in rows else [],
+            )
+            for kind in KINDS
+        ],
+        admins=_report_recipients(session),
+    )
+
+
+@router.post("/business/report-settings", response_model=ReportSettingsView)
+def save_report_setting(
+    data: SaveReportSetting, session: Database, actor: CurrentAdmin
+) -> ReportSettingsView:
+    """Owner only: absolute on/off and recipients of one report (a repeat has the same effect).
+    Only active admins with `business_dashboard.read` can be chosen; each send checks again."""
+    admin_id = _owner(session, actor)
+    allowed = {row.admin_id for row in _report_recipients(session)}
+    chosen = list(dict.fromkeys(data.admin_ids))
+    if any(item not in allowed for item in chosen):
+        raise HTTPException(422, "report_recipient_not_allowed")
+    values = {
+        "enabled": data.enabled,
+        "admin_ids": chosen,
+        "updated_by_admin_id": admin_id,
+        "updated_at": func.now(),
+    }
+    row_id = session.scalar(
+        insert(BusinessReportSetting)
+        .values(id=uuid4(), kind=data.kind, **values)
+        .on_conflict_do_update(index_elements=["kind"], set_=values)
+        .returning(BusinessReportSetting.id)
+    )
+    assert row_id is not None
+    record_admin_action(
+        session,
+        actor_admin_id=admin_id,
+        action=AuditAction.REPORT_SETTING_SAVED,
+        target_type=AuditTarget.REPORT_SETTING,
+        target_id=row_id,
+    )
+    session.expire_all()
+    return report_settings(session, actor)
 
 
 # ------------------------------------------------------------------ reports

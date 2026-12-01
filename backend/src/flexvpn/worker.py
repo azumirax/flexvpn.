@@ -257,6 +257,7 @@ def customer_operations() -> None:
     from flexvpn.customer_controls import expand_broadcast
     from flexvpn.outbox import claim_events, settle
     from flexvpn.promotions import expire_promotional_batch
+    from flexvpn.scheduled_reports import enqueue_due
 
     engine = _engine()
     with _exclusive(engine, "customer") as acquired:
@@ -282,3 +283,13 @@ def customer_operations() -> None:
                 settled = settle(engine, claim)
             if not settled:
                 _log_lost_claim("customer_operations", claim)
+        # Spec §3.2: queue the business report of a period that just ended (once per period).
+        try:
+            with Session(engine) as session, session.begin():
+                enqueue_due(session)
+        except Exception as error:
+            logger.error(
+                "Business report scheduling failed exception_class=%s traceback=%s",
+                _class_name(error),
+                _safe_trace(error),
+            )

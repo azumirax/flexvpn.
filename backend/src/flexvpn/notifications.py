@@ -40,6 +40,8 @@ from flexvpn.models import (
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
 from flexvpn.payment_reasons import reason_label
+from flexvpn.scheduled_reports import EVENTS as REPORT_EVENTS
+from flexvpn.scheduled_reports import chosen as report_chosen
 from flexvpn.telegram_bot.formatting import (
     bytes_text,
     expiry_text,
@@ -733,8 +735,12 @@ class AdminNotice:
     require_all: bool = False
     # Full content per recipient (the receipt photo); default: text and buttons.
     render: Callable[..., "Content | None"] | None = None
+    # Only admins the owner chose (business reports), rechecked before every send.
+    chosen: Callable[[Session, UUID], bool] | None = None
 
     def allowed(self, session: Session, admin_id: UUID) -> bool:
+        if self.chosen is not None and not self.chosen(session, admin_id):
+            return False
         check = all if self.require_all else any
         return check(has_permission(session, admin_id, code) for code in self.permissions)
 
@@ -966,6 +972,22 @@ def _ticket_buttons(
     return [[("باز کردن تیکت", f"{origin}/support/{claim.aggregate_id}", "web_app")]]
 
 
+def _report_text(session: Session, claim: Claim) -> str | None:
+    """Written once per period when queued (scheduled_reports); each admin gets the same text."""
+    text = claim.payload.get("text")
+    return text if isinstance(text, str) and text else None
+
+
+def _report_buttons(
+    session: Session, claim: Claim, admin_id: UUID
+) -> list[list[Button | StyledButton]]:
+    """Opens the business page in the admin Mini App, which verifies Telegram itself."""
+    origin = session.scalar(select(Installation.admin_url))
+    if not origin:
+        return []
+    return [[("مشاهدهٔ گزارش کامل", f"{origin}/business", "web_app")]]
+
+
 def _category(value: str) -> str:
     return {"payment": "پرداخت", "service": "سرویس", "technical": "فنی", "other": "سایر"}.get(
         value, value
@@ -1141,6 +1163,14 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
         (PermissionCode.SUPPORT_TICKETS_READ,), _ticket_text, _ticket_buttons, assignee_only=True
     ),
 }
+
+for _kind, _event in REPORT_EVENTS.items():
+    ADMIN_EVENTS[_event] = AdminNotice(
+        (PermissionCode.BUSINESS_DASHBOARD_READ,),
+        _report_text,
+        _report_buttons,
+        chosen=report_chosen(_kind),
+    )
 
 DELIVERABLE_EVENTS = (*CUSTOMER_EVENTS, *ADMIN_EVENTS, "broadcast.deliver")
 
