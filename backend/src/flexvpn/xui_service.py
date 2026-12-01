@@ -534,6 +534,9 @@ async def execute_operation(engine: Engine, operation_id: UUID) -> None:
         sub, op = subscriptions._locked_operation(session, operation_id)
         if op.status in ("succeeded", "failed", "refunded"):
             return
+        if op.status == "pending" and refund_unsettled(session, sub.id):
+            # A refund's panel effect comes first; nothing sent, retried later.
+            raise ValueError("Refund not yet applied to the panel")
         binding = session.get(ProviderBinding, sub.id)
         allocate = binding is None
         group_external_id = ""
@@ -777,8 +780,40 @@ REFUND_LEASE = timedelta(minutes=2)
 REFUND_REVIEW_AFTER = 10  # failed attempts before admins are told (retries continue)
 
 
-async def reconcile_refund(engine: Engine, subscription_id: UUID, refund_id: UUID) -> bool:
-    """Apply a decided refund to the panel; True when the panel matches FlexVPN.
+PANEL_REFUND_ACTIONS = ("revoke", "rollback")
+
+
+def refund_unsettled(session: Session, subscription_id: UUID) -> bool:
+    """A decided refund of this service whose panel effect is not settled yet (its outbox event
+    is not completed). The money side is `RefundCase.state`; this is only the panel side. While
+    true, the service is not renewed or changed, so a late retry of the refund can never undo
+    rights from a later renewal."""
+    from flexvpn.models import OutboxEvent
+
+    return (
+        session.scalar(
+            select(OutboxEvent.id)
+            .where(
+                OutboxEvent.event_type == REFUND_EVENT,
+                OutboxEvent.aggregate_id == subscription_id,
+                OutboxEvent.status != "completed",
+                OutboxEvent.payload["action"].astext.in_(PANEL_REFUND_ACTIONS),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+async def reconcile_refund(
+    engine: Engine, subscription_id: UUID, refund_id: UUID, action: str = "revoke"
+) -> bool:
+    """Apply one refund event to the panel; True when nothing more is to be done for it.
+
+    - `suspend` (refund waiting for review) and `resume` (refund rejected): no panel change;
+      the service stays exactly as it is and FlexVPN's restriction governs the customer side.
+    - `revoke`/`rollback` only for a refund that is really decided (COMPLETED or
+      BANK_PAYOUT_PENDING); any other state makes the event stale: settled, nothing sent.
 
     - Purchase refunded (`REFUNDED`): the client is removed (owned client only, proven absence
       is success), so no refunded quota or validity stays usable; FlexVPN history stays.
@@ -805,8 +840,10 @@ async def reconcile_refund(engine: Engine, subscription_id: UUID, refund_id: UUI
                 restriction = session.get(SubscriptionRestriction, subscription_id)
                 if case is None or order is None or case.subscription_id != subscription_id:
                     raise LookupError("Refund not found")
+                if action not in PANEL_REFUND_ACTIONS:
+                    return True  # suspend/resume: no panel effect
                 if case.state not in ("COMPLETED", "BANK_PAYOUT_PENDING"):
-                    return False
+                    return True  # stale: the refund was not (or not yet) decided this way
                 if binding is None:
                     return True  # never created on the panel
                 if session.scalar(
@@ -830,9 +867,19 @@ async def reconcile_refund(engine: Engine, subscription_id: UUID, refund_id: UUI
                     )
                     if operation is None or operation.status in ("refunded", "failed"):
                         return True  # the renewal never changed the panel
+                    later = session.scalar(
+                        select(ProviderOperation.id).where(
+                            ProviderOperation.subscription_id == subscription_id,
+                            ProviderOperation.operation_type == "renew",
+                            ProviderOperation.status == "succeeded",
+                            ProviderOperation.started_at > case.decided_at,
+                        )
+                    )
+                    if later is not None:
+                        return True  # stale: never touch a later renewal's rights
                     intent = paid_mutations.renewal_intent(session, operation.id)
                 elif restriction is None or restriction.reason != "REFUNDED":
-                    return False
+                    return True  # stale: the purchase refund no longer applies
             if intent is None:
                 if await delete_client(engine, endpoint, secret_ref, binding) is not None:
                     return False
@@ -870,7 +917,10 @@ async def handle_refund_claim(engine: Engine, claim: Any, factory: Any) -> None:
 
     try:
         done = await reconcile_refund(
-            engine, claim.aggregate_id, UUID(str(claim.payload["refund_id"]))
+            engine,
+            claim.aggregate_id,
+            UUID(str(claim.payload["refund_id"])),
+            str(claim.payload.get("action", "")),
         )
     except ProviderError:
         done = False

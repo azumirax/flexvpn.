@@ -204,6 +204,11 @@ async def verify(
             binding = session.get(ProviderBinding, subscription_id)
             if sub is None or binding is None or sub.provider_account_id is None:
                 raise ProviderError(ProviderErrorCode.NOT_FOUND)
+            from flexvpn.xui_service import refund_unsettled
+
+            if refund_unsettled(session, subscription_id):
+                # Not paid for until the earlier refund is applied to the panel.
+                raise ProviderError(ProviderErrorCode.CONFLICT)
             session.expunge(binding)
             return binding, sub.state
 
