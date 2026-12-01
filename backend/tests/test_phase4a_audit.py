@@ -194,7 +194,12 @@ def test_service_list_is_always_compact_first(monkeypatch):
     callback = SimpleNamespace(data="menu:services", answer=AsyncMock())
     asyncio.run(services.services_list(callback, actor, domain))
     domain.service.assert_not_called()
-    assert _keys(rendered.await_args.args[2]) == [f"svc:{pack_uuid(only.id)}", "nav:home"]
+    # Issue #110: «افزودن سرویس قبلی» is always offered in the list.
+    assert _keys(rendered.await_args.args[2]) == [
+        f"svc:{pack_uuid(only.id)}",
+        "svc-add",
+        "nav:home",
+    ]
 
 
 def test_plan_lists_return_to_their_category_lists(monkeypatch):

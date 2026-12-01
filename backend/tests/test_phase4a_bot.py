@@ -629,7 +629,7 @@ def test_services_compact_list_and_detail(monkeypatch, phase_data):
     async def exercise():
         await services.services_list(callback, phase_data.actor, domain)
         markup = rendered.await_args.args[2]
-        assert len(markup.inline_keyboard) == 3
+        assert len(markup.inline_keyboard) == 4  # two services, «افزودن سرویس قبلی», back
         callback.data = f"svc:{pack_uuid(first.id)}"
         await services.service_detail(callback, phase_data.actor, domain)
 

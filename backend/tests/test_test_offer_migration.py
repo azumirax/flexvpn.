@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0048_xui_integration"})
+    assert migration_heads() == frozenset({"0049_imported_services"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -162,6 +162,11 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
                         # 0041 (R9) backfills new_services from enabled; archived_at is nullable.
                         assert row.pop("new_services", row["enabled"]) == row["enabled"]
                         assert row.pop("archived_at", None) is None
+                        # 0049 (Issue #110): no subscription addresses before it.
+                        assert row.pop("subscription_bases", []) == []
+                    if table == "subscriptions":
+                        # 0049 (Issue #110), nullable; no earlier service was added from a panel.
+                        assert row.pop("imported_at", None) is None
                 result[table] = rows
             return result
 

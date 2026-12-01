@@ -340,7 +340,7 @@ def test_trial_and_empty_services(monkeypatch):
     run_async(services.services_list(SimpleNamespace(data="menu:services"), ACTOR, domain))
     text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
     assert "هنوز سرویسی ندارید" in text and not DRAWN.search(text)
-    assert [b.callback_data for b in _buttons(markup)] == ["menu:buy", "nav:home"]
+    assert [b.callback_data for b in _buttons(markup)] == ["menu:buy", "svc-add", "nav:home"]
 
 
 def test_settings_actions_return_to_settings(monkeypatch):

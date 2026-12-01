@@ -488,7 +488,7 @@ def test_service_list_pager_buttons_by_page_position(monkeypatch):
         return _texts(rendered.await_args.args[2]), _buttons(rendered.await_args.args[2])
 
     texts, _ = show(0, _listing(3, 0, 1))
-    assert not any("صفحه" in t or "بعدی" in t or "قبلی" in t for t in texts)
+    assert not any(t.startswith("صفحه") or t in ("› بعدی", "قبلی ‹") for t in texts)
     assert texts[-1] == "بازگشت" and "خانه" not in texts  # Depth 1: Back only.
     texts, _ = show(0, _listing(8, 0, 3))
     assert "صفحه 1 از 3" in texts and "› بعدی" in texts and "قبلی ‹" not in texts
