@@ -313,6 +313,35 @@ def test_disabled_provider_writes_still_allow_status_polls(engine, ready):
     assert panel.posts == 1
 
 
+def test_automatic_writes_need_a_ready_panel_and_the_stop_always_wins(engine, ready, monkeypatch):
+    from flexvpn import provider_compatibility
+    from flexvpn.models import ProviderConnection
+
+    panel, _, _ = ready
+    for value, expected in (("0", False), ("1", True), ("", None), ("auto", None)):
+        monkeypatch.setenv("FLEXVPN_PROVIDER_MUTATIONS_ENABLED", value)
+        assert ops.mutations_enabled() is expected
+    with Session(engine) as s:
+        connection = s.scalar(select(ProviderConnection))
+        connection_id, reference = connection.id, connection.secret_ref
+    origin, key = "FX_TEST_PANEL_ORIGIN", "FX_TEST_API_KEY"
+    monkeypatch.setitem(p.SECRET_SLOTS, reference, (origin, key))
+    monkeypatch.setenv(origin, "https://panel.example.test")
+    monkeypatch.setenv(key, "k" * 40)
+    assert not ops.writes_ready(engine)  # no compatibility check yet
+    asyncio.run(
+        provider_compatibility.run_check(engine, connection_id, panel.factory, trigger="manual")
+    )
+    assert ops.writes_ready(engine)
+    monkeypatch.delenv(key)
+    assert not ops.writes_ready(engine)  # the key is gone
+    monkeypatch.setenv(key, "k" * 40)
+    # The emergency stop wins over readiness: nothing is written.
+    executor = ops.Executor(engine, panel.factory, mutations=False)
+    assert not asyncio.run(executor.mutations())
+    assert asyncio.run(ops.Executor(engine, panel.factory, mutations=None).mutations())
+
+
 def test_lost_control_connection_stops_new_work(engine, ready):
     panel, *_ = ready
 

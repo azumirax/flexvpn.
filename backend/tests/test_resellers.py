@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
 from fastapi.testclient import TestClient
-from gift_helpers import renewal_confirmation
+from gift_helpers import earlier_renewal_gift
 from paid_fixtures import availability, create_order
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
@@ -402,12 +402,8 @@ def test_renewal_and_gift_renewal_use_purchaser_price(engine, data, phase2_owner
         )
         assert (renewal.service_amount_rial, renewal.kind) == (SPECIAL, "renewal")
         # Gift renewal by the ordinary customer for the reseller's service: ordinary price.
-        gift = gifts.create_gift_order(
-            s,
-            data.recipient,
-            key=str(uuid4()),
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(s, data.recipient, own_sub),
+        gift = earlier_renewal_gift(
+            s, data.recipient, own_sub, key=str(uuid4()), product_id=data.product_id
         )
         order = s.get(ServiceOrder, gift.order_id)
         assert (order.kind, order.service_amount_rial) == ("renewal", LIST)
@@ -420,12 +416,8 @@ def test_reseller_gift_renewal_for_other_customer(engine, data, phase2_owner):
         _, sub = delivered(s, phase2_owner, data)
         make_reseller(s, phase2_owner, data.actor.user_id)
         price(s, phase2_owner, data.product_id, SPECIAL)
-        gift = gifts.create_gift_order(
-            s,
-            data.actor,
-            key=str(uuid4()),
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(s, data.actor, sub),
+        gift = earlier_renewal_gift(
+            s, data.actor, sub, key=str(uuid4()), product_id=data.product_id
         )
         order = s.get(ServiceOrder, gift.order_id)
         assert (order.kind, order.beneficiary_user_id) == ("renewal", data.recipient.user_id)

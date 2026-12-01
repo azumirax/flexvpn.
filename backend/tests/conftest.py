@@ -43,6 +43,15 @@ def bootstrap_config() -> BootstrapConfig:
     )
 
 
+# Shared test database URL -> the head revision it was migrated to in this session.
+_MIGRATED: dict[str, str | None] = {}
+
+
+def _revision(db: Engine) -> str | None:
+    with db.connect() as connection:
+        return connection.execute(text("SELECT max(version_num) FROM alembic_version")).scalar()
+
+
 @pytest.fixture
 def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Engine]:
     url = os.environ.get("TEST_DATABASE_URL")
@@ -53,11 +62,9 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
         pytest.fail("Refusing destructive integration tests: database name must end in _test")
     migration_admin = None
     migration_database = None
-    harness = request.path.name == "test_e2_live_harness.py"
-    if request.path.name.endswith("_migration.py") or harness:
-        # Historical migrations and the live harness must use disposable isolated databases.
-        prefix = "flexvpn_e2_harness" if harness else "flexvpn_migration"
-        migration_database = f"{prefix}_{uuid4().hex}_test"
+    if request.path.name.endswith("_migration.py"):
+        # Historical migrations use disposable isolated databases.
+        migration_database = f"flexvpn_migration_{uuid4().hex}_test"
         migration_admin = create_engine(
             make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT"
         )
@@ -66,11 +73,26 @@ def engine(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> I
         url = make_url(url).set(database=migration_database).render_as_string(hide_password=False)
         monkeypatch.setenv("TEST_DATABASE_URL", url)
     monkeypatch.setenv("FLEXVPN_DATABASE_URL", url)
-    command.upgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "head")
     db = create_engine(url)
+    # A shared test database is migrated once per session (again only if a test moved its
+    # revision); disposable migration databases are always migrated.
+    if url not in _MIGRATED or _revision(db) != _MIGRATED[url]:
+        command.upgrade(Config(str(Path(__file__).parents[1] / "alembic.ini")), "head")
+        if migration_database is None:
+            _MIGRATED[url] = _revision(db)
     with db.begin() as connection:
-        tables = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
-        connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+        # Truncating only the tables that hold rows keeps the per-test reset short.
+        used = connection.execute(
+            text(
+                " UNION ALL ".join(
+                    f"SELECT '{table.name}' WHERE EXISTS (SELECT FROM \"{table.name}\")"
+                    for table in Base.metadata.sorted_tables
+                )
+            )
+        ).scalars()
+        tables = ", ".join(f'"{name}"' for name in used)
+        if tables:
+            connection.execute(text(f"TRUNCATE {tables} CASCADE"))
         connection.execute(
             Permission.__table__.insert(), [{"key": code.value} for code in PermissionCode]
         )

@@ -968,19 +968,14 @@ def test_trial_target_has_no_refund(engine, data, phase2_owner):
             )
         )
         group = s.get(ProviderGroup, mapping.provider_group_id)
-        trial_policy = provider_config.create_trial_policy(
+        # A service of the earlier trial system (removed; its services stay as history).
+        trial = subscriptions._create_grant(
             s,
-            phase2_owner.principal,
-            provider_config.TrialPolicyInput(
-                name="historical trial", traffic_bytes=1000000000, duration_days=1, max_per_user=1
-            ),
-        )
-        trial = subscriptions.issue_trial(
-            s,
-            phase2_owner.principal,
             user_id=data.actor.user_id,
-            policy_id=trial_policy.id,
+            kind=subscriptions.SubscriptionKind.TRIAL,
             group_id=group.id,
+            traffic_bytes=1000000000,
+            duration_days=1,
             source_ref=uuid4(),
         )
         credit(s, data, cash=500001)
@@ -992,7 +987,7 @@ def test_trial_target_has_no_refund(engine, data, phase2_owner):
                 product_id=data.product_id,
                 beneficiary_user_id=data.actor.user_id,
                 kind="renewal",
-                target_subscription_id=trial.subscription_id,
+                target_subscription_id=trial.id,
             ),
         )
         orders.reserve_funding(

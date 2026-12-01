@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { CustomerName, Money, type CustomerRef, type Paged } from "../../components/finance";
+import { CustomerName, Money, useCan, type CustomerRef, type Paged } from "../../components/finance";
 import { linkedValues, useLoad, usePersistedState } from "../../components/hooks";
 import { Badge, Field, HelpTip, LoadGate, Pager, StateCard } from "../../components/ui";
 import { ATTEMPT_STATUS, FULFILLMENT, FULFILLMENT_FILTER, ORDER_KIND, ORDER_STATUS, orderTone as statusTone, pageQuery } from "../../lib/finance";
 import { dateTime, label } from "../../lib/format";
 import { routeFor } from "../../lib/routes";
+import Gifts from "../../components/pages/gifts";
+import { Sections, useSection } from "../../components/sections";
 
 interface OrderRow {
   id: string;
@@ -30,7 +32,8 @@ interface OrderRow {
 interface Filters { status: string; kind: string; fulfillment: string; page: number }
 const EMPTY: Filters = { status: "", kind: "", fulfillment: "", page: 1 };
 
-export default function Orders() {
+function OrderList() {
+  const can = useCan();
   const [filters, setFilters] = usePersistedState<Filters>(
     "orders",
     EMPTY,
@@ -80,7 +83,7 @@ export default function Orders() {
             <ul>
               {data.items.map((order) => (
                 <li key={order.id} className="row-item">
-                  <Link className="item-link" href={`/orders/${order.id}`}>
+                  <Link className="item-link" href={order.gift && can("gifts.read") ? `/gifts/${order.id}` : `/orders/${order.id}`}>
                     <strong>{order.product_name}</strong>
                     <span className="muted">
                       {label(ORDER_KIND, order.kind)}{order.gift ? " · هدیه" : ""} · {dateTime(order.created_at)}
@@ -105,5 +108,19 @@ export default function Orders() {
         ) : null}
       </LoadGate>
     </>
+  );
+}
+
+// Gifts keep their own permission (gifts.read) and their purchaser/recipient filters.
+export default function Orders() {
+  const can = useCan();
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "orders", title: "سفارش‌ها", allowed: can("orders.read"), render: () => <OrderList /> },
+        { key: "gifts", title: "هدیه‌ها", allowed: allowed("/gifts"), render: () => <Gifts /> },
+      ]}
+    />
   );
 }

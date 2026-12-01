@@ -1,7 +1,8 @@
 # AGENTS.md — FlexVPN
 
 Repository-wide instructions for coding agents. Durable rules only: project status, phase
-history and dated milestones belong in git and `docs/IMPLEMENTATION_STATUS.md`, never here.
+history and dated milestones belong in git, `docs/IMPLEMENTATION_STATUS.md` and
+`docs/archive/`, never here.
 FlexVPN handles real payments and customer VPN services: correctness and safety come first,
 achieved with the simplest sufficient work.
 
@@ -47,12 +48,17 @@ Permanent; they never relax the invariants below. Simplest correct, efficient, m
 solution (KISS); nothing for hypothetical needs or rare minor problems (YAGNI, no
 overengineering). Reuse or delete before adding files, layers, options, dependencies or
 services; no duplicated logic (DRY); one authoritative source per rule and state. Automatic
-defaults instead of new Admin or config options. Short docs and reports; no re-auditing
-finished work or repeated designs.
+defaults instead of new Admin or config options: a new Admin setting needs a real operational
+need and owner approval (spec §6.6). One confirmation only for refunds, payment decisions,
+permanent deletion, sensitive access changes and irreversible actions; none for viewing or
+navigation, and never ask again for known information. A manual free service or manual cash
+credit runs as soon as its data is complete, with no confirmation or reason step (spec §6.6).
+Short docs and reports; no re-auditing finished work or repeated designs.
 
 ## Evidence and precedence
 - **Approved behavior:** the rule sections of `FLEXVPN_SPEC.md` plus later owner-approved
-  amendments, each superseding only what it names. §4.4 supersedes the §4.1 health/failover
+  amendments, each superseding only what it names (§6.6 narrows §6.2/§6.3 to business and
+  operational settings). §4.4 supersedes the §4.1 health/failover
   sentence and the §4.3 prior-holder clause (including its 24-hour engaged-holder block), not
   the rest of §4.1 or §4.3.
 - **Implemented behavior:** code, tests, database constraints and git history on `main`.
@@ -212,8 +218,9 @@ finished work or repeated designs.
   edit unrelated tests or expected outputs to get green.
 - A skipped or unrun check is never reported as passed. CI evidence counts for the exact commit
   it ran on (an identical tree is supporting evidence). Distinguish local, CI, deployed and live.
-- When behavior or requirements change, update `docs/IMPLEMENTATION_STATUS.md` with concise
-  evidence and Q##/F## IDs. Design-only work does not satisfy an ID; before declaring the
+- When behavior or requirements change, update the short current-state file
+  `docs/IMPLEMENTATION_STATUS.md` with concise evidence and Q##/F## IDs (history stays in git
+  and `docs/archive/`). Design-only work does not satisfy an ID; before declaring the
   project finished, verify every Q01–Q64 and F01–F25 or list the open IDs.
 
 ## Generated agent files

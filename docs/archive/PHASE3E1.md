@@ -45,7 +45,7 @@ Migrations 0001–0013 remain unchanged. No PR, merge, deployment or production 
 
 ## VERIFIED CONTRACT / DEFERRED TO E.2 / UNKNOWN
 
-[PASARGUARD_CONTRACT.md](PASARGUARD_CONTRACT.md) records exact source evidence, auth permissions,
+[PASARGUARD_CONTRACT.md](../PASARGUARD_CONTRACT.md) records exact source evidence, auth permissions,
 read/deferred operation tables, traffic/time/link semantics, limitations and E.2 handoff matrix.
 Read results never become VerifiedFirstConnection or overwrite immutable domain entitlements.
 Before E.2, resolve sub-day test durations against the existing day-based SubscriptionTerm,

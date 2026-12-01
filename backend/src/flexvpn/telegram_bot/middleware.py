@@ -65,22 +65,17 @@ class TrustedIdentityMiddleware(BaseMiddleware):
 # later free-text message is never consumed by a stale prompt.
 FLOW_CALLBACKS = {
     "GiftPurchase": ("gift:", "gift-cat:", "gift-plan:", "gift-buy:"),
-    # P5-X01: without this entry the selecting step was cleared before its own handlers ran.
-    "GiftRenewal": ("giftcode:plans", "giftcode-plan:", "giftcode-buy:"),
-    "RenameService": ("label-ok:",),
     "EmojiInput": (),
     "SupportInput": (),
-    "AdminInput": ("adm-bco:",),
     "LateReceipt": (),
-    # Wallet top-up amount and transfer steps continue only through their own buttons.
-    "WalletInput": ("tu-amt:", "tu-ok:", "tr-ok:"),
+    # The wallet top-up amount step continues only through its own buttons.
+    "WalletInput": ("tu-amt:", "tu-ok:"),
     # Admin quick-panel drafts survive only their own step buttons and the confirm button.
     "AdminQuick": (
         "qrs:",
         "qps:",
         "qpb:",
         "qfw:",
-        "qfy:",
         "qfk:",
         "qfg:",
         "qx:",

@@ -194,10 +194,8 @@ def test_policy_rejects_noninteger_or_negative_money(value):
         {"max_uplift_toman": 1501},
         {"initial_uplift_toman": 1501},
         {"step_toman": 1501},
-        {"receipt_max_bytes": 0},
         {"window_seconds": 0},
-        {"receipt_content_types": ("text/html",)},
-        {"receipt_content_types": ()},
+        {"receipt_content_types": ("image/png",)},  # receipt limits are not an Admin setting
     ],
 )
 def test_invalid_policy(kwargs):
@@ -560,10 +558,31 @@ def test_receipt_validation(engine, setup, data, content, content_type):  # noqa
 
 
 def test_receipt_size_and_historical_policy(engine, setup, data, phase2_owner):  # noqa: F811
-    configure(engine, phase2_owner, receipt_max_bytes=10)
     with Session(engine) as session, session.begin():
+        # A stored version with a tiny receipt limit (versions are immutable; a new one is added).
+        current = session.scalar(
+            select(PaymentPolicyVersion).where(PaymentPolicyVersion.is_current)
+        )
+        current.is_current = False
+        session.flush()
+        session.add(
+            PaymentPolicyVersion(
+                window_seconds=900,
+                sms_grace_seconds=900,
+                late_window_seconds=3600,
+                initial_uplift_rial=10,
+                step_rial=10,
+                max_uplift_rial=15_000,
+                receipt_max_bytes=10,
+                receipt_content_types=list(current.receipt_content_types),
+            )
+        )
+        session.flush()
         _, view = attempt(session, data)
-    configure(engine, phase2_owner, receipt_max_bytes=10000)
+    second = configure(engine, phase2_owner)
+    with Session(engine) as session:
+        # A new Admin version keeps the current receipt limits (not an Admin setting).
+        assert session.get(PaymentPolicyVersion, second).receipt_max_bytes == 10
     with pytest.raises(ValueError, match="size"):
         submit(engine, setup, data, view)
 

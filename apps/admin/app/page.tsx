@@ -26,6 +26,9 @@ import {
   type PulseStatus,
 } from "../lib/operations";
 import { workspaces } from "../lib/routes";
+import Pulse from "../components/pages/pulse";
+import Workboard from "../components/pages/workboard";
+import { Sections, useSection } from "../components/sections";
 
 const SIGNAL_ICONS: Record<string, Glyph> = {
   payment_reviews_pending: "payments", refunds_pending_review: "refund", refunds_payout_pending: "bank",
@@ -54,7 +57,7 @@ function greeting(): string {
   return hour < 5 ? "شب بخیر" : hour < 12 ? "صبح بخیر" : hour < 17 ? "روز بخیر" : "عصر بخیر";
 }
 
-export default function MissionControl() {
+function Summary() {
   const { profile } = useAdmin();
   const can = useCan();
   const { status, data, fetchedAt, refresh, refreshIfOlder } = useOverview();
@@ -192,7 +195,7 @@ export default function MissionControl() {
 
       <aside className="mc-side" aria-label="وضعیت و میان‌برها">
         {data ? (
-          <Region title="وضعیت سامانه" aside={<Link href="/pulse" className="btn quiet sm">جزئیات <Icon name="chevron" size={14} /></Link>}>
+          <Region title="وضعیت سامانه" aside={<a href="#pulse" className="btn quiet sm">جزئیات <Icon name="chevron" size={14} /></a>}>
             <ul className="health">
               {pulse.map((entry) => {
                 const tone = pulseTone(entry.status);
@@ -237,5 +240,18 @@ export default function MissionControl() {
         </Region>
       </aside>
     </div>
+  );
+}
+
+export default function Operations() {
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "summary", title: "خلاصه", allowed: true, render: () => <Summary /> },
+        { key: "workboard", title: "کارتابل", allowed: allowed("/workboard"), render: () => <Workboard /> },
+        { key: "pulse", title: "وضعیت سامانه", allowed: allowed("/pulse"), render: () => <Pulse /> },
+      ]}
+    />
   );
 }

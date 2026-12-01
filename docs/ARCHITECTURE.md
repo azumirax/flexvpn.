@@ -9,7 +9,9 @@ Read this alongside FLEXVPN_SPEC.md and REQUIREMENTS_TRACEABILITY.md.
 | --- | --- |
 | Telegram bot | Main customer interface: onboarding, dashboard, services, traffic/time, plan selection, purchase/renewal orders, wallet, referrals, support and guides. |
 | Payment Mini App | Receive an existing bot-created order; display exact amount and destination; accept a receipt; display backend-confirmed payment status. |
-| Admin Web (Phase 5) | Separate full management web interface for plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration, reusing backend sessions, RBAC and audit. The Telegram operational panel (quick operations, 2026-10-11) exposes daily tasks — free manual services (`subscriptions.manual_free`), customer quick view, service enable/disable, payment review decisions, manual cash credit, problem/status views, TestOffer resets, stock, block/unblock — plus emoji management, tickets and broadcasts. Handlers act through `admin_sessions.TelegramAdmin`, which re-resolves the verified Telegram account to the same active admin on every check; each domain service rechecks its exact permission and scope. |
+| Admin Web (Phase 5) | Separate full management web interface for plans, pricing, traffic, duration, rules, reviews, customers, finance, support and configuration, reusing backend sessions, RBAC and audit. The Telegram admin (spec §6.6) is for quick daily work: a persistent reply keyboard in the admin's private chat built from current permissions (customer search, payment review, wallet charge, service management, manual free service, TestOffer reset, Premium emoji, status and problems, sales summary, and the web Admin, which answers with an inline Mini App button because a
+reply-keyboard Mini App receives no initData). Manual free services and cash credits run without a
+confirmation step (spec §6.6). Each press is fed through the dispatcher as the inline callback it replaces, so identity and permission checks are the same. Tickets and broadcasts are web Admin only. Handlers act through `admin_sessions.TelegramAdmin`, which re-resolves the verified Telegram account to the same active admin on every check; each domain service rechecks its exact permission and scope. |
 | Python backend | Authoritative business services, database transactions, permissions and payment decisions shared by all interfaces. |
 | Workers | External operations, reconciliation, notifications and scheduled tasks. |
 
@@ -151,9 +153,8 @@ and admin/bot separation above are unchanged.
    accounting primitives and durable operation/outbox records.
 3. Payment/wallet: bot-created order services, payment Mini App functionality, Android SMS,
    review/settlement, wallet, refunds, referral/reseller rules and provider operations.
-4. Telegram: Phase 4-A customer core/commerce and Phase 4-B delivery, tickets, broadcasts and
-   service link/QR/rotation/timeline/deletion and gift renewal (one-time owner-issued
-   renewal codes) are present; frontend completion never settles funds.
+4. Telegram: Phase 4-A customer core/commerce and Phase 4-B delivery, tickets and service
+   link/QR/rotation/timeline/deletion are present; frontend completion never settles funds.
 5. Admin: Phase 5-A secure Telegram Mini App foundation is present (below); Phase 5-B adds
    the management screens and configuration; phase 3 review services gain their full UI.
 6. UI: Persian RTL polish, responsive states, graphics and supported client/emoji fallbacks.
@@ -302,9 +303,8 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
   `FileService`. Admin actions resolve the admin from verified Telegram ingress
   (`require_telegram_admin`), recheck `support_tickets.read/manage`, compare the ticket version
   shown on screen (stale actions fail) and write the shared audit record.
-- **Broadcasts** keep the existing job/expansion. A Telegram admin composes in their own private
-  bot chat; the job stores only that chat/message ID (`copy` or `forward`), never media bytes.
-  Buyer audience semantics are unchanged.
+- **Broadcasts** keep the existing job/expansion and are composed in the web Admin (text). Jobs
+  created earlier by copy or forward from a private bot chat store only that chat/message ID.
 - **Service lifecycle** (`service_lifecycle.py`): the access link is read from the provider on
   demand for the current beneficiary only and held as a secret in memory; QR is generated in
   memory. Neither writes subscription state. Permanent deletion reuses `voluntarily_delete`
@@ -316,9 +316,9 @@ explanations, e.g. «ریست کانفیگ تست کاربر»; backend terminol
   `link_rotations` before the single `revoke_sub` call and decides lost responses by credential
   read-back (never by URL change, never by a second call); ambiguous results stay `uncertain`
   and escalate to admins. Commercial state is untouched.
-- **Gift renewal** uses one-time, owner-issued renewal codes (digest-only, 48h, single use) that
-  implement the `CurrentGiftLink` boundary; the code is bound to the order in the order-creation
-  transaction and grants no service access.
+- **Gift renewal codes** were removed (spec §6.6). `renewal_codes.py` keeps only the settlement
+  guard: an order created with a code before the removal binds it at its first successful
+  settlement; a second order naming it is refused.
 
 ## Phase 5-A Admin Telegram Mini App foundation
 
@@ -343,7 +343,7 @@ Payment sessions/tokens cannot authenticate admin endpoints (distinct cookie, pr
 same rules as `has_permission`) for navigation only; each endpoint re-authorizes against the
 live database (`/admin/audit` requires `audit.read`). Frontend route metadata
 (`apps/admin/lib/routes.ts`) is presentation; a backend test pins its permission codes to
-`PermissionCode`. Details: [PHASE5A_CHECKPOINT.md](PHASE5A_CHECKPOINT.md).
+`PermissionCode`. Details: [PHASE5A_CHECKPOINT.md](archive/PHASE5A_CHECKPOINT.md).
 
 ## Phase 5-B1 Admin core operations
 
@@ -357,7 +357,7 @@ version checks; HTTP surface in `admin_management_api.py`. The BFF proxies only 
 allow-list of `/admin` calls (`/api/admin/[...path]`). Admin Telegram login proofs are
 single-use (`admin_login_proofs`, digest only). Manual Admin services use the normal provisioning
 pipeline with no wallet/order/hold effect and consume finite stock only. Details:
-[PHASE5B1_CHECKPOINT.md](PHASE5B1_CHECKPOINT.md).
+[PHASE5B1_CHECKPOINT.md](archive/PHASE5B1_CHECKPOINT.md).
 
 ## Phase 5-B2A Admin commerce and financial operations
 
@@ -378,7 +378,7 @@ immutable `order_reseller_quotes` row; DB guards require an active reseller purc
 current matching revision, and forbid any discount on reseller-priced orders. Admin endpoints
 live in `reseller_admin_api.py` (`resellers.read`/`resellers.manage`); order views require the
 independent `orders.read`. Details:
-[PHASE5B2A_CHECKPOINT.md](PHASE5B2A_CHECKPOINT.md); settings:
+[PHASE5B2A_CHECKPOINT.md](archive/PHASE5B2A_CHECKPOINT.md); settings:
 [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
 
 ## Phase 5 Flex OS Admin foundation (TASK 1)
@@ -400,7 +400,7 @@ the BFF GET allow-list only (`q` has its own Unicode validator). Mission Control
 (read-only Flowboard over existing states), Pulse and Flex 360 consume these plus existing list
 endpoints; no new state machine, money path or permission exists. Shared Studio primitives
 (`components/studio.tsx`) are presentation only. Details:
-[PHASE5_FLEX_OS_CHECKPOINT.md](PHASE5_FLEX_OS_CHECKPOINT.md), contract:
+[PHASE5_FLEX_OS_CHECKPOINT.md](archive/PHASE5_FLEX_OS_CHECKPOINT.md), contract:
 [FLEX_OS_MASTER_PLAN.md](FLEX_OS_MASTER_PLAN.md).
 
 Appearance (TASK 1 completion pass): `lib/theme.ts` resolves Light (default) / Graphite Dark /
@@ -425,7 +425,7 @@ guard entry (`useLeaveGuard`) so every Back path reaches it before leaving the p
   (`failed` and `uncertain` separate), per-template notification save over the versioned
   `CustomerConfiguration` (advisory-locked merge with an `expected_revision`).
 - Delivery is unchanged: durable outbox + the bot's Telegram consumer; nothing is sent from a web
-  request. Web broadcasts are text only; copy/forward stays in the bot (verified private-chat source).
+  request. Web broadcasts are text only.
 - BFF: exact allow-list entries plus two dedicated relays (`/api/support/attachments/...`,
   `/api/support/tickets/.../attachment-reply`) with the receipt relay's protections.
 
@@ -471,4 +471,15 @@ code and business rules are unchanged; the backend gained only `bootstrap --stdi
 | Uninstall | application only (data kept; `repair` reinstalls) or purge with typed confirmation; shared software (Docker, Caddy, Nginx) is never removed |
 
 User-facing documentation: [installation guide](installation/README.md),
-[configuration reference](CONFIGURATION.md); evidence: [PUBLIC_RELEASE_CHECKPOINT.md](PUBLIC_RELEASE_CHECKPOINT.md).
+[configuration reference](CONFIGURATION.md); evidence: [PUBLIC_RELEASE_CHECKPOINT.md](archive/PUBLIC_RELEASE_CHECKPOINT.md).
+
+## Provider boundary
+
+Core code (orders, payments, provisioning, Ops) calls the provider through `PasarGuardAdapter`
+(`providers/pasarguard.py`); `providers/base.py` holds the provider-neutral snapshot and error
+types. Issue #101 (X-UI, not started) follows spec §6.6: one shared financial and business
+logic; the PasarGuard and X-UI adapters handle only real panel differences; the database
+`CHECK` that allows only `pasarguard` in `provider_connections.provider_type` and the
+new-services index are changed for two provider types; no X-UI snapshot or capability value is
+invented; destination selection from the Telegram admin and Flex OS stays.
+

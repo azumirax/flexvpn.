@@ -58,11 +58,13 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
       default: return "هر دو موجودی قابل‌استفاده صفر می‌شوند. مبالغ رزروشده و سوابق حسابداری حفظ می‌شوند.";
     }
   })();
+  // Owner decision (spec §6.6): a grant runs at once; only zeroing a balance asks to confirm.
   const open = () => {
     const built = buildWalletAdjustment(userId, form);
     if (!built.ok) return setProblem(built.error);
     setProblem(null);
-    setConfirm(true);
+    if (grant) void submit();
+    else setConfirm(true);
   };
   const submit = async () => {
     const built = buildWalletAdjustment(userId, form);
@@ -101,7 +103,8 @@ function Adjust({ wallet, userId, onDone }: { wallet: WalletDetail; userId: stri
           </Field>
         ) : null}
       </div>
-      <Field label="دلیل (لازم)"><input value={form.reason} maxLength={1000} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
+      <Field label={grant ? "دلیل (اختیاری)" : "دلیل (لازم)"}><input value={form.reason} maxLength={1000} onChange={(e) => setForm({ ...form, reason: e.target.value })} /></Field>
+      {grant && action.error ? <Notice>{action.error}</Notice> : null}
       {problem ? <Notice>{problem}</Notice> : null}
       <div className="form-actions">
         <button type="button" className={`btn sm${grant ? "" : " danger"}`} disabled={action.busy} onClick={open}>{WALLET_ACTIONS[form.action]}</button>

@@ -406,7 +406,7 @@ P5-U01, P5-U14, remaining U09 wordmark, cross-part acceptance; decisions **A** (
 
 ### 15.4 Clean chat (decision B, U13 completion) — FIXED (local), real-device PENDING OWNER LIVE CHECK
 - `chat_retention.py`: central policy. **Deleted after a short window (default 10 min):** «سرویس … به‌طور کامل حذف شد», QR images, input-error replies, Admin step notices. **After a status window (default 12 h):** test ready, service ready, first connection, link changed, Admin "resolved/recovered". **Immediately:** processed inputs (now including `/start`). **When replaced:** navigation screens — a new screen durably retires the previous one. **Never tracked or deleted:** payment confirmations/rejections, cash credits, top-ups, transfers, refunds, support replies/tickets and attachments, receipts and uploads, usage/time warnings, exhausted/expired, failures, renewals and every Admin action-required notice (`test_policy_keeps_…`).
-- *Planned change 2026-11-01 ([FLEXVPN_SPEC §4.5](../FLEXVPN_SPEC.md#45-owner-amendment-2026-11-01-manual-verification-receipt-notice-rial-display-sales-and-chat-hygiene), roadmap stage 4B):*
+- *Planned change 2026-11-01 ([FLEXVPN_SPEC §4.5](../../FLEXVPN_SPEC.md#45-owner-amendment-2026-11-01-manual-verification-receipt-notice-rial-display-sales-and-chat-hygiene), roadmap stage 4B):*
   - the `payment_rejected` chat copy will be deleted 60 minutes after delivery (#50A);
   - payment-to-delivery status will be one message edited in place (#50B);
   - every new message type gets a defined retention.

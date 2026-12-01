@@ -214,7 +214,7 @@ sudo flexvpn logs --errors --tail 2000
 
 ### تغییرات سرویس‌دهنده انجام نمی‌شود
 - **علت:** تغییرات سرویس‌دهنده به‌طور پیش‌فرض خاموش است (`Provider mutations: disabled`).
-- **راه‌حل:** ابتدا یک نود آزمایشی را بررسی کنید، سپس `sudo flexvpn config provider-mutations enable`.
+- **راه‌حل:** تغییرات پنل پس از تأیید پنل فروش (کلید، بررسی سازگاری، گروه‌ها) خودکار فعال می‌شود. بررسی اتصال را در صفحهٔ سرویس‌دهندهٔ پنل مدیریت بزنید؛ برای برداشتن توقف اضطراری: `sudo flexvpn config provider-mutations auto`.
 
 ### PasarGuard در دسترس نیست یا اطلاعات اتصال رد می‌شود
 - **بررسی:** `sudo flexvpn provider --check-connection`.

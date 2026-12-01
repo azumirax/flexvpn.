@@ -52,17 +52,28 @@ class SmsPolicyInput(BaseModel):
     drift_min_samples: int = Field(default=10, strict=True, ge=2, le=10000)
     drift_unknown_percent: int = Field(default=60, strict=True, ge=1, le=100)
     drift_window_seconds: int = Field(default=3600, strict=True, ge=60, le=86400)
-    unmatched_min_rial: int = Field(default=1, strict=True, ge=1, le=2**63 - 1)
-    unmatched_max_rial: int = Field(default=1000000000, strict=True, ge=1, le=2**63 - 1)
-    recent_attempt_seconds: int = Field(default=3600, strict=True, ge=60, le=86400)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_retired(cls, data: object) -> object:
+        # Stored versions may still hold settings that were never used (removed).
+        if isinstance(data, dict):
+            return {key: value for key, value in data.items() if key not in RETIRED_SMS_SETTINGS}
+        return data
 
     @model_validator(mode="after")
     def ordered(self) -> "SmsPolicyInput":
         if self.heartbeat_stale_seconds >= self.heartbeat_offline_seconds:
             raise ValueError("Offline threshold must follow stale threshold")
-        if self.unmatched_min_rial > self.unmatched_max_rial:
-            raise ValueError("Invalid notification range")
         return self
+
+
+RETIRED_SMS_SETTINGS = frozenset(
+    {"unmatched_min_rial", "unmatched_max_rial", "recent_attempt_seconds"}
+)
+# Phone connectivity thresholds are not edited in the Admin: a new policy version keeps the
+# current values (initially the defaults above).
+AUTOMATIC_SMS_SETTINGS = ("heartbeat_stale_seconds", "heartbeat_offline_seconds")
 
 
 def pipeline_lock(session: Session) -> None:
@@ -116,6 +127,7 @@ def publish_sms_policy(session: Session, actor: AuthenticatedAdmin, data: SmsPol
         current.is_current = False
         session.flush()
     previous = SmsPolicyInput.model_validate(current.settings) if current else SmsPolicyInput()
+    data = data.model_copy(update={key: getattr(previous, key) for key in AUTOMATIC_SMS_SETTINGS})
     row = SmsPolicy(settings=data.model_dump())
     session.add(row)
     session.flush()

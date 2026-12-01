@@ -183,11 +183,6 @@ TEMPLATES: dict[str, Template] = {
         frozenset({"customer_name", "title", "reason"}),
         mandatory=True,
     ),
-    "transfer_received": Template(
-        "💰 مبلغ {amount} تومان از کاربر دیگری به کیف پول نقدی شما منتقل شد.",
-        frozenset({"customer_name", "amount"}),
-        mandatory=True,
-    ),
     "service_deleted": Template(
         "🗑 سرویس «{service}» به‌طور کامل حذف شد و دیگر قابل استفاده نیست.",
         frozenset({"customer_name", "service"}),
@@ -208,11 +203,24 @@ class TemplateOverride(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=1500)
 
 
+# Templates of removed features (wallet transfers).
+RETIRED = ("transfer_received",)
+
+
 class NotificationConfiguration(BaseModel):
     """Admin-editable copy; placeholders are limited to each event's safe variables."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     templates: dict[str, TemplateOverride] = Field(default_factory=dict, max_length=64)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_retired(cls, data: object) -> object:
+        # Stored versions may still hold overrides of templates of removed features.
+        if isinstance(data, dict) and isinstance(data.get("templates"), dict):
+            templates = {k: v for k, v in data["templates"].items() if k not in RETIRED}
+            return {**data, "templates": templates}
+        return data
 
     @model_validator(mode="after")
     def valid(self) -> "NotificationConfiguration":

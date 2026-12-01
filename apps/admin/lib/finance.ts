@@ -167,13 +167,8 @@ export function buildDecision(form: DecisionForm, expectedRial: number): Built<R
 
 export interface PaymentPolicyForm {
   windowMinutes: string; smsGraceMinutes: string; lateWindowMinutes: string;
-  initialUplift: string; step: string; maxUplift: string; receiptMb: string;
-  types: string[];
+  initialUplift: string; step: string; maxUplift: string;
 }
-
-// New receipt uploads accept images only (owner decision 2026-11-01, spec §4.5); the backend
-// refuses PDF in new policy versions, while stored PDF receipts stay viewable.
-export const RECEIPT_TYPES = ["image/jpeg", "image/png"];
 
 export const MAX_UPLIFT_TOMAN = 1_500;
 
@@ -189,16 +184,11 @@ export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string
   // Owner hard ceiling (backend and database enforce it too): rejected, never clamped.
   if (Math.max(initial, step, max) > MAX_UPLIFT_TOMAN) return fail("افزایش یکتای مبلغ حداکثر 1,500 تومان است؛ مقدار بزرگ‌تر پذیرفته نمی‌شود.");
   if (max < initial) return fail("سقف افزایش باید حداقل برابر افزایش اولیه باشد.");
-  const mb = positiveInt(form.receiptMb, 1024);
-  if (mb === null) return fail("حداکثر حجم رسید معتبر نیست.");
-  const types = RECEIPT_TYPES.filter((type) => form.types.includes(type));
-  if (!types.length) return fail("حداقل یک نوع فایل رسید لازم است.");
   return {
     ok: true,
     payload: {
       window_seconds: window * 60, sms_grace_seconds: grace * 60, late_window_seconds: late * 60,
       initial_uplift_toman: initial, step_toman: step, max_uplift_toman: max,
-      receipt_max_bytes: mb * 1_000_000, receipt_content_types: types,
     },
   };
 }
@@ -257,8 +247,11 @@ export interface WalletForm {
   amount: string; reason: string; source: "manual" | "campaign" | "compensation"; expiresAt: string;
 }
 
+// Owner decision (spec §6.6): a grant needs no reason (a fixed one is audited); zeroing still does.
+export const GRANT_REASON = "شارژ دستی کیف پول توسط مدیر";
+
 export function buildWalletAdjustment(userId: string, form: WalletForm): Built<Record<string, unknown>> {
-  const reason = form.reason.trim();
+  const reason = form.reason.trim() || (form.action.endsWith("grant") ? GRANT_REASON : "");
   if (!reason) return fail("دلیل لازم است.");
   if (reason.length > 1000) return fail("دلیل طولانی است.");
   const payload: Record<string, unknown> = { user_id: userId, action: form.action, reason, source: form.source };

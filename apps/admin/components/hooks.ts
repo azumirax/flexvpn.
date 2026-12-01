@@ -120,7 +120,8 @@ export function usePersistedState<T>(
       } catch {
         // ignore
       }
-      window.history.replaceState(window.history.state, "", window.location.pathname);
+      // Keep the hash: it names the section of a merged page (components/sections.tsx).
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.hash);
     }
     if (next !== null) setValue(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- initial is a constant default

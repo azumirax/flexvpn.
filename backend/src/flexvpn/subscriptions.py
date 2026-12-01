@@ -5,11 +5,11 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin, require_admin_scope
+from flexvpn.admin_sessions import AdminActor, require_admin_scope
 from flexvpn.audit import AuditAction, AuditTarget
 from flexvpn.models import (
     ManualService,
@@ -24,12 +24,10 @@ from flexvpn.models import (
     SubscriptionEvent,
     SubscriptionRestriction,
     SubscriptionTerm,
-    TrialGrant,
-    TrialPolicy,
     UsageSnapshot,
     User,
 )
-from flexvpn.provider_config import audit, authorize, enabled_group, resolve_mapping
+from flexvpn.provider_config import audit, enabled_group, resolve_mapping
 from flexvpn.providers.base import (
     VerifiedFirstConnection,
     VerifiedOperationSuccess,
@@ -283,60 +281,6 @@ def prepare_paid_subscription(
         product_version_id=version.id,
         mapping_id=mapping.id,
     )
-
-
-def issue_trial(
-    session: Session,
-    actor: AuthenticatedAdmin,
-    *,
-    user_id: UUID,
-    policy_id: UUID,
-    group_id: UUID,
-    source_ref: UUID,
-) -> TrialGrant:
-    """User-row lock serializes all policies/requests; allowances count lifetime grants."""
-    authorize(session, actor, PermissionCode.TRIALS_MANAGE)
-    _user(session, user_id)
-    policy = session.scalar(
-        select(TrialPolicy)
-        .where(TrialPolicy.id == policy_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if policy is None or not policy.enabled:
-        raise ValueError("Enabled trial policy required")
-    number = (
-        session.scalar(
-            select(func.max(TrialGrant.issuance_number)).where(TrialGrant.user_id == user_id)
-        )
-        or 0
-    ) + 1
-    if number > policy.max_per_user:
-        raise ValueError("Trial issuance allowance exhausted")
-    subscription = _create_grant(
-        session,
-        user_id=user_id,
-        kind=SubscriptionKind.TRIAL,
-        group_id=group_id,
-        traffic_bytes=policy.traffic_bytes,
-        duration_days=policy.duration_days,
-        source_ref=source_ref,
-    )
-    grant = TrialGrant(
-        user_id=user_id,
-        policy_id=policy.id,
-        policy_version=policy.version_number,
-        traffic_bytes=policy.traffic_bytes,
-        duration_days=policy.duration_days,
-        max_per_user=policy.max_per_user,
-        issuance_number=number,
-        source_ref=source_ref,
-        subscription_id=subscription.id,
-    )
-    session.add(grant)
-    session.flush()
-    audit(session, actor, AuditAction.TRIAL_ISSUED, AuditTarget.TRIAL_GRANT, grant.id)
-    return grant
 
 
 def calculate_renewal(

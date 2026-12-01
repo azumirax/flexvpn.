@@ -911,7 +911,7 @@ def execute(
                     "resets a database password. Restore instance.env from a backup."
                 )
             values["FLEXVPN_DB_PASSWORD"] = config.generate_password()
-        values.setdefault("FLEXVPN_PROVIDER_MUTATIONS_ENABLED", "0")
+        values.setdefault("FLEXVPN_PROVIDER_MUTATIONS_ENABLED", "auto")
         values.setdefault("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS", "600")
         if answers.pasarguard_origin:
             values["PASARGUARD_E2_TEST_PANEL_ORIGIN"] = answers.pasarguard_origin

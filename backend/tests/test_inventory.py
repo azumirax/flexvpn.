@@ -202,21 +202,15 @@ def test_history_and_counter_guards(engine, data, phase2_owner):
 
 @pytest.mark.parametrize("counted", [False, True])
 def test_gift_renewal_counting(engine, data, phase2_owner, counted):
-    from gift_helpers import renewal_confirmation
+    from gift_helpers import earlier_renewal_gift
     from test_gifts import delivered
-
-    from flexvpn import gifts
 
     with Session(engine) as s, s.begin():
         _, sub = delivered(s, phase2_owner, data)
         configure(s, phase2_owner, data, count_renewals=counted)
         credit(s, data, cash=500001)
-        gift = gifts.create_gift_order(
-            s,
-            data.actor,
-            key="gift-renew",
-            product_id=data.product_id,
-            confirmation=renewal_confirmation(s, data.actor, sub),
+        gift = earlier_renewal_gift(
+            s, data.actor, sub, key="gift-renew", product_id=data.product_id
         )
         orders.reserve_funding(
             s,

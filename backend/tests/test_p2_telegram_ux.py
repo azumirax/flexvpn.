@@ -445,22 +445,6 @@ def test_notification_sender_does_not_blame_premium_for_unrelated_errors():
 # -- every callback is answered exactly once ---------------------------------------------
 
 
-def test_stale_ticket_alert_is_the_only_answer(monkeypatch):
-    from flexvpn.support import StaleTicket
-    from flexvpn.telegram_bot.callbacks import callback as cb
-    from flexvpn.telegram_bot.routers import admin_panel
-
-    async def refreshed(event, *_args):
-        await ui.edit_or_send(event, "<b>تیکت</b>", None)  # the real renderer and its ack
-
-    monkeypatch.setattr(admin_panel, "show_admin_ticket", refreshed)
-    domain = SimpleNamespace(admin_ticket_action=MagicMock(side_effect=StaleTicket()))
-    event = callback(message(photo=False), "stale-1")
-    event.data = cb("adm-tx", uuid4(), 3, "close")
-    run(admin_panel.ticket_action(event, ACTOR, domain))
-    event.answer.assert_awaited_once_with(admin_panel.STALE, show_alert=True)
-
-
 def test_confirmed_admin_action_toast_is_the_only_answer(monkeypatch):
     from flexvpn.telegram_bot.routers import admin_quick
 
@@ -528,7 +512,9 @@ def test_destructive_and_confirming_actions_use_matching_colours(monkeypatch):
         service=MagicMock(return_value=SimpleNamespace(label="خانه")),
         deletion_preview=MagicMock(return_value=SimpleNamespace(gifted=False)),
     )
-    event = SimpleNamespace(data=f"svc-del:{services.pack_uuid(sub_id)}", answer=AsyncMock())
+    from flexvpn.telegram_bot.callbacks import pack_uuid
+
+    event = SimpleNamespace(data=f"svc-del:{pack_uuid(sub_id)}", answer=AsyncMock())
     run(services.service_delete_confirm(event, object(), ACTOR, domain))
     buttons = _markup_buttons(rendered.await_args.args[2])
     assert buttons[0].style == "danger" and buttons[0].callback_data.startswith("svc-del-ok:")
@@ -645,54 +631,7 @@ def test_rich_from_a_photo_screen_replaces_and_retires_the_photo():
     home.answer.assert_not_awaited()
 
 
-def test_rich_and_classic_commands_switch_and_recover(monkeypatch):
-    from flexvpn.telegram_bot.routers import start
-
-    stored: list[bool] = []
-
-    async def remember(_engine, _user, _telegram, rich):
-        stored.append(rich)
-
-    monkeypatch.setattr(modes, "set", remember)
-    domain = SimpleNamespace(engine=None)
-    command = MagicMock(spec=Message)
-    command.from_user = SimpleNamespace(id=55)
-    command.chat = SimpleNamespace(id=55)
-    command.answer_rich = AsyncMock(return_value=SimpleNamespace(message_id=8))
-    command.answer = AsyncMock(return_value=SimpleNamespace(message_id=9))
-    run(start.rich_on(command, ACTOR, domain))
-    assert stored == [True] and command.answer_rich.await_count == 1
-    command.answer.assert_not_awaited()
-    # Telegram rejects Rich: the customer is told and stays classic.
-    command.answer_rich = AsyncMock(side_effect=bad("RICH_MESSAGE_INVALID"))
-    run(start.rich_on(command, ACTOR, domain))
-    assert stored[-2:] == [True, False] and "در دسترس نیست" in command.answer.await_args.args[0]
-    run(start.rich_off(command, ACTOR, domain))
-    assert stored[-1] is False and "کلاسیک" in command.answer.await_args.args[0]
-
-
-def test_presentation_mode_is_persisted_classic_by_default(engine):
-    from sqlalchemy.orm import Session
-
-    from flexvpn.identity import link_telegram_identity
-
-    with Session(engine) as session, session.begin():
-        user_id = link_telegram_identity(session, telegram_id=880001).user_id
-    presentation = p.Presentation(engine, user_id, 880001)
-    assert run(presentation.rich()) is False
-
-    async def switch():
-        await modes.set(engine, user_id, 880001, True)
-        modes.clear()  # force a database read
-        assert await presentation.rich() is True
-        await modes.set(engine, user_id, 880001, False)
-        modes.clear()
-        assert await presentation.rich() is False
-
-    run(switch())
-
-
-def test_account_screen_offers_the_rich_toggle_and_shows_grouped_statistics(monkeypatch):
+def test_account_screen_shows_grouped_statistics_without_a_mode_toggle(monkeypatch):
     from flexvpn.customer_wallet import AccountSummary
     from flexvpn.telegram_bot.routers import customer
 
@@ -708,12 +647,12 @@ def test_account_screen_offers_the_rich_toggle_and_shows_grouped_statistics(monk
     event = SimpleNamespace(data="menu:account", answer=AsyncMock())
     run(customer.account_screen(event, ACTOR, domain))
     text, markup = rendered.await_args.args[1], rendered.await_args.args[2]
-    assert rendered.await_args.kwargs["rich"] is None  # classic by default
+    assert rendered.await_args.kwargs["rich"] is None  # no presentation: classic
     for section in ("سرویس‌ها", "آمار"):
         assert section in text
     assert "<code>42</code>" in text and "123,456 تومان" in text
     buttons = _markup_buttons(markup)
-    assert "pref:rich" in [b.callback_data for b in buttons]
+    assert not any((b.callback_data or "").startswith("pref:") for b in buttons)
     # Stage 5.5 (#86, owner clarification): the ID itself is the copy button, no «کپی» label.
     copy = [b for b in buttons if b.copy_text]
     assert len(copy) == 1 and copy[0].copy_text.text == "42" and copy[0].text.endswith("42")

@@ -15,6 +15,8 @@ import { cardNumber, DESTINATION_KIND, PARSER_KEYS, PARSER_MODE, SMS_READINESS }
 import { dateTime, label } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
 import { ARCHIVE_FILTERS, archiveQuery, matchesArchiveFilter, reasonProblem, type ArchiveFilter } from "../../lib/removal";
+import BankIcons from "../../components/pages/bank-icons";
+import { Sections, useSection } from "../../components/sections";
 
 const n = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
 
@@ -333,7 +335,7 @@ function ReplaceCard({ bank, banks, destination, onDone, onCancel }: { bank: Ban
   );
 }
 
-export default function Banks() {
+function BankList() {
   const can = useCan();
   const [filter, setFilter] = usePersistedState<ArchiveFilter>("banks-archive", "current");
   const { status, data, reload } = useLoad<BankRow[]>(`/api/admin/payments/banks${archiveQuery(filter)}`);
@@ -503,5 +505,18 @@ export default function Banks() {
         ) : null}
       </LoadGate>
     </>
+  );
+}
+
+export default function BanksPage() {
+  const can = useCan();
+  const allowed = useSection();
+  return (
+    <Sections
+      sections={[
+        { key: "banks", title: "بانک‌ها و کارت‌ها", allowed: can("payments.manage"), render: () => <BankList /> },
+        { key: "icons", title: "آیکون بانک‌ها", allowed: allowed("/bank-icons"), render: () => <BankIcons /> },
+      ]}
+    />
   );
 }

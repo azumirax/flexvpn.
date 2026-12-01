@@ -14,9 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_admin_core import key
 from test_issue93_brand_guard import _offer, _trial
+from test_p5_part3_labels import legacy_rename
 from test_phase4a_bot import phase_data  # noqa: F401
 
-from flexvpn import catalog, service_labels, test_offers
+from flexvpn import catalog, test_offers
 from flexvpn.models import Product, ProvisioningProfile, TestOfferVersion
 from flexvpn.telegram_bot.dashboard import customer_title
 
@@ -57,11 +58,8 @@ def test_plan_and_test_offer_names_are_exact_and_follow_admin_renames(
         original = s.get(Product, phase_data.product_id).name
     assert domain.service(actor, first).label == original
     assert domain.service(actor, second).label == f"{original}-2"  # owner decision A suffix
-    # The customer names the second service; the plan name stays the Admin's.
-    with Session(engine) as s, s.begin():
-        proposal = service_labels.propose_label(s, actor, second, "خانه")
-    with Session(engine) as s, s.begin():
-        service_labels.confirm_label(s, actor, proposal.id)
+    # A name the customer chose earlier stays; the plan name stays the Admin's.
+    legacy_rename(engine, actor.user_id, second, "خانه")
     renamed = "پلن طلایی ۳۰ روزه"
     with Session(engine) as s, s.begin():
         catalog.update_product(

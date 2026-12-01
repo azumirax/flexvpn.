@@ -19,6 +19,7 @@ from flexvpn.models import (
     Admin,
     AutoRenewAttempt,
     GiftConfirmation,
+    Installation,
     PaymentAttempt,
     PaymentReceipt,
     PaymentReview,
@@ -35,7 +36,6 @@ from flexvpn.models import (
     TelegramIdentity,
     User,
     WalletTopup,
-    WalletTransfer,
 )
 from flexvpn.notification_templates import TEMPLATES, NotificationConfiguration
 from flexvpn.outbox import Claim
@@ -67,7 +67,7 @@ REFUND_STATUS = {
 }
 
 
-Button = tuple[str, str, Literal["callback", "url"]]
+Button = tuple[str, str, Literal["callback", "url", "web_app"]]
 # A callback button with an explicit Telegram style (default for callbacks: primary).
 StyledButton = tuple[str, str, Literal["callback"], Literal["primary", "success", "danger"]]
 Keyboard = list[list[Button | StyledButton]]
@@ -661,20 +661,10 @@ def _review_completed(session: Session, claim: Claim) -> Resolved:
     return payer(session, attempt), "payment_rejected", context
 
 
-def _transfer_received(session: Session, claim: Claim) -> Resolved:
-    transfer = session.get(WalletTransfer, claim.aggregate_id)
-    if transfer is None or transfer.reversed_at is not None:
-        return None
-    context = Context({"amount": toman(transfer.amount_rial)})
-    context.buttons.append([("کیف پول", "menu:wallet", "callback")])
-    return transfer.recipient_user_id, "transfer_received", context
-
-
 CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     "customer.topup_credited": _topup_credited,
     "customer.cash_credited": _cash_credited,
     "customer.credit_reconciled": _credit_reconciled,
-    "customer.transfer_received": _transfer_received,
     "payment.review_completed": _review_completed,
     "customer.order_paid": _order_paid,
     "customer.service_ready": _service_ready,
@@ -969,9 +959,11 @@ def _ticket_text(session: Session, claim: Claim) -> str | None:
 def _ticket_buttons(
     session: Session, claim: Claim, admin_id: UUID
 ) -> list[list[Button | StyledButton]]:
-    from flexvpn.telegram_bot.callbacks import callback
-
-    return [[("باز کردن تیکت", callback("adm-tk", claim.aggregate_id), "callback")]]
+    """Tickets are answered in the web Admin; the alert opens the ticket there."""
+    origin = session.scalar(select(Installation.admin_url))
+    if not origin:
+        return []
+    return [[("باز کردن تیکت", f"{origin}/support/{claim.aggregate_id}", "web_app")]]
 
 
 def _category(value: str) -> str:

@@ -5,11 +5,11 @@ Status: OWNER-APPROVED DESIGN AND IMPLEMENTATION CONTRACT — v1.0, 2026-10-11.
 > **Update 2026-11-01.** The visual-identity clauses of §1–§2 (light London Blue, palette, glass
 > surfaces) are superseded by
 > [FLEXVPN_SPEC §1.2](../FLEXVPN_SPEC.md#12-owner-amendment-2026-11-01-visual-identity-redesign).
-> The redesign follows [UI_REDESIGN_BRIEF_20261101.md](UI_REDESIGN_BRIEF_20261101.md) and, after
+> The redesign follows [UI_REDESIGN_BRIEF_20261101.md](archive/UI_REDESIGN_BRIEF_20261101.md) and, after
 > the owner approves a direction, `DESIGN.md`. Until then the current implementation stays. The
 > product, authority, security, mobile and verification rules in this plan are unchanged.
 
-This is the persistent cross-task contract for EXACTLY TWO implementation prompts. It records the approved requirements for the Admin UI transformation, Phase 5-B2B communications, non-negotiable prior FlexVPN decisions, deferred work, and verification. It does not override actual authoritative backend contracts or grant permission to invent product policy. Every Claude Code task MUST read this entire file BEFORE editing any code; cross-check it with AGENTS.md, FLEXVPN_SPEC.md, docs/ARCHITECTURE.md, docs/IMPLEMENTATION_STATUS.md, docs/REQUIREMENTS_TRACEABILITY.md, docs/PHASE4B_CHECKPOINT.md, docs/PHASE5B1_CHECKPOINT.md, docs/PHASE5B2A_CHECKPOINT.md and docs/ADMIN_SETTINGS_REGISTER.md. On conflicts or missing hard business decisions, preserve current behavior and report the question; do not guess.
+This is the persistent cross-task contract for EXACTLY TWO implementation prompts. It records the approved requirements for the Admin UI transformation, Phase 5-B2B communications, non-negotiable prior FlexVPN decisions, deferred work, and verification. It does not override actual authoritative backend contracts or grant permission to invent product policy. Every Claude Code task MUST read this entire file BEFORE editing any code; cross-check it with AGENTS.md, FLEXVPN_SPEC.md, docs/ARCHITECTURE.md, docs/IMPLEMENTATION_STATUS.md, docs/REQUIREMENTS_TRACEABILITY.md, docs/archive/PHASE4B_CHECKPOINT.md, docs/archive/PHASE5B1_CHECKPOINT.md, docs/archive/PHASE5B2A_CHECKPOINT.md and docs/ADMIN_SETTINGS_REGISTER.md. On conflicts or missing hard business decisions, preserve current behavior and report the question; do not guess.
 
 ## 0. Repository baseline, stages and handoff
 
@@ -121,7 +121,7 @@ Every task: inspect current source and specs; write clear before/after scope inv
 
 Browser-based visual check at least 320/360/375/390/430/768/1280/1440 where available. Real Chromium/Playwright screenshots/interactions, not only TypeScript build; if browser not available, explicitly report it. At minimum test home, search, customer, order/payment/finance/wallet/reseller screens in TASK 1; Support Inbox/ticket, broadcasts, notification Studio and affected existing screens in TASK 2. No horizontal scroll, safe areas and keyboard correctness, no dead controls, clear handling of unauthorised/stale/error/loading/empty states. Prefer mobile as acceptance gate.
 
-Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and docs/PHASE5B2B_CHECKPOINT.md (TASK 2). Update current implementation status, traceability, architecture and ADMIN_SETTINGS_REGISTER where materially changed. Change this master plan progress ONLY for completed verified features; note source, real tests, missing pieces and deferrals. Preserve historic checkpoints and future-owner questions. Do not confuse verified-local with deployed/live tested.
+Per-task checkpoint documents: docs/archive/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and docs/archive/PHASE5B2B_CHECKPOINT.md (TASK 2). Update current implementation status, traceability, architecture and ADMIN_SETTINGS_REGISTER where materially changed. Change this master plan progress ONLY for completed verified features; note source, real tests, missing pieces and deferrals. Preserve historic checkpoints and future-owner questions. Do not confuse verified-local with deployed/live tested.
 
 ### Progress matrix (initial state)
 
@@ -141,7 +141,7 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 | Cross-task mobile regression/security checks | TASK 2 | All 40 TASK 1 routes + 7 B2B routes at 8 widths × Light/Dark (Chromium); WebKit and real devices not available |
 | B3 advanced BI/backup/content and Phase 6 customer UI polish | Later phases | Deferred, explicitly retained |
 
-### TASK 1 progress — 2026-10-11 (`docs/PHASE5_FLEX_OS_CHECKPOINT.md`)
+### TASK 1 progress — 2026-10-11 (`docs/archive/PHASE5_FLEX_OS_CHECKPOINT.md`)
 
 - Base `origin/main` 1361a46; branch `feat/phase5-flex-os-foundation`; no PR/merge/deploy.
 - Implemented: Flex OS tokens and shared components; workspace navigation (support workspace
@@ -171,7 +171,7 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 - Verification and limits are recorded in the checkpoint (Chromium emulation only; WebKit, real
   Android/iOS and real Telegram clients not tested). TASK 2 scope and all deferrals unchanged.
 
-### Telegram Admin Quick Operations — 2026-10-11 (`docs/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md`)
+### Telegram Admin Quick Operations — 2026-10-11 (`docs/archive/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md`)
 
 - Separate owner-requested task after TASK 1 (PR #24 merged), branch
   `feat/telegram-admin-quick-operations` from `116ac44`; replaces the standalone free-service
@@ -185,7 +185,7 @@ Per-task checkpoint documents: docs/PHASE5_FLEX_OS_CHECKPOINT.md (TASK 1) and do
 - Verified locally with real PostgreSQL and fake Telegram transport; real Telegram clients and live
   PasarGuard not exercised. Owner questions Q-T1–Q-T3 recorded in the checkpoint.
 
-### TASK 2 progress — 2026-10-11 (`docs/PHASE5B2B_CHECKPOINT.md`)
+### TASK 2 progress — 2026-10-11 (`docs/archive/PHASE5B2B_CHECKPOINT.md`)
 
 - Base `origin/main` 3ff1452 (PR #24 + PR #25 merged, CI #120 green); branch
   `feat/phase5-b2b-communications`; no migration, no new permission code; no PR/merge/deploy.

@@ -744,7 +744,7 @@ def test_unmatched_credit_notification_filter(
         publish_sms_policy(
             session,
             phase2_owner.principal,
-            SmsPolicyInput(unmatched_min_rial=1000, unmatched_max_rial=2000),
+            SmsPolicyInput(),
         )
     if related:
         _, view = new_attempt(engine, data, monkeypatch)

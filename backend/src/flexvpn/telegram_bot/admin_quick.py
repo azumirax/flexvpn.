@@ -33,6 +33,7 @@ from flexvpn.admin_sessions import (
     require_admin_scope,
     telegram_admin,
 )
+from flexvpn.business_reports import Dashboard, dashboard
 from flexvpn.finance_admin_api import fulfillment_condition, wallet_view
 from flexvpn.gifts import recipient_available
 from flexvpn.identity import VerifiedCustomerPrincipal
@@ -1099,25 +1100,6 @@ class AdminQuickMixin:
             row.consumed if row else 0,
         )
 
-    def plan_stock(self, actor: VerifiedCustomerPrincipal) -> list[StockLine]:
-        with Session(self.engine) as session, session.begin():
-            require_admin_permission(
-                session, self._admin(session, actor), PermissionCode.INVENTORY_READ
-            )
-            rows = session.execute(
-                select(Product, ProductCategory.name)
-                .join(ProductCategory, ProductCategory.id == Product.category_id)
-                .where(Product.state == "available", ProductCategory.state == "available")
-                .order_by(ProductCategory.name, Product.name, Product.id)
-                .limit(30)
-            ).tuples()
-            lines = [self._stock_line(session, product, category) for product, category in rows]
-            # Tracked plans that are sold out or nearly so come first.
-            return sorted(
-                lines,
-                key=lambda item: (not item.tracked, item.available if item.tracked else 0),
-            )
-
     # ------------------------------------------------------------------ free manual services
 
     def free_preview(
@@ -1238,6 +1220,14 @@ class AdminQuickMixin:
             except Exception:  # noqa: BLE001 - shown as unavailable, never as healthy
                 readiness = None
         return overview, readiness
+
+    def sales_summary(self, actor: VerifiedCustomerPrincipal) -> Dashboard:
+        """The business dashboard behind «گزارش فروش» (same permission as the web Admin)."""
+        with Session(self.engine) as session, session.begin():
+            require_admin_permission(
+                session, self._admin(session, actor), PermissionCode.BUSINESS_DASHBOARD_READ
+            )
+            return dashboard(session)
 
     def pending_review_count(self, actor: VerifiedCustomerPrincipal) -> int | None:
         with Session(self.engine) as session:

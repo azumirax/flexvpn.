@@ -6,8 +6,6 @@ from uuid import UUID
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.fsm.context import FSMContext
-from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardMarkup, Message
 from pydantic import SecretStr
 
@@ -16,12 +14,11 @@ from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.orders import LegacyRenewalClosed, RenewalGroupUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
-from flexvpn.service_labels import LabelSuperseded
 from flexvpn.service_lifecycle import LINK_STATES, TIMELINE_LABELS, ServiceBusy, qr_png
 from flexvpn.service_refresh import RefreshStatus, RefreshThrottled
 from flexvpn.telegram_bot import presentation as p
 from flexvpn.telegram_bot.callbacks import callback as cb
-from flexvpn.telegram_bot.callbacks import new_nonce, pack_uuid, unpack_uuid
+from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid
 from flexvpn.telegram_bot.domain import AutoRenewView, BotDomain, ServiceView
 from flexvpn.telegram_bot.formatting import bytes_text, clock, expiry_text, jalali
 from flexvpn.telegram_bot.guides import (
@@ -46,7 +43,6 @@ from flexvpn.telegram_bot.ui import (
     answer,
     background,
     button,
-    discard_input,
     edit_or_send,
     keyboard,
     money_toman,
@@ -58,10 +54,6 @@ from flexvpn.telegram_bot.ui import reply as routine
 router = Router(name="services")
 BUSY = "این سرویس یک سفارش یا عملیات در جریان دارد؛ پس از تکمیل یا لغو آن دوباره تلاش کنید."
 __all__ = ["builtin_guide_text"]
-
-
-class RenameService(StatesGroup):
-    waiting_label = State()
 
 
 STATE_LABELS = {
@@ -221,13 +213,11 @@ def _service_markup(service: ServiceView, page: int) -> InlineKeyboardMarkup:
 
 
 def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
-    """«تنظیمات سرویس»: every former detail action, nothing removed. Auto-renew and renewal gift
-    codes are not offered for a legacy service (auto-renew stays reachable while it is on, so
-    the customer can still turn it off)."""
+    """«تنظیمات سرویس». Auto-renew is not offered for a legacy service (it stays reachable while
+    it is on, so the customer can still turn it off)."""
     renewable = service.kind == "paid" and not service.renewal_closed
     rows = [
         [
-            button("تغییر نام", callback_data=cb("label", service.id), icon="edit"),
             button("تغییر لینک", callback_data=cb("svc-rot", service.id), icon="security"),
         ],
     ]
@@ -235,8 +225,6 @@ def _settings_markup(service: ServiceView) -> InlineKeyboardMarkup:
     if renewable or (service.kind == "paid" and service.auto_renew_enabled):
         history.append(button("تمدید خودکار", callback_data=cb("auto", service.id), icon="auto"))
     rows.append(history)
-    if renewable:
-        rows.append([button("کد تمدید هدیه", callback_data=cb("gcode", service.id), icon="gift")])
     rows.append(
         [button("حذف سرویس", callback_data=cb("svc-del", service.id), style="danger", icon="trash")]
     )
@@ -562,119 +550,6 @@ async def service_settings(
     await edit_or_send(callback, content.html(), _settings_markup(service))
 
 
-def _rename_retry_markup(subscription_id: UUID) -> InlineKeyboardMarkup:
-    return keyboard(add_navigation([], Navigation(3, cb("svc-set", subscription_id))))
-
-
-@router.callback_query(F.data.startswith("label:"))
-async def label_start(callback: CallbackQuery, state: FSMContext) -> None:
-    try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-    except ValueError:
-        await answer(callback, "درخواست نامعتبر است.", show_alert=True)
-        return
-    await state.set_state(RenameService.waiting_label)
-    await state.update_data(label_subscription=pack_uuid(subscription_id))
-    text = p.screen(
-        p.Title("edit", "تغییر نام سرویس"),
-        p.line("یک نام کوتاه فارسی یا ایموجی‌دار برای سرویس بفرستید."),
-        p.note("برای انصراف «بازگشت» را بزنید یا /cancel بفرستید."),
-    ).html()
-    await edit_or_send(callback, text, _rename_retry_markup(subscription_id))
-
-
-@router.message(RenameService.waiting_label)
-async def label_proposal(
-    message: Message,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    data = await state.get_data()
-    try:
-        subscription_id = unpack_uuid(str(data.get("label_subscription", "")))
-    except ValueError:
-        await state.clear()
-        await routine(
-            message,
-            f"{p.icon('warning')} این مرحله منقضی شده است؛ از منوی سرویس دوباره شروع کنید.",
-            reply_markup=keyboard(add_navigation([], Navigation(1, "nav:home"))),
-        )
-        return
-    try:
-        proposal = await asyncio.to_thread(
-            bot_domain.propose_service_label,
-            customer,
-            subscription_id,
-            message.text or "",
-        )
-    except (ValueError, LookupError, PermissionError):
-        await routine(
-            message,
-            f"{p.icon('warning')} این نام قابل استفاده نیست؛ یک نام کوتاه دیگر بفرستید.",
-            reply_markup=_rename_retry_markup(subscription_id),
-        )
-        return
-    text = p.screen(
-        p.Title("edit", "نام جدید سرویس"),
-        p.line("این نام قبلاً استفاده شده است؛ پیشنهاد ما:") if proposal.adjusted else None,
-        p.fields(p.Field("نام", proposal.proposed, "service")),
-        p.note("می‌توانید به‌جای تأیید، نام دیگری بفرستید."),
-    ).html()
-    rows = [
-        [
-            button(
-                "تأیید نام",
-                callback_data=cb("label-ok", proposal.id),
-                style="success",
-                icon="success",
-            )
-        ]
-    ]
-    # A fresh screen disarms the previous prompt or proposal keyboard (P5-X12/U13).
-    await edit_or_send(
-        message,
-        text,
-        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
-    )
-    discard_input(message)
-
-
-@router.callback_query(F.data.startswith("label-ok:"))
-async def label_confirm(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    state: FSMContext,
-) -> None:
-    try:
-        proposal_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        result = await asyncio.to_thread(bot_domain.confirm_service_label, customer, proposal_id)
-    except LabelSuperseded:
-        await answer(
-            callback, "پیشنهاد جدیدتری ثبت شده است؛ آخرین پیشنهاد را تأیید کنید.", show_alert=True
-        )
-        return
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این پیشنهاد دیگر معتبر نیست؛ دوباره نام بفرستید.", show_alert=True)
-        return
-    await state.clear()
-    lead: p.Block
-    if result.replayed and result.service.label != result.applied:
-        notice = "این تغییر قبلاً انجام شده بود."
-        lead = p.note(f"این تغییر قبلاً انجام شده بود؛ نام فعلی سرویس «{result.service.label}» است.")
-    else:
-        # A first confirmation and its replay (double tap, redelivery) read the same.
-        notice = RENAMED
-        lead = p.line(p.Emoji("success"), " ", p.Bold(RENAMED))
-    await _show_service(
-        callback, bot_domain, customer, pack_uuid(result.service.id), notice=notice, lead=lead
-    )
-
-
-RENAMED = "نام سرویس تغییر کرد."
-
-
 async def _legacy_renewal(
     callback: CallbackQuery, subscription_id: UUID, error: LegacyRenewalClosed
 ) -> None:
@@ -689,45 +564,40 @@ async def _legacy_renewal(
 
 
 @router.callback_query(F.data.startswith("renew:"))
-async def renewal_durations(
+async def renewal_plans(
     callback: CallbackQuery,
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
 ) -> None:
+    """«تمدید»: every plan of this service's Group on one screen (shortest first)."""
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
+        plans = await asyncio.to_thread(bot_domain.renewal_plans, customer, subscription_id)
     except LegacyRenewalClosed as error:
         await _legacy_renewal(callback, subscription_id, error)
         return
     except (ValueError, LookupError, PermissionError):
         await answer(callback, "تمدید این سرویس در دسترس نیست.", show_alert=True)
         return
-    if len(durations) == 1:
-        # Exactly one renewal duration for this service: its plans directly.
-        await _renewal_plans_screen(
-            callback,
-            customer,
-            bot_domain,
-            subscription_id,
-            durations[0],
-            cb("svc", subscription_id),
-        )
-        return
     rows = [
         [
             button(
-                f"{duration} روز",
-                callback_data=cb("renew-days", subscription_id, duration),
-                icon="time",
+                f"{plan.name} — {plan.duration_days} روز — {money_toman(plan.price_rial)} تومان",
+                callback_data=cb("renew-plan", subscription_id, plan.id),
+                icon="plan",
             )
         ]
-        for duration in durations
+        for plan in plans
     ]
-    text = p.screen(p.Title("renew", "مدت تمدید"), p.line("مدت موردنظر را انتخاب کنید.")).html()
+    text = p.screen(
+        p.Title("renew", "تمدید"),
+        p.line("پلن تمدید را انتخاب کنید.")
+        if plans
+        else p.line("در حال حاضر پلنی برای تمدید این سرویس در دسترس نیست."),
+    ).html()
     await edit_or_send(
         callback, text, keyboard(add_navigation(rows, Navigation(3, cb("svc", subscription_id))))
     )
@@ -755,72 +625,6 @@ def _two_ids(data: str, prefix: str) -> tuple[UUID, UUID]:
     if len(parts) != 3 or parts[0] != prefix:
         raise ValueError("Malformed callback")
     return unpack_uuid(parts[1]), unpack_uuid(parts[2])
-
-
-def _id_and_days(data: str, prefix: str) -> tuple[UUID, int]:
-    parts = data.split(":")
-    if len(parts) != 3 or parts[0] != prefix or not parts[2].isascii() or not parts[2].isdigit():
-        raise ValueError("Malformed callback")
-    days = int(parts[2])
-    if not 1 <= days <= 2**31 - 1:
-        raise ValueError("Malformed callback")
-    return unpack_uuid(parts[1]), days
-
-
-@router.callback_query(F.data.startswith("renew-days:"))
-async def renewal_plans(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    try:
-        subscription_id, duration_days = _id_and_days(callback.data or "", "renew-days")
-        durations = await asyncio.to_thread(bot_domain.renewal_durations, customer, subscription_id)
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
-        return
-    # With a single duration there is no duration screen to go back to.
-    back = cb("svc", subscription_id) if len(durations) == 1 else cb("renew", subscription_id)
-    await _renewal_plans_screen(
-        callback, customer, bot_domain, subscription_id, duration_days, back
-    )
-
-
-async def _renewal_plans_screen(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    subscription_id: UUID,
-    duration_days: int,
-    back: str,
-) -> None:
-    try:
-        plans = await asyncio.to_thread(
-            bot_domain.renewal_plans,
-            customer,
-            subscription_id,
-            duration_days,
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این گزینه دیگر معتبر نیست.", show_alert=True)
-        return
-    rows = [
-        [
-            button(
-                f"{plan.name} — {money_toman(plan.price_rial)} تومان",
-                callback_data=cb("renew-plan", subscription_id, plan.id),
-                icon="plan",
-            )
-        ]
-        for plan in plans
-    ]
-    text = p.screen(
-        p.Title("plan", "انتخاب پلن تمدید"),
-        p.line("پلن موردنظر را انتخاب کنید.")
-        if plans
-        else p.line("در حال حاضر پلنی برای این مدت در دسترس نیست."),
-    ).html()
-    await edit_or_send(callback, text, keyboard(add_navigation(rows, Navigation(4, back))))
 
 
 @router.callback_query(F.data.startswith("renew-plan:"))
@@ -893,10 +697,7 @@ async def renewal_screen(
         keyboard(
             add_navigation(
                 rows,
-                Navigation(
-                    5,
-                    cb("renew-days", subscription_id, preview.plan.duration_days),
-                ),
+                Navigation(4, cb("renew", subscription_id)),
             )
         ),
     )
@@ -1611,68 +1412,3 @@ async def rotation_status(
         await answer(callback, "این سرویس در دسترس نیست.", show_alert=True)
         return
     await _rotation_status(callback, status, subscription_id)
-
-
-@router.callback_query(F.data.startswith("gcode:"))
-async def gift_code_issue(
-    callback: CallbackQuery,
-    bot: Bot,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-) -> None:
-    if not await ensure_current_membership(callback, bot, bot_domain, customer):
-        return
-    try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        issued = await member_call(
-            callback, bot, bot_domain, customer, bot_domain.issue_renewal_code, subscription_id
-        )
-    except LegacyRenewalClosed as error:
-        await _legacy_renewal(callback, subscription_id, error)
-        return
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این سرویس در حال حاضر قابل تمدید نیست.", show_alert=True)
-        return
-    rows = [
-        [
-            button(
-                "لغو این کد",
-                callback_data=cb("gcode-x", subscription_id),
-                style="danger",
-                icon="trash",
-            )
-        ]
-    ]
-    text = p.screen(
-        p.Title("gift", "کد تمدید هدیه"),
-        p.line(p.Code(issued.raw)),
-        p.line("این کد را برای کسی که هزینهٔ تمدید را می‌پردازد بفرستید."),
-        p.note(
-            "کد دسترسی به سرویس یا کانفیگ نمی‌دهد، فقط یک‌بار قابل استفاده است "
-            "و 48 ساعت اعتبار دارد. صدور کد جدید، کد قبلی را باطل می‌کند."
-        ),
-    ).html()
-    await edit_or_send(
-        callback,
-        text,
-        keyboard(add_navigation(rows, Navigation(3, cb("svc-set", subscription_id)))),
-    )
-
-
-@router.callback_query(F.data.startswith("gcode-x:"))
-async def gift_code_revoke(
-    callback: CallbackQuery,
-    customer: VerifiedCustomerPrincipal,
-    bot_domain: BotDomain,
-    bot: Bot | None = None,
-) -> None:
-    try:
-        subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
-        revoked = await member_call(
-            callback, bot, bot_domain, customer, bot_domain.revoke_renewal_code, subscription_id
-        )
-    except (ValueError, LookupError, PermissionError):
-        await answer(callback, "این سرویس دیگر در دسترس نیست.", show_alert=True)
-        return
-    await answer(callback, "کد لغو شد." if revoked else "کد فعالی وجود ندارد.", show_alert=True)
-    await _show_service(callback, bot_domain, customer, pack_uuid(subscription_id))

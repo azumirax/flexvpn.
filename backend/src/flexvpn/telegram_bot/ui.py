@@ -26,6 +26,7 @@ from aiogram.types import (
     InlineKeyboardMarkup,
     InputMediaPhoto,
     Message,
+    ReplyKeyboardRemove,
     WebAppInfo,
 )
 
@@ -101,7 +102,11 @@ def transient(sent: object, category: str = "input_error") -> None:
 
 
 async def reply(
-    message: Message, text: str, reply_markup: Markup = None, *, category: str = "input_error"
+    message: Message,
+    text: str,
+    reply_markup: Markup | ReplyKeyboardRemove = None,
+    *,
+    category: str = "input_error",
 ) -> Message:
     """A short routine reply under a typed step: shown now, removed by the next screen or
     after the short retention window. Never for receipts, money, tickets or alerts."""
@@ -114,6 +119,29 @@ def reset_state() -> None:
     """Forget transient UI state (tests start clean)."""
     for item in (_answered, _superseded, _screens, _versions):
         item.clear()
+
+
+KEYBOARD_PRESS = "keyboard:"
+
+
+def keyboard_press(message: Message, data: str) -> CallbackQuery:
+    """A reply-keyboard press as the callback its inline button sends, so it reaches the same
+    handler through the same identity and permission checks. The screen is sent as a new
+    message (the typed press cannot be edited) and the press is then removed."""
+    assert message.from_user is not None
+    return CallbackQuery(
+        id=f"{KEYBOARD_PRESS}{message.chat.id}:{message.message_id}",
+        from_user=message.from_user,
+        chat_instance=KEYBOARD_PRESS,
+        message=message,
+        data=data,
+    ).as_(message.bot)
+
+
+def _typed(message: Message) -> bool:
+    """A message the user typed (a keyboard press), which the bot cannot edit."""
+    user = getattr(message, "from_user", None)
+    return getattr(user, "is_bot", None) is False
 
 
 def _key(event: object) -> str | None:
@@ -173,6 +201,11 @@ async def answer(
     """Answer a callback exactly once; later calls for the same callback do nothing. True when
     this call's answer reached Telegram."""
     key = _key(event)
+    if key is not None and key.startswith(KEYBOARD_PRESS):
+        # A reply-keyboard press has no callback to answer: a message carries the notice.
+        if text is not None and isinstance(event.message, Message):
+            await event.message.answer(text)
+        return True
     if key is not None:
         if key in _answered:
             return False
@@ -475,7 +508,7 @@ async def send_rich(target: Message, rich: Screen, markup: Markup) -> Message | 
 async def _rich_update(message: Message, rich: Screen, markup: Markup) -> Message | bool | None:
     from flexvpn.telegram_bot.preferences import modes
 
-    if not message.photo:
+    if not message.photo and not _typed(message):
         try:
             return await message.edit_text(rich_message=rich.rich(), reply_markup=markup)
         except TelegramNotFound:
@@ -500,11 +533,12 @@ async def _classic(message: Message, text: str, markup: Markup) -> Message | boo
     async def edit(value: str | None, keys: Markup) -> Message | bool:
         return await message.edit_text(value or "", reply_markup=keys)
 
-    try:
-        return await _premium_safe(edit, text, markup)
-    except TelegramBadRequest as error:
-        if _message_unchanged(error):
-            return message
+    if not _typed(message):
+        try:
+            return await _premium_safe(edit, text, markup)
+        except TelegramBadRequest as error:
+            if _message_unchanged(error):
+                return message
     sent = await _send_text(message, text, markup)
     _retire_soon(message)
     return sent

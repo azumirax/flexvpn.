@@ -172,7 +172,7 @@ E. **Admin workflow**: approve/reject from notification, actor permission global
 - Preserve spec stock policy; structured 409 `plan_sold_out` instead of generic error, clear Persian Admin Web guidance; no auto-credit. Test enabled/disabled/unlimited, renewals, another buyer takes last unit, 2-admin contention, balanced ledger, rollback and restoration after audited restock.
 
 ### BUG-010 Telegram notice
-- *Superseded 2026-11-01 for MANUAL_REVIEW mode by [FLEXVPN_SPEC §4.5](../FLEXVPN_SPEC.md#45-owner-amendment-2026-11-01-manual-verification-receipt-notice-rial-display-sales-and-chat-hygiene): receipt photo with exactly three buttons and one-tap approve/reject. The guarded wizard below stays for SMS_ASSISTED reviews that involve SMS evidence. Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md).*
+- *Superseded 2026-11-01 for MANUAL_REVIEW mode by [FLEXVPN_SPEC §4.5](../../FLEXVPN_SPEC.md#45-owner-amendment-2026-11-01-manual-verification-receipt-notice-rial-display-sales-and-chat-hygiene): receipt photo with exactly three buttons and one-tap approve/reject. The guarded wizard below stays for SMS_ASSISTED reviews that involve SMS evidence. Plan: [ROADMAP_20261101.md](ROADMAP_20261101.md).*
 - Buttons conditional on permitted actions and target review; use existing `qpr/qpd` workflow with explicit final confirmation, no instant bank accept; handle prior decision, failed Telegram edit, bot restart, stale FSM, concurrent admin, no SMS with manual verification, disabled/revoked permissions, receipt privacy, cash credit accessible via details, notice retained and old keyboards disarmed best effort. Supported green/red styles, neutral receipt/details.
 
 ### BUG-011 Admin edit/remove

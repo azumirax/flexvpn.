@@ -117,7 +117,7 @@ FLEXVPN_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5
 
 Downgrades are maintenance operations on disposable data, not a production rollback strategy.
 A database created from a pre-release body of migration `0024` must be recreated (see
-[PHASE6_CHECKPOINT.md](PHASE6_CHECKPOINT.md)).
+[PHASE6_CHECKPOINT.md](archive/PHASE6_CHECKPOINT.md)).
 
 Web and Compose:
 

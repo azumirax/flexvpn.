@@ -1,8 +1,8 @@
 # Admin capability matrix (roadmap stage 5A)
 
-Created 2026-11-02 from `main` `2d03103` for [roadmap stage 5](ROADMAP_20261101.md#stage-5--complete-admin-backend-api-and-bff).
+Created 2026-11-02 from `main` `2d03103` for [roadmap stage 5](archive/ROADMAP_20261101.md#stage-5--complete-admin-backend-api-and-bff).
 Rules: [FLEXVPN_SPEC §6.2 and §6.3](../FLEXVPN_SPEC.md). This matrix supersedes the open rows of
-[ADMIN_CRUD_AUDIT_20261020.md](ADMIN_CRUD_AUDIT_20261020.md); the audit keeps the per-page detail,
+[ADMIN_CRUD_AUDIT_20261020.md](archive/ADMIN_CRUD_AUDIT_20261020.md); the audit keeps the per-page detail,
 trigger names and test evidence of the rows that were already complete.
 
 **Owner requirement (2026-11-02, spec §6.3).** Everything that can logically be changed, removed,
@@ -12,7 +12,7 @@ open gap without a documented reason.
 
 **Method.** The 235 operations of the FastAPI OpenAPI schema were listed and compared with the BFF
 allow-list (`apps/admin/lib/proxy.ts`), the dedicated relays under `apps/admin/app/api/*`, the
-Telegram admin quick operations ([checkpoint §1](TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md)) and the
+Telegram admin quick operations ([checkpoint §1](archive/TELEGRAM_ADMIN_QUICK_OPS_CHECKPOINT.md)) and the
 typed `Settings` fields (`backend/src/flexvpn/settings.py`). Paths are relative to `/admin/`.
 
 **Classes.**
@@ -29,7 +29,7 @@ B: edit what is safe, disable or archive, restore; C: no edit or delete, correct
 in the panel). *Controls* lists the backend operations. *BFF* is ✓ when every listed operation is
 allow-listed (or has a dedicated relay). *Web UI* is ✓ when a current Admin Web screen uses it;
 "6" means the screen is built in stage 6 (after D3/D4); each such control is specified in
-[ADMIN_STAGE6_CONTROLS.md](ADMIN_STAGE6_CONTROLS.md) (API, permission, behavior, acceptance).
+[ADMIN_STAGE6_CONTROLS.md](archive/ADMIN_STAGE6_CONTROLS.md) (API, permission, behavior, acceptance).
 *Gap* names the stage 5 item and PR that closed a missing backend or BFF capability; "—" means
 none. *Permission · audit*: R = read, W = write permission, then the audit action recorded for a
 change. Validation lives in the backend input models (bounds, formats, `expected_*` stale
@@ -90,7 +90,7 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | Provider groups | D | mirrored from the panel, `/groups/refresh` | ✓ | ✓ | — | R `providers.read` · W `providers.manage` (refresh) |
 | Provisioning profiles | B | `POST provisioning-profiles`, `PUT provisioning-profiles/{id}` | ✓ | ✓ | — | R `providers.read` · W `providers.manage` · audited |
 | Provider operations | C | `GET providers/operations`, `GET providers/operations/{id}/history` | ✓ | list ✓, history 6 | G12 done (PR-14) | R `providers.read` · read only |
-| Legacy provider mappings, trial policies and grants | C (superseded by profiles and test offers) | API only | — by design | — | — (P4 audit §3) | `providers.*` / `trials.*` · not exposed |
+| Legacy provider mappings | C (superseded by profiles and test offers) | API only | — by design | — | — (P4 audit §3); the old trial-policy APIs were removed (spec §6.6) | `providers.*` · not exposed |
 | Services: disable / enable intent, manual service | B / C | `POST subscriptions/{id}/disable-intent`, `/enable-intent`, `POST subscriptions/manual` | ✓ | ✓ | — | R `subscriptions.read` · W `subscriptions.manage` / `subscriptions.manual_free` (scoped) · `subscription.*` |
 | Per-service auto-renew pause; global auto-renew | A | `POST auto-renew/{id}/pause`, `POST auto-renew/settings` | ✓ | ✓ | — | R `auto_renew.read` · W `auto_renew.manage` · audited |
 | Service-validity rule | D (single approved value) | `POST service-validity/settings` (allow-listed, no UI by design) | ✓ | — by design | — | R `subscriptions.read` · W `subscriptions.manage` |
@@ -114,7 +114,7 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | Bot appearance (Premium emoji) | A | `POST bot-appearance/master`, `/emoji/{key}`, `/emoji/{key}/reset` | ✓ | ✓ | — | W `bot_appearance.manage` · audited |
 | Maintenance switch and message | A | `POST maintenance`; owner CLI `enable-bot` | ✓ | ✓ | — | W `maintenance.manage` · `maintenance.changed` |
 | Mandatory channels, connection guides | A | `POST customer-controls/channels`, `/guides` | ✓ | ✓ | — | W `channels.manage` / `guides.manage` · `customer.configured` |
-| Chat retention times (short, status, rejection) | A (versioned) | `GET/POST customer-controls/chat-retention` (sources shown); environment `FLEXVPN_CHAT_*_RETENTION_SECONDS` | ✓ | 6 | 5E done (PR-15): explicit env > panel > default | R `notification_settings.read` · W `notification_settings.manage` · `customer.configured` |
+| Chat retention times (short, status, rejection) | A (versioned) | `GET/POST customer-controls/chat-retention` | ✓ | 6 | 5E done (PR-15): panel > default (spec §6.6) | R `notification_settings.read` · W `notification_settings.manage` · `customer.configured` |
 | Whole-document `POST customer-controls/notifications` | A | API only; the panel saves one template at a time with a revision check (`notification-templates/{event}`) | — by design | — | — | W `notification_settings.manage` |
 
 ## 5. Access, audit, operations
@@ -136,9 +136,9 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | Database, Redis, private storage, backup root and size, `pg_bin_dir`, config file | Infrastructure; a wrong value stops the service. |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN`, provider API keys, SMS device signing secrets at rest | Secrets (AGENTS.md rule 1); device keys are set once per device in the panel and never shown. |
 | `FLEXVPN_ADMIN_SESSION_ORIGINS`, admin session lifetime, Telegram `initData` maximum age, customer payment session lifetime | Security controls of the authentication model (spec §6, AGENTS.md rule 3). |
-| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | Safety switch for live provider changes (AGENTS.md rule 18). |
+| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | Emergency stop (`0`) for live provider changes; otherwise automatic once the panel is verified (spec §6.6). |
 | `FLEXVPN_REPORT_EXPORT_MAX_ROWS` | Server resource bound. |
-| Matching and quoting constants (`PRIOR_PAYER_SECONDS`, `MAX_UPLIFT_TOMAN`, heartbeat thresholds) | Approved policy (spec §4.3, §4.4); changing them is a policy change, not a setting. |
+| Matching and quoting constants (`PRIOR_PAYER_SECONDS`, `MAX_UPLIFT_TOMAN`); automatic phone and receipt limits, the fixed checkout pause (spec §6.6) | Approved policy (spec §4.3, §4.4); changing them is a policy change, not a setting. |
 | Backup restore, bot re-enable fallback, provider key rotation | Recovery operations run on the server by the owner. |
 
 ## 7. Telegram admin quick operations

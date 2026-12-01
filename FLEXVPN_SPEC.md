@@ -23,10 +23,10 @@ tracked in docs/IMPLEMENTATION_STATUS.md; section 4.1 governs Phase 3-C payment 
 - Main menu: separate/prominent top service option, "My services + renew", "Wallet + top-up", "Account", "Support", "Guides", referrals. Specific actions must conform to platform payment rules described in section 4.
 - Store/catalog presentation: select CATEGORY first, then available plans. Plan types may be volume+duration, class/tier and admin-configurable. No product pricing hard-coded.
 - For each subscription: one uncluttered graphic card in the "My services" area showing remaining **traffic** and **time**, with navigation back. Provide actual subscription URL, attractive QR, and OS-aware direct import buttons for recognized clients (e.g. v2rayNG, HAPP, Streisand, NetMod); these defaults, deep links, guides and additional custom clients are editable by admin for Android, iOS, Windows and macOS. Handle unavailable apps/deep-link formats safely.
-- No device-count restriction and no "pause service" user action. User may see usage, set a Persian/emoji-friendly personal label, reset subscription URL (if provider supports), renew, copy and import. Labels change FlexVPN/Telegram presentation only, never the provider account name.
+- No device-count restriction and no "pause service" user action. User may see usage, reset subscription URL (if provider supports), renew, copy and import. Service names are automatic (the plan or TestOffer name); customer renaming was removed (§6.6) and names chosen earlier stay. Names change FlexVPN/Telegram presentation only, never the provider account name.
 - User may permanently delete/revoke a subscription link. Later provider integration must revoke/remove it in PasarGuard while retaining an unusable admin tombstone: owner identity, service/provider username where applicable, deleted plan, deletion time, last known remaining traffic and time/expiry, plus financial/audit references. Financial history must survive deletion.
 - Customer service timeline may show creation, first activation, renewal, link rotation/replacement, expiration and deletion. Ordinary node changes/internal status churn are omitted; provider operation IDs/errors and audit actor details remain admin-only.
-- Show user's Telegram numeric ID in suitable relevant screens (notably wallet transfer) with convenient copying. Do not require phone number. Telegram username is optional.
+- Show user's Telegram numeric ID in suitable relevant screens (notably the account screen) with convenient copying. Do not require phone number. Telegram username is optional.
 - All available native UI must remain usable on mobile and desktop; the payment-only Mini App and admin website are responsive.
 
 ### 1.1 Semantic emoji and formatting — permanent native-bot contract
@@ -70,7 +70,7 @@ Approved by the owner on 2026-11-01. It supersedes, for these points only:
 - the visual-identity clauses of `docs/FLEX_OS_MASTER_PLAN.md` §1–§2 (light London Blue, glass
   surfaces, palette).
 
-Plan: `docs/UI_REDESIGN_BRIEF_20261101.md` and `docs/ROADMAP_20261101.md`.
+Plan: `docs/archive/UI_REDESIGN_BRIEF_20261101.md` and `docs/archive/ROADMAP_20261101.md`.
 - London Blue, a forced light theme and glassmorphism are no longer the basis of the Admin Web,
   the payment Mini App or the dynamic dashboard image. Until a new direction is approved, the
   current implementation stays as it is; there is no interim restyle. *(Direction approved: «Signal», §1.4, 2026-11-09.)*
@@ -118,16 +118,12 @@ security rules are unchanged.
   message shows the number of commission-paying purchases and the exact total credited to the
   cash wallet in that window (integer rial, exact toman), with one «خرید سرویس» button. Each
   event counts once; windows and message ids are durable.
-- Rich Messages: genuinely new customers start in Rich mode with one real Rich sample after
-  their first successful onboarding and a separate classic question («نمایش درست است» /
-  «بازگشت به حالت کلاسیک»); the decision and a first-preview marker are durable, the preview
-  is never repeated, a Rich rejection falls back to classic at once, and `/rich`, `/classic` and
-  the account setting stay available. Existing customers keep their stored choice. Rich covers
-  information screens (account, wallet, referrals, guides, services, histories); purchase,
-  payment and confirmation screens stay classic.
-- Rollout gate: owner decision 2026-11-11 (Issue #95 item 9): the Rich default for new
-  customers is on by default (`FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS`, default `true`);
-  the one-time preview, classic fallback and opt-out above stay; `false` turns it off.
+- Rich Messages (owner decision 2026-11-30, §6.6): Rich is used automatically wherever Telegram
+  accepts it; there is no customer choice, preview or `/rich`/`/classic`. A rejected Rich
+  request shows the same screen in classic at once and is not retried for that chat for an
+  hour; a customer whose stored preference says classic (an earlier explicit choice or rejected
+  preview) stays classic. Rich covers information screens (account, wallet, referrals, guides,
+  services, histories); purchase, payment and confirmation screens stay classic.
 
 ### 1.4 Owner amendment 2026-11-09: approved design «Signal» and Latin digits (Issue #89)
 Approved by the owner in Issue #89 on 2026-11-09 (design step D3). It supersedes, for these
@@ -170,7 +166,7 @@ Approved by the owner in the conversation of 2026-11-10, with an approved refere
 (`docs/assets/telegram/dashboard-reference-20261110.png`, synthetic values). It supersedes, for
 the bot's Home image only, the §1.4 sentence «Native bot messages and the dynamic image are
 outside this amendment» and the Stage 6D note «Persian text stays in the caption»
-(`docs/ROADMAP_20261101.md`).
+(`docs/archive/ROADMAP_20261101.md`).
 - **Look.** Textured graphite ground, a red disc top left and a stone disc bottom right, dot
   fields, the brand title with the 3×3 dot mark (one red dot) over «پنل مدیریت سرویس‌های شما»,
   three warm-white cards and a lower outlined strip. The active-services card holds the image's
@@ -202,9 +198,8 @@ brand-audit exemption for visible copy.
 - **Stored data.** Older stored values (brand, custom texts, templates, plan, category and
   TestOffer names, service labels, support/guide/channel/maintenance settings) are shown with
   the brand, or without the name for short names («تست FlexVPN» → «تست»); the bot's Telegram
-  guard replaces anything a source missed. Stored rows are never rewritten silently: service
-  labels are renamed only by the owner-run `python -m flexvpn.brand_cleanup labels --apply`;
-  settings, plans and TestOffers are fixed in the Admin (versioned and audited). Links,
+  guard replaces anything a source missed. Stored rows are never rewritten silently; settings,
+  plans and TestOffers are fixed in the Admin (versioned and audited). Links,
   @usernames, e-mail addresses, code blocks, callback data, provider usernames and financial,
   provider and audit records are never changed.
 - **Exact Admin names (owner clarification, same day).** Every visible name is the exact value
@@ -219,7 +214,7 @@ brand-audit exemption for visible copy.
   Docker and file names, and the English server-console output of the installer/manager.
 
 ## 2. Products, PasarGuard and lifecycle
-- Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and trial policy. Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
+- Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and TestOffers (§2.1; the earlier trial-policy system was removed, its records stay). Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
 - Test configurations follow the approved extensible Test Offer contract in §2.1: each verified customer may claim each individual offer once by default. This supersedes the former global one-trial-per-account rule. The existing Phase 2 lifetime allowance foundation remains historical evidence, not an implementation of TestOffer.
 - **On Hold**: purchased new subscription validity starts upon first successful connection, with state modeled and tested against actual PasarGuard API behavior. Do not guess provider endpoint names.
 - Renewal: purchaser chooses from the regular existing plans only. **New time validity is the new plan duration (e.g. 30 days), NOT current remaining days + 30**. **Unused traffic is carried forward and added to newly purchased traffic**. If the subscription is active, reset duration from renewal activation time; clearly model pending/on-hold edge cases and document any unresolved provider behavior.
@@ -227,7 +222,7 @@ brand-audit exemption for visible copy.
 - Keep paid/trial subscription kind separate from operational states provisioning/on_hold/active/expired/disabled/error, with provider reconciliation and audit trail.
 - Before confirming renewal, show a compact preview of remaining, added and resulting traffic, replacement time entitlement, price and funding summary.
 - Auto-renew is independently opt-in per eligible paid subscription, default OFF. Desired preference survives temporary operational failures. Trigger at the configurable remaining-time OR fresh remaining-traffic threshold. Insufficient funds pauses charging and creates one top-up action; sufficient funds after that failure require explicit cycle-bound confirmation before charging. Manually entered discount codes never carry over. Global user-bot disablement pauses charging without erasing preferences. §13 is authoritative.
-- Gift purchases and renewals require an existing verified recipient account, displayed verified identity and purchaser confirmation. Resolve gift renewal from the recipient's FlexVPN subscription link without exposing secret configuration; any currently available plan may be selected. Purchaser error after confirming the wrong recipient has no refund.
+- Gift purchases require an existing verified recipient account, displayed verified identity and purchaser confirmation. Gift renewal (renewal codes) was removed (§6.6); renewal orders created earlier still settle and refund as before. Purchaser error after confirming the wrong recipient has no refund.
 - Support volume-and-duration products, reseller-specific catalogs/prices, admin-controlled discounts and stock/configuration validity.
 
 ### 2.0 Owner amendment 2026-11-29 (Issue #102): ended services are reminded, then removed
@@ -271,8 +266,8 @@ this per-offer model. E.1 implements the per-offer backend; actual delivery rema
 D.2 itself added no TestOffer schema, migration or claim/reset execution.
 
 ## 3. Wallet, money, profit, commission
-- User wallet with history of top-ups, spending, gifts/bonus, transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.
-- Wallet-to-wallet transfer is cash-only, by recipient Telegram numeric ID, with recipient confirmation, adequate-balance checks, limits/rate limits and reversible administrative audit. Display own numeric ID with easy copy. Promotional/bonus balance is non-transferable, cannot be refunded as cash, and is service-only. An eligible service refund restores its promotional contribution as promotional credit under §5.
+- User wallet with history of top-ups, spending, gifts/bonus, earlier transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.
+- Wallet-to-wallet transfer was removed (§6.6): earlier transfers stay in history and an authorized admin may still reverse one with audit while the recipient holds the cash. Promotional/bonus balance is non-transferable, cannot be refunded as cash, and is service-only. An eligible service refund restores its promotional contribution as promotional credit under §5.
 - Top-ups can be arbitrary amounts within admin-configured boundaries. Admin may define tiered percentage **bonus credit** based on deposited amount. Track bonus separately from cash funds.
 - Service purchase funding may be cash, bonus, or combined, selected by the user. Combined funding automatically consumes selected available balances; applicable bonus smaller than the price may all be consumed. Allocate the normal unique exact-payment amount for any remaining bank portion; prevent duplicate debits. Payment-matching uplift is not credited back to the wallet.
 - Direct referral links; main dashboard shows count only. Admin-configured commission applies to the real-money portion of all eligible purchases AND renewals, excluding promotional/bonus-funded value. On refund reverse available/unspent commission; spent commission creates neither negative cash nor later debt recovery. No multi-level referral network.
@@ -289,7 +284,7 @@ D.2 itself added no TestOffer schema, migration or claim/reset execution.
 - Admin-configurable **minimum upward amount increment**, step, maximum uplift, per-card constraints and expiry/late-payment grace policy. Example: plan price 50,000 tomans; users may receive 50,010 and 50,015. **NEVER go below configured list price.** Concurrency-safe unique reservation at least by (destination account/card, quoted exact amount) across simultaneously matchable orders; consider late SMS delays so expired values are not irresponsibly recycled. At exhaustion do not silently reuse amount: offer another eligible card or safe pending/decline state.
 - Card/account destination and exact amount each support one-tap copy on a practical mobile row/card target, with immediate unobtrusive feedback. Display grouping/formatting is allowed; copied destination and payable value must be exact, clean and banking-app-friendly. Show the configured countdown and accuracy warning. Payment receipt upload is **required**.
 - At normal expiry disable normal receipt upload; the exact amount reservation may later be reused. Offer a separate "paid outside the allowed time" path accepting a late receipt for manual admin review. Late claims never automatically settle; the timely-receipt SMS grace exception is defined in §4.1. Preserve delayed bank/SMS evidence for review, route nonexact/incorrect amounts to manual review, and retain multiple receipts for an unresolved attempt without overwriting earlier evidence.
-- Confirmation/acknowledgement button: initially disabled **five seconds** so users can read instructions. Admin controls after how many successful visits/payments to stop showing that extra friction. UI must not claim that button is proof of payment.
+- Confirmation/acknowledgement button: disabled for a fixed **five seconds** so users can read instructions. Admin controls after how many successful payments to stop showing that extra friction. UI must not claim that button is proof of payment.
 - Text warns that non-exact amounts can require **up to 24 hours** for manual review; do not guarantee immediate approval.
 - Card-transfer modes in admin: (a) manual review for each receipt immediately; (b) bank SMS assisted matching with human review when uncertain. Mode switches must not orphan in-flight orders.
 - Android SMS forwarding app -> secure webhook; no bank API. Verify webhook identity/signature, defend against replay, store encrypted/restricted records, deduplicate messages, protect endpoint from exposure and never accept a buyer-provided screenshot alone as conclusive proof.
@@ -346,7 +341,7 @@ Approved in `docs/prompts/CLAUDE_LIVE_PAYMENT_AUTO_APPROVAL_AND_ADMIN_CRUD_EN.tx
 - **Telegram review notices** offer approve/reject (opening the guarded wizard with its final confirmation, never a one-tap settlement), receipt and details buttons per the recipient's own permissions; after a final decision every sent copy is disarmed best-effort. *(For reviews in MANUAL_REVIEW mode superseded by §4.5, 2026-11-01; in both modes by §4.6.)*
 
 ### 4.4 Owner amendment 2026-10-21: Issues #40–#44 (bank SMS, attribution, cards, phone connectivity)
-Approved with four conditions in the owner's Stage 0 approval (branch `fix/payment-sms-40-44`). It supersedes the §4.1 health/failover sentence, and the §4.3 prior-holder clause, for these points only. Evidence: `docs/SMS_CONNECTIVITY_AND_PING_COST_20261021.md` and `docs/payment-auto-approval-benchmark/2026-10-21/`.
+Approved with four conditions in the owner's Stage 0 approval (branch `fix/payment-sms-40-44`). It supersedes the §4.1 health/failover sentence, and the §4.3 prior-holder clause, for these points only. Evidence: `docs/archive/SMS_CONNECTIVITY_AND_PING_COST_20261021.md` and `docs/payment-auto-approval-benchmark/2026-10-21/`.
 - **#40 Telemetry never gates money.** Ping status, battery and heartbeat age do not decide AUTO and never create reviews. AUTO still requires every evidence gate: HMAC/replay, enabled device at decision time (`DEVICE_DISABLED`), enabled production sender of the same bank, mapping, parser AUTO without drift, exact amount and card, bank-minute timing, timely unique receipt and single-use evidence.
 - **#41 Exact attribution only.** A credit links only to invoices of the same exact amount on the same card that existed before the bank minute and before the SMS arrived. There is no cross-amount linking or "amount mismatch" candidate. Owner policy: on a reused amount the holder whose own 15-minute window holds the transfer minute takes it, and an earlier engaged holder no longer blocks it. A credit no invoice can own stays independent, under Admin «واریزهای بدون سفارش همخوان»:
   * filters and append-only notes;
@@ -383,7 +378,7 @@ Approved by the owner on 2026-11-01. It supersedes, for these points only:
 - the P5 Part 3 rule that keeps payment rejections in chat, for the `payment_rejected` chat copy
   only.
 
-Plan and stages: `docs/ROADMAP_20261101.md`.
+Plan and stages: `docs/archive/ROADMAP_20261101.md`.
 
 **Manual verification (global MANUAL_REVIEW mode, §14).**
 - Phone connection, SMS reception, Ping status and SMS matching are not prerequisites and play no
@@ -582,8 +577,8 @@ stays as written.
 - Telegram's 48-hour limit is measured from the message's original send time; older messages
   are disarmed, never reported as deleted.
 - Unresolved, action-required, receipt, support and independent financial messages stay.
-- An explicitly configured value wins over these defaults. Messages already scheduled before
-  the release keep their time.
+- The retention times are an Admin setting only (§6.6; no environment override). Messages
+  already scheduled keep their time.
 
 ## 5. Refunds
 - Defaults: customer self-service OFF, time limit **24 hours / 86,400 integer seconds**, traffic limit **200 MB decimal / 200,000,000 integer bytes**. Ordinary eligibility requires **BOTH <= limits**. Time starts at authoritative successful financial settlement of the target purchase/renewal, never order creation, registration, /start or first connection. Policies are admin-configurable/versioned; each request freezes its governing policy and evidence.
@@ -633,7 +628,9 @@ server session, with no username/password replacement. Admin is a separate Teleg
 customer web remains payment-only, including no refund/account/wallet/service dashboard.
 
 ### 6.2 Owner amendment 2026-11-01: complete administration
-Approved by the owner on 2026-11-01. Plan: `docs/ROADMAP_20261101.md` stage 5.
+Approved by the owner on 2026-11-01. Plan: `docs/archive/ROADMAP_20261101.md` stage 5.
+- *(Narrowed by §6.6, 2026-11-30: Admin controls are for business and operational values;
+  internal technical behavior uses automatic defaults.)*
 - Every record or setting that can legitimately be changed has the matching Admin Web control:
   - edit, for anything editable;
   - delete, for anything that may be physically deleted;
@@ -646,7 +643,7 @@ Approved by the owner on 2026-11-01. Plan: `docs/ROADMAP_20261101.md` stage 5.
   Corrections use new balanced, audited entries (§3).
 - RBAC, validation, audit and stale-write protection apply to every control. Labels follow §6.1:
   simple, clear Persian. The panel stays complete yet uncluttered.
-- G1, G2, G4, G5 and every other real gap in `docs/ADMIN_CRUD_AUDIT_20261020.md` are resolved
+- G1, G2, G4, G5 and every other real gap in `docs/archive/ADMIN_CRUD_AUDIT_20261020.md` are resolved
   as the roadmap describes.
 - Scope: capabilities the backend supports. Features not yet built in the backend (Q46
   campaigns/lotteries, Q51 segments, Q63 abuse rules) remain requirements outside this
@@ -654,7 +651,7 @@ Approved by the owner on 2026-11-01. Plan: `docs/ROADMAP_20261101.md` stage 5.
 
 ### 6.3 Owner amendment 2026-11-02: Stage 5 decisions
 Approved by the owner on 2026-11-02 with the Stage 5 implementation request. It adds to §6.2.
-- **Complete administration is a release requirement.** Everything that can logically be
+- *(Narrowed by §6.6, 2026-11-30.)* **Complete administration is a release requirement.** Everything that can logically be
   changed, removed, disabled, archived or restored from the panel gets that control. Examples:
   bank cards (card number, bank, account holder name), SMS mappings and devices, payment
   settings, products, plans, categories, stock and prices, roles and permissions, media, messages
@@ -691,12 +688,12 @@ Approved by the owner on 2026-11-02 with the Stage 5 implementation request. It 
 - **G4:** a role is archived only while no admin holds it, safe against a concurrent assignment;
   the owner role is never archived; archived roles can be restored; roles are never deleted.
 - **Settings parity (stage 5E):** business settings that exist only in the environment become
-  versioned panel settings. Precedence: an explicitly set environment value, then the published
-  panel value, then the default. Secrets and sensitive infrastructure values never move to the
+  versioned panel settings, with one source each: the published panel value, else the default
+  (§6.6 removed the environment override). Secrets and sensitive infrastructure values never move to the
   panel.
 
 ### 6.4 Owner amendment 2026-11-03: delete, replace and restore (Issue #78)
-Approved by the owner on 2026-11-03 (Issue #78; design `docs/ISSUE78_DELETE_REPLACE_DESIGN.md`).
+Approved by the owner on 2026-11-03 (Issue #78; design `docs/archive/ISSUE78_DELETE_REPLACE_DESIGN.md`).
 It adds to §6.2 and §6.3.
 - Every card, SMS phone, parser, mapping, category, product, plan version, PasarGuard connection
   and admin has a «حذف» control in the Admin Web. A record without protected history is
@@ -724,7 +721,8 @@ It adds to §6.2 and §6.3.
 
 ### 6.5 Owner amendment 2026-11-11: Issue #95 stage 1
 Approved by the owner in Issue #95 and its stage-1 task. It adds to §2, §11 and §12.
-- **Gift renewal code consumption.** A one-time gift-renewal code is consumed only by the
+- **Gift renewal code consumption** *(codes are no longer issued or accepted, §6.6; this rule
+  still settles orders created earlier).* A one-time gift-renewal code is consumed only by the
   successful settlement of its renewal order. Previews, order creation, opening the payment
   page, cancelling and an expired payment window never consume it. The code still names one
   service of one owner; the renewal order fixes its plan and price. When several open orders name
@@ -740,6 +738,51 @@ Approved by the owner in Issue #95 and its stage-1 task. It adds to §2, §11 an
 - **Membership checkpoint.** A lapsed verified membership check is re-verified once at the next
   action that needs it; a member continues, a non-member sees the gate, and a Telegram failure
   fails closed as a temporary "try again", never as "not a member" or "recipient not found".
+
+### 6.6 Owner amendment 2026-11-30: simplicity, fewer settings, quick Telegram admin
+Approved by the owner on 2026-11-30 after the complexity audit. It narrows §6.2/§6.3 and
+supersedes the sentences it names elsewhere.
+- **Admin controls.** An Admin control is built only for business and operational values that
+  really change in daily work: prices, products, plans, traffic, durations, bank cards, payment
+  policy, stock, messages, test offers and admin access. Internal technical behavior uses a
+  sensible default or automatic detection; a new panel setting needs a real operational need.
+  Existing active values are never reset when a control is removed (new versions keep them).
+- **Automatic settings.** Phone connectivity thresholds (SMS) and receipt size and types are
+  automatic (new policy versions keep the current values); never-used SMS notification settings
+  are removed. Replay, drift and financial matching settings stay, as do the uplift start, step
+  and ceiling. The checkout reading pause is a fixed 5 seconds; the success threshold stays a
+  setting. Chat retention is an Admin setting only.
+- **Provider writes** start automatically once the panel taking new services has its key, a
+  clean compatibility check and synchronized groups; per-write gates still apply.
+  `FLEXVPN_PROVIDER_MUTATIONS_ENABLED=0` is the operator's emergency stop and always wins.
+- **Removed features** (records, journals and rights already created stay): gift renewal codes
+  (orders created with a code still settle once), customer-to-customer wallet transfers (earlier
+  transfers stay reversible by an authorized admin), customer service renaming (names chosen
+  earlier stay), the old trial-policy system (TestOffer replaces it), the customer's
+  Rich/Classic choice (§1), the one-off `brand_cleanup` and `e2_live` tools.
+- **Telegram admin** is for quick daily work: a persistent reply keyboard in the admin's
+  private chat (customer search, payment review, wallet charge, service management, manual
+  free service, test reset, Premium emoji, status and problems, sales summary, the web Admin and
+  back to the customer menu), built from current permissions; every press is rechecked on the
+  backend. Ticket handling, broadcasts, advanced reports and complex settings are web Admin only;
+  ticket and problem alerts still reach admins in Telegram and open the web Admin.
+- **Fewer steps.** Viewing, copying links, balances, reports and navigation need no
+  confirmation; known information is not asked again; a financial action, permanent deletion, a
+  refund, a sensitive access change or an irreversible action keeps exactly one confirmation.
+  Payment acknowledgement and receipt requirements stay.
+- **No confirmation for manual free services and manual cash credits** (owner decision
+  2026-11-30, Telegram admin and Flex OS): once the customer and plan, or the customer and a
+  valid amount, are known, the service is created or the wallet credited at once and the result
+  is shown; no confirmation screen and no reason question (a fixed reason is recorded).
+  Authorization, validation, idempotency, ledger and audit records stay; do not add these steps
+  back. Zeroing a balance keeps its confirmation and reason.
+- **Flex OS** groups related pages on one page with sections (operations, wallet, payments,
+  banks, bot content); each section keeps its own permission.
+- **X-UI (Issue #101, not started):** one shared financial and business logic; the PasarGuard
+  and X-UI adapters handle only real panel differences; the PasarGuard-only `CHECK` on
+  `provider_connections.provider_type` and the new-services index are changed for two provider
+  types; no X-UI snapshot or capability value is invented; destination selection from the
+  Telegram admin and Flex OS stays.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.
@@ -924,7 +967,7 @@ financial refunds under D.2 source, time/traffic, uplift, discount and referral 
 Recipient voluntary deletion forfeits purchaser ordinary refund rights; both must be warned
 in future UI. Non-delivery corrections and permanent fulfillment fences remain in force.
 
-Gift renewal requires the current valid recipient link, ownership confirmation and any
+*(Gift renewal was removed by §6.6; this paragraph is history.)* Gift renewal required the current valid recipient link, ownership confirmation and any
 currently available compatible regular plan. Old/rotated/deleted links cannot identify a
 target. No authoritative raw-link registry exists yet: D.3 implements only the trusted
 `VerifiedGiftRenewalTarget` and current-version validation boundary. Actual raw-link resolution
@@ -932,7 +975,7 @@ and live provider fulfillment belong to 3-E. Renewal carries unused traffic and 
 refund restores the exact prior entitlement. Blocked beneficiaries cannot receive stale
 fulfillment; paid financial history remains visible for non-delivery/manual refund handling.
 
-Implementation details and validation: `docs/PHASE3D3.md`. Final UI, D.4 and TestOffers are
+Implementation details and validation: `docs/archive/PHASE3D3.md`. Final UI, D.4 and TestOffers are
 not part of this phase. These locked gift decisions supersede earlier generic funding text.
 
 ## 13. Phase 3-D.4 approved renewal, stock and warning contract
@@ -1001,12 +1044,12 @@ notifications; broadcast ALL/historical BUYERS with clean send/copy and true ori
 forward where Telegram permits (text/media/files); generic TestOffer/ProvisioningProfile/
 TestGrant real provisioning and per-offer grants/resets in 3-E. No raw-link resolver, real
 PasarGuard mutation, final provisioning worker, payment UI redesign, backups or deployment
-is part of D.4. Evidence and limitations: `docs/PHASE3D4.md`.
+is part of D.4. Evidence and limitations: `docs/archive/PHASE3D4.md`.
 
 ## 14. Phase 3-E.1 owner-approved product contract (2026-10-04)
 
 This section supersedes conflicting older planned wording. Backend E.1 scope is recorded in
-`docs/PHASE3E1.md`; final Bot/Admin interfaces and provider mutations remain deferred.
+`docs/archive/PHASE3E1.md`; final Bot/Admin interfaces and provider mutations remain deferred.
 
 ### My Services and renewal
 
@@ -1099,4 +1142,4 @@ E.2 is API-only: fetched Group/profile selector UI and browser sign-in are defer
 Ordinary paid purchase/renewal provider dispatch also remains deferred; preserve existing
 financial/domain behavior and verify the adapter terms-update contract. Controlled live
 work is limited to positively owned accounts on the approved panel and active Test Group.
-Executed evidence and remaining live gates are recorded in `docs/PHASE3E2.md`.
+Executed evidence and remaining live gates are recorded in `docs/archive/PHASE3E2.md`.

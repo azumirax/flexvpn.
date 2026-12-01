@@ -41,17 +41,11 @@ Only these keys are accepted (anything else is rejected when the file is read):
 | Key | Default | Meaning | Change with |
 | --- | --- | --- | --- |
 | `FLEXVPN_DB_PASSWORD` | generated (48 hex) | PostgreSQL password. Applied by PostgreSQL only when the volume is first created; never "reset" it by editing this file. | do not change (see Troubleshooting → wrong database password) |
-| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | `0` | `1` lets the `ops` service create, renew, disable and delete PasarGuard users (read-only status polls run either way) | `flexvpn config provider-mutations enable\|disable` |
+| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | `auto` | `auto`: the `ops` service creates, renews, disables and deletes PasarGuard users once the panel for new services is verified (key, compatibility check, groups); `0`: emergency stop; `1`: always on. Read-only status polls run either way | `flexvpn config provider-mutations auto\|disable\|enable` |
 | `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` | `600` | payment Mini App session length, 60–900 | `flexvpn config set-session-lifetime N` |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN` / `_CHAT_ID` | empty | dedicated backup bot and chat | `flexvpn config set-backup-bot` / `clear-backup-bot` |
 | `PASARGUARD_E2_TEST_PANEL_ORIGIN` / `_API_KEY` | empty | PasarGuard slot 1: panel URL and API key used by the provider adapter | `flexvpn config set-pasarguard` / `clear-pasarguard` |
 | `PASARGUARD_PANEL_2_ORIGIN` / `_API_KEY`, `PASARGUARD_PANEL_3_ORIGIN` / `_API_KEY` | empty | PasarGuard slots 2 and 3, one per further panel | `flexvpn config set-pasarguard --slot 2\|3` / `clear-pasarguard --slot 2\|3` |
-
-The developer-only live harness `python -m flexvpn.e2_live` (never run by the installer or any
-service) additionally requires `FLEXVPN_E2_APPROVED_TEST_ORIGIN` to equal
-`PASARGUARD_E2_TEST_PANEL_ORIGIN` exactly (a bare `https://host[:port]` of a **test** panel), a
-dedicated `flexvpn_e2_*_test` database in `FLEXVPN_E2_DATABASE_URL` and an existing private run
-directory. Never set the approval on a production server.
 
 Each PasarGuard panel has its own server secret slot (Issue #78, spec §6.4). The provider
 adapter resolves a key only for a slot's reference — slot 1 `secret://pasarguard/e2-test`, slot 2
@@ -80,7 +74,7 @@ from the backup consistently.
 | Proxy routes | `flexvpn config proxy-apply` | proxy reload (after validation) |
 | Session lifetime | `flexvpn config set-session-lifetime N` | api |
 | PasarGuard credentials (per slot) | `flexvpn config set-pasarguard [--slot N]` / `clear-pasarguard [--slot N]` | api, worker, ops, bot |
-| Provider mutations | `flexvpn config provider-mutations enable\|disable` | ops |
+| Provider mutations | `flexvpn config provider-mutations auto\|disable\|enable` | ops |
 | Backup bot | `flexvpn config set-backup-bot` / `clear-backup-bot` | api, worker |
 | Customer access (maintenance) | `flexvpn bot open` / `bot close` (or the Admin's bot settings) | none |
 | Bot token (same bot) | `flexvpn bot rotate-token` | api, bot |
@@ -111,9 +105,7 @@ Read by the backend containers (set by the generated override; useful for develo
 | `FLEXVPN_ADMIN_SESSION_LIFETIME_SECONDS` | Admin session length (default 28800) |
 | `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` | payment session length (60–900) |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN`, `FLEXVPN_BACKUP_TELEGRAM_CHAT_ID` | backup delivery |
-| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | provider changes on/off (ops) |
-| `FLEXVPN_CHAT_SHORT_RETENTION_SECONDS` (60-3600, default 600), `FLEXVPN_CHAT_STATUS_RETENTION_SECONDS` (600-165600, default 10800 = 3 h; was 43200 before Stage 4), `FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS` (600-165600, default 3600) | how long routine bot messages, status messages and payment-rejection notices stay in customer chats after delivery (bot). Also an Admin setting (stage 5E): an explicitly set variable wins over the published panel value, which wins over the default; the bot picks a panel change up within a minute. Messages already scheduled keep their time. |
-| `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default `true`, owner decision in Issue #95) | Stage 5.5 (bot): a genuinely new customer starts in Rich Message mode and gets a one-time Rich sample plus a classic «is it displayed correctly?» question after the first onboarding; a rejected or unconfirmed sample falls back to classic. `false` turns it off. Existing customers' stored modes never change. |
+| `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | provider changes: automatic, emergency stop (`0`) or always on (`1`) (ops) |
 | `FLEXVPN_BOT_WORKERS` (`auto` default, a number, or `single`) | Issue #102 (bot): `auto` runs one receiver/supervisor process and one worker process per usable CPU minus one (at least one), fewer when memory (the cgroup limit, else the host's available memory at start minus a quarter of its total) or the PostgreSQL connection budget would not cover more; there is no fixed worker cap, and the Telegram send rate stays within Telegram's limits through the shared limits whatever the count. The budget is exactly what `max_connections` leaves after the other services' fixed pools (20 with PostgreSQL's default 100), divided among the workers, not multiplied. A number runs exactly that many workers (still within the connection budget); `single` is the original single-process bot. Updates pass a durable Redis queue: confirmed to Telegram only after Redis wrote them to its append-only file (`WAITAOF`); without AOF the bot falls back to `single`. Switching models or worker counts keeps queued updates (they are moved, or handled first by `single`); one receiver lease per bot makes an overlapping second bot process wait. At 10,000 queued updates the receiver stops fetching until the workers catch up; Telegram keeps the unfetched updates, so none is dropped. Queue depth, oldest wait, worker liveness and memory are published to `flexvpn:bot:<id>:status` and logged every 5 minutes. |
 | `PASARGUARD_E2_TEST_PANEL_ORIGIN`, `PASARGUARD_E2_TEST_API_KEY` | provider credentials |
 | `FORWARDED_ALLOW_IPS` | Uvicorn: addresses trusted for `X-Forwarded-*` |

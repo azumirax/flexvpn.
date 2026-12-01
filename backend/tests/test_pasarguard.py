@@ -258,9 +258,6 @@ def test_health_groups_and_mutations():
     assert asyncio.run(client.health()).uptime_seconds == 42
     page = asyncio.run(client.list_groups(offset=3, limit=2))
     assert page.total == 4 and page.offset == 3 and page.groups[0].enabled is False
-    for operation in ("create", "renew", "disable", "delete", "rotate", "reset"):
-        with pytest.raises(ProviderError, match="unsupported"):
-            asyncio.run(client.mutate(operation))
 
 
 def test_resolver_error_is_sanitized():

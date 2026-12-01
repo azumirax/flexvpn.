@@ -29,7 +29,7 @@ No release has been tagged yet.
 ### Security
 - Public-release audit (2026-11-28): the private PasarGuard *test*-panel hostname was replaced
   by the reserved placeholder `panel.example.com` in `e2_live.py` and the Phase 3-E.3 checkpoint
-  (history rewrite prepared separately; see `docs/PUBLIC_RELEASE_CHECKPOINT.md` §7).
+  (history rewrite prepared separately; see `docs/archive/PUBLIC_RELEASE_CHECKPOINT.md` §7).
 - New `Secret scan` workflow: gitleaks (pinned, checksum-verified) over the full git history and
   the working tree on every push and pull request; exceptions are exact synthetic test lines
   only (`.gitleaks.toml`, `docs/SECRET_SCANNING.md`).
@@ -42,7 +42,7 @@ No release has been tagged yet.
   `pip-audit` and `npm audit` now report no known vulnerability.
 - Base images: python 3.12.16-slim, node 24.22.3-bookworm-slim, postgres 17.12-alpine, redis
   8.0.6-alpine (same majors; HIGH/CRITICAL image findings reduced, see
-  `docs/PUBLIC_RELEASE_CHECKPOINT.md` §8).
+  `docs/archive/PUBLIC_RELEASE_CHECKPOINT.md` §8).
 - `e2_live` (developer-only PasarGuard harness) reads the approved test-panel origin from
   `FLEXVPN_E2_APPROVED_TEST_ORIGIN`, which must equal the slot-1 origin exactly; it never follows a
   production slot on its own. All earlier guards are kept.

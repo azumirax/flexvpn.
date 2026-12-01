@@ -45,19 +45,6 @@ class Settings(BaseSettings):
 
     # Report exports above this many rows are refused (never silently truncated).
     report_export_max_rows: int = Field(default=50_000, ge=1, le=1_000_000)
-    # P5 chat hygiene: how long routine bot messages stay before deletion. "short" covers
-    # acknowledgements of an action the customer is doing (service deleted, QR, input errors);
-    # "status" covers outcomes also visible in Services (trial/service ready, first connection,
-    # link changed); default 3 hours (owner decision 2026-11-02, was 12). "rejection" is the
-    # chat copy of a rejected payment (#50A), 1 hour after delivery. All stay below Telegram's
-    # 48-hour deletion window.
-    chat_short_retention_seconds: int = Field(default=600, ge=60, le=3600)
-    chat_status_retention_seconds: int = Field(default=10_800, ge=600, le=165_600)
-    chat_rejection_retention_seconds: int = Field(default=3_600, ge=600, le=165_600)
-    # Stage 5.5 (#86): genuinely new customers start in Rich mode with a one-time first-login
-    # preview (classic fallback and opt-out kept). On by owner decision in Issue #95; `false`
-    # turns it off. Existing customers' stored choices never change either way.
-    telegram_rich_default_new_customers: bool = True
     # Issue #102: bot process model (bot_plan): `auto` (usable CPUs minus one, bounded by
     # memory and the PostgreSQL connection budget), a number of workers, or `single`.
     bot_workers: str = Field(default="auto", pattern=r"^(auto|single|[0-9]{1,3})$")

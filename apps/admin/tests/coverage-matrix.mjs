@@ -82,7 +82,7 @@ const REQUIRED = [
   ["G9", "Banners and bank icons: archived filter, restore, inline rename", "/content, /bank-icons", /assets\/\$\{[^}]+\}\/restore/, /assets\/\$\{[^}]+\}\/label/],
   ["G12", "Refund receipts; provider-operation lists (every API status) with event history", "/refunds/[id], /providers, /services/[id]", /refund-receipts/, /operations\/\$\{[^}]+\}\/history/, /subscription_id/],
   ["G13", "Gift orders list and detail", "/gifts, /gifts/[id]", /api\/admin\/gifts/],
-  ["5E", "Chat retention settings with sources and limits", "/bot-settings", /chat-retention/],
+  ["5E", "Chat retention settings with limits", "/bot-settings", /chat-retention/],
   ["Bank key", "Bank key editable", "/banks", /disabled=\{Boolean\(bank\)\}/],
 ];
 // Real-browser evidence for each control: what a check actually exercised (synthetic backend),

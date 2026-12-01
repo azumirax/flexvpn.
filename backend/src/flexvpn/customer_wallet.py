@@ -1,14 +1,15 @@
-"""Customer wallet top-up, cash transfers, history and account summary (Phase 6).
+"""Customer wallet top-up, history and account summary (Phase 6).
 
 Top-ups reuse the existing payment attempt, receipt, review, SMS matching and settlement
-pipeline; transfers are one balanced cash journal between two verified customers. Every
-amount is an integer rial read from posted ledger rows. Caller owns the transaction.
+pipeline. Customer-to-customer transfers were removed; earlier transfers stay in history and an
+authorized admin can still reverse one. Every amount is an integer rial read from posted ledger
+rows. Caller owns the transaction.
 """
 
 import hashlib
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import DBAPIError
@@ -29,10 +30,9 @@ from flexvpn.customer_controls import (
 )
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
-from flexvpn.ledger import LineInput, create_entry, post_entry, require_transaction, reverse_entry
+from flexvpn.ledger import require_transaction, reverse_entry
 from flexvpn.models import (
     AcceptedPayment,
-    CustomerBlock,
     CustomerControlEvent,
     JournalEntry,
     JournalLine,
@@ -50,7 +50,6 @@ from flexvpn.models import (
     WalletTopup,
     WalletTransfer,
 )
-from flexvpn.outbox import enqueue
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.wallet import lock_wallets, spendable
 
@@ -58,7 +57,6 @@ from flexvpn.wallet import lock_wallets, spendable
 MAX_PENDING_TOPUPS = 3
 # A request never opened for payment holds no amount and no reservation; it lapses after this.
 UNPAID_TOPUP_LIFETIME = timedelta(hours=1)
-TRANSFER_WINDOW = timedelta(hours=24)
 
 
 class WalletFeatureUnavailable(ValueError):
@@ -66,7 +64,7 @@ class WalletFeatureUnavailable(ValueError):
 
 
 class TransferLimit(ValueError):
-    """Amount outside the configured bounds or the daily transfer limit was reached."""
+    """Top-up amount outside the configured bounds."""
 
 
 def wallet_configuration(session: Session) -> tuple[UUID | None, WalletConfiguration]:
@@ -392,182 +390,7 @@ def expire_abandoned_topups(session: Session, *, limit: int = 200) -> int:
     return closed
 
 
-# ---------------------------------------------------------------- transfers
-
-
-@dataclass(frozen=True)
-class TransferRecipient:
-    user_id: UUID
-    telegram_id: int
-    username: str | None
-
-
-@dataclass(frozen=True)
-class TransferView:
-    id: UUID
-    amount_rial: int
-    recipient_telegram_id: int
-    recipient_username: str | None
-    created_at: datetime
-
-
-def _transfer_config(session: Session) -> tuple[UUID, WalletConfiguration]:
-    config_id, config = wallet_configuration(session)
-    if config_id is None or not config.transfer_enabled:
-        raise WalletFeatureUnavailable("Wallet transfer is disabled")
-    return config_id, config
-
-
-def resolve_transfer_recipient(
-    session: Session, actor: VerifiedCustomerPrincipal, telegram_id: int
-) -> TransferRecipient:
-    """Exact numeric Telegram ID of another active, unblocked customer; failures are generic."""
-    sender = require_customer(session, actor)
-    _transfer_config(session)
-    if type(telegram_id) is not int or not 0 < telegram_id < 2**63:
-        raise LookupError("Recipient unavailable")
-    identity = session.scalar(
-        select(TelegramIdentity).where(TelegramIdentity.telegram_id == telegram_id)
-    )
-    if identity is None or identity.user_id == sender:
-        raise LookupError("Recipient unavailable")
-    try:
-        require_customer(session, VerifiedCustomerPrincipal(identity.user_id))
-    except PermissionError:
-        raise LookupError("Recipient unavailable") from None
-    if session.scalar(
-        select(CustomerBlock.blocked).where(CustomerBlock.user_id == identity.user_id)
-    ):
-        raise LookupError("Recipient unavailable")
-    return TransferRecipient(identity.user_id, identity.telegram_id, identity.username)
-
-
-def transfer_allowance(session: Session, actor: VerifiedCustomerPrincipal) -> dict[str, int]:
-    """Bounds and what remains of today's (rolling 24 h) allowance for the sender."""
-    user_id = require_customer(session, actor)
-    _, config = _transfer_config(session)
-    assert config.transfer_min_rial and config.transfer_max_rial and config.transfer_daily_count
-    count, total = _recent_transfers(session, user_id)
-    return {
-        "min_rial": config.transfer_min_rial,
-        "max_rial": config.transfer_max_rial,
-        "remaining_count": max(0, config.transfer_daily_count - count),
-        "remaining_rial": (
-            max(0, config.transfer_daily_max_rial - total) if config.transfer_daily_max_rial else -1
-        ),
-    }
-
-
-def _recent_transfers(session: Session, user_id: UUID) -> tuple[int, int]:
-    count, total = session.execute(
-        select(func.count(), func.coalesce(func.sum(WalletTransfer.amount_rial), 0)).where(
-            WalletTransfer.sender_user_id == user_id,
-            WalletTransfer.created_at > now(session) - TRANSFER_WINDOW,
-        )
-    ).one()
-    return int(count), int(total)
-
-
-def create_transfer(
-    session: Session,
-    actor: VerifiedCustomerPrincipal,
-    *,
-    key: str,
-    recipient_telegram_id: int,
-    amount_rial: int,
-) -> TransferView:
-    """Move available CASH only; promotional credit is never transferable (spec §3)."""
-    require_transaction(session)
-    sender = require_customer(session, actor)
-    require_membership(session, sender)
-
-    def effect() -> Outcome:
-        pipeline_lock(session)
-        config_id, config = _transfer_config(session)
-        assert config.transfer_min_rial and config.transfer_max_rial and config.transfer_daily_count
-        if (
-            type(amount_rial) is not int
-            or amount_rial % 10
-            or not config.transfer_min_rial <= amount_rial <= config.transfer_max_rial
-        ):
-            raise TransferLimit("Transfer amount outside the allowed range")
-        recipient = resolve_transfer_recipient(session, actor, recipient_telegram_id)
-        # Users first, then wallets, both in ascending order: concurrent mutual transfers
-        # cannot deadlock, and a stale balance snapshot fails on the wallet revision fence.
-        for user in sorted((sender, recipient.user_id)):
-            session.execute(select(User.id).where(User.id == user).with_for_update())
-        count, total = _recent_transfers(session, sender)
-        if count >= config.transfer_daily_count or (
-            config.transfer_daily_max_rial is not None
-            and total + amount_rial > config.transfer_daily_max_rial
-        ):
-            raise TransferLimit("Daily transfer limit reached")
-        wallets = {
-            (w.user_id, w.source): w
-            for user in sorted((sender, recipient.user_id))
-            for w in lock_wallets(session, user)
-        }
-        source, target = wallets[(sender, "cash")], wallets[(recipient.user_id, "cash")]
-        if spendable(session, source) < amount_rial:
-            raise ValueError("Insufficient cash balance")
-        transfer_id = uuid4()
-        entry = create_entry(
-            session,
-            description="Customer cash wallet transfer",
-            business_reference=f"transfer.{transfer_id}",
-            lines=[
-                LineInput(account_id=source.account_id, side="debit", amount_rials=amount_rial),
-                LineInput(account_id=target.account_id, side="credit", amount_rials=amount_rial),
-            ],
-        )
-        post_entry(session, entry.id)
-        transfer = WalletTransfer(
-            id=transfer_id,
-            sender_user_id=sender,
-            recipient_user_id=recipient.user_id,
-            amount_rial=amount_rial,
-            configuration_id=config_id,
-            journal_entry_id=entry.id,
-        )
-        session.add(transfer)
-        session.flush()
-        record_payment_action(
-            session,
-            actor_user_id=sender,
-            action=AuditAction.TRANSFER_CREATED,
-            target_type=AuditTarget.WALLET_TRANSFER,
-            target_id=transfer.id,
-        )
-        enqueue(
-            session,
-            event_type="customer.transfer_received",
-            aggregate_type="wallet_transfer",
-            aggregate_id=transfer.id,
-            payload={"transfer_id": str(transfer.id)},
-            deduplication_key=f"customer.transfer_received.{transfer.id}",
-        )
-        return Outcome("wallet_transfer", transfer.id)
-
-    result = execute_once(
-        session,
-        scope=f"wallet.transfer.{sender}",
-        key=key,
-        request={"recipient": recipient_telegram_id, "amount_rial": amount_rial},
-        effect=effect,
-    )
-    transfer = session.get(WalletTransfer, result.result_id)
-    assert transfer is not None
-    identity = session.scalar(
-        select(TelegramIdentity).where(TelegramIdentity.user_id == transfer.recipient_user_id)
-    )
-    assert identity is not None
-    return TransferView(
-        transfer.id,
-        transfer.amount_rial,
-        identity.telegram_id,
-        identity.username,
-        transfer.created_at,
-    )
+# ---------------------------------------------------------------- earlier transfers
 
 
 def reverse_transfer(

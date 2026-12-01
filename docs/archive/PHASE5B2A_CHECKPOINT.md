@@ -3,7 +3,7 @@
 Branch `feat/phase5-b2a-commerce-finance` from main `5257f5a` (PR #22 merge). The first B2A
 commit (`3e1c4ec`) added no migration, model, setting or permission. The completion commit
 (§8) applies the owner-approved decisions R1–R3 and P1 with migration `0021_reseller_orders_read`
-(new head). Settings detail: [ADMIN_SETTINGS_REGISTER.md](ADMIN_SETTINGS_REGISTER.md).
+(new head). Settings detail: [ADMIN_SETTINGS_REGISTER.md](../ADMIN_SETTINGS_REGISTER.md).
 
 ## 1. Backend-first capability audit (performed before any UI work)
 

@@ -1,5 +1,5 @@
 # ruff: noqa: F811
-"""Phase 6 Telegram contracts: wallet, top-up, transfer, funding choice, guides, handoff."""
+"""Phase 6 Telegram contracts: wallet, top-up, funding choice, guides, handoff."""
 
 import asyncio
 from datetime import UTC, datetime
@@ -15,7 +15,7 @@ from pydantic import SecretStr
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
 from test_payments import setup  # noqa: F401
-from test_phase6_wallet import TOPUP, TRANSFER, configure_wallet
+from test_phase6_wallet import TOPUP, configure_wallet
 from ui_helpers import plain
 
 from flexvpn.customer_controls import (
@@ -24,14 +24,12 @@ from flexvpn.customer_controls import (
     PlatformGuide,
     SupportConfiguration,
 )
-from flexvpn.customer_wallet import TransferRecipient
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import (
     DashboardStats,
     render_png,
 )
 from flexvpn.telegram_bot.domain import BotDomain, CheckoutOfferView
-from flexvpn.telegram_bot.middleware import NavigationStateMiddleware
 from flexvpn.telegram_bot.routers import commerce, services, start, wallet
 from flexvpn.telegram_bot.wallet_domain import WalletOverview
 
@@ -60,8 +58,6 @@ def overview(**values):
         topup_max_rial=50_000_000,
         topup_presets_rial=(500_000, 1_000_000),
         bonus_enabled=True,
-        transfer_enabled=True,
-        telegram_id=111,
         support=SupportConfiguration(),
     )
     base.update(values)
@@ -84,11 +80,12 @@ def test_wallet_screen_shows_only_enabled_features(monkeypatch):
     asyncio.run(wallet.wallet_screen(callback, ACTOR, domain, _state()))
     text, labels = rendered.await_args.args[1], _texts(rendered.await_args.args[2])
     assert "100,000 تومان" in text and "5,000 تومان" in text
-    assert {"شارژ کیف پول", "انتقال موجودی", "تراکنش‌ها", "بازگشت"} <= set(labels)
-    domain.wallet_overview.return_value = overview(topup_enabled=False, transfer_enabled=False)
+    assert {"شارژ کیف پول", "تراکنش‌ها", "بازگشت"} <= set(labels)
+    assert "انتقال موجودی" not in labels  # customer transfers were removed
+    domain.wallet_overview.return_value = overview(topup_enabled=False)
     asyncio.run(wallet.wallet_screen(callback, ACTOR, domain, _state()))
     labels = _texts(rendered.await_args.args[2])
-    assert "شارژ کیف پول" not in labels and "انتقال موجودی" not in labels
+    assert "شارژ کیف پول" not in labels
 
 
 def test_topup_confirmation_shows_frozen_bonus_and_nonce(monkeypatch):
@@ -127,55 +124,6 @@ def test_topup_create_opens_payment_only_mini_app(monkeypatch):
     callback.data = "tu-ok:500000:bad nonce"
     asyncio.run(wallet.topup_create(callback, bot, ACTOR, domain, state))
     assert domain.create_topup.call_count == 1
-
-
-def test_transfer_flow_confirms_recipient_and_amount(monkeypatch):
-    rendered = AsyncMock()
-    monkeypatch.setattr(wallet, "edit_or_send", rendered)
-    monkeypatch.setattr(wallet, "ensure_current_membership", AsyncMock(return_value=True))
-    recipient = TransferRecipient(uuid4(), 222, "friend")
-    domain = SimpleNamespace(
-        transfer_allowance=MagicMock(
-            return_value={
-                "min_rial": 10_000,
-                "max_rial": 2_000_000,
-                "remaining_count": 2,
-                "remaining_rial": -1,
-            }
-        ),
-        wallet_overview=MagicMock(return_value=overview()),
-        transfer_recipient=MagicMock(return_value=recipient),
-        create_transfer=MagicMock(
-            return_value=SimpleNamespace(amount_rial=100_000, recipient_telegram_id=222)
-        ),
-    )
-    state = _state()
-    callback = SimpleNamespace(data="wallet:transfer", answer=AsyncMock())
-
-    async def exercise():
-        await wallet.transfer_start(callback, object(), ACTOR, domain, state)
-        assert await state.get_state() == wallet.WalletInput.transfer_recipient.state
-        message = SimpleNamespace(text="222", answer=AsyncMock())
-        await wallet.transfer_recipient(message, ACTOR, domain, state)
-        assert "@friend" in rendered.await_args.args[1]
-        message = SimpleNamespace(text="10000", answer=AsyncMock())
-        await wallet.transfer_amount(message, ACTOR, domain, state)
-        markup = rendered.await_args.args[2]
-        confirm = _buttons(markup)[0]
-        assert "100,000" not in rendered.await_args.args[1]  # 10,000 toman shown
-        assert "10,000 تومان" in rendered.await_args.args[1]
-        # The middleware keeps the flow alive for its own confirm button only.
-        middleware = NavigationStateMiddleware()
-        handled = AsyncMock()
-        await middleware(handled, SimpleNamespace(data=confirm.callback_data), {"state": state})
-        assert await state.get_state() == wallet.WalletInput.transfer_amount.state
-        callback.data = confirm.callback_data
-        await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
-        domain.create_transfer.assert_called_once()
-        assert domain.create_transfer.call_args.args[1:] == (222, 100_000)
-        assert await state.get_state() is None
-
-    asyncio.run(exercise())
 
 
 def test_funding_choice_offers_only_usable_sources(monkeypatch):
@@ -291,44 +239,6 @@ def test_builtin_guides_name_approved_apps_without_links_and_respect_admin_choic
     callback.answer.assert_awaited_with("این راهنما دیگر در دسترس نیست.", show_alert=True)
 
 
-def test_stale_transfer_confirm_never_executes_a_newer_amount(monkeypatch):
-    rendered = AsyncMock()
-    monkeypatch.setattr(wallet, "edit_or_send", rendered)
-    monkeypatch.setattr(wallet, "ensure_current_membership", AsyncMock(return_value=True))
-    domain = SimpleNamespace(
-        transfer_allowance=MagicMock(
-            return_value={"min_rial": 10_000, "max_rial": 20_000_000, "remaining_count": 2}
-        ),
-        transfer_recipient=MagicMock(return_value=TransferRecipient(uuid4(), 222, None)),
-        create_transfer=MagicMock(
-            return_value=SimpleNamespace(amount_rial=100_000, recipient_telegram_id=222)
-        ),
-    )
-    state = _state()
-
-    async def exercise():
-        await state.set_state(wallet.WalletInput.transfer_amount)
-        await state.update_data(transfer_to=222)
-        first = SimpleNamespace(text="10000", answer=AsyncMock())
-        await wallet.transfer_amount(first, ACTOR, domain, state)
-        old = _buttons(rendered.await_args.args[2])[0].callback_data
-        second = SimpleNamespace(text="1000000", answer=AsyncMock())
-        await wallet.transfer_amount(second, ACTOR, domain, state)
-        latest = _buttons(rendered.await_args.args[2])[0].callback_data
-        # The confirm shown for 10,000 toman must not send the newer 1,000,000 entry.
-        callback = SimpleNamespace(data=old, answer=AsyncMock())
-        await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
-        domain.create_transfer.assert_not_called()
-        callback.answer.assert_awaited_with(
-            "این تأیید قدیمی است؛ از آخرین پیام تأیید استفاده کنید.", show_alert=True
-        )
-        callback = SimpleNamespace(data=latest, answer=AsyncMock())
-        await wallet.transfer_confirm(callback, object(), ACTOR, domain, state)
-        assert domain.create_transfer.call_args.args[1:] == (222, 10_000_000)
-
-    asyncio.run(exercise())
-
-
 def test_main_menu_offers_direct_wallet_charge_only_when_enabled():
     from flexvpn.bot_appearance import EffectiveEmoji
     from flexvpn.telegram_bot.domain import DashboardView
@@ -431,7 +341,7 @@ def test_dashboard_is_a_deterministic_png_and_the_service_card_is_gone():
 def test_bot_domain_topup_payment_url_and_detail(
     engine, setup, data, phase2_owner, bootstrap_config
 ):
-    configure_wallet(engine, phase2_owner, **TOPUP, **TRANSFER)
+    configure_wallet(engine, phase2_owner, **TOPUP)
     domain = BotDomain(engine, bootstrap_config, files=setup.files)
     topup = domain.create_topup(data.actor, 500_000, key="bot-topup")
     url = domain.topup_payment(data.actor, topup.id, "FlexVP_Bot")
@@ -441,7 +351,7 @@ def test_bot_domain_topup_payment_url_and_detail(
     # A repeated tap replays the same live attempt.
     assert domain.topup_payment(data.actor, topup.id, "FlexVP_Bot") == url
     assert domain.topup_detail(data.actor, topup.id).state == "awaiting"
-    assert domain.wallet_overview(data.actor).transfer_enabled
+    assert domain.wallet_overview(data.actor).topup_enabled
     summary = domain.account_summary(data.actor)
     assert summary.telegram_id == 111 and summary.joined_at <= datetime.now(UTC)
     with Session(engine) as session:

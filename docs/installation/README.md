@@ -301,7 +301,7 @@ Recommended order:
 1. **Banks and cards** (`/banks`, `/finance-settings`): destination cards, unique-amount policy.
 2. **Catalog**: categories, plans, prices, traffic and durations. Nothing is hard-coded.
 3. **Guides**: download links per device (optional).
-4. **Wallet** (`/wallet-settings`): top-up, bonuses and transfers are **off** until you configure them.
+4. **Wallet** (`/wallets#settings`): top-up and bonuses are **off** until you configure them.
 5. Support, channels, texts, notification templates, **backup policy** (`/backups`).
 6. Test with your own account and small amounts while customers still see maintenance mode.
    Admins are not affected by maintenance mode.
@@ -342,7 +342,8 @@ Verify on a test node first, then enable provider changes:
 
 ```sh
 sudo flexvpn provider --check-connection
-sudo flexvpn config provider-mutations enable    # asks you to type "enable"
+# provider changes start automatically once the panel is verified;
+# emergency stop: sudo flexvpn config provider-mutations disable
 ```
 
 **Backup bot.** `sudo flexvpn config set-backup-bot` (hidden token, chat ID). Schedule and

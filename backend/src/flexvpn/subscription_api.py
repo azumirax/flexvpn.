@@ -30,8 +30,6 @@ from flexvpn.models import (
     Subscription,
     SubscriptionEvent,
     SubscriptionTerm,
-    TrialGrant,
-    TrialPolicy,
     UsageSnapshot,
 )
 from flexvpn.provisioning import ManualServiceInput
@@ -99,32 +97,6 @@ class MappingView(View):
     enabled: bool
     created_at: datetime
     updated_at: datetime
-
-
-class PolicyView(View):
-    id: UUID
-    name: str
-    enabled: bool
-    traffic_bytes: int
-    duration_days: int
-    max_per_user: int
-    version_number: int
-    created_at: datetime
-    updated_at: datetime
-
-
-class GrantView(View):
-    id: UUID
-    user_id: UUID
-    policy_id: UUID
-    policy_version: int
-    traffic_bytes: int
-    duration_days: int
-    max_per_user: int
-    issuance_number: int
-    source_ref: UUID
-    subscription_id: UUID
-    created_at: datetime
 
 
 class SubscriptionView(View):
@@ -216,14 +188,6 @@ class MappingInput(BaseModel):
 class EnabledInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = Field(strict=True)
-
-
-class TrialInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_id: UUID
-    policy_id: UUID
-    provider_group_id: UUID
-    source_ref: UUID
 
 
 class OperationInput(BaseModel):
@@ -584,57 +548,6 @@ def mapping_enabled(
     mapping_id: UUID, data: EnabledInput, session: Database, actor: CurrentAdmin
 ) -> ProductProviderMapping:
     return config.set_mapping_enabled(session, actor, mapping_id, data.enabled)
-
-
-@router.get("/trials/policies", response_model=list[PolicyView])
-def policies(
-    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
-) -> list[TrialPolicy]:
-    require_admin_permission(session, actor, PermissionCode.TRIALS_READ)
-    return list(
-        session.scalars(select(TrialPolicy).order_by(TrialPolicy.id).limit(limit).offset(offset))
-    )
-
-
-@router.post("/trials/policies", response_model=PolicyView, status_code=201)
-def create_policy(
-    data: config.TrialPolicyInput, session: Database, actor: CurrentAdmin
-) -> TrialPolicy:
-    return config.create_trial_policy(session, actor, data)
-
-
-@router.post("/trials/policies/{policy_id}/details", response_model=PolicyView)
-def update_policy(
-    policy_id: UUID, data: config.TrialPolicyInput, session: Database, actor: CurrentAdmin
-) -> TrialPolicy:
-    return config.update_trial_policy(session, actor, policy_id, data)
-
-
-@router.get("/trials/grants", response_model=list[GrantView])
-def grants(
-    session: Database, actor: CurrentAdmin, limit: Limit = 50, offset: Offset = 0
-) -> list[TrialGrant]:
-    require_admin_permission(session, actor, PermissionCode.TRIALS_READ)
-    return list(
-        session.scalars(
-            select(TrialGrant)
-            .order_by(TrialGrant.created_at, TrialGrant.id)
-            .limit(limit)
-            .offset(offset)
-        )
-    )
-
-
-@router.post("/trials/grants", response_model=GrantView, status_code=201)
-def issue_trial(data: TrialInput, session: Database, actor: CurrentAdmin) -> TrialGrant:
-    return subscriptions.issue_trial(
-        session,
-        actor,
-        user_id=data.user_id,
-        policy_id=data.policy_id,
-        group_id=data.provider_group_id,
-        source_ref=data.source_ref,
-    )
 
 
 @router.get("/subscriptions", response_model=list[SubscriptionView])

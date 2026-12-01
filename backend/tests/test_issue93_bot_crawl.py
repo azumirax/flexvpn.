@@ -78,21 +78,17 @@ TEXT_KEYS = {
 }
 OPAQUE_KEYS = {"callback_data", "url", "copy_text", "web_app", "login_url", "custom_emoji_id"}
 # Pressed only after everything else (`Crawl.last`): they delete or rotate the services this
-# audit inspects, switch the presentation mode or send a broadcast / execute an Admin action.
-LAST = ("svc-del-ok:", "svc-rot-ok:", "pref:", "richpv:", "adm-bco:", "qx:", "qk:")
+# audit inspects or execute an Admin action.
+LAST = ("svc-del-ok:", "svc-rot-ok:", "qx:", "qk:")
 PER_SHAPE = 4
 MAX_PRESSES = 500
 # Steps that continue with buttons, not text: the flow stays open for the next presses.
 BUTTON_STEPS = {"GiftPurchase:selecting", "AdminQuick:choose", "AdminQuick:confirm"}
 PROBES = {
-    "RenameService": "خانه",
     "WalletInput:topup_amount": "500000",
-    "WalletInput:transfer_recipient": str(OWNER),
-    "WalletInput:transfer_amount": "10000",
     "AdminQuick:quick_reason": "رسید نامعتبر است",
     "AdminQuick:lookup": str(CUSTOMER),
     "GiftPurchase": str(OWNER),
-    "GiftRenewal": "ABCDEFGHJK",
 }
 
 
@@ -108,12 +104,20 @@ def _visible(value: Any, key: str | None = None) -> list[str]:
 
 
 def _callbacks(params: dict[str, Any]) -> list[str]:
+    """Inline callbacks, plus the targets of the admin menu's reply-keyboard labels."""
+    from flexvpn.telegram_bot.routers.admin_quick import TARGETS
+
     markup = params.get("reply_markup") or {}
     return [
         button["callback_data"]
         for row in (markup.get("inline_keyboard") or [])
         for button in row
         if button.get("callback_data")
+    ] + [
+        TARGETS[button["text"]]
+        for row in (markup.get("keyboard") or [])
+        for button in row
+        if button.get("text") in TARGETS
     ]
 
 
@@ -216,9 +220,9 @@ def _covered(pressed: list[str]) -> set[str]:
     return reached
 
 
-# Handlers a full crawl must reach: every main and nested screen of the role. (`buy:self`
-# exists only on older keyboards and the QR needs a live provider read; both are pressed by the
-# error/fallback test, and the QR caption and file name are tested on their own.)
+# Handlers a full crawl must reach: every main and nested screen of the role. (The QR needs a
+# live provider read; it is pressed by the error/fallback test, and the QR caption and file name
+# are tested on their own.)
 COMMON_REQUIRED = {
     "home",
     "buy_menu",
@@ -227,7 +231,6 @@ COMMON_REQUIRED = {
     "checkout_choice",
     "funding_choice",
     "gift_start",
-    "giftcode_start",
     "services_list",
     "support_home",
     "new_ticket",
@@ -235,7 +238,6 @@ COMMON_REQUIRED = {
     "ticket_list",
     "wallet_screen",
     "topup_start",
-    "transfer_start",
     "history_home",
     "more_screen",
     "account_screen",
@@ -252,12 +254,9 @@ SERVICE_REQUIRED = {
     "service_link",
     "service_refresh",
     "service_timeline",
-    "label_start",
-    "renewal_durations",
     "renewal_plans",
     "renewal_confirmation",
     "auto_page",
-    "gift_code_issue",
     "rotation_confirm",
     "service_delete_confirm",
 }
@@ -280,15 +279,11 @@ ADMIN_REQUIRED = {
     "customer_orders",
     "wallet",
     "trials",
-    "plan_stock",
-    "problems",
+    "sales_summary",
     "system_status",
     "review_queue",
     "review_detail",
     "create_start",
-    "ticket_queue",
-    "broadcast_menu",
-    "broadcast_compose",
     "emoji_menu",
     "emoji_detail",
 }
@@ -374,19 +369,16 @@ def _owner_identity(engine) -> None:
 
 
 async def _crawl_modes(h: Harness, user: int, extra: dict[str, str] | None = None) -> list[Crawl]:
-    result = []
-    for command in ("/classic", "/rich"):
-        await h.text(user, command)
-        crawl = Crawl(h, user)
-        await crawl.run(extra)
-        result.append(crawl)
-        await h.text(user, "/cancel")
-    return result
+    """One crawl: Rich wherever Telegram accepts it, classic otherwise (no customer choice)."""
+    crawl = Crawl(h, user)
+    await crawl.run(extra)
+    await h.text(user, "/cancel")
+    return [crawl]
 
 
 def _assert_clean(crawls: list[Crawl], *, admin: bool = False, payer: bool = False) -> None:
-    """No visible internal name in any crawl; together (Classic + Rich) they reach every
-    required screen of the role."""
+    """No visible internal name in any crawl; together they reach every required screen of the
+    role."""
     for crawl in crawls:
         assert crawl.leaks() == [], crawl.leaks()[:20]
         assert len(crawl.texts) > 100
@@ -547,7 +539,7 @@ def test_legacy_installation_with_the_production_guard_renders_no_internal_name(
     _legacy(engine, phase_data, phase2_owner)
     _payments(engine, setup, data)
     # Typed answers that themselves spell the name: refused or shown with the brand.
-    hostile = {"RenameService": f"تست {INTERNAL}", "AdminInput:broadcast": f"خبر {INTERNAL}"}
+    hostile: dict[str, str] = {}
 
     async def scenario() -> tuple[list[Crawl], list[Crawl], list[Crawl]]:
         h = Harness(engine, _domain(engine, bootstrap_config, setup))
@@ -562,9 +554,7 @@ def test_legacy_installation_with_the_production_guard_renders_no_internal_name(
     _assert_clean(customer)
     _assert_clean(payer, payer=True)
     _assert_clean(owner, admin=True)
-    refused = [v for c in customer for _, v in c.texts if "این نام قابل استفاده نیست" in v]
-    assert refused, "the hostile rename step was never exercised"
-    with Session(engine) as s:  # the hostile rename was refused, nothing stored it
+    with Session(engine) as s:  # the stored legacy label is shown clean and never rewritten
         labels = s.scalars(select(ServicePresentation.label)).all()
     assert f"تست {INTERNAL}" in labels and labels.count(f"تست {INTERNAL}") == 1
 

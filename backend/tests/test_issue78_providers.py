@@ -31,7 +31,6 @@ from flexvpn import (
     provider_config,
     provider_cutover,
     provisioning,
-    renewal_codes,
     service_lifecycle,
 )
 from flexvpn.admin_directory import ManagementError, Stale
@@ -732,9 +731,6 @@ def test_an_order_paid_after_the_switch_is_held_and_the_old_panel_may_go_down(
     legacy = buy(engine, data, panel, "c-first")
     paid_fulfillment.maintenance(engine, panel.factory)
     with Session(engine) as s, s.begin():
-        # A gift renewal code issued for the service before the switch.
-        code = renewal_codes.issue_code(s, data.actor, service_of(s, legacy).id).raw
-    with Session(engine) as s, s.begin():
         # Created (and frozen on the old panel) before the switch; payment still pending.
         pending = orders.create_order(
             s,
@@ -773,14 +769,6 @@ def test_an_order_paid_after_the_switch_is_held_and_the_old_panel_may_go_down(
         provider_cutover.set_primary(
             s, owner, new_id, expected_primary_id=old_id, reason="New panel"
         )
-
-    # A gift renewal of the legacy service is closed too: no new code, and the earlier code no
-    # longer resolves (the payer gets the same message instead of plans of the old panel).
-    with Session(engine) as s, s.begin():
-        with pytest.raises(orders.LegacyRenewalClosed, match="دیگر قابل تمدید نیست"):
-            renewal_codes.issue_code(s, data.actor, legacy_service)
-        with pytest.raises(orders.LegacyRenewalClosed, match="دیگر قابل تمدید نیست"):
-            renewal_codes.resolve_code(s, data.recipient, code)
 
     # The pending payment completes by its own rules after the switch ...
     with Session(engine) as s, s.begin():

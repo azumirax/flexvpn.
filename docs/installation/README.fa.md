@@ -311,7 +311,7 @@ sudo flexvpn bot test-message
 1. **بانک‌ها و کارت‌ها** (`/banks`، `/finance-settings`): کارت‌های مقصد و سیاست مبلغ یکتا.
 2. **کاتالوگ**: دسته‌ها، پلن‌ها، قیمت‌ها، حجم و مدت. هیچ چیزی در کد ثابت نشده است.
 3. **آموزش‌ها**: پیوند دانلود برای هر دستگاه (اختیاری).
-4. **کیف پول** (`/wallet-settings`): شارژ، پاداش و انتقال تا زمانی که تنظیم نکنید **خاموش** است.
+4. **کیف پول** (`/wallets#settings`): شارژ و پاداش تا زمانی که تنظیم نکنید **خاموش** است.
 5. پشتیبانی، کانال‌ها، متن‌ها، قالب‌های اعلان و **سیاست پشتیبان‌گیری** (`/backups`).
 6. تا وقتی مشتریان هنوز حالت نگهداری را می‌بینند، با حساب خودتان و مبالغ کوچک آزمایش کنید؛
    حالت نگهداری روی مدیران اثری ندارد.
@@ -352,7 +352,8 @@ sudo flexvpn config set-pasarguard --origin https://panel.your-domain.com:8443
 
 ```sh
 sudo flexvpn provider --check-connection
-sudo flexvpn config provider-mutations enable    # باید کلمهٔ enable را تایپ کنید
+# تغییرات پنل پس از تأیید پنل خودکار فعال می‌شود؛
+# توقف اضطراری: sudo flexvpn config provider-mutations disable
 ```
 
 **ربات پشتیبان.** `sudo flexvpn config set-backup-bot` (توکن پنهان و شناسهٔ گفتگو). زمان‌بندی و

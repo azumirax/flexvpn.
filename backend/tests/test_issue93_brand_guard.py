@@ -8,9 +8,7 @@ and the owner-run cleanup. Rendered bot routes are crawled in test_issue93_bot_c
 """
 
 import asyncio
-import io
 import re
-from contextlib import redirect_stdout
 from pathlib import Path
 from uuid import uuid4
 
@@ -41,7 +39,6 @@ from test_phase4a_bot import phase_data  # noqa: F401
 
 from flexvpn import (
     bot_content,
-    brand_cleanup,
     brand_guard,
     branding,
     service_labels,
@@ -49,7 +46,6 @@ from flexvpn import (
 from flexvpn.customer_controls import StaleConfiguration
 from flexvpn.models import (
     CustomerConfiguration,
-    ProviderBinding,
     ServicePresentation,
 )
 from flexvpn.telegram_bot import visible_guard
@@ -105,15 +101,9 @@ def test_brand_input_refuses_every_spelling_in_every_field():
     assert branding.suggested_wordmark(f"{INTERNAL} Shop") is None
 
 
-def test_customer_rename_refuses_the_internal_name_before_any_lock():
-    for value in (f"تست {INTERNAL}", PERSIAN, "flex-os"):
-        with pytest.raises(ValueError, match="قابل استفاده نیست"):
-            service_labels.propose_label(None, None, None, value)  # type: ignore[arg-type]
-
-
 @pytest.mark.integration
 def test_gift_renewal_identity_error_is_neutral_persian(engine):
-    """The bot shows this PermissionError text verbatim (commerce.giftcode_resolve)."""
+    """The bot shows this PermissionError text verbatim (gift recipient lookup)."""
     from flexvpn.identity import require_verified_user
 
     with Session(engine) as s, pytest.raises(PermissionError) as raised:
@@ -470,9 +460,7 @@ def test_regression_trial_service_card_never_shows_the_internal_name(
 
 
 @pytest.mark.integration
-def test_stored_legacy_labels_are_shown_clean_and_cleaned_only_on_request(
-    engine, phase2_owner, phase_data, phase2_browser
-):
+def test_stored_legacy_labels_are_shown_clean(engine, phase2_owner, phase_data, phase2_browser):
     user = phase_data.actor.user_id
     first, second = phase_data.first_service, phase_data.second_service
     with Session(engine) as s, s.begin():
@@ -482,57 +470,10 @@ def test_stored_legacy_labels_are_shown_clean_and_cleaned_only_on_request(
                     subscription_id=sub, user_id=user, label=label, normalized_label=label
                 )
             )
-        bindings = list(
-            s.execute(select(ProviderBinding.subscription_id, ProviderBinding.username))
-        )
     domain = phase_data.domain
     assert [domain.service(phase_data.actor, sub).label for sub in (first, second)] == ["تست"] * 2
     listed = phase2_browser.get("/admin/services").json()
     assert not leaks(*(str(item.get("label")) for item in listed["items"]))
-    # Report and dry run change nothing and print no stored text.
-    out = io.StringIO()
-    with redirect_stdout(out):
-        assert brand_cleanup.main(["report"], engine=engine) == 0
-        assert brand_cleanup.main(["labels"], engine=engine) == 0
-    printed = out.getvalue()
-    assert "service_label" in printed and INTERNAL not in printed and PERSIAN not in printed
-    with Session(engine) as s:
-        stored = {row.label for row in s.scalars(select(ServicePresentation))}
-    assert f"تست {INTERNAL}" in stored
-    # A changed count refuses everything; the exact count renames, unique per customer.
-    out = io.StringIO()
-    with redirect_stdout(out):
-        assert brand_cleanup.main(["labels", "--apply", "--expect", "1"], engine=engine) == 2
-        assert brand_cleanup.main(["labels", "--apply", "--expect", "2"], engine=engine) == 0
-    with Session(engine) as s:
-        labels = {
-            row.subscription_id: row.label
-            for row in s.scalars(
-                select(ServicePresentation).where(ServicePresentation.user_id == user)
-            )
-        }
-        after = list(s.execute(select(ProviderBinding.subscription_id, ProviderBinding.username)))
-    assert sorted((labels[first], labels[second])) == ["تست", "تست-2"]
-    assert after == bindings  # provider identities untouched
-    assert brand_cleanup.label_plan(Session(engine)) == []
-
-
-@pytest.mark.integration
-def test_cleanup_report_lists_settings_plans_and_offers_without_their_text(
-    engine, phase2_owner, phase_data
-):
-    _legacy_brand(engine, _owner_id(engine))
-    _offer(engine, phase2_owner, f"تست {INTERNAL}")
-    with Session(engine) as s, s.begin():
-        s.execute(
-            text("UPDATE products SET name = :name WHERE id = :id"),
-            {"name": f"{INTERNAL} ماهانه", "id": phase_data.product_id},
-        )
-    with Session(engine) as s:
-        found = brand_cleanup.report(s)
-    kinds = {item.kind for item in found}
-    assert {"setting:brand", "plan", "test_offer"} <= kinds
-    assert not leaks(*(f"{i.kind} {i.record_id} {i.field} {i.fix}" for i in found))
 
 
 @pytest.mark.integration
@@ -556,8 +497,3 @@ def test_backup_and_report_downloads_are_named_without_the_project():
     assert not leaks(display_archive_name(stored))
     source = (ROOT / "backend/src/flexvpn/reports_api.py").read_text(encoding="utf-8")
     assert 'filename = f"report-{spec.key}' in source
-
-
-def test_cleanup_apply_needs_the_dry_run_count():
-    with pytest.raises(SystemExit):  # argparse error: --apply without --expect
-        brand_cleanup.main(["labels", "--apply"], engine=object())  # type: ignore[arg-type]

@@ -40,8 +40,6 @@ from flexvpn.models import (
     Subscription,
     SubscriptionEvent,
     SubscriptionTerm,
-    TrialGrant,
-    TrialPolicy,
     UsageSnapshot,
     User,
 )
@@ -58,7 +56,6 @@ CONNECTION = dict(
     endpoint="https://vpn.example.test",
     secret_ref="secret://flexvpn/provider/master",
 )
-POLICY = dict(name="trial", traffic_bytes=GB, duration_days=2, max_per_user=1)
 
 
 @dataclass(frozen=True)
@@ -69,10 +66,9 @@ class Seed:
     connection: UUID
     group: UUID
     mapping: UUID
-    policy: UUID
 
 
-def seed(session: Session, owner: IssuedAdminSession, *, max_trials: int = 1) -> Seed:
+def seed(session: Session, owner: IssuedAdminSession) -> Seed:
     category = create_category(session, owner.principal, CategoryInput(name="standard"))
     product = create_product(
         session, owner.principal, category.id, ProductInput(name="regular plan")
@@ -122,13 +118,10 @@ def seed(session: Session, owner: IssuedAdminSession, *, max_trials: int = 1) ->
         if modern
         else config.create_mapping(session, owner.principal, version.id, group.id)
     )
-    policy = config.create_trial_policy(
-        session, owner.principal, config.TrialPolicyInput(**{**POLICY, "max_per_user": max_trials})
-    )
     user = User()
     session.add(user)
     session.flush()
-    return Seed(user.id, product.id, version.id, connection.id, group.id, mapping.id, policy.id)
+    return Seed(user.id, product.id, version.id, connection.id, group.id, mapping.id)
 
 
 def provision(session: Session, data: Seed) -> Subscription:
@@ -619,113 +612,6 @@ def test_concurrent_renewal_prepares_one_intent(
         assert session.scalar(select(func.count()).select_from(ProviderOperation)) == 2
 
 
-def test_trial_snapshot_allowance_and_first_use(
-    engine: Engine, phase2_owner: IssuedAdminSession
-) -> None:
-    with Session(engine) as session, session.begin():
-        data = seed(session, phase2_owner)
-        grant = domain.issue_trial(
-            session,
-            phase2_owner.principal,
-            user_id=data.user,
-            policy_id=data.policy,
-            group_id=data.group,
-            source_ref=uuid4(),
-        )
-        sub = session.get(Subscription, grant.subscription_id)
-        assert sub.kind == "trial" and sub.state == "provisioning" and sub.activation_at is None
-        op = session.scalar(
-            select(ProviderOperation).where(ProviderOperation.subscription_id == sub.id)
-        )
-        domain.start_operation(session, op.id)
-        domain.apply_verified_operation_success(
-            session,
-            VerifiedOperationSuccess(
-                op.id, data.connection, "fixture-trial-account", datetime.now(UTC), "fixture:trial"
-            ),
-        )
-        assert sub.state == "on_hold" and sub.expiry_at is None
-        domain.apply_verified_first_connection(
-            session,
-            VerifiedFirstConnection(
-                sub.id,
-                data.connection,
-                "fixture-trial-account",
-                datetime.now(UTC),
-                "fixture:trial-use",
-            ),
-        )
-        assert (
-            sub.kind == "trial"
-            and sub.state == "active"
-            and sub.expiry_at == sub.activation_at + timedelta(days=2)
-        )
-        config.update_trial_policy(
-            session,
-            phase2_owner.principal,
-            data.policy,
-            config.TrialPolicyInput(**{**POLICY, "traffic_bytes": 2 * GB, "duration_days": 3}),
-        )
-        assert grant.traffic_bytes == GB and grant.duration_days == 2 and grant.policy_version == 1
-        assert session.get(TrialPolicy, data.policy).version_number == 2
-        with pytest.raises(ValueError, match="allowance"):
-            domain.issue_trial(
-                session,
-                phase2_owner.principal,
-                user_id=data.user,
-                policy_id=data.policy,
-                group_id=data.group,
-                source_ref=uuid4(),
-            )
-        assert session.scalar(select(func.count()).select_from(TrialGrant)) == 1
-
-
-@pytest.mark.parametrize("limit", [1, 3])
-def test_concurrent_trials_do_not_exceed_allowance(
-    engine: Engine, phase2_owner: IssuedAdminSession, limit: int
-) -> None:
-    with Session(engine) as session, session.begin():
-        data = seed(session, phase2_owner, max_trials=limit)
-
-    def issue(_: int) -> bool:
-        try:
-            with Session(engine) as session, session.begin():
-                domain.issue_trial(
-                    session,
-                    phase2_owner.principal,
-                    user_id=data.user,
-                    policy_id=data.policy,
-                    group_id=data.group,
-                    source_ref=uuid4(),
-                )
-            return True
-        except ValueError:
-            return False
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        assert sum(pool.map(issue, range(8))) == limit
-    with Session(engine) as session:
-        for model in [TrialGrant, Subscription, SubscriptionTerm, ProviderOperation]:
-            assert session.scalar(select(func.count()).select_from(model)) == limit
-        assert set(session.scalars(select(TrialGrant.issuance_number))) == set(range(1, limit + 1))
-
-
-@pytest.mark.parametrize(
-    "field,value",
-    [
-        ("traffic_bytes", 0),
-        ("traffic_bytes", True),
-        ("duration_days", 0),
-        ("max_per_user", 0),
-        ("max_per_user", 1.5),
-        ("enabled", "true"),
-    ],
-)
-def test_trial_policy_validation(field: str, value: object) -> None:
-    with pytest.raises(ValidationError):
-        config.TrialPolicyInput.model_validate({**POLICY, field: value})
-
-
 @pytest.mark.parametrize(
     "change",
     [
@@ -846,19 +732,14 @@ def test_mapping_changes_keep_entitlement_target_history(
         )
 
 
-@pytest.mark.parametrize("model", [TrialGrant, SubscriptionEvent, ProviderOperationEvent])
+@pytest.mark.parametrize("model", [SubscriptionEvent, ProviderOperationEvent])
 def test_history_records_reject_update_delete(
     engine: Engine, phase2_owner: IssuedAdminSession, model: type
 ) -> None:
     with Session(engine) as session, session.begin():
         data = seed(session, phase2_owner)
-        domain.issue_trial(
-            session,
-            phase2_owner.principal,
-            user_id=data.user,
-            policy_id=data.policy,
-            group_id=data.group,
-            source_ref=uuid4(),
+        domain.prepare_paid_subscription(
+            session, user_id=data.user, product_id=data.product, source_ref=uuid4()
         )
         record = session.scalar(select(model))
         record_id = record.id
@@ -870,44 +751,9 @@ def test_history_records_reject_update_delete(
             session.execute(statement)
 
 
-def test_disabled_policy_inactive_user_and_duplicate_source_rejected(
-    engine: Engine, phase2_owner: IssuedAdminSession
-) -> None:
+def test_inactive_user_rejected(engine: Engine, phase2_owner: IssuedAdminSession) -> None:
     with Session(engine) as session, session.begin():
-        data = seed(session, phase2_owner, max_trials=3)
-        key = uuid4()
-        domain.issue_trial(
-            session,
-            phase2_owner.principal,
-            user_id=data.user,
-            policy_id=data.policy,
-            group_id=data.group,
-            source_ref=key,
-        )
-        with pytest.raises(ValueError, match="identity"):
-            domain.issue_trial(
-                session,
-                phase2_owner.principal,
-                user_id=data.user,
-                policy_id=data.policy,
-                group_id=data.group,
-                source_ref=key,
-            )
-        config.update_trial_policy(
-            session,
-            phase2_owner.principal,
-            data.policy,
-            config.TrialPolicyInput(**POLICY, enabled=False),
-        )
-        with pytest.raises(ValueError, match="Enabled"):
-            domain.issue_trial(
-                session,
-                phase2_owner.principal,
-                user_id=data.user,
-                policy_id=data.policy,
-                group_id=data.group,
-                source_ref=uuid4(),
-            )
+        data = seed(session, phase2_owner)
         session.get(User, data.user).is_active = False
         session.flush()
         with pytest.raises(ValueError, match="Active user"):
@@ -916,7 +762,7 @@ def test_disabled_policy_inactive_user_and_duplicate_source_rejected(
             )
 
 
-@pytest.mark.parametrize("mutation", ["provider", "trial", "subscription", "renewal"])
+@pytest.mark.parametrize("mutation", ["provider", "subscription", "renewal"])
 def test_failed_mutation_rolls_back_all_state_and_audit(
     engine: Engine, phase2_owner: IssuedAdminSession, mutation: str
 ) -> None:
@@ -928,7 +774,6 @@ def test_failed_mutation_rolls_back_all_state_and_audit(
     models = [
         ProviderConnection,
         ProviderGroup,
-        TrialGrant,
         Subscription,
         SubscriptionTerm,
         ProviderOperation,
@@ -942,15 +787,6 @@ def test_failed_mutation_rolls_back_all_state_and_audit(
         if mutation == "provider":
             config.create_connection(
                 session, phase2_owner.principal, config.ConnectionInput(**CONNECTION, enabled=False)
-            )
-        elif mutation == "trial":
-            domain.issue_trial(
-                session,
-                phase2_owner.principal,
-                user_id=data.user,
-                policy_id=data.policy,
-                group_id=data.group,
-                source_ref=uuid4(),
             )
         elif mutation == "subscription":
             domain.prepare_paid_subscription(
@@ -984,8 +820,6 @@ def restricted_admin(session: Session, permissions: list[PermissionCode]) -> Iss
     [
         "/admin/providers/connections",
         "/admin/providers/mappings",
-        "/admin/trials/policies",
-        "/admin/trials/grants",
         "/admin/subscriptions",
         "/admin/providers/operations",
     ],
@@ -1061,10 +895,8 @@ def test_admin_mutations_require_session_permission_csrf_and_emit_audit(
         f"/admin/providers/connections/{connection_id}/groups/refresh", headers=CSRF
     )
     assert response.status_code == 200 and response.json()[0]["external_id"] == "9"
-    response = phase2_browser.post("/admin/trials/policies", json=POLICY, headers=CSRF)
-    assert response.status_code == 201
     with Session(engine) as session:
-        assert {"provider.created", "provider.groups_refreshed", "trial_policy.created"} <= set(
+        assert {"provider.created", "provider.groups_refreshed"} <= set(
             session.scalars(select(AdminAuditLog.action))
         )
         assert session.scalar(select(func.count()).select_from(ProviderConnection)) == 1
@@ -1213,34 +1045,7 @@ def test_confirmed_provision_failure_records_error_without_activation(
         assert event.error_code == "provider.timeout"
 
 
-def test_trial_allowance_applies_across_policy_versions_and_policies(
-    engine: Engine, phase2_owner: IssuedAdminSession
-) -> None:
-    with Session(engine) as session, session.begin():
-        data = seed(session, phase2_owner)
-        domain.issue_trial(
-            session,
-            phase2_owner.principal,
-            user_id=data.user,
-            policy_id=data.policy,
-            group_id=data.group,
-            source_ref=uuid4(),
-        )
-        other = config.create_trial_policy(
-            session, phase2_owner.principal, config.TrialPolicyInput(**POLICY)
-        )
-        with pytest.raises(ValueError, match="allowance"):
-            domain.issue_trial(
-                session,
-                phase2_owner.principal,
-                user_id=data.user,
-                policy_id=other.id,
-                group_id=data.group,
-                source_ref=uuid4(),
-            )
-
-
-def test_database_failure_rolls_back_trial_subscription_operation_and_audit(
+def test_database_failure_rolls_back_subscription_operation_and_audit(
     engine: Engine, phase2_owner: IssuedAdminSession
 ) -> None:
     with Session(engine) as session, session.begin():
@@ -1248,13 +1053,8 @@ def test_database_failure_rolls_back_trial_subscription_operation_and_audit(
     with Session(engine) as session:
         before = session.scalar(select(func.count()).select_from(AdminAuditLog))
     with Session(engine) as session, session.begin(), pytest.raises(IntegrityError):
-        domain.issue_trial(
-            session,
-            phase2_owner.principal,
-            user_id=data.user,
-            policy_id=data.policy,
-            group_id=data.group,
-            source_ref=uuid4(),
+        domain.prepare_paid_subscription(
+            session, user_id=data.user, product_id=data.product, source_ref=uuid4()
         )
         session.add(ProviderConnection(**{**CONNECTION, "provider_type": "pasarguard"}))
         session.flush()
@@ -1262,7 +1062,6 @@ def test_database_failure_rolls_back_trial_subscription_operation_and_audit(
         for model in [
             Subscription,
             SubscriptionTerm,
-            TrialGrant,
             ProviderOperation,
             ProviderOperationEvent,
             SubscriptionEvent,
@@ -1402,36 +1201,7 @@ def test_latest_usage_and_mutable_freshness_do_not_audit_automation(
         assert session.scalar(select(func.count()).select_from(AdminAuditLog)) == before
 
 
-def test_trial_issuance_api_is_an_audited_local_intent(
-    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
-) -> None:
-    with Session(engine) as session, session.begin():
-        data = seed(session, phase2_owner)
-    payload = dict(
-        user_id=str(data.user),
-        policy_id=str(data.policy),
-        provider_group_id=str(data.group),
-        source_ref=str(uuid4()),
-    )
-    phase2_browser.cookies.clear()
-    assert (
-        phase2_browser.post("/admin/trials/grants", json=payload, headers=CSRF).status_code == 401
-    )
-    phase2_browser.cookies.set(ADMIN_COOKIE, phase2_owner.credential.get_secret_value())
-    response = phase2_browser.post("/admin/trials/grants", json=payload, headers=CSRF)
-    assert response.status_code == 201 and response.json()["traffic_bytes"] == GB
-    sub_id = response.json()["subscription_id"]
-    assert phase2_browser.get(f"/admin/subscriptions/{sub_id}").json()["state"] == "provisioning"
-    assert (
-        phase2_browser.post("/admin/trials/grants", json=payload, headers=CSRF).status_code == 409
-    )
-    with Session(engine) as session:
-        assert "trial.issued" in set(session.scalars(select(AdminAuditLog.action)))
-        assert session.scalar(select(func.count()).select_from(TrialGrant)) == 1
-        assert session.scalar(select(ProviderOperation.status)) == "pending"
-
-
-@pytest.mark.parametrize("area", ["provider", "policy", "trial", "subscription"])
+@pytest.mark.parametrize("area", ["provider", "subscription"])
 def test_each_mutation_area_enforces_manage_permission_and_audit(
     engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient, area: str
 ) -> None:
@@ -1453,21 +1223,6 @@ def test_each_mutation_area_enforces_manage_permission_and_audit(
             f"/admin/providers/connections/{data.connection}/details",
             {**CONNECTION, "enabled": False},
             "provider.updated",
-        ),
-        "policy": (
-            f"/admin/trials/policies/{data.policy}/details",
-            {**POLICY, "enabled": False},
-            "trial_policy.updated",
-        ),
-        "trial": (
-            "/admin/trials/grants",
-            dict(
-                user_id=str(data.user),
-                policy_id=str(data.policy),
-                provider_group_id=str(data.group),
-                source_ref=str(uuid4()),
-            ),
-            "trial.issued",
         ),
         "subscription": (
             f"/admin/subscriptions/{sub_id}/disable-intent",
@@ -1510,13 +1265,7 @@ def test_configuration_changes_are_audited_without_rewriting_history(
             config.GroupDetails(name="renamed", enabled=False),
         )
         config.set_mapping_enabled(session, phase2_owner.principal, data.mapping, False)
-        config.update_trial_policy(
-            session,
-            phase2_owner.principal,
-            data.policy,
-            config.TrialPolicyInput(**{**POLICY, "duration_days": 3}),
-        )
-        assert {"group.updated", "mapping.updated", "trial_policy.updated"} <= set(
+        assert {"group.updated", "mapping.updated"} <= set(
             session.scalars(select(AdminAuditLog.action))
         )
         historical = session.get(SubscriptionTerm, sub.confirmed_term_id)

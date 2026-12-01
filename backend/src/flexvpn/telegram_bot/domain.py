@@ -18,7 +18,6 @@ from flexvpn import (
     orders,
     paid_checkout,
     referrals,
-    renewal_codes,
     service_refresh,
     test_offers,
     wallet,
@@ -73,13 +72,10 @@ from flexvpn.models import (
 from flexvpn.reseller_pricing import quote
 from flexvpn.service_labels import (
     GENERIC_LABEL,
-    LabelProposal,
     active_label,
     commercial_name,
-    confirm_label,
     customer_chosen,
     ensure_label,
-    propose_label,
 )
 from flexvpn.sms_config import now, pipeline_lock
 from flexvpn.storage import FileService
@@ -253,13 +249,6 @@ class ServiceView:
 
 
 @dataclass(frozen=True)
-class RenameResult:
-    service: ServiceView
-    applied: str
-    replayed: bool
-
-
-@dataclass(frozen=True)
 class RenewalPreview:
     service: ServiceView
     plan: PlanView
@@ -369,7 +358,6 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
         self.readiness = readiness
         # Stage 5.5 (#86) rollout switch: new customers start in Rich mode with a first-login
         # preview only once the operator enables it after real-device compatibility checks.
-        self.rich_default_new_customers = False
 
     def onboarding(self, actor: VerifiedCustomerPrincipal, referral_token: str | None) -> bool:
         with Session(self.engine) as session, session.begin():
@@ -701,9 +689,10 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 group_id = sub.provider_group_id
             return self._plans(session, category_id, group_id, user_id)
 
-    def renewal_durations(
+    def renewal_plans(
         self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
-    ) -> list[int]:
+    ) -> list[PlanView]:
+        """Every plan that can renew this service (its Group only), shortest first."""
         with Session(self.engine) as session:
             user_id = require_customer(session, actor)
             subscription = session.get(Subscription, subscription_id)
@@ -711,37 +700,14 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 raise LookupError("Service not found")
             if orders.renewal_closed(session, subscription.id):
                 raise orders.LegacyRenewalClosed()
-            return sorted(
-                {
-                    plan.duration_days
-                    for category in list_enabled_categories(session)
-                    for plan in self._plans(
-                        session, category.id, subscription.provider_group_id, user_id
-                    )
-                }
-            )
-
-    def renewal_plans(
-        self,
-        actor: VerifiedCustomerPrincipal,
-        subscription_id: UUID,
-        duration_days: int,
-    ) -> list[PlanView]:
-        if type(duration_days) is not int or not 1 <= duration_days <= 2**31 - 1:
-            raise ValueError("Invalid duration")
-        with Session(self.engine) as session:
-            user_id = require_customer(session, actor)
-            subscription = session.get(Subscription, subscription_id)
-            if subscription is None or subscription.user_id != user_id:
-                raise LookupError("Service not found")
-            return [
+            plans = [
                 plan
                 for category in list_enabled_categories(session)
                 for plan in self._plans(
                     session, category.id, subscription.provider_group_id, user_id
                 )
-                if plan.duration_days == duration_days
             ]
+            return sorted(plans, key=lambda plan: plan.duration_days)
 
     def plan(self, actor: VerifiedCustomerPrincipal, product_id: UUID) -> PlanView:
         with Session(self.engine) as session:
@@ -814,70 +780,6 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 key=key or f"telegram-gift:{uuid4()}",
                 product_id=product_id,
                 confirmation=gifts.ConfirmedGift(recipient),
-            )
-
-    def issue_renewal_code(
-        self, actor: VerifiedCustomerPrincipal, subscription_id: UUID
-    ) -> renewal_codes.IssuedRenewalCode:
-        with Session(self.engine) as session, session.begin():
-            return renewal_codes.issue_code(session, actor, subscription_id)
-
-    def revoke_renewal_code(self, actor: VerifiedCustomerPrincipal, subscription_id: UUID) -> bool:
-        with Session(self.engine) as session, session.begin():
-            return renewal_codes.revoke_code(session, actor, subscription_id)
-
-    def resolve_renewal_code(
-        self, actor: VerifiedCustomerPrincipal, raw: str
-    ) -> renewal_codes.ResolvedRenewalCode:
-        with Session(self.engine) as session, session.begin():
-            return renewal_codes.resolve_code(session, actor, raw)
-
-    def code_renewal_plans(self, actor: VerifiedCustomerPrincipal, code_id: UUID) -> list[PlanView]:
-        with Session(self.engine) as session, session.begin():
-            require_customer(session, actor)
-            sub = renewal_codes.subscription_for(session, code_id)
-            return [
-                plan
-                for category in list_enabled_categories(session)
-                for plan in self._plans(session, category.id, sub.provider_group_id, actor.user_id)
-            ]
-
-    def code_renewal_preview(
-        self, actor: VerifiedCustomerPrincipal, code_id: UUID, product_id: UUID
-    ) -> tuple[PlanView, str]:
-        with Session(self.engine) as session, session.begin():
-            require_customer(session, actor)
-            sub = renewal_codes.subscription_for(session, code_id)
-            product = session.get(Product, product_id)
-            version = resolve_current_version(session, product_id)
-            if product is None or version is None:
-                raise ValueError("Plan unavailable")
-            orders.require_renewal_group(session, version_id=version.id, subscription_id=sub.id)
-            return (
-                PlanView(
-                    product.id,
-                    product.name,
-                    version.traffic_bytes,
-                    version.duration_days,
-                    quote(session, actor.user_id, version).price_rial,
-                ),
-                sub.state,
-            )
-
-    def create_code_renewal_order(
-        self,
-        actor: VerifiedCustomerPrincipal,
-        code_id: UUID,
-        product_id: UUID,
-        *,
-        key: str,
-    ) -> gifts.GiftView:
-        # No pre-validation here: a double tap replays through execute_once, while the code
-        # state is revalidated and consumed only inside the first order-creation transaction.
-        with Session(self.engine) as session, session.begin():
-            confirmation = renewal_codes.confirmation_for(session, actor, code_id)
-            return gifts.create_gift_order(
-                session, actor, key=key, product_id=product_id, confirmation=confirmation
             )
 
     def _attempt_key(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
@@ -1395,26 +1297,6 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
                 key=f"telegram-auto:{subscription_id}:{enabled}:{uuid4()}",
             )
         return self.service(actor, subscription_id)
-
-    def propose_service_label(
-        self,
-        actor: VerifiedCustomerPrincipal,
-        subscription_id: UUID,
-        requested: str,
-    ) -> LabelProposal:
-        with Session(self.engine) as session, session.begin():
-            return propose_label(session, actor, subscription_id, requested)
-
-    def confirm_service_label(
-        self, actor: VerifiedCustomerPrincipal, proposal_id: UUID
-    ) -> RenameResult:
-        with Session(self.engine) as session, session.begin():
-            confirmed = confirm_label(session, actor, proposal_id)
-            subscription_id = confirmed.presentation.subscription_id
-        # Committed above: a later read failure cannot undo or repeat the rename.
-        return RenameResult(
-            self.service(actor, subscription_id), confirmed.applied, confirmed.replayed
-        )
 
     def wallet(self, actor: VerifiedCustomerPrincipal) -> tuple[int, int, SupportConfiguration]:
         with Session(self.engine) as session:

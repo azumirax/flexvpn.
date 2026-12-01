@@ -2,7 +2,7 @@
 
 How the customer bot `@FlexVP_Bot` and the native admin quick operations look and move
 between screens. Product rules stay in [FLEXVPN_SPEC.md](../FLEXVPN_SPEC.md); the roadmap and
-evidence are in [QUALITY_PERFORMANCE_PHASE_PLAN.md](QUALITY_PERFORMANCE_PHASE_PLAN.md) §6.
+evidence are in [QUALITY_PERFORMANCE_PHASE_PLAN.md](archive/QUALITY_PERFORMANCE_PHASE_PLAN.md) §6.
 
 Code: `backend/src/flexvpn/telegram_bot/presentation.py` (layout, emoji, Rich),
 `ui.py` (transitions, buttons, callback answers), `dashboard.py` (images),
@@ -62,9 +62,9 @@ message: from its confirmed final state). The 48-hour limit counts from the orig
 | --- | --- | --- |
 | NOW | processed inputs (`ui.discard_input`) | at once |
 | REPLACED | navigation screens; input errors and transient Admin screens under them | when a newer screen appears |
-| SHORT | `service_deleted`, QR photos, input errors, transient Admin screens | 10 min (`FLEXVPN_CHAT_SHORT_RETENTION_SECONDS`) |
-| STATUS | `test_ready`, `service_ready`, `service_activated`, `link_rotated`; Admin `sms.device_recovered`, `provider.fulfillment_resolved`, `provider.presale_resolved` | 3 h (`FLEXVPN_CHAT_STATUS_RETENTION_SECONDS`) |
-| REJECTION | `payment_rejected` (delivery stays mandatory; reason in history and on the payment page) | 1 h (`FLEXVPN_CHAT_REJECTION_RETENTION_SECONDS`) |
+| SHORT | `service_deleted`, QR photos, input errors, transient Admin screens | 10 min (Flex OS setting) |
+| STATUS | `test_ready`, `service_ready`, `service_activated`, `link_rotated`; Admin `sms.device_recovered`, `provider.fulfillment_resolved`, `provider.presale_resolved` | 3 h (Flex OS setting) |
+| REJECTION | `payment_rejected` (delivery stays mandatory; reason in history and on the payment page) | 1 h (Flex OS setting) |
 | Referral notices (Stage 5.5) | one message per referrer and kind (`referral_joined`, `referral_earned`), edited for 60 minutes (`referral_notices`) | never (KEEP) |
 | Order status (#50B) | one message per order and recipient: payment accepted → follow-up → final result (`payment_confirmed`, `fulfillment_delayed`, `service_ready`, `renewal_succeeded`, `gift_purchaser`, `gift_recipient`), edited in place (`order_status_notices`) | 3 h after the confirmed final success; never while it shows payment accepted or a follow-up |
 | KEEP | payment confirmed, cash credited, top-up, transfer, refund, referral, support reply/closed, usage and time warnings, exhaustion and expiry, renewal and auto-renew results and prompts, gift purchaser/recipient, link rotation failed, fulfillment delayed; receipts, tickets, broadcasts; every Admin action-required or problem notice (`payment.review_required`, `payment.amounts_exhausted`, `payment.no_sms_route`, `payment.unresolved_credit`, `sms.device_unhealthy`, `sms.parser_suspended`, `provider.fulfillment_delayed`, `provider.fulfillment_manual_review`, `provider.reenable_manual_review`, `provider.presale_unavailable`, `membership.operational_error`), phone connectivity notices | never |
@@ -119,7 +119,7 @@ or neutral.
 | Style | Used for |
 | --- | --- |
 | primary | the one main action of a screen: «خرید سرویس» on Home, the connection link of a usable service, renewal (or «خرید پلن جدید» for a legacy service) when it expired or ran out of traffic, card-to-card payment, open payment page, copy link, top-up |
-| success | confirming an allowed action: create order, confirm top-up, accept gift recipient, rename, «عضو شدم», «تست رایگان» on Home and its offers, «نمایش درست است», close ticket, turn auto-renew on, accept review |
+| success | confirming an allowed action: create order, confirm top-up, «عضو شدم», «تست رایگان» on Home and its offers, close ticket, turn auto-renew on, accept review |
 | danger | destructive or irreversible: delete service, rotate link, revoke code, cancel top-up, turn auto-renew off, reject payment, delete QR |
 | neutral | Back, Home, cancel, «فعلاً نه», pagers, refresh, history, «امکانات بیشتر» and its entries, lists of equal choices (categories, plans, renewal durations, top-up presets, guides, services), secondary tools |
 
@@ -158,7 +158,7 @@ narrow iPhone.
   gone; `account:copy` on an older keyboard still answers with the ID.
 - Services: the list is neutral with the state in each label; the detail puts the connection
   link and QR, renewal (never for a legacy service: «خرید پلن جدید» instead, Issue #78) and
-  refresh first, and «تنظیمات سرویس» (`svc-set:`) holds rename, link change, history, auto-renew
+  refresh first, and «تنظیمات سرویس» (`svc-set:`) holds link change, history, auto-renew
   (legacy: only while still on, to switch it off), renewal gift code (not for legacy) and
   deletion. Those actions go back to «تنظیمات سرویس».
 - Old keyboards keep working: every earlier callback is still registered
@@ -198,27 +198,12 @@ so they get the join screen only. Cache rules are unchanged: navigation may reus
 check inside the Admin window; entry, recheck, purchase, renewal and mutations check freshly and
 fail closed.
 
-## Classic and Rich Messages (U11, Stage 5.5)
+## Classic and Rich Messages (U11; automatic since spec §6.6)
 
-Existing customers keep their stored mode; without a stored row a customer is classic.
-`/rich` or «نمایش پیشرفته (Rich)» on the account screen opts in; `/classic` or «نمایش کلاسیک»
-opts out, at any time. The preference is stored per customer
-(`telegram_presentation_preferences`, migrations `0025`, `0043`) and cached in the bot process.
+Rich is used automatically wherever Telegram accepts it; there is no customer choice, preview or
+command. A customer whose stored preference (`telegram_presentation_preferences`, from earlier
+releases) says classic has a known incompatibility and stays classic.
 
-- Stage 5.5 Rich default for new customers (Issue #86), behind the rollout switch
-  `FLEXVPN_TELEGRAM_RICH_DEFAULT_NEW_CUSTOMERS` (default `true` since Issue #95): after a genuinely new
-  customer's first successful onboarding (membership gate passed, no stored preference), the
-  bot stores Rich mode and claims the one-time preview in one atomic insert, shows Home, sends
-  one real Rich sample (heading, table, text, quotation) and then a separate ordinary classic
-  message «آیا پیام نمونهٔ بالا درست نمایش داده می‌شود؟» with «نمایش درست است» (`richpv:ok`)
-  and «بازگشت به حالت کلاسیک» (`richpv:classic`). The classic message works even when the
-  sample does not render. The decision is stored (`confirmed` / `classic`), the sample is
-  deleted only after it, and the question message becomes Home. If Telegram rejects the sample,
-  classic is stored at once (`rejected`) and no question is sent. The claim is durable, so a
-  repeated /start, a crash or another device never shows the preview again.
-- Rollout gate: keep the switch off until Rich rendering is checked on real iOS, Android and
-  Desktop clients (including older versions); classic then remains the temporary default
-  without changing the decision.
 - Rich screens: account, wallet and its transaction history, referrals, guide list (without a
   banner) and guide details; Stage 5.5 adds the services list, service detail, service history
   and the order/payment history list. Purchase, checkout, payment, order and payment details,
@@ -228,10 +213,7 @@ opts out, at any time. The preference is stored per customer
   expandable quotations and custom emoji, with `is_rtl=true`; no automatic divider. Only the
   form being sent is built.
 - If Telegram rejects a Rich request, the same screen is shown in classic HTML and Rich is not
-  retried for that chat for an hour; an unknown method disables Rich for the process. `/rich`
-  that is rejected keeps the customer in classic mode and says so.
-- Telegram does not tell a bot which client version a customer uses, and an accepted request
-  does not prove an old client displays it. `/classic` is a plain command and always works.
+  retried for that chat for an hour; an unknown method disables Rich for the process.
 
 ## Images (U10)
 

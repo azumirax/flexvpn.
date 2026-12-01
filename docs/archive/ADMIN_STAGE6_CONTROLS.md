@@ -5,10 +5,10 @@
 > in the banner and bank-icon media library, G12 on `/refunds/[id]`, `/providers` and
 > `/services/[id]`, G13 on the new `/gifts` and `/gifts/[id]`, 5E in Bot Settings, the bank key in
 > the bank form — each verified in a real browser by `apps/admin/tests/stage6b-workflows.mjs`
-> against the synthetic backend. Evidence per route: [ADMIN_STAGE6B_COVERAGE.md](ADMIN_STAGE6B_COVERAGE.md).
+> against the synthetic backend. Evidence per route: [ADMIN_STAGE6B_COVERAGE.md](../ADMIN_STAGE6B_COVERAGE.md).
 
 Stage 5 (spec §6.2, §6.3; PRs #69–#75 and the supplement) built the backend, API and BFF for every
-row of [ADMIN_CAPABILITY_MATRIX.md](ADMIN_CAPABILITY_MATRIX.md). This list is the stage 6 contract
+row of [ADMIN_CAPABILITY_MATRIX.md](../ADMIN_CAPABILITY_MATRIX.md). This list is the stage 6 contract
 for the rows marked "6": what each screen calls, who may use it, how it behaves and when it is
 accepted. Paths are relative to `/api/admin/` in the browser (BFF) and `/admin/` in the backend.
 Nothing here may be dropped in stage 6 without an owner decision.

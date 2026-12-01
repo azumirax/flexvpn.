@@ -67,19 +67,18 @@ class PaymentPolicyInput(BaseModel):
     initial_uplift_toman: int = Field(default=1, strict=True, ge=0, le=MAX_UPLIFT_TOMAN)
     step_toman: int = Field(default=1, strict=True, gt=0, le=MAX_UPLIFT_TOMAN)
     max_uplift_toman: int = Field(default=MAX_UPLIFT_TOMAN, strict=True, ge=0, le=MAX_UPLIFT_TOMAN)
-    receipt_max_bytes: int = Field(default=8 * 1024 * 1024, strict=True, gt=0, le=2**63 - 1)
-    receipt_content_types: tuple[str, ...] = ("image/jpeg", "image/png")
 
     @model_validator(mode="after")
     def valid_policy(self) -> "PaymentPolicyInput":
         if self.max_uplift_toman < self.initial_uplift_toman:
             raise ValueError("Maximum uplift must cover initial uplift")
-        if (
-            not self.receipt_content_types
-            or not set(self.receipt_content_types) <= UPLOAD_RECEIPT_TYPES
-        ):
-            raise ValueError("Unsupported receipt content types")
         return self
+
+
+# Receipt limits are not edited in the Admin: the first policy uses these safe defaults and every
+# new version keeps the current values.
+RECEIPT_MAX_BYTES = 8 * 1024 * 1024
+RECEIPT_CONTENT_TYPES = ["image/jpeg", "image/png"]
 
 
 class BankInput(BaseModel):
@@ -234,8 +233,10 @@ def publish_policy(session: Session, actor: AuthenticatedAdmin, data: PaymentPol
         initial_uplift_rial=data.initial_uplift_toman * 10,
         step_rial=data.step_toman * 10,
         max_uplift_rial=data.max_uplift_toman * 10,
-        receipt_max_bytes=data.receipt_max_bytes,
-        receipt_content_types=list(data.receipt_content_types),
+        receipt_max_bytes=current.receipt_max_bytes if current else RECEIPT_MAX_BYTES,
+        receipt_content_types=list(current.receipt_content_types)
+        if current
+        else RECEIPT_CONTENT_TYPES,
     )
     session.add(policy)
     session.flush()

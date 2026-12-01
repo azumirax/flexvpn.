@@ -481,19 +481,21 @@ def test_overview_reuses_flex_os_signals_with_permissions(engine, data, domain):
     assert overview.providers is None and overview.outbox is None
 
 
-def test_plan_stock_and_trials_require_their_own_permissions(engine, data, domain):
+def test_trials_and_sales_require_their_own_permissions(engine, data, domain):
     stock, *_ = tg_admin(engine, 300_017, [(P.INVENTORY_READ, "global")])
-    lines = domain.plan_stock(stock)
-    assert any(line.product_id == data.product_id for line in lines)
     with pytest.raises(PermissionDenied):
         domain.trial_card(stock, data.actor.user_id)
+    with pytest.raises(PermissionDenied):
+        domain.sales_summary(stock)
+    seller, *_ = tg_admin(engine, 300_019, [(P.BUSINESS_DASHBOARD_READ, "global")])
+    assert domain.sales_summary(seller).today.sales.count == 0
     trials, *_ = tg_admin(engine, 300_018, [(P.TRIALS_READ, "global")])
     card = domain.trial_card(trials, data.actor.user_id)
     assert not card.can_reset
     with pytest.raises(PermissionDenied):
         domain.reset_trial(trials, data.actor.user_id, offer_id=None, reason="x", key="t")
     with pytest.raises(PermissionDenied):
-        domain.plan_stock(trials)
+        domain.sales_summary(trials)
 
 
 # ------------------------------------------------------------------ handlers and FSM
@@ -517,25 +519,76 @@ def callbacks(markup):
     return [b.callback_data for row in markup.inline_keyboard for b in row if b.callback_data]
 
 
-def test_menu_shows_only_permitted_destinations():
-    emoji = {}
+def keyboard_labels(markup):
+    return [b.text for row in markup.keyboard for b in row]
+
+
+def test_menu_keyboard_shows_only_permitted_destinations():
     narrow = QuickAccess(False, {P.PAYMENT_REVIEW_READ: Scope.GLOBAL, P.USERS_READ: Scope.OWN})
-    markup = quick.quick_menu_markup(narrow, emoji, more=False, pending_reviews=3)
-    assert callbacks(markup) == ["qa:find:card", "qp:0", "qa:problems", "qa:more", "nav:home"]
-    assert "🧾 بررسی پرداخت‌ها (3)" in texts(markup)
-    more = quick.quick_menu_markup(narrow, emoji, more=True, web_url="https://a.test/")
-    assert callbacks(more) == ["qa:status", "admin:menu"] and "🏠 ورود به پنل وب" in texts(more)
-    owner = QuickAccess(True, {code: Scope.GLOBAL for code in P})
-    full = callbacks(quick.quick_menu_markup(owner, emoji, more=False))
-    assert full[:6] == [
-        "qa:create",
-        "qa:find:card",
-        "qa:find:services",
-        "qp:0",
-        "qa:find:wallet",
-        "qa:problems",
+    markup = quick.admin_keyboard(narrow)
+    assert keyboard_labels(markup) == [
+        "جست‌وجوی مشتری",
+        "بررسی پرداخت‌ها",
+        "وضعیت و مشکلات",
+        quick.WEB_ADMIN,
+        quick.LEAVE,
     ]
-    assert len(callbacks(quick.quick_menu_markup(owner, emoji, more=True))) == 7
+    assert markup.is_persistent and markup.resize_keyboard
+    # Telegram gives a reply-keyboard Mini App no initData: the label is plain text.
+    assert all(b.web_app is None for row in markup.keyboard for b in row)
+    owner = QuickAccess(True, {code: Scope.GLOBAL for code in P})
+    assert keyboard_labels(quick.admin_keyboard(owner)) == [
+        *(label for label, _ in quick.KEYBOARD),
+        quick.WEB_ADMIN,
+        quick.LEAVE,
+    ]
+
+
+def test_web_admin_press_answers_with_an_inline_mini_app_button(monkeypatch):
+    sent = AsyncMock()
+    monkeypatch.setattr(quick, "reply", sent)
+    monkeypatch.setattr(quick, "discard_input", lambda message: None)
+    domain = SimpleNamespace(
+        quick_access=MagicMock(return_value=QuickAccess(False, {})),
+        config=SimpleNamespace(admin_url="https://admin.example.test"),
+    )
+    from flexvpn.identity import VerifiedCustomerPrincipal
+
+    actor = VerifiedCustomerPrincipal(uuid4())
+    message = SimpleNamespace(text=quick.WEB_ADMIN)
+    asyncio.run(quick.keyboard_menu(message, None, actor, domain, None, None, AsyncMock()))
+    markup = sent.await_args.args[2]
+    opener = markup.inline_keyboard[0][0]
+    # An inline web_app button launches the Mini App with initData (server-verified login).
+    assert opener.web_app.url == "https://admin.example.test/"
+    domain.quick_access.return_value = None  # a customer's text is not a menu press
+    from aiogram.dispatcher.event.bases import SkipHandler
+
+    with pytest.raises(SkipHandler):
+        asyncio.run(quick.keyboard_menu(message, None, actor, domain, None, None, AsyncMock()))
+
+
+def test_keyboard_press_reaches_the_inline_handler_and_answers_as_messages(monkeypatch):
+    from aiogram.types import Chat
+    from aiogram.types import Message as TgMessage
+    from aiogram.types import User as TgUser
+
+    from flexvpn.telegram_bot import ui
+
+    typed = TgMessage(
+        message_id=7,
+        date=0,
+        chat=Chat(id=5, type="private"),
+        from_user=TgUser(id=5, is_bot=False, first_name="a"),
+        text="گزارش فروش",
+    )
+    press = ui.keyboard_press(typed, "qa:sales")
+    assert press.data == "qa:sales" and press.message is typed
+    assert ui._typed(typed)
+    answered = AsyncMock()
+    monkeypatch.setattr(TgMessage, "answer", answered)
+    assert asyncio.run(ui.answer(press, "دسترسی ندارید.", show_alert=True))
+    answered.assert_awaited_once_with("دسترسی ندارید.")
 
 
 def test_purchase_plan_screen_offers_free_creation_only_with_manual_free(monkeypatch):
@@ -658,15 +711,14 @@ def test_lookup_accepts_persian_digits_and_verified_forwards_only():
 
 def test_receipt_is_sent_protected_and_decision_buttons_stay_separate(monkeypatch):
     from flexvpn.telegram_bot.operations import FilePayload
-    from flexvpn.telegram_bot.routers import admin_panel
 
     sent = AsyncMock()
-    monkeypatch.setattr(admin_panel, "send_file", sent)
+    monkeypatch.setattr(quick, "send_file", sent)
     domain = SimpleNamespace(
         review_receipt=MagicMock(return_value=FilePayload(b"%PDF", "application/pdf", "r.pdf"))
     )
     review_id = uuid4()
-    asyncio.run(admin_panel.receipt_file(cbq(f"adm-rc:{pack_uuid(review_id)}"), object(), domain))
+    asyncio.run(quick.receipt_file(cbq(f"adm-rc:{pack_uuid(review_id)}"), object(), domain))
     assert sent.await_args.kwargs == {"protect": True}
     rendered = AsyncMock()
     monkeypatch.setattr(quick, "edit_or_send", rendered)
@@ -724,24 +776,19 @@ def test_end_to_end_free_self_creation_through_handlers(engine, data, domain, mo
     category = next(c for c in callbacks(screens[-1][1]) if c.startswith("qfk:"))
     _run_handler(quick.free_category, cbq(category), actor, domain, state)
     plan = next(c for c in callbacks(screens[-1][1]) if c.startswith("qfg:"))
-    _run_handler(quick.free_plan, cbq(plan), actor, domain, state)
-    reason = next(c for c in callbacks(screens[-1][1]) if c.startswith("qrs:"))
-    _run_handler(quick.reason_preset, cbq(reason), actor, domain, state)
-    text, markup = screens[-1]
-    assert "تأیید ساخت رایگان" in text and "بدون کسر از کیف پول" in text
-    confirm = callbacks(markup)[0]
     with Session(engine) as s:
         assert s.scalar(select(func.count()).select_from(ManualService)) == 0
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)  # double tap
+    # Owner decision (spec §6.6): choosing the plan creates the service; no reason or confirm.
+    _run_handler(quick.free_plan, cbq(plan), actor, domain, state)
+    _run_handler(quick.free_plan, cbq(plan), actor, domain, state)  # double tap
     with Session(engine) as s:
         rows = list(s.scalars(select(ManualService)))
-        assert len(rows) == 1 and rows[0].reason == quick.REASONS["free"][0]
+        assert len(rows) == 1 and rows[0].reason == quick.FREE_REASON
         assert s.get(Subscription, rows[0].subscription_id).user_id == actor.user_id
     assert "در صف ساخت" in screens[-1][0]
 
 
-def test_end_to_end_cash_grant_with_typed_amount_and_reason(engine, data, domain, monkeypatch):
+def test_end_to_end_cash_grant_runs_on_the_typed_amount(engine, data, domain, monkeypatch):
     actor, *_ = tg_admin(
         engine, 300_021, [(P.WALLET_ADMIN_READ, "global"), (P.WALLET_ADMIN_ADJUST, "global")]
     )
@@ -764,17 +811,20 @@ def test_end_to_end_cash_grant_with_typed_amount_and_reason(engine, data, domain
     bad = typed("۱۲٫۵")  # cash grants are whole toman only
     _run_handler(quick.text_input, bad, actor, domain, state)
     assert "مبلغ نامعتبر" in bad.answer.await_args.args[0]
+    # Owner decision (spec §6.6): the valid amount credits at once; no reason or confirm step.
+    draft = asyncio.run(state.get_data())["qd"]
     _run_handler(quick.text_input, typed("۵۰,۰۰۰ تومان"), actor, domain, state)
-    _run_handler(quick.text_input, typed("جبران قطعی شبکه"), actor, domain, state)
-    text, markup = screens[-1]
-    assert "50,000 تومان" in text and "جبران قطعی شبکه" in text
-    confirm = callbacks(markup)[0]
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)
-    _run_handler(quick.execute, cbq(confirm), actor, domain, state)
+    again = typed("۵۰,۰۰۰ تومان")  # the same message once more: the step is closed
+    _run_handler(quick.text_input, again, actor, domain, state)
+    assert again.answer.await_count == 1  # «expired», never a second credit
+    # A replay of the same step (same key) never credits twice.
+    asyncio.run(
+        quick._run_now(typed("x"), actor, domain, fsm(300_021), {**draft, "amount": 500_000}, "r")
+    )
     with Session(engine) as s:
         grants = list(s.scalars(select(CustomerControlEvent)))
         assert [(g.action, g.details["amount_rial"], g.reason) for g in grants] == [
-            ("cash_grant", 500_000, "جبران قطعی شبکه")
+            ("cash_grant", 500_000, quick.CASH_REASON)
         ]
     assert domain.wallet_card(actor, user).cash_available == 500_000
 

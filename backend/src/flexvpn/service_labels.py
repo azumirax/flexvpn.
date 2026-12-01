@@ -2,17 +2,14 @@
 
 Issue #93: no label is created from, or renamed to, the project's internal name. A plan or
 TestOffer name that still spells it gives a label without it («تست FlexVPN» → «تست»); labels an
-older release already stored are shown without it (`telegram_bot.domain.ServiceView`) and are
-fixed in the database only by the owner-run `python -m flexvpn.brand_cleanup labels`.
+older release already stored are shown without it (`telegram_bot.domain.ServiceView`).
 """
 
 import re
 import unicodedata
-from dataclasses import dataclass
-from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flexvpn import brand_guard
@@ -35,28 +32,6 @@ from flexvpn.sms_config import now, pipeline_lock
 # Used only when a service has no readable commercial name (never random any more).
 GENERIC_LABEL = "سرویس"
 MAX_LABEL_LENGTH = 24
-INTERNAL_NAME_LABEL = "این نام قابل استفاده نیست؛ نام دیگری انتخاب کنید."
-
-
-@dataclass(frozen=True)
-class LabelProposal:
-    id: UUID
-    requested: str
-    proposed: str
-    adjusted: bool
-
-
-class LabelSuperseded(ValueError):
-    """A newer proposal exists for the service; only the latest one may be confirmed."""
-
-
-@dataclass(frozen=True)
-class LabelConfirmation:
-    presentation: ServicePresentation
-    # The name this proposal set; the presentation may since carry a newer one.
-    applied: str
-    # True when this proposal had already been confirmed: nothing was written again.
-    replayed: bool
 
 
 # Arabic Yeh/Kaf (and Alef Maksura) typed on Arabic keyboards are shown and compared as the
@@ -326,103 +301,9 @@ def ensure_label(
     raise ValueError("نام مشابه زیادی ثبت شده؛ نام دیگری انتخاب کنید.")
 
 
-def propose_label(
-    session: Session,
-    actor: VerifiedCustomerPrincipal,
-    subscription_id: UUID,
-    requested: str,
-) -> LabelProposal:
-    if brand_guard.contains_internal(requested, strict=True):
-        raise ValueError(INTERNAL_NAME_LABEL)
-    pipeline_lock(session)
-    user_id = require_customer(session, actor)
-    _owned(session, user_id, subscription_id)
-    label, normalized, adjusted = _available_label(
-        session, user_id, requested, subscription_id=subscription_id
-    )
-    # Real clock under the pipeline lock: proposals of a service are strictly ordered, which
-    # decides which one is the latest (P5-X12).
-    created = session.scalar(select(func.clock_timestamp()))
-    assert created is not None
-    proposal = ServiceLabelProposal(
-        subscription_id=subscription_id,
-        user_id=user_id,
-        requested_label=normalize_label(requested)[0],
-        proposed_label=label,
-        normalized_label=normalized,
-        created_at=created,
-        expires_at=created + timedelta(minutes=10),
-    )
-    session.add(proposal)
-    session.flush()
-    return LabelProposal(proposal.id, proposal.requested_label, proposal.proposed_label, adjusted)
-
-
-def confirm_label(
-    session: Session, actor: VerifiedCustomerPrincipal, proposal_id: UUID
-) -> LabelConfirmation:
-    """Apply only the service's latest proposal, once.
-
-    Confirming an already-confirmed proposal again (double tap, redelivered update, old
-    button) returns that earlier success and writes nothing, so it can never overwrite a newer
-    name. An older proposal that was overtaken by a newer one is refused.
-    """
-    pipeline_lock(session)
-    user_id = require_customer(session, actor)
-    proposal = session.scalar(
-        select(ServiceLabelProposal)
-        .where(ServiceLabelProposal.id == proposal_id, ServiceLabelProposal.user_id == user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    if proposal is None:
-        raise ValueError("این پیشنهاد دیگر معتبر نیست.")
-    if proposal.confirmed_at is not None:
-        _owned(session, user_id, proposal.subscription_id)
-        current = session.get(ServicePresentation, proposal.subscription_id)
-        if current is None or current.released_at is not None:
-            raise LookupError("Service not found")
-        return LabelConfirmation(current, proposal.proposed_label, replayed=True)
-    newer = session.scalar(
-        select(ServiceLabelProposal.id)
-        .where(
-            ServiceLabelProposal.subscription_id == proposal.subscription_id,
-            ServiceLabelProposal.created_at > proposal.created_at,
-        )
-        .limit(1)
-    )
-    if newer is not None:
-        raise LabelSuperseded("پیشنهاد جدیدتری برای این سرویس ثبت شده است.")
-    if proposal.expires_at <= now(session):
-        raise ValueError("این پیشنهاد دیگر معتبر نیست.")
-    _owned(session, user_id, proposal.subscription_id)
-    if _conflicts(
-        session,
-        user_id,
-        proposal.normalized_label,
-        subscription_id=proposal.subscription_id,
-    ):
-        raise ValueError("این نام دیگر در دسترس نیست؛ دوباره تلاش کنید.")
-    presentation = session.get(ServicePresentation, proposal.subscription_id, with_for_update=True)
-    if presentation is None:
-        presentation = ServicePresentation(
-            subscription_id=proposal.subscription_id,
-            user_id=user_id,
-            label=proposal.proposed_label,
-            normalized_label=proposal.normalized_label,
-        )
-        session.add(presentation)
-    else:
-        presentation.label = proposal.proposed_label
-        presentation.normalized_label = proposal.normalized_label
-        presentation.released_at = None
-    proposal.confirmed_at = session.scalar(select(func.clock_timestamp()))
-    session.flush()
-    return LabelConfirmation(presentation, proposal.proposed_label, replayed=False)
-
-
 def customer_chosen(session: Session, presentation: ServicePresentation) -> bool:
-    """Whether the current label came from a confirmed customer rename (not auto-assigned)."""
+    """Whether the current label came from a customer rename that an earlier release allowed
+    (kept, never overwritten by automatic labels)."""
     return (
         session.scalar(
             select(ServiceLabelProposal.id)

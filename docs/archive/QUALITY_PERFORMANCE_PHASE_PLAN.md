@@ -306,7 +306,7 @@ take effect when containers are recreated (`docker compose up -d`). Rollback: pr
 
 Branch `feat/p2-premium-telegram-ux` from main `fee6f57` (P1 merged, PR #33). Owner explicitly
 authorized P2 implementation. Nothing merged, deployed or run against production. Design and
-behaviour reference: [TELEGRAM_PRESENTATION.md](TELEGRAM_PRESENTATION.md). Local environment:
+behaviour reference: [TELEGRAM_PRESENTATION.md](../TELEGRAM_PRESENTATION.md). Local environment:
 4 vCPU container, PostgreSQL 16, Redis 7, Python 3.12; numbers are local, not production.
 core.telegram.org was unreachable from the sandbox; Bot API contracts (button `style` and
 `icon_custom_emoji_id`, `sendRichMessage`/`InputRichMessage`/`is_rtl`, rich blocks,

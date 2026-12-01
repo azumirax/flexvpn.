@@ -11,9 +11,8 @@ from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_customer_payment_sessions import exchange, payment_browser  # noqa: F401
 from test_payments import RECEIPT, attempt, data, setup  # noqa: F401
-from test_phase6_wallet import TOPUP, TRANSFER, configure_wallet, review_for, topup_attempt
+from test_phase6_wallet import TOPUP, configure_wallet, review_for, topup_attempt
 
-from flexvpn import customer_wallet
 from flexvpn.access import PermissionCode as P
 from flexvpn.admin_auth import ADMIN_COOKIE
 from flexvpn.customer_controls import CheckoutConfiguration, save_configuration
@@ -39,16 +38,18 @@ def _receipt(browser, credential, path="/customer/payment/receipt", idem=None):
 
 
 def test_receipt_requires_server_timed_acknowledgement(
-    engine, setup, data, phase2_owner, bootstrap_config, payment_browser
+    engine, setup, data, phase2_owner, bootstrap_config, payment_browser, monkeypatch
 ):
+    from flexvpn import checkout_experience
+
+    # The pause is a fixed 5 seconds; shortened here so the test does not sleep that long.
+    monkeypatch.setattr(checkout_experience, "ACKNOWLEDGEMENT_SECONDS", 1)
     with Session(engine) as session, session.begin():
         save_configuration(
             session,
             phase2_owner.principal,
             key="ack",
-            data=CheckoutConfiguration(
-                acknowledgement_seconds=1, acknowledgement_success_threshold=2
-            ),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=2),
         )
         _, payment = attempt(session, data)
     credential = exchange(payment_browser, bootstrap_config, payment.public_token).json()[
@@ -154,7 +155,7 @@ def test_topup_checkout_purpose_and_admin_review_queue(
             session,
             phase2_owner.principal,
             key="no-ack",
-            data=CheckoutConfiguration(acknowledgement_seconds=0),
+            data=CheckoutConfiguration(acknowledgement_success_threshold=0),
         )
     topup, view = topup_attempt(engine, data.actor, 100_000 * 10)
     credential = exchange(payment_browser, bootstrap_config, view.public_token).json()["credential"]
@@ -199,7 +200,7 @@ def test_wallet_settings_permissions_validation_and_audit(engine, admin_client):
     checkout = admin_client.post(
         "/admin/customer-controls/checkout",
         headers=key(),
-        json={"acknowledgement_seconds": 5, "acknowledgement_success_threshold": 3},
+        json={"acknowledgement_success_threshold": 3},
     )
     assert checkout.status_code == 200
     # Without the dedicated permission an admin can neither read nor change wallet rules.
@@ -218,31 +219,30 @@ def test_transfer_reversal_endpoint_requires_adjust_permission(
     engine, setup, data, phase2_owner, admin_client
 ):
     from test_orders_wallet import credit
+    from test_phase6_wallet import earlier_transfer
 
-    configure_wallet(engine, phase2_owner, **TRANSFER)
+    configure_wallet(engine, phase2_owner, **TOPUP)
     with Session(engine) as session, session.begin():
         credit(session, data, cash=100_000 * 10)
-        transfer = customer_wallet.create_transfer(
-            session, data.actor, key="t", recipient_telegram_id=222, amount_rial=50_000 * 10
-        )
+        transfer_id = earlier_transfer(session, data.actor, data.recipient, 50_000 * 10)
     listed = admin_client.get("/admin/wallet-transfers").json()
     assert listed[0]["sender"]["telegram_id"] == 111 and listed[0]["reversed_at"] is None
     reader, _ = make_admin(engine, [(P.WALLET_ADMIN_READ, "global")])
     owner_cookie = admin_client.cookies.get(ADMIN_COOKIE)
     as_admin(admin_client, reader)
     denied = admin_client.post(
-        f"/admin/wallet-transfers/{transfer.id}/reverse", headers=key(), json={"reason": "x"}
+        f"/admin/wallet-transfers/{transfer_id}/reverse", headers=key(), json={"reason": "x"}
     )
     assert denied.status_code == 403
     admin_client.cookies.clear()
     admin_client.cookies.set(ADMIN_COOKIE, owner_cookie)
     done = admin_client.post(
-        f"/admin/wallet-transfers/{transfer.id}/reverse",
+        f"/admin/wallet-transfers/{transfer_id}/reverse",
         headers=key(),
         json={"reason": "گیرنده اشتباه"},
     )
     assert done.status_code == 200
     again = admin_client.post(
-        f"/admin/wallet-transfers/{transfer.id}/reverse", headers=key(), json={"reason": "again"}
+        f"/admin/wallet-transfers/{transfer_id}/reverse", headers=key(), json={"reason": "again"}
     )
     assert again.status_code == 409

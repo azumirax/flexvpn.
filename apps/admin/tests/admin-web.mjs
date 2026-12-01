@@ -7,10 +7,10 @@ import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
 import { isStale, label, latinDigits, ratio, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
-import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, pageQuery } from "../lib/finance.ts";
+import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, GRANT_REASON, pageQuery } from "../lib/finance.ts";
 import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
-import { ADMIN_ROUTES, backStep, canAccess, canOpen, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
+import { ADMIN_ROUTES, backStep, canAccess, canOpen, canOpenSection, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
 import { classify, foldText, hitHref, localEntries, normalizeQuery, rankLocal, searchPath, shouldQueryServer } from "../lib/spotlight.ts";
 import { keyboardInset, raisesKeyboard, versionAtLeast } from "../lib/platform.ts";
 import { actionItems, ago, countLabel, outboxStatus, PROVIDER_LABELS, providerStatus, PULSE_LABELS, readinessStatus, SIGNALS, smsStatus, snapshotStale, urgency } from "../lib/operations.ts";
@@ -59,7 +59,7 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(names.containsInternalName(brand.INTERNAL_NAME_PROBLEM, true), false);
   // Screenshot 1 regression: the Brand page help said «مثلاً «Flex»» and its dialog named the
   // project; no line of the page (help, hints, previews, dialogs) may name it again.
-  const page = readFileSync(new URL("../app/branding/page.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("../components/pages/branding.tsx", import.meta.url), "utf8");
   const code = page.split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line)).join("\n");
   assert.equal(names.containsInternalName(code, true), false);
   assert.match(page, /internal_name_saved/);
@@ -74,20 +74,18 @@ const names = await import("../lib/internal-name.ts");
 {
   const off = walletForm({
     topup_enabled: false, topup_min_rial: null, topup_max_rial: null, topup_presets_rial: [], bonus_enabled: false,
-    bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null,
-    transfer_daily_count: null, transfer_daily_max_rial: null,
+    bonus_tiers: [], bonus_expiry_days: null,
   });
   assert.deepEqual(buildWallet(off), { ok: true, payload: {
     topup_enabled: false, topup_min_rial: null, topup_max_rial: null, topup_presets_rial: [], bonus_enabled: false,
-    bonus_tiers: [], bonus_expiry_days: null, transfer_enabled: false, transfer_min_rial: null, transfer_max_rial: null,
-    transfer_daily_count: null, transfer_daily_max_rial: null,
+    bonus_tiers: [], bonus_expiry_days: null,
   } });
   assert.equal(buildWallet({ ...off, topupEnabled: true }).ok, false);
   assert.equal(buildWallet({ ...off, bonusEnabled: true, tiers: [{ minToman: "100000", percent: "5", capToman: "" }] }).ok, false);
   const enabled = buildWallet({
     ...off, topupEnabled: true, topupMin: "۱۰٬۰۰۰", topupMax: "5000000", presets: "100000، 500000",
     bonusEnabled: true, tiers: [{ minToman: "100000", percent: "5", capToman: "" }, { minToman: "1000000", percent: "10", capToman: "80000" }],
-    bonusExpiryDays: "30", transferEnabled: true, transferMin: "1000", transferMax: "200000", transferDailyCount: "2",
+    bonusExpiryDays: "30",
   });
   assert.equal(enabled.ok, true);
   assert.deepEqual(enabled.payload.topup_presets_rial, [1_000_000, 5_000_000]);
@@ -96,14 +94,14 @@ const names = await import("../lib/internal-name.ts");
   assert.equal(bonusPreview(enabled.payload, 2_000_000), 100_000);
   assert.equal(bonusPreview(enabled.payload, 50_000_000), 800_000);
   assert.equal(buildWallet({ ...off, topupEnabled: true, topupMin: "100", topupMax: "50", presets: "" }).ok, false);
-  assert.deepEqual(buildCheckout("5", "2"), { ok: true, payload: { acknowledgement_seconds: 5, acknowledgement_success_threshold: 2 } });
-  assert.deepEqual(buildCheckout("0", "0").ok, true);
-  assert.equal(buildCheckout("61", "2").ok, false);
+  assert.deepEqual(buildCheckout("2"), { ok: true, payload: { acknowledgement_success_threshold: 2 } });
+  assert.deepEqual(buildCheckout("0").ok, true);
+  assert.equal(buildCheckout("1001").ok, false);
   assert.equal(isAllowedAdminCall("POST", "customer-controls/wallet"), true);
   assert.equal(isAllowedAdminCall("GET", "customer-controls/configuration/wallet"), true);
   assert.equal(isAllowedAdminCall("POST", "wallet-transfers/00000000-0000-0000-0000-000000000000/reverse"), true);
   assert.equal(isAllowedAdminCall("GET", "wallet-transfers/x/reverse"), false);
-  assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ، پاداش و انتقال کیف پول");
+  assert.equal(permissionLabel("wallet_settings.manage"), "تنظیمات شارژ و پاداش کیف پول");
 }
 
 // --- Route registry and permission-aware navigation (presentation only).
@@ -186,16 +184,25 @@ assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").r
 assert.deepEqual(
   workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
     .find((w) => w.key === "commerce").routes.map((r) => r.path),
-  ["/orders", "/payments", "/banks", "/sms", "/unmatched-credits", "/wallets", "/wallet-activity", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings", "/wallet-settings"],
+  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
 );
+// Merged pages are sections of their host: not in the menu, still guarded by their own permissions,
+// and the host opens for anyone who may open one of its sections.
+for (const route of ADMIN_ROUTES.filter((item) => item.host)) {
+  assert.equal(visibleRoutes(everything).some((item) => item.path === route.path), false, route.path);
+  const host = routeFor(route.host);
+  for (const code of route.permissions) assert.ok(host.permissions.length === 0 || host.permissions.includes(code), `${route.path} ${code}`);
+}
+assert.equal(canOpenSection("/unmatched-credits", ["sms.read"]), true);
+assert.equal(canOpenSection("/unmatched-credits", ["payment_review.read"]), false);
 assert.equal(workspaceFor("/payments/x")?.key, "commerce");
 assert.equal(workspaceFor("/test-offers/x")?.key, "catalog");
 // Every route belongs to a declared workspace.
 for (const route of ADMIN_ROUTES) assert.ok(["business", "operations", "customers", "commerce", "support", "catalog", "settings", "system"].includes(route.group), route.path);
-// Mobile bar: خانه always; کارتابل only with a readable queue (search/«بیشتر» are buttons).
+// Mobile bar: خانه always; پرداخت‌ها with payment review (search/«بیشتر» are buttons).
 assert.deepEqual(mobileTabs([]).map((r) => r.path), ["/"]);
 assert.deepEqual(mobileTabs(["admins.read"]).map((r) => r.path), ["/"]);
-assert.deepEqual(mobileTabs(["refunds.read"]).map((r) => r.path), ["/", "/workboard"]);
+assert.deepEqual(mobileTabs(["payment_review.read"]).map((r) => r.path), ["/", "/payments"]);
 assert.equal(canAccess(routeFor("/workboard"), ["users.read"]), false);
 // orders.read and payment_review.read are independent (owner decision P1).
 assert.equal(canAccess(routeFor("/orders"), ["payment_review.read"]), false);
@@ -832,17 +839,15 @@ assert.equal(bpsToPercent(500), "5");
   assert.deepEqual(buildDecision({ ...excluded, action: "REJECT", exclusionReason: "Separate deposit" }, 1).payload, { action: "REJECT", note: "بررسی شد" });
 }
 {
-  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf", "image/png", "evil/type"] });
+  const policy = buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15" });
+  // Receipt limits are automatic (spec §4.5), not part of the form.
   assert.deepEqual(policy.payload, {
-    window_seconds: 900, sms_grace_seconds: 0, late_window_seconds: 3600, initial_uplift_toman: 0, step_toman: 5,
-    max_uplift_toman: 15, receipt_max_bytes: 8_000_000, receipt_content_types: ["image/png"],
+    window_seconds: 900, sms_grace_seconds: 0, late_window_seconds: 3600, initial_uplift_toman: 0, step_toman: 5, max_uplift_toman: 15,
   });
-  // New receipt uploads are images only (spec §4.5): a PDF-only policy is refused.
-  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "5", maxUplift: "15", receiptMb: "8", types: ["application/pdf"] }).ok, false);
-  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
-  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15", receiptMb: "8", types: ["image/png"] }).ok, false);
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "20", step: "5", maxUplift: "15" }).ok, false);
+  assert.equal(buildPaymentPolicy({ windowMinutes: "15", smsGraceMinutes: "0", lateWindowMinutes: "60", initialUplift: "0", step: "0", maxUplift: "15" }).ok, false);
   // Owner ceiling: 1,500 toman is accepted, anything above is rejected (never clamped).
-  const capped = { windowMinutes: "15", smsGraceMinutes: "15", lateWindowMinutes: "60", initialUplift: "1", step: "1", maxUplift: "1500", receiptMb: "8", types: ["image/png"] };
+  const capped = { windowMinutes: "15", smsGraceMinutes: "15", lateWindowMinutes: "60", initialUplift: "1", step: "1", maxUplift: "1500" };
   assert.equal(buildPaymentPolicy(capped).payload.max_uplift_toman, 1500);
   for (const field of ["maxUplift", "initialUplift", "step"]) {
     const result = buildPaymentPolicy({ ...capped, [field]: "1501", ...(field === "initialUplift" ? { maxUplift: "1501" } : {}) });
@@ -864,7 +869,9 @@ assert.equal(bpsToPercent(500), "5");
   assert.deepEqual(wallet({ action: "cash_grant", amount: "1000" }).payload, { user_id: uuid, action: "cash_grant", reason: "دلیل", source: "manual", amount_rial: 10_000 });
   assert.equal("amount_rial" in wallet({ action: "zero_cash", amount: "1000" }).payload, false);
   assert.equal(wallet({ action: "promotional_grant", amount: "1", expiresAt: "2000-01-01T00:00" }).ok, false);
-  assert.equal(wallet({ action: "cash_grant", amount: "1", reason: " " }).ok, false);
+  // A grant without a reason records the fixed audited reason (spec §6.6); zeroing still needs one.
+  assert.equal(wallet({ action: "cash_grant", amount: "1", reason: " " }).payload.reason, GRANT_REASON);
+  assert.equal(wallet({ action: "zero_cash", reason: " " }).ok, false);
   assert.equal(pageQuery(2, { state: "pending", kind: "" }), "page=2&page_size=25&state=pending");
 }
 
@@ -1208,6 +1215,10 @@ let b3Mode = "csv";
   assert.equal(giftsPath({ purchaser: "", beneficiary: "", page: 1 }), "/api/admin/gifts?limit=25&offset=0");
   assert.equal(giftsPath({ purchaser: id, beneficiary: "x;drop", page: 3 }), `/api/admin/gifts?limit=25&offset=50&purchaser_user_id=${id}`);
   assert.deepEqual(giftFiltersFrom(new URLSearchParams(`beneficiary=${id}&purchaser=not-a-uuid`)), { purchaser: "", beneficiary: id, page: 1 });
+  // The gift list is a section of /orders that gifts.read alone opens (no orders.read needed).
+  assert.ok(canAccess(routeFor("/orders"), ["gifts.read"]));
+  assert.ok(canOpenSection("/gifts", ["gifts.read"]));
+  assert.ok(!canOpenSection("/gifts", ["orders.read"]));
   assert.equal(giftTone("succeeded"), "good");
   assert.equal(giftTone("manual_review"), "warn");
   assert.ok(canAccess(ADMIN_ROUTES.find((r) => r.path === "/gifts"), ["gifts.read"]));
@@ -1215,12 +1226,10 @@ let b3Mode = "csv";
   assert.ok(canOpen(`/gifts/${id}`, ["gifts.read"]));
 }
 
-// Stage 5E: retention edits whole minutes within the server's limits; an environment-fixed value
-// is never taken from the form and keeps the published panel value (or the default).
+// Stage 5E: retention edits whole minutes within the server's limits (Admin-only setting).
 {
   const data = {
     effective: { short_seconds: 600, status_seconds: 7200, rejection_seconds: 3600 },
-    sources: { short_seconds: "default", status_seconds: "environment", rejection_seconds: "panel" },
     panel: { rejection_seconds: 3600 },
     revision: null,
     limits: { short_seconds: [60, 3600], status_seconds: [600, 165600], rejection_seconds: [600, 165600] },
@@ -1228,7 +1237,7 @@ let b3Mode = "csv";
   const form = retentionForm(data);
   assert.deepEqual(form, { short_seconds: "10", status_seconds: "120", rejection_seconds: "60" });
   const built = buildRetention({ ...form, short_seconds: "۱۵", status_seconds: "999" }, data);
-  assert.deepEqual(built, { ok: true, payload: { short_seconds: 900, status_seconds: 10800, rejection_seconds: 3600 } });
+  assert.deepEqual(built, { ok: true, payload: { short_seconds: 900, status_seconds: 59940, rejection_seconds: 3600 } });
   assert.equal(buildRetention({ ...form, short_seconds: "0" }, data).ok, false);
   assert.equal(buildRetention({ ...form, rejection_seconds: "2761" }, data).ok, false);
   assert.equal(buildRetention({ ...form, rejection_seconds: "2760" }, data).ok, true);

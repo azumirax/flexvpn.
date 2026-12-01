@@ -54,6 +54,9 @@ export interface AdminRoute {
   // Extra Persian/English words for Spotlight matching.
   keywords?: readonly string[];
   help?: { title: string; text: string };
+  // A section of another page (`host`): not in the menu; the old address opens the section and
+  // still checks its own permissions.
+  host?: string;
 }
 
 // Mirrors backend OVERVIEW_PERMISSIONS: /admin/operations/overview fails closed without one.
@@ -84,12 +87,12 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     keywords: ["خانه", "داشبورد", "home", "mission"],
   },
   {
-    path: "/workboard", title: "کارتابل", icon: "flow", group: "operations", permissions: WORKBOARD_PERMISSIONS, order: 12,
+    path: "/workboard", title: "کارتابل", icon: "flow", group: "operations", permissions: WORKBOARD_PERMISSIONS, order: 12, host: "/",
     keywords: ["جریان کار", "flowboard", "صف"],
     help: { title: "کارتابل", text: "نمای فقط‌خواندنی مسیر واقعی سفارش، پرداخت و تحویل. هر تصمیم فقط در صفحهٔ اصلی همان مورد و با دسترسی خودش گرفته می‌شود." },
   },
   {
-    path: "/pulse", title: "وضعیت سامانه", icon: "pulse", group: "operations", permissions: OVERVIEW_PERMISSIONS, order: 14,
+    path: "/pulse", title: "وضعیت سامانه", icon: "pulse", group: "operations", permissions: OVERVIEW_PERMISSIONS, order: 14, host: "/",
     keywords: ["pulse", "سلامت", "health"],
     help: { title: "وضعیت سامانه", text: "فقط نشانه‌هایی که سرور واقعاً بررسی می‌کند، با زمان آخرین مشاهده. داده‌ای که در دسترس نیست «نامشخص» نمایش داده می‌شود." },
   },
@@ -100,15 +103,15 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   },
   { path: "/services", title: "سرویس‌ها", icon: "services", group: "customers", permissions: ["subscriptions.read"], order: 30, keywords: ["اشتراک", "subscription"] },
   {
-    path: "/gifts", title: "سفارش‌های هدیه", icon: "orders", group: "commerce", permissions: ["gifts.read"], order: 32.5, keywords: ["gift", "هدیه", "گیرنده"],
+    path: "/gifts", title: "سفارش‌های هدیه", icon: "orders", group: "commerce", permissions: ["gifts.read"], order: 32.5, host: "/orders", keywords: ["gift", "هدیه", "گیرنده"],
     help: { title: "سفارش‌های هدیه", text: "خریدهایی که برای کاربر دیگری هدیه شده‌اند: خریدار، گیرنده، وضعیت پرداخت، تحویل و بازپرداخت. فقط‌خواندنی است." },
   },
   {
-    path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
+    path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read", "gifts.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
     help: { title: "سفارش‌ها", text: "سفارش‌های خرید و تمدید با قیمت ثبت‌شده، تلاش‌های پرداخت، تسویه و تحویل. فقط‌خواندنی است؛ تصمیم پرداخت در «بررسی پرداخت‌ها» گرفته می‌شود." },
   },
   {
-    path: "/payments", title: "بررسی پرداخت‌ها", icon: "payments", group: "commerce", permissions: ["payment_review.read"], order: 34, keywords: ["رسید", "receipt", "review"],
+    path: "/payments", title: "پرداخت‌ها", icon: "payments", group: "commerce", permissions: ["payment_review.read", "sms.read"], order: 34, keywords: ["رسید", "receipt", "review"],
     help: { title: "بررسی پرداخت‌ها", text: "رسیدها و پیامک‌هایی که تطبیق خودکار نشده‌اند. هر مورد فقط یک‌بار و توسط یک ادمین تصمیم‌گیری می‌شود." },
   },
   {
@@ -138,20 +141,20 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   { path: "/banks", title: "بانک‌ها و کارت‌ها", icon: "bank", group: "commerce", permissions: ["payments.manage"], order: 72, keywords: ["کارت", "شبا", "bank"] },
   { path: "/sms", title: "پیامک بانکی", icon: "sms", group: "commerce", permissions: ["sms.read"], order: 73, keywords: ["sms", "گوشی", "قالب"] },
   {
-    path: "/unmatched-credits", title: "واریزهای بدون سفارش همخوان", icon: "payments", group: "commerce", permissions: ["sms.read"], order: 73.5,
+    path: "/unmatched-credits", title: "واریزهای بدون سفارش همخوان", icon: "payments", group: "commerce", permissions: ["sms.read"], order: 73.5, host: "/payments",
     keywords: ["واریز", "بدون سفارش", "unmatched", "deposit", "کیف پول"],
     help: { title: "واریزهای بدون سفارش همخوان", text: "واریزهای واقعی بانکی که هیچ سفارشی با همان مبلغ دقیق روی همان کارت ندارند. هیچ‌کدام خودکار به سفارش یا کیف پول وصل نمی‌شود؛ پس از بررسی حساب بانکی می‌توانید یک واریز را یک‌بار به کیف پول نقدی مشتری واریز کنید." },
   },
-  { path: "/wallets", title: "کیف پول کاربران", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
+  { path: "/wallets", title: "کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read", "wallet_settings.manage", "payments.manage"], order: 74, keywords: ["wallet", "موجودی", "شارژ"] },
   {
-    path: "/wallet-activity", title: "شارژ و انتقال کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74.5,
+    path: "/wallet-activity", title: "شارژ و انتقال کیف پول", icon: "wallet", group: "commerce", permissions: ["wallet_admin.read"], order: 74.5, host: "/wallets",
     keywords: ["شارژ کیف پول", "انتقال", "transfer", "topup", "پاداش"],
-    help: { title: "شارژ و انتقال کیف پول", text: "درخواست‌های شارژ مستقیم کیف پول و انتقال‌های نقدی بین کاربران. تأیید شارژ فقط از «بررسی پرداخت‌ها» انجام می‌شود." },
+    help: { title: "شارژ و انتقال کیف پول", text: "درخواست‌های شارژ مستقیم کیف پول و انتقال‌های قبلی بین کاربران (این امکان حذف شده است). تأیید شارژ فقط از «بررسی پرداخت‌ها» انجام می‌شود." },
   },
   {
-    path: "/wallet-settings", title: "تنظیمات کیف پول", icon: "settings", group: "commerce", permissions: ["wallet_settings.manage", "payments.manage"], order: 79.05,
-    keywords: ["شارژ", "پاداش", "انتقال", "حداقل", "تأیید پیش از پرداخت", "bonus", "transfer"],
-    help: { title: "تنظیمات کیف پول", text: "شارژ مستقیم، پاداش پلکانی شارژ، انتقال بین کاربران و مکث مطالعه پیش از پرداخت. همهٔ ویژگی‌های کیف پول به‌طور پیش‌فرض خاموش‌اند." },
+    path: "/wallet-settings", title: "تنظیمات کیف پول", icon: "settings", group: "commerce", permissions: ["wallet_settings.manage", "payments.manage"], order: 79.05, host: "/wallets",
+    keywords: ["شارژ", "پاداش", "حداقل", "تأیید پیش از پرداخت", "bonus"],
+    help: { title: "تنظیمات کیف پول", text: "شارژ مستقیم، پاداش پلکانی شارژ و مکث مطالعه پیش از پرداخت. همهٔ ویژگی‌های کیف پول به‌طور پیش‌فرض خاموش‌اند." },
   },
   {
     path: "/finance", title: "امور مالی", icon: "finance", group: "commerce", permissions: ["payment_review.read", "wallet_admin.read"], order: 75, keywords: ["دفتر کل", "journal", "سند"],
@@ -180,32 +183,32 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     help: { title: "تنظیمات ربات", text: "حالت نگهداری ربات کاربران، تمدید خودکار و قواعد شروع اعتبار سرویس." },
   },
   {
-    path: "/channels", title: "کانال‌های اجباری", icon: "channel", group: "settings", permissions: ["channels.manage"], order: 79.3,
+    path: "/channels", title: "کانال‌های اجباری", icon: "channel", group: "settings", permissions: ["channels.manage"], order: 79.3, host: "/content",
     keywords: ["کانال", "عضویت", "channel", "join"],
     help: { title: "کانال‌های اجباری", text: "کانال‌هایی که کاربر قبل از استفاده از ربات باید عضوشان باشد. عضویت همیشه در سرور با تلگرام بررسی می‌شود؛ دکمهٔ «عضو شدم» مدرک نیست." },
   },
   {
-    path: "/guides", title: "راهنمای اتصال", icon: "guide", group: "settings", permissions: ["guides.manage"], order: 79.4,
+    path: "/guides", title: "راهنمای اتصال", icon: "guide", group: "settings", permissions: ["guides.manage"], order: 79.4, host: "/content",
     keywords: ["آموزش", "دانلود برنامه", "v2rayng", "happ", "streisand", "netmod", "guide"],
     help: { title: "راهنمای اتصال", text: "برنامهٔ پیشنهادی، جایگزین‌ها، لینک دانلود و راهنمای هر سیستم‌عامل که در «آموزش اتصال» ربات نمایش داده می‌شود." },
   },
   {
-    path: "/content", title: "متن‌ها و بنرهای ربات", icon: "palette", group: "settings", permissions: ["content.manage"], order: 79.5,
+    path: "/content", title: "محتوا و ظاهر ربات", icon: "palette", group: "settings", permissions: ["content.manage", "channels.manage", "guides.manage", "branding.manage", "bot_appearance.manage"], order: 79.5,
     keywords: ["متن", "بنر", "قوانین", "حریم خصوصی", "خوش آمد", "content", "banner"],
     help: { title: "متن‌ها و بنرهای ربات", text: "متن‌های قابل‌ویرایش ربات و تصویر بنر بعضی صفحه‌ها. متن به‌صورت ساده نمایش داده می‌شود؛ فقط {{emoji:نام}} و {{brand}} مجاز است." },
   },
   {
-    path: "/branding", title: "برند فروشگاه", icon: "spark", group: "settings", permissions: ["branding.manage"], order: 79.45,
+    path: "/branding", title: "برند فروشگاه", icon: "spark", group: "settings", permissions: ["branding.manage"], order: 79.45, host: "/content",
     keywords: ["برند", "نام تجاری", "لوگو", "پروفایل ربات", "brand", "telegram profile", "setMyName"],
     help: { title: "برند فروشگاه", text: "نام تجاری همین نصب در ربات، تصویر خانه، پنل و پرداخت؛ و اعمال جداگانهٔ نام روی پروفایل تلگرام با تأیید مالک." },
   },
   {
-    path: "/emoji", title: "ایموجی‌های ربات", icon: "spark", group: "settings", permissions: ["bot_appearance.manage"], order: 79.6,
+    path: "/emoji", title: "ایموجی‌های ربات", icon: "spark", group: "settings", permissions: ["bot_appearance.manage"], order: 79.6, host: "/content",
     keywords: ["ایموجی", "پرمیوم", "emoji", "premium"],
     help: { title: "ایموجی‌های ربات", text: "روشن/خاموش ایموجی پرمیوم و محل استفادهٔ هر ایموجی. شناسهٔ ایموجی پرمیوم فقط از ویرایشگر داخل ربات تلگرام گرفته می‌شود." },
   },
   {
-    path: "/bank-icons", title: "آیکون بانک‌ها", icon: "image", group: "settings", permissions: ["payments.manage"], order: 79.7,
+    path: "/bank-icons", title: "آیکون بانک‌ها", icon: "image", group: "settings", permissions: ["payments.manage"], order: 79.7, host: "/banks",
     keywords: ["لوگو بانک", "آیکون", "bank icon"],
     help: { title: "آیکون بانک‌ها", text: "تصویر واقعی و مجاز هر بانک را بارگذاری و به بانک وصل کنید. هیچ لوگویی به‌صورت پیش‌فرض ساخته نمی‌شود." },
   },
@@ -243,7 +246,7 @@ export function canOpen(pathname: string, granted: readonly string[]): boolean {
 }
 
 export function visibleRoutes(granted: readonly string[]): AdminRoute[] {
-  return ADMIN_ROUTES.filter((route) => canAccess(route, granted)).sort((a, b) => a.order - b.order);
+  return ADMIN_ROUTES.filter((route) => !route.host && canAccess(route, granted)).sort((a, b) => a.order - b.order);
 }
 
 export interface WorkspaceGroup extends Workspace {
@@ -257,10 +260,16 @@ export function workspaces(granted: readonly string[]): WorkspaceGroup[] {
     .filter((space) => space.routes.length > 0);
 }
 
-// Mobile bottom bar: خانه and (when any queue is readable) کارتابل; search and «بیشتر» are
+// Mobile bottom bar: خانه and (when payment review is readable) پرداخت‌ها; search and «بیشتر» are
 // buttons rendered by the shell.
 export function mobileTabs(granted: readonly string[]): AdminRoute[] {
-  return visibleRoutes(granted).filter((route) => route.path === "/" || route.path === "/workboard");
+  return visibleRoutes(granted).filter((route) => route.path === "/" || route.path === "/payments");
+}
+
+// Whether this admin may open a section that lives on another page.
+export function canOpenSection(path: string, granted: readonly string[]): boolean {
+  const route = ADMIN_ROUTES.find((item) => item.path === path);
+  return route !== undefined && canAccess(route, granted);
 }
 
 // Exact match, or the owning section for nested pages such as /customers/<id>.

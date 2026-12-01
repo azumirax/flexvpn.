@@ -5,7 +5,6 @@ tracked; explicit settings win and rows already scheduled keep their time. Synth
 
 import asyncio
 from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -20,15 +19,10 @@ from flexvpn import telegram_delivery as delivery
 from flexvpn.models import BotMessage
 from flexvpn.notification_templates import TEMPLATES
 from flexvpn.notifications import Message
-from flexvpn.settings import Settings
 
 
 def test_defaults_are_three_hours_status_and_one_hour_rejection():
-    fields = Settings.model_fields
-    assert fields["chat_status_retention_seconds"].default == 10_800
-    assert fields["chat_rejection_retention_seconds"].default == 3_600
-    assert fields["chat_short_retention_seconds"].default == 600
-    policy = cr.Policy()  # the fallback deliver() uses must equal the settings defaults
+    policy = cr.Policy()
     assert (policy.short_seconds, policy.status_seconds, policy.rejection_seconds) == (
         600,
         10_800,
@@ -42,13 +36,8 @@ def test_defaults_are_three_hours_status_and_one_hour_rejection():
     assert TEMPLATES["payment_rejected"].mandatory  # delivery stays mandatory
 
 
-def test_explicit_settings_win_and_rejection_is_independent_of_status():
-    configured = SimpleNamespace(
-        chat_short_retention_seconds=600,
-        chat_status_retention_seconds=43_200,  # an operator who kept 12 hours
-        chat_rejection_retention_seconds=3_600,
-    )
-    policy = cr.Policy.from_settings(configured)
+def test_configured_status_and_rejection_are_independent():
+    policy = cr.Policy(600, 43_200, 3_600)  # an operator who kept 12 hours
     assert policy.delay(cr.Retention.STATUS) == timedelta(hours=12)
     assert policy.delay(cr.Retention.REJECTION) == timedelta(hours=1)
     sender = TrackingSender()

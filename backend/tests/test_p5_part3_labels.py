@@ -33,6 +33,33 @@ def _label(engine, user_id, sub_id):
         return service_labels.ensure_label(s, VerifiedCustomerPrincipal(user_id), sub_id).label
 
 
+def legacy_rename(engine, user_id, sub_id, label):
+    """A name the customer chose while renaming was still offered (kept as history)."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from flexvpn.models import ServiceLabelProposal
+
+    with Session(engine) as s, s.begin():
+        service_labels.ensure_label(s, VerifiedCustomerPrincipal(user_id), sub_id)
+        presentation = s.get(ServicePresentation, sub_id)
+        presentation.label = presentation.normalized_label = label
+        at = s.scalar(select(func.now()))
+        s.add(
+            ServiceLabelProposal(
+                subscription_id=sub_id,
+                user_id=user_id,
+                requested_label=label,
+                proposed_label=label,
+                normalized_label=label,
+                created_at=at,
+                expires_at=at + timedelta(minutes=10),
+                confirmed_at=at,
+            )
+        )
+
+
 def _deliver(s, _owner, data, order_id):
     """A prepared paid service (labels need no provider account)."""
     return subscriptions.prepare_paid_subscription(
@@ -111,11 +138,7 @@ def test_existing_and_customer_chosen_labels_are_never_overwritten(engine, data,
                 normalized_label="سرویس باران",
             )
         )
-    proposal = None
-    with Session(engine) as s, s.begin():
-        proposal = service_labels.propose_label(s, data.actor, renamed, "خانه")
-    with Session(engine) as s, s.begin():
-        service_labels.confirm_label(s, data.actor, proposal.id)
+    legacy_rename(engine, data.actor.user_id, renamed, "خانه")
     assert _label(engine, data.actor.user_id, legacy) == "سرویس باران"
     assert _label(engine, data.actor.user_id, renamed) == "خانه"
 
