@@ -1,0 +1,85 @@
+{
+ "id": "C02",
+ "group": "card",
+ "title": "two ready cards: administrator priority decides",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500671,
+   "uplift": 670,
+   "base": 500001,
+   "destination": "82434413-92d8-43d0-92f2-b394c83b6421",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "a5ab72c4-d2f4-4406-9243-f2943b4d803c",
+   "processed": true,
+   "ms": 44.96,
+   "statements": 48,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "82434413-92d8-43d0-92f2-b394c83b6421",
+  "0befe1aa-3303-4a58-9ac2-8ffc8ae2ef10"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 77.97,
+   "statements": 114
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 1
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

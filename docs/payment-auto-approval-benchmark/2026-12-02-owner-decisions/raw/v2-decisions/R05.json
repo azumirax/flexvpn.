@@ -1,0 +1,88 @@
+{
+ "id": "R05",
+ "group": "reconcile",
+ "title": "credit already settled an order cannot be reconciled",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500171,
+   "uplift": 170,
+   "base": 500001,
+   "destination": "8c5a4068-036f-44ca-9f23-ec8dbd1cc7ac",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "7a1eb893-e772-4665-8864-606b7d7d2b8d",
+   "processed": true,
+   "ms": 100.46,
+   "statements": 114,
+   "reasons": [],
+   "processing": "SETTLED",
+   "links": 1,
+   "outcome": "AUTO:X"
+  }
+ },
+ "decisions": {
+  "rec": "conflict:evidence_consumed"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "8c5a4068-036f-44ca-9f23-ec8dbd1cc7ac"
+ ],
+ "reconciliations": {},
+ "customers": {
+  "U": "d8e104c6-f9d8-4dd5-8ab1-d6d40d569342"
+ },
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 19.84,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": []
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 1
+ },
+ "wallet_cash": {
+  "U": 0
+ },
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

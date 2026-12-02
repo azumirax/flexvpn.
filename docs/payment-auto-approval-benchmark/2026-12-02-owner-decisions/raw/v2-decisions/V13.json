@@ -1,0 +1,86 @@
+{
+ "id": "V13",
+ "group": "telemetry",
+ "title": "test sender with Ping warn",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500771,
+   "uplift": 770,
+   "base": 500001,
+   "destination": "c395f87b-1c16-4cbc-b643-5ee3ccfa2eea",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "44a73aab-fb7e-4b90-b591-6ce0cde85d34",
+   "processed": true,
+   "ms": 26.9,
+   "statements": 37,
+   "reasons": [
+    "ATTEMPT_EXPIRED"
+   ],
+   "processing": "WOULD_REVIEW",
+   "links": 0,
+   "outcome": "WOULD_REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "c395f87b-1c16-4cbc-b643-5ee3ccfa2eea"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 14.16,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 0
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

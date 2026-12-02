@@ -494,7 +494,12 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             ]
         )
         ui.section("Private settings (instance.env)")
-        ui.table(sorted(config.redacted_env(values).items()))
+        # Read separately from the redaction registry above: no secret value reaches this table.
+        try:
+            shown = config.redacted_env(config.read_env(instance.env_file))
+        except (OSError, ValueError):
+            shown = {}
+        ui.table(sorted(shown.items()))
         ui.info("Origins and the owner are fixed by the first-install wizard and cannot be changed here.")
         return 0
     restart: tuple[str, ...] = ()
