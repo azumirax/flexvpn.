@@ -282,9 +282,13 @@ D.2 itself added no TestOffer schema, migration or claim/reset execution.
   groups, periodic reset, a staged next plan, an On Hold timeout, an X-UI cipher other than
   `aes-256-gcm` or an inbound that is not sellable, an unsynchronized destination, an ambiguous
   match.
-- Pending owner decision: whether §2.0 (automatic removal of ended services) applies to an added
-  service before its first renewal in the bot. Until then such a service gets no end cycle,
-  reminder or removal; after a renewal it follows §2.0 like any other.
+- Owner decision 2026-12-02: an added service follows exactly the same rules as a bought one
+  for validity end, exhausted traffic, notices, reminders and automatic removal (§2.0, the same
+  Flex OS settings), without a renewal in the bot first. A service that had already ended before
+  it was added gets the existing late-end treatment (no old notice, a fresh spread grace). Its
+  origin is kept only for correct data and financial history, never for a different policy.
+- Adding is limited automatically to 5 attempts per customer per minute (no setting). An added
+  PasarGuard account is managed by its numeric id, so any username the panel allows works.
 
 ## 3. Wallet, money, profit, commission
 - User wallet with history of top-ups, spending, gifts/bonus, earlier transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.

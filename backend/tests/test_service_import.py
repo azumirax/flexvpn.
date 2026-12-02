@@ -37,6 +37,7 @@ from flexvpn.models import (
     ManualService,
     OrderFunding,
     OrderSettlement,
+    OutboxEvent,
     PaymentAttempt,
     ProductInventory,
     ProviderBinding,
@@ -428,19 +429,35 @@ def test_concurrent_additions_make_one_record(engine, data, xui, phase2_owner):
         assert s.scalar(select(func.count()).select_from(ProviderBinding)) == 1
 
 
-def test_retention_never_removes_an_added_service_before_its_first_renewal(
-    engine, data, xui, phase2_owner
+@pytest.mark.parametrize(
+    ("ended_ago", "late"), [(timedelta(hours=1), False), (timedelta(days=30), True)]
+)
+def test_added_service_follows_the_same_end_policy_as_a_bought_one(
+    engine, data, xui, phase2_owner, ended_ago, late
 ):
+    """Owner decision 2026-12-02: end notices, reminders and automatic removal are the same
+    as for a bought service; an end found late (ended before it was added) gets the existing
+    backlog treatment: no old notice and a fresh, spread grace instead of a sudden removal."""
     panel, *_, connection_id = xui
-    expired = int((datetime.now(UTC) - timedelta(days=30)).timestamp() * 1000)
-    manual_client(panel, expiry_ms=expired)
+    manual_client(panel, expiry_ms=int((datetime.now(UTC) - ended_ago).timestamp() * 1000))
     set_bases(engine, phase2_owner, connection_id, [XUI_BASE])
     added = add(engine, data.actor, ss_link())
-    with Session(engine) as s:
-        assert s.get(Subscription, added.subscription_id).state == "expired"
     service_end.run(engine)
     with Session(engine) as s:
-        assert s.scalar(select(func.count()).select_from(ServiceEndCycle)) == 0
+        sub = s.get(Subscription, added.subscription_id)
+        cycle = s.get(ServiceEndCycle, (sub.id, sub.confirmed_term_id))
+        notices = s.scalar(
+            select(func.count())
+            .select_from(OutboxEvent)
+            .where(OutboxEvent.event_type == "subscription.expired")
+        )
+        assert sub.state == "expired" and cycle is not None and cycle.cause == "expiry"
+        assert cycle.removal_requested_at is None  # nothing is removed at once
+        if late:
+            assert cycle.reminders_done == 1 and notices == 0
+            assert cycle.grace_from > datetime.now(UTC) - timedelta(minutes=5)
+        else:
+            assert cycle.grace_from == sub.expiry_at and notices == 1
 
 
 # ------------------------------------------------------------------------ PasarGuard
@@ -459,7 +476,7 @@ class TokenPanel(PasarGuardPanel):
             assert "x-api-key" not in request.headers  # the API key never goes there
             assert request.url.host == "vpn.example.test"  # the connection's own origin
             token = request.url.path.removeprefix("/sub/").removesuffix("/info")
-            user = self.users.get("olduser")
+            user = next((u for u in self.users.values() if u["id"] == 5), None)
             if token != PG_TOKEN or user is None:
                 return httpx.Response(404, json={"detail": "Not Found"})
             return httpx.Response(200, json={**user, "proxy_settings": {"x": "secret"}})
@@ -468,7 +485,7 @@ class TokenPanel(PasarGuardPanel):
 
 def pg_user(panel: TokenPanel, **changes: object) -> None:
     now = datetime.now(UTC)
-    panel.users["olduser"] = {
+    user = {
         "id": 5,
         "username": "olduser",
         "status": "active",
@@ -487,6 +504,7 @@ def pg_user(panel: TokenPanel, **changes: object) -> None:
         "next_plan": None,
         **changes,
     }
+    panel.users[str(user["username"])] = user  # the synthetic panel keys users by name
 
 
 def pg_connection(engine) -> UUID:
@@ -632,3 +650,37 @@ def test_bot_offers_adding_in_my_services_and_shows_the_existing_service_page(
         assert calls == ["wrong", ss_link()]
 
     asyncio.run(scenario())
+
+
+def test_added_pasarguard_account_with_any_panel_username_is_managed_by_its_id(
+    engine, data, phase2_owner
+):
+    """A name the panel allows but the bot never makes (capitals, dot, @, 60 characters) never
+    breaks later management: every operation reads the added account by its numeric id."""
+    from uuid import uuid4
+
+    from flexvpn import subscriptions
+
+    name = "Old.Customer@shop-" + "x" * 42
+    panel = TokenPanel()
+    pg_user(panel, username=name)
+    set_bases(engine, phase2_owner, pg_connection(engine), [PG_BASE])
+    sid = add(engine, data.actor, f"https://pg.example.test/sub/{PG_TOKEN}", panel.factory)
+    sid = sid.subscription_id
+    with Session(engine) as s:
+        assert s.get(ProviderBinding, sid).username == name
+    for request, state in (
+        (subscriptions.request_disable, "disabled"),
+        (subscriptions.request_enable, "active"),
+    ):
+        with Session(engine) as s, s.begin():
+            op = request(s, phase2_owner.principal, sid, uuid4()).id
+        asyncio.run(provisioning.execute_operation(engine, op, panel.factory))
+        with Session(engine) as s:
+            assert s.get(ProviderOperation, op).status == "succeeded"
+            assert s.get(Subscription, sid).state == state
+    assert not [p for _, p in panel.requests if p.startswith("/api/user/by-username/")]
+    with Session(engine) as s, s.begin():
+        service_lifecycle.request_deletion(s, data.actor, sid)
+    assert asyncio.run(service_lifecycle.revoke_provider(engine, sid, panel.factory)) == "succeeded"
+    assert not panel.users  # the same account, deleted by its id

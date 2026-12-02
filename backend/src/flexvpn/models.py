@@ -3239,7 +3239,8 @@ class ProviderBinding(Base):
     provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
     endpoint: Mapped[str] = mapped_column(String(2048))
     group_external_id: Mapped[str] = mapped_column(String(200))
-    username: Mapped[str] = mapped_column(String(32))
+    # PasarGuard allows up to 128 characters (an added account keeps its own name).
+    username: Mapped[str] = mapped_column(String(128))
     ownership_marker: Mapped[str] = mapped_column(String(44))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()

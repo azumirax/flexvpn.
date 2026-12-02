@@ -45,8 +45,7 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 
 - Issue #101: the stage B real-panel lab and owner pre-launch validation are not done; FlexVPN
   auto-renew for X-UI is not offered. Rules and setup: [XUI_CONTRACT.md](XUI_CONTRACT.md).
-- Issue #110: owner decision pending on automatic removal (spec §2.0) of an added service before
-  its first renewal (held until then); not verified on a real panel (synthetic transports only).
+- Issue #110: not verified on a real panel (synthetic transports only).
 - Q46 campaigns and lotteries, Q51 segments, Q63 abuse rules: not built (spec §6.2 scope).
 - Physical SMS phone and live PasarGuard checks are verified only on owner servers, not in CI.
 - Automatic Telegram reports: daily, weekly and monthly at 00:00 Asia/Tehran through the

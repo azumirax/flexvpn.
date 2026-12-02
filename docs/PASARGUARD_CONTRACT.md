@@ -325,3 +325,7 @@ Only when a customer adds a service with its subscription link
 - Identity: account id, username, group and the panel's `created_at` (µs) stored as
   `imported:<µs>` in the binding; `provisioning._owned` requires exactly these for an added
   account (the bot's `note` marker is not required and never written).
+- Every later read, write and deletion of an added account uses `/api/user/by-id/{id}`
+  (`provisioning.bound_account`), never `/api/user/by-username/`, so any username the panel
+  accepts (`app/models/validators.py`: 3–128 of `[A-Za-z0-9-_@.]`) keeps working; bot-created
+  accounts keep their own 8-character username lookup.

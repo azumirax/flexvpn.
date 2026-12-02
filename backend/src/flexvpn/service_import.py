@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
 MAX_INPUT = 2048
 MAX_BASES = 10
-ATTEMPTS, WINDOW = 5, 600.0  # lookups per customer and window (seconds), per process
+ATTEMPTS, WINDOW = 5, 60.0  # lookups per customer per minute (owner decision), per process
 SS_METHOD = "aes-256-gcm"  # owner decision 2026-12-01 (Issue #101): the only sold cipher
 _HOST = re.compile(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?")
 _SEGMENT = re.compile(r"[A-Za-z0-9._~-]+")
@@ -267,7 +267,6 @@ class _Found:
 
 
 _attempts: dict[UUID, deque[float]] = {}
-_locks: dict[tuple[int, UUID], asyncio.Lock] = {}
 
 
 def _throttle(user_id: UUID) -> None:
@@ -283,12 +282,6 @@ def _throttle(user_id: UUID) -> None:
     if len(_attempts) > 10_000:
         for key in [k for k, v in _attempts.items() if not v or now - v[-1] > WINDOW]:
             _attempts.pop(key, None)
-
-
-def _lock(connection_id: UUID) -> asyncio.Lock:
-    """One lookup per panel at a time in this process (an X-UI list can be large)."""
-    key = (id(asyncio.get_running_loop()), connection_id)
-    return _locks.setdefault(key, asyncio.Lock())
 
 
 def _refused(error: ProviderError) -> ImportRefused:
@@ -337,7 +330,8 @@ async def _pasarguard(
         or snapshot.usage.reset_strategy != "no_reset"
         or snapshot.next_plan is not None
         or (snapshot.state == "on_hold" and snapshot.on_hold_timeout is not None)
-        or not re.fullmatch(r"[A-Za-z0-9_.@-]{1,32}", snapshot.username)
+        # PasarGuard's own username rule (app/models/validators.py); later operations use its id.
+        or not re.fullmatch(r"[A-Za-z0-9_.@-]{3,128}", snapshot.username)
     ):
         raise ImportRefused("unsupported_service")
     return _Found(
@@ -379,10 +373,9 @@ async def _find(
         raise ImportRefused("invalid_input")
     _throttle(user_id)
     try:
-        async with _lock(connection.id):
-            if connection.provider_type == "xui":
-                return await _xui(connection, sub_id=token or None, config=config)
-            return await _pasarguard(connection, path, token, factory)
+        if connection.provider_type == "xui":
+            return await _xui(connection, sub_id=token or None, config=config)
+        return await _pasarguard(connection, path, token, factory)
     except ProviderError as error:
         raise _refused(error) from None
 

@@ -9,6 +9,7 @@
   product, order or mapping; the duration only when the account was still On Hold).
 - `provider_bindings.operation_id` is NULL exactly for such an account, whose identity is the
   panel's own creation time (`ownership_marker = 'imported:<n>'`); nothing is written to the panel.
+  `provider_bindings.username` holds up to 128 characters (PasarGuard's own username limit).
 - `fk_subscription_confirmed_term` becomes deferrable (still checked immediately unless an
   import defers it inside its own transaction).
 Downgrade refuses while subscription bases or imported services exist.
@@ -97,6 +98,10 @@ def upgrade() -> None:
     )
     _replace("subscription_terms", "ck_term_time", TERM_TIME_NEW)
     op.alter_column("provider_bindings", "operation_id", nullable=True)
+    # An added PasarGuard account keeps its own username (the panel allows 3-128 characters).
+    op.alter_column(
+        "provider_bindings", "username", type_=sa.String(128), existing_type=sa.String(32)
+    )
     op.create_check_constraint(
         "ck_binding_origin",
         "provider_bindings",
@@ -121,6 +126,9 @@ def downgrade() -> None:
     )
     op.drop_constraint("ck_binding_origin", "provider_bindings", type_="check")
     op.alter_column("provider_bindings", "operation_id", nullable=False)
+    op.alter_column(
+        "provider_bindings", "username", type_=sa.String(32), existing_type=sa.String(128)
+    )
     _replace("subscription_terms", "ck_term_time", TERM_TIME_OLD)
     _replace(
         "subscription_terms",

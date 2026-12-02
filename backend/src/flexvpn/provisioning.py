@@ -609,6 +609,22 @@ def create_manual_service(
     ).result_id
 
 
+async def bound_account(
+    adapter: PasarGuardAdapter, binding: ProviderBinding, account_id: str | None
+) -> ProviderAccountSnapshot | None:
+    """The bound PasarGuard account, None when it is gone. An added account (Issue #110) is
+    read by its stable numeric id (`/api/user/by-id/{id}`), so any username the panel allows
+    works; an account the bot created keeps its lookup by its own 8-character username."""
+    if binding.operation_id is not None or account_id is None:
+        return await adapter.find_account(binding.username)
+    try:
+        return await adapter.read_account(account_id)
+    except ProviderError as error:
+        if error.code == Code.NOT_FOUND:
+            return None
+        raise
+
+
 def created_marker(created_at: datetime) -> str:
     """Issue #110: the identity of a PasarGuard account a customer added (its creation time in
     whole microseconds, as the panel reports it); see `ProviderBinding`."""
@@ -795,7 +811,7 @@ async def _execute_operation(
             else:
                 await adapter.health()
                 await _fresh_group(adapter, binding)
-                snapshot = await adapter.find_account(binding.username)
+                snapshot = await bound_account(adapter, binding, sub.provider_account_id)
             if op.operation_type == "provision":
                 mutation_possible = mutation_possible or snapshot is not None
                 assert term is not None

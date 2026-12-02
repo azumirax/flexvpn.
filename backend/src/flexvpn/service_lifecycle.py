@@ -47,6 +47,7 @@ from flexvpn.provisioning import (
     AdapterFactory,
     _owned,
     _record_outcomes,
+    bound_account,
     runtime_adapter,
     same_panel,
 )
@@ -427,7 +428,7 @@ async def revoke_provider(
             adapter = factory(endpoint, secret_ref)
             outcome: str | None = None
             try:
-                snapshot = await adapter.find_account(binding.username)
+                snapshot = await bound_account(adapter, binding, account)
                 if snapshot is not None:
                     _owned(snapshot, binding, account)
                     # Issue #83: only a recorded real failure of `delete` on this connection
@@ -439,7 +440,7 @@ async def revoke_provider(
                         if error.code not in (Code.NOT_FOUND, Code.UNCERTAIN_MUTATION):
                             raise
                     # Read-back decides the outcome, including after a lost response.
-                    if await adapter.find_account(binding.username) is not None:
+                    if await bound_account(adapter, binding, account) is not None:
                         outcome = "provider_account_present"
             except ProviderError as error:
                 outcome = (
