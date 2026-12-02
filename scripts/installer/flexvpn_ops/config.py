@@ -399,9 +399,13 @@ def write_env(path: Path, values: dict[str, str], instance: Instance) -> None:
 
 
 def redacted_env(values: dict[str, str]) -> dict[str, str]:
-    """What `flexvpn config show` prints: plain settings, and only set/not set for secrets."""
-    shown = {key: "set (hidden)" if values.get(key) else "not set" for key in SECRET_KEYS}
-    shown |= {key: values.get(key) or "not set" for key in ENV_KEYS if key not in SECRET_KEYS}
+    shown = {}
+    for key in ENV_KEYS:
+        value = values.get(key, "")
+        if key in SECRET_KEYS:
+            shown[key] = "set (hidden)" if value else "not set"
+        else:
+            shown[key] = value or "not set"
     return shown
 
 
