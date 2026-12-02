@@ -168,7 +168,8 @@ Short docs and reports; no re-auditing finished work or repeated designs.
 15. Approved renewal policy (spec §2): validity becomes the new plan duration, never remaining
     time plus the new duration; unused traffic carries forward. The per-state transitions are
     implemented in `paid_provider_contract.plan_renewal` and its tests (active restarts, unused
-    On Hold keeps waiting, expired returns to On Hold, disabled stays disabled); changing them
+    On Hold keeps waiting with the new plan duration, expired returns to On Hold, disabled stays
+    disabled); changing them
     needs an owner decision. Cross-Group renewal is rejected before quotation, wallet
     reservation or a payment attempt (`docs/REQUIREMENTS_TRACEABILITY.md`, Phase 3-E.3).
 16. Traffic is integer bytes. New plans use GiB; historical unit snapshots are never rewritten

@@ -30,7 +30,6 @@ from flexvpn.models import (
     Admin,
     AdminAuditLog,
     AdminRole,
-    CustomerAssignment,
     CustomerBlock,
     CustomerControlEvent,
     JournalEntry,
@@ -207,22 +206,13 @@ def test_manual_free_is_a_dedicated_permission(engine, data, domain, bootstrap_c
         assert s.scalar(select(func.count()).select_from(ManualService)) == 1
 
 
-def test_own_scope_covers_self_and_assigned_customers_only(engine, data, domain):
+def test_own_scope_covers_only_the_admins_own_account(engine, data, domain):
     actor, admin_id, _ = tg_admin(engine, 300_004, [(P.SUBSCRIPTIONS_MANUAL_FREE, "own")])
     stranger = customer(engine, 300_104)
-    with Session(engine) as s, s.begin():
-        s.add(
-            CustomerAssignment(
-                user_id=data.actor.user_id, admin_id=admin_id, assigned_by_admin_id=admin_id
-            )
-        )
     assert domain.create_free_service(actor, data.product_id, actor.user_id, reason="x", key="s")
-    assert domain.find_customer(actor, 111, "free").user_id == data.actor.user_id
-    assert domain.create_free_service(
-        actor, data.product_id, data.actor.user_id, reason="x", key="a"
-    )
-    # Out-of-scope and unknown customers are indistinguishable.
-    for telegram_id in (300_104, 999_999_999):
+    # Customers are never assigned to admins: every other customer is out of scope, and
+    # out-of-scope and unknown customers are indistinguishable.
+    for telegram_id in (111, 300_104, 999_999_999):
         with pytest.raises(LookupError):
             domain.find_customer(actor, telegram_id, "free")
     with pytest.raises(LookupError):
@@ -265,21 +255,18 @@ def test_revocation_deactivation_and_block_take_effect_immediately(engine, data,
 
 
 def test_customer_card_actions_follow_exact_permissions_and_scope(engine, data, domain):
+    legacy, *_ = tg_admin(engine, 300_016, [(P.USERS_READ, "own"), (P.WALLET_ADMIN_READ, "global")])
+    with pytest.raises(PermissionDenied):
+        domain.customer_card(legacy, data.actor.user_id)
     actor, admin_id, _ = tg_admin(
         engine,
         300_006,
-        [(P.USERS_READ, "own"), (P.SUBSCRIPTIONS_READ, "own"), (P.WALLET_ADMIN_READ, "global")],
+        [
+            (P.USERS_READ, "global"),
+            (P.SUBSCRIPTIONS_READ, "global"),
+            (P.WALLET_ADMIN_READ, "global"),
+        ],
     )
-    with pytest.raises(LookupError):
-        domain.customer_card(actor, data.actor.user_id)
-    with pytest.raises(LookupError):
-        domain.find_customer(actor, 111, "card")
-    with Session(engine) as s, s.begin():
-        s.add(
-            CustomerAssignment(
-                user_id=data.actor.user_id, admin_id=admin_id, assigned_by_admin_id=admin_id
-            )
-        )
     card = domain.customer_card(actor, data.actor.user_id)
     assert card.actions == {"services", "wallet"}
     assert card.wallet == (0, 0) and card.open_orders is None and card.pending_reviews is None
@@ -441,7 +428,7 @@ def test_service_views_toggle_fencing_and_scope(engine, data, domain, phase2_own
     assert item.origin == "manual" and item.pending and not item.can_disable
     with pytest.raises(ValueError):
         domain.toggle_service(admin, sid, enable=False, business_key=uuid4())
-    with pytest.raises(LookupError):
+    with pytest.raises(PermissionDenied):  # a legacy OWN grant reaches no customer
         domain.admin_service(reader, sid)
     with Session(engine) as s, s.begin():
         s.execute(
@@ -524,7 +511,7 @@ def keyboard_labels(markup):
 
 
 def test_menu_keyboard_shows_only_permitted_destinations():
-    narrow = QuickAccess(False, {P.PAYMENT_REVIEW_READ: Scope.GLOBAL, P.USERS_READ: Scope.OWN})
+    narrow = QuickAccess(False, {P.PAYMENT_REVIEW_READ: Scope.GLOBAL, P.USERS_READ: Scope.GLOBAL})
     markup = quick.admin_keyboard(narrow)
     assert keyboard_labels(markup) == [
         "جست‌وجوی مشتری",
@@ -999,7 +986,7 @@ def test_disable_enable_through_existing_provider_guards(engine, data, domain):
 def test_back_returns_to_customer_card_only_when_it_can_open(monkeypatch):
     user = uuid4()
     for scopes, expected in (
-        ({P.USERS_READ: Scope.OWN}, f"qc:{pack_uuid(user)}"),
+        ({P.USERS_READ: Scope.GLOBAL}, f"qc:{pack_uuid(user)}"),
         ({P.WALLET_ADMIN_READ: Scope.GLOBAL}, "qa:find:wallet"),
     ):
         domain = SimpleNamespace(quick_access=MagicMock(return_value=QuickAccess(False, scopes)))

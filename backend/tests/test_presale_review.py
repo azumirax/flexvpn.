@@ -1,6 +1,6 @@
 # ruff: noqa: F811
 """Pre-sale review fixes, through the real paths: the poll of a (synthetic) panel, the ops
-evaluation after it, the service-end round, refunds and the removal executor. Time passing is
+evaluation after it, the service-end round and the removal executor. Time passing is
 the only thing moved by hand (a service's validity and its grace period)."""
 
 import asyncio
@@ -8,14 +8,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select, text, update
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 from test_live_provisioning import details, prepared  # noqa: F401
 from test_orders_wallet import data  # noqa: F401
 from test_test_offers import foundation  # noqa: F401
 from test_xui_integration import (  # noqa: F401
     GIB,
-    _refund,
-    _run_refund_events,
     buy,
     deliver,
     renew,
@@ -31,17 +30,13 @@ from flexvpn import (
     subscription_alerts,
     xui_service,
 )
-from flexvpn.link_rotation import request_rotation
 from flexvpn.models import (
-    JournalEntry,
     OutboxEvent,
     ProviderOperation,
     ProviderPoll,
     ServiceEndCycle,
-    ServiceOrder,
     ServiceRevocation,
     Subscription,
-    SubscriptionRestriction,
 )
 
 pytestmark = pytest.mark.integration
@@ -214,51 +209,6 @@ def test_xui_usage_and_validity_warnings_are_sent_without_auto_renewal(engine, d
     assert len(_events(engine, "subscription.traffic_exhausted")) == 1
 
 
-# ------------------------------------------------------ 3. refunds and pending service work
-
-
-def _pending_rotation(engine, data, sid):
-    with Session(engine) as s, s.begin():
-        request_rotation(s, data.actor, sid, key=f"rotate-{sid}")
-    with Session(engine) as s:
-        op = s.scalar(
-            select(ProviderOperation).where(
-                ProviderOperation.subscription_id == sid,
-                ProviderOperation.operation_type == "rotate_link",
-            )
-        )
-        assert op.status == "pending"
-        return op.id
-
-
-def test_refunded_purchase_ends_pending_work_and_removes_the_client(
-    engine, data, xui, phase2_owner
-):
-    panel, order_id, *_ = xui
-    buy(engine, data, order_id)
-    deliver(engine)
-    sub = service(engine)
-    _ops_poll(engine, sub.id)
-    op_id = _pending_rotation(engine, data, sub.id)  # e.g. queued while the panel was down
-    _refund(engine, phase2_owner, order_id)
-    with Session(engine) as s:
-        op = s.get(ProviderOperation, op_id)
-        assert (op.status, op.error_code) == ("failed", "service_refunded")
-    writes = panel.posts("/panel/api/")
-    assert _run_provider_events(engine) == 1  # the ended work's own event, through ops
-    assert panel.posts("/panel/api/") == writes  # nothing sent for it
-    with Session(engine) as s:
-        event = s.scalar(
-            select(OutboxEvent).where(OutboxEvent.deduplication_key == f"provider:{op_id}")
-        )
-        assert event.status == "completed"  # settled once: never claimed or run again
-    assert _run_provider_events(engine) == 0
-    assert _run_refund_events(engine) == 1
-    assert all(c["email"] != sub.provider_account_id for c in panel.clients)
-    with Session(engine) as s:
-        assert not xui_service.refund_unsettled(s, sub.id)
-
-
 def _run_provider_events(engine) -> int:
     from flexvpn.outbox import claim_events
 
@@ -275,7 +225,7 @@ def _run_provider_events(engine) -> int:
 
 
 def test_a_fenced_service_is_not_read_from_the_panel_every_minute(engine, data, xui):
-    """A deleted (or refunded, or suspended) service is fenced: a read could never be
+    """A deleted (or suspended) service is fenced: a read could never be
     recorded, so it is not requested every minute."""
     panel, order_id, *_ = xui
     buy(engine, data, order_id)
@@ -292,39 +242,7 @@ def test_a_fenced_service_is_not_read_from_the_panel_every_minute(engine, data, 
         assert poll.next_poll_at > datetime.now(UTC) + timedelta(minutes=20)
 
 
-def test_refunded_renewal_keeps_earlier_rights_and_pending_work_runs_after(
-    engine, data, xui, phase2_owner
-):
-    panel, order_id, *_ = xui
-    buy(engine, data, order_id)
-    deliver(engine)
-    sub = service(engine)
-    email = sub.provider_account_id
-    panel.traffic(email, GIB)
-    _ops_poll(engine, sub.id)
-    before = dict(panel.client(email))
-    renewal_order, _ = renew(engine, data, sub.id, "renew-then-refund")
-    _ops_poll(engine, sub.id)
-    op_id = _pending_rotation(engine, data, sub.id)
-    _refund(engine, phase2_owner, renewal_order)
-    with Session(engine) as s:
-        assert s.get(ProviderOperation, op_id).status == "pending"  # service still usable
-    with xui_service.writer_scope(), pytest.raises(ValueError, match="Refund not yet applied"):
-        asyncio.run(provisioning.execute_operation(engine, op_id))
-    assert _run_refund_events(engine) == 1  # no longer waits for the pending work
-    restored = dict(panel.client(email))
-    assert (restored["totalGB"], restored["expiryTime"]) == (
-        before["totalGB"],
-        before["expiryTime"],
-    )
-    with xui_service.writer_scope():
-        asyncio.run(provisioning.execute_operation(engine, op_id))
-    after = panel.client(email)
-    assert after["password"] != restored["password"]
-    assert (after["totalGB"], after["expiryTime"]) == (before["totalGB"], before["expiryTime"])
-
-
-# ------------------------------------------ 4. renewed on the panel before the removal ran
+# --------------------------------------------- 3. ownership is checked before every removal
 
 
 def _ended_xui(engine, data, xui):
@@ -345,91 +263,6 @@ def _ended_xui(engine, data, xui):
     _grace_passes(engine, sub.id, 7.1)
     _ops_poll(engine, sub.id)
     return panel, sub, email
-
-
-def _renew_on_panel(panel, email):
-    future = int((datetime.now(UTC) + timedelta(days=30)).timestamp() * 1000)
-    panel.client(email)["expiryTime"] = panel.rows[email]["expiryTime"] = future
-
-
-def _money(engine):
-    with Session(engine) as s:
-        return (
-            s.scalar(select(func.count()).select_from(JournalEntry)),
-            s.scalar(select(func.count()).select_from(ServiceOrder)),
-        )
-
-
-def test_removal_is_withdrawn_when_the_panel_renewed_the_service_after_the_decision(
-    engine, data, xui
-):
-    panel, sub, email = _ended_xui(engine, data, xui)
-    assert service_end.run(engine).removals == 1
-    _renew_on_panel(panel, email)
-    money = _money(engine)
-    with xui_service.writer_scope():
-        assert asyncio.run(service_lifecycle.revoke_provider(engine, sub.id)) == "withdrawn"
-    assert any(c["email"] == email for c in panel.clients)  # never deleted
-    assert _money(engine) == money  # nothing financial
-    with Session(engine) as s, s.begin():
-        assert s.get(ServiceRevocation, sub.id) is None
-        assert s.get(SubscriptionRestriction, sub.id) is None
-        assert _cycle(engine, sub.id).cancel_reason == "available_on_panel"
-        service_lifecycle._owned_live(s, data.actor, sub.id)  # the customer's service again
-    # a later deletion by the customer still works (no left-over deduplication)
-    with Session(engine) as s, s.begin():
-        service_lifecycle.request_deletion(s, data.actor, sub.id)
-    with xui_service.writer_scope():
-        assert asyncio.run(service_lifecycle.revoke_provider(engine, sub.id)) == "succeeded"
-
-
-def test_a_service_renewed_on_the_panel_ends_again_with_its_own_reminders_and_removal(
-    engine, data, xui
-):
-    panel, sub, email = _ended_xui(engine, data, xui)
-    assert service_end.run(engine).removals == 1
-    _renew_on_panel(panel, email)
-    with xui_service.writer_scope():
-        assert asyncio.run(service_lifecycle.revoke_provider(engine, sub.id)) == "withdrawn"
-    first = {e.deduplication_key for e in _events(engine, "subscription.expired")}
-    service_end.run(engine)  # still in use on the panel: nothing new
-    assert _cycle(engine, sub.id).cancelled_at is not None
-    # the panel validity ends again
-    past = int((datetime.now(UTC) - timedelta(minutes=1)).timestamp() * 1000)
-    panel.client(email)["expiryTime"] = panel.rows[email]["expiryTime"] = past
-    _ops_poll(engine, sub.id)
-    service_end.run(engine)
-    row = _cycle(engine, sub.id)
-    assert (row.generation, row.cancelled_at, row.removal_requested_at) == (1, None, None)
-    again = [e for e in _events(engine, "subscription.expired") if e.deduplication_key not in first]
-    assert len(again) == 1 and again[0].payload["generation"] == 1  # a new end message
-    with Session(engine) as s:
-        sub_row = s.get(Subscription, sub.id)
-        # a message of the first end is no longer valid for this cycle
-        assert (
-            service_end.reminder_still_valid(s, sub_row, {**again[0].payload, "generation": 0})
-            is None
-        )
-        assert service_end.reminder_still_valid(s, sub_row, again[0].payload) is not None
-    assert service_end.run(engine).removals == 0  # its own retention starts now
-    _grace_passes(engine, sub.id, 7.1)
-    _ops_poll(engine, sub.id)
-    assert service_end.run(engine).removals == 1
-    with xui_service.writer_scope():
-        assert asyncio.run(service_lifecycle.revoke_provider(engine, sub.id)) == "succeeded"
-    assert all(c["email"] != email for c in panel.clients)
-
-
-def test_removal_is_cancelled_when_a_fresh_read_shows_the_panel_renewed_it(engine, data, xui):
-    panel, sub, email = _ended_xui(engine, data, xui)
-    _renew_on_panel(panel, email)
-    _ops_poll(engine, sub.id)
-    result = service_end.run(engine)
-    assert result.removals == 0 and result.cancelled == 1
-    assert _cycle(engine, sub.id).cancel_reason == "available_on_panel"
-    with Session(engine) as s:
-        # FlexVPN's own record differs from the panel: still reported to the admins
-        assert s.get(Subscription, sub.id).last_error_code == "provider_divergence"
 
 
 def test_an_unclear_read_before_an_automatic_removal_is_reported_not_deleted(engine, data, xui):
@@ -545,6 +378,27 @@ def test_used_up_services_are_found_beyond_the_first_batch(engine, phase2_owner)
     assert _cycle(engine, later[0].id).cause == "traffic"
 
 
+def test_an_older_zero_read_never_blocks_the_batch(engine, phase2_owner):
+    """Only the latest read counts: a service read empty once and later read with traffic left
+    is not a candidate, so it never fills the batch ahead of a really used-up service."""
+    from test_subscriptions import observe
+
+    (first, base), (second, _) = sorted(
+        _services(engine, phase2_owner, 2), key=lambda item: item[0].id
+    )
+    now = datetime.now(UTC)
+    _used_up(engine, first, base, now - timedelta(minutes=2))
+    with Session(engine) as s, s.begin():
+        observe(s, base, first, remaining=5 * 2**30, when=now - timedelta(minutes=1), ref="x:a")
+    _used_up(engine, second, base, now)
+    assert service_end.run(engine, limit=1).backfilled == 1
+    assert _cycle(engine, second.id).cause == "traffic"
+    with Session(engine) as s:
+        assert (
+            s.scalar(select(func.count()).where(ServiceEndCycle.subscription_id == first.id)) == 0
+        )
+
+
 # --------------------------------------- 6. one fault never stops the others' notices
 
 
@@ -632,10 +486,13 @@ def test_migration_0049_to_0050_keeps_customers_services_and_money_unchanged(
 ):
     from alembic import command
     from sqlalchemy.exc import DBAPIError
+    from test_admin_core import make_admin
     from test_release_gate_upgrade_migration import CONFIG, FINANCIAL, snapshot, version
 
-    # Real history: purchase, use, a renewal and its refund, an ended service with reminders,
-    # an automatic removal requested, and a customer's own deletion.
+    from flexvpn.access import PermissionCode as P
+
+    # Real history: purchase, use, a renewal, an ended service with reminders, an automatic
+    # removal requested, and a customer's own deletion.
     panel, sub, email = _ended_xui(engine, data, xui)
     assert service_end.run(engine).removals == 1
     with Session(engine) as s, s.begin():
@@ -645,11 +502,14 @@ def test_migration_0049_to_0050_keeps_customers_services_and_money_unchanged(
     second = service(engine)
     panel.traffic(second.provider_account_id, GIB)
     _ops_poll(engine, second.id)
-    renewal, _ = renew(engine, data, second.id, "renew-for-migration")
+    renew(engine, data, second.id, "renew-for-migration")
     _ops_poll(engine, second.id)
-    _refund(engine, phase2_owner, renewal)
+    staff, role = make_admin(
+        engine,
+        [(P.USERS_READ, "own"), (P.SUBSCRIPTIONS_MANUAL_FREE, "own"), (P.ORDERS_READ, "global")],
+    )
     tables = FINANCIAL + SERVICE_TABLES
-    new_columns = ("generation", "checked_at")
+    new_columns = ("checked_at",)
     head = snapshot(engine, tables, strip=new_columns)
     with Session(engine) as s:
         cycles = s.scalar(select(func.count()).select_from(ServiceEndCycle))
@@ -658,14 +518,58 @@ def test_migration_0049_to_0050_keeps_customers_services_and_money_unchanged(
     command.downgrade(CONFIG, "0049_imported_services")
     assert version(engine) == "0049_imported_services"
     assert snapshot(engine, tables, strip=new_columns) == head
+    # The earlier version's refund grant and a customer assigned to an admin.
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO role_permissions(role_id, permission_key, scope)"
+                " VALUES (:r, :k, 'global')"
+            ),
+            {"r": role, "k": "refunds.read"},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO customer_assignments(user_id, admin_id, assigned_by_admin_id)"
+                " VALUES (:u, :a, :a)"
+            ),
+            {"u": data.actor.user_id, "a": staff.principal.admin_id},
+        )
+        # Unfinished refund work blocks the upgrade with a clear message, changing nothing.
+        connection.execute(
+            text(
+                "INSERT INTO outbox_events(id, event_type, aggregate_type, aggregate_id, payload)"
+                " VALUES (gen_random_uuid(), 'xui.refund_reconcile', 'refund_case',"
+                " gen_random_uuid(), '{}')"
+            )
+        )
+    with pytest.raises(DBAPIError, match="Open refund work exists"):
+        command.upgrade(CONFIG, "head")
+    assert version(engine) == "0049_imported_services"
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE outbox_events SET status = 'completed', completed_at = now()"
+                " WHERE event_type = 'xui.refund_reconcile'"
+            )
+        )
+    head = snapshot(engine, tables, strip=new_columns)
     command.upgrade(CONFIG, "head")
     command.check(CONFIG)
     assert version(engine) == "0050_service_end_safety"
     assert snapshot(engine, tables, strip=new_columns) == head  # nothing changed or lost
     with engine.connect() as connection:
         assert connection.execute(
-            text("SELECT DISTINCT generation, checked_at FROM service_end_cycles")
-        ).all() == [(0, None)]
+            text("SELECT DISTINCT checked_at FROM service_end_cycles")
+        ).all() == [(None,)]
+        grants = connection.execute(
+            text("SELECT permission_key, scope FROM role_permissions WHERE role_id = :r"),
+            {"r": role},
+        ).all()
+        assert sorted(grants) == [("orders.read", "global"), ("subscriptions.manual_free", "own")]
+        assert not connection.execute(
+            text("SELECT 1 FROM permissions WHERE key LIKE 'refunds.%'")
+        ).all()
+        assert "customer_assignments" not in sa_inspect(connection).get_table_names()
 
     # The retained-history guards still hold after the upgrade: a customer's own deletion
     # and an automatic removal's restriction (while its tombstone exists) are permanent.

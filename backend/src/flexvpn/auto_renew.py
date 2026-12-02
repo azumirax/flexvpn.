@@ -114,7 +114,7 @@ def _eligible(session: Session, sub: Subscription) -> bool:
 def in_valid_cycle(session: Session, sub: Subscription) -> bool:
     """An available paid service inside its confirmed, still valid cycle (both panels). Usage
     and validity warnings need only this; automatic renewal also needs `_eligible`."""
-    from flexvpn.refunds import assert_service_available
+    from flexvpn.subscriptions import assert_service_available
 
     try:
         require_customer(session, VerifiedCustomerPrincipal(sub.user_id))

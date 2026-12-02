@@ -99,7 +99,6 @@ def test_policy_keeps_money_support_evidence_alerts_and_failures():
         "payment_confirmed",
         "payment_cash_credited",
         "topup_credited",
-        "refund_update",
         "support_reply",
         "support_closed",
         "traffic_warning",

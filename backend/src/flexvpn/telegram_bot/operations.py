@@ -219,11 +219,9 @@ class OperationsMixin:
         with Session(self.engine) as session:
             return list(service_lifecycle.timeline(session, actor, sub_id))
 
-    def deletion_preview(
-        self, actor: VerifiedCustomerPrincipal, sub_id: UUID
-    ) -> service_lifecycle.DeletionPreview:
+    def deletion_preview(self, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
         with Session(self.engine) as session:
-            return service_lifecycle.deletion_preview(session, actor, sub_id)
+            service_lifecycle.deletion_preview(session, actor, sub_id)
 
     def request_link_rotation(
         self, actor: VerifiedCustomerPrincipal, sub_id: UUID, key: str

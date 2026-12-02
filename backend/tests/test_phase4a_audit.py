@@ -11,13 +11,13 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.base import StorageKey
 from aiogram.fsm.storage.memory import MemoryStorage
 from bot_harness import detached_routers  # noqa: F401 - autouse: no router state leaks
+from order_helpers import bank_order, deliver, observe, wallet_order
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
 from test_payments import attempt, configure, expired, setup, submit  # noqa: F401
-from test_refunds import CARD, bank_order, deliver, observe, policy, wallet_order
 
-from flexvpn import referrals, refunds
+from flexvpn import referrals, service_lifecycle
 from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.identity import VerifiedCustomerPrincipal, link_telegram_identity
 from flexvpn.ledger import LineInput, create_entry, post_entry
@@ -120,7 +120,7 @@ def test_start_records_referral_before_membership_gate(monkeypatch):
     dashboard.assert_awaited_once()
 
 
-def test_referral_earnings_exclude_refund_recovery(
+def test_referral_earnings_stay_after_the_referrer_spends(
     engine, setup, data, phase2_owner, bootstrap_config
 ):
     with Session(engine) as s, s.begin():
@@ -128,7 +128,7 @@ def test_referral_earnings_exclude_refund_recovery(
         referrals.publish_rate(
             s, phase2_owner.principal, key="rate", data=referrals.ReferralRateInput(rate_bps=1000)
         )
-    oid = bank_order(engine, setup, data, phase2_owner)
+    bank_order(engine, setup, data, phase2_owner)
     domain = BotDomain(engine, bootstrap_config)
     assert domain.referral(data.recipient).earned_rial == 50000
     with Session(engine) as s, s.begin():
@@ -142,28 +142,17 @@ def test_referral_earnings_exclude_refund_recovery(
             ],
         )
         post_entry(s, entry.id)
-        rid = refunds.request_refund(
-            s,
-            phase2_owner.principal,
-            oid,
-            key="request",
-            card=CARD,
-            category="SERVICE_NOT_DELIVERED",
-        )
-        refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
-    # 40,000 was clawed back; the 10,000 already spent stays with the referrer.
-    assert domain.referral(data.recipient).earned_rial == 10000
+    assert domain.referral(data.recipient).earned_rial == 50000
 
 
-def test_refund_termination_releases_service_label(engine, data, phase2_owner):
+def test_deletion_releases_service_label(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
         oid = wallet_order(s, data)
         sub = deliver(s, phase2_owner, data, oid)
         observe(s, sub, used=0)
         label = ensure_label(s, data.actor, sub.id)
-        refunds.request_refund(s, data.actor, oid, key="refund")
-        assert s.get(SubscriptionRestriction, sub.id).reason == "REFUNDED"
+        service_lifecycle.voluntarily_delete(s, data.actor, sub.id)
+        assert s.get(SubscriptionRestriction, sub.id).reason == "VOLUNTARY_DELETE"
         released = s.get(ServicePresentation, sub.id, populate_existing=True)
         assert released is not None and released.released_at is not None
         normalized = label.normalized_label

@@ -1380,7 +1380,7 @@ async def service_delete_confirm(
     try:
         subscription_id = unpack_uuid((callback.data or "").split(":", 1)[1])
         service = await asyncio.to_thread(bot_domain.service, customer, subscription_id)
-        preview = await member_call(
+        await member_call(
             callback, bot, bot_domain, customer, bot_domain.deletion_preview, subscription_id
         )
     except ServiceBusy:
@@ -1392,12 +1392,7 @@ async def service_delete_confirm(
     consequences = [
         "• سرویس و لینک اتصال برای همیشه حذف می‌شود.",
         "• حجم و زمان باقی‌مانده از بین می‌رود.",
-        "• حق درخواست بازپرداخت عادی این سرویس از بین می‌رود.",
     ]
-    if preview.gifted:
-        consequences.append(
-            "• این سرویس هدیه است؛ با حذف آن، حق بازپرداخت خریدار هدیه نیز از بین می‌رود."
-        )
     text = p.screen(
         p.Title("trash", f"حذف دائمی «{service.label}»"),
         p.line(p.Emoji("warning"), " ", p.Bold("این کار برگشت‌پذیر نیست:")),

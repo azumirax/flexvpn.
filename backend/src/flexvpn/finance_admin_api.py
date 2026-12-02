@@ -52,7 +52,6 @@ from flexvpn.models import (
     ProviderOperation,
     ReferralCommission,
     ReferralPolicy,
-    RefundCase,
     ReviewSmsEvidence,
     ServiceOrder,
     SmsDestinationMapping,
@@ -386,14 +385,6 @@ def order_detail(order_id: UUID, session: Database, actor: CurrentAdmin) -> dict
         }
         if fulfillment
         else None,
-        "refunds": [
-            {"id": c.id, "state": c.state, "created_at": c.created_at}
-            for c in session.scalars(
-                select(RefundCase)
-                .where(RefundCase.order_id == order_id)
-                .order_by(RefundCase.created_at)
-            )
-        ],
     }
 
 

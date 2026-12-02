@@ -58,15 +58,6 @@ GIFT_STATUS = {
     ("delivered", "purchaser"): "هدیه شما به گیرنده تحویل شد.",
     ("settled", "recipient"): "یک سرویس هدیه برای شما ثبت شد و در حال آماده‌سازی است.",
     ("delivered", "recipient"): "سرویس هدیه شما آماده است. آن را در «سرویس‌های من» ببینید.",
-    ("refund_wallet_completed", "recipient"): "سرویس هدیه شما با درخواست خریدار بازپرداخت شد.",
-    ("refund_bank_pending", "recipient"): "سرویس هدیه شما با درخواست خریدار بازپرداخت شد.",
-}
-REFUND_STATUS = {
-    "submitted": "درخواست بازپرداخت شما ثبت شد و در حال بررسی است.",
-    "rejected": "درخواست بازپرداخت شما تأیید نشد.",
-    "wallet_completed": "بازپرداخت انجام شد و مبلغ به کیف پول شما برگشت.",
-    "bank_pending": "بازپرداخت تأیید شد و واریز بانکی در حال انجام است.",
-    "bank_completed": "واریز بانکی بازپرداخت انجام شد.",
 }
 
 
@@ -397,8 +388,6 @@ def _gift(session: Session, claim: Claim) -> Resolved:
     template = str(claim.payload.get("template", ""))
     event = claim.event_type.removeprefix("gift.")
     audience = "recipient" if template.endswith("_recipient") else "purchaser"
-    if audience == "purchaser" and event.startswith("refund_"):
-        return None  # The purchaser receives the refund.* intent for the same change.
     status = GIFT_STATUS.get((event, audience))
     order_id = claim.payload.get("order_id")
     order = session.get(ServiceOrder, UUID(str(order_id))) if order_id else None
@@ -424,14 +413,6 @@ def _gift(session: Session, claim: Claim) -> Resolved:
     return order.beneficiary_user_id, "gift_recipient", context
 
 
-def _refund(session: Session, claim: Claim) -> Resolved:
-    case = session.get(RefundCase, UUID(str(claim.payload.get("refund_id"))))
-    status = REFUND_STATUS.get(claim.event_type.removeprefix("refund."))
-    if case is None or status is None:
-        return None
-    return case.user_id, "refund_update", Context({"status": status})
-
-
 BUY_BUTTON: list[list[Button]] = [[("خرید سرویس", "menu:buy", "callback")]]
 
 
@@ -440,8 +421,8 @@ def _credited_commission(session: Session, claim: Claim) -> int | None:
 
     The payload is fixed by the settlement trigger (rate, amount, template), so the order comes
     from the intent's deduplication key `referral.earned.<order id>`. Only a positive commission
-    with a posted credit to this referrer counts; a finalized refund (which recovers the
-    commission under the unchanged refund rules) makes a not-yet-shown notice obsolete.
+    with a posted credit to this referrer counts; a commission recovered by a refund decided
+    before refunds were withdrawn (historical record) is not announced.
     """
     from flexvpn.models import OutboxEvent, ReferralCommission
 
@@ -721,10 +702,8 @@ CUSTOMER_EVENTS: dict[str, Callable[[Session, Claim], Resolved]] = {
     "support.admin_replied": lambda s, c: _ticket(s, c, "support_reply"),
     "support.ticket_closed": lambda s, c: _ticket(s, c, "support_closed"),
 }
-for _event in ("settled", "delivered", *(f"refund_{k}" for k in REFUND_STATUS)):
+for _event in ("settled", "delivered"):
     CUSTOMER_EVENTS[f"gift.{_event}"] = _gift
-for _event in REFUND_STATUS:
-    CUSTOMER_EVENTS[f"refund.{_event}"] = _refund
 
 
 @dataclass(frozen=True)
@@ -1162,10 +1141,6 @@ ADMIN_EVENTS: dict[str, AdminNotice] = {
     "provider.rotation_manual_review": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE,),
         _fixed("⚠️ نتیجه تغییر لینک یک سرویس نامشخص است و به بررسی دستی نیاز دارد."),
-    ),
-    "provider.refund_manual_review": AdminNotice(
-        (PermissionCode.SUBSCRIPTIONS_MANAGE,),
-        _fixed("⚠️ اعمال بازپرداخت یک سرویس روی سرور X-UI به بررسی دستی نیاز دارد."),
     ),
     "service.revocation_manual_review": AdminNotice(
         (PermissionCode.SUBSCRIPTIONS_MANAGE,),

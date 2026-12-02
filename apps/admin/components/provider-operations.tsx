@@ -30,7 +30,7 @@ export const OPERATION_TYPES: Record<string, string> = { provision: "ساخت س
 export const OPERATION_STATUS: Record<string, string> = {
   pending: "در صف", running: "در حال انجام", succeeded: "موفق", failed: "ناموفق", uncertain: "نامطمئن", refunded: "بازپرداخت‌شده",
 };
-const FILTERS = [["uncertain", "نامطمئن"], ["failed", "ناموفق"], ["running", "در حال انجام"], ["pending", "در صف"], ["succeeded", "موفق"], ["refunded", "بازپرداخت‌شده"], ["all", "همه"]] as const;
+const FILTERS = [["uncertain", "نامطمئن"], ["failed", "ناموفق"], ["running", "در حال انجام"], ["pending", "در صف"], ["succeeded", "موفق"], ["all", "همه"]] as const;
 type Filter = (typeof FILTERS)[number][0];
 const PAGE = 25;
 

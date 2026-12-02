@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useLoad, usePersistedState } from "../../components/hooks";
-import { useAdmin } from "../../components/session";
 import { Badge, Field, HelpTip, LoadGate, Pager, StateCard } from "../../components/ui";
 import { telegramLabel } from "../../lib/format";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS as EMPTY, type Customer, type CustomerFilters as Filters } from "../../lib/customers";
@@ -18,20 +17,15 @@ interface Page {
 }
 
 export default function Customers() {
-  const { profile } = useAdmin();
   const [filters, setFilters] = usePersistedState<Filters>("customers", EMPTY);
   const [draft, setDraft] = useState<Filters>(filters);
   const query = customerQuery(filters);
   const { status, data, reload } = useLoad<Page>(query === null ? null : `/api/admin/customers?${query}`);
   const help = routeFor("/customers")?.help;
-  const global = profile.is_owner || profile.scopes?.["users.read"] === "global";
 
   return (
     <>
       <h1>کاربران {help ? <HelpTip title={help.title} text={help.text} /> : null}</h1>
-      {!global ? (
-        <p className="notice warn">دسترسی شما محدود به کاربرانی است که به شما ارجاع شده‌اند.</p>
-      ) : null}
       <form
         className="card filters"
         onSubmit={(event) => {
@@ -52,15 +46,6 @@ export default function Customers() {
             <option value="blocked">مسدود</option>
           </select>
         </Field>
-        {global ? (
-          <Field label="ارجاع">
-            <select value={draft.assignment} onChange={(e) => setDraft({ ...draft, assignment: e.target.value as Filters["assignment"] })}>
-              <option value="">همه</option>
-              <option value="assigned">ارجاع‌شده</option>
-              <option value="unassigned">بدون ارجاع</option>
-            </select>
-          </Field>
-        ) : null}
         <div className="row">
           <button type="submit" className="btn">جست‌وجو</button>
           <button type="button" className="btn ghost" onClick={() => { setDraft(EMPTY); setFilters(EMPTY); }}>پاک‌کردن</button>
@@ -71,7 +56,7 @@ export default function Customers() {
       ) : (
         <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
           {data && data.items.length === 0 ? (
-            <StateCard title="کاربری پیدا نشد" text={global ? "کاربری با این فیلتر وجود ندارد." : "هنوز کاربری به شما ارجاع نشده است."} />
+            <StateCard title="کاربری پیدا نشد" text="کاربری با این فیلتر وجود ندارد." />
           ) : data ? (
             <section className="card list" aria-busy={status === "loading"}>
               <ul>
@@ -83,9 +68,6 @@ export default function Customers() {
                     </Link>
                     <span>{customer.service_count.toLocaleString("fa-IR-u-nu-latn")} سرویس</span>
                     <span>{customer.blocked ? <Badge tone="bad">مسدود</Badge> : <Badge tone="good">فعال</Badge>}</span>
-                    <span className="muted">
-                      {customer.assigned_admin_id ? `ارجاع: ${customer.assigned_admin_username ? `@${customer.assigned_admin_username}` : "ادمین"}` : "بدون ارجاع"}
-                    </span>
                   </li>
                 ))}
               </ul>

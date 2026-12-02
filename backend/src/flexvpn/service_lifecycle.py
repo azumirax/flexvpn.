@@ -25,7 +25,6 @@ from sqlalchemy.orm import Session
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     AutoRenewAttempt,
-    GiftConfirmation,
     OrderSettlement,
     OutboxEvent,
     PaidFulfillment,
@@ -42,7 +41,7 @@ from flexvpn.models import (
 )
 from flexvpn.outbox import Claim, claim_events, enqueue, settle
 from flexvpn.provider_compatibility import require_writable
-from flexvpn.providers.base import AccountReading, ProviderError, account_reading
+from flexvpn.providers.base import ProviderError
 from flexvpn.providers.base import ProviderErrorCode as Code
 from flexvpn.provisioning import (
     AdapterFactory,
@@ -274,11 +273,6 @@ def timeline(
     return items[-limit:]
 
 
-@dataclass(frozen=True)
-class DeletionPreview:
-    gifted: bool
-
-
 def _blockers(session: Session, sub: Subscription) -> None:
     if session.scalar(
         select(ProviderOperation.id).where(
@@ -298,23 +292,13 @@ def _blockers(session: Session, sub: Subscription) -> None:
                 raise ServiceBusy("Renewal fulfillment in progress")
 
 
-def deletion_preview(
-    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
-) -> DeletionPreview:
-    sub = _owned_live(session, actor, sub_id)
-    _blockers(session, sub)
-    first = session.scalar(
-        select(SubscriptionTerm.source_ref)
-        .where(SubscriptionTerm.subscription_id == sub.id)
-        .order_by(SubscriptionTerm.created_at, SubscriptionTerm.id)
-        .limit(1)
-    )
-    return DeletionPreview(first is not None and session.get(GiftConfirmation, first) is not None)
+def deletion_preview(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
+    """Raises when the service cannot be deleted now (not the customer's, or busy)."""
+    _blockers(session, _owned_live(session, actor, sub_id))
 
 
 def request_deletion(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
-    """Customer-confirmed permanent deletion; refund rights are forfeited by policy."""
-    from flexvpn.refunds import voluntarily_delete
+    """Customer-confirmed permanent deletion."""
     from flexvpn.sms_config import pipeline_lock
     from flexvpn.subscriptions import latest_usage
 
@@ -337,6 +321,48 @@ def request_deletion(session: Session, actor: VerifiedCustomerPrincipal, sub_id:
     )
     session.flush()
     voluntarily_delete(session, actor, sub.id)
+
+
+def voluntarily_delete(
+    session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+) -> None:
+    from flexvpn.customer_controls import require_membership
+    from flexvpn.service_labels import release_label
+    from flexvpn.sms_config import now, pipeline_lock
+    from flexvpn.subscriptions import assert_service_available
+
+    user = require_customer(session, actor)
+    require_membership(session, user)
+    pipeline_lock(session)
+    sub = session.get(Subscription, subscription_id, with_for_update=True)
+    if sub is None or sub.user_id != user:
+        raise LookupError("Service not found")
+    restriction = session.get(SubscriptionRestriction, sub.id)
+    if restriction and restriction.reason == "VOLUNTARY_DELETE":
+        return
+    assert_service_available(session, sub.id)
+    if restriction:
+        restriction.reason, restriction.refund_id = "VOLUNTARY_DELETE", None
+    else:
+        session.add(SubscriptionRestriction(subscription_id=sub.id, reason="VOLUNTARY_DELETE"))
+    release_label(session, sub.id)
+    session.add(
+        SubscriptionEvent(
+            subscription_id=sub.id,
+            state=sub.state,
+            effective_at=now(session),
+            evidence_ref="customer_voluntary_delete_refund_forfeited",
+        )
+    )
+    enqueue(
+        session,
+        event_type="subscription.voluntary_delete",
+        aggregate_type="subscription",
+        aggregate_id=sub.id,
+        payload={"subscription_id": str(sub.id)},
+        deduplication_key=f"subscription.delete.{sub.id}",
+    )
+    session.flush()
 
 
 def _clock(session: Session) -> datetime:
@@ -428,21 +454,9 @@ async def revoke_provider(
                     connection.secret_ref,
                     sub.provider_account_id,
                 )
-                automatic = row.automatic
             if is_xui_ref(secret_ref):
                 from flexvpn import xui_service
 
-                if automatic:
-                    # An automatic removal reads the owned client first: renewed on the panel
-                    # since the decision, it is withdrawn instead of deleted.
-                    try:
-                        reading = await xui_service.read_owned(endpoint, secret_ref, binding)
-                    except ProviderError as error:
-                        if error.code != Code.NOT_FOUND:
-                            return _settle_revocation(engine, sub_id, _outcome(error))
-                    else:
-                        if _in_use(reading):
-                            return _withdraw(engine, sub_id)
                 # Read-back decides: an owned client is deleted, a proven absence is success.
                 removal = await xui_service.delete_client(engine, endpoint, secret_ref, binding)
                 return _settle_revocation(engine, sub_id, removal)
@@ -452,8 +466,6 @@ async def revoke_provider(
                 snapshot = await bound_account(adapter, binding, account)
                 if snapshot is not None:
                     _owned(snapshot, binding, account)
-                    if automatic and _in_use(account_reading(snapshot)):
-                        return _withdraw(engine, sub_id)
                     # Issue #83: only a recorded real failure of `delete` on this connection
                     # holds it (nothing sent); the version never does.
                     require_writable(engine, binding.provider_connection_id, "delete")
@@ -475,27 +487,6 @@ async def revoke_provider(
 
 def _outcome(error: ProviderError) -> str:
     return "ownership_conflict" if error.code == Code.CONFLICT else f"provider_{error.code}"
-
-
-def _in_use(reading: AccountReading) -> bool:
-    from flexvpn.service_end import available
-
-    return available(
-        reading.state,
-        reading.used_bytes,
-        reading.limit_bytes,
-        reading.expires_at,
-        reading.observed_at,
-    )
-
-
-def _withdraw(engine: Engine, sub_id: UUID) -> str:
-    from flexvpn.service_end import withdraw_removal
-
-    with Session(engine) as session, session.begin():
-        withdrawn = withdraw_removal(session, sub_id, _clock(session))
-        row = session.get(ServiceRevocation, sub_id)
-        return "withdrawn" if withdrawn else (row.status if row else "missing")
 
 
 def _settle_revocation(engine: Engine, sub_id: UUID, outcome: str | None) -> str:

@@ -80,7 +80,7 @@ const REQUIRED = [
   ["G5", "Wallet credit reversal «برگشت این اعتبار»", "/wallets/[id]", /برگشت این اعتبار/],
   ["G8", "Trial grant and reset history (read-only)", "/customers/[id]", /test-grants/, /test-offer-resets/],
   ["G9", "Banners and bank icons: archived filter, restore, inline rename", "/content, /bank-icons", /assets\/\$\{[^}]+\}\/restore/, /assets\/\$\{[^}]+\}\/label/],
-  ["G12", "Refund receipts; provider-operation lists (every API status) with event history", "/refunds/[id], /providers, /services/[id]", /refund-receipts/, /operations\/\$\{[^}]+\}\/history/, /subscription_id/],
+  ["G12", "Provider-operation lists (every API status) with event history", "/providers, /services/[id]", /operations\/\$\{[^}]+\}\/history/, /subscription_id/],
   ["G13", "Gift orders list and detail", "/gifts, /gifts/[id]", /api\/admin\/gifts/],
   ["5E", "Chat retention settings with limits", "/bot-settings", /chat-retention/],
   ["Bank key", "Bank key editable", "/banks", /disabled=\{Boolean\(bank\)\}/],

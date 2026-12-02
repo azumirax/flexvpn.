@@ -1,19 +1,25 @@
-"""Pre-sale review: a refunded service's pending work ends, and an automatic removal can be
-withdrawn when the panel shows the service in use again.
+"""Pre-sale review (owner decisions 2026-12-02).
 
-- `protect_phase2c_record`: a `disable`, `enable` or `rotate_link` operation that never started
-  may fail (`pending` -> `failed`, started and completed at once) while its service is
-  restricted, so a refund that left the service unusable ends that work instead of retrying it
-  forever (`refunds._finalize`).
-- `flexvpn_retain_revocation`: an automatic removal (`automatic`) that is still `pending` may be
-  withdrawn (deleted) when the provider read before the removal shows the service available
-  again (`service_lifecycle.revoke_provider`); every other tombstone stays retained.
-- `guard_subscription_restriction`: its `ENDED_REMOVED` restriction may then be removed, only
-  while no removal tombstone exists for the service.
-- `service_end_cycles.generation`: the same cycle ended again after such a renewal on the panel
-  (its messages and removal are new, not duplicates of the first end); `checked_at`: rounds
-  take the open cycles least recently checked first, a bounded batch at a time.
-Downgrade restores the earlier functions and drops both columns.
+- `service_end_cycles.checked_at`: rounds take the open cycles least recently checked first, a
+  bounded batch at a time.
+- The refund feature is removed. The upgrade stops with a clear message while refund work is
+  still open (a case under review or awaiting bank payout, a service held for a refund, or an
+  unfinished panel reconcile), so no case is silently lost; finish or decide those first on the
+  earlier version. Refund history (cases, ledger entries, audit) stays untouched; only the four
+  `refunds.*` permissions are withdrawn from roles.
+- Referral commission counts wallet money from a real bank top-up: the
+  `guard_funding_cash_provenance` trigger (with `promotions.eligible_cash`) counts verified
+  `TOPUP` payments, not only `CASH_WALLET` credits. Earlier commissions are not recomputed.
+- Customer assignment between admins is removed: the `customer_assignments` table is dropped,
+  and OWN grants that only meant "assigned customers" are withdrawn (fail closed). An OWN
+  grant stays only on `subscriptions.manual_free` (the admin's own account). Earlier
+  `customer.assigned` audit rows stay.
+- A discount share is reserved when the order's payable amount is issued and is kept until the
+  order is paid, cancelled or closed: the `guard_discount_redemption` trigger no longer rejects
+  a paid order's redemption because the code was disabled, its window ended or the customer
+  made another purchase meanwhile. Usage limits stay checked there, since reserved shares
+  already count toward them.
+Downgrade restores the empty table and the permission keys, not the withdrawn grants.
 """
 
 import sqlalchemy as sa
@@ -24,45 +30,53 @@ down_revision = "0049_imported_services"
 branch_labels = None
 depends_on = None
 
-OPERATION_BEFORE = "(OLD.status = 'pending' AND NEW.status = 'running') OR"
-OPERATION_AFTER = (
-    OPERATION_BEFORE
-    + "\n                    (OLD.status = 'pending' AND NEW.status = 'failed' AND"
-    + " OLD.started_at IS NULL AND\n                     OLD.operation_type IN"
-    + " ('disable','enable','rotate_link') AND EXISTS (SELECT 1 FROM"
-    + " subscription_restrictions\n                     WHERE"
-    + " subscription_id=NEW.subscription_id)) OR"
+REFUND_PERMISSIONS = ("refunds.read", "refunds.review", "refunds.payout", "refunds.policy.manage")
+REFUND_KEYS = ",".join(f"'{key}'" for key in REFUND_PERMISSIONS)
+PROVENANCE_BEFORE = "purpose='CASH_WALLET';"
+PROVENANCE_AFTER = "purpose IN ('CASH_WALLET','TOPUP');"
+# Eligibility of a reserved discount was decided at reservation (`promotions.reserve_discount`).
+REDEMPTION_CHANGES = (  # each side is unique, so the downgrade can reverse it
+    ("IF NOT enabled OR ord.status!='paid'", "IF ord.status!='paid'"),
+    (
+        "ord.discount_snapshot_id!=snap.id OR (s->>'starts_at')::timestamptz>clock_timestamp() OR\n"
+        "    (s->>'ends_at')::timestamptz<=clock_timestamp() OR\n",
+        "ord.discount_snapshot_id!=snap.id OR\n",
+    ),
+    (
+        "    ((s->>'new_user_only')::boolean AND EXISTS(SELECT 1 FROM service_orders o WHERE\n"
+        "      o.purchaser_user_id=NEW.user_id AND o.status='paid'"
+        " AND o.service_amount_rial>0 AND\n"
+        "o.id!=ord.id)) OR\n    ((s->>'max_total_uses')",
+        "    ((s->>'max_total_uses')",
+    ),
 )
-TOMBSTONE_BEFORE = "IF TG_OP = 'DELETE' THEN\n"
-TOMBSTONE_AFTER = (
-    TOMBSTONE_BEFORE
-    + "        IF OLD.automatic AND OLD.status = 'pending' THEN\n"
-    + "            RETURN OLD;\n"
-    + "        END IF;\n"
-)
-PERMANENT_BEFORE = "IF OLD.reason IN ('REFUNDED','VOLUNTARY_DELETE','ENDED_REMOVED') THEN"
-PERMANENT_AFTER = (
-    "IF OLD.reason IN ('REFUNDED','VOLUNTARY_DELETE') OR (OLD.reason='ENDED_REMOVED' AND"
-    " (TG_OP!='DELETE' OR EXISTS(SELECT 1 FROM service_revocations v"
-    " WHERE v.subscription_id=OLD.subscription_id))) THEN"
-)
+OPEN_REFUND_WORK = """DO $$ BEGIN
+    IF EXISTS(SELECT 1 FROM refund_cases WHERE state IN ('PENDING_REVIEW','BANK_PAYOUT_PENDING'))
+       OR EXISTS(SELECT 1 FROM subscription_restrictions WHERE reason = 'REFUND_PENDING')
+       OR EXISTS(SELECT 1 FROM outbox_events
+                 WHERE event_type IN ('xui.refund_reconcile','refund.provider_reconcile')
+                   AND status IN ('pending','processing'))
+    THEN RAISE EXCEPTION 'Open refund work exists: decide or finish every refund case on the '
+        'current version before upgrading (the refund feature is removed)';
+    END IF;
+END $$"""
 
 
-def _replace_function(name: str, before: str, after: str) -> None:
+def _replace_function(name: str, *changes: tuple[str, str]) -> None:
     definition = op.get_bind().scalar(
         sa.text("SELECT pg_get_functiondef(CAST(:name AS regprocedure))"), {"name": name + "()"}
     )
-    if not isinstance(definition, str) or definition.count(before) != 1:
-        raise RuntimeError("Unexpected previous migration function definition")
-    op.execute(definition.replace(before, after))
+    for before, after in changes:
+        if not isinstance(definition, str) or definition.count(before) != 1:
+            raise RuntimeError("Unexpected previous migration function definition")
+        definition = definition.replace(before, after)
+    op.execute(definition)
 
 
 def upgrade() -> None:
-    op.add_column(
-        "service_end_cycles",
-        sa.Column("generation", sa.SmallInteger(), server_default="0", nullable=False),
-    )
-    op.create_check_constraint("ck_service_end_generation", "service_end_cycles", "generation >= 0")
+    op.execute(OPEN_REFUND_WORK)
+    _replace_function("guard_funding_cash_provenance", (PROVENANCE_BEFORE, PROVENANCE_AFTER))
+    _replace_function("guard_discount_redemption", *REDEMPTION_CHANGES)
     op.add_column(
         "service_end_cycles", sa.Column("checked_at", sa.DateTime(timezone=True), nullable=True)
     )
@@ -72,16 +86,38 @@ def upgrade() -> None:
         ["checked_at"],
         postgresql_where=sa.text("cancelled_at IS NULL AND removal_requested_at IS NULL"),
     )
-    _replace_function("protect_phase2c_record", OPERATION_BEFORE, OPERATION_AFTER)
-    _replace_function("flexvpn_retain_revocation", TOMBSTONE_BEFORE, TOMBSTONE_AFTER)
-    _replace_function("guard_subscription_restriction", PERMANENT_BEFORE, PERMANENT_AFTER)
+    op.execute(f"DELETE FROM role_permissions WHERE permission_key IN ({REFUND_KEYS})")
+    op.execute(f"DELETE FROM permissions WHERE key IN ({REFUND_KEYS})")
+    op.execute(
+        "DELETE FROM role_permissions WHERE scope = 'own'"
+        " AND permission_key != 'subscriptions.manual_free'"
+    )
+    op.drop_index("ix_customer_assignment_admin", table_name="customer_assignments")
+    op.drop_table("customer_assignments")
 
 
 def downgrade() -> None:
-    _replace_function("guard_subscription_restriction", PERMANENT_AFTER, PERMANENT_BEFORE)
-    _replace_function("flexvpn_retain_revocation", TOMBSTONE_AFTER, TOMBSTONE_BEFORE)
-    _replace_function("protect_phase2c_record", OPERATION_AFTER, OPERATION_BEFORE)
+    op.create_table(
+        "customer_assignments",
+        sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id"), primary_key=True),
+        sa.Column("admin_id", sa.Uuid(), sa.ForeignKey("admins.id"), nullable=False),
+        sa.Column("assigned_by_admin_id", sa.Uuid(), sa.ForeignKey("admins.id"), nullable=False),
+        sa.Column(
+            "assigned_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("clock_timestamp()"),
+            nullable=False,
+        ),
+    )
+    op.create_index("ix_customer_assignment_admin", "customer_assignments", ["admin_id", "user_id"])
+    op.execute(
+        "INSERT INTO permissions(key) VALUES "
+        + ",".join(f"({key})" for key in REFUND_KEYS.split(","))
+        + " ON CONFLICT DO NOTHING"
+    )
     op.drop_index("ix_service_end_checked", table_name="service_end_cycles")
     op.drop_column("service_end_cycles", "checked_at")
-    op.drop_constraint("ck_service_end_generation", "service_end_cycles", type_="check")
-    op.drop_column("service_end_cycles", "generation")
+    _replace_function("guard_funding_cash_provenance", (PROVENANCE_AFTER, PROVENANCE_BEFORE))
+    _replace_function(
+        "guard_discount_redemption", *((after, before) for before, after in REDEMPTION_CHANGES)
+    )

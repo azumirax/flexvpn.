@@ -50,8 +50,6 @@ MONTHS = (
 )
 PREVIOUS = {"daily": "روز قبل", "weekly": "هفتهٔ قبل", "monthly": "ماه قبل"}
 PROBLEMS = {
-    "refunds_pending_review": "بازپرداخت منتظر بررسی",
-    "refunds_payout_pending": "بازپرداخت منتظر واریز به مشتری",
     "fulfillment_problem": "سفارش پرداخت‌شدهٔ تحویل‌نشده",
 }
 
@@ -169,7 +167,7 @@ def complete(profit: reports.Profit) -> bool:
 
 
 def problems_text(counts: dict[str, int]) -> str | None:
-    """Open order and refund problems; a count at the cap reads «۱٬۰۰۰ مورد یا بیشتر»."""
+    """Open order problems; a count at the cap reads «۱٬۰۰۰ مورد یا بیشتر»."""
     items = [
         f"{PROBLEMS[key]}: {fa(count)} مورد{' یا بیشتر' if count >= PROBLEM_CAP else ''}"
         for key, count in counts.items()
@@ -276,13 +274,6 @@ def render(session: Session, costs: reports.Costs, kind: str, first: date, end: 
         notes.append(f"📈 بعد از زیانِ {label}، این {word} سودده بود.")
     if whole and comparable and revenue > 0 and result > 0:
         notes.append(f"📐 حاشیهٔ سود: {fa(result * 100 // revenue)}٪ از درآمد")
-    refunds = current.refunds
-    if refunds.count and (
-        refunds.count >= 3 or profit.refunds_rial * 5 > profit.recognized_revenue_rial
-    ):
-        notes.append(
-            f"↩️ {fa(refunds.count)} بازپرداخت به مبلغ {_toman(profit.refunds_rial)} تأیید شد."
-        )
     if notes:
         lines.append("")
         lines.extend(notes)

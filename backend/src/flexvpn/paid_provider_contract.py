@@ -112,7 +112,8 @@ def plan_reading(
 ) -> RenewalIntent:
     """The ONE renewal policy for every panel (spec §2, AGENTS invariant 15): quota = used +
     remaining + purchased; validity = the new plan duration (active restarts now, unused On Hold
-    keeps waiting, expired returns to On Hold, disabled stays disabled)."""
+    keeps waiting with the new plan duration, expired returns to On Hold, disabled stays
+    disabled). `waiting_duration_seconds` is only the expected current panel state."""
     _finite_reading(reading, now)
     if reading.state not in ("active", "limited", "on_hold", "expired", "disabled"):
         raise ProviderError(Code.CONFLICT)
@@ -143,7 +144,6 @@ def plan_reading(
                 or not 0 < waiting_duration_seconds <= 2**31 - 1
             ):
                 raise ProviderError(Code.CONFLICT)
-            duration_seconds = waiting_duration_seconds
         elif reading.expires_at is None or reading.expires_at > now:
             raise ProviderError(Code.CONFLICT)
     elif reading.expires_at is None or reading.expires_at <= now:

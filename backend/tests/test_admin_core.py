@@ -31,7 +31,6 @@ from flexvpn.models import (
     AdminLoginProof,
     AdminRole,
     AdminSession,
-    CustomerAssignment,
     CustomerBlock,
     Installation,
     Role,
@@ -69,13 +68,6 @@ def customer(engine: Engine, telegram_id: int, username: str | None = None):
         return link_telegram_identity(session, telegram_id=telegram_id, username=username).user_id
 
 
-def assign(engine: Engine, user_id, admin_id) -> None:
-    with Session(engine) as session, session.begin():
-        session.add(
-            CustomerAssignment(user_id=user_id, admin_id=admin_id, assigned_by_admin_id=admin_id)
-        )
-
-
 def as_admin(browser: TestClient, issued: IssuedAdminSession) -> TestClient:
     browser.cookies.clear()
     browser.cookies.set(ADMIN_COOKIE, issued.credential.get_secret_value())
@@ -92,27 +84,35 @@ def key() -> dict[str, str]:
 def test_scope_resolution_is_fail_closed(engine: Engine, phase2_owner: IssuedAdminSession) -> None:
     own, _ = make_admin(
         engine,
-        [(P.USERS_READ, "own"), (P.SUBSCRIPTIONS_READ, "global"), (P.ADMINS_READ, "own")],
+        [
+            (P.SUBSCRIPTIONS_MANUAL_FREE, "own"),
+            (P.SUBSCRIPTIONS_READ, "global"),
+            (P.ADMINS_READ, "own"),
+            (P.USERS_READ, "own"),
+        ],
     )
-    mixed, mixed_role = make_admin(engine, [(P.USERS_READ, "own")])
+    mixed, mixed_role = make_admin(engine, [(P.SUBSCRIPTIONS_MANUAL_FREE, "own")])
+    free = P.SUBSCRIPTIONS_MANUAL_FREE
     with Session(engine) as session, session.begin():
         admin_id = own.principal.admin_id
-        assert permission_scope(session, admin_id, P.USERS_READ) is Scope.OWN
+        assert permission_scope(session, admin_id, free) is Scope.OWN
         assert permission_scope(session, admin_id, P.SUBSCRIPTIONS_READ) is Scope.GLOBAL
-        # An OWN grant never satisfies an unscoped check, and non-scopable codes ignore OWN.
-        assert not has_permission(session, admin_id, P.USERS_READ)
+        # An OWN grant never satisfies an unscoped check, and non-scopable codes ignore OWN:
+        # customers are never assigned to admins, so OWN customer reads grant nothing.
+        assert not has_permission(session, admin_id, free)
         assert permission_scope(session, admin_id, P.ADMINS_READ) is None
+        assert permission_scope(session, admin_id, P.USERS_READ) is None
         access = effective_access(session, admin_id)
-        assert access.scopes[P.USERS_READ] is Scope.OWN and P.ADMINS_READ not in access.scopes
+        assert access.scopes[free] is Scope.OWN and P.ADMINS_READ not in access.scopes
         assert permission_scope(session, admin_id, "unknown.code") is None
         # GLOBAL from any role beats OWN from another.
         extra = Role(name=f"extra-{uuid4()}")
         session.add(extra)
         session.flush()
         session.add(AdminRole(admin_id=mixed.principal.admin_id, role_id=extra.id))
-        session.add(RolePermission(role_id=extra.id, permission_key=P.USERS_READ.value))
+        session.add(RolePermission(role_id=extra.id, permission_key=free.value))
         session.flush()
-        assert permission_scope(session, mixed.principal.admin_id, P.USERS_READ) is Scope.GLOBAL
+        assert permission_scope(session, mixed.principal.admin_id, free) is Scope.GLOBAL
         # Owner wildcard stays GLOBAL and is not narrowed by the migration default.
         owner = effective_access(session, phase2_owner.principal.admin_id)
         assert owner.is_owner and set(owner.scopes.values()) == {Scope.GLOBAL}
@@ -126,183 +126,42 @@ def test_scope_resolution_is_fail_closed(engine: Engine, phase2_owner: IssuedAdm
 # --------------------------------------------------------- customer scope
 
 
-def test_scoped_admin_sees_only_assigned_customers(
+def test_legacy_own_customer_grant_sees_no_customer_and_assignment_is_gone(
     engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
 ) -> None:
-    mine, _ = make_admin(engine, [(P.USERS_READ, "own"), (P.USERS_BLOCK, "own")])
-    other, _ = make_admin(engine, [(P.USERS_READ, "own")])
-    a, b, c = (customer(engine, 710_000_000 + n, f"cust_{n}") for n in (1, 2, 3))
-    assign(engine, a, mine.principal.admin_id)
-    assign(engine, b, other.principal.admin_id)
-
-    owner_view = phase2_browser.get("/admin/customers").json()
-    assert owner_view["total"] >= 3
-    scoped = as_admin(phase2_browser, mine)
-    page = scoped.get("/admin/customers").json()
-    assert page["total"] == 1 and [i["user_id"] for i in page["items"]] == [str(a)]
-    assert page["items"][0]["assigned_admin_id"] == str(mine.principal.admin_id)
-    # Search, count, direct ID and resolve cannot reveal customers outside the scope.
-    for uid, tid, name in ((b, 710_000_002, "cust_2"), (c, 710_000_003, "cust_3")):
-        assert scoped.get(f"/admin/customers/{uid}").status_code == 404
-        assert scoped.get("/admin/customers", params={"telegram_id": tid}).json()["total"] == 0
-        assert scoped.get("/admin/customers", params={"username": name}).json()["items"] == []
-        assert (
-            scoped.post(
-                "/admin/customers/resolve", json={"telegram_id": tid}, headers=CSRF
-            ).status_code
-            == 404
-        )
-    missing = scoped.get(f"/admin/customers/{uuid4()}")
-    assert (
-        missing.status_code == 404 and missing.json() == scoped.get(f"/admin/customers/{b}").json()
-    )
-    assert scoped.get(f"/admin/customers/{a}").status_code == 200
-    unassigned = scoped.get("/admin/customers", params={"assignment": "unassigned"}).json()
-    assert unassigned["total"] == 0
-    # Owner/global still sees the unassigned customer; historical customers stay global-only.
+    """Customer assignment between admins is removed (owner decision 2026-12-02): an OWN grant
+    on a customer read cannot reach any customer, and the assignment route no longer exists."""
+    legacy, _ = make_admin(engine, [(P.USERS_READ, "own"), (P.USERS_BLOCK, "own")])
+    cust = customer(engine, 710_000_001, "cust_1")
+    scoped = as_admin(phase2_browser, legacy)
+    assert scoped.get("/admin/customers").status_code == 403
+    assert scoped.get(f"/admin/customers/{cust}").status_code == 403
+    body = {"blocked": True, "reason": "abuse"}
+    blocked = scoped.post(f"/admin/customer-controls/users/{cust}/block", json=body, headers=key())
+    assert blocked.status_code == 403
     owner = as_admin(phase2_browser, phase2_owner)
-    assert owner.get(f"/admin/customers/{c}").status_code == 200
-    assert owner.get("/admin/customers", params={"assignment": "unassigned"}).json()["total"] >= 1
-    # Reassignment is effective on the very next request (live scope).
-    r = owner.post(
-        f"/admin/customers/{a}/assignment",
-        json={
-            "admin_id": str(other.principal.admin_id),
-            "expected_admin_id": str(mine.principal.admin_id),
-        },
+    page = owner.get("/admin/customers").json()
+    assert page["total"] >= 1 and "assigned_admin_id" not in page["items"][0]
+    gone = owner.post(
+        f"/admin/customers/{cust}/assignment",
+        json={"admin_id": None, "expected_admin_id": None},
         headers=CSRF,
     )
-    assert r.status_code == 204
-    scoped = as_admin(phase2_browser, mine)
-    assert scoped.get(f"/admin/customers/{a}").status_code == 404
-    assert scoped.get("/admin/customers").json()["total"] == 0
-
-
-def test_block_and_service_reads_enforce_scope(
-    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
-) -> None:
-    mine, _ = make_admin(
-        engine, [(P.USERS_READ, "own"), (P.USERS_BLOCK, "own"), (P.SUBSCRIPTIONS_READ, "own")]
-    )
-    a, b = customer(engine, 720_000_001), customer(engine, 720_000_002)
-    assign(engine, a, mine.principal.admin_id)
-    scoped = as_admin(phase2_browser, mine)
-    body = {"blocked": True, "reason": "abuse"}
-    assert (
-        scoped.post(
-            f"/admin/customer-controls/users/{b}/block", json=body, headers=key()
-        ).status_code
-        == 404
-    )
-    assert scoped.get(f"/admin/customer-controls/users/{b}/block").status_code == 404
-    assert (
-        scoped.post(
-            f"/admin/customer-controls/users/{a}/block", json=body, headers=key()
-        ).status_code
-        == 200
-    )
-    assert scoped.get(f"/admin/customer-controls/users/{a}/block").json() == {"blocked": True}
-    assert scoped.get("/admin/customers", params={"blocked": True}).json()["total"] == 1
-    # Scoped admins cannot widen their view through wallet or any other unscoped admin route.
-    assert scoped.get("/admin/customer-controls/wallets").status_code == 403
-    assert scoped.get("/admin/providers/operations").status_code == 403
-    assert scoped.get("/admin/services").json()["total"] == 0
-    assert scoped.get(f"/admin/subscriptions?user_id={b}").json() == []
+    assert gone.status_code in {404, 405}
     with Session(engine) as session:
         assert (
-            session.scalar(select(CustomerBlock.blocked).where(CustomerBlock.user_id == b)) is None
+            session.scalar(select(CustomerBlock.blocked).where(CustomerBlock.user_id == cust))
+            is None
         )
-        assert (
-            session.scalar(
-                select(func.count())
-                .select_from(AdminAuditLog)
-                .where(AdminAuditLog.action == "customer.controlled")
-            )
-            == 1
-        )
-
-
-def test_assignment_security_and_staleness(
-    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
-) -> None:
-    scoped, _ = make_admin(engine, [(P.USERS_READ, "own"), (P.USERS_MANAGE, "own")])
-    helper, _ = make_admin(engine, [(P.USERS_READ, "own")])
-    inactive, _ = make_admin(engine, [(P.USERS_READ, "own")])
-    cust = customer(engine, 730_000_001)
-    with Session(engine) as session, session.begin():
-        session.execute(
-            update(Admin).where(Admin.id == inactive.principal.admin_id).values(is_active=False)
-        )
-    me = str(scoped.principal.admin_id)
-    # A scoped admin (even holding users.manage as OWN) can neither self-assign nor reassign.
-    client = as_admin(phase2_browser, scoped)
-    assert (
-        client.post(
-            f"/admin/customers/{cust}/assignment",
-            json={"admin_id": me, "expected_admin_id": None},
-            headers=CSRF,
-        ).status_code
-        == 403
-    )
-    owner = as_admin(phase2_browser, phase2_owner)
-    url = f"/admin/customers/{cust}/assignment"
-    post = lambda **body: owner.post(url, json=body, headers=CSRF)  # noqa: E731
-    assert (
-        post(admin_id=str(inactive.principal.admin_id), expected_admin_id=None).status_code == 409
-    )
-    assert (
-        post(admin_id=str(uuid4()), expected_admin_id=None).json()["detail"]
-        == "assignee_unavailable"
-    )
-    assert post(admin_id=me, expected_admin_id=None).status_code == 204
-    # Second admin working from the older screen state fails instead of overwriting.
-    stale = post(admin_id=str(helper.principal.admin_id), expected_admin_id=None)
-    assert stale.status_code == 409 and stale.json()["detail"] == "stale"
-    assert post(admin_id=str(helper.principal.admin_id), expected_admin_id=me).status_code == 204
-    assert post(admin_id=None, expected_admin_id=str(helper.principal.admin_id)).status_code == 204
-    with Session(engine) as session:
-        assert session.get(CustomerAssignment, cust) is None
-        audits = session.scalar(
-            select(func.count())
-            .select_from(AdminAuditLog)
-            .where(AdminAuditLog.action == "customer.assigned")
-        )
-        assert audits == 3
-
-
-def test_concurrent_assignment_has_one_winner(
-    engine: Engine, phase2_owner: IssuedAdminSession, phase2_browser: TestClient
-) -> None:
-    one, _ = make_admin(engine, [(P.USERS_READ, "own")])
-    two, _ = make_admin(engine, [(P.USERS_READ, "own")])
-    cust = customer(engine, 740_000_001)
-    owner = as_admin(phase2_browser, phase2_owner)
-
-    def attempt(target):
-        return owner.post(
-            f"/admin/customers/{cust}/assignment",
-            json={"admin_id": str(target.principal.admin_id), "expected_admin_id": None},
-            headers=CSRF,
-        ).status_code
-
-    with ThreadPoolExecutor(2) as pool:
-        codes = sorted(pool.map(attempt, [one, two]))
-    assert codes == [204, 409]
-    with Session(engine) as session:
-        assert session.scalar(select(func.count()).select_from(CustomerAssignment)) == 1
 
 
 def test_scope_revocation_applies_to_live_session(
     engine: Engine, phase2_browser: TestClient
 ) -> None:
-    scoped, role = make_admin(engine, [(P.USERS_READ, "own")])
+    scoped, role = make_admin(engine, [(P.USERS_READ, "global")])
     cust = customer(engine, 750_000_001)
-    assign(engine, cust, scoped.principal.admin_id)
     client = as_admin(phase2_browser, scoped)
     assert client.get(f"/admin/customers/{cust}").status_code == 200
-    with Session(engine) as session, session.begin():
-        session.execute(delete(CustomerAssignment))
-    assert client.get(f"/admin/customers/{cust}").status_code == 404
     with Session(engine) as session, session.begin():
         session.execute(delete(RolePermission).where(RolePermission.role_id == role))
     assert client.get("/admin/customers").status_code == 403
@@ -320,7 +179,11 @@ def test_admin_directory_identity_resolution_and_creation(
         role = Role(name="support-lite")
         session.add(role)
         session.flush()
-        session.add(RolePermission(role_id=role.id, permission_key=P.USERS_READ.value, scope="own"))
+        session.add(
+            RolePermission(
+                role_id=role.id, permission_key=P.SUBSCRIPTIONS_MANUAL_FREE.value, scope="own"
+            )
+        )
         role_id = role.id
     owner = as_admin(phase2_browser, phase2_owner)
     unknown = owner.post("/admin/admins/resolve", json={"telegram_id": 760_000_999}, headers=CSRF)
@@ -352,7 +215,7 @@ def test_admin_directory_identity_resolution_and_creation(
         == "already_admin"
     )
     detail = owner.get(f"/admin/admins/{admin_id}").json()
-    assert detail["permissions"] == [{"code": "users.read", "scope": "own"}]
+    assert detail["permissions"] == [{"code": "subscriptions.manual_free", "scope": "own"}]
     assert detail["roles"][0]["name"] == "support-lite" and detail["is_owner"] is False
     listing = owner.get("/admin/admins", params={"telegram_id": 760_000_001}).json()
     assert listing["total"] == 1
@@ -467,10 +330,11 @@ def test_role_editing_cannot_escalate(
             (P.ROLES_READ, "global"),
             (P.ADMINS_MANAGE, "global"),
             (P.ADMINS_READ, "global"),
-            (P.USERS_READ, "own"),
+            (P.SUBSCRIPTIONS_MANUAL_FREE, "own"),
         ],
     )
     client = as_admin(phase2_browser, manager)
+    free = "subscriptions.manual_free"
 
     def role(name: str, *grants: tuple[str, str]):
         return client.post(
@@ -481,13 +345,11 @@ def test_role_editing_cannot_escalate(
 
     assert role("beyond", ("wallet_admin.adjust", "global")).json()["detail"] == "exceeds_authority"
     # OWN cannot self-upgrade to GLOBAL, directly or by editing a role.
-    assert role("upgrade", ("users.read", "global")).json()["detail"] == "exceeds_authority"
+    assert role("upgrade", (free, "global")).json()["detail"] == "exceeds_authority"
     assert role("meaningless", ("catalog.read", "own")).json()["detail"] == "scope_not_applicable"
-    assert (
-        role("dup", ("users.read", "own"), ("users.read", "own")).json()["detail"]
-        == "duplicate_permission"
-    )
-    ok = role("narrow", ("users.read", "own"))
+    assert role("assigned", ("users.read", "own")).json()["detail"] == "scope_not_applicable"
+    assert role("dup", (free, "own"), (free, "own")).json()["detail"] == "duplicate_permission"
+    ok = role("narrow", (free, "own"))
     assert ok.status_code == 201
     rid = ok.json()["id"]
     detail = client.get(f"/admin/roles/{rid}").json()
@@ -496,15 +358,13 @@ def test_role_editing_cannot_escalate(
         headers=CSRF,
         json={"name": "narrow", "permissions": grants, "expected_version": version},
     )
-    assert edit([{"code": "users.read", "scope": "global"}]).json()["detail"] == "exceeds_authority"
-    assert edit([{"code": "users.read", "scope": "own"}]).json() == {
-        "version": detail["version"] + 1
-    }
+    assert edit([{"code": free, "scope": "global"}]).json()["detail"] == "exceeds_authority"
+    assert edit([{"code": free, "scope": "own"}]).json() == {"version": detail["version"] + 1}
     # Stale concurrent edit (old version) fails safely and changes nothing.
     stale = edit([], version=detail["version"])
     assert stale.status_code == 409 and stale.json()["detail"] == "stale"
     assert client.get(f"/admin/roles/{rid}").json()["permissions"] == [
-        {"code": "users.read", "scope": "own"}
+        {"code": free, "scope": "own"}
     ]
     # A role holding authority the actor lacks cannot be edited (or assigned) by them.
     with Session(engine) as session, session.begin():

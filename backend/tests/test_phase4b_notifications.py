@@ -6,12 +6,12 @@ from uuid import uuid4
 import pytest
 from aiogram.exceptions import TelegramForbiddenError, TelegramNetworkError, TelegramRetryAfter
 from aiogram.methods import SendMessage
+from order_helpers import observe
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from test_auto_renew_alerts import active, notices  # noqa: F401
 from test_orders_wallet import data  # noqa: F401
-from test_refunds import observe
 
 from flexvpn import subscription_alerts
 from flexvpn.access import PermissionCode

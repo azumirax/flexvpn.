@@ -30,7 +30,8 @@ def test_empty_roundtrip_head_and_drift(engine):
     command.check(config())
     assert migration_heads() == frozenset({"0050_service_end_safety"})
     names = set(inspect(engine).get_table_names())
-    assert {"customer_assignments", "admin_login_proofs"} <= names
+    assert "admin_login_proofs" in names
+    assert "customer_assignments" not in names  # removed with customer assignment (0050)
 
 
 def test_existing_grants_stay_global_and_owner_is_not_narrowed(engine):

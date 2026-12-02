@@ -11,7 +11,7 @@ audited transaction with an immutable cutover record. The previous connection be
 link, usage and permitted management of its existing services, never renewal or auto-renew.
 Nothing on either panel is created, moved or deleted by the switch. A paid order of the previous
 connection that was not delivered at the cutover is held for an explicit admin decision
-(`paid_fulfillment.hold_for_cutover`): one delivery on the new panel, or the refund path.
+(`paid_fulfillment.hold_for_cutover`): one delivery on the new panel, or a manual resolution.
 
 Keys stay in the server's secret slots; nothing here reads, returns or logs one.
 """
@@ -722,8 +722,8 @@ def deliver_hold(
 def release_hold(
     session: Session, actor: AuthenticatedAdmin, order_id: UUID, *, reason: str
 ) -> None:
-    """The order will not be delivered: it stays undelivered (manual review) for the existing
-    refund or wallet-credit path. Nothing is refunded automatically here."""
+    """The order will not be delivered: it stays undelivered (manual review) for an admin's
+    manual resolution (a wallet credit or a free service). Nothing financial happens here."""
     authorize(session, actor, PermissionCode.PROVIDERS_MANAGE)
     reason = reason_text(reason)
     hold = _held(session, order_id)

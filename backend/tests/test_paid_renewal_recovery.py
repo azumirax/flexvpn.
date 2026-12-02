@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data  # noqa: F401
 from test_paid_checkout import configured, fund  # noqa: F401
 from test_paid_reenable import RenewalPanel
-from test_refunds import observe, policy
 
 from flexvpn import (
     orders,
@@ -24,7 +23,6 @@ from flexvpn import (
     paid_fulfillment,
     paid_mutations,
     provisioning,
-    refunds,
     subscriptions,
 )
 from flexvpn.models import (
@@ -36,10 +34,8 @@ from flexvpn.models import (
     PaidRenewalReplan,
     ProviderOperation,
     ProviderPoll,
-    RefundCase,
     ServiceOrder,
     Subscription,
-    SubscriptionRestriction,
     SubscriptionTerm,
 )
 from flexvpn.paid_provider_contract import RenewalIntent
@@ -218,9 +214,7 @@ def test_dispatch_without_result_reconciles_without_replan_or_duplicate(
     assert panel.writes == int(write_completed)
 
 
-def test_new_expiry_and_usage_are_retained_for_refund_and_history(
-    engine, data, configured, monkeypatch, phase2_owner
-):
+def test_new_expiry_and_usage_are_retained_for_history(engine, data, configured, monkeypatch):
     panel, oid, op, original = prepared_renewal(engine, data, configured, monkeypatch)
     user = next(iter(panel.users.values()))
     expiry = datetime.now(UTC) + timedelta(days=15)
@@ -233,18 +227,6 @@ def test_new_expiry_and_usage_are_retained_for_refund_and_history(
         assert paid_mutations.renewal_rollback(s, revision.term_id).operation_id == op
         assert s.get(PaidProviderIntent, op).payload == original
         assert s.get(PaidFulfillment, oid).state == "delivered"
-    with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
-        operation = s.get(ProviderOperation, op)
-        sub = s.get(Subscription, operation.subscription_id)
-        revision = s.get(PaidRenewalReplan, op)
-        intent = RenewalIntent.model_validate(revision.payload)
-        observe(s, sub, remaining=intent.resulting_bytes)
-        result = refunds.request_refund(s, data.actor, oid, key="replanned-refund")
-        assert s.get(RefundCase, result).state == "COMPLETED"
-        assert sub.expiry_at == expiry
-        assert sub.confirmed_term_id == revision.previous_term_id
-        assert s.get(SubscriptionRestriction, sub.id).remaining_bytes == revision.remaining_bytes
     for table in ("paid_provider_intents", "paid_renewal_replans"):
         for verb in ("UPDATE", "DELETE FROM"):
             query = f"{verb} {table}" + (" SET payload='{}'::jsonb" if verb == "UPDATE" else "")

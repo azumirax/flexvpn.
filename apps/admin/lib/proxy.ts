@@ -20,7 +20,7 @@ const READ = [
   "payments/sms/{id}", "payments/parsers", "wallets", "wallets/resolve", "wallets/{id}",
   "customer-controls/promotional-grants/{id}", "finance/journal", "finance/journal/{id}",
   "finance/payments", "discount-codes", "customer-controls/referral-rate", "referrals/policies",
-  "referrals/commissions", "refunds", "refunds/policy", "refunds/{id}",
+  "referrals/commissions",
   "resellers", "resellers/resolve", "resellers/preview", "reseller-prices", "reseller-prices/{id}",
   // Flex OS read-only adapters (Mission Control/Pulse, Spotlight).
   "operations/overview", "search",
@@ -48,9 +48,8 @@ const READ = [
   "payments/mappings",
   // Issue #41: bank credits without a matching invoice, and the customer check before crediting.
   "payments/unmatched-credits", "payments/unmatched-credits/customer",
-  // Stage 5 (spec §6.3): provider-operation history and refund receipt ids (G12), gift orders
-  // (G13). Refund receipt files use the dedicated relay (app/api/refund-receipts).
-  "providers/operations/{id}/history", "refunds/{id}/receipts", "gifts", "gifts/{id}",
+  // Stage 5 (spec §6.3): provider-operation history and gift orders (G13).
+  "providers/operations/{id}/history", "gifts", "gifts/{id}",
   // Stage 5E: chat retention in force, with the source of each value.
   "customer-controls/chat-retention",
   // Issue #78 (spec §6.4): what removing a row would do now (delete or archive).
@@ -71,7 +70,7 @@ const READ = [
 
 const WRITE = [
   "admins/resolve", "admins", "admins/{id}/active", "admins/{id}/roles", "roles", "roles/{id}",
-  "customers/resolve", "customers/{id}/assignment", "subscriptions/manual",
+  "customers/resolve", "subscriptions/manual",
   "subscriptions/{id}/disable-intent", "subscriptions/{id}/enable-intent",
   "catalog/categories", "catalog/categories/{id}/details", "catalog/categories/{id}/state",
   "catalog/categories/{id}/products", "catalog/products/{id}/details",
@@ -86,8 +85,7 @@ const WRITE = [
   "payments/banks/{id}/parser", "payments/destinations", "payments/destinations/{id}/state",
   "payments/policy", "payments/sms-policy", "payments/devices", "payments/devices/{id}",
   "payments/senders", "payments/mappings", "customer-controls/wallet-adjustments",
-  "customer-controls/discounts", "customer-controls/referral-rate", "refunds", "refunds/policy",
-  "refunds/{id}/review", "refunds/{id}/payout-paid", "refunds/{id}/claimed-card",
+  "customer-controls/discounts", "customer-controls/referral-rate",
   "resellers/{id}", "reseller-prices/{id}",
   // Phase 5-B2B. Attachment replies use the dedicated multipart relay (app/api/support).
   "support/tickets/{id}/reply", "support/tickets/{id}/assign", "support/tickets/{id}/priority",
@@ -154,7 +152,7 @@ export function isAllowedAdminCall(method: string, path: string): boolean {
 }
 
 const QUERY_KEYS = new Set([
-  "page", "page_size", "telegram_id", "username", "blocked", "assignment", "user_id", "state",
+  "page", "page_size", "telegram_id", "username", "blocked", "user_id", "state",
   "kind", "product_id", "limit", "offset", "include_unavailable", "status", "search", "after",
   "outcome", "fulfillment", "queue", "category", "priority", "before",
   "granularity", "length", "period", "date_from", "date_to", "purpose", "include_archived",

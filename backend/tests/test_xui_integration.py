@@ -7,7 +7,7 @@ import asyncio
 import json
 import time
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -624,25 +624,6 @@ def test_compatibility_check_and_readiness_are_per_panel(engine, data, xui, phas
     assert "xui" not in ops.ready_types(engine)
 
 
-def _refund(engine, owner, order_id) -> UUID:
-    from flexvpn import refunds
-    from flexvpn.models import RefundCase
-
-    with Session(engine) as s, s.begin():
-        refunds.publish_policy(
-            s,
-            owner.principal,
-            key=str(uuid4()),
-            data=refunds.PolicyInput(enabled=True, traffic_bytes=10 * GIB),
-        )
-    with Session(engine) as s, s.begin():
-        rid = refunds.request_refund(s, owner.principal, order_id, key=str(uuid4()))
-        if s.get(RefundCase, rid).state == "PENDING_REVIEW":
-            refunds.review_refund(s, owner.principal, rid, key=str(uuid4()), approve=True)
-        assert s.get(RefundCase, rid).state == "COMPLETED"
-        return rid
-
-
 def test_renewal_is_not_paid_for_when_its_client_cannot_be_renewed(engine, data, xui):
     """Before any money: the client must still exist with its ownership marker on a sellable
     inbound with the same identity."""
@@ -694,57 +675,6 @@ def test_renewal_is_not_paid_for_when_its_client_cannot_be_renewed(engine, data,
     assert panel.posts("updateClient") == 0
 
 
-def test_refunded_purchase_removes_the_client(engine, data, xui, phase2_owner):
-    panel, order_id, *_ = xui
-    buy(engine, data, order_id)
-    deliver(engine)
-    sub = service(engine)
-    poll(engine, sub.id)
-    email = sub.provider_account_id
-    seed = dict(panel.client("seed0001"))
-    rid = _refund(engine, phase2_owner, order_id)
-    assert not asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid))  # not ops: later
-    with xui_service.writer_scope():
-        assert asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid))
-        assert asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid))  # idempotent
-    assert all(c["email"] != email for c in panel.clients) and email not in panel.rows
-    assert panel.client("seed0001") == seed
-    with Session(engine) as s:
-        assert s.get(ProviderPoll, sub.id) is None
-        assert s.get(Subscription, sub.id) is not None  # FlexVPN history stays
-
-
-def test_refunded_renewal_restores_the_earlier_rights_and_keeps_usage(
-    engine, data, xui, phase2_owner
-):
-    panel, order_id, *_ = xui
-    buy(engine, data, order_id)
-    deliver(engine)
-    sub = service(engine)
-    email = sub.provider_account_id
-    panel.traffic(email, GIB)
-    poll(engine, sub.id)
-    before = dict(panel.client(email))
-    renewal_order, op = renew(engine, data, sub.id, "renew-refund")
-    assert op.status == "succeeded" and panel.client(email)["totalGB"] > before["totalGB"]
-    panel.traffic(email, GIB // 2)  # used after the renewal: counts against the earlier rights
-    poll(engine, sub.id)
-    rid = _refund(engine, phase2_owner, renewal_order)
-    with xui_service.writer_scope():
-        assert asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid))
-    after = panel.client(email)
-    assert (after["totalGB"], after["expiryTime"]) == (before["totalGB"], before["expiryTime"])
-    assert panel.rows[email]["down"] == GIB + GIB // 2  # usage never reset
-    updates = panel.posts("updateClient")
-    with xui_service.writer_scope():
-        assert asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid))
-    assert panel.posts("updateClient") == updates  # already restored: nothing sent
-    poll(engine, sub.id)
-    with Session(engine) as s:
-        current = s.get(Subscription, sub.id)
-        assert current.state == "active" and current.last_error_code is None
-
-
 def test_writes_to_one_panel_never_overlap_across_processes(engine, xui):
     """A second executor (e.g. one replacing a process that lost its lock) waits for the
     panel write lock; reads never take it."""
@@ -776,98 +706,3 @@ def test_writes_to_one_panel_never_overlap_across_processes(engine, xui):
     worker.join()
     assert waited >= 0.4
     assert asyncio.run(xui_service.adapter(URL, xui_service.SECRET_REF).all_inbounds())
-
-
-def _run_refund_events(engine) -> int:
-    from flexvpn.outbox import claim_events
-
-    claims = claim_events(
-        engine,
-        limit=20,
-        lease=xui_service.REFUND_LEASE,
-        event_types=(xui_service.REFUND_EVENT,),
-    )
-    with xui_service.writer_scope():
-        for claim in claims:
-            asyncio.run(xui_service.handle_refund_claim(engine, claim, None))
-    return len(claims)
-
-
-def test_refund_events_follow_the_refund_state_and_never_retry_without_end(
-    engine, data, xui, phase2_owner
-):
-    """suspend/resume never touch the panel; a decided refund is applied once and its event
-    settles; nothing is retried forever."""
-    from flexvpn.models import OutboxEvent
-
-    panel, order_id, *_ = xui
-    buy(engine, data, order_id)
-    deliver(engine)
-    sub = service(engine)
-    poll(engine, sub.id)
-    rid = _refund(engine, phase2_owner, order_id)
-    writes = panel.posts("/panel/api/")
-    for action in ("suspend", "resume"):
-        with xui_service.writer_scope():
-            assert asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid, action))
-    assert panel.posts("/panel/api/") == writes  # no panel change for suspend/resume
-    assert _run_refund_events(engine) == 1
-    with Session(engine) as s:
-        statuses = {
-            e.status
-            for e in s.scalars(
-                select(OutboxEvent).where(OutboxEvent.event_type == xui_service.REFUND_EVENT)
-            )
-        }
-        assert statuses == {"completed"} and not xui_service.refund_unsettled(s, sub.id)
-    assert all(c["email"] != sub.provider_account_id for c in panel.clients)
-
-
-def test_renewal_waits_for_the_refund_on_the_panel_and_a_late_retry_keeps_later_rights(
-    engine, data, xui, phase2_owner
-):
-    panel, order_id, *_ = xui
-    buy(engine, data, order_id)
-    deliver(engine)
-    sub = service(engine)
-    email = sub.provider_account_id
-    panel.traffic(email, GIB)
-    poll(engine, sub.id)
-    first, _ = renew(engine, data, sub.id, "renew-a")
-    poll(engine, sub.id)
-    rid = _refund(engine, phase2_owner, first)
-    with Session(engine) as s:
-        assert xui_service.refund_unsettled(s, sub.id)  # money decided, panel not yet
-    with Session(engine) as s, s.begin():
-        blocked = create_order(
-            s,
-            data.actor,
-            key="renew-blocked",
-            data=orders.OrderInput(
-                product_id=data.product_id,
-                beneficiary_user_id=data.actor.user_id,
-                kind="renewal",
-                target_subscription_id=sub.id,
-            ),
-        ).id
-        credit(s, data, cash=500001)
-    with pytest.raises(paid_checkout.ProviderUnavailable):
-        asyncio.run(
-            paid_checkout.fund_order(
-                engine, data.actor, blocked, key="f-blocked", mode=orders.FundingMode.CASH
-            )
-        )
-    assert _run_refund_events(engine) == 1
-    restored = panel.client(email)["totalGB"]
-    poll(engine, sub.id)
-    asyncio.run(
-        paid_checkout.fund_order(
-            engine, data.actor, blocked, key="f-after", mode=orders.FundingMode.CASH
-        )
-    )
-    deliver(engine)
-    renewed = panel.client(email)["totalGB"]
-    assert renewed > restored
-    with xui_service.writer_scope():  # a late repeat of the old refund changes nothing
-        assert asyncio.run(xui_service.reconcile_refund(engine, sub.id, rid, "rollback"))
-    assert panel.client(email)["totalGB"] == renewed

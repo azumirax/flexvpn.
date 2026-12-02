@@ -20,7 +20,6 @@ DEFAULT_EMOJIS: dict[str, tuple[str, str]] = {
     "traffic": ("📦", "حجم"),
     "time": ("⏳", "زمان"),
     "support": ("🎧", "پشتیبانی"),
-    "refund": ("↩️", "بازپرداخت"),
     "success": ("✅", "موفق"),
     "warning": ("⚠️", "هشدار"),
     "error": ("❌", "خطا"),

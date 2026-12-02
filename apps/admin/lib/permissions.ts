@@ -1,7 +1,7 @@
 // Persian labels for permission codes (presentation only; the backend owns the registry).
 
 export const PERMISSION_LABELS: Record<string, string> = {
-  "users.read": "مشاهدهٔ کاربران", "users.manage": "مدیریت کاربران و ارجاع", "users.block": "مسدودسازی کاربران",
+  "users.read": "مشاهدهٔ کاربران", "users.manage": "مدیریت کاربران", "users.block": "مسدودسازی کاربران",
   "subscriptions.read": "مشاهدهٔ سرویس‌ها", "subscriptions.manage": "مدیریت سرویس‌ها و ساخت سرویس رایگان",
   "subscriptions.manual_free": "ساخت سرویس رایگان از ربات تلگرام",
   "catalog.read": "مشاهدهٔ دسته‌ها و پلن‌ها", "catalog.manage": "مدیریت دسته‌ها و پلن‌ها",
@@ -18,9 +18,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "payment_review.reject": "رد پرداخت", "payment_review.cash_credit": "شارژ نقدی",
   "sms.read": "مشاهدهٔ پیامک", "sms.manage": "مدیریت پیامک", "parsers.manage": "مدیریت الگوی خواندن پیامک بانک",
   "payments.manage": "مدیریت پرداخت", "wallet_admin.read": "مشاهدهٔ کیف پول",
-  "wallet_admin.adjust": "تعدیل کیف پول", "refunds.read": "مشاهدهٔ بازپرداخت",
-  "refunds.review": "بررسی بازپرداخت", "refunds.payout": "پرداخت بازپرداخت",
-  "refunds.policy.manage": "سیاست بازپرداخت", "discounts.read": "مشاهدهٔ تخفیف‌ها",
+  "wallet_admin.adjust": "تعدیل کیف پول", "discounts.read": "مشاهدهٔ تخفیف‌ها",
   "discounts.manage": "مدیریت تخفیف‌ها", "promotional.read": "مشاهدهٔ اعتبار هدیه",
   "promotional.grant": "اعطای اعتبار هدیه", "referral.read": "مشاهدهٔ معرفی", "referral.manage": "مدیریت معرفی",
   "broadcasts.manage": "پیام همگانی", "channels.manage": "کانال‌ها", "guides.manage": "راهنماها",
@@ -47,8 +45,8 @@ export interface RegistryItem { code: string; scopable: boolean }
 export interface GrantHolder { is_owner: boolean; permissions: string[]; scopes?: Record<string, string> }
 
 // R10 (Issue #78): the widest scope this admin may grant for a code, or null when the code is
-// not theirs to grant. A code held only for "own" customers is granted as "own" (scopable codes
-// only). The backend (`_holds`) still refuses any escalation; this only picks what is allowed.
+// not theirs to grant. A code held only as "own" (the admin's own account) is granted as "own"
+// (scopable codes only). The backend (`_holds`) still refuses any escalation; this only picks what is allowed.
 export function grantableScope(holder: GrantHolder, item: RegistryItem): Scope | null {
   if (holder.is_owner) return "global";
   const held = holder.scopes?.[item.code];
@@ -83,11 +81,11 @@ export function selectedCount(picked: Record<string, string>, items: RegistryIte
 }
 
 export function scopeLabel(scope: string): string {
-  return scope === "own" ? "فقط کاربران من" : "همهٔ کاربران";
+  return scope === "own" ? "فقط حساب خود ادمین" : "همهٔ کاربران";
 }
 
 export const SCOPE_HELP =
-  "«همهٔ کاربران» یعنی دسترسی به تمام مشتریان؛ «فقط کاربران من» یعنی فقط مشتریانی که به این ادمین ارجاع شده‌اند.";
+  "«همهٔ کاربران» یعنی برای هر مشتری؛ «فقط حساب خود ادمین» یعنی ادمین فقط برای حساب تلگرام خودش سرویس رایگان می‌سازد.";
 
 // Management errors the backend may report as short codes → Persian messages.
 const MESSAGES: Record<string, string> = {
@@ -102,7 +100,6 @@ const MESSAGES: Record<string, string> = {
   name_taken: "این نام قبلاً استفاده شده است.",
   scope_not_applicable: "این دسترسی فقط به‌صورت «همهٔ کاربران» قابل تعریف است.",
   duplicate_permission: "یک دسترسی دو بار انتخاب شده است.",
-  assignee_unavailable: "ادمین انتخاب‌شده فعال نیست.",
   identity_inactive: "حساب این کاربر غیرفعال است.",
   unavailable: "این عملیات در وضعیت فعلی ممکن نیست.",
   report_recipient_not_allowed: "این مدیر فعال نیست یا اجازهٔ دیدن داشبورد کسب‌وکار را ندارد و گزارش برایش فرستاده نمی‌شود.",

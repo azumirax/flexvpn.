@@ -12,7 +12,7 @@ from test_gifts import confirm
 from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_payments import setup, submit  # noqa: F401
 
-from flexvpn import auto_renew, catalog, inventory, orders, payments, refunds
+from flexvpn import auto_renew, catalog, inventory, orders, payments
 from flexvpn.models import (
     InventoryEvent,
     InventoryReservation,
@@ -130,9 +130,6 @@ def test_zero_stock_no_money_loss_restock_and_version_independence(engine, data,
         )
         settle_wallet_order(
             s, data.actor, draft.id, key="settle", verification=availability(s, draft.id)
-        )
-        refunds.request_refund(
-            s, phase2_owner.principal, draft.id, key="refund", category="SERVICE_NOT_DELIVERED"
         )
         assert s.get(ProductInventory, data.product_id).available == 2
         assert s.get(ProductInventory, data.product_id).consumed == 1

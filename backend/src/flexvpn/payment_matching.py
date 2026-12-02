@@ -764,7 +764,8 @@ def maintenance(session: Session) -> None:
                 type(error).__name__,
             )
     from flexvpn.customer_wallet import expire_abandoned_topups
-    from flexvpn.orders import prune_checkout_offers
+    from flexvpn.orders import expire_abandoned_orders, prune_checkout_offers
 
     expire_abandoned_topups(session)
+    expire_abandoned_orders(session)
     prune_checkout_offers(session)

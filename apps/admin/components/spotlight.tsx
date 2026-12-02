@@ -7,7 +7,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { AVAILABILITY, label, SERVICE_KINDS, SERVICE_STATES } from "../lib/format";
-import { DECISIONS, ORDER_KIND, ORDER_STATUS, REFUND_STATES } from "../lib/finance";
+import { DECISIONS, ORDER_KIND, ORDER_STATUS } from "../lib/finance";
 import { CATEGORIES as TICKET_CATEGORIES, STATUS as TICKET_STATUS } from "../lib/support";
 import {
   classify,
@@ -42,7 +42,6 @@ function statusLabel(kind: SearchHit["kind"], status: string): string {
     case "service": return label(SERVICE_STATES, status);
     case "order": return label(ORDER_STATUS, status);
     case "payment_review": return status === "pending" ? "در انتظار بررسی" : label(DECISIONS, status);
-    case "refund": return label(REFUND_STATES, status);
     case "ticket": return label(TICKET_STATUS, status);
     default: return label(AVAILABILITY, status);
   }

@@ -8,8 +8,8 @@ import { useLoad } from "../hooks";
 import { Icon } from "../icons";
 import { useOverview } from "../overview";
 import { PageHeader, Skeleton } from "../ui";
-import { ORDER_KIND, ORDER_STATUS, REFUND_STATES } from "../../lib/finance";
-import { dateTime, label, SERVICE_STATES, telegramLabel } from "../../lib/format";
+import { ORDER_KIND, ORDER_STATUS } from "../../lib/finance";
+import { label, SERVICE_STATES, telegramLabel } from "../../lib/format";
 import { formatTomanExact } from "../../lib/money";
 import { ago, countLabel } from "../../lib/operations";
 import { routeFor } from "../../lib/routes";
@@ -22,7 +22,6 @@ import { CATEGORIES, type TicketPage } from "../../lib/support";
 interface OrderRow { id: string; kind: string; product_name: string; purchaser: CustomerRef; service_amount_rial: number; created_at: string }
 interface ReviewRow { id: string; customer: CustomerRef; expected_amount_rial: number; created_at: string }
 interface ServiceRow { id: string; label: string | null; plan_name: string | null; telegram_id: number | null; username: string | null; created_at: string }
-interface RefundRow { id: string; state: string; created_at: string }
 
 function Lane({
   step,
@@ -119,26 +118,6 @@ function ReviewLane() {
   );
 }
 
-function RefundLane() {
-  const load = useLoad<RefundRow[]>("/api/admin/refunds?state=PENDING_REVIEW&limit=5&offset=0");
-  const { data } = useOverview();
-  const signal = data?.signals.find((item) => item.key === "refunds_pending_review");
-  return (
-    <Lane step="پس از تسویه" title="درخواست بازپرداخت" count={signal ? countLabel(signal) : load.data ? `${load.data.length.toLocaleString("fa-IR-u-nu-latn")}${load.data.length === 5 ? "+" : ""}` : null} href="/refunds?state=PENDING_REVIEW" status={load.status === "ready" && !load.data ? "loading" : load.status}>
-      {load.data?.length ? (
-        load.data.map((refund) => (
-          <Link key={refund.id} href={`/refunds/${refund.id}`} className="flow-item">
-            <strong>{label(REFUND_STATES, refund.state)}</strong>
-            <span className="muted">{dateTime(refund.created_at)}</span>
-          </Link>
-        ))
-      ) : (
-        <p className="muted">درخواستی در انتظار نیست.</p>
-      )}
-    </Lane>
-  );
-}
-
 // Read-only: the oldest tickets waiting for an admin; replying/closing happens in the inbox only.
 function SupportLane() {
   const load = useLoad<TicketPage>("/api/admin/support/tickets?queue=waiting&page=1&page_size=5");
@@ -204,7 +183,6 @@ export default function Workboard() {
         ) : null}
         {can("subscriptions.read") ? <ServiceLane step="5 · ساخت سرویس" state="provisioning" /> : null}
         {can("subscriptions.read") ? <ServiceLane step="نیازمند پیگیری" state="error" /> : null}
-        {can("refunds.read") ? <RefundLane /> : null}
         {can("support_tickets.read") ? <SupportLane /> : null}
       </div>
     </>

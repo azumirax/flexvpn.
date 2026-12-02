@@ -9,6 +9,7 @@ import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
 from fastapi.testclient import TestClient
 from gift_helpers import earlier_renewal_gift
+from order_helpers import deliver, wallet_order
 from paid_fixtures import availability, create_order
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import DBAPIError
@@ -19,7 +20,6 @@ from test_auto_renew_alerts import auto_renew, enable, trigger
 from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_payments import setup  # noqa: F401
 from test_promotions_controls import apply, discount
-from test_refunds import deliver, wallet_order
 
 from flexvpn import catalog, gifts, orders, reseller_pricing
 from flexvpn.access import PermissionCode as P

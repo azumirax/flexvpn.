@@ -150,19 +150,6 @@ class AdminRole(Base):
     role_id: Mapped[UUID] = mapped_column(ForeignKey("roles.id"), primary_key=True)
 
 
-class CustomerAssignment(Base):
-    """At most one current scoped-Admin assignment per customer; history lives in the audit."""
-
-    __tablename__ = "customer_assignments"
-    __table_args__ = (Index("ix_customer_assignment_admin", "admin_id", "user_id"),)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
-    assigned_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
-    assigned_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.clock_timestamp()
-    )
-
-
 class AdminLoginProof(Base):
     """Digest of a consumed Telegram login proof, kept only for its freshness window."""
 
@@ -4062,7 +4049,6 @@ class ServiceEndCycle(Base):
         CheckConstraint(
             "cancelled_at IS NULL OR removal_requested_at IS NULL", name="ck_service_end_final"
         ),
-        CheckConstraint("generation >= 0", name="ck_service_end_generation"),
         Index(
             "ix_service_end_open",
             "grace_from",
@@ -4086,7 +4072,5 @@ class ServiceEndCycle(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
-    # The same cycle ended again after the panel had renewed it (its own messages and removal).
-    generation: Mapped[int] = mapped_column(SmallInteger, server_default="0")
     # Last round that looked at this open cycle: rounds take the least recently checked first.
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

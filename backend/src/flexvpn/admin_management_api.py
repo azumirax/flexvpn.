@@ -1,8 +1,8 @@
 """Phase 5-B1 Admin Mini App management APIs: admins, roles, customers, services.
 
 Every route authenticates the cookie session, re-checks permission and object scope on the
-database, and reports only generic error codes. Scoped (OWN) admins reach customers and their
-services solely through `CustomerScope`; other customers behave as nonexistent.
+database, and reports only generic error codes. Customer access goes through
+`CustomerScope`; customers outside it behave as nonexistent.
 """
 
 from collections.abc import Iterator
@@ -236,7 +236,6 @@ def list_customers(
     telegram_id: TelegramId | None = None,
     username: Annotated[str | None, Query(max_length=33, pattern=r"^@?[A-Za-z0-9_]*$")] = None,
     blocked: bool | None = None,
-    assignment: Literal["assigned", "unassigned"] | None = None,
 ) -> directory.Page[directory.CustomerView]:
     return directory.list_customers(
         session,
@@ -246,7 +245,6 @@ def list_customers(
         telegram_id=telegram_id,
         username=username,
         blocked=blocked,
-        assignment=assignment,
     )
 
 
@@ -262,13 +260,6 @@ def customer_detail(
     user_id: UUID, session: Database, actor: CurrentAdmin
 ) -> directory.CustomerView:
     return directory.customer_detail(session, actor, user_id)
-
-
-@router.post("/customers/{user_id}/assignment", status_code=204)
-def assign_customer(
-    user_id: UUID, data: directory.AssignmentInput, session: Database, actor: CurrentAdmin
-) -> None:
-    directory.assign_customer(session, actor, user_id, data)
 
 
 # ------------------------------------------------------------- services

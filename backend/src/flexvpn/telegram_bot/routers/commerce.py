@@ -643,10 +643,44 @@ async def _handoff_screen(
     rows.append(
         [button("بررسی وضعیت پرداخت", callback_data=cb("pay-status", order_id), icon="renew")]
     )
+    if not handoff.paid and handoff.url:
+        rows.append([button("انصراف از پرداخت", callback_data=cb("pay-cancel", order_id))])
     await edit_or_send(
         callback,
         text,
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
+    )
+
+
+@router.callback_query(F.data.startswith("pay-cancel:"))
+async def cancel_payment(
+    callback: CallbackQuery,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+) -> None:
+    from flexvpn.orders import ReceiptUnderReview
+
+    try:
+        order_id = unpack_uuid((callback.data or "").split(":", 1)[1])
+        await asyncio.to_thread(bot_domain.cancel_payment, customer, order_id)
+    except ReceiptUnderReview:
+        await answer(
+            callback,
+            "رسید این پرداخت در حال بررسی است و تا اعلام نتیجه نمی‌توانید آن را لغو کنید.",
+            show_alert=True,
+        )
+        return
+    except (ValueError, LookupError, PermissionError):
+        await answer(callback, "این پرداخت دیگر قابل لغو نیست.", show_alert=True)
+        return
+    content = p.screen(
+        p.Title("receipt", "پرداخت لغو شد"),
+        p.line("سفارش بسته شد و مبلغی که از کیف پول کنار گذاشته شده بود آزاد شد."),
+        p.note("اگر پیش از لغو مبلغی واریز کرده‌اید، از «پشتیبانی پرداخت» پیگیری کنید."),
+    )
+    rows = [[button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")]]
+    await edit_or_send(
+        callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
     )
 
 
@@ -671,6 +705,8 @@ async def payment_status(
             0,
             [button("پرداخت", callback_data=cb("payf", order_id), style="primary", icon="payment")],
         )
+    if detail.state in {"unpaid", "awaiting"}:
+        rows.append([button("انصراف از پرداخت", callback_data=cb("pay-cancel", order_id))])
     if detail.state in {"rejected", "in_review", "late_review", "cash_credited", "manual_review"}:
         rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")])
     late = await asyncio.to_thread(bot_domain.late_state, customer, order_id)

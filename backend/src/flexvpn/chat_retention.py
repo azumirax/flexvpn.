@@ -3,7 +3,7 @@
 Delivery and retention are separate. A mandatory notice is always delivered; only its *chat
 copy* may be removed later, and only when its outcome stays visible elsewhere (Services,
 orders, tickets). Everything not classified here is kept: receipts and uploaded evidence,
-payment results, money movements, refunds, support, security notices, usage/time warnings,
+payment results, money movements, support, security notices, usage/time warnings,
 expiry, failures and every Admin action-required notice.
 
 Only message IDs and a category are stored, never content. Deletion runs in the bot process

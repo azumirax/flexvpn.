@@ -5,13 +5,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, exists, or_, select, true
+from sqlalchemy import ColumnElement, exists, false, select, true
 from sqlalchemy.orm import QueryableAttribute, Session
 
 from flexvpn.models import (
     Admin,
     AdminRole,
-    CustomerAssignment,
     Installation,
     Role,
     RolePermission,
@@ -28,10 +27,6 @@ class PermissionCode(StrEnum):
     NOTIFICATION_SETTINGS_READ = "notification_settings.read"
     NOTIFICATION_SETTINGS_MANAGE = "notification_settings.manage"
     GIFTS_READ = "gifts.read"
-    REFUNDS_READ = "refunds.read"
-    REFUNDS_REVIEW = "refunds.review"
-    REFUNDS_PAYOUT = "refunds.payout"
-    REFUNDS_POLICY_MANAGE = "refunds.policy.manage"
     DISCOUNTS_READ = "discounts.read"
     DISCOUNTS_MANAGE = "discounts.manage"
     PROMOTIONAL_READ = "promotional.read"
@@ -102,17 +97,10 @@ class Scope(StrEnum):
     OWN = "own"
 
 
-# Only these permissions have object-level enforcement (customer-owned resources). An OWN grant
-# on any other permission is never effective, so unscoped code paths cannot be widened by it.
-SCOPABLE = frozenset(
-    {
-        PermissionCode.USERS_READ,
-        PermissionCode.USERS_BLOCK,
-        PermissionCode.SUBSCRIPTIONS_READ,
-        PermissionCode.SUBSCRIPTIONS_MANAGE,
-        PermissionCode.SUBSCRIPTIONS_MANUAL_FREE,
-    }
-)
+# Only these permissions have object-level enforcement. An OWN grant on any other permission is
+# never effective, so unscoped code paths cannot be widened by it. OWN covers only the admin's own
+# verified customer account (a free service for themselves); customers are never assigned to admins.
+SCOPABLE = frozenset({PermissionCode.SUBSCRIPTIONS_MANUAL_FREE})
 
 
 def _rows(session: Session, admin_id: UUID, keys: tuple[str, ...] | None) -> list[tuple[str, str]]:
@@ -205,25 +193,12 @@ class CustomerScope:
     def user_filter(self, user_id_column: QueryableAttribute[UUID]) -> ColumnElement[bool]:
         if self.is_global:
             return true()
-        assigned = user_id_column.in_(
-            select(CustomerAssignment.user_id).where(CustomerAssignment.admin_id == self.admin_id)
-        )
-        if self.self_user_id is not None:
-            return or_(assigned, user_id_column == self.self_user_id)
-        return assigned
+        if self.self_user_id is None:
+            return false()
+        return user_id_column == self.self_user_id
 
     def visible(self, session: Session, user_id: UUID) -> bool:
-        if self.is_global or (self.self_user_id is not None and user_id == self.self_user_id):
-            return True
-        return (
-            session.scalar(
-                select(CustomerAssignment.user_id).where(
-                    CustomerAssignment.user_id == user_id,
-                    CustomerAssignment.admin_id == self.admin_id,
-                )
-            )
-            is not None
-        )
+        return self.is_global or (self.self_user_id is not None and user_id == self.self_user_id)
 
     def ensure(self, session: Session, user_id: UUID) -> None:
         """Out-of-scope and nonexistent customers are indistinguishable (LookupError)."""

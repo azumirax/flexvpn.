@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from test_subscriptions import activate, observe
 from test_subscriptions import seed as subscription_seed
 
-from flexvpn import refunds, test_offers
+from flexvpn import service_lifecycle, test_offers
 from flexvpn.access import PermissionDenied
 from flexvpn.bot_appearance import (
     DEFAULT_EMOJIS,
@@ -274,7 +274,7 @@ def test_service_label_normalization_and_provider_identity(phase_data, engine):
         # The panel username (8 random characters for new accounts) is not the label.
         assert re.fullmatch(r"[a-z0-9]{8}", binding.username)
         ensure_label(session, phase_data.actor, phase_data.first_service)
-        refunds.voluntarily_delete(session, phase_data.actor, phase_data.first_service)
+        service_lifecycle.voluntarily_delete(session, phase_data.actor, phase_data.first_service)
     with Session(engine) as session:
         released = session.get(ServicePresentation, phase_data.first_service)
         assert released is not None and released.released_at is not None

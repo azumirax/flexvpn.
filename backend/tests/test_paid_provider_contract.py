@@ -23,6 +23,25 @@ def snapshot(**kwargs):
     return read({**USER, "status": "disabled", "next_plan": None, **kwargs})
 
 
+def test_unused_on_hold_renewal_adds_traffic_and_takes_the_new_plan_duration():
+    """The owner's example: an unused 50 GB / 30 day service renewed with 100 GB / 90 days
+    becomes 150 GB, waiting On Hold for its first connection with 90 days."""
+    gib = 2**30
+    before = snapshot(
+        status="on_hold", used_traffic=0, data_limit=50 * gib, on_hold_expire_duration=30 * DAY
+    )
+    intent = plan_renewal(
+        before,
+        purchased_bytes=100 * gib,
+        duration_seconds=90 * DAY,
+        waiting_duration_seconds=30 * DAY,
+        now=datetime.now(UTC),
+    )
+    assert intent.state == "on_hold" and intent.validity_start == "first_connection"
+    assert intent.resulting_bytes == intent.limit_bytes == 150 * gib
+    assert intent.duration_seconds == 90 * DAY and intent.expires_at is None
+
+
 @pytest.mark.parametrize("state", ["active", "on_hold", "expired", "disabled"])
 def test_absolute_renewal_preserves_traffic_and_respects_lifecycle(state):
     now = datetime.now(UTC)
@@ -44,7 +63,8 @@ def test_absolute_renewal_preserves_traffic_and_respects_lifecycle(state):
     )
     assert intent.limit_bytes == 1500
     assert intent.resulting_bytes == (1500 if state == "on_hold" else 1200)
-    assert intent.duration_seconds == (DAY if state == "on_hold" else 30 * DAY)
+    # Owner decision 2026-12-02: validity is always the new plan duration, On Hold included.
+    assert intent.duration_seconds == 30 * DAY
     if state == "active":
         assert intent.expires_at - timedelta(seconds=30 * DAY) >= now
         assert intent.expires_at < now + timedelta(days=31)

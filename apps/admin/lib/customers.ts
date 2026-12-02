@@ -7,19 +7,16 @@ export interface Customer {
   created_at: string;
   blocked: boolean;
   service_count: number;
-  assigned_admin_id: string | null;
-  assigned_admin_username: string | null;
 }
 
 export interface CustomerFilters {
   telegram: string;
   username: string;
   status: "" | "blocked" | "active";
-  assignment: "" | "assigned" | "unassigned";
   page: number;
 }
 
-export const EMPTY_CUSTOMER_FILTERS: CustomerFilters = { telegram: "", username: "", status: "", assignment: "", page: 1 };
+export const EMPTY_CUSTOMER_FILTERS: CustomerFilters = { telegram: "", username: "", status: "", page: 1 };
 
 const PERSIAN_DIGITS = /[۰-۹٠-٩]/g;
 function asciiDigits(value: string): string {
@@ -40,7 +37,6 @@ export function customerQuery(filters: CustomerFilters): string | null {
     query.set("username", username);
   }
   if (filters.status) query.set("blocked", String(filters.status === "blocked"));
-  if (filters.assignment) query.set("assignment", filters.assignment);
   return query.toString();
 }
 

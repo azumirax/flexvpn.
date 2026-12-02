@@ -174,7 +174,7 @@ def settle_order(
         existing = session.get(OrderSettlement, order.id)
         if existing:
             return existing
-        from flexvpn.refunds import assert_service_available
+        from flexvpn.subscriptions import assert_service_available
 
         if order.target_subscription_id:
             assert_service_available(session, order.target_subscription_id)

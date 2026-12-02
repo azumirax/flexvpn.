@@ -134,6 +134,37 @@ def has_paid_purchase(session: Session, user_id: UUID, *, exclude: UUID | None =
     )
 
 
+def discount_uses(session: Session, code_id: UUID, order: ServiceOrder) -> tuple[int, int]:
+    """(all, this customer's) uses of a code: recorded redemptions plus the shares other open
+    orders reserved when their payable amount was issued (status `reserved`). A share returns
+    when its order is cancelled or closed; the caller holds the code row lock."""
+    reserved = (
+        select(ServiceOrder.purchaser_user_id)
+        .join(DiscountSnapshot, DiscountSnapshot.id == ServiceOrder.discount_snapshot_id)
+        .join(DiscountPolicy, DiscountPolicy.id == DiscountSnapshot.policy_id)
+        .where(
+            DiscountPolicy.code_id == code_id,
+            ServiceOrder.status == "reserved",
+            ServiceOrder.id != order.id,
+        )
+    )
+    redeemed = select(DiscountRedemption.user_id).where(DiscountRedemption.code_id == code_id)
+    users = list(session.scalars(redeemed.union_all(reserved)))
+    return len(users), sum(user == order.purchaser_user_id for user in users)
+
+
+def reserve_discount(session: Session, order: ServiceOrder) -> None:
+    """At the order's final reservation: the code must still be valid and have room; from then
+    on the share is the order's until it is paid, cancelled or closed."""
+    if order.discount_snapshot_id is None:
+        return
+    snapshot = session.get(DiscountSnapshot, order.discount_snapshot_id)
+    assert snapshot is not None
+    policy = session.get(DiscountPolicy, snapshot.policy_id)
+    assert policy is not None
+    validate_discount(session, order, policy)
+
+
 def validate_discount(
     session: Session, order: ServiceOrder, policy: DiscountPolicy
 ) -> DiscountInput:
@@ -157,27 +188,11 @@ def validate_discount(
         raise ValueError("Discount is ineligible for this purchase type")
     if data.new_user_only and has_paid_purchase(session, order.purchaser_user_id, exclude=order.id):
         raise ValueError("Discount requires no previous successful paid purchase or renewal")
-    total = (
-        session.scalar(
-            select(func.count())
-            .select_from(DiscountRedemption)
-            .where(DiscountRedemption.code_id == policy.code_id)
-        )
-        or 0
-    )
-    personal = (
-        session.scalar(
-            select(func.count())
-            .select_from(DiscountRedemption)
-            .where(
-                DiscountRedemption.code_id == policy.code_id,
-                DiscountRedemption.user_id == order.purchaser_user_id,
-            )
-        )
-        or 0
-    )
-    if (data.max_total_uses is not None and total >= data.max_total_uses) or (
-        data.max_uses_per_user is not None and personal >= data.max_uses_per_user
+    total, personal = discount_uses(session, policy.code_id, order)
+    if (
+        (data.max_total_uses is not None and total >= data.max_total_uses)
+        or (data.max_uses_per_user is not None and personal >= data.max_uses_per_user)
+        or (data.new_user_only and personal)  # a first-purchase code is used once
     ):
         raise ValueError("Discount usage exhausted")
     return data
@@ -256,13 +271,14 @@ def apply_discount(
 
 
 def redeem_discount(session: Session, order: ServiceOrder) -> None:
+    """Records the use at settlement. Never re-validated: the share was reserved when the
+    amount was issued, so a code that expired, was disabled or filled up since still holds."""
     if order.discount_snapshot_id is None:
         return
     snapshot = session.get(DiscountSnapshot, order.discount_snapshot_id)
     assert snapshot is not None
     policy = session.get(DiscountPolicy, snapshot.policy_id)
     assert policy is not None
-    validate_discount(session, order, policy)
     session.add(
         DiscountRedemption(
             order_id=order.id,
@@ -393,12 +409,16 @@ def adjust_promotional(
 def eligible_cash(session: Session, wallet: WalletAccount) -> int:
     """Conservative lower bound: proven bank deposits minus ALL debits and active holds.
 
-    Unknown/admin/referral cash is spendable but cannot fabricate real-money attribution.
+    Proven bank deposits are verified bank money credited to the cash wallet: a wallet top-up
+    (`TOPUP`, its bonus excluded) or a verified cash credit (`CASH_WALLET`). Unknown, admin,
+    gift, bonus and referral cash is spendable but cannot fabricate real-money attribution.
+    Mirrored by the `guard_funding_cash_provenance` trigger (migration 0050).
     """
     bank = (
         session.scalar(
             select(func.coalesce(func.sum(AcceptedPayment.amount_rial), 0)).where(
-                AcceptedPayment.user_id == wallet.user_id, AcceptedPayment.purpose == "CASH_WALLET"
+                AcceptedPayment.user_id == wallet.user_id,
+                AcceptedPayment.purpose.in_(("CASH_WALLET", "TOPUP")),
             )
         )
         or 0

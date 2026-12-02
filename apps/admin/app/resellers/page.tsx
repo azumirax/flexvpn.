@@ -214,7 +214,7 @@ function PriceEditor({ plan, clear, onDone, onCancel }: { plan: PlanPrice; clear
       {confirm ? (
         <ConfirmDialog
           title={clear ? "حذف قیمت ویژه" : "ثبت قیمت نماینده"}
-          summary={<>{summary} فقط سفارش‌های جدید اثر می‌گیرند؛ سفارش‌ها، رزروها، پرداخت‌ها و بازپرداخت‌های قبلی قیمت ثبت‌شدهٔ خود را حفظ می‌کنند.</>}
+          summary={<>{summary} فقط سفارش‌های جدید اثر می‌گیرند؛ سفارش‌ها، رزروها، پرداخت‌های قبلی قیمت ثبت‌شدهٔ خود را حفظ می‌کنند.</>}
           confirmLabel={clear ? "حذف شود" : "ثبت شود"}
           danger={clear}
           busy={action.busy}

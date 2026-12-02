@@ -510,7 +510,7 @@ def test_destructive_and_confirming_actions_use_matching_colours(monkeypatch):
     sub_id = uuid4()
     domain = SimpleNamespace(
         service=MagicMock(return_value=SimpleNamespace(label="خانه")),
-        deletion_preview=MagicMock(return_value=SimpleNamespace(gifted=False)),
+        deletion_preview=MagicMock(return_value=None),
     )
     from flexvpn.telegram_bot.callbacks import pack_uuid
 

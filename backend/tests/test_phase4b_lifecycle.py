@@ -127,8 +127,7 @@ def test_purchaser_cannot_read_gift_beneficiary_link(engine, data, phase2_owner)
             service_lifecycle.link_target(s, data.actor, sub_id)
         with pytest.raises(LookupError):
             service_lifecycle.timeline(s, data.actor, sub_id)
-        preview = service_lifecycle.deletion_preview(s, data.recipient, sub_id)
-        assert preview.gifted
+        service_lifecycle.deletion_preview(s, data.recipient, sub_id)  # the recipient's own
 
 
 def test_timeline_is_customer_safe(engine, phase_data):

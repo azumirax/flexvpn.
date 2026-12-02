@@ -189,8 +189,6 @@ SIGNALS = {
     "fulfillment_delayed": "تحویل با تأخیر",
     "services_error": "سرویس‌های دارای خطا",
     "provider_operations_uncertain": "عملیات نامشخص سرویس‌دهنده",
-    "refunds_pending_review": "بازپرداخت در انتظار بررسی",
-    "refunds_payout_pending": "بازپرداخت در انتظار واریز",
     "sms_unprocessed": "پیامک‌های پردازش‌نشده",
 }
 # Drill-down destinations for problem signals that the quick panel can open.
@@ -394,7 +392,6 @@ def _allowed(access: QuickAccess, target: str) -> bool:
             has(code)
             for code in (
                 p.PAYMENT_REVIEW_READ,
-                p.REFUNDS_READ,
                 p.ORDERS_READ,
                 p.SUBSCRIPTIONS_READ,
                 p.PROVIDERS_READ,
@@ -642,8 +639,6 @@ async def show_customer(
         lines.append("🔐 این حساب متعلق به یک ادمین است.")
     if card.is_self:
         lines.append("این حساب خود شماست.")
-    if card.assignee:
-        lines.append(f"ادمین مسئول: @{safe(card.assignee)}")
     if card.wallet is not None:
         lines.append(f"💰 نقدی {toman(card.wallet[0])} · هدیه {toman(card.wallet[1])} تومان")
     if card.open_orders:

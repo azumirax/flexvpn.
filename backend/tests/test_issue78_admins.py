@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
-from test_admin_core import CSRF, as_admin, assign, customer, make_admin
+from test_admin_core import CSRF, as_admin, customer, make_admin
 
 from flexvpn import admin_directory as directory
 from flexvpn.access import PermissionCode as P
@@ -18,7 +18,6 @@ from flexvpn.models import (
     Admin,
     AdminAuditLog,
     AdminRole,
-    CustomerAssignment,
     SupportTicket,
     SupportTicketEvent,
     TelegramIdentity,
@@ -39,12 +38,13 @@ def remove(session, actor, admin_id, expected="archive"):
     )
 
 
-def test_removal_revokes_access_releases_customers_and_tickets(engine, phase2_owner):
+def test_removal_revokes_access_and_releases_tickets(engine, phase2_owner):
     owner = phase2_owner.principal
-    staff, role_id = make_admin(engine, [(P.USERS_READ, "own"), (P.SUPPORT_TICKETS_READ, "global")])
+    staff, role_id = make_admin(
+        engine, [(P.USERS_READ, "global"), (P.SUPPORT_TICKETS_READ, "global")]
+    )
     staff_id = staff.principal.admin_id
     buyer = customer(engine, 7001)
-    assign(engine, buyer, staff_id)
     with Session(engine) as s, s.begin():
         ticket = SupportTicket(user_id=buyer, category="other", assigned_admin_id=staff_id)
         closed = SupportTicket(
@@ -61,8 +61,8 @@ def test_removal_revokes_access_releases_customers_and_tickets(engine, phase2_ow
     with Session(engine) as s, s.begin():
         plan = directory.admin_removal_plan(s, owner, staff_id)
         assert plan.outcome == "archive" and plan.blocker is None
-        assert plan.counts == {"roles": 1, "customers": 1, "open_tickets": 1, "sessions": 1}
-        assert set(plan.effects) == {"access_revoked", "customers_released", "tickets_released"}
+        assert plan.counts == {"roles": 1, "open_tickets": 1, "sessions": 1}
+        assert set(plan.effects) == {"access_revoked", "tickets_released"}
         with pytest.raises(ValueError), s.begin_nested():
             remove(s, owner, staff_id, expected="delete")
         assert remove(s, owner, staff_id) == "archived"
@@ -70,7 +70,6 @@ def test_removal_revokes_access_releases_customers_and_tickets(engine, phase2_ow
         admin = s.get(Admin, staff_id)
         assert admin.is_active is False and admin.removed_at is not None
         assert s.scalar(select(AdminRole.role_id).where(AdminRole.admin_id == staff_id)) is None
-        assert s.get(CustomerAssignment, buyer) is None
         assert s.get(SupportTicket, ticket_id).assigned_admin_id is None
         # A closed ticket keeps its history.
         assert s.get(SupportTicket, closed_id).assigned_admin_id == staff_id
@@ -84,11 +83,6 @@ def test_removal_revokes_access_releases_customers_and_tickets(engine, phase2_ow
             s.scalars(select(AdminAuditLog.action).where(AdminAuditLog.target_id == staff_id))
         )
         assert "admin.removed" in actions
-        assert s.scalar(
-            select(AdminAuditLog.id).where(
-                AdminAuditLog.action == "customer.assigned", AdminAuditLog.target_id == buyer
-            )
-        )
         # The role stays (unassigned now) and the admin's sessions fail at once.
         assert role_id
     with Session(engine) as s, pytest.raises(AuthenticationRequired):

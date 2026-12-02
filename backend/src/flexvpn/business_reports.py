@@ -776,7 +776,7 @@ def best_sales_day(session: Session, start: datetime, end: datetime) -> tuple[da
 
 
 def open_problems(session: Session) -> dict[str, int]:
-    """Order and refund problems still open now (counts only, capped like Mission Control)."""
+    """Order problems still open now (counts only, capped like Mission Control)."""
     from flexvpn.models import PaidFulfillment
 
     def count(where: ColumnElement[bool], identity: Any) -> int:
@@ -784,8 +784,6 @@ def open_problems(session: Session) -> dict[str, int]:
         return _int(session.scalar(select(func.count()).select_from(bounded)))
 
     return {
-        "refunds_pending_review": count(RefundCase.state == "PENDING_REVIEW", RefundCase.id),
-        "refunds_payout_pending": count(RefundCase.state == "BANK_PAYOUT_PENDING", RefundCase.id),
         "fulfillment_problem": count(
             and_(
                 PaidFulfillment.state.in_(("pending", "manual_review")),
@@ -1045,7 +1043,6 @@ REFUND_STATE = {
     "BANK_PAYOUT_PENDING": "در انتظار واریز بانکی",
     "COMPLETED": "انجام‌شده",
 }
-REFUND_CATEGORY = {"ORDINARY": "عادی", "SERVICE_NOT_DELIVERED": "تحویل‌نشده"}
 SUB_STATE = {
     "provisioning": "در حال ساخت",
     "on_hold": "در انتظار اولین اتصال",
@@ -1138,29 +1135,6 @@ def _customers(session: Session, filters: ReportFilters) -> Rows:
         query = query.where(spend.c.user_id.is_not(None))
     elif filters.state == "blocked":
         query = query.where(blocked)
-    return query
-
-
-def _refunds(session: Session, filters: ReportFilters) -> Rows:
-    query = (
-        select(
-            RefundCase.created_at,
-            RefundCase.decided_at,
-            RefundCase.id,
-            RefundCase.order_id,
-            TelegramIdentity.telegram_id,
-            RefundCase.category,
-            RefundCase.state,
-            RefundCase.cash_rial,
-            RefundCase.promo_rial,
-            RefundCase.bank_rial,
-        )
-        .outerjoin(TelegramIdentity, TelegramIdentity.user_id == RefundCase.user_id)
-        .where(filters.window(RefundCase.created_at))
-        .order_by(RefundCase.created_at.desc(), RefundCase.id)
-    )
-    if filters.state:
-        query = query.where(RefundCase.state == filters.state)
     return query
 
 
@@ -1500,26 +1474,6 @@ REPORTS: dict[str, ReportSpec] = {
             _customers,
             states=frozenset({"buyers", "blocked"}),
             date_note="زمان عضویت",
-        ),
-        ReportSpec(
-            "refunds",
-            "بازپرداخت‌ها",
-            (PermissionCode.REFUNDS_READ,),
-            (
-                Column("created_at", "زمان ثبت", "datetime"),
-                Column("decided_at", "زمان تصمیم", "datetime"),
-                Column("refund_id", "شناسهٔ پرونده", "id"),
-                Column("order_id", "شناسهٔ سفارش", "id"),
-                Column("telegram_id", "شناسهٔ تلگرام مشتری", "int"),
-                Column("category", "دسته", "enum", REFUND_CATEGORY),
-                Column("state", "وضعیت", "enum", REFUND_STATE),
-                Column("cash_rial", "نقدی (ریال)", "money"),
-                Column("promotional_rial", "اعتبار هدیه (ریال)", "money"),
-                Column("bank_rial", "بانکی (ریال)", "money"),
-            ),
-            _refunds,
-            states=frozenset(REFUND_STATE),
-            date_note="زمان ثبت",
         ),
         ReportSpec(
             "commissions",

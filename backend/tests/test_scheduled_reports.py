@@ -10,12 +10,12 @@ from datetime import UTC, date, datetime, timedelta
 import jdatetime
 import pytest
 from catalog_fixtures import publish_version
+from order_helpers import wallet_order
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_business_expenses import PANELS, TRAFFIC, _month, _today
 from test_orders_wallet import data  # noqa: F401
-from test_refunds import wallet_order
 
 from flexvpn import catalog
 from flexvpn.access import PermissionCode as P
@@ -91,12 +91,9 @@ def test_persian_numbers_and_notable_changes_only():
     # No percentage against zero or a loss, for a loss, or for a small change.
     assert _change(5, 0, "روز قبل") == _change(-5, 50, "روز قبل") == ""
     assert _change(-5, -50, "روز قبل") == _change(105, 100, "روز قبل") == ""
-    assert problems_text({"refunds_pending_review": 0, "fulfillment_problem": 0}) is None
-    capped = problems_text({"refunds_pending_review": 1000, "fulfillment_problem": 2})
-    assert capped == (
-        "🔴 <b>نیازمند رسیدگی</b>: بازپرداخت منتظر بررسی: ۱٬۰۰۰ مورد یا بیشتر، "
-        "سفارش پرداخت‌شدهٔ تحویل‌نشده: ۲ مورد"
-    )
+    assert problems_text({"fulfillment_problem": 0}) is None
+    capped = problems_text({"fulfillment_problem": 1000})
+    assert capped == "🔴 <b>نیازمند رسیدگی</b>: سفارش پرداخت‌شدهٔ تحویل‌نشده: ۱٬۰۰۰ مورد یا بیشتر"
 
 
 @pytest.mark.integration

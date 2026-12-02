@@ -429,7 +429,7 @@ def test_wallet_views_reflect_grants_and_zeroing_preserves_holds(
     assert client.get("/admin/wallets/resolve", params={"telegram_id": 5}).status_code == 404
 
 
-def test_discount_referral_and_refund_settings_persist(engine, data, client):
+def test_discount_and_referral_settings_persist(engine, data, client):
     discount = {"code": "SPRING", "kind": "percentage", "value": 1000}
     assert (
         client.post("/admin/customer-controls/discounts", headers=key(), json=discount).status_code
@@ -455,20 +455,8 @@ def test_discount_referral_and_refund_settings_persist(engine, data, client):
     assert client.get("/admin/customer-controls/referral-rate").json()["rate_bps"] == 750
     assert client.get("/admin/referrals/policies").json()[0]["rate_bps"] == 750
     assert client.get("/admin/referrals/commissions").json()["total"] == 0
-
-    policy = {
-        "enabled": False,
-        "time_seconds": 86400,
-        "traffic_bytes": 200_000_000,
-        "policy_text": "",
-    }
-    assert (
-        client.post(
-            "/admin/refunds/policy", headers=key(), json={**policy, "time_seconds": 3600}
-        ).status_code
-        == 200
-    )
-    assert client.get("/admin/refunds/policy").json()["time_seconds"] == 3600
+    # refunds were withdrawn: no refund policy route remains
+    assert client.get("/admin/refunds/policy").status_code == 404
 
 
 def test_order_list_filters_and_unknown_order(engine, data, client):

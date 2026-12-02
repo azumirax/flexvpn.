@@ -1260,7 +1260,7 @@ async def _poll_subscription(
         sub = session.get(Subscription, subscription_id)
         binding = session.get(ProviderBinding, subscription_id)
         assert sub is not None and binding is not None
-        from flexvpn.refunds import assert_service_available
+        from flexvpn.subscriptions import assert_service_available
 
         try:
             assert_service_available(session, subscription_id)

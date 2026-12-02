@@ -166,7 +166,7 @@ const VERBS: Record<string, string> = {
   replied: "پاسخ داده شد", reset: "بازنشانی شد", restored: "بازیابی شد", reviewed: "بررسی شد", removed: "حذف شد",
   revoked: "باطل شد", roles_changed: "نقش‌ها تغییر کرد", saved: "ذخیره شد",
   selected: "انتخاب شد", endpoint_changed: "نشانی پنل تغییر کرد", primary_changed: "برای سرویس‌های جدید انتخاب شد",
-  copied: "به پنل جدید کپی شد", held: "منتظر تأیید مدیر ماند", approved: "تأیید و تحویل شد", released: "به مسیر بازپرداخت رفت", synced: "اعمال شد", submitted: "ثبت شد", suspended: "معلق شد",
+  copied: "به پنل جدید کپی شد", held: "منتظر تأیید مدیر ماند", approved: "تأیید و تحویل شد", released: "برای رسیدگی دستی کنار گذاشته شد", synced: "اعمال شد", submitted: "ثبت شد", suspended: "معلق شد",
   test_deleted: "سرویس تست حذف شد", test_on_hold: "سرویس تست ساخته شد", updated: "ویرایش شد",
 };
 

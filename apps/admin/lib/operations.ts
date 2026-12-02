@@ -27,8 +27,6 @@ export interface SignalMeta {
 
 export const SIGNALS: Record<string, SignalMeta> = {
   payment_reviews_pending: { title: "رسیدهای در انتظار بررسی", hint: "پرداخت‌هایی که سیستم نتوانست خودکار تأیید کند و تصمیم مدیر لازم دارند.", href: "/payments", urgentAfterMinutes: 30 },
-  refunds_pending_review: { title: "درخواست‌های بازپرداخت", hint: "منتظر بررسی طبق سیاست بازپرداخت.", href: "/refunds?state=PENDING_REVIEW", urgentAfterMinutes: 24 * 60 },
-  refunds_payout_pending: { title: "واریزهای بانکی بازپرداخت", hint: "تأیید شده‌اند و منتظر ثبت واریز دستی هستند.", href: "/refunds?state=BANK_PAYOUT_PENDING", urgentAfterMinutes: 24 * 60 },
   fulfillment_manual_review: { title: "تحویل نیازمند بررسی", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل خودکار آن‌ها متوقف شده است.", href: "/orders?fulfillment=manual_review", urgentAfterMinutes: 15 },
   fulfillment_delayed: { title: "تحویل با تأخیر", hint: "سفارش‌های پرداخت‌شده‌ای که تحویل آن‌ها با خطا تکرار می‌شود.", href: "/orders?fulfillment=delayed", urgentAfterMinutes: 15 },
   services_error: { title: "سرویس‌های دارای خطا", hint: "سرویس‌هایی که ساخت یا همگام‌سازی آن‌ها به خطا خورده است.", href: "/services?state=error", urgentAfterMinutes: 60 },
