@@ -503,8 +503,9 @@ async def keyboard_menu(
         discard_input(message)
         return
     press = keyboard_press(message, TARGETS[message.text or ""])
+    # The press carries the context the polling and queue workers feed (handlers need bot_domain).
     await dispatcher.feed_update(
-        bot, Update(update_id=event_update.update_id, callback_query=press)
+        bot, Update(update_id=event_update.update_id, callback_query=press), bot_domain=bot_domain
     )
 
 
