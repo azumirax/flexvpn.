@@ -109,7 +109,7 @@ export const INBOUND_REASONS: Record<string, string> = {
   method_not_approved: "رمزنگاری غیر از aes-256-gcm",
   inbound_key_missing: "کلید اینباند تنظیم نشده است",
   stream_unreadable: "تنظیمات انتقال خوانا نیست",
-  transport_not_supported: "انتقال غیر از TCP ساده (TLS یا پراکسی خارجی)",
+  transport_not_supported: "انتقال غیر از TCP بدون TLS",
   inbound_limit_or_reset: "حجم، تاریخ پایان یا ریست دوره‌ای برای کل اینباند",
   settings_unreadable: "تنظیمات اینباند خوانا نیست",
 };

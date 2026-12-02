@@ -19,6 +19,7 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 | Monthly business expenses in net profit (spec §3.1, Q49/F21) | Merged (PR #107, 2026-12-01) | `backend/tests/test_business_expenses.py` |
 | Automatic Telegram sales reports for chosen admins (spec §3.2, Q49/F21) | Merged (PR #108, 2026-12-01) | `backend/tests/test_scheduled_reports.py` |
 | Issue #101: 3x-ui next to PasarGuard (Q17), stages A and B | Merged (PR #109, #111) | `test_xui.py`, `test_xui_integration.py`, [XUI_CONTRACT.md](XUI_CONTRACT.md) |
+| X-UI inbounds with External Proxy are sellable (Q17); config links accept the External Proxy port | Branch `claude/amazing-einstein-6a4t5k`, not merged | `test_xui.py`, [XUI_CONTRACT.md](XUI_CONTRACT.md) |
 | Issue #110: «افزودن سرویس قبلی» (spec §2.2): subscription link (both panels) or X-UI `ss://`, Flex OS subscription addresses, no panel change, zero financial effect | Branch `claude/flexvpn-issue-110-legacy-services-ou84rz`, not merged | `backend/tests/test_service_import.py`, migration `0049_imported_services` |
 
 ## Complexity reduction (owner decisions of 2026-11-30, spec §6.6) — merged (PR #106)
