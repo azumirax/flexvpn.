@@ -638,7 +638,35 @@ def _finalize(
 
             release_label(session, sub.id)
             _provider_intent(session, case, "revoke")
+        _end_unusable_work(session, sub, case, at)
     _notify(session, case, "bank_pending" if case.bank_rial else "wallet_completed")
+
+
+def _end_unusable_work(session: Session, sub: Subscription, case: RefundCase, at: datetime) -> None:
+    """Service work queued before the refund (a link change, an admin's enable or disable) that
+    can never run now: the refund left the service unusable (a refunded purchase, or a refunded
+    renewal whose earlier rights are used up or elapsed). It fails here instead of retrying
+    forever and holding the refund's panel effect, the service's polls and its removal."""
+    from flexvpn.subscriptions import _operation_event
+
+    session.flush()
+    try:
+        assert_service_available(session, sub.id)
+        return  # still usable: the work runs once the refund's panel effect is applied
+    except ValueError:
+        pass
+    for operation in session.scalars(
+        select(ProviderOperation).where(
+            ProviderOperation.subscription_id == sub.id,
+            ProviderOperation.status == "pending",
+            ProviderOperation.operation_type.in_(("disable", "enable", "rotate_link")),
+        )
+    ):
+        # never started: it fails at the refund's time, exactly like a refunded operation
+        operation.status, operation.started_at, operation.completed_at = "failed", at, at
+        operation.evidence_ref, operation.error_code = str(case.id), "service_refunded"
+        _operation_event(session, operation)
+    session.flush()
 
 
 def _case(session: Session, refund_id: UUID) -> tuple[RefundCase, ServiceOrder]:

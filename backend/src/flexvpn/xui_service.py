@@ -847,10 +847,13 @@ async def reconcile_refund(
                     return True  # stale: the refund was not (or not yet) decided this way
                 if binding is None:
                     return True  # never created on the panel
+                # Only work that may already have reached the panel goes first. Pending work
+                # never starts while this refund is unsettled (`execute_operation`), so waiting
+                # for it here would make both wait forever.
                 if session.scalar(
                     select(ProviderOperation.id).where(
                         ProviderOperation.subscription_id == subscription_id,
-                        ProviderOperation.status.in_(("pending", "running", "uncertain")),
+                        ProviderOperation.status.in_(("running", "uncertain")),
                     )
                 ):
                     return False

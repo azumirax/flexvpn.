@@ -21,6 +21,7 @@ by requirement status is in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABI
 | Issue #101: 3x-ui next to PasarGuard (Q17), stages A and B | Merged (PR #109, #111) | `test_xui.py`, `test_xui_integration.py`, [XUI_CONTRACT.md](XUI_CONTRACT.md) |
 | X-UI inbounds with External Proxy are sellable (Q17); config links accept the External Proxy port | Branch `claude/amazing-einstein-6a4t5k`, not merged | `test_xui.py`, [XUI_CONTRACT.md](XUI_CONTRACT.md) |
 | Issue #110: «افزودن سرویس قبلی» (spec §2.2): subscription link (both panels) or X-UI `ss://`, Flex OS subscription addresses, no panel change, zero financial effect | Branch `claude/flexvpn-issue-110-legacy-services-ou84rz`, not merged | `backend/tests/test_service_import.py`, migration `0049_imported_services` |
+| Pre-sale review fixes: a natural end (traffic used up, validity elapsed) is no sync error and expires the service; usage/validity warnings for both panels without auto-renewal; refund vs pending work no longer wait for each other; an automatic removal is withdrawn when the panel shows the service in use again; one blocked end, faulty service or panel outage no longer stalls the others (Q17, Issue #102 policy unchanged) | Branch `claude/flexvpn-comprehensive-review-nh0x4n`, not merged | `backend/tests/test_presale_review.py`, migration `0050_service_end_safety` |
 
 ## Complexity reduction (owner decisions of 2026-11-30, spec §6.6) — merged (PR #106)
 

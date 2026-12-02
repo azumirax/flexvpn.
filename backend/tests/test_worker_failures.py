@@ -342,3 +342,22 @@ def test_customer_batch_logs_failures_and_survives_lost_claims(
     with Session(engine) as s:
         assert s.get(OutboxEvent, failing_event).status == "completed"
     assert deliveries(engine) == queued + queued // 2
+
+
+def test_a_promotional_expiry_fault_never_stops_broadcasts(
+    engine, data, phase2_owner, monkeypatch, caplog, tmp_path
+):
+    """Pre-sale review: each step of the customer batch fails on its own."""
+    from flexvpn import promotions
+
+    job_id = broadcast(engine, phase2_owner.principal, "after-expiry-fault")
+    use_worker(monkeypatch, engine, tmp_path)
+    monkeypatch.setattr(promotions, "expire_promotional_batch", lambda session: sensitive_failure())
+    caplog.set_level(logging.WARNING)
+    worker.customer_operations.run()
+    with Session(engine) as s:
+        assert job(s, "broadcast.expand", job_id).status == "completed"
+    assert deliveries(engine) > 0
+    logged = all_log_text(caplog)
+    assert "Promotional expiry failed" in logged
+    assert SECRET_TEXT not in logged and SECRET_PARAM not in logged

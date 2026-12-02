@@ -1,6 +1,7 @@
 """Trusted cycle observations and bounded durable warning generation."""
 
 import asyncio
+import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -27,6 +28,8 @@ from flexvpn.subscriptions import latest_usage
 if TYPE_CHECKING:
     from flexvpn.provisioning import AdapterFactory
 
+logger = logging.getLogger(__name__)
+
 
 def trusted_usage(
     session: Session, sub: Subscription, term: SubscriptionTerm
@@ -47,10 +50,11 @@ def trusted_usage(
 
 
 def evaluate_alerts(session: Session, subscription_id: UUID) -> int:
-    from flexvpn.auto_renew import _eligible, _subscription
+    from flexvpn.auto_renew import _subscription, in_valid_cycle
 
     sub = _subscription(session, subscription_id)
-    if not _eligible(session, sub):
+    # Warnings never depend on automatic renewal (X-UI has none yet, Issue #113).
+    if not in_valid_cycle(session, sub):
         return 0
     term = session.get(SubscriptionTerm, sub.confirmed_term_id)
     assert term is not None and sub.expiry_at is not None
@@ -210,18 +214,43 @@ def maintenance(engine: Engine, *, limit: int = 100) -> int:
                 .limit(limit)
             )
         )
-    with Session(engine) as session, session.begin():
-        expiry_notices(session)
     from flexvpn import service_end
 
-    # Issue #102: reminders, cancellations after a renewal, backlog ends and removals
-    service_end.run(engine)
+    # Each step and each service fails on its own: one fault never stops the others' notices.
+    try:
+        with Session(engine) as session, session.begin():
+            expiry_notices(session)
+    except Exception:
+        logger.exception("Expiry notices failed")
+    try:
+        # Issue #102: reminders, cancellations after a renewal, backlog ends and removals
+        service_end.run(engine)
+    except Exception:
+        logger.exception("Service end round failed")
     from flexvpn.auto_renew import process
     from flexvpn.provisioning import runtime_adapter
 
     for subscription_id in ids:
-        with Session(engine) as session, session.begin():
-            renewable = _evaluate_one(session, subscription_id)
-        if renewable:
-            asyncio.run(process(engine, subscription_id, runtime_adapter))
+        try:
+            with Session(engine) as session, session.begin():
+                renewable = _evaluate_one(session, subscription_id)
+            if renewable:
+                asyncio.run(process(engine, subscription_id, runtime_adapter))
+        except Exception:
+            logger.exception("Subscription %s evaluation failed", subscription_id)
+            _mark_evaluated(engine, subscription_id)
     return len(ids)
+
+
+def _mark_evaluated(engine: Engine, subscription_id: UUID) -> None:
+    """A service whose evaluation failed moves to the back of the queue (retried next time
+    round), so it never takes the first place of every run."""
+    try:
+        with Session(engine) as session, session.begin():
+            marker = session.get(SubscriptionEvaluation, subscription_id)
+            if marker is None:
+                marker = SubscriptionEvaluation(subscription_id=subscription_id)
+                session.add(marker)
+            marker.evaluated_at = now(session)
+    except Exception:
+        logger.exception("Subscription %s evaluation marker failed", subscription_id)

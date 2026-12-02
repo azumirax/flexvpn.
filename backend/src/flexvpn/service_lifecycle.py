@@ -27,6 +27,7 @@ from flexvpn.models import (
     AutoRenewAttempt,
     GiftConfirmation,
     OrderSettlement,
+    OutboxEvent,
     PaidFulfillment,
     ProviderBinding,
     ProviderConnection,
@@ -41,7 +42,7 @@ from flexvpn.models import (
 )
 from flexvpn.outbox import Claim, claim_events, enqueue, settle
 from flexvpn.provider_compatibility import require_writable
-from flexvpn.providers.base import ProviderError
+from flexvpn.providers.base import AccountReading, ProviderError, account_reading
 from flexvpn.providers.base import ProviderErrorCode as Code
 from flexvpn.provisioning import (
     AdapterFactory,
@@ -360,16 +361,24 @@ def _finish(session: Session, row: ServiceRevocation, at: datetime) -> None:
 
 
 def _problem(session: Session, row: ServiceRevocation, code: str, *, manual: bool) -> None:
+    """A definitive problem (ownership, a changed panel) stops for an admin. A temporary one
+    (an outage, a busy service) keeps being retried: admins are told once after
+    MAX_REVOCATION_ATTEMPTS, and the removal still completes when the panel is back (no
+    removal is ever left undone by a short outage)."""
     row.error_code = code
-    if manual or row.attempt_count >= MAX_REVOCATION_ATTEMPTS:
+    if manual:
         row.status = "manual_review"
+    key = f"service.revocation_review.{row.subscription_id}"
+    if (manual or row.attempt_count == MAX_REVOCATION_ATTEMPTS) and session.scalar(
+        select(OutboxEvent.id).where(OutboxEvent.deduplication_key == key)
+    ) is None:
         enqueue(
             session,
             event_type="service.revocation_manual_review",
             aggregate_type="subscription",
             aggregate_id=row.subscription_id,
             payload={"subscription_id": str(row.subscription_id), "reason": code},
-            deduplication_key=f"service.revocation_review.{row.subscription_id}",
+            deduplication_key=key,
         )
 
 
@@ -419,9 +428,21 @@ async def revoke_provider(
                     connection.secret_ref,
                     sub.provider_account_id,
                 )
+                automatic = row.automatic
             if is_xui_ref(secret_ref):
                 from flexvpn import xui_service
 
+                if automatic:
+                    # An automatic removal reads the owned client first: renewed on the panel
+                    # since the decision, it is withdrawn instead of deleted.
+                    try:
+                        reading = await xui_service.read_owned(endpoint, secret_ref, binding)
+                    except ProviderError as error:
+                        if error.code != Code.NOT_FOUND:
+                            return _settle_revocation(engine, sub_id, _outcome(error))
+                    else:
+                        if _in_use(reading):
+                            return _withdraw(engine, sub_id)
                 # Read-back decides: an owned client is deleted, a proven absence is success.
                 removal = await xui_service.delete_client(engine, endpoint, secret_ref, binding)
                 return _settle_revocation(engine, sub_id, removal)
@@ -431,6 +452,8 @@ async def revoke_provider(
                 snapshot = await bound_account(adapter, binding, account)
                 if snapshot is not None:
                     _owned(snapshot, binding, account)
+                    if automatic and _in_use(account_reading(snapshot)):
+                        return _withdraw(engine, sub_id)
                     # Issue #83: only a recorded real failure of `delete` on this connection
                     # holds it (nothing sent); the version never does.
                     require_writable(engine, binding.provider_connection_id, "delete")
@@ -443,15 +466,36 @@ async def revoke_provider(
                     if await bound_account(adapter, binding, account) is not None:
                         outcome = "provider_account_present"
             except ProviderError as error:
-                outcome = (
-                    "ownership_conflict"
-                    if error.code == Code.CONFLICT
-                    else f"provider_{error.code}"
-                )
+                outcome = _outcome(error)
             _record_outcomes(engine, adapter, binding.provider_connection_id, endpoint, secret_ref)
             return _settle_revocation(engine, sub_id, outcome)
         finally:
             mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+
+
+def _outcome(error: ProviderError) -> str:
+    return "ownership_conflict" if error.code == Code.CONFLICT else f"provider_{error.code}"
+
+
+def _in_use(reading: AccountReading) -> bool:
+    from flexvpn.service_end import available
+
+    return available(
+        reading.state,
+        reading.used_bytes,
+        reading.limit_bytes,
+        reading.expires_at,
+        reading.observed_at,
+    )
+
+
+def _withdraw(engine: Engine, sub_id: UUID) -> str:
+    from flexvpn.service_end import withdraw_removal
+
+    with Session(engine) as session, session.begin():
+        withdrawn = withdraw_removal(session, sub_id, _clock(session))
+        row = session.get(ServiceRevocation, sub_id)
+        return "withdrawn" if withdrawn else (row.status if row else "missing")
 
 
 def _settle_revocation(engine: Engine, sub_id: UUID, outcome: str | None) -> str:
@@ -481,7 +525,9 @@ async def handle_revocation_claim(engine: Engine, claim: Claim, factory: Adapter
             engine,
             claim,
             failure="revocation_pending",
-            retry_at=datetime.now(UTC) + timedelta(seconds=120),
+            # 2, 4, 8, 16 then every 30 minutes: an outage is waited out, never given up on
+            retry_at=datetime.now(UTC)
+            + timedelta(seconds=min(120 * 2 ** min(claim.attempt_count - 1, 4), 1800)),
         )
     else:
         settle(engine, claim)

@@ -71,6 +71,7 @@ PROVIDER_LEASE = timedelta(minutes=5)
 # None: no per-type gate (operator forced writes on, tests, maintenance sweeps).
 READY_TYPES: frozenset[str] | None = None
 POLL_LEASE = timedelta(seconds=60)
+RESTRICTED_POLL = timedelta(minutes=30)
 
 
 class OperationBusy(ValueError):
@@ -706,6 +707,8 @@ async def execute_operation(
         operation = session.get(ProviderOperation, operation_id)
         if operation is None:
             raise LookupError("Provider operation not found")
+        if operation.status in ("succeeded", "failed", "refunded"):
+            return  # already final (e.g. ended by a refund): its event settles, nothing is sent
         subscription_id = operation.subscription_id
     # Session-level advisory mutex, separate from financial transaction locks.
     # It survives short commits and is released automatically if the worker dies.
@@ -1188,6 +1191,20 @@ def poll_interval(
     return timedelta(minutes=10)
 
 
+def _natural_end(local: Subscription, reading: AccountReading) -> bool:
+    """The panel ended the confirmed cycle on its own: traffic used up (`limited`) or the
+    confirmed validity elapsed (`expired`). A normal end, never a divergence."""
+    if local.state not in ("active", "expired"):
+        return False
+    if reading.state == "limited":
+        return reading.limit_bytes is not None and reading.used_bytes >= reading.limit_bytes
+    return (
+        reading.state == "expired"
+        and local.expiry_at is not None
+        and local.expiry_at <= reading.observed_at
+    )
+
+
 def failure_backoff(failures: int) -> timedelta:
     return timedelta(seconds=min(60 * 2 ** min(max(failures, 1) - 1, 5), 1800))
 
@@ -1243,6 +1260,15 @@ async def _poll_subscription(
         sub = session.get(Subscription, subscription_id)
         binding = session.get(ProviderBinding, subscription_id)
         assert sub is not None and binding is not None
+        from flexvpn.refunds import assert_service_available
+
+        try:
+            assert_service_available(session, subscription_id)
+        except ValueError:
+            # Suspended or ended by a refund, deletion or removal: a read could never be
+            # recorded (the service is fenced), so the panel is not asked every minute.
+            poll.next_poll_at = now + RESTRICTED_POLL
+            return False
         connection = session.get(ProviderConnection, binding.provider_connection_id)
         changed = (
             connection is None
@@ -1345,9 +1371,20 @@ async def _poll_subscription(
                     ),
                 )
             if current.state != reading.state:
-                subscriptions.mark_sync_problem(
-                    session, current.id, error_code="provider_divergence"
-                )
+                if not _natural_end(current, reading):
+                    subscriptions.mark_sync_problem(
+                        session, current.id, error_code="provider_divergence"
+                    )
+                elif (
+                    current.state == "active"
+                    and current.expiry_at is not None
+                    and current.expiry_at <= reading.observed_at
+                ):
+                    # The confirmed validity elapsed and the panel agrees: the service ends
+                    # normally (the Issue #102 policy then reminds and removes it).
+                    subscriptions.expire_subscription(
+                        session, current.id, effective_at=current.expiry_at
+                    )
             at = datetime.now(UTC)
             poll.failure_count, poll.last_error_code = 0, None
             poll.next_poll_at = (

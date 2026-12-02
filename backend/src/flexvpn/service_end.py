@@ -25,7 +25,9 @@ or reactivated, receives up to three reminders and is permanently removed after
   operation, restriction or sync problem. It then reuses the customer deletion path: a
   `service_revocations` tombstone (marked automatic) that `flexvpn.ops` reconciles with the
   provider (read first, delete only the owned account, absence is success, ambiguity is
-  retried and never reported as removed), and an `ENDED_REMOVED` restriction. Orders,
+  retried and never reported as removed), and an `ENDED_REMOVED` restriction. A provider read
+  showing the service usable again (renewed on the panel) cancels the cycle; at the removal
+  itself it withdraws the tombstone and restriction (`withdraw_removal`). Orders,
   payments, ledger, terms, trial grants and the subscription row stay; polls stop when the
   provider confirms, and data_retention then drops the service's non-evidence history.
 """
@@ -57,6 +59,7 @@ from flexvpn.models import (
     SubscriptionEvent,
     SubscriptionRestriction,
     SubscriptionTerm,
+    UsageSnapshot,
 )
 from flexvpn.outbox import enqueue
 
@@ -109,12 +112,15 @@ def _send(
         "cycle_id": str(row.cycle_id),
         "slot": slot,
         "due_at": due.isoformat(),
+        "generation": row.generation,
     }
     if slot == 0:
         event_type, prefix = _first_event(sub, row.cause)
         key = f"{prefix}{row.cycle_id}"
     else:
         event_type, key = "subscription.service_end_reminder", f"service_end.{row.cycle_id}.{slot}"
+    if row.generation:
+        key += f".g{row.generation}"  # ended again after a renewal on the panel: new messages
     session.execute(
         insert(OutboxEvent)
         .values(
@@ -251,11 +257,35 @@ def _blocked(session: Session, sub: Subscription) -> str | None:
     return None
 
 
+def available(
+    state: str, used: int, limit: int | None, expires_at: datetime | None, at: datetime
+) -> bool:
+    """A provider read shows the service usable again (renewed or extended on the panel):
+    active or waiting, with traffic left and validity left."""
+    return (
+        state in ("active", "on_hold")
+        and (limit is None or used < limit)
+        and (expires_at is None or expires_at > at)
+    )
+
+
+def _fresh_read(session: Session, sub: Subscription, at: datetime) -> ProviderObservation | None:
+    read = _latest_read(session, sub)
+    return None if read is None or at - read.observed_at > FRESH_READ else read
+
+
+def _available_on_panel(session: Session, sub: Subscription, at: datetime) -> bool:
+    read = _fresh_read(session, sub, at)
+    return read is not None and available(
+        read.state, read.used_bytes, read.limit_bytes, read.expires_at, at
+    )
+
+
 def _provider_confirms(
     session: Session, sub: Subscription, row: ServiceEndCycle, at: datetime
 ) -> bool:
-    read = _latest_read(session, sub)
-    if read is None or at - read.observed_at > FRESH_READ:
+    read = _fresh_read(session, sub, at)
+    if read is None:
         return False
     if row.cause == "expiry":
         return read.state == "expired" or (read.expires_at is not None and read.expires_at <= at)
@@ -288,6 +318,10 @@ def remove(session: Session, subscription_id: UUID, cycle_id: UUID) -> str:
         return "not_due"
     if not still_ended(session, sub, row, at):
         row.cancelled_at, row.cancel_reason = at, "available_again"
+        return "cancelled"
+    if _available_on_panel(session, sub, at):
+        # renewed or extended directly on the panel: never removed
+        row.cancelled_at, row.cancel_reason = at, "available_on_panel"
         return "cancelled"
     if (reason := _blocked(session, sub)) is not None:
         return f"blocked:{reason}"
@@ -325,10 +359,47 @@ def remove(session: Session, subscription_id: UUID, cycle_id: UUID) -> str:
         aggregate_type="subscription",
         aggregate_id=sub.id,
         payload={"subscription_id": str(sub.id), "cycle_id": str(cycle_id)},
-        deduplication_key=f"subscription.delete.{sub.id}",
+        # per cycle: a removal withdrawn below never blocks a later deletion of the service
+        deduplication_key=f"subscription.ended_removal.{sub.id}.{cycle_id}.g{row.generation}",
     )
     session.flush()
     return "requested"
+
+
+def withdraw_removal(session: Session, subscription_id: UUID, at: datetime) -> bool:
+    """The provider read right before an automatic removal shows the service usable again
+    (renewed on the panel): the removal is withdrawn and the same service is the customer's
+    again. Nothing financial is written; the cycle stays recorded as cancelled."""
+    revocation = session.get(ServiceRevocation, subscription_id, with_for_update=True)
+    if revocation is None or not revocation.automatic or revocation.status != "pending":
+        return False
+    sub = session.get(Subscription, subscription_id, with_for_update=True)
+    assert sub is not None
+    session.delete(revocation)
+    session.flush()
+    restriction = session.get(SubscriptionRestriction, subscription_id)
+    if restriction is not None and restriction.reason == "ENDED_REMOVED":
+        session.delete(restriction)
+    for row in session.scalars(
+        select(ServiceEndCycle).where(
+            ServiceEndCycle.subscription_id == subscription_id,
+            ServiceEndCycle.removal_requested_at.is_not(None),
+            ServiceEndCycle.cancelled_at.is_(None),
+        )
+    ):
+        row.removal_requested_at = None
+        row.cancelled_at, row.cancel_reason = at, "available_on_panel"
+    session.add(
+        SubscriptionEvent(
+            subscription_id=sub.id,
+            state=sub.state,
+            effective_at=at,
+            evidence_ref="service_end_removal_withdrawn",
+        )
+    )
+    session.flush()
+    logger.info("Automatic removal of %s withdrawn: in use again on the panel", sub.id)
+    return True
 
 
 # ------------------------------------------------------------------------------ the round
@@ -344,6 +415,9 @@ class Round:
 
 
 def _open_cycles(session: Session, limit: int) -> list[ServiceEndCycle]:
+    """A bounded batch of open cycles, least recently checked first (never checked first):
+    every cycle gets its turn, and one that must wait (a blocked removal) never hides the
+    reminders or removals of the others."""
     return list(
         session.scalars(
             select(ServiceEndCycle)
@@ -351,11 +425,64 @@ def _open_cycles(session: Session, limit: int) -> list[ServiceEndCycle]:
                 ServiceEndCycle.cancelled_at.is_(None),
                 ServiceEndCycle.removal_requested_at.is_(None),
             )
-            .order_by(ServiceEndCycle.grace_from)
+            .order_by(ServiceEndCycle.checked_at.asc().nullsfirst(), ServiceEndCycle.grace_from)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
     )
+
+
+def _ended_on_panel(read: ProviderObservation, at: datetime) -> str | None:
+    """Why a provider read shows the service ended (`traffic`, `expiry`), else None."""
+    if read.state == "limited" or (
+        read.limit_bytes is not None and read.used_bytes >= read.limit_bytes
+    ):
+        return "traffic"
+    if read.state == "expired" or (read.expires_at is not None and read.expires_at <= at):
+        return "expiry"
+    return None
+
+
+def _reopen(session: Session, at: datetime, limit: int) -> int:
+    """A cycle cancelled because the panel had renewed it (`available_on_panel`) that a fresh
+    read now shows ended again starts a new end: the same policy, its own messages (a new
+    generation) and, after the retention, its own removal."""
+    count = 0
+    for row in session.scalars(
+        select(ServiceEndCycle)
+        .join(
+            Subscription,
+            and_(
+                Subscription.id == ServiceEndCycle.subscription_id,
+                Subscription.confirmed_term_id == ServiceEndCycle.cycle_id,
+            ),
+        )
+        .where(
+            ServiceEndCycle.cancel_reason == "available_on_panel",
+            ServiceEndCycle.cancelled_at.is_not(None),
+            Subscription.state.in_(("active", "expired")),
+            ~exists().where(SubscriptionRestriction.subscription_id == Subscription.id),
+            ~exists().where(ServiceRevocation.subscription_id == Subscription.id),
+        )
+        .order_by(ServiceEndCycle.cancelled_at)
+        .limit(limit)
+        .with_for_update(of=ServiceEndCycle, skip_locked=True)
+    ):
+        sub = session.get(Subscription, row.subscription_id)
+        assert sub is not None
+        read = _fresh_read(session, sub, at)
+        cause = _ended_on_panel(read, at) if read is not None else None
+        cancelled = row.cancelled_at
+        if read is None or cause is None or cancelled is None or read.observed_at <= cancelled:
+            continue
+        row.generation += 1
+        row.cause, row.ended_at, row.grace_from = cause, read.observed_at, read.observed_at
+        row.reminders_done, row.cancelled_at, row.cancel_reason = 0, None, None
+        row.checked_at = None
+        session.flush()
+        _remind(session, sub, row, config(session), at)
+        count += 1
+    return count
 
 
 def _backfill(session: Session, at: datetime, limit: int) -> int:
@@ -392,9 +519,21 @@ def _backfill(session: Session, at: datetime, limit: int) -> int:
     ):
         assert sub.confirmed_term_id is not None and sub.expiry_at is not None
         count += ended(session, sub, sub.confirmed_term_id, "expiry", sub.expiry_at, at=at)
+    # Only services whose current cycle has a verified zero-remaining read: services with
+    # traffic left never fill the batch and hide the exhausted ones.
+    zero_read = (
+        select(UsageSnapshot.id)
+        .join(SubscriptionTerm, SubscriptionTerm.id == Subscription.confirmed_term_id)
+        .where(
+            UsageSnapshot.subscription_id == Subscription.id,
+            UsageSnapshot.remaining_bytes == 0,
+            UsageSnapshot.observed_at >= SubscriptionTerm.effective_at,
+        )
+        .exists()
+    )
     exhausted = (
         select(Subscription)
-        .where(base, Subscription.sync_status == "fresh", Subscription.expiry_at > at)
+        .where(base, Subscription.sync_status == "fresh", Subscription.expiry_at > at, zero_read)
         .order_by(Subscription.id)
         .limit(limit)
     )
@@ -418,8 +557,9 @@ def run(engine: Any, *, limit: int = BATCH) -> Round:
     with Session(engine) as session, session.begin():
         at = _now(session)
         settings = config(session)
-        result.backfilled = _backfill(session, at, limit)
+        result.backfilled = _backfill(session, at, limit) + _reopen(session, at, limit)
         for row in _open_cycles(session, limit):
+            row.checked_at = at
             sub = session.get(Subscription, row.subscription_id)
             if sub is None:
                 continue
@@ -429,11 +569,17 @@ def run(engine: Any, *, limit: int = BATCH) -> Round:
                 row.cancelled_at, row.cancel_reason = at, "renewed_or_available"
                 result.cancelled += 1
                 continue
+            if _available_on_panel(session, sub, at):
+                row.cancelled_at, row.cancel_reason = at, "available_on_panel"
+                result.cancelled += 1
+                continue
             result.reminders += _remind(session, sub, row, settings, at)
             due = removal_at(row, settings)
-            if due is not None and at >= due and len(candidates) < REMOVALS_PER_RUN:
+            if due is not None and at >= due:
                 candidates.append((row.subscription_id, row.cycle_id))
     for subscription_id, cycle_id in candidates:
+        if result.removals >= REMOVALS_PER_RUN:
+            break  # the rest are due again on the next round
         with Session(engine) as session, session.begin():
             outcome = remove(session, subscription_id, cycle_id)
         if outcome == "requested":
@@ -456,8 +602,8 @@ def reminder_still_valid(
     row = session.get(ServiceEndCycle, (sub.id, cycle_id))
     if row is None or row.cancelled_at is not None or row.removal_requested_at is not None:
         return None
-    if sub.confirmed_term_id != cycle_id:
-        return None
+    if sub.confirmed_term_id != cycle_id or payload.get("generation", 0) != row.generation:
+        return None  # (a message of an earlier end of this cycle, before a panel renewal)
     at = _now(session)
     removal = removal_at(row, config(session))
     if at - due > STALE or (removal is not None and at >= removal):

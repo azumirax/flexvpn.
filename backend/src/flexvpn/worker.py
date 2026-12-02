@@ -263,8 +263,16 @@ def customer_operations() -> None:
     with _exclusive(engine, "customer") as acquired:
         if not acquired:
             return
-        with Session(engine) as session, session.begin():
-            expire_promotional_batch(session)
+        # Each step fails on its own: an expiry fault never stops broadcasts or reports.
+        try:
+            with Session(engine) as session, session.begin():
+                expire_promotional_batch(session)
+        except Exception as error:
+            logger.error(
+                "Promotional expiry failed exception_class=%s traceback=%s",
+                _class_name(error),
+                _safe_trace(error),
+            )
         for claim in claim_events(
             engine, limit=20, lease=timedelta(minutes=2), event_types=("broadcast.expand",)
         ):

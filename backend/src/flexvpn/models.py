@@ -4062,9 +4062,15 @@ class ServiceEndCycle(Base):
         CheckConstraint(
             "cancelled_at IS NULL OR removal_requested_at IS NULL", name="ck_service_end_final"
         ),
+        CheckConstraint("generation >= 0", name="ck_service_end_generation"),
         Index(
             "ix_service_end_open",
             "grace_from",
+            postgresql_where=text("cancelled_at IS NULL AND removal_requested_at IS NULL"),
+        ),
+        Index(
+            "ix_service_end_checked",
+            "checked_at",
             postgresql_where=text("cancelled_at IS NULL AND removal_requested_at IS NULL"),
         ),
     )
@@ -4080,3 +4086,7 @@ class ServiceEndCycle(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+    # The same cycle ended again after the panel had renewed it (its own messages and removal).
+    generation: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    # Last round that looked at this open cycle: rounds take the least recently checked first.
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
