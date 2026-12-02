@@ -60,7 +60,7 @@ from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.presentation import admin_heading, appearance
+from flexvpn.telegram_bot.presentation import Presentation, admin_heading, appearance
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
@@ -482,6 +482,7 @@ async def keyboard_menu(
     dispatcher: Dispatcher,
     event_update: Update,
     state: FSMContext,
+    presentation: Presentation | None = None,
 ) -> None:
     access = await asyncio.to_thread(bot_domain.quick_access, customer)
     if access is None:
@@ -493,7 +494,7 @@ async def keyboard_menu(
         discard_input(message)
         from flexvpn.telegram_bot.routers.common import show_dashboard
 
-        await show_dashboard(message, bot_domain, customer)
+        await show_dashboard(message, bot_domain, customer, presentation=presentation)
         return
     if message.text == WEB_ADMIN:
         opener = button("باز کردن پنل مدیریت وب", web_app_url=f"{bot_domain.config.admin_url}/")

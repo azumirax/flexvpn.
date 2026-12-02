@@ -631,6 +631,55 @@ def test_rich_from_a_photo_screen_replaces_and_retires_the_photo():
     home.answer.assert_not_awaited()
 
 
+def _home_photo() -> Photo:
+    stats = DashboardStats(12_505, 3, 12)
+    return Photo(("dashboard", DASHBOARD_VERSION, "rich-home", stats), lambda: b"PNG")
+
+
+def test_rich_home_is_one_message_with_the_table_first_and_the_image_below():
+    """Item 22: /start in Rich Mode is a real Rich message (Bot API 10.3): heading and table,
+    then the dashboard photo block; the uploaded photo's file ID is reused next time."""
+    from aiogram.types import BufferedInputFile, PhotoSize, RichBlockPhoto
+
+    start = message(photo=False)
+    sent = start.answer_rich.return_value
+    sent.rich_message = SimpleNamespace(
+        blocks=[
+            RichBlockPhoto(photo=[PhotoSize(file_id="F1", file_unique_id="U1", width=1, height=1)])
+        ]
+    )
+    image = _home_photo()
+    run(ui.rich_dashboard(start, _rich_screen(), image, None))
+    rich = start.answer_rich.await_args.args[0]
+    kinds = [block.type for block in rich.blocks]
+    assert kinds[:2] == ["heading", "table"] and kinds[-1] == "photo" and rich.is_rtl
+    assert isinstance(rich.blocks[-1].photo.media, BufferedInputFile)
+    start.answer_photo.assert_not_awaited()
+    again = message(photo=False)
+    run(ui.rich_dashboard(again, _rich_screen(), image, None))
+    assert again.answer_rich.await_args.args[0].blocks[-1].photo.media == "F1"
+
+
+def test_rejected_rich_home_falls_back_to_the_classic_photo_home(monkeypatch):
+    from flexvpn.telegram_bot.domain import DashboardView
+    from flexvpn.telegram_bot.routers import common
+
+    start = message(photo=False)
+    start.chat = SimpleNamespace(id=778)
+    start.answer_rich = AsyncMock(side_effect=bad("RICH_MESSAGE_INVALID"))
+    assert run(ui.rich_dashboard(start, _rich_screen(), _home_photo(), None)) is None
+    assert modes.blocked(778)
+    view = DashboardView(DashboardStats(12_505, 3, 12), False, False)
+    domain = SimpleNamespace(home_screen=lambda *a: (view, None, {}))
+    classic = AsyncMock()
+    monkeypatch.setattr(common, "rich_dashboard", AsyncMock(return_value=None))
+    monkeypatch.setattr(common, "dashboard_message", classic)
+    presentation = SimpleNamespace(rich=AsyncMock(return_value=True))
+    run(common.show_dashboard(start, domain, MagicMock(), presentation=presentation))
+    common.rich_dashboard.assert_awaited_once()
+    assert "کیف پول" in classic.await_args.kwargs["caption"]
+
+
 def test_account_screen_shows_grouped_statistics_without_a_mode_toggle(monkeypatch):
     from flexvpn.customer_wallet import AccountSummary
     from flexvpn.telegram_bot.routers import customer

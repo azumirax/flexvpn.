@@ -144,6 +144,13 @@ rows, top to bottom: «خرید سرویس» (full width, primary, `menu:buy`); 
 «امکانات بیشتر» (full width, `menu:more`). Two-column labels stay within 12 characters for a
 narrow iPhone.
 
+In Rich Mode Home is one Rich message (`sendRichMessage`, Bot API 10.3): the title, a table of
+wallet, active services and referrals, the note, then the dashboard image as the last block,
+under the text; the uploaded image's file ID is reused. When Telegram rejects Rich (or for
+classic chats) Home is the photo with its caption above it (`show_caption_above_media`).
+Telegram's own limits apply: caption 1,024 characters, rich message size and block rules of the
+Bot API; no client renders a table inside a photo caption.
+
 - «تست رایگان» is visible even when no TestOffer is available. Its screen lists available
   offers, or says the customer already received a test or that none is active now, with
   «خرید سرویس»; claiming still re-checks the TestOffer policy under the pipeline lock.

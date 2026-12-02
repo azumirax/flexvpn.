@@ -82,6 +82,7 @@ async def command_start(
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
     state: FSMContext | None = None,
+    presentation: p.Presentation | None = None,
 ) -> None:
     if state is not None:
         # A restart of the conversation must not leave a stale text prompt consuming input.
@@ -100,7 +101,7 @@ async def command_start(
     if not await ensure_current_membership(message, bot, bot_domain, customer):
         return
     first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
-    await show_dashboard(message, bot_domain, customer, first=first)
+    await show_dashboard(message, bot_domain, customer, first=first, presentation=presentation)
     # The processed /start is a transient input: the chat keeps only the Home screen.
     discard_input(message)
 
@@ -111,13 +112,14 @@ async def membership_recheck(
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     if not await ensure_current_membership(
         callback, bot, bot_domain, customer, alert=MEMBERSHIP_PENDING
     ):
         return
     first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
-    await show_dashboard(callback, bot_domain, customer, first=first)
+    await show_dashboard(callback, bot_domain, customer, first=first, presentation=presentation)
 
 
 @router.callback_query(F.data == "nav:home")
@@ -126,10 +128,11 @@ async def home(
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    await show_dashboard(callback, bot_domain, customer)
+    await show_dashboard(callback, bot_domain, customer, presentation=presentation)
 
 
 @router.callback_query(F.data == "maintenance:recheck")
@@ -138,11 +141,12 @@ async def maintenance_recheck(
     bot: Bot,
     customer: VerifiedCustomerPrincipal,
     bot_domain: BotDomain,
+    presentation: p.Presentation | None = None,
 ) -> None:
     # Reached only when the maintenance middleware lets the customer through again.
     if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
         return
-    await show_dashboard(callback, bot_domain, customer)
+    await show_dashboard(callback, bot_domain, customer, presentation=presentation)
 
 
 # Universal exit from any typed-input step (P5-X11). Registered in the first router, so a

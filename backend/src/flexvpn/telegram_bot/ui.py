@@ -16,6 +16,7 @@ import logging
 import weakref
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Hashable
+from dataclasses import dataclass
 from typing import Any
 
 from aiogram.exceptions import TelegramBadRequest, TelegramNotFound
@@ -25,6 +26,8 @@ from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
+    InputRichBlockPhoto,
+    InputRichMessage,
     Message,
     ReplyKeyboardRemove,
     WebAppInfo,
@@ -691,11 +694,67 @@ async def dashboard_message(
     sent = await _photo_message(
         event, BufferedInputFile(content, filename=image.filename), caption, reply_markup
     )
-    if isinstance(sent, Message) and sent.photo:
-        photos.file_ids.put(image.key, sent.photo[-1].file_id)
-        unique = getattr(sent.photo[-1], "file_unique_id", None)
+    if isinstance(sent, Message):
+        _cache_photo(image, sent.photo)
+    return sent
+
+
+def _cache_photo(image: Photo, sizes: object) -> None:
+    """Remember the Telegram file ID of an uploaded rendered image (largest size)."""
+    if isinstance(sizes, list) and sizes:
+        photos.file_ids.put(image.key, sizes[-1].file_id)
+        unique = getattr(sizes[-1], "file_unique_id", None)
         if isinstance(unique, str):
             photos.unique_ids.put(image.key, unique)
+
+
+@dataclass
+class _WithPhoto(Screen):
+    """A Rich screen whose last block is a photo: Home shows its table first, the image below."""
+
+    photo: str | BufferedInputFile | None = None
+
+    def rich(self) -> InputRichMessage:
+        message = super().rich()
+        if self.photo is not None and message.blocks is not None:
+            message.blocks.append(InputRichBlockPhoto(photo=InputMediaPhoto(media=self.photo)))
+        return message
+
+
+async def rich_dashboard(
+    event: Event, content: Screen, image: Photo, reply_markup: Markup
+) -> Message | bool | None:
+    """Home as one Rich message (Bot API 10.3 sendRichMessage): heading, table, then the dashboard
+    image. None when Telegram rejected Rich; the caller then shows the classic photo screen."""
+    file_id = photos.file_ids.get(image.key)
+    media = file_id or BufferedInputFile(
+        await asyncio.to_thread(photos.content, image), filename=image.filename
+    )
+    rich = _WithPhoto(list(content.blocks), media)
+    if not isinstance(event, CallbackQuery):
+        sent: Message | bool | None = await send_rich(event, rich, reply_markup)
+    else:
+        message = event.message
+        if not isinstance(message, Message) or _message_key(message) in _superseded:
+            await answer(event, OLD_SCREEN)
+            return False
+
+        async def update() -> Message | bool | None:
+            async with _lock(message):
+                if _message_key(message) in _superseded or not _claim(message, None):
+                    return False
+                result = await _rich_update(message, rich, reply_markup)
+                if result is not None:
+                    _remember(
+                        _chat_key(message), result if isinstance(result, Message) else message
+                    )
+                return result
+
+        sent = await _acknowledged(event, update)
+    if file_id is None and isinstance(sent, Message) and sent.rich_message is not None:
+        for block in sent.rich_message.blocks or []:
+            if getattr(block, "type", None) == "photo":
+                _cache_photo(image, getattr(block, "photo", None))
     return sent
 
 
