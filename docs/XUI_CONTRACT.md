@@ -71,8 +71,11 @@ Client JSON (from `Inbound.ShadowsocksSettings.Shadowsocks.toJson`, `web/assets/
 - `reset` = 0 (no panel auto-renewal; FlexVPN renews only after payment).
 
 Eligible destination (`_eligibility`): protocol `shadowsocks`, inbound enabled, method
-**`aes-256-gcm`** (owner decision; other legacy ciphers `method_not_approved`), TCP without TLS
-or `externalProxy`, no inbound-wide quota, expiry or `trafficReset`.
+**`aes-256-gcm`** (owner decision; other legacy ciphers `method_not_approved`), TCP without TLS,
+no inbound-wide quota, expiry or `trafficReset`. `externalProxy` is allowed: v2.8.11 deletes it
+before writing the Xray config (`web/service/xray.go`), so client writes, renewal, traffic and
+validity are unaffected; it only replaces address and port (and `security` per `forceTls`) in
+generated links.
 `2022-blake3-chacha20-poly1305` is single-user (one shared key) and refused; other
 **Shadowsocks-2022 methods are refused (`ss2022_restarts_xray`)** — see bugs. Identity of a
 destination: id + fingerprint (HMAC-SHA-256 of tag and method keyed by the inbound's random
@@ -104,7 +107,9 @@ inbound.
   HTTPS to a host name or public IP (no loopback, private, link-local or `localhost`), without
   credentials, query, fragment, `%`, `..` or unusual path characters; config = the single
   `ss://` line the panel generates, accepted only when its decoded `method:key` is this client's
-  and its port is the inbound's. Several lines, another client's key or an unknown format are
+  and its port is the inbound's, or with `externalProxy` one of its entries' ports (the panel
+  writes one line per entry, `sub/subService.go` `genShadowsocksLink`). Several lines, another
+  client's key or an unknown format are
   not delivered; the subscription link stays deliverable. Fetching it reads only the panel DB
   (`GetSubs`): no traffic, no validity start (lab: 3 fetches, still `on_hold`, 0 bytes).
 

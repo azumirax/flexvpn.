@@ -370,13 +370,31 @@ def _eligibility(inbound: _Inbound, settings: dict[str, Any]) -> str | None:
         return "stream_unreadable"
     if not isinstance(stream, dict) or stream.get("network") != "tcp":
         return "transport_not_supported"
-    if stream.get("security", "none") != "none" or stream.get("externalProxy"):
+    if stream.get("security", "none") != "none":
+        # External Proxy is allowed: v2.8.11 removes it before writing the Xray config
+        # (`xray.go`) and uses it only for the address and port in generated links.
         return "transport_not_supported"
     if inbound.total or inbound.expiryTime or inbound.trafficReset != "never":
         # Inbound-wide quota, expiry or periodic reset would cut or refill every client
         # outside FlexVPN's paid renewals.
         return "inbound_limit_or_reset"
     return None
+
+
+def _link_ports(inbound: _Inbound) -> frozenset[int]:
+    """Ports the panel writes into this inbound's ss:// links (`genShadowsocksLink`): each
+    External Proxy entry's port when the inbound has entries, otherwise the inbound's own."""
+    try:
+        proxies = json.loads(inbound.streamSettings).get("externalProxy")
+    except (ValueError, AttributeError):
+        proxies = None
+    if not isinstance(proxies, list) or not proxies:
+        return frozenset({inbound.port})
+    return frozenset(
+        p["port"]
+        for p in proxies
+        if isinstance(p, dict) and type(p.get("port")) is int and 0 < p["port"] <= 65535
+    )
 
 
 def _clients(settings: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1303,7 +1321,7 @@ class XuiAdapter:
         if address is None:
             return XuiLinks(None, None, problem, problem)
         expected = self._expected_userinfo(settings, client)
-        config, error = await self._fetch_config(url, address, expected, inbound.port)
+        config, error = await self._fetch_config(url, address, expected, _link_ports(inbound))
         return XuiLinks(SecretStr(url), config, None, error)
 
     async def _checked_address(self, url: str) -> tuple[str | None, str]:
@@ -1335,11 +1353,12 @@ class XuiAdapter:
         return f"{method}:{client['password']}"
 
     async def _fetch_config(
-        self, url: str, address: str, expected: str, port: int
+        self, url: str, address: str, expected: str, ports: frozenset[int]
     ) -> tuple[SecretStr | None, str | None]:
         """GET the subscription WITHOUT the panel cookie, connected to the checked `address`
         (TLS still verified for the announced host name); accept exactly one ss:// line whose
-        method and keys are this client's and whose port is the inbound's."""
+        method and keys are this client's and whose port is one the panel uses for this inbound
+        (its own, or its External Proxy ports)."""
         parsed = urlsplit(url)
         host = f"[{address}]" if ":" in address else address
         pinned = parsed._replace(netloc=f"{host}:{parsed.port or 443}").geturl()
@@ -1375,7 +1394,7 @@ class XuiAdapter:
             userinfo, _, _ = parsed.netloc.rpartition("@")
             raw = unquote(userinfo)
             decoded = base64.b64decode(raw + "=" * (-len(raw) % 4), validate=True).decode()
-            if decoded != expected or parsed.port != port or not parsed.hostname:
+            if decoded != expected or parsed.port not in ports or not parsed.hostname:
                 raise ValueError
         except (ValueError, binascii.Error, UnicodeDecodeError):
             return None, "config_mismatch"

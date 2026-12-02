@@ -199,7 +199,10 @@ class Panel:
                 if self.method.startswith("2022"):
                     secret = f"{self.method}:{SERVER_KEY}:{c['password']}"
                 b64 = base64.b64encode(secret.encode()).decode()
-                links.append(f"ss://{b64}@sub.example.test:21002?type=tcp#de-1-{c['email']}")
+                # v2.8.11 genShadowsocksLink: one line per External Proxy entry, else the inbound.
+                proxies = json.loads(str(self.inbound["streamSettings"])).get("externalProxy")
+                for ep in proxies or [{"dest": "sub.example.test", "port": 21002}]:
+                    links.append(f"ss://{b64}@{ep['dest']}:{ep['port']}?type=tcp#de-1-{c['email']}")
         return (
             httpx.Response(200, text="\n".join(links) + "\n")
             if links
@@ -507,8 +510,8 @@ def test_base64_subscription_and_disabled_or_unsafe_subscription_settings():
                 "streamSettings": json.dumps(
                     {
                         "network": "tcp",
-                        "security": "none",
-                        "externalProxy": [{"dest": "x", "port": 1}],
+                        "security": "tls",
+                        "externalProxy": [],
                     }
                 )
             },
@@ -519,6 +522,44 @@ def test_base64_subscription_and_disabled_or_unsafe_subscription_settings():
 def test_ineligible_destinations(change, reason):
     page = asyncio.run(adapter(Panel(**change)).list_inbounds())
     assert page.total == 1 and page.inbounds[0].ineligible == reason
+
+
+def _external_proxy(*entries: dict[str, object]) -> dict[str, object]:
+    stream = {"network": "tcp", "security": "none", "externalProxy": list(entries)}
+    return {"streamSettings": json.dumps(stream)}
+
+
+def test_external_proxy_inbound_is_sellable_and_its_config_is_delivered():
+    """External Proxy only changes the address and port in the panel's links (v2.8.11
+    `xray.go` drops it from the Xray config), so it neither blocks sales nor the config."""
+    entry = {"forceTls": "same", "dest": "edge.example.test", "port": 443, "remark": ""}
+    panel = Panel(**_external_proxy(entry))
+    a = adapter(panel)
+    assert asyncio.run(a.list_inbounds()).inbounds[0].ineligible is None
+    asyncio.run(create(a))
+    links = asyncio.run(a.links(3, fingerprint(), EMAIL, MARKER))
+    assert links.subscription is not None and links.config_error is None
+    assert links.config is not None
+    assert "@edge.example.test:443?" in links.config.get_secret_value()
+
+
+@pytest.mark.parametrize(
+    ("entries", "error"),
+    [
+        (  # several entries: several lines, none chosen for the customer
+            [{"dest": "a.example.test", "port": 443}, {"dest": "b.example.test", "port": 8443}],
+            "config_ambiguous",
+        ),
+        ([{"dest": "a.example.test", "port": "443"}], "config_mismatch"),  # no usable port
+    ],
+)
+def test_external_proxy_config_fails_closed(entries, error):
+    panel = Panel(**_external_proxy(*entries))
+    a = adapter(panel)
+    asyncio.run(create(a))
+    links = asyncio.run(a.links(3, fingerprint(), EMAIL, MARKER))
+    assert links.subscription is not None
+    assert links.config is None and links.config_error == error
 
 
 def test_ss2022_and_single_user_methods_are_not_sellable():
