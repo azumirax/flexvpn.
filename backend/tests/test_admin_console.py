@@ -385,3 +385,12 @@ def test_frontend_audit_actions_match_registered_actions() -> None:
         pytest.skip("web sources unavailable")
     block = source.read_text().split("AUDIT_ACTIONS")[1].split("];")[0]
     assert set(re.findall(r'"([a-z_.]+)"', block)) == {action.value for action in AuditAction}
+
+
+def test_audit_date_filters_use_tehran_days():
+    """Pre-sale review: «1 December» covers 00:00-24:00 Tehran time, not UTC."""
+    from datetime import date
+
+    from flexvpn.admin_console_api import day_start
+
+    assert day_start(date(2026, 12, 1)) == datetime(2026, 11, 30, 20, 30, tzinfo=UTC)

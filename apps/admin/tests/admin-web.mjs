@@ -496,7 +496,7 @@ assert.equal(isStale(new Date(Date.now() - 3 * 86400_000).toISOString()), true);
 
 // --- Permission copy covers the registry used by the role editor; unknown codes fall back.
 assert.ok(Object.keys(PERMISSION_LABELS).includes("users.read"));
-assert.equal(permissionLabel("subscriptions.manual_free"), "ساخت رایگان سرویس از ربات تلگرام");
+assert.equal(permissionLabel("subscriptions.manual_free"), "ساخت سرویس رایگان از ربات تلگرام");
 for (const code of ["orders.read", "resellers.read", "resellers.manage"]) assert.notEqual(permissionLabel(code), code);
 assert.match(errorMessage("reseller_price_above_list"), /قیمت نماینده/);
 assert.equal(permissionLabel("mystery.code"), "mystery.code");
@@ -618,6 +618,9 @@ assert.equal(isAllowedAdminCall("PUT", "business/report-settings"), false);
 // Phase 5-B3 helpers: chart geometry, comparisons, filters, export names and validation.
 {
   const b3 = await import("../lib/b3.ts");
+  // Pre-sale review: money cells are toman, so their header never says rial.
+  assert.equal(b3.columnLabel({ key: "p", label: "قیمت پیش از تخفیف (ریال)", kind: "money", labels: {} }), "قیمت پیش از تخفیف (تومان)");
+  assert.equal(b3.columnLabel({ key: "n", label: "تعداد (ریال)", kind: "int", labels: {} }), "تعداد (ریال)");
   assert.deepEqual(b3.bars([0, 50, 100], 120), [0, 60, 120]);
   assert.deepEqual(b3.bars([0, 0], 120), [0, 0]);
   const signed = b3.signedBars([30, -10, 0], 120);

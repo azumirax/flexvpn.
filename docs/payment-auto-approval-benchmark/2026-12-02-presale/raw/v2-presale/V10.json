@@ -1,0 +1,89 @@
+{
+ "id": "V10",
+ "group": "telemetry",
+ "title": "device disabled after ingest, before processing",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 20,
+   "amount": 500171,
+   "uplift": 170,
+   "base": 500001,
+   "destination": "739feb63-8ef0-4b1d-a9d6-695b04ac124b",
+   "deadline": 920.0,
+   "manual": false
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 120,
+   "sms": 125,
+   "event": "e1281312-ce10-4657-b3f1-b9163b8cfb80",
+   "processed": true,
+   "ms": 39.13,
+   "statements": 49,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "DEVICE_DISABLED"
+   ],
+   "processing": "REVIEW",
+   "links": 1,
+   "outcome": "REVIEW"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "cards": [
+  "739feb63-8ef0-4b1d-a9d6-695b04ac124b"
+ ],
+ "reconciliations": {},
+ "customers": {},
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 16.05,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "DEVICE_DISABLED",
+    "NO_SMS_ROUTE"
+   ]
+  }
+ },
+ "review_notices": {
+  "X": 1
+ },
+ "settlements": {
+  "X": 0
+ },
+ "wallet_cash": {},
+ "reconciled_counts": {
+  "pay-X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

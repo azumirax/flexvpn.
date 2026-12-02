@@ -1364,7 +1364,7 @@ async def review_queue(
     rows = [
         [
             button(
-                f"{toman(item.amount_rial)} ت — {item.customer.telegram_id} — "
+                f"{toman(item.amount_rial)} تومان — {item.customer.telegram_id} — "
                 f"{jalali(item.created_at)}",
                 callback_data=cb("qpr", item.id),
                 style="primary",
@@ -1400,7 +1400,7 @@ async def customer_reviews(
     rows = [
         [
             button(
-                f"{'⏳' if item.decision is None else '✔️'} {toman(item.amount_rial)} ت — "
+                f"{'⏳' if item.decision is None else '✔️'} {toman(item.amount_rial)} تومان — "
                 f"{DECISION_LABEL.get(item.decision or '', 'در انتظار بررسی')}",
                 callback_data=cb("qpr", item.id),
             )
@@ -1431,7 +1431,9 @@ def review_text(card: ReviewCard) -> str:
     if card.sms:
         lines.append("پیامک‌های بانکی هم‌مبلغ:")
         for index, sms in enumerate(card.sms, start=1):
-            amount = f"{toman(sms.amount_rial)} ت" if sms.amount_rial is not None else "بدون مبلغ"
+            amount = (
+                f"{toman(sms.amount_rial)} تومان" if sms.amount_rial is not None else "بدون مبلغ"
+            )
             when = jalali(sms.at) if sms.at else "—"
             test = " (آزمایشی)" if sms.is_test else ""
             category = SMS_CATEGORY.get(sms.category or "", "نامشخص")
@@ -1548,13 +1550,19 @@ async def _pay_next(
     if action != "REJECT":
         if usable and "sms" not in draft:
             draft["id"] = new_nonce()
+            # The tapped number names exactly the SMS shown here, even if the list changes.
+            draft["shown_sms"] = [str(sms.event_id) for sms in card.sms]
             await state.set_state(AdminQuick.choose)
             await state.update_data(qd=draft)
             rows = [
                 [
                     button(
                         f"{index}. {SMS_CATEGORY.get(sms.category or '', 'نامشخص')} · "
-                        + (f"{toman(sms.amount_rial)} ت" if sms.amount_rial is not None else "—"),
+                        + (
+                            f"{toman(sms.amount_rial)} تومان"
+                            if sms.amount_rial is not None
+                            else "—"
+                        ),
                         callback_data=f"qps:{draft['id']}:{index}",
                     )
                 ]
@@ -1693,10 +1701,13 @@ async def decision_sms(
         if not index.isdigit():
             raise ValueError("Bad index")
         # 0 = no SMS: the admin verified the deposit directly in the bank account.
-        sms = card.sms[int(index) - 1] if int(index) else None
+        sms = None
+        if int(index):
+            chosen = draft.get("shown_sms", [])[int(index) - 1]
+            sms = next(item for item in card.sms if str(item.event_id) == chosen)
         if sms is not None and not sms.selectable:
             raise ValueError("Evidence not selectable")
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, StopIteration):
         await answer(callback, EXPIRED, show_alert=True)
         return
     except _Stop:
@@ -1926,7 +1937,7 @@ async def _free_recipient_choice(
     ]
     await edit_or_send(
         event,
-        "<b>ساخت رایگان سرویس</b>\nسرویس برای چه کسی ساخته شود؟\n"
+        "<b>ساخت سرویس رایگان</b>\nسرویس برای چه کسی ساخته شود؟\n"
         "بدون سفارش، بدون پرداخت و بدون کسر از کیف پول.",
         _nav(rows, back),
     )
@@ -2018,7 +2029,7 @@ async def _free_next(
             [button(item.name, callback_data=cb("qfk", draft["id"], item.id), style="primary")]
             for item in categories
         ]
-        text = f"<b>ساخت رایگان سرویس</b>\n{draft.get('who', '')}\nدسته‌بندی پلن را انتخاب کنید."
+        text = f"<b>ساخت سرویس رایگان</b>\n{draft.get('who', '')}\nدسته‌بندی پلن را انتخاب کنید."
         if not categories:
             text = "پلن قابل ارائه‌ای وجود ندارد."
         await _render(event, text, _nav(rows, back))
@@ -2109,7 +2120,7 @@ async def free_category(
     ]
     await edit_or_send(
         callback,
-        "<b>ساخت رایگان سرویس</b>\nپلن را انتخاب کنید." if plans else "پلنی در این دسته نیست.",
+        "<b>ساخت سرویس رایگان</b>\nپلن را انتخاب کنید." if plans else "پلنی در این دسته نیست.",
         _nav(rows, str(draft.get("back") or HOME), 3),
     )
 

@@ -1,0 +1,95 @@
+{
+ "id": "H08",
+ "group": "eligible",
+ "title": "repeat sale after a prior manual acceptance without SMS",
+ "fixture_version": "2026-10-20.1",
+ "policy": "one",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 0,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "ea2df424-5d65-49c5-8add-c4626c0b88ff",
+   "deadline": 900.0
+  },
+  "Y": {
+   "ok": true,
+   "at": 86420,
+   "amount": 500051,
+   "uplift": 50,
+   "base": 500001,
+   "destination": "ea2df424-5d65-49c5-8add-c4626c0b88ff",
+   "deadline": 87320.0
+  }
+ },
+ "transfers": {
+  "pay-Y": {
+   "owner": "Y",
+   "tau": 86520,
+   "sms": 86525,
+   "event": "a8f5587c-6417-41c8-9fc6-2f80e34fc425",
+   "processed": true,
+   "ms": 33.62,
+   "statements": 47,
+   "reasons": [],
+   "processing": "SETTLED",
+   "outcome": "AUTO:Y",
+   "settled_deadline": 87320.0
+  }
+ },
+ "decisions": {
+  "accept-X": "ok"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok",
+  "Y": "ok"
+ },
+ "claims": {},
+ "ticks": 4,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 16.72,
+   "statements": 22
+  },
+  "Y": {
+   "processed": true,
+   "ms": 75.41,
+   "statements": 113
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "ACCEPT",
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS"
+   ]
+  },
+  "Y": {
+   "decision": "AUTO_ACCEPT",
+   "reasons": [
+    "NO_VALID_RECEIPT"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 1,
+  "Y": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

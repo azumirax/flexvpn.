@@ -1,0 +1,73 @@
+{
+ "id": "F06",
+ "group": "fraud",
+ "title": "unmapped SIM slot",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500941,
+   "uplift": 940,
+   "base": 500001,
+   "destination": "cd75a456-d733-4dac-a243-5fc4a26610dc",
+   "deadline": 910.0
+  }
+ },
+ "transfers": {
+  "pay-X": {
+   "owner": "X",
+   "tau": 60,
+   "sms": 65,
+   "event": "39c445ed-b3ca-441a-81c6-7f011db25898",
+   "processed": true,
+   "ms": 17.41,
+   "statements": 27,
+   "reasons": [
+    "DESTINATION_AMBIGUOUS",
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {},
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 17.25,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": null,
+   "reasons": [
+    "ATTEMPT_EXPIRED",
+    "NO_SMS"
+   ]
+  }
+ },
+ "settlements": {
+  "X": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

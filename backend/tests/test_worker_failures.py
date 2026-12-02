@@ -361,3 +361,25 @@ def test_a_promotional_expiry_fault_never_stops_broadcasts(
     logged = all_log_text(caplog)
     assert "Promotional expiry failed" in logged
     assert SECRET_TEXT not in logged and SECRET_PARAM not in logged
+
+
+def test_a_payment_maintenance_fault_never_stops_bank_sms_processing(
+    engine, setup, data, sms_setup, monkeypatch, caplog
+):
+    """Pre-sale review: a fault in the periodic payment maintenance (e.g. one overdue attempt)
+    is logged without its text and the queued bank SMS are still processed."""
+    _, view = new_attempt(engine, data, monkeypatch)
+    submit(engine, setup, data, view)
+    event_id = deliver(
+        engine, setup, sms_setup, body=body(view.expected_amount_rial), process=False
+    )
+    use_worker(monkeypatch, engine, setup.files.storage.root)
+    monkeypatch.setattr(payment_matching, "maintenance", lambda session: sensitive_failure())
+    caplog.set_level(logging.WARNING)
+    worker.payment_operations.run()
+    with Session(engine) as s:
+        assert job(s, "sms.process", event_id).status == "completed"
+        assert s.get(SmsProcessing, event_id).outcome == "SETTLED"
+    logged = all_log_text(caplog)
+    assert "Payment maintenance failed" in logged
+    assert SECRET_TEXT not in logged and SECRET_PARAM not in logged

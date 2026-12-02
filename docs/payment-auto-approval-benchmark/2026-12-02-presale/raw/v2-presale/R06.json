@@ -1,0 +1,59 @@
+{
+ "id": "R06",
+ "group": "reconcile",
+ "title": "test-sender credit cannot be reconciled",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {},
+ "transfers": {
+  "test": {
+   "owner": null,
+   "tau": 60,
+   "sms": 65,
+   "event": "710d9963-d940-4204-8dfb-b8dc2bd5a5bc",
+   "processed": true,
+   "ms": 21.99,
+   "statements": 27,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "WOULD_REJECT",
+   "links": 0,
+   "outcome": "WOULD_REJECT"
+  }
+ },
+ "decisions": {
+  "rec": "conflict:test_evidence"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 0,
+ "cards": [
+  "a4de3549-c40c-4799-b95e-fb9a8867b814"
+ ],
+ "reconciliations": {},
+ "customers": {
+  "U": "7f204d4f-8c1f-4019-8ece-9a0518034e6c"
+ },
+ "stuck_jobs": 0,
+ "settlements": {},
+ "wallet_cash": {
+  "U": 0
+ },
+ "reconciled_counts": {
+  "test": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

@@ -185,3 +185,102 @@ def test_provider_mutation_modes_default_to_automatic() -> None:
 
     assert mutation_mode(None) == mutation_mode("auto") == "automatic"
     assert mutation_mode("0").startswith("STOPPED") and mutation_mode("1") == "always on"
+
+
+def _update_fixture(instance, monkeypatch, *, state="enabled", build=None):
+    release(instance, with_ops=False)
+    compose = FakeCompose(instance, ["worker", "api", "bot"])
+    switched: list[str] = []
+
+    def switch(inst, runner, commit, describe):
+        switched.append(commit)
+        release(inst, with_ops=commit == "b" * 40)
+
+    availability: list[bool] = []
+    healthy = health.Health()
+    healthy.add("containers", True, "ok")
+    monkeypatch.setattr(update, "_switch_code", switch)
+    monkeypatch.setattr(update, "_maintenance_state", lambda c: state)
+    monkeypatch.setattr(
+        install, "set_bot_availability", lambda c, *, open_to_customers: availability.append(open_to_customers) or True
+    )
+    monkeypatch.setattr(update, "activity", lambda c: {})
+    monkeypatch.setattr(update.system, "disk_free", lambda path: (10 * 1024**4, 0))
+    monkeypatch.setattr(update.health, "collect", lambda *a, **k: healthy)
+    monkeypatch.setattr(update.health, "wait_ready", lambda *a, **k: healthy)
+    monkeypatch.setattr(update.health, "wait_bot", lambda *a, **k: (True, "ok"))
+    monkeypatch.setattr(install, "build_images", build or (lambda *a, **k: None))
+    monkeypatch.setattr(install, "install_manager", lambda *a, **k: None)
+    monkeypatch.setattr(update.proxy, "ensure_access", lambda *a, **k: None)
+    monkeypatch.setattr(update.backup, "create", lambda *a, **k: SimpleNamespace(id="pre"))
+    monkeypatch.setattr(update.cleanup, "after_update", lambda *a, **k: None)
+    monkeypatch.setattr(instance, "save", lambda: None)
+    return compose, switched, availability
+
+
+PLAN = UpdatePlan("a" * 40, Target("b" * 40, "v9.9.9", "release"), "")
+
+
+def test_an_interrupted_build_switches_the_code_back_and_reopens(instance, ui, monkeypatch) -> None:
+    """Pre-sale review: Ctrl+C or a lost SSH session during the build must not leave the target
+    checked out (a retry would say "Already up to date" and later start it unbacked)."""
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    compose, switched, availability = _update_fixture(instance, monkeypatch, build=interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True)
+    assert switched == ["b" * 40, "a" * 40]
+    assert availability == [False, True]  # closed for the update, reopened as it was
+
+
+def test_a_failed_stop_restarts_the_previous_version(instance, ui, monkeypatch) -> None:
+    compose, switched, availability = _update_fixture(instance, monkeypatch)
+    original = compose.run
+
+    def run(*args, **kwargs):
+        if args and args[0] == "stop":
+            raise update.CommandError(["docker", "compose", "stop"], 1, "timeout")
+        return original(*args, **kwargs)
+
+    compose.run = run
+    assert update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True) == 1
+    assert switched == ["b" * 40, "a" * 40]
+    assert ("start", "worker", "api", "bot") in compose.calls
+    assert availability == [False, True]
+
+
+def test_an_unknown_bot_state_is_never_reopened_by_an_update(instance, ui, monkeypatch) -> None:
+    """Pre-sale review: the owner's maintenance (e.g. after a restore) is kept when its state
+    could not be read."""
+    compose, _, availability = _update_fixture(instance, monkeypatch, state="unknown")
+    assert update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True) == 0
+    assert availability == [False]  # closed for the update, never reopened
+
+
+def test_the_pre_restore_copy_is_taken_with_the_writers_stopped(instance, ui, monkeypatch) -> None:
+    """Pre-sale review: nothing can be written between the safety copy and the restore; a failed
+    copy restarts what was running and restores nothing."""
+    from flexvpn_ops import backup
+
+    release(instance, with_ops=True)
+    compose = FakeCompose(instance, ["worker", "api"])
+    order: list[str] = []
+    original = compose.run
+
+    def run(*args, **kwargs):
+        if args and args[0] == "stop":
+            order.append("stop")
+        return original(*args, **kwargs)
+
+    def create(*args, **kwargs):
+        order.append(f"copy writers_stopped={kwargs['writers_stopped']}")
+        raise backup.BackupError("disk full")
+
+    compose.run = run
+    monkeypatch.setattr(backup, "create", create)
+    with pytest.raises(backup.BackupError):
+        backup.restore(instance, compose, SimpleNamespace(), ui, SimpleNamespace(meta={}))
+    assert order == ["stop", "copy writers_stopped=True"]
+    assert ("start", "worker", "api") in compose.calls

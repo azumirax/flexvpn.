@@ -219,8 +219,15 @@ def payment_operations() -> None:
     with _exclusive(engine, "payment") as acquired:
         if not acquired:
             return
-        with Session(engine) as session, session.begin():
-            maintenance(session)
+        try:  # a maintenance fault never stops the bank SMS and receipt work below
+            with Session(engine) as session, session.begin():
+                maintenance(session)
+        except Exception as error:
+            logger.error(
+                "Payment maintenance failed exception_class=%s traceback=%s",
+                _class_name(error),
+                _safe_trace(error),
+            )
         claims = claim_events(
             engine,
             limit=50,

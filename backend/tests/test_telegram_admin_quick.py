@@ -1022,3 +1022,35 @@ def test_recipient_lookup_keeps_only_a_free_service_draft(monkeypatch):
     free = {"kind": "free", "product": str(uuid4()), "id": "abcdef"}
     assert asyncio.run(lookup_after(free)) == free
     assert asyncio.run(lookup_after({"kind": "cash", "amount": 10, "id": "abcdef"})) is None
+
+
+def test_the_tapped_sms_number_names_the_sms_that_was_shown(monkeypatch):
+    """Pre-sale review: the review's SMS list is re-read on the tap; a new or reordered linked
+    SMS never changes which single-use credit the admin chose."""
+    from uuid import uuid4
+
+    shown_a, shown_b = uuid4(), uuid4()
+
+    def sms(event_id):
+        return SimpleNamespace(event_id=event_id, selectable=True)
+
+    review_id = uuid4()
+    reread = SimpleNamespace(sms=[sms(uuid4()), sms(shown_b), sms(shown_a)])  # changed order
+    domain = SimpleNamespace(review_card=lambda actor, rid: reread)
+    chosen = {}
+
+    async def next_step(event, state, card, draft):
+        chosen.update(draft)
+
+    monkeypatch.setattr(quick, "_pay_next", next_step)
+    state = fsm(300_099)
+    draft = {
+        "id": "abc123",
+        "kind": "pay",
+        "review": str(review_id),
+        "action": "ACCEPT",
+        "shown_sms": [str(shown_a), str(shown_b)],
+    }
+    asyncio.run(state.update_data(qd=draft))
+    _run_handler(quick.decision_sms, cbq(f"qps:{draft['id']}:1"), None, domain, state)
+    assert chosen["sms"] == str(shown_a)

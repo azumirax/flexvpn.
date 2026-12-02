@@ -404,12 +404,18 @@ def restore(
     takes over its domains, owner and bot, which the restored configuration volume contains.
     """
     identity = identity_of(snapshot) if adopt_identity else {}
-    pre = create(instance, compose, runner, ui, kind="pre-restore", writers_stopped=False)
     stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     retained = f"flexvpn_before_restore_{stamp}"
     ui.info("Stopping this instance's application services ...")
     running = compose.running() or [name for name in compose.writers() if name != "bot"]
     compose.run("stop", *compose.writers(), timeout=300)
+    # The safety copy is taken with nothing writing, so a receipt uploaded meanwhile is never
+    # lost between the copy and the restore.
+    try:
+        pre = create(instance, compose, runner, ui, kind="pre-restore", writers_stopped=True)
+    except BaseException:
+        compose.start(running, check=False)
+        raise
     _admin_sql(
         compose,
         "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'flexvpn' AND pid <> pg_backend_pid()",

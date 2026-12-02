@@ -581,6 +581,9 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         compose.run("config", "--quiet", timeout=120)
         # Releases before the ops service read the provider settings in the worker.
         restart = tuple(dict.fromkeys(n if compose.defines(n) else "worker" for n in restart))
+        if not instance.settings.get("start_bot", True):
+            # A bot the operator stopped stays stopped (e.g. while it runs on another server).
+            restart = tuple(name for name in restart if name != "bot")
         ui.info(f"Applying: recreate {', '.join(restart)}")
         compose.run("up", "-d", "--no-deps", "--wait", "--wait-timeout", "300", *restart, timeout=900)
         if action == "set-ports":

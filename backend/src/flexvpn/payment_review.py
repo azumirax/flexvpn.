@@ -138,6 +138,7 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         .join(ReviewSmsEvidence, ReviewSmsEvidence.event_id == SmsEvent.id)
         .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
         .where(ReviewSmsEvidence.review_id == review.id)
+        .order_by(SmsEvent.received_at, SmsEvent.id)  # a stable numbering for the admin
     ):
         linked.add(event.id)
         consumed = session.get(SmsEvidenceConsumption, event.id) is not None

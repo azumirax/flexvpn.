@@ -1,6 +1,7 @@
 """Single deterministic parser/matcher; uncertain evidence remains reviewable."""
 
 import json
+import logging
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -39,6 +40,8 @@ from flexvpn.storage import FileService
 BANK_MINUTE = timedelta(seconds=60)
 # A bank minute starting this long after the SMS reached us contradicts causality (bad clock).
 CLOCK_SKEW = timedelta(seconds=120)
+
+logger = logging.getLogger(__name__)
 
 
 def notify(
@@ -515,7 +518,20 @@ def evaluate(
             if review
             else None
         )
-        if not timing and payment and payment.amount_rial == result.amount_rial and review:
+        # An SMS the deciding admin documented as another transfer (it was linked to the review
+        # when the payment was accepted without SMS) stays free for its real payer.
+        disowned = bool(
+            review
+            and review.override_reason
+            and session.get(ReviewSmsEvidence, (review.id, event.id)) is not None
+        )
+        if (
+            not timing
+            and not disowned
+            and payment
+            and payment.amount_rial == result.amount_rial
+            and review
+        ):
             session.add(SmsEvidenceConsumption(event_id=event.id, payment_id=payment.id))
             if session.get(ReviewSmsEvidence, (review.id, event.id)) is None:
                 session.add(ReviewSmsEvidence(review_id=review.id, event_id=event.id))
@@ -729,14 +745,24 @@ def maintenance(session: Session) -> None:
     for attempt in attempts:
         from flexvpn.payment_settlement import lock_order, lock_topup
 
-        if attempt.topup_id is not None:
-            owner = lock_topup(session, attempt.topup_id).user_id
-        else:
-            assert attempt.order_id is not None
-            owner = lock_order(session, attempt.order_id).purchaser_user_id
-        session.refresh(attempt, with_for_update=True)
-        _close(session, attempt, owner, "expired")
-        reevaluate_attempt(session, attempt.id)
+        attempt_id = attempt.id
+        try:
+            # One attempt's fault rolls back only its own work: the others still expire.
+            with session.begin_nested():
+                if attempt.topup_id is not None:
+                    owner = lock_topup(session, attempt.topup_id).user_id
+                else:
+                    assert attempt.order_id is not None
+                    owner = lock_order(session, attempt.order_id).purchaser_user_id
+                session.refresh(attempt, with_for_update=True)
+                _close(session, attempt, owner, "expired")
+                reevaluate_attempt(session, attempt.id)
+        except Exception as error:  # noqa: BLE001 - only the class is logged, never its text
+            logger.error(
+                "Expiring payment attempt %s failed exception_class=%s",
+                attempt_id,
+                type(error).__name__,
+            )
     from flexvpn.customer_wallet import expire_abandoned_topups
     from flexvpn.orders import prune_checkout_offers
 
