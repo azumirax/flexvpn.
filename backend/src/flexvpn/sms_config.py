@@ -228,6 +228,30 @@ def save_device(
     return row.id
 
 
+def set_bank_sms_format(
+    session: Session,
+    actor: AuthenticatedAdmin,
+    bank_id: UUID,
+    *,
+    parser_key: str,
+    profile: StructuredProfile | None = None,
+) -> None:
+    """Adding or replacing a card names its bank's SMS structure (owner decision 2026-12-02).
+    A bank without one gets it in SHADOW (a new parser never starts in AUTO); the same one is a
+    no-op; a different one is refused, so a card never silently changes how earlier payments
+    of that bank are read. The structure itself is changed only in the parser settings."""
+    row = session.get(BankParser, bank_id)
+    wanted = StructuredProfile.model_validate(profile).model_dump() if profile else None
+    if row is None or row.archived_at is not None:
+        configure_parser(
+            session, actor, bank_id, parser_key=parser_key, mode="SHADOW", profile=profile
+        )
+    elif row.parser_key != parser_key or row.profile != wanted:
+        from flexvpn.admin_directory import ManagementError
+
+        raise ManagementError("sms_format_conflict")
+
+
 def configure_parser(
     session: Session,
     actor: AuthenticatedAdmin,

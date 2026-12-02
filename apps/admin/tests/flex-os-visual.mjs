@@ -100,7 +100,7 @@ const routes = (role, url) => {
   }
   if (path.startsWith("orders/")) return ORDER_DETAIL;
   if (path === "services") return page(q.get("state") ? SERVICES.filter((s) => s.state === q.get("state")) : SERVICES);
-  if (path.startsWith("services/")) return { ...SERVICES[0], provider_name: "PasarGuard-DE", group_name: "Germany — Frankfurt (پیش‌فرض)", duration_days: 30, duration_seconds: 2_592_000, sync_status: "fresh", last_synced_at: iso(5), remaining_bytes: 40e9, usage_observed_at: iso(5), can_disable: true, can_enable: false };
+  if (path.startsWith("services/")) return { ...SERVICES[0], provider_name: "PasarGuard-DE", group_name: "Germany — Frankfurt (پیش‌فرض)", duration_days: 30, duration_seconds: 2_592_000, sync_status: "fresh", last_synced_at: iso(5), remaining_bytes: 40e9, usage_observed_at: iso(5), can_disable: true, can_enable: false, history: [{ kind: "activated", label: "اولین اتصال", at: iso(60) }, { kind: "paid", label: "پرداخت", at: iso(90) }] };
   if (path === "payments/reviews") return page(q.get("state") === "decided" ? [] : REVIEW_LIST);
   if (path.startsWith("payments/reviews/")) return REVIEW;
   if (path.startsWith("wallets/") && path !== "wallets/resolve") return { customer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), cash: { posted_rial: 5_000_000, held_rial: 0, available_rial: 5_000_000 }, promotional: { posted_rial: 120_000, held_rial: 20_000, available_rial: 100_000 }, holds: [], events: [] };

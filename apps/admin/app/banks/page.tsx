@@ -90,8 +90,10 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
   const [recipient, setRecipient] = useState("");
   const [number, setNumber] = useState("");
   const [priority, setPriority] = useState("0");
+  // Owner decision 2026-12-02: a card names its bank's SMS structure when the bank has none.
+  const [format, setFormat] = useState("");
   const [confirm, setConfirm] = useState(false);
-  useDirtyGuard({ recipient, number, priority });
+  useDirtyGuard({ recipient, number, priority, format });
   const [clean, numberProblem] = cardNumber(number);
   const numberOk = numberProblem === null;
   const order = nonNegativeInt(priority, 10_000);
@@ -100,6 +102,7 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
     if (!valid) return;
     const result = await action.run("POST", "/api/admin/payments/destinations", {
       bank_id: bank.id, kind: "card", recipient_name: recipient.trim(), number: clean, priority: order,
+      sms_format: !bank.parser && format ? { parser_key: format } : null,
     });
     if (result.ok) {
       setNumber("");
@@ -125,6 +128,22 @@ function DestinationForm({ bank, onDone, onCancel }: { bank: BankRow; onDone: ()
         <Field label="اولویت" help={{ title: "اولویت", text: "عدد کمتر زودتر برای پرداخت انتخاب می‌شود." }}>
           <input dir="ltr" inputMode="numeric" value={priority} onChange={(e) => setPriority(e.target.value)} />
         </Field>
+        {bank.parser ? (
+          <Field label="قالب پیامک بانک">
+            <input value={label(PARSER_KEYS, bank.parser.parser_key)} disabled />
+          </Field>
+        ) : (
+          <Field
+            label="قالب پیامک بانک"
+            help={{ title: "قالب پیامک بانک", text: "قالب پیامک واریز این بانک. ابتدا در حالت آزمایشی ذخیره می‌شود و پرداختی را خودکار تأیید نمی‌کند تا آن را از بخش «قالب‌ها و فرستنده‌ها» فعال کنید. قالب ساخت‌یافته را از همان بخش بسازید." }}
+          >
+            <select value={format} onChange={(e) => setFormat(e.target.value)}>
+              <option value="">بعداً تنظیم می‌کنم</option>
+              <option value="mellat">{PARSER_KEYS.mellat}</option>
+              <option value="tejarat">{PARSER_KEYS.tejarat}</option>
+            </select>
+          </Field>
+        )}
       </div>
       {number && numberProblem ? <Notice tone="warn">{numberProblem}</Notice> : null}
       <div className="form-actions">

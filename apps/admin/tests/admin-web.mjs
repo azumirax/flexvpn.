@@ -489,6 +489,7 @@ assert.equal(customerQuery({ ...EMPTY_CUSTOMER_FILTERS, telegram: "12a" }), null
 assert.equal(customerQuery({ ...EMPTY_CUSTOMER_FILTERS, username: "a b" }), null);
 assert.equal(serviceQuery({ telegram: "", state: "active", kind: "paid", page: 3 }), "page=3&page_size=25&state=active&kind=paid");
 assert.equal(serviceQuery({ telegram: "", state: "evil", kind: "", page: 1 }), null);
+assert.equal(serviceQuery({ telegram: "٤٥٦", state: "", kind: "", page: 1 }), "page=1&page_size=25&telegram_id=456"); // Arabic digits, item 14
 assert.equal(label(SERVICE_STATES, "on_hold"), "در انتظار اولین اتصال");
 assert.equal(isStale(null), true);
 assert.equal(isStale(new Date().toISOString()), false);

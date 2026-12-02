@@ -9,15 +9,11 @@ import { Badge, ConfirmDialog, Field, LoadGate, Notice, PageHeader } from "../ui
 import { brandProblem, PROFILE_FIELDS, type BrandForm, type BrandView, type ProfileField } from "../../lib/brand";
 import { NEUTRAL_BRAND } from "../../lib/internal-name";
 import { dateTime } from "../../lib/format";
+import { errorMessage } from "../../lib/permissions";
 
 const SYNC_STATUS: Record<string, string> = { succeeded: "اعمال و تأیید شد", partial: "بخشی اعمال شد", failed: "اعمال نشد" };
-const SYNC_ERRORS: Record<string, string> = {
-  "telegram.flood": "تلگرام موقتاً محدود کرده است؛ چند دقیقه بعد دوباره تلاش کنید.",
-  "telegram.rejected": "تلگرام مقدار را نپذیرفت (طول یا قالب).",
-  "telegram.unauthorized": "توکن ربات معتبر نیست.",
-  "telegram.unreachable": "ارتباط با تلگرام برقرار نشد.",
-  "telegram.failed": "خطای تلگرام.",
-};
+// Stored per-field codes ("telegram.flood") share the API's Persian reasons ("telegram_flood").
+const syncError = (code: string) => errorMessage(code.replace("telegram.", "telegram_"), "تلگرام درخواست را انجام نداد؛ چند دقیقه بعد دوباره تلاش کنید.");
 
 function formOf(view: BrandView): BrandForm {
   return { name: view.name, latinWordmark: view.latin_wordmark, description: view.description, shortDescription: view.short_description };
@@ -140,7 +136,7 @@ export default function Branding() {
                     const item = value as { verified?: boolean; remote?: string | null; error?: string };
                     return (
                       <span key={field} className={item.verified ? undefined : "muted"}>
-                        {PROFILE_FIELDS[field as ProfileField] ?? field}: {item.verified ? "تأیید شد" : item.error ? (SYNC_ERRORS[item.error] ?? item.error) : "با مقدار درخواستی یکی نیست"}
+                        {PROFILE_FIELDS[field as ProfileField] ?? field}: {item.verified ? "تأیید شد" : item.error ? syncError(item.error) : "با مقدار درخواستی یکی نیست"}
                         {item.remote !== undefined && item.remote !== null ? <> — مقدار فعلی تلگرام: <bdi>{item.remote || "خالی"}</bdi></> : null}
                       </span>
                     );

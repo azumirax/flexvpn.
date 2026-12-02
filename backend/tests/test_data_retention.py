@@ -286,10 +286,7 @@ def test_expired_payment_sessions_go_but_each_attempt_keeps_its_first(
         _, payment = attempt(session, data)
         for name, minutes in ages.items():
             issued = issue_payment_session(
-                session,
-                verified(bootstrap_config, 111, query_id=f"q-{name}"),
-                payment.public_token,
-                lifetime_seconds=600,
+                session, verified(bootstrap_config, 111, query_id=f"q-{name}"), payment.public_token
             )
             stored = session.get(CustomerPaymentSession, issued.principal.session_id)
             stored.expires_at = NOW - timedelta(minutes=minutes)
@@ -302,3 +299,36 @@ def test_expired_payment_sessions_go_but_each_attempt_keeps_its_first(
     # the first session is the attempt's proof that the card and amount were shown
     # (payments.unpaid_engaged); the recent one is still inside initData's age + 30 minutes
     assert left == {ids["first"], ids["recent"]}
+
+
+def test_old_unreferenced_files_are_removed_and_receipts_and_card_details_stay(
+    engine, setup, data, db_clock
+):
+    """Owner decision 2026-12-02: a private file nothing refers to (an upload whose transaction
+    failed) goes after a week; a receipt, a card's details or anything referenced stays, and a
+    recent unreferenced file may still be in process."""
+    import io
+
+    from test_payments import attempt, submit
+
+    from flexvpn.models import BankDestination, PaymentReceipt, StoredFile
+
+    db_clock.freeze()
+    old_orphan = setup.files.store(io.BytesIO(b"left behind"), content_type="text/plain")
+    with Session(engine) as session, session.begin():
+        _, view = attempt(session, data)
+    submit(engine, setup, data, view)
+    with Session(engine) as session:
+        receipt = session.scalar(select(PaymentReceipt.file_id))
+        details = session.scalar(select(BankDestination.details_file_id))
+    # A week has not passed: the unreferenced file may still be in process.
+    assert data_retention.run(engine, files=setup.files).files_deleted == 0
+    db_clock.advance(8 * 24 * 3600)
+    assert data_retention.run(engine, dry_run=True, files=setup.files).files_deleted == 1
+    assert data_retention.run(engine, files=setup.files).files_deleted == 1
+    with Session(engine) as session:
+        status = dict(session.execute(select(StoredFile.id, StoredFile.status)).tuples().all())
+    assert status[old_orphan] == "deleted"
+    assert status[receipt] == status[details] == "stored"
+    assert setup.files.exists(receipt)
+    assert data_retention.run(engine, files=setup.files).files_deleted == 0

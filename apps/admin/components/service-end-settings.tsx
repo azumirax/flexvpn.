@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import { StickyActions, useUnsavedGuard } from "./studio";
 import { useToast } from "./toast";
 import { HelpTip, LoadGate, Notice } from "./ui";
+import { nonNegativeInt } from "../lib/money";
 import {
   BUTTON_TEXT_MAX,
   hoursLabel,
@@ -47,7 +48,7 @@ function toDraft(settings: ServiceEndSettings): Draft {
 }
 
 function fromDraft(draft: Draft): ServiceEndSettings | null {
-  const number = (text: string) => (/^\d{1,4}$/.test(text.trim()) ? Number(text.trim()) : Number.NaN);
+  const number = (text: string) => nonNegativeInt(text, 9999) ?? Number.NaN;
   const reminders = draft.slots.map((slot) => number(slot.value) * (slot.unit === "day" ? 24 : 1));
   const days = number(draft.days);
   if (!Number.isFinite(days) || reminders.some((hours) => !Number.isFinite(hours))) return null;

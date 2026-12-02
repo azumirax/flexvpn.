@@ -9,7 +9,16 @@ from zoneinfo import ZoneInfo
 import jdatetime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩يك٬،", "01234567890123456789یک,,")
+_EASTERN = "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
+ASCII_DIGITS = str.maketrans(_EASTERN, "0123456789" * 2)
+DIGITS = str.maketrans(_EASTERN + "يك٬،", "0123456789" * 2 + "یک,,")
+
+
+def ascii_digits(text: str) -> str:
+    """The one conversion of Persian and Arabic digits to ASCII for every numeric input."""
+    return text.translate(ASCII_DIGITS)
+
+
 NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)"
 TOKENS = {
     "account": r"[0-9]{6,34}",
@@ -58,7 +67,7 @@ class Interpretation(BaseModel):
     parser_version: int
     bank_identity: str
     sender: str
-    category: Literal["CREDIT", "DEBIT", "PURCHASE", "OTP", "UNKNOWN"] = "UNKNOWN"
+    category: Literal["CREDIT", "DEBIT", "PURCHASE", "OTP", "BALANCE", "UNKNOWN"] = "UNKNOWN"
     reason: str = "UNSUPPORTED_SMS_FORMAT"
     amount_rial: int | None = None
     unit_provenance: str | None = None
@@ -67,6 +76,33 @@ class Interpretation(BaseModel):
     bank_local: str | None = None
     bank_reference: str | None = None
     channel: str | None = None
+
+
+# A message that is plainly not a deposit (checked in this order: a one-time password often names
+# a purchase). It never settles anything and is not counted as a changed bank format.
+NON_CREDIT = (
+    ("OTP", ("رمز", "کد تایید", "کد تأیید")),
+    ("PURCHASE", ("خرید",)),
+    ("DEBIT", ("برداشت",)),
+)
+
+
+def _non_credit(body: str) -> str | None:
+    text = normalize(body)
+    for category, words in NON_CREDIT:
+        if any(word in text for word in words):
+            return category
+    # A deposit wording that no longer matches the template stays UNKNOWN (a format change).
+    if "واریز" not in text and any(word in text for word in ("مانده", "موجودی")):
+        return "BALANCE"
+    return None
+
+
+def _not_credit(result: Interpretation, body: str) -> Interpretation:
+    category = _non_credit(body)
+    if category is None:
+        return result
+    return result.model_copy(update={"category": category, "reason": "NOT_A_CREDIT"})
 
 
 def _timestamp(date: str, time: str) -> datetime:
@@ -116,7 +152,7 @@ def parse(
         return result
     match = re.fullmatch(pattern, normalize(body))
     if match is None:
-        return result
+        return _not_credit(result, body)
     fields = match.groupdict()
     try:
         amount = int(fields["amount"].replace(",", "")) * (10 if unit == "TOMAN" else 1)

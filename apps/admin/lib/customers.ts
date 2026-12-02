@@ -1,4 +1,5 @@
 // Customer list/query helpers shared by screens and tests (no framework imports).
+import { normalizeDigits } from "./money.ts";
 
 export interface Customer {
   user_id: string;
@@ -18,15 +19,11 @@ export interface CustomerFilters {
 
 export const EMPTY_CUSTOMER_FILTERS: CustomerFilters = { telegram: "", username: "", status: "", page: 1 };
 
-const PERSIAN_DIGITS = /[۰-۹٠-٩]/g;
-function asciiDigits(value: string): string {
-  return value.replace(PERSIAN_DIGITS, (digit) => String("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩".indexOf(digit) % 10)).trim();
-}
 
 // Returns null when a filter value is malformed, so no request is sent for it.
 export function customerQuery(filters: CustomerFilters): string | null {
   const query = new URLSearchParams({ page: String(Math.max(1, Math.trunc(filters.page) || 1)), page_size: "25" });
-  const telegram = asciiDigits(filters.telegram);
+  const telegram = normalizeDigits(filters.telegram);
   if (telegram) {
     if (!/^\d{1,18}$/.test(telegram)) return null;
     query.set("telegram_id", telegram);

@@ -43,6 +43,7 @@ from flexvpn.models import (
     UsageSnapshot,
 )
 from flexvpn.service_labels import shown_label
+from flexvpn.service_lifecycle import TIMELINE_LABELS, milestones
 
 router = APIRouter(prefix="/admin", tags=["admin management"])
 UNRESOLVED = ("pending", "running", "uncertain")
@@ -289,6 +290,12 @@ class ServicePage(BaseModel):
     total: int
 
 
+class ServiceMilestone(BaseModel):
+    kind: str
+    label: str
+    at: datetime
+
+
 class ServiceDetail(ServiceSummary):
     provider_name: str
     group_name: str
@@ -300,6 +307,8 @@ class ServiceDetail(ServiceSummary):
     usage_observed_at: datetime | None
     can_disable: bool
     can_enable: bool
+    # The same latest milestones as the customer's bot, newest first (owner decision 2026-12-02).
+    history: list[ServiceMilestone]
 
 
 def _service_query(scope_filter: ColumnElement[bool]) -> Select[Any]:
@@ -454,6 +463,10 @@ def service_detail(subscription_id: UUID, session: Database, actor: CurrentAdmin
         usage_observed_at=usage[1] if usage else None,
         can_disable=settled and sub.state in {"on_hold", "active", "expired", "error"},
         can_enable=settled and sub.state == "disabled",
+        history=[
+            ServiceMilestone(kind=kind, label=TIMELINE_LABELS.get(kind, kind), at=at)
+            for kind, at in milestones(session, sub)
+        ],
     )
 
 

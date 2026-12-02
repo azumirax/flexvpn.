@@ -39,7 +39,7 @@ export const REVIEW_REASONS: Record<string, string> = {
   MANUAL_MODE: "حالت بررسی دستی",
   MULTIPLE_CANDIDATES: "چند سفارش هم‌زمان با همین مبلغ",
   NO_CANDIDATE: "سفارش هم‌خوان پیدا نشد",
-  NO_SMS: "پیامک واریز دریافت نشد؛ واریز را مستقیم در حساب بانکی بررسی کنید",
+  NO_SMS: "پیامک واریز با این مبلغ شناسایی نشد",
   NO_VALID_RECEIPT: "رسید به‌موقع ارسال نشده است",
   ORDER_CLOSED: "سفارش بسته شده بود",
   PARSER_DRIFT: "الگوی خواندن پیامک معلق است",
@@ -67,7 +67,7 @@ export const SMS_OUTCOMES: Record<string, string> = {
   WOULD_MATCH: "آزمایشی: تطبیق می‌شد", WOULD_REVIEW: "آزمایشی: بررسی می‌شد", WOULD_REJECT: "آزمایشی: رد می‌شد",
 };
 export const SMS_CATEGORY: Record<string, string> = {
-  CREDIT: "واریز", DEBIT: "برداشت", PURCHASE: "خرید", OTP: "رمز پویا", UNKNOWN: "نامشخص",
+  CREDIT: "واریز", DEBIT: "برداشت", PURCHASE: "خرید", OTP: "رمز پویا", BALANCE: "اعلام موجودی", UNKNOWN: "نامشخص",
 };
 export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "متصل", STALE: "اتصال مشکوک", OFFLINE: "قطع استنباطی", DISABLED: "غیرفعال" };
 export const PARSER_MODE: Record<string, string> = { OFF: "خاموش", SHADOW: "آزمایشی (بدون اثر)", AUTO: "خودکار", MANUAL: "دستی" };

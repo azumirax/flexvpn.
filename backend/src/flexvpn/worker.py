@@ -182,11 +182,16 @@ def backup_operations() -> None:
 def data_retention() -> None:
     """One bounded retention round (one instance at a time; a busy service waits a round)."""
     from flexvpn import data_retention as retention
+    from flexvpn.storage import FileService, LocalPrivateStorage
 
     engine = _engine()
     with _exclusive(engine, "retention") as acquired:
         if acquired:
-            retention.run(engine, init_data_max_age=settings.telegram_init_data_max_age_seconds)
+            retention.run(
+                engine,
+                init_data_max_age=settings.telegram_init_data_max_age_seconds,
+                files=FileService(engine, LocalPrivateStorage(settings.private_storage_root)),
+            )
 
 
 @app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]

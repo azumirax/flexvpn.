@@ -134,7 +134,10 @@ def test_timeline_is_customer_safe(engine, phase_data):
     with Session(engine) as s:
         items = service_lifecycle.timeline(s, phase_data.actor, phase_data.first_service)
     kinds = [kind for kind, _ in items]
-    assert kinds[0] == "created" and {"provisioned", "activated"} <= set(kinds)
+    # Owner decision 2026-12-02: the latest 10, newest first.
+    assert kinds[-1] == "created" and {"provisioned", "activated"} <= set(kinds)
+    assert [at for _, at in items] == sorted((at for _, at in items), reverse=True)
+    assert len(items) <= service_lifecycle.HISTORY_LIMIT
     assert all(kind in service_lifecycle.TIMELINE_LABELS for kind in kinds)
     rendered = repr(items)
     assert "account-" not in rendered and "fx_" not in rendered

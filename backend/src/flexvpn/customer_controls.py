@@ -23,6 +23,7 @@ from flexvpn.admin_sessions import (
     require_admin_scope,
 )
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer, require_verified_user
 from flexvpn.ledger import LineInput, create_entry, post_entry, read_entry, reverse_entry
@@ -421,6 +422,7 @@ def list_balances(
         .order_by(User.id)
     )
     if search:
+        search = ascii_digits(search.strip())
         query = query.where(
             (TelegramIdentity.username.ilike(f"%{search[:64]}%"))
             | (

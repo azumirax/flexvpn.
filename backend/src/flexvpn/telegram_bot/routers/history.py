@@ -32,6 +32,7 @@ from flexvpn.telegram_bot.callbacks import pack_uuid, unpack_uuid
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import jalali, jalali_date
 from flexvpn.telegram_bot.navigation import Navigation
+from flexvpn.telegram_bot.routers.common import payment_support_button
 from flexvpn.telegram_bot.ui import add_navigation, answer, button, edit_or_send, keyboard
 from flexvpn.telegram_bot.ui import money_toman as toman
 
@@ -357,7 +358,7 @@ async def _detail(
         else ("tk-cat:payment" if detail.state not in {"delivered", "paid"} else None)
     )
     if support is not None:
-        rows.append([button("پشتیبانی پرداخت", callback_data=support, icon="support")])
+        rows.append([await payment_support_button(bot_domain, customer, support)])
     rows.append(
         [button("بررسی دوباره وضعیت", callback_data=cb(prefix, detail.id, context), icon="renew")]
     )

@@ -71,10 +71,12 @@ SECRET_KEYS = (
     "XUI_PASSWORD",
 )
 # Values the environment file may hold; anything else is rejected when it is read back.
+# Retired keys are skipped when read and dropped on the next write (the payment page session
+# now ends with the payment deadline, so its separate length setting is gone).
+RETIRED_ENV_KEYS = ("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS",)
 ENV_KEYS = (
     "FLEXVPN_DB_PASSWORD",
     "FLEXVPN_PROVIDER_MUTATIONS_ENABLED",
-    "FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS",
     "FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN",
     "FLEXVPN_BACKUP_TELEGRAM_CHAT_ID",
     *(name for origin, key, _ in PASARGUARD_SLOTS.values() for name in (origin, key)),
@@ -313,13 +315,6 @@ def https_port(value: str | int) -> int:
     return int(text)
 
 
-def session_lifetime(value: str | int) -> int:
-    text = str(value).strip()
-    if not text.isdigit() or not 60 <= int(text) <= 900:
-        raise ValueError("Use a number of seconds between 60 and 900.")
-    return int(text)
-
-
 def base_dir(value: str) -> Path:
     text = value.strip()
     path = Path(text)
@@ -364,6 +359,8 @@ def parse_env(text: str) -> dict[str, str]:
         if not line or line.startswith("#"):
             continue
         key, separator, value = line.partition("=")
+        if separator and key in RETIRED_ENV_KEYS:
+            continue
         if not separator or key not in ENV_KEYS or not ENV_VALUE.fullmatch(value):
             raise ValueError(f"Unexpected content on line {number} of the environment file")
         values[key] = value
@@ -480,7 +477,6 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
         provider_env |= {name: "${" + name + "}" for name in XUI_SLOT[:3]}
     has_ops = compose_defines(instance.app_dir, "ops")
     mutations = {"FLEXVPN_PROVIDER_MUTATIONS_ENABLED": "${FLEXVPN_PROVIDER_MUTATIONS_ENABLED:-auto}"}
-    lifetime = env_values.get("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS") or "600"
     per_service: dict[str, dict[str, str]] = {
         "migrate": {},
         "setup": {},
@@ -490,7 +486,6 @@ def render_override(instance: Instance, env_values: dict[str, str]) -> str:
             # that the SMS webhook requires. Nothing else can reach the loopback-only port.
             "FORWARDED_ALLOW_IPS": ",".join(["127.0.0.1", "::1", *settings.get("proxy_trust", [])]),
             "FLEXVPN_ADMIN_SESSION_ORIGINS": json.dumps([settings["admin_origin"]]),
-            "FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS": lifetime,
             **backup_env,
             **provider_env,
         },

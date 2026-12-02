@@ -48,9 +48,6 @@ def test_unicode_normalization(key, body, digits, comma):
 @pytest.mark.parametrize(
     "change",
     [
-        lambda s: s.replace("واریز", "برداشت"),
-        lambda s: s.replace("واریز", "خرید"),
-        lambda s: s.replace("واریز", "رمز"),
         lambda s: "\n".join(s.splitlines()[1:]),
         lambda s: s + "\nextra",
         lambda s: s.replace("/07/08", "/13/08"),
@@ -87,3 +84,30 @@ def test_version_and_structured_parser_are_bounded():
 @pytest.mark.parametrize("value", ["0", "-100", "1.5", "9223372036854775808"])
 def test_money_invalid(value):
     assert parse("mellat", 1, MELLAT.replace("10,000,000", value), "x").category == "UNKNOWN"
+
+
+@pytest.mark.parametrize(
+    "body,category",
+    [
+        ("برداشت 1,200,000\nحساب 0000123456789\nمانده 9,000,000", "DEBIT"),
+        ("خرید 450,000 ریال از پایانه\nمانده 9,000,000", "PURCHASE"),
+        ("رمز پویا خرید: 123456\nمعتبر تا 2 دقیقه", "OTP"),
+        ("موجودی حساب 0000123456789: 9,000,000 ریال", "BALANCE"),
+        ("حساب0000123456789\nواریز 10,000,000 تغییر قالب\nمانده 1", "UNKNOWN"),
+    ],
+)
+def test_non_deposit_sms_is_named_not_counted_as_format_change(body, category):
+    """A debit, purchase, one-time password or balance message is not a changed deposit format
+    (no parser drift); a deposit wording the template no longer reads stays UNKNOWN."""
+    result = parse("mellat", 1, body, "Bank Mellat")
+    assert result.category == category and result.amount_rial is None
+
+
+@pytest.mark.parametrize("key,body", [("mellat", MELLAT), ("tejarat", TEJARAT)])
+@pytest.mark.parametrize(
+    "word,category", [("برداشت", "DEBIT"), ("خرید", "PURCHASE"), ("رمز", "OTP")]
+)
+def test_debit_purchase_and_password_never_infer_money(key, body, word, category):
+    result = parse(key, 1, body.replace("واریز", word), "sender")
+    assert result.category == category and result.amount_rial is None
+    assert result.reason == "NOT_A_CREDIT"

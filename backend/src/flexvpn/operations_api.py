@@ -21,6 +21,7 @@ from flexvpn import sms_config
 from flexvpn.access import CustomerScope, PermissionCode, PermissionDenied, effective_access
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_management_api import Database
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.models import (
     OutboxEvent,
     PaidFulfillment,
@@ -265,7 +266,6 @@ class SearchResult(BaseModel):
     hits: list[SearchHit]
 
 
-_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _USERNAME = re.compile(r"^@?[A-Za-z][A-Za-z0-9_]{2,31}$")
 
@@ -370,7 +370,7 @@ def search(
         raise PermissionDenied("Search permission required")
     users = access.scopes.get(PermissionCode.USERS_READ)
     services = access.scopes.get(PermissionCode.SUBSCRIPTIONS_READ)
-    text = " ".join(q.translate(_DIGITS).split())
+    text = " ".join(ascii_digits(q).split())
     hits: list[SearchHit] = []
 
     if _UUID.match(text):

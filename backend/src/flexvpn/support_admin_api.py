@@ -25,6 +25,7 @@ from flexvpn import support
 from flexvpn.access import CustomerScope, PermissionCode, PermissionDenied, permission_scope
 from flexvpn.admin_auth import AdminDatabase, CurrentAdmin
 from flexvpn.admin_sessions import AuthenticatedAdmin, AuthenticationRequired
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.customer_admin_api import Key
 from flexvpn.idempotency import (
     IdempotencyConflict,
@@ -260,14 +261,13 @@ def _queue(queue: Queue, admin_id: UUID) -> list[ColumnElement[bool]]:
     return where
 
 
-_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _USERNAME = re.compile(r"^@?[A-Za-z][A-Za-z0-9_]{2,31}$")
 
 
 def _search(raw: str) -> ColumnElement[bool]:
     """Exact lookups only (ticket number/ID, customer Telegram ID/username); no text scans."""
-    text = raw.strip().translate(_DIGITS).lstrip("#")
+    text = ascii_digits(raw.strip()).lstrip("#")
     if _UUID.match(text):
         target = UUID(text)
         return (SupportTicket.id == target) | (SupportTicket.user_id == target)

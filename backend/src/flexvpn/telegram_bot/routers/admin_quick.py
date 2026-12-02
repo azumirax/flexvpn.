@@ -37,6 +37,7 @@ from aiogram.types import (
 
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_sessions import AuthenticationRequired
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
 from flexvpn.identity import VerifiedCustomerPrincipal
@@ -181,6 +182,7 @@ SMS_CATEGORY = {
     "DEBIT": "برداشت",
     "PURCHASE": "خرید",
     "OTP": "رمز پویا",
+    "BALANCE": "اعلام موجودی",
     "UNKNOWN": "نامشخص",
 }
 SIGNALS = {
@@ -325,8 +327,7 @@ def _count(value: int, capped: bool = False) -> str:
 
 
 def _digits(text: str) -> str:
-    table = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-    return re.sub(r"[\s,،٬_]|تومان", "", text.translate(table))
+    return re.sub(r"[\s,،٬_]|تومان", "", ascii_digits(text))
 
 
 def _icon(

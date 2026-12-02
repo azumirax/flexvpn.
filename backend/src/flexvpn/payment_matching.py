@@ -24,6 +24,7 @@ from flexvpn.models import (
     ServiceOrder,
     SmsDestinationMapping,
     SmsDevice,
+    SmsDismissal,
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
@@ -370,6 +371,8 @@ def evaluate(
     if claim is not None:
         result.outcome = "SETTLED" if claim.payment_id else "RECONCILED"
         return
+    if session.get(SmsDismissal, event.id) is not None:
+        return  # removed by an admin: never evidence again
     parser = session.get(BankParser, event.bank_id) if event.bank_id else None
     sender = session.scalar(
         select(SmsSender).where(SmsSender.identity == sender_identity(event.sender or ""))
@@ -698,7 +701,8 @@ def reevaluate_attempt(session: Session, attempt_id: UUID) -> None:
             # Only once the window (and a timely receipt's SMS grace) is over, and only if no
             # credit of this amount reached this card at all; matched-but-blocked SMS carry
             # their own reasons.
-            if not _credit_seen(session, attempt, current):
+            # With automatic approval off no SMS was expected, so it is not named as missing.
+            if "MANUAL_MODE" not in reasons and not _credit_seen(session, attempt, current):
                 reasons.append("NO_SMS")
         # Late means a late claim or late-receipt path, never merely a later expiry.
         if _late_evidence(session, attempt):

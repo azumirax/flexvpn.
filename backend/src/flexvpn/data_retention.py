@@ -19,7 +19,13 @@ advisory lock), in small batches so locks, WAL and autovacuum stay bounded:
   minutes have passed after their expiry (their initData can no longer authenticate anyway),
   except the first session of each payment attempt: payment attribution treats a session as
   proof that the customer saw the card and amount (`payments.unpaid_engaged`);
-- X-UI client keys kept for a retry (`xui_pending_identities`) of settled operations.
+- X-UI client keys kept for a retry (`xui_pending_identities`) of settled operations;
+- private files nothing refers to (owner decision 2026-12-02), e.g. a card's details or an
+  upload whose transaction then failed: only after `ORPHAN_FILE_AGE`, so nothing still being
+  processed is touched. Every reference to `stored_files` is a foreign key (receipts, SMS,
+  card details, keys, media, ticket attachments), so a referenced file, and with it every
+  receipt and financial record, always stays; the `protect_payment_files` trigger refuses
+  payment evidence again.
 
 `python -m flexvpn.data_retention --dry-run` prints what one round would remove.
 """
@@ -38,6 +44,8 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.engine import Connection, Engine
 
+from flexvpn.storage import FileService, LocalPrivateStorage
+
 logger = logging.getLogger(__name__)
 
 SERVICES_PER_ROUND = 200
@@ -47,6 +55,8 @@ SESSION_MARGIN = timedelta(minutes=30)
 BACKUP_HOLD = timedelta(days=30)
 ZERO = "00000000-0000-0000-0000-000000000000"
 PAUSE_SECONDS = 0.05  # between services: lets WAL writers and autovacuum keep up
+ORPHAN_FILE_AGE = timedelta(days=7)
+FILE_BATCH = 200
 
 
 def _mutex(subscription_id: Any) -> int:
@@ -63,6 +73,7 @@ class Result:
     services: int = 0
     services_busy: int = 0
     sessions_deleted: int = 0
+    files_deleted: int = 0
     backlog_allowed: bool = False
     backlog_cleared: bool = False
     dry_run: bool = False
@@ -193,7 +204,39 @@ def _sessions(connection: Connection, max_age_seconds: int, dry_run: bool) -> in
         ).rowcount
 
 
-def run(engine: Engine, *, dry_run: bool = False, init_data_max_age: int = 300) -> Result:
+def _orphan_files(connection: Connection) -> list[UUID]:
+    """Stored files older than `ORPHAN_FILE_AGE` that no foreign key refers to."""
+    with connection.begin():
+        references = connection.execute(
+            text(
+                "SELECT c.conrelid::regclass::text, a.attname FROM pg_constraint c "
+                "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+                "WHERE c.contype = 'f' AND c.confrelid = 'stored_files'::regclass ORDER BY 1, 2"
+            )
+        ).all()
+        unused = " ".join(
+            f'AND NOT EXISTS (SELECT 1 FROM {table} r WHERE r."{column}" = f.id)'
+            for table, column in references
+        )
+        return list(
+            connection.scalars(
+                text(
+                    "SELECT f.id FROM stored_files f WHERE f.status = 'stored' "
+                    f"AND f.created_at < clock_timestamp() - :age {unused} "
+                    "ORDER BY f.created_at LIMIT :limit"
+                ),
+                {"age": ORPHAN_FILE_AGE, "limit": FILE_BATCH},
+            )
+        )
+
+
+def run(
+    engine: Engine,
+    *,
+    dry_run: bool = False,
+    init_data_max_age: int = 300,
+    files: FileService | None = None,
+) -> Result:
     result = Result(dry_run=dry_run)
     with engine.connect() as connection:
         with connection.begin():
@@ -234,6 +277,17 @@ def run(engine: Engine, *, dry_run: bool = False, init_data_max_age: int = 300) 
             if not dry_run:
                 time.sleep(PAUSE_SECONDS)
         result.sessions_deleted = _sessions(connection, init_data_max_age, dry_run)
+        orphans = _orphan_files(connection) if dry_run or files is not None else []
+        result.files_deleted = len(orphans)
+        if files is not None and not dry_run:
+            for file_id in orphans:
+                try:
+                    files.delete(file_id)  # tombstone first; a later round resumes a failure
+                except Exception as error:  # noqa: BLE001 - one file never stops the round
+                    result.files_deleted -= 1
+                    logger.warning(
+                        "Orphan file %s kept exception_class=%s", file_id, type(error).__name__
+                    )
         if not dry_run:
             # Issue #101: an X-UI client key kept for a retry is never needed once its operation
             # is settled (normally deleted right then; this also covers refunded operations).
@@ -284,7 +338,12 @@ def run(engine: Engine, *, dry_run: bool = False, init_data_max_age: int = 300) 
                 ),
                 {"result": json.dumps({**asdict(result), "cursor": cursor})},
             )
-    if result.usage_deleted or result.observations_deleted or result.sessions_deleted:
+    if (
+        result.usage_deleted
+        or result.observations_deleted
+        or result.sessions_deleted
+        or result.files_deleted
+    ):
         logger.info("History retention removed %s", json.dumps(asdict(result)))
     return result
 
@@ -304,6 +363,7 @@ def main() -> None:
             engine,
             dry_run=args.dry_run,
             init_data_max_age=settings.telegram_init_data_max_age_seconds,
+            files=FileService(engine, LocalPrivateStorage(settings.private_storage_root)),
         )
     finally:
         engine.dispose()

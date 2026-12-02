@@ -19,6 +19,8 @@
   a paid order's redemption because the code was disabled, its window ended or the customer
   made another purchase meanwhile. Usage limits stay checked there, since reserved shares
   already count toward them.
+- `sms_dismissals`: an admin may remove SMS without any financial or review link from the
+  Admin lists (append-only; the SMS row itself stays, so duplicates are still recognised).
 Downgrade restores the empty table and the permission keys, not the withdrawn grants.
 """
 
@@ -94,9 +96,25 @@ def upgrade() -> None:
     )
     op.drop_index("ix_customer_assignment_admin", table_name="customer_assignments")
     op.drop_table("customer_assignments")
+    op.create_table(
+        "sms_dismissals",
+        sa.Column("event_id", sa.Uuid(), sa.ForeignKey("sms_events.id"), primary_key=True),
+        sa.Column("actor_admin_id", sa.Uuid(), sa.ForeignKey("admins.id"), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("clock_timestamp()"),
+            nullable=False,
+        ),
+    )
+    op.execute(
+        "CREATE TRIGGER immutable_sms_dismissals BEFORE UPDATE OR DELETE ON sms_dismissals"
+        " FOR EACH ROW EXECUTE FUNCTION flexvpn_reject_audit_mutation()"
+    )
 
 
 def downgrade() -> None:
+    op.drop_table("sms_dismissals")
     op.create_table(
         "customer_assignments",
         sa.Column("user_id", sa.Uuid(), sa.ForeignKey("users.id"), primary_key=True),

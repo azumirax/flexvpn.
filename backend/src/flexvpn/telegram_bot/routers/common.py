@@ -26,6 +26,23 @@ from flexvpn.telegram_bot.ui import (
 )
 
 Event = Message | CallbackQuery
+
+
+async def payment_support_button(
+    bot_domain: BotDomain, customer: VerifiedCustomerPrincipal, fallback: str = "tk-cat:payment"
+) -> InlineKeyboardButton:
+    """«پشتیبانی پرداخت» (owner decision 2026-12-02): opens the support account set in the
+    Admin's support settings directly, so it works in maintenance too; without one, the payment
+    ticket (`fallback`, also allowed in maintenance)."""
+    try:
+        url = (await asyncio.to_thread(bot_domain.support, customer)).contact_url
+    except (LookupError, PermissionError, ValueError):
+        url = None
+    if url:
+        return button("پشتیبانی پرداخت", url=str(url), style="primary", icon="support")
+    return button("پشتیبانی پرداخت", callback_data=fallback, style="primary", icon="support")
+
+
 MAIN_MENU_EMOJI_KEYS = (
     "buy",
     "service",

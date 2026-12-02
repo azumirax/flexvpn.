@@ -2374,6 +2374,19 @@ class SmsCreditNote(Base):
     )
 
 
+class SmsDismissal(Base):
+    """An SMS an admin removed from the Admin lists (owner decision 2026-12-02). The SMS itself
+    stays stored, so a gateway retry is still recognised as a duplicate; once dismissed it is
+    never evaluated again. Only SMS with no financial or review link can be dismissed."""
+
+    __tablename__ = "sms_dismissals"
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class DiscountCode(Base):
     __tablename__ = "discount_codes"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

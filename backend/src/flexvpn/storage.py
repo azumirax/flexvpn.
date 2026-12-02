@@ -2,8 +2,9 @@
 
 Business modules must authorize callers before using file IDs. A key is never a
 capability. Filesystem work owns separate short metadata transactions, never a
-financial/domain transaction. A crash may leave an unreferenced complete blob;
-there is deliberately no unsafe automatic orphan/retention policy.
+financial/domain transaction. A record nothing refers to (its transaction failed) is
+removed after a week by `data_retention`; a crash between saving the bytes and their record
+may still leave an unrecorded blob, which is never removed automatically.
 """
 
 import hashlib
@@ -169,7 +170,7 @@ class FileService:
         blob = self.storage.save(source)
         # On ambiguous commit failure retain the complete private blob. Deleting it
         # could leave committed metadata pointing at missing bytes. No record exists
-        # until save succeeds; orphan cleanup requires a future deliberate policy.
+        # until save succeeds; `data_retention` removes records nothing refers to.
         with Session(self.engine) as session, session.begin():
             record = StoredFile(
                 storage_key=blob.key,

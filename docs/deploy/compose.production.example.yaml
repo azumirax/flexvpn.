@@ -31,7 +31,6 @@ services:
       <<: *production-backend-env
       # The exact HTTPS origin of the admin Mini App (the admin_url given to the setup wizard).
       FLEXVPN_ADMIN_SESSION_ORIGINS: '["${FLEXVPN_ADMIN_ORIGIN:?set FLEXVPN_ADMIN_ORIGIN}"]'
-      FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS: ${FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS:-600}
       FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN: ${FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN:-}
       FLEXVPN_BACKUP_TELEGRAM_CHAT_ID: ${FLEXVPN_BACKUP_TELEGRAM_CHAT_ID:-}
       # Loopback plus this project's network gateway (DEPLOYMENT_MANUAL.md §4) so proxied SMS

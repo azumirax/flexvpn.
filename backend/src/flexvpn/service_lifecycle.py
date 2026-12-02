@@ -189,14 +189,23 @@ TIMELINE_LABELS = {
 }
 
 
+HISTORY_LIMIT = 10
+
+
 def timeline(
-    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID, *, limit: int = 10
+    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
 ) -> list[tuple[str, datetime]]:
-    """Meaningful customer milestones only; no provider IDs, errors or audit payloads."""
+    """The customer's own service history (`milestones`)."""
     user_id = require_customer(session, actor)
     sub = session.get(Subscription, sub_id)
     if sub is None or sub.user_id != user_id:
         raise LookupError("Service not found")
+    return milestones(session, sub)
+
+
+def milestones(session: Session, sub: Subscription) -> list[tuple[str, datetime]]:
+    """The latest `HISTORY_LIMIT` meaningful milestones, newest first: the same list in the bot
+    and in the Admin (owner decision 2026-12-02); no provider IDs, errors or audit payloads."""
     # Issue #110: an added service starts with that step, not with a sale or provisioning.
     items: list[tuple[str, datetime]] = [
         ("added" if sub.imported_at is not None else "created", sub.created_at)
@@ -269,8 +278,8 @@ def timeline(
     revocation = session.get(ServiceRevocation, sub.id)
     if revocation is not None:
         items.append(("deleted", revocation.requested_at))
-    items.sort(key=lambda item: item[1])
-    return items[-limit:]
+    items.sort(key=lambda item: item[1], reverse=True)
+    return items[:HISTORY_LIMIT]
 
 
 def _blockers(session: Session, sub: Subscription) -> None:

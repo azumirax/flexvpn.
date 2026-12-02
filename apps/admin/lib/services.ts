@@ -1,4 +1,5 @@
 // Service list helpers (no framework imports).
+import { normalizeDigits } from "./money.ts";
 
 export interface ServiceRow {
   id: string;
@@ -30,7 +31,7 @@ const KINDS = ["paid", "trial"];
 
 export function serviceQuery(filters: ServiceFilters): string | null {
   const query = new URLSearchParams({ page: String(Math.max(1, Math.trunc(filters.page) || 1)), page_size: "25" });
-  const telegram = filters.telegram.trim();
+  const telegram = normalizeDigits(filters.telegram);
   if (telegram) {
     if (!/^\d{1,18}$/.test(telegram)) return null;
     query.set("telegram_id", telegram);

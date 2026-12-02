@@ -12,6 +12,7 @@ import { Icon } from "./icons";
 import { StickyActions, useUnsavedGuard } from "./studio";
 import { useToast } from "./toast";
 import { HelpTip, LoadGate, Notice } from "./ui";
+import { nonNegativeInt } from "../lib/money";
 import {
   durationLabel,
   MAX_THRESHOLDS,
@@ -41,7 +42,7 @@ function toDraft(settings: AlertSettings): Draft {
 }
 
 function fromDraft(draft: Draft): AlertSettings | null {
-  const number = (text: string) => (/^\d{1,9}$/.test(text.trim()) ? Number(text.trim()) : Number.NaN);
+  const number = (text: string) => nonNegativeInt(text, 999_999_999) ?? Number.NaN;
   const usage = draft.usage.map((t) => ({ percentage: number(t.value), enabled: t.enabled }));
   const time = draft.time.map((t) => ({ seconds: number(t.value) * UNIT_SECONDS[t.unit], enabled: t.enabled }));
   if ([...usage.map((t) => t.percentage), ...time.map((t) => t.seconds)].some((value) => !Number.isFinite(value))) return null;

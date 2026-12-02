@@ -124,14 +124,18 @@ def test_base_dir_normalized() -> None:
     assert config.base_dir("/srv/apps/flexvpn") == Path("/srv/apps/flexvpn")
 
 
-def test_ports_and_lifetimes() -> None:
+def test_ports() -> None:
     assert config.port("18000") == 18000
     for bad in ("80", "1023", "70000", "x"):
         with pytest.raises(ValueError):
             config.port(bad)
-    assert config.session_lifetime("600") == 600
-    with pytest.raises(ValueError):
-        config.session_lifetime("901")
+
+
+def test_retired_payment_session_length_is_dropped_from_an_older_environment_file() -> None:
+    values = config.parse_env(
+        "FLEXVPN_DB_PASSWORD=abc\nFLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600\n"
+    )
+    assert values == {"FLEXVPN_DB_PASSWORD": "abc"}
 
 
 def test_generated_passwords_are_strong_and_unique() -> None:

@@ -835,9 +835,11 @@ def review_caption(
     receipt = latest_receipt(session, attempt.id)
     if receipt is not None:
         lines.append(f"زمان رسید: {jalali(receipt.created_at)}")
-    reasons = [code for code in review.reasons if code != "MANUAL_MODE"]
+    reasons = [code for code in review.reasons if code not in ("MANUAL_MODE", "NO_SMS")]
     if reasons:
         lines.append(f"علت بررسی: {'، '.join(reason_label(code) for code in reasons)}")
+    if "NO_SMS" in review.reasons:  # owner decision 2026-12-02: automatic approval found no SMS
+        lines.append("پیامک واریز با این مبلغ شناسایی نشد. لطفاً پرداخت را بررسی کنید.")
     if outcome and review.decision is not None:
         by = (
             "پیامک بانکی"

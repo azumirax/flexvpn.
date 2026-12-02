@@ -188,9 +188,9 @@ The manager's own log is `/opt/flexvpn/<instance>/state/flexvpn-ops.log` (secret
 - **Cause:** the Admin must be opened from the bot (Telegram signs the session); opening the URL
   in a normal browser cannot sign in. Cookies are accepted only from the exact Admin origin.
 - **Check:** `sudo flexvpn config show` (Admin origin) and that the proxy serves exactly that origin.
-- **Session expired:** open the Admin again from the bot. Payment sessions last 10 minutes by
-  default (`sudo flexvpn config set-session-lifetime`, 60–900 s); customers reopen the payment
-  from the bot.
+- **Session expired:** open the Admin again from the bot. A payment session ends with the payment
+  deadline (or, opened later, with the late-payment window); customers reopen the payment from
+  the bot.
 
 ## Payments, SMS and providers
 

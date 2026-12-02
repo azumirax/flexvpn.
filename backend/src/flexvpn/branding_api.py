@@ -213,7 +213,8 @@ def sync_telegram_profile(
         try:
             bot_id = api.verify_identity()
         except branding.TelegramProfileError as error:
-            raise HTTPException(502, error.code.replace("telegram.", "telegram_")) from None
+            # 503 with a fixed machine code: Flex OS names the reason; no token or traceback.
+            raise HTTPException(503, error.code.replace("telegram.", "telegram_")) from None
         branding.sync_profile(
             session,
             actor,

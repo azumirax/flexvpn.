@@ -133,9 +133,9 @@ a persisted, versioned backend and an Admin editor.
 
 Not settings: three open top-ups per customer (P6-7), expiry of abandoned top-ups (after the
 payment policy's late window; never-paid requests after one hour), one-hour payment-support link
-lifetime, built-in guide app names (shown only for platforms the Admin has not configured).
-Deployment environment: `FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS` (60–900, default 600)
-is passed by the production compose example. Wallet and checkout settings follow the existing
+lifetime, built-in guide app names (shown only for platforms the Admin has not configured), and
+the payment Mini App session (it ends with the payment deadline, or with the late-payment window
+when opened after it; owner decision 2026-12-02 retired its separate length). Wallet and checkout settings follow the existing
 customer-settings model (new audited version per save, last write wins, no revision check).
 
 ## Stage 5E (2026-11-02)

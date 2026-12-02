@@ -129,6 +129,9 @@ def test_manual_creation_service_views_and_zero_wallet(
     ) == ("Day based", "paid", "provisioning", 1_000_000, "provision")
     detail = client.get(f"/admin/services/{sid}").json()
     assert detail["can_disable"] is False and detail["duration_days"] == 30
+    # The same history the customer sees in the bot (owner decision 2026-12-02).
+    assert [item["kind"] for item in detail["history"]] == ["created"]
+    assert detail["history"][0]["label"] == "ثبت سرویس"
     assert "provider_account_id" not in detail and "subscription_url" not in str(detail)
     blind = as_admin(phase2_browser, other)
     assert blind.get(f"/admin/services/{sid}").status_code == 403

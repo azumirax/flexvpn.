@@ -12,6 +12,7 @@ import {
   type BackupPolicy, type BackupRun, type BackupStatus, type Verification,
 } from "../../lib/b3";
 import { dateTime, label } from "../../lib/format";
+import { nonNegativeInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
 
 const fa = (value: number) => value.toLocaleString("fa-IR-u-nu-latn");
@@ -27,7 +28,7 @@ function PolicyEditor({ status, onSaved, canManage }: { status: BackupStatus; on
   useUnsavedGuard(dirty);
   const problems = backupPolicyProblems(draft);
   const number = (key: "interval_hours" | "retention_count" | "receipt_images", value: string) =>
-    setDraft({ ...draft, [key]: /^\d{1,4}$/.test(value) ? Number(value) : Number.NaN });
+    setDraft({ ...draft, [key]: nonNegativeInt(value, 9999) ?? Number.NaN });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (Object.keys(problems).length) return;

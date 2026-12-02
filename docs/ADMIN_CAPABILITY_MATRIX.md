@@ -135,7 +135,7 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | --- | --- |
 | Database, Redis, private storage, backup root and size, `pg_bin_dir`, config file | Infrastructure; a wrong value stops the service. |
 | `FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN`, provider API keys, SMS device signing secrets at rest | Secrets (AGENTS.md rule 1); device keys are set once per device in the panel and never shown. |
-| `FLEXVPN_ADMIN_SESSION_ORIGINS`, admin session lifetime, Telegram `initData` maximum age, customer payment session lifetime | Security controls of the authentication model (spec §6, AGENTS.md rule 3). |
+| `FLEXVPN_ADMIN_SESSION_ORIGINS`, admin session lifetime, Telegram `initData` maximum age | Security controls of the authentication model (spec §6, AGENTS.md rule 3). |
 | `FLEXVPN_PROVIDER_MUTATIONS_ENABLED` | Emergency stop (`0`) for live provider changes; otherwise automatic once the panel is verified (spec §6.6). |
 | `FLEXVPN_REPORT_EXPORT_MAX_ROWS` | Server resource bound. |
 | Matching and quoting constants (`PRIOR_PAYER_SECONDS`, `MAX_UPLIFT_TOMAN`); automatic phone and receipt limits, the fixed checkout pause (spec §6.6) | Approved policy (spec §4.3, §4.4); changing them is a policy change, not a setting. |

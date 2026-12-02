@@ -546,9 +546,6 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         elif action == "clear-backup-bot":
             values.update(FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN="", FLEXVPN_BACKUP_TELEGRAM_CHAT_ID="")
             restart = ("api", "worker")
-        elif action == "set-session-lifetime":
-            values["FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS"] = str(config.session_lifetime(args.seconds))
-            restart = ("api",)
         elif action == "provider-mutations":
             if args.state == "enable":
                 if not config.configured_slots(values) and not config.xui_configured(values):
@@ -1464,17 +1461,11 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                         ("show", "Show configuration (secrets hidden)"),
                         ("set-ports", "Change loopback ports"),
                         ("proxy-apply", "Re-apply reverse-proxy routes"),
-                        ("set-session-lifetime", "Payment session lifetime"),
                         ("set-backup-bot", "Set backup delivery bot"),
                         ("clear-backup-bot", "Remove backup delivery bot"),
                     ],
                 )
-                if action == "set-session-lifetime":
-                    seconds = ui.ask(
-                        "Seconds (60-900)", default="600", validate=lambda v: str(config.session_lifetime(v))
-                    )
-                    run("config", action, seconds)
-                elif action != "back":
+                if action != "back":
                     run("config", action)
             elif choice == "6":
                 action = _sub(
@@ -1696,8 +1687,6 @@ def build_parser() -> argparse.ArgumentParser:
     backup_bot = config_sub.add_parser("set-backup-bot")
     backup_bot.add_argument("--chat-id")
     config_sub.add_parser("clear-backup-bot")
-    lifetime = config_sub.add_parser("set-session-lifetime")
-    lifetime.add_argument("seconds")
     mutations = config_sub.add_parser("provider-mutations")
     mutations.add_argument("state", choices=("auto", "enable", "disable"))
     mutations.add_argument("--yes", action="store_true")

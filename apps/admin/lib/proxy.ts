@@ -83,7 +83,7 @@ const WRITE = [
   "test-offers/users/{id}/reset-all", "customer-controls/users/{id}/block",
   "payments/reviews/{id}/decision", "payments/banks", "payments/banks/{id}",
   "payments/banks/{id}/parser", "payments/destinations", "payments/destinations/{id}/state",
-  "payments/policy", "payments/sms-policy", "payments/devices", "payments/devices/{id}",
+  "payments/policy", "payments/sms-policy", "payments/sms/dismiss", "payments/devices", "payments/devices/{id}",
   "payments/senders", "payments/mappings", "customer-controls/wallet-adjustments",
   "customer-controls/discounts", "customer-controls/referral-rate",
   "resellers/{id}", "reseller-prices/{id}",

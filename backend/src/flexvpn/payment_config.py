@@ -22,6 +22,7 @@ from flexvpn import brand_guard
 from flexvpn.access import PermissionCode
 from flexvpn.admin_sessions import AuthenticatedAdmin, require_admin_permission
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.ledger import require_transaction
 from flexvpn.models import (
     AcceptedPayment,
@@ -108,7 +109,6 @@ class TransferDetails(BaseModel):
 
 # ------------------------------------------------------------------ destination numbers (A2)
 
-_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "0123456789" * 2)
 _SEPARATORS = " \u00a0\u200c-./_"
 # An Iranian mobile number (09xx…, 989xx…, 00989xx…) is never a card, account or IBAN.
 _MOBILE = ("09", "989", "00989")
@@ -137,7 +137,7 @@ def normalize_destination_number(kind: str, raw: str) -> str:
     bank, so no checksum is imposed — but a mobile number or an IBAN is refused.
     Persian/Arabic digits are converted; anything else is rejected, never guessed.
     """
-    text = raw.translate(_DIGITS).strip().upper()
+    text = ascii_digits(raw).strip().upper()
     for character in _SEPARATORS:
         text = text.replace(character, "")
     if kind == "card":

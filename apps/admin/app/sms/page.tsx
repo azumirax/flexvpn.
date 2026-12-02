@@ -30,6 +30,8 @@ interface SmsRow {
   amount_rial: number | null;
   outcome: string;
   reasons: string[];
+  // No payment, review or reconciliation link and not a real deposit (owner 2026-12-02).
+  removable: boolean;
 }
 interface Device {
   id: string;
@@ -102,11 +104,35 @@ interface Mapping {
 }
 type Tab = "events" | "devices" | "parsers";
 
+function RemoveSms({ ids, onDone, onCancel }: { ids: string[]; onDone: () => void; onCancel: () => void }) {
+  const action = useAction();
+  const count = ids.length.toLocaleString("fa-IR-u-nu-latn");
+  const submit = async () => {
+    const result = await action.run("POST", "/api/admin/payments/sms/dismiss", { event_ids: ids });
+    if (result.ok) onDone();
+  };
+  return (
+    <ConfirmDialog
+      title={ids.length === 1 ? "حذف پیامک از فهرست" : `حذف ${count} پیامک از فهرست`}
+      summary="فقط پیامک‌هایی حذف می‌شوند که هیچ اثر مالی، پرداخت یا بررسی ندارند و واریز واقعی نیستند. پیامک حذف‌شده دیگر هرگز برای تأیید پرداخت استفاده نمی‌شود."
+      confirmLabel="حذف شود"
+      danger
+      busy={action.busy}
+      error={action.error}
+      onConfirm={() => void submit()}
+      onCancel={onCancel}
+    />
+  );
+}
+
 function Events() {
   const [view, setView] = usePersistedState("sms-events", { kind: "production", outcome: "", page: 1 });
   const { status, data, reload } = useLoad<Paged<SmsRow>>(
     `/api/admin/payments/sms?${pageQuery(view.page, { kind: view.kind, outcome: view.outcome })}`,
   );
+  const manage = useCan()("sms.manage");
+  const [removing, setRemoving] = useState<string[] | null>(null);
+  const removable = (data?.items ?? []).filter((sms) => sms.removable).map((sms) => sms.id);
   return (
     <>
       <div className="filters">
@@ -125,7 +151,13 @@ function Events() {
             </select>
           </Field>
         </div>
+        {manage && removable.length > 1 ? (
+          <button type="button" className="btn ghost sm" onClick={() => setRemoving(removable)}>
+            حذف همهٔ پیامک‌های بی‌اثر این صفحه
+          </button>
+        ) : null}
       </div>
+      {removing ? <RemoveSms ids={removing} onDone={() => { setRemoving(null); reload(); }} onCancel={() => setRemoving(null)} /> : null}
       <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
         {data && data.items.length === 0 ? (
           <StateCard title="پیامکی پیدا نشد" />
@@ -146,6 +178,9 @@ function Events() {
                       {sms.is_test ? <Pill>آزمایشی</Pill> : null}
                     </>
                   }
+                  trail={manage && sms.removable ? (
+                    <button type="button" className="btn ghost sm" onClick={() => setRemoving([sms.id])}>حذف</button>
+                  ) : null}
                 />
               ))}
             </Ledger>

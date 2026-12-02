@@ -12,6 +12,7 @@ from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_payments import configure, setup, submit  # noqa: F401
 from test_phase6_wallet import TOPUP, configure_wallet, review_for, topup_attempt
 from test_promotions_controls import apply, discount, fund, settle
+from test_sms_settlement import sms_setup  # noqa: F401
 
 from flexvpn import orders, payments, promotions, referrals
 from flexvpn.models import (
@@ -146,3 +147,63 @@ def test_wallet_money_from_a_bank_topup_earns_commission(engine, setup, data, ph
             )
         )
         assert promotions.eligible_cash(s, cash) == 0  # the top-up money is spent
+
+
+@pytest.mark.parametrize("manual", [True, False])
+def test_receipt_review_text_follows_the_approval_mode(
+    engine, setup, data, sms_setup, phase2_owner, db_clock, manual
+):
+    """Automatic approval off: the receipt goes to admins at once and never says an SMS is
+    missing. On: it goes at the deadline with «پیامک واریز با این مبلغ شناسایی نشد»."""
+    from flexvpn.models import OutboxEvent, PaymentReview
+    from flexvpn.payment_matching import maintenance, reevaluate_attempt
+    from flexvpn.sms_config import SmsPolicyInput, publish_sms_policy
+
+    configure(engine, phase2_owner, window_seconds=60, sms_grace_seconds=0)
+    if manual:
+        with Session(engine) as s, s.begin():
+            publish_sms_policy(
+                s, phase2_owner.principal, SmsPolicyInput(verification_mode="MANUAL")
+            )
+    db_clock.freeze()
+    _, view = _mixed_order(engine, data, phase2_owner)
+    submit(engine, setup, data, view)
+    with Session(engine) as s, s.begin():
+        reevaluate_attempt(s, s.scalar(select(PaymentAttempt.id)))
+    with Session(engine) as s:
+        notices = select(OutboxEvent).where(OutboxEvent.event_type == "payment.review_required")
+        assert (s.scalar(notices) is not None) == manual  # automatic waits for the SMS
+    db_clock.advance(61)
+    with Session(engine) as s, s.begin():
+        maintenance(s)
+    with Session(engine) as s:
+        assert s.scalar(notices) is not None
+        reasons = s.scalar(select(PaymentReview.reasons))
+        assert "ATTEMPT_EXPIRED" in reasons and ("NO_SMS" in reasons) != manual
+
+
+def test_a_card_sets_its_bank_sms_format_and_never_silently_changes_it(
+    engine, setup, phase2_owner
+):
+    """Owner decision 2026-12-02: a card names its bank's SMS structure. A bank without one gets
+    it in SHADOW; the same one is accepted; another one is refused with a clear error; an
+    ambiguous template is never saved."""
+    from pydantic import ValidationError
+
+    from flexvpn.admin_directory import ManagementError
+    from flexvpn.bank_parsers import StructuredProfile
+    from flexvpn.models import BankParser
+    from flexvpn.sms_config import set_bank_sms_format
+
+    owner = phase2_owner.principal
+    with Session(engine) as s, s.begin():
+        assert s.get(BankParser, setup.bank) is None
+        set_bank_sms_format(s, owner, setup.bank, parser_key="mellat")
+        set_bank_sms_format(s, owner, setup.bank, parser_key="mellat")  # the same: no change
+        parser = s.get(BankParser, setup.bank)
+        assert (parser.parser_key, parser.mode) == ("mellat", "SHADOW")
+        with pytest.raises(ManagementError, match="sms_format_conflict"):
+            set_bank_sms_format(s, owner, setup.bank, parser_key="tejarat")
+        assert s.get(BankParser, setup.bank).parser_key == "mellat"
+    with pytest.raises(ValidationError):  # no deposit word: ambiguous, never saved
+        StructuredProfile(template="{account} {amount} {date} {time}", unit="RIAL")

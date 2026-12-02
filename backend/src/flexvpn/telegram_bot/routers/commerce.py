@@ -29,7 +29,12 @@ from flexvpn.telegram_bot.domain import (
 )
 from flexvpn.telegram_bot.formatting import bytes_text
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.common import ensure_current_membership, member_call, screen
+from flexvpn.telegram_bot.routers.common import (
+    ensure_current_membership,
+    member_call,
+    payment_support_button,
+    screen,
+)
 from flexvpn.telegram_bot.ui import (
     AttachmentTooLarge,
     add_navigation,
@@ -678,7 +683,7 @@ async def cancel_payment(
         p.line("سفارش بسته شد و مبلغی که از کیف پول کنار گذاشته شده بود آزاد شد."),
         p.note("اگر پیش از لغو مبلغی واریز کرده‌اید، از «پشتیبانی پرداخت» پیگیری کنید."),
     )
-    rows = [[button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")]]
+    rows = [[await payment_support_button(bot_domain, customer)]]
     await edit_or_send(
         callback, content.html(), keyboard(add_navigation(rows, Navigation(1, "nav:home")))
     )
@@ -708,7 +713,7 @@ async def payment_status(
     if detail.state in {"unpaid", "awaiting"}:
         rows.append([button("انصراف از پرداخت", callback_data=cb("pay-cancel", order_id))])
     if detail.state in {"rejected", "in_review", "late_review", "cash_credited", "manual_review"}:
-        rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")])
+        rows.append([await payment_support_button(bot_domain, customer)])
     late = await asyncio.to_thread(bot_domain.late_state, customer, order_id)
     # A late receipt already under review never offers a new payment beside it.
     if late.available and detail.state != "late_review":
