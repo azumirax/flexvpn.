@@ -284,3 +284,60 @@ def test_the_pre_restore_copy_is_taken_with_the_writers_stopped(instance, ui, mo
         backup.restore(instance, compose, SimpleNamespace(), ui, SimpleNamespace(meta={}))
     assert order == ["stop", "copy writers_stopped=True"]
     assert ("start", "worker", "api") in compose.calls
+
+
+def test_a_failed_restore_reinstates_the_previous_database_and_files(instance, ui, monkeypatch, tmp_path) -> None:
+    """Item 17: a failure after the database was replaced never leaves the instance stopped."""
+    from flexvpn_ops import backup
+
+    release(instance, with_ops=True)
+    compose = FakeCompose(instance, ["worker", "api"])
+    pre = SimpleNamespace(id="pre-restore", path=tmp_path)
+    snapshot = SimpleNamespace(id="old", path=tmp_path, meta={})
+    sql: list[str] = []
+    loaded: list[str] = []
+
+    def load(inst, comp, runner, source):
+        loaded.append(source.id)
+        if source is snapshot:
+            raise backup.CommandError(["docker", "run"], 1, "disk full")
+
+    monkeypatch.setattr(backup, "create", lambda *a, **k: pre)
+    monkeypatch.setattr(backup, "_admin_sql", lambda comp, text: sql.append(text))
+    monkeypatch.setattr(backup, "_load_files", load)
+    monkeypatch.setattr(instance, "save", lambda: None)
+    with pytest.raises(backup.BackupError, match="previous database and files are active again"):
+        backup.restore(instance, compose, SimpleNamespace(), ui, snapshot)
+    assert loaded == ["old", "pre-restore"]
+    assert sql[-2] == "DROP DATABASE IF EXISTS flexvpn" and sql[-1].endswith("RENAME TO flexvpn")
+    assert ("start", "worker", "api") in compose.calls
+    assert instance.data["history"][-1]["result"] == "rolled_back"
+
+
+def test_the_pre_update_backup_names_the_version_it_holds_and_the_manager_is_recorded(
+    instance, ui, monkeypatch
+) -> None:
+    """Items 19-20: the safety copy is taken after the checkout moved to the target, yet its
+    data is version A; the refreshed manager version is recorded after the update."""
+    compose, _, _ = _update_fixture(instance, monkeypatch)
+    instance.data["source"]["describe"] = "v1.0.0"
+    copies: list[dict] = []
+    monkeypatch.setattr(update.backup, "create", lambda *a, **k: copies.append(k) or SimpleNamespace(id="pre"))
+    monkeypatch.setattr(install, "manager_version", lambda: "9.9.9")
+    assert update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True) == 0
+    assert copies[0]["source"] == {"commit": "a" * 40, "describe": "v1.0.0"}
+    assert instance.data["ops_version"] == "9.9.9"
+
+
+def test_versions_are_read_from_the_installed_files(instance, tmp_path, monkeypatch) -> None:
+    from flexvpn_ops import OPS_VERSION, manifest
+
+    (instance.app_dir / "backend").mkdir(parents=True)
+    (instance.app_dir / "backend" / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1.4.2"\n')
+    assert install.project_version(instance.app_dir) == "1.4.2"
+    assert install.project_version(tmp_path / "missing") == "unknown"
+    monkeypatch.setattr(manifest, "MANAGER_LIB", tmp_path / "lib")
+    assert install.manager_version() == OPS_VERSION
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "VERSION").write_text("2.0.0\n")
+    assert install.manager_version() == "2.0.0"

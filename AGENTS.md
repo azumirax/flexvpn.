@@ -27,7 +27,7 @@ docker compose exec db createdb -U flexvpn flexvpn_test      # once per volume
 uv sync --frozen
 uv run ruff check . && uv run ruff format --check . && uv run mypy src
 export TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test
-uv run pytest -q tests/test_refunds.py      # only the tests related to the change
+uv run pytest -q tests/test_sms_settlement.py   # only the tests related to the change
 FLEXVPN_DATABASE_URL=$TEST_DATABASE_URL uv run alembic check   # models or migrations changed
 
 # web (from repository root)
@@ -50,7 +50,7 @@ solution (KISS); nothing for hypothetical needs or rare minor problems (YAGNI, n
 overengineering). Reuse or delete before adding files, layers, options, dependencies or
 services; no duplicated logic (DRY); one authoritative source per rule and state. Automatic
 defaults instead of new Admin or config options: a new Admin setting needs a real operational
-need and owner approval (spec §6.6). One confirmation only for refunds, payment decisions,
+need and owner approval (spec §6.6). One confirmation only for payment decisions,
 permanent deletion, sensitive access changes and irreversible actions; none for viewing or
 navigation, and never ask again for known information. A manual free service or manual cash
 credit runs as soon as its data is complete, with no confirmation or reason step (spec §6.6).
@@ -117,8 +117,8 @@ Short docs and reports; no re-auditing finished work or repeated designs.
 
 ### Money, orders and payment evidence
 5. Money is integer rial; convert toman/rial explicitly. Ledger history is balanced and
-   immutable; corrections and refunds are new auditable entries.
-6. Orders, wallet/ledger movements, payment decisions, evidence consumption, refunds, referrals,
+   immutable; corrections are new auditable entries (refunds were removed, spec §6.7).
+6. Orders, wallet/ledger movements, payment decisions, evidence consumption, referrals,
    provisioning and retries are idempotent and concurrency-safe (`idempotency.execute_once`,
    row locks, database constraints). Prevent double approval, double spending, duplicate
    provisioning and lost updates; one SMS or receipt has at most one financial effect.
@@ -205,7 +205,7 @@ Short docs and reports; no re-auditing finished work or repeated designs.
   code and conditions; after a failure rerun only the failed and affected tests. Complete suites
   are no commit, push or PR gate: run one only for broad or unclear impact (shared fixtures,
   dependencies) or on owner request. Docs, text and styling changes need no suite.
-- Payment attribution, wallet/ledger, refund, referral, auth/RBAC, deletion, migration and
+- Payment attribution, wallet/ledger, referral, auth/RBAC, deletion, migration and
   provisioning changes need focused regression, integration or concurrency tests, normally in
   a test file the change adds or updates (CI reruns changed test files); migrations also
   `alembic check` and the round trip in `docs/DEVELOPMENT.md`.

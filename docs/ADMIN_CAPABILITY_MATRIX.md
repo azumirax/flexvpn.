@@ -58,7 +58,7 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | SMS events and processing | C | read only; `GET payments/sms/{id}/raw` deliberately not proxied (privacy, roadmap §9) | partly, by design | ✓ | — | R `sms.read` · read only |
 | Accepted payments, journal entries and lines | C | read only; corrections are reversal or adjustment entries | ✓ | ✓ | — | R `payment_review.read` / `wallet_admin.read` · read only |
 
-## 2. Wallets, promotions, referrals, refunds
+## 2. Wallets, promotions, referrals (refunds removed, spec §6.7)
 
 | Entity or setting | Class | Controls | BFF | Web UI | Gap | Permission · audit |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -70,9 +70,6 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | Discount codes | A/B (policy revisions kept) | `POST customer-controls/discounts` (create, edit, disable, enable) | ✓ | ✓ | — | R `discounts.read` · W `discounts.manage` · `promotion.*` |
 | Referral rate | A (versioned) | `POST customer-controls/referral-rate` | ✓ | ✓ | — | R `referral.read` · W `referral.manage` · audited |
 | Referral relationships and commissions | C | read only | ✓ | ✓ | — | R `referral.read` · read only |
-| Refund policy | A (versioned) | `POST refunds/policy` | ✓ | ✓ | — | R `refunds.read` · W `refunds.policy.manage` · audited |
-| Refund cases (review, payout, claimed card) | C | `POST refunds`, `/{id}/review`, `/payout-paid`, `/claimed-card` | ✓ | ✓ | — | R `refunds.read` · W `refunds.review` / `refunds.payout` · `refund.*` (card read audited) |
-| Refund receipts | C | `GET refunds/{id}/receipts`, `GET refunds/{id}/receipts/{receipt}` (relay `app/api/refund-receipts`) | ✓ | 6 | G12 done (PR-14) | R `refunds.read` + `payment_review.read` · read only (no-store relay) |
 | Gift orders | C | `GET gifts`, `GET gifts/{id}` (`purchaser_user_id`, `beneficiary_user_id` filters) | ✓ | 6 | G13 done (PR-14) | R `gifts.read` · read only |
 | Reseller eligibility and special prices | B / A (revisions) | `POST resellers/{id}`, `POST reseller-prices/{id}` | ✓ | ✓ | — | R `resellers.read` · W `resellers.manage` · `reseller.changed` / `reseller_price.set` |
 
@@ -96,13 +93,13 @@ checks returning 409); the CRUD audit §2 keeps the per-row detail and test evid
 | Service-validity rule | D (single approved value) | `POST service-validity/settings` (allow-listed, no UI by design) | ✓ | — by design | — | R `subscriptions.read` · W `subscriptions.manage` |
 | Test offers and term versions, display order | B / A | `POST test-offers`, `PUT test-offers/{id}`, `/versions` | ✓ | ✓ | — | R `trials.read` · W `trials.manage` · audited |
 | Test grants and reset history | C | `GET test-grants`, `GET test-offer-resets/{id}`; resets `POST …/reset`, `…/reset-all` | ✓ | resets ✓, history 6 | G8: UI only (stage 6), no backend work | R `trials.read` · W `trials.manage` (reset, reason) · audited |
-| Orders | C | read only; corrections by refund | ✓ | ✓ | — | R `orders.read` · read only |
+| Orders | C | read only; corrections by new ledger entries | ✓ | ✓ | — | R `orders.read` · read only |
 
 ## 4. Customers, support, communications, content
 
 | Entity or setting | Class | Controls | BFF | Web UI | Gap | Permission · audit |
 | --- | --- | --- | --- | --- | --- | --- |
-| Customers | B | read; block/unblock `POST customer-controls/users/{id}/block`; assignment `POST customers/{id}/assignment` | ✓ | ✓ | — | R `users.read` (scoped) · W `users.block` / `users.manage` · `customer.*` |
+| Customers | B | read; block/unblock `POST customer-controls/users/{id}/block` (customer assignment removed, spec §6.7) | ✓ | ✓ | — | R `users.read` · W `users.block` / `users.manage` · `customer.*` |
 | Support tickets | B (status) / C (messages) | reply, attachment reply (relay), assign, priority, close, reopen | ✓ | ✓ | — | R `support_tickets.read` · W `support_tickets.manage` · `ticket.*` |
 | Support button settings | A | `POST customer-controls/support` | ✓ | ✓ | — | W `support.manage` · `customer.configured` |
 | Broadcasts | C (job) | create, `POST customer-controls/broadcasts/{id}/stop` | ✓ | ✓ | — | W `broadcasts.manage` · `broadcast.*` |
@@ -170,7 +167,7 @@ The matrix found no other backend or BFF gap. **Status 2026-11-02: every row has
 API and BFF control or a documented reason.** Rows marked "6" are the stage 6 screen list:
 card holder-name correction and card replacement (G1), mapping copy or move (G2), role
 archive and restore (G4), wallet credit reversal (G5), test-grant and reset history (G8),
-media restore and rename (G9), refund receipts and provider-operation history (G12), gift
+media restore and rename (G9), provider-operation history (G12), gift
 orders (G13), chat retention (5E), and the bank key field.
 
 ## 10. Admin routes outside the generic BFF allow-list (verified 2026-11-02)
@@ -180,7 +177,7 @@ code found 199 on the generic allow-list. The rest are deliberate:
 
 | Kind | Routes | Reason |
 | --- | --- | --- |
-| Dedicated relays (`apps/admin/app/api/*`) | `auth/telegram`, `me`, `session/current`, `session/logout`, `audit`, `assets` upload and `assets/{id}/content`, `payments/reviews/{id}/receipts/{id}`, `refunds/{id}/receipts/{id}`, `reports/{key}/export`, `backups/{id}/download`, support attachment and attachment reply | Files, cookies or multipart bodies need their own checks (type, size, no-store) |
+| Dedicated relays (`apps/admin/app/api/*`) | `auth/telegram`, `me`, `session/current`, `session/logout`, `audit`, `assets` upload and `assets/{id}/content`, `payments/reviews/{id}/receipts/{id}`, `reports/{key}/export`, `backups/{id}/download`, support attachment and attachment reply | Files, cookies or multipart bodies need their own checks (type, size, no-store) |
 | Allow-listed per value | `customer-controls/configuration/{kind}` | Only the kinds the panel reads are listed |
 | By design, never proxied | `payments/sms/{id}/raw`; `DELETE session/{id}`; whole-document `customer-controls/notifications`; legacy `providers/mappings*` and `trials/*`; `providers/connections/{id}/groups` (create) and `providers/groups/{id}/details` | Privacy (roadmap §9); G14 dropped (spec §6.3); per-template saves with revision checks; superseded by provisioning profiles and test offers (P4 audit §3); groups mirror the panel and are refreshed, the details route answers 410 |
 | Older read APIs with a proxied equivalent | `subscriptions`, `subscriptions/{id}`, `/terms`, `/usage` (→ `services`, `services/{id}`); `customer-controls/discounts` (→ `discount-codes`); `customer-controls/wallets` (→ `wallets`); `catalog/products/{id}/current`, `catalog/versions/{id}` (→ `catalog/products/{id}`, `/versions`); `auto-renew` list (→ `auto-renew/{id}`, `auto-renew/settings`) | Same data through the panel's endpoints; no management capability is missing |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import uuid
@@ -127,6 +128,24 @@ def source_revision(runner: Runner) -> tuple[str, str, bool, str]:
 
 
 # -- manager installation -------------------------------------------------------------------
+
+
+def manager_version() -> str:
+    """The installed `flexvpn` command's version (this process's when none is installed)."""
+    try:
+        return (manifest.MANAGER_LIB / "VERSION").read_text(encoding="ascii").split()[0]
+    except (OSError, IndexError, UnicodeDecodeError):
+        return OPS_VERSION
+
+
+def project_version(app_dir: Path) -> str:
+    """The application version declared by the installed checkout (backend/pyproject.toml)."""
+    try:
+        text = (app_dir / "backend" / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return "unknown"
+    found = re.search(r'^version = "([^"]+)"', text, re.MULTILINE)
+    return found.group(1) if found else "unknown"
 
 
 def install_manager(source: Path, runner: Runner, ui: UI) -> None:

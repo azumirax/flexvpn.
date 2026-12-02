@@ -132,9 +132,7 @@ def test_ports() -> None:
 
 
 def test_retired_payment_session_length_is_dropped_from_an_older_environment_file() -> None:
-    values = config.parse_env(
-        "FLEXVPN_DB_PASSWORD=abc\nFLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600\n"
-    )
+    values = config.parse_env("FLEXVPN_DB_PASSWORD=abc\nFLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600\n")
     assert values == {"FLEXVPN_DB_PASSWORD": "abc"}
 
 

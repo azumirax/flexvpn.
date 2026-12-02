@@ -102,7 +102,7 @@ head `0021_reseller_orders_read`; evidence in `docs/archive/PHASE5B2A_CHECKPOINT
 | Q25/Q27/Q28, F18 (banks, destinations, parsers, uplift policy) | Admin screens over existing `payment_config`/`sms_config`; SHADOW-first parser rule; numbers write-only | Bank icon upload; live SMS phone |
 | Q26/Q29/Q31/Q32, F15/F19/F24 (review, receipts, late claims, single decision) | Review queue/detail, private receipt relay, three distinct decisions, stale/concurrent handling | Manual evidence-linking UI; live Telegram notices unchanged |
 | Q35/Q46 (wallet funding, discounts, promo) | Wallet grant/zero UI, discount codes, promotional grants, funding breakdown on orders | Campaigns/lotteries; wallet bonus tiers (Q34) absent |
-| Q37, F23 (refunds) | Refund list/detail/review/payout/policy UI over existing API | Customer refund UX (Telegram) |
+| Q37, F23 (refunds) | Withdrawn — refunds removed by owner decision 2026-12-02 (spec §6.7); earlier refund records stay as history | — |
 | F16 (payment/checkout acknowledgment) | Not implemented. Corrected classification: the initial 5 s disabled acknowledgment and the Admin-set successful visit/payment threshold belong to the payment-only Mini App checkout, not to refunds (earlier B2A text was wrong) | Deferred to the checkout phase: needs a persisted checkout-UX setting and a per-customer successful visit/payment count |
 | Q38/F20 (referral) | Rate editor + history + commission records | — |
 | Q41 (resellers) | R1–R3: Admin-designated reseller eligibility of existing customers; one reseller price per plan bound to its immutable version; single purchaser-based quote for purchase, renewal, gift purchase/renewal, renewal codes and auto-renew; frozen quote revision per order; no discount stacking (API + DB); «نمایندگان» Admin UI with preview | Live Telegram not exercised; reseller broadcast segmentation remains deferred |
@@ -116,7 +116,7 @@ Phase 5-B1 (Admin core operations) on `feat/phase5-b1-admin-core-operations`; mi
 
 | Requirement set | Phase 5-B1 evidence | Remaining boundary |
 | --- | --- | --- |
-| Q47/Q48/Q50/Q53/Q54/Q58/Q60/Q62/Q64 (admin RBAC, object scope, audit) | GLOBAL/OWN permission scope, explicit customer assignment, escalation and owner protection, live revocation, audited management actions, single-use Admin login proofs | Login throttling (release hardening); Phase 5-B2/B3 screens |
+| Q47/Q48/Q50/Q53/Q54/Q58/Q60/Q62/Q64 (admin RBAC, object scope, audit) | GLOBAL permission scope (customer assignment removed 2026-12-02, spec §6.7; OWN only for manual free services), escalation and owner protection, live revocation, audited management actions, single-use Admin login proofs | Login throttling (release hardening); Phase 5-B2/B3 screens |
 | Plan/pricing/inventory/provider/TestOffer/manual-service admin operations | Admin Mini App screens over existing domains; toman→rial exact conversion; manual service with zero wallet effect | Order/payment/finance UIs and reporting are Phase 5-B2/B3; live provider/Telegram unverified |
 
 ## Current Phase 5-A status — 2026-10-10
@@ -230,7 +230,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | Q34 | شارژ مبلغ دلخواه با پاداش درصدی پلکانی قابل تنظیم. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — top-up through the exact-amount pipeline; tiered bonus off by default; live payment pending owner |
 | Q35 | پرداخت ترکیبی کیف پول و باقی‌مانده قابل پرداخت با رقم یکتا. | `FLEXVPN_SPEC.md` | In progress — frozen cash/promotional funding consumed atomically with exact bank remainder settlement; customer UI deferred |
 | Q36 | نمای حساب شامل سرویس‌ها، مبلغ خریدها، تراکنش‌ها و زیرمجموعه‌ها با ارائه خلوت. | `FLEXVPN_SPEC.md` | Implemented (Phase 6, local) — account summary and paged wallet history |
-| Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | In progress — D.2 backend refund foundation; exact validation in PHASE3D2.md; final Telegram/Admin UI and live provider deferred |
+| Q37 | بازپرداخت فقط با دلیل موجه و بازبینی؛ مبلغ دقیق و هشدار، تأخیر ۵ثانیه، تعداد دفعات نمایش هشدار قابل تنظیم؛ طرح پرداخت مستقل از نمونه. | `FLEXVPN_SPEC.md` | Withdrawn — refunds removed by owner decision 2026-12-02 (spec §6.7); earlier refund records stay as history |
 | Q38 | کمیسیون مستقیم قابل تنظیم برای همه خریدها و تمدیدهای معرفی‌شدگان. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |
 | Q39 | پاداش اضافیِ جدا از برنامه کمیسیون درصدی لازم نیست؛ پاسخ ۲۰ تکمیلی مبنا است. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 | Q40 | محدودیت الزام معرف برای کارت‌به‌کارت حذف شود. | `FLEXVPN_SPEC.md` | Specified, not implemented |
@@ -285,7 +285,7 @@ Reference screenshots from the discussion: (a) example Telegram home image with 
 | F20 | کمیسیون مستقیم برای تمام خریدها و تمدیدها. | `FLEXVPN_SPEC.md` | In progress — D.1 settlement commission and D.2 refund recovery/correction backend; final Telegram UI deferred |
 | F21 | مدیر هزینه تمام‌شده هر گیگ را جدا از قیمت فروش وارد کند؛ سود واقعی پس از تخفیف و هزینه گزارش شود. | `FLEXVPN_SPEC.md` | Implemented — immutable cost-per-GB snapshot drives new-traffic COGS in the owner-approved net-profit statement (Phase 5-B3) |
 | F22 | تمدید، زمان جدید را بدون جمع روزهای قبلی تنظیم کند؛ حجم باقیمانده جمع شود. | `FLEXVPN_SPEC.md` | In progress — domain regression 12+50 GB=62 GB and new expiry=effective time+30 days verified; provider-backed renewal pending; `docs/IMPLEMENTATION_STATUS.md` Phase 2-C |
-| F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | In progress — D.2 backend refund foundation; exact validation in PHASE3D2.md; final Telegram/Admin UI and live provider deferred |
+| F23 | درخواست بازپرداخت با کارت مبدأ ادعایی و دلیل؛ شروط زمان/مصرف تنظیمی و بررسی دستی. | `FLEXVPN_SPEC.md` | Withdrawn — refunds removed by owner decision 2026-12-02 (spec §6.7); earlier refund records stay as history |
 | F24 | سایر مدیران وضعیت بررسی‌شده ببینند و دکمه‌های تأیید/رد حذف یا غیرفعال و اعتبارسنجی سرور اجرا شود. | `FLEXVPN_SPEC.md` | In progress — immutable final review and stale-action prevention verified; cross-admin Telegram/UI refresh deferred |
 | F25 | تحویل انتشار عمومی یکجای همه امکانات، با توسعه داخلی مرحله‌ای و تست. | `FLEXVPN_SPEC.md` | Specified, not implemented |
 
@@ -332,7 +332,7 @@ acceptance below is **PLANNED/DEFERRED**; Phase 2 evidence covers only the named
 | Personal label, deletion tombstone and customer timeline | Q20/Q54, F10 | §1 | PLANNED/DEFERRED — no provider rename; secret/internal history filtering and retained deletion metadata |
 | Verified-recipient gift purchase | Q46 | §2 | Implemented — exact recipient/confirmation, ownership and funding; gift renewal removed (spec §6.6) |
 | Real-money referral base and refund treatment | Q38/Q39, F20 | §3 | D.1 commission base excludes bonus/discount/uplift; D.2 conservative recovery and explicit unrecovered cost, never debt |
-| Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | D.2 backend — BOTH 24h from settlement / 200 MB, disabled-by-default toggle, manual claimed-card check, automatic wallet restoration, manual bank/mixed payout; UI/live provider deferred |
+| Full refund with BOTH eligibility conditions | Q37, F23 | §5/§8.3 | Withdrawn — refunds removed by owner decision 2026-12-02 (spec §6.7); earlier refund records stay as history |
 | Each TestOffer once per verified customer by default | Q15/Q42 | §2.1 | E.1 backend implemented — unlimited generic offers/profiles, audited per-offer or all-offer resets retain history; actual VPN delivery deferred to E.2; Phase 2 lifetime allowance remains separate historical evidence |
 | Telegram Mini App-only admin and authorized membership | Q47/Q48/Q53, I01/I02 | §6 | PLANNED/DEFERRED — internal session/RBAC boundary exists; initData verification/admin editor/menu/UI do not |
 | Global bot switch with retained admin/infrastructure access | Q50/Q56/Q64 | §6 | PLANNED/DEFERRED — editable maintenance response and auto-renew pause |

@@ -176,6 +176,8 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
                     "status": instance.status,
                     "commit": instance.commit,
                     "describe": instance.data.get("source", {}).get("describe"),
+                    "project_version": install.project_version(instance.app_dir),
+                    "manager_version": install.manager_version(),
                     "services": result.services,
                     "probes": [p.__dict__ for p in result.probes],
                     "maintenance": maintenance_state(compose),
@@ -192,8 +194,10 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             ("Instance status", instance.status),
             (
                 "Installed version",
-                f"{source.get('describe', '?')} (commit {instance.commit[:12]}, channel {source.get('channel', 'pinned')})",
+                f"{install.project_version(instance.app_dir)} - {source.get('describe', '?')} "
+                f"(commit {instance.commit[:12]}, channel {source.get('channel', 'pinned')})",
             ),
+            ("Manager version", install.manager_version()),
             ("Last known good", f"{str(good.get('commit', '-'))[:12]} at {good.get('at', '-')}"),
             ("Compose project", instance.project),
             ("Install directory", str(instance.base_dir)),
@@ -1298,7 +1302,14 @@ def cmd_watch(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instan
             return False
         return telegram.send_message(token, int(owner), text).ok
 
-    outcome = watch.run_once(instance, probes, send)
+    # Item 18: an update, restore or other manager operation stops containers on purpose; the
+    # check is skipped while it holds the instance lock, so no false alert reaches the owner.
+    try:
+        with instance.lock():
+            outcome = watch.run_once(instance, probes, send)
+    except manifest.ManifestError:
+        ui.info("Another manager operation is running; this health check is skipped.")
+        return 0
     for text in outcome.sent:
         ui.log(f"watch sent: {text}")
     if outcome.queued:

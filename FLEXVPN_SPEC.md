@@ -824,6 +824,41 @@ supersedes the sentences it names elsewhere.
   config, each delivered on its own. FlexVPN automatic renewal is not offered for X-UI services
   until its own tests are done (manual renewal works).
 
+### 6.7 Owner amendment 2026-12-02: final pre-sale simplification
+Approved by the owner on 2026-12-02. It supersedes every earlier refund rule (§8.3 and the
+refund parts of §6, §11 and later sections) and the customer-assignment parts of §6.2/§6.3.
+- **Refunds removed.** No customer refund request, Admin refund case, payout, policy or
+  provider refund work exists any more. Earlier refund records, ledger entries and reports stay
+  as history and keep their meaning; the upgrade stops while refund work is still open.
+  Corrections are new auditable ledger entries.
+- **Customer assignment between admins removed.** OWN scope applies only to manual free
+  services; customer and service permissions are global. Support-ticket assignment stays.
+- **Mixed payment** (wallet + card): until it is paid the customer can cancel; the order
+  closes and the wallet hold, stock and discount share are released (refused while a receipt is
+  under review). An abandoned unpaid order closes after its late-payment window.
+- **Discount** share is reserved at the order's final reservation and kept until it is paid,
+  cancelled or closed.
+- **Referral commission** comes only from real bank money (card payment or wallet money from a
+  verified bank top-up).
+- **Payment review.** Automatic approval on: when no matching deposit SMS arrives by the
+  deadline the receipt goes to the admins with «پیامک واریز با این مبلغ شناسایی نشد. لطفاً
+  پرداخت را بررسی کنید.»; with no working SMS path it goes at once. Automatic approval off: the
+  receipt goes at once without that sentence. A receipt image alone never settles. Debit,
+  purchase, password and balance SMS are named as such and are not format changes.
+- **Payment page session** ends with the payment deadline (or the late-payment window after it);
+  reopening never extends it and there is no separate setting.
+- **SMS cleanup.** Flex OS removes SMS with no financial effect (one or all on a page, audited);
+  SMS linked to a payment, review or deposit is never removed and consumed SMS never becomes
+  reusable.
+- **Card and SMS format.** Adding or replacing a card sets its bank's SMS format; a different
+  existing format is refused with a plain error.
+- **Smaller items.** Payment support opens the support chat set by the admin (also in
+  maintenance mode); service history shows the latest 10 events, newest first, in the bot and
+  Flex OS; every numeric input accepts Persian, Arabic and English digits; a failed Telegram
+  profile sync names its reason; old unreferenced uploaded files are removed automatically
+  (receipts and financial files never); changes made directly in a panel are no longer tracked
+  as a separate generation.
+
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.
 - One durable source of truth for orders, payment attempts, wallet entries, service lifecycle, settlements and idempotency keys. Use DB transactions/constraints; avoid relying on in-process locks for distributed flows.

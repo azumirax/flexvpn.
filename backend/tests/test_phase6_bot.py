@@ -73,7 +73,6 @@ def test_parse_toman_accepts_persian_digits_and_separators():
         assert wallet.parse_toman(bad) is None
 
 
-
 def test_every_numeric_bot_input_shares_one_digit_conversion():
     # Item 14: Persian, Arabic and ASCII digits mean the same number in every numeric input.
     from flexvpn.bank_parsers import ascii_digits
@@ -82,6 +81,7 @@ def test_every_numeric_bot_input_shares_one_digit_conversion():
     assert ascii_digits("۱۲۳ ٤٥٦ 789") == "123 456 789"
     assert admin_quick._digits("۱۲٬۳٤۵ تومان") == "12345"
     assert wallet.parse_toman("٢٠٠۰۰0") == 200_000
+
 
 def test_wallet_screen_shows_only_enabled_features(monkeypatch):
     rendered = AsyncMock()

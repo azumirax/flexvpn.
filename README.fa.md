@@ -43,7 +43,7 @@ FlexVPN کسب‌وکار فروش اشتراک VPN را از داخل تلگر�
 پول یا سرویسی ندارد.
 
 **Flex OS (پنل مدیریت)** — ورود با مینی‌اپ تلگرام، نقش‌ها و مجوزهای دقیق، صف بررسی پرداخت،
-تطبیق پیامکی (درگاه پیامک اندروید)، بازپرداخت، کاتالوگ، موجودی، اتصال PasarGuard، مشتریان، صندوق
+تطبیق پیامکی (درگاه پیامک اندروید)، کاتالوگ، موجودی، اتصال PasarGuard، مشتریان، صندوق
 پشتیبانی، پیام همگانی، گزارش‌ها با سود خالص، محتوا، ایموجی‌ها و پشتیبان‌گیری.
 
 **پول و ایمنی** — حسابداری با ریال صحیح و دفتر کل تغییرناپذیر و متوازن؛ بررسی پرداخت فقط یک‌بار
@@ -170,7 +170,7 @@ sudo flexvpn uninstall [--purge] [--dry-run]
 
 ```sh
 docker compose up -d --build --wait db redis api worker admin payment   # محیط محلی
-cd backend && uv sync --frozen && uv run pytest -q tests/test_refunds.py  # آزمون‌های مرتبط بک‌اند
+cd backend && uv sync --frozen && uv run pytest -q tests/test_sms_settlement.py  # آزمون‌های مرتبط بک‌اند
 npm ci && npm run lint && npm run typecheck && npm run build              # برنامه‌های وب
 python3 -m pytest -q scripts/installer/tests                             # ابزارهای سرور
 ```

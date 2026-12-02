@@ -175,7 +175,11 @@ short database transactions around external I/O. Management reuses cookie/sessio
 See `PHASE3D1.md` for locking, legacy provenance, accounting and transport contracts.
 
 
-## Phase 3-D.2 refund boundary
+## Phase 3-D.2 refund boundary (removed)
+
+Refunds were removed by owner decision 2026-12-02 (spec §6.7): no refund can be created or
+paid. The records below stay as immutable history; reports, restrictions and fulfillment fences
+still read them. Migration 0050 stops the upgrade while refund work is still open.
 
 RefundPolicy and RefundCase freeze policy/evidence and original settlement source totals.
 RefundEffect records new immutable posted entries per cash, promotional bucket, bank liability,
@@ -348,10 +352,9 @@ live database (`/admin/audit` requires `audit.read`). Frontend route metadata
 ## Phase 5-B1 Admin core operations
 
 RBAC is now `role → permission + scope` (`role_permissions.scope` = `global` | `own`).
-`has_permission` means GLOBAL; `customer_scope`/`CustomerScope` apply object-level limits for the
-scopable customer permissions (`users.read`, `users.block`, `subscriptions.read`,
-`subscriptions.manage`) using the explicit `customer_assignments` table (one current scoped admin
-per customer; services inherit). OWN on any other permission is ignored. Admin/Role/customer
+`has_permission` means GLOBAL. Customer assignment between admins was removed (spec §6.7):
+customer and service permissions are global; OWN remains only for manual free services and is
+ignored elsewhere. Admin/Role/customer
 management lives in `admin_directory.py` with escalation, owner-protection and optimistic
 version checks; HTTP surface in `admin_management_api.py`. The BFF proxies only an explicit
 allow-list of `/admin` calls (`/api/admin/[...path]`). Admin Telegram login proofs are

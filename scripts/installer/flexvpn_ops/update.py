@@ -306,7 +306,15 @@ def apply(
         ui.ok("The previous version was restarted; nothing was migrated.")
         return 1
     try:
-        snapshot = backup.create(instance, compose, runner, ui, kind="pre-update", writers_stopped=True)
+        snapshot = backup.create(
+            instance,
+            compose,
+            runner,
+            ui,
+            kind="pre-update",
+            writers_stopped=True,
+            source={"commit": old_commit, "describe": old_describe},  # version A, not the target
+        )
     except backup.BackupError as error:
         ui.fail(str(error))
         _switch_code(instance, runner, old_commit, old_describe)
@@ -390,6 +398,8 @@ def apply(
         install.install_manager(instance.app_dir, runner, ui)
     except (install.InstallError, OSError) as error:
         ui.warn(f"Manager command not refreshed: {error}")
+    instance.data["ops_version"] = install.manager_version()
+    instance.save()
     try:
         proxy.ensure_access(instance, runner, ui)
     except (proxy.ProxyError, CommandError, OSError) as error:

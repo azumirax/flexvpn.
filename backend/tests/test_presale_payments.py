@@ -182,9 +182,7 @@ def test_receipt_review_text_follows_the_approval_mode(
         assert "ATTEMPT_EXPIRED" in reasons and ("NO_SMS" in reasons) != manual
 
 
-def test_a_card_sets_its_bank_sms_format_and_never_silently_changes_it(
-    engine, setup, phase2_owner
-):
+def test_a_card_sets_its_bank_sms_format_and_never_silently_changes_it(engine, setup, phase2_owner):
     """Owner decision 2026-12-02: a card names its bank's SMS structure. A bank without one gets
     it in SHADOW; the same one is accepted; another one is refused with a clear error; an
     ambiguous template is never saved."""
