@@ -518,6 +518,11 @@ def test_migration_0049_to_0050_keeps_customers_services_and_money_unchanged(
     command.downgrade(CONFIG, "0049_imported_services")
     assert version(engine) == "0049_imported_services"
     assert snapshot(engine, tables, strip=new_columns) == head
+    redemption = "SELECT pg_get_functiondef('guard_discount_redemption'::regproc)"
+    with engine.connect() as connection:
+        # The earlier version re-checked enabled/window/first-purchase at redemption.
+        assert "NOT enabled" in connection.execute(text(redemption)).scalar_one()
+        assert "sms_dismissals" not in sa_inspect(connection).get_table_names()
     # The earlier version's refund grant and a customer assigned to an admin.
     with engine.begin() as connection:
         connection.execute(
@@ -570,6 +575,11 @@ def test_migration_0049_to_0050_keeps_customers_services_and_money_unchanged(
             text("SELECT 1 FROM permissions WHERE key LIKE 'refunds.%'")
         ).all()
         assert "customer_assignments" not in sa_inspect(connection).get_table_names()
+        # Owner decisions 2026-12-02: a reserved discount share is redeemed even after the code
+        # was disabled (usage limits still checked); unrelated SMS can be removed.
+        definition = connection.execute(text(redemption)).scalar_one()
+        assert "NOT enabled" not in definition and "ord.status!='paid'" in definition
+        assert "sms_dismissals" in sa_inspect(connection).get_table_names()
 
     # The retained-history guards still hold after the upgrade: a customer's own deletion
     # and an automatic removal's restriction (while its tombstone exists) are permanent.
