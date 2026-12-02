@@ -329,6 +329,28 @@ def test_the_pre_update_backup_names_the_version_it_holds_and_the_manager_is_rec
     assert instance.data["ops_version"] == "9.9.9"
 
 
+def test_a_backup_with_settings_files_records_the_version_its_data_belongs_to(instance, ui, monkeypatch) -> None:
+    """Regression (CI disposable install): copying instance.env must not shadow `source`."""
+    from flexvpn_ops import backup
+
+    instance.base_dir.mkdir(parents=True, exist_ok=True)
+    instance.env_file.write_text("FLEXVPN_DB_PASSWORD=synthetic-test-only\n")
+    compose = FakeCompose(instance, ["db"])
+    monkeypatch.setattr(compose, "service_states", lambda: {"db": {"state": "running"}}, raising=False)
+    monkeypatch.setattr(compose, "db_scalar", lambda sql: "0", raising=False)
+    monkeypatch.setattr(backup.system, "disk_free", lambda path: (10 * 1024**4, 0))
+    monkeypatch.setattr(backup, "db_image", lambda comp: "postgres")
+    monkeypatch.setattr(backup, "_check_volume_owned", lambda *a: None)
+    monkeypatch.setattr(backup, "verify", lambda *a: {})
+    runner = SimpleNamespace(run=lambda *a, **k: None)
+    plain = backup.create(instance, compose, runner, ui)
+    assert plain.meta["commit"] == "a" * 40 and "instance/instance.env" in plain.meta["files"]
+    older = backup.create(
+        instance, compose, runner, ui, kind="pre-update", source={"commit": "c" * 40, "describe": "v1"}
+    )
+    assert (older.meta["commit"], older.meta["describe"]) == ("c" * 40, "v1")
+
+
 def test_versions_are_read_from_the_installed_files(instance, tmp_path, monkeypatch) -> None:
     from flexvpn_ops import OPS_VERSION, manifest
 

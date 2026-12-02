@@ -171,10 +171,10 @@ def create(
             )
         settings_dir = target / "instance"
         settings_dir.mkdir(mode=0o700)
-        for source in (instance.env_file, instance.override_file, instance.manifest_path):
-            if source.is_file() and not source.is_symlink():
-                destination = settings_dir / source.name
-                shutil.copyfile(source, destination)
+        for settings_file in (instance.env_file, instance.override_file, instance.manifest_path):
+            if settings_file.is_file() and not settings_file.is_symlink():
+                destination = settings_dir / settings_file.name
+                shutil.copyfile(settings_file, destination)
                 os.chmod(destination, 0o600)
         for path in sorted(target.rglob("*")):
             if path.is_file():
