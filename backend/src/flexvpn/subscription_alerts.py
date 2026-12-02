@@ -36,8 +36,9 @@ def trusted_usage(
     if (
         usage is None
         or sub.sync_status != "fresh"
-        or sub.activation_at is None
-        or usage.observed_at < max(term.effective_at, sub.activation_at)
+        or sub.expiry_at is None
+        # An added service (Issue #110) may have no known activation: its term starts the trust.
+        or usage.observed_at < max(term.effective_at, sub.activation_at or term.effective_at)
         or not usage.observed_at <= at <= usage.fresh_until
         or not 0 <= usage.remaining_bytes <= resulting_bytes(session, term)
     ):

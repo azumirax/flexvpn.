@@ -210,6 +210,9 @@ const MESSAGES: Record<string, string> = {
   endpoint_change_requires_verification: "نشانی اتصالی که سرویس یا گروه دارد فقط با «تغییر آدرس پنل» و بررسی همان‌بودن پنل عوض می‌شود.",
   secret_slot_in_use: "این اسلات کلید را اتصال فعال دیگری استفاده می‌کند؛ برای هر پنل اسلات جداگانه‌ای روی سرور تنظیم کنید.",
   secret_slot_unconfigured: "اسلات کلید این پنل روی سرور تنظیم نشده است.",
+  // Issue #110: addresses that recognize customers' subscription links.
+  subscription_base_invalid: "نشانی پایهٔ اشتراک معتبر نیست؛ مثلاً https://sub.example.com:2096/sub/ — بدون نام کاربری، پارامتر، # یا نویسهٔ کدشده.",
+  subscription_base_overlap: "این نشانی با نشانی دیگری (در همین اتصال یا اتصال دیگر) هم‌پوشانی دارد و تشخیص لینک را مبهم می‌کند.",
   connection_not_primary: "این پنل برای سرویس‌های جدید انتخاب نشده است.",
   connection_primary: "این اتصال برای سرویس‌های جدید انتخاب شده است؛ ابتدا پنل دیگری را انتخاب کنید.",
   connection_unavailable: "این اتصال خاموش یا بایگانی است.",

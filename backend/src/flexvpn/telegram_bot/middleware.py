@@ -68,6 +68,8 @@ FLOW_CALLBACKS = {
     "EmojiInput": (),
     "SupportInput": (),
     "LateReceipt": (),
+    # Issue #110: the «افزودن سرویس قبلی» link step; any button leaves it.
+    "ServiceImport": (),
     # The wallet top-up amount step continues only through its own buttons.
     "WalletInput": ("tu-amt:", "tu-ok:"),
     # Admin quick-panel drafts survive only their own step buttons and the confirm button.

@@ -692,6 +692,7 @@ def _sample(session: Session, connection: ProviderConnection) -> _Sample | None:
         .join(Subscription, Subscription.id == ProviderBinding.subscription_id)
         .where(
             ProviderBinding.provider_connection_id == connection.id,
+            ProviderBinding.operation_id.is_not(None),  # created here, not added (Issue #110)
             Subscription.provider_connection_id == connection.id,
             Subscription.provider_account_id.is_not(None),
         )

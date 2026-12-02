@@ -81,6 +81,9 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
             if table == "admins":
                 # 0040 (R11) adds the nullable removal marker; no earlier admin is removed.
                 assert row.pop("removed_at", None) is None
+            if table == "subscriptions":
+                # 0049 (Issue #110), nullable; no earlier service was added from a panel.
+                assert row.pop("imported_at", None) is None
             if table == "subscription_terms" and "duration_days" in row:
                 row["duration_seconds"] = row.pop("duration_days") * 86400
             if table == "subscription_terms":
@@ -116,7 +119,7 @@ def test_phase2d_seeded_upgrade_preserves_provider_and_prior_history(engine, pha
         command.upgrade(config, "head")
         command.upgrade(config, "head")
         command.check(config)
-        assert migration_heads() == frozenset({"0048_xui_integration"})
+        assert migration_heads() == frozenset({"0049_imported_services"})
         assert expected <= set(inspect(engine).get_table_names())
         assert snapshot() == before
         db = inspect(engine)

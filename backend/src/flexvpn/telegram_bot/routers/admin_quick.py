@@ -98,7 +98,12 @@ SERVICE_STATE = {
     "disabled": "غیرفعال",
     "error": "خطا",
 }
-ORIGIN = {"manual": "سرویس رایگان (ساخت مدیر)", "trial": "تست رایگان", "paid": "خرید"}
+ORIGIN = {
+    "manual": "سرویس رایگان (ساخت مدیر)",
+    "trial": "تست رایگان",
+    "paid": "خرید",
+    "imported": "سرویس قبلی (افزوده‌شده توسط مشتری)",
+}
 OPERATION = {
     "provision": "ساخت",
     "renew": "تمدید",

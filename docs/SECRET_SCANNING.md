@@ -22,6 +22,7 @@ exact source lines of synthetic test values that the generic `generic-api-key` r
 | `backend/tests/test_customer_payment_sessions.py` | the synthetic `Idempotency-Key` header of the owner receipt test | a test idempotency key |
 | `backend/tests/test_worker_failures.py` | the `SECRET_TEXT` synthetic SMS-body marker | a marker asserted to stay *out* of logs |
 | `backend/tests/test_phase6_audit.py` | the `create_topup(...)` call with `amount_rial=20_000 * TOMAN` | a function call |
+| `backend/tests/test_service_import.py` | the synthetic PasarGuard subscription `PG_TOKEN` | base64 of a made-up payload and the words "signature of the panel"; never valid on any panel |
 
 Do not quote an excepted line verbatim in documentation: the copy would be scanned too.
 

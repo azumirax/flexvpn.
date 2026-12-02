@@ -6,6 +6,8 @@ from uuid import UUID
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     BufferedInputFile,
     CallbackQuery,
@@ -19,6 +21,7 @@ from flexvpn.link_rotation import RotationUnavailable
 from flexvpn.orders import LegacyRenewalClosed, RenewalGroupUnavailable
 from flexvpn.paid_checkout import ProviderUnavailable
 from flexvpn.providers.base import ProviderError
+from flexvpn.service_import import ImportRefused
 from flexvpn.service_lifecycle import (
     LINK_STATES,
     TIMELINE_LABELS,
@@ -54,6 +57,7 @@ from flexvpn.telegram_bot.ui import (
     answer,
     background,
     button,
+    discard_input,
     edit_or_send,
     keyboard,
     money_toman,
@@ -484,12 +488,102 @@ async def _show_services(
             if listing.page < listing.pages - 1:
                 pager.append(button("› بعدی", callback_data=f"svcs:{listing.page + 1}"))
             rows.append(pager)
+    # Issue #110: a service bought earlier outside the bot joins this same list.
+    rows.append([button("افزودن سرویس قبلی", callback_data="svc-add", icon="link")])
     await edit_or_send(
         callback,
         content.html(),
         keyboard(add_navigation(rows, Navigation(1, "nav:home"))),
         rich=await p.rich_form(presentation, content),
     )
+
+
+# ----------------------------------------------------------- add a previous service (#110)
+
+
+class ServiceImport(StatesGroup):
+    link = State()
+
+
+IMPORT_PROMPT = "لینک اشتراک یا کانفیگ Shadowsocks سرویس قبلی خود را ارسال کنید."
+IMPORT_ERRORS = {
+    "invalid_input": (
+        "این پیام لینک اشتراک یا کانفیگ Shadowsocks معتبری نیست؛ لینک کامل را بفرستید."
+    ),
+    "unsupported_config": (
+        "این کانفیگ پشتیبانی نمی‌شود؛ فقط کانفیگ Shadowsocks با رمزنگاری aes-256-gcm اضافه می‌شود."
+    ),
+    "unknown_address": "این لینک به سرورهای این ربات تعلق ندارد.",
+    "not_found": "سرویسی با این لینک پیدا نشد؛ ممکن است لینک تغییر کرده یا باطل شده باشد.",
+    "ambiguous": "این لینک به‌طور قطعی به یک سرویس نمی‌رسد؛ برای افزودن با پشتیبانی در ارتباط باشید.",
+    "unsupported_service": (
+        "این سرویس در ربات قابل مدیریت نیست (مثلاً حجم یا زمان نامحدود دارد، غیرفعال است یا "
+        "روی سرور پشتیبانی‌نشده است)؛ با پشتیبانی در ارتباط باشید."
+    ),
+    "taken": "این سرویس قبلاً در ربات ثبت شده است و دوباره اضافه نمی‌شود.",
+    "panel_unavailable": "ارتباط با سرور سرویس فعلاً برقرار نیست؛ چند دقیقه بعد دوباره تلاش کنید.",
+    "busy": "تعداد تلاش‌ها زیاد بود؛ چند دقیقه بعد دوباره تلاش کنید.",
+}
+
+
+def _import_markup() -> InlineKeyboardMarkup:
+    return keyboard(add_navigation([], Navigation(2, "menu:services")))
+
+
+@router.callback_query(F.data == "svc-add")
+async def import_start(
+    callback: CallbackQuery,
+    bot: Bot,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    if not await ensure_current_membership(callback, bot, bot_domain, customer, fresh=False):
+        return
+    await state.set_state(ServiceImport.link)
+    content = p.screen(
+        p.Title("link", "افزودن سرویس قبلی"),
+        p.line(IMPORT_PROMPT),
+        p.note(
+            "همان سرویس با حجم، مصرف، اعتبار و لینک فعلی‌اش به «سرویس‌های من» اضافه می‌شود "
+            "و چیزی از آن تغییر نمی‌کند."
+        ),
+    )
+    await edit_or_send(callback, content.html(), _import_markup())
+
+
+@router.message(ServiceImport.link)
+async def import_link(
+    message: Message,
+    customer: VerifiedCustomerPrincipal,
+    bot_domain: BotDomain,
+    state: FSMContext,
+) -> None:
+    try:
+        added = await bot_domain.add_previous_service(customer, message.text or "")
+    except ImportRefused as refused:
+        text = IMPORT_ERRORS.get(refused.code, IMPORT_ERRORS["invalid_input"])
+        await message.answer(f"{p.icon('warning')} {text}", reply_markup=_import_markup())
+        return
+    await state.clear()
+    discard_input(message)  # the link or config is not kept in the chat
+    try:
+        service, page = await asyncio.to_thread(
+            bot_domain.service_detail, customer, added.subscription_id
+        )
+    except (LookupError, PermissionError):
+        await message.answer("سرویس شما با موفقیت اضافه شد.", reply_markup=_import_markup())
+        return
+    content = service_view(service)
+    content.blocks.insert(
+        0,
+        p.line(
+            "این سرویس از قبل در «سرویس‌های من» است."
+            if added.existing
+            else "سرویس شما با موفقیت اضافه شد."
+        ),
+    )
+    await edit_or_send(message, content.html(), _service_markup(service, page))
 
 
 @router.callback_query(F.data == "menu:services")

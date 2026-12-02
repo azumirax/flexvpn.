@@ -16,4 +16,5 @@ regexes = [
   '''^\s*SECRET_TEXT = "synthetic-sms-body-marker-7731"\s*$''',
   '''^\s*session, data\.actor, key=key, amount_rial=20_000 \* TOMAN\s*$''',
   '''^\s*"Idempotency-Key": "phase4-owner-receipt",\s*$''',
+  '''^\s*PG_TOKEN = "djMsNSwxNzMzMDAwMDAw\.c2lnbmF0dXJlLW9mLXRoZS1wYW5lbA"\s*$''',
 ]

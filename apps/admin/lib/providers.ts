@@ -76,6 +76,25 @@ export function connectionProblem(form: ConnectionForm): string | null {
   return null;
 }
 
+// Issue #110: a subscription base address (detection of customers' links only). Mirrors backend
+// `service_import.normalize_base`: http or https, a host, an optional port and plain path segments;
+// no user name, query, #, encoded or unusual characters. The token after it is never part of it.
+export function subscriptionBaseProblem(value: string): string | null {
+  const text = value.trim();
+  if (!text) return "نشانی لازم است.";
+  if (text.length > 2048 || /[\s\\%?#@]/.test(text) || /[^\x21-\x7e]/.test(text)) return "نشانی معتبر نیست؛ بدون نام کاربری، پارامتر، # یا نویسهٔ کدشده وارد کنید.";
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return "نشانی معتبر نیست؛ مثلاً https://sub.example.com:2096/sub/";
+  }
+  if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return "نشانی باید با http:// یا https:// شروع شود.";
+  const path = text.replace(/^https?:\/\/[^/]*/i, "");
+  if (!/^(\/[A-Za-z0-9._~-]+)*\/?$/.test(path) || /\/\.{1,2}(\/|$)/.test(path)) return "مسیر فقط حروف انگلیسی، عدد و . _ ~ - دارد؛ مثلاً /sub/";
+  return null;
+}
+
 export function connectionPayload(form: ConnectionForm) {
   const type = form.type ?? "pasarguard";
   return { provider_type: type, name: form.name.trim(), endpoint: form.endpoint.trim(), secret_ref: slotRef(form.slot, type), enabled: form.enabled };

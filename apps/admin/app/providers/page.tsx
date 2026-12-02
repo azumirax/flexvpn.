@@ -15,7 +15,7 @@ import { useDirtyGuard } from "../../components/studio";
 import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
 import { dateTime, isStale } from "../../lib/format";
 import { nonNegativeInt } from "../../lib/money";
-import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, inboundReason, PROVIDER_NAMES, readStatus, setupSteps, writeStatus, type Compatibility, type ConnectionForm, type ProviderType, type SecretSlot } from "../../lib/providers";
+import { archivePhrase, capabilityLabel, compatDetail, compatibilityHeadline, connectionPayload, connectionProblem, connectionState, groupsSnapshot, inboundReason, PROVIDER_NAMES, readStatus, setupSteps, subscriptionBaseProblem, writeStatus, type Compatibility, type ConnectionForm, type ProviderType, type SecretSlot } from "../../lib/providers";
 
 type Connection = CutoverConnection & { provider_type?: ProviderType };
 
@@ -59,6 +59,52 @@ function InboundsPanel({ connection }: { connection: Connection }) {
           </div>
         ) : null}
       </LoadGate>
+    </Region>
+  );
+}
+
+// Issue #110: the addresses that recognize this connection's subscription links when a customer adds
+// a service bought outside the bot. Detection only: the bot never requests these addresses and they
+// are not used for new services or delivery. HTTP and HTTPS of the same address are equivalent.
+function SubscriptionBases({ connection, canManage, onSaved }: { connection: Connection; canManage: boolean; onSaved: () => void }) {
+  const action = useAction();
+  const [draft, setDraft] = useState("");
+  const bases = connection.subscription_bases ?? [];
+  const problem = draft.trim() ? subscriptionBaseProblem(draft) : null;
+  const save = async (next: string[]) => {
+    const result = await action.run("POST", `/api/admin/providers/connections/${connection.id}/subscription-bases`, { bases: next });
+    if (result.ok) { setDraft(""); onSaved(); }
+  };
+  const example = isXui(connection) ? "https://sub.example.com:2096/sub/" : "https://panel.example.com/sub/";
+  return (
+    <Region
+      title="آدرس‌های شناسایی لینک اشتراک"
+      help={{ title: "آدرس‌های شناسایی لینک اشتراک", text: "وقتی مشتری با «افزودن سرویس قبلی» لینک اشتراک سرویسی را که قبلاً خارج از ربات خریده می‌فرستد، ربات با این نشانی‌ها پنل همان لینک را تشخیص می‌دهد؛ بخش بعد از نشانی، شناسهٔ اشتراک است. فقط برای تشخیص است: ربات به این نشانی‌ها درخواستی نمی‌فرستد و برای سرویس جدید یا تحویل لینک از آن‌ها استفاده نمی‌شود. HTTP و HTTPS یک نشانی یکسان حساب می‌شوند. برای دامنهٔ قدیمی می‌توانید چند نشانی ثبت کنید. کانفیگ ss:// بدون این تنظیم به پنل X-UI می‌رسد." }}
+    >
+      <div className="stack">
+        {bases.length ? (
+          <Ledger label="آدرس‌های شناسایی لینک اشتراک">
+            {bases.map((base) => (
+              <Row
+                key={base}
+                lead={<DotGlyph name="check" size={14} />}
+                title={<bdi dir="ltr">{base}</bdi>}
+                status={canManage && !connection.archived_at ? <button type="button" className="btn ghost sm" disabled={action.busy} onClick={() => void save(bases.filter((item) => item !== base))}>حذف نشانی</button> : null}
+              />
+            ))}
+          </Ledger>
+        ) : (
+          <EmptyLine glyph="dot">هنوز نشانی‌ای ثبت نشده است؛ تا ثبت نشانی، لینک اشتراک این پنل در «افزودن سرویس قبلی» شناخته نمی‌شود.</EmptyLine>
+        )}
+        {canManage && !connection.archived_at && bases.length < 10 ? (
+          <form className="row" onSubmit={(event) => { event.preventDefault(); if (draft.trim() && !problem) void save([...bases, draft.trim()]); }}>
+            <input dir="ltr" inputMode="url" autoComplete="off" placeholder={example} value={draft} maxLength={2048} onChange={(e) => setDraft(e.target.value)} aria-label="نشانی پایهٔ اشتراک" />
+            <button type="submit" className="btn sm" disabled={action.busy || !draft.trim() || Boolean(problem)}>افزودن نشانی</button>
+          </form>
+        ) : null}
+        {problem ? <Notice tone="warn">{problem}</Notice> : null}
+        {action.error ? <Notice>{action.error}</Notice> : null}
+      </div>
     </Region>
   );
 }
@@ -174,7 +220,7 @@ function CompatibilityPanel({ connection, view, canManage, onChecked }: { connec
   );
 }
 
-function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdit, onAction }: { connection: Connection; groups: Group[]; compat: Compatibility | undefined; canManage: boolean; onRefreshed: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
+function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onConnectionChanged, onEdit, onAction }: { connection: Connection; groups: Group[]; compat: Compatibility | undefined; canManage: boolean; onRefreshed: () => void; onConnectionChanged: () => void; onEdit: () => void; onAction: (action: ConnectionAction) => void }) {
   const action = useAction();
   const snapshot = groupsSnapshot(compat);
   const removed = compat?.removed_groups ?? [];
@@ -232,6 +278,7 @@ function GroupsBlock({ connection, groups, compat, canManage, onRefreshed, onEdi
       {xui && !connection.slot_configured ? <Notice tone="warn">اطلاعات ورود این پنل روی سرور تنظیم نشده است؛ با فرمان <code dir="ltr">config set-xui</code> در مدیر سرور نشانی کامل پنل، نام کاربری و رمز را وارد کنید.</Notice> : null}
       {connection.enabled && !connection.archived_at ? <CompatibilityPanel connection={connection} view={compat} canManage={canManage} onChecked={onRefreshed} /> : null}
       {xui && connection.enabled && !connection.archived_at ? <InboundsPanel connection={connection} /> : null}
+      {!connection.archived_at ? <SubscriptionBases connection={connection} canManage={canManage} onSaved={onConnectionChanged} /> : null}
       <Region
         title={xui ? "همگام‌سازی اینباندها" : "همگام‌سازی گروه‌ها"}
         help={{ title: "همگام‌سازی گروه‌ها", text: "همهٔ صفحه‌های فهرست گروه‌ها از پنل گرفته، اعتبارسنجی و فقط در صورت کامل بودن یک‌جا ذخیره می‌شود. اگر ناموفق باشد گروه‌های ذخیره‌شده دست‌نخورده می‌مانند. گروهی که در همگام‌سازی کامل دیگر نیست از فهرست و انتخابگرها حذف و فقط پلن‌های همان گروه از فروش خارج می‌شوند؛ سابقه، سرویس‌ها و سفارش‌ها حفظ می‌شوند. نسخهٔ پنل فقط ثبت می‌شود." }}
@@ -578,6 +625,7 @@ export default function Providers() {
               compat={compatibility.data?.find((item) => item.connection_id === current.id)}
               canManage={canManage}
               onRefreshed={() => { if (connections.data) void loadGroups(connections.data); compatibility.reload(); }}
+              onConnectionChanged={connections.reload}
               onEdit={() => setConnectionEditing(current)}
               onAction={(action) => setActing({ connection: current, action })}
             />

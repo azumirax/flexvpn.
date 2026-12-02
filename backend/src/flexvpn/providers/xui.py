@@ -83,6 +83,12 @@ _KEY_BYTES = {
 _EMAIL = re.compile(r"[a-z0-9]{8}")
 _SUB_ID = re.compile(r"[a-z0-9]{16}")
 _MARKER = re.compile(r"flexvpn:[0-9a-f-]{36}")
+# Issue #110: a client a customer added from the panel keeps its own email and subscription id;
+# only path-safe values are read or managed (never a new client with them). Its identity is the
+# panel's own `created_at` (ms), kept in the binding as `imported:<ms>`; no comment is written.
+ANY_EMAIL = re.compile(r"[A-Za-z0-9_@-][A-Za-z0-9._@-]{0,31}")
+ANY_SUB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_IMPORTED = re.compile(r"imported:([1-9][0-9]{0,15})")
 _FINGERPRINT = re.compile(r"[0-9a-f]{24}")
 _URL_PATH = re.compile(r"(/[A-Za-z0-9._~-]+)*/?")
 CLOCK_SKEW_MS = 1000
@@ -188,6 +194,16 @@ class XuiClientState:
 
 
 @dataclass(frozen=True)
+class XuiMatch:
+    """The single client an import lookup found (Issue #110): its inbound as described for
+    destinations, its email and the panel's own creation time of the client (ms)."""
+
+    inbound: XuiInbound
+    email: str
+    created_at_ms: int
+
+
+@dataclass(frozen=True)
 class XuiLinks:
     """Each link independently; an error code instead of a link that could not be proven."""
 
@@ -199,8 +215,9 @@ class XuiLinks:
 
 def new_client_identity(email: str, method: str) -> XuiClientIdentity:
     """Random client key in the inbound method's format (as the official UI generates it) and a
-    16-character subscription id. `email` comes from `provisioning.new_username`."""
-    if not _EMAIL.fullmatch(email) or method not in _KEY_BYTES:
+    16-character subscription id. `email` comes from `provisioning.new_username` (or is the
+    existing client's own email for a link change)."""
+    if not ANY_EMAIL.fullmatch(email) or method not in _KEY_BYTES:
         raise ProviderError(Code.INVALID_REQUEST)
     key = base64.b64encode(secrets.token_bytes(_KEY_BYTES[method])).decode()
     sub_id = "".join(secrets.choice(_SUB_ALPHABET) for _ in range(16))
@@ -375,10 +392,18 @@ def _find(settings: dict[str, Any], email: str) -> dict[str, Any] | None:
 
 def _owned(settings: dict[str, Any], email: str, marker: str) -> dict[str, Any]:
     """The client with this email, carrying this ownership marker, and the only client that
-    carries it: an admin-edited, copied or foreign client is never written for a customer."""
+    carries it: an admin-edited, copied or foreign client is never written for a customer.
+    An added client (`imported:<ms>`) must still be the one created at that exact time, so a
+    deleted and recreated client with the same email is never taken for it."""
     client = _find(settings, email)
     if client is None:
         raise ProviderError(Code.NOT_FOUND)
+    imported = _IMPORTED.fullmatch(marker)
+    if imported is not None:
+        created = client.get("created_at")
+        if type(created) is not int or created != int(imported.group(1)):
+            raise ProviderError(Code.CONFLICT)
+        return client
     if (
         client.get("comment") != marker
         or sum(c.get("comment") == marker for c in _clients(settings)) != 1
@@ -388,14 +413,15 @@ def _owned(settings: dict[str, Any], email: str, marker: str) -> dict[str, Any]:
 
 
 def _binding(fingerprint: str, email: str, marker: str) -> None:
-    """Every operation on a sold service names its whole recorded binding."""
+    """Every operation on a sold or added service names its whole recorded binding."""
+    imported = isinstance(marker, str) and _IMPORTED.fullmatch(marker) is not None
     if not (
         isinstance(fingerprint, str)
         and _FINGERPRINT.fullmatch(fingerprint)
         and isinstance(email, str)
-        and _EMAIL.fullmatch(email)
+        and (ANY_EMAIL if imported else _EMAIL).fullmatch(email)
         and isinstance(marker, str)
-        and _MARKER.fullmatch(marker)
+        and (imported or _MARKER.fullmatch(marker))
     ):
         raise ProviderError(Code.INVALID_REQUEST)
 
@@ -774,6 +800,70 @@ class XuiAdapter:
         inbounds.sort(key=lambda i: i.id)
         return tuple(self._describe(i) for i in inbounds)
 
+    async def find_client(
+        self,
+        *,
+        sub_id: str | None = None,
+        method: str | None = None,
+        key: str | None = None,
+        port: int | None = None,
+    ) -> XuiMatch:
+        """Issue #110, only when a customer adds a service: the ONE Shadowsocks client whose
+        subscription id (`sub_id`) or method and key (`method`, `key`; `port` only narrows
+        several equal keys) matches, from one inbound-list request. NOT_FOUND when none,
+        CONFLICT `ambiguous` when several (also a subscription id shared by clients of any other
+        inbound, whose link would hold several configs), CONFLICT `unsupported` for a client
+        without a path-safe email or the panel's creation time. Read-only."""
+        if (sub_id is None) == (key is None) or (
+            sub_id is not None and not ANY_SUB_ID.fullmatch(sub_id)
+        ):
+            raise ProviderError(Code.INVALID_REQUEST)
+        raw = await self._call("GET", "/panel/api/inbounds/list", limit=MAX_INBOUND_BYTES)
+        try:
+            inbounds = [_Inbound.model_validate(item) for item in raw or []]
+        except (ValidationError, TypeError):
+            raise ProviderError(Code.MALFORMED_RESPONSE) from None
+        found: list[tuple[_Inbound, dict[str, Any]]] = []
+        for inbound in inbounds:
+            if sub_id is None and inbound.protocol != "shadowsocks":
+                continue
+            try:
+                settings = _settings(inbound)
+            except ProviderError:
+                if inbound.protocol == "shadowsocks" or sub_id is not None:
+                    raise
+                continue
+            for client in _clients(settings):
+                if sub_id is not None:
+                    hit = client.get("subId") == sub_id
+                else:
+                    hit = (
+                        inbound.protocol == "shadowsocks"
+                        and settings.get("method") == method
+                        and isinstance(key, str)
+                        and isinstance(client.get("password"), str)
+                        and hmac.compare_digest(client["password"].encode(), key.encode())
+                    )
+                if hit:
+                    found.append((inbound, client))
+        if len(found) > 1 and port is not None:
+            found = [item for item in found if item[0].port == port] or found
+        if not found:
+            raise ProviderError(Code.NOT_FOUND)
+        if len(found) > 1:
+            raise ProviderError(Code.CONFLICT, reason="ambiguous")
+        inbound, client = found[0]
+        email, created = client.get("email"), client.get("created_at")
+        if (
+            inbound.protocol != "shadowsocks"
+            or not isinstance(email, str)
+            or not ANY_EMAIL.fullmatch(email)
+            or type(created) is not int
+            or not 0 < created < 10**16
+        ):
+            raise ProviderError(Code.CONFLICT, reason="unsupported")
+        return XuiMatch(self._describe(inbound), email, created)
+
     async def list_inbounds(self, *, offset: int = 0, limit: int = 20) -> XuiInboundPage:
         """One page of `all_inbounds` (the panel has no pagination; paged locally)."""
         if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
@@ -833,7 +923,7 @@ class XuiAdapter:
     async def read_client(self, inbound_id: int, email: str) -> XuiClientState:
         """Usage, quota, expiry and state of one client (GET getClientTraffics/{email}); never
         the whole inbound. NOT_FOUND when the panel has no such client."""
-        if not _EMAIL.fullmatch(email):
+        if not ANY_EMAIL.fullmatch(email):
             raise ProviderError(Code.INVALID_REQUEST)
         raw = await self._call("GET", f"/panel/api/inbounds/getClientTraffics/{email}")
         if raw is None:
@@ -1198,7 +1288,7 @@ class XuiAdapter:
         inbound, settings = await self._inbound(inbound_id, fingerprint)
         client = _owned(settings, email, marker)
         sub_id = client.get("subId")
-        if not isinstance(sub_id, str) or not _SUB_ID.fullmatch(sub_id):
+        if not isinstance(sub_id, str) or not ANY_SUB_ID.fullmatch(sub_id):
             raise ProviderError(Code.CONFLICT)
         defaults = await self._defaults()
         if not defaults.subEnable:

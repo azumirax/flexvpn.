@@ -408,6 +408,11 @@ class ProviderConnection(Base):
         Index(
             "uq_provider_secret_slot", "secret_ref", unique=True, postgresql_where=text("enabled")
         ),
+        CheckConstraint(
+            "jsonb_typeof(subscription_bases) = 'array' AND "
+            "jsonb_array_length(subscription_bases) <= 10",
+            name="ck_provider_subscription_bases",
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     provider_type: Mapped[str] = mapped_column(String(32))
@@ -425,6 +430,12 @@ class ProviderConnection(Base):
         Boolean, server_default=text("false"), default=_new_services_default, deferred=True
     )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
+    # Issue #110: normalized subscription base addresses (`service_import.normalize_base`) that
+    # recognize a customer's link of THIS connection when they add a previously bought service.
+    # Detection only: never a request destination, a delivery address or an API address.
+    subscription_bases: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb"), default=list, deferred=True
+    )
 
 
 class ProviderConnectionEndpoint(Base):
@@ -697,16 +708,21 @@ class Subscription(Base):
             ),
             name="ck_subscription_hold_time",
         ),
+        # Issue #110: a service added from the panel (imported_at) may be active or expired
+        # with an unknown first activation; it is never invented.
         CheckConstraint(
             (
-                "state NOT IN ('active', 'expired') OR (activation_at IS NOT NULL AND "
-                "expiry_at IS NOT NULL)"
+                "state NOT IN ('active', 'expired') OR (expiry_at IS NOT NULL AND "
+                "(activation_at IS NOT NULL OR imported_at IS NOT NULL))"
             ),
             name="ck_subscription_active_time",
         ),
         CheckConstraint(
-            "(activation_at IS NULL) = (expiry_at IS NULL)", name="ck_subscription_time_pair"
+            "(activation_at IS NULL) = (expiry_at IS NULL) OR "
+            "(imported_at IS NOT NULL AND activation_at IS NULL)",
+            name="ck_subscription_time_pair",
         ),
+        CheckConstraint("imported_at IS NULL OR kind = 'paid'", name="ck_subscription_imported"),
         CheckConstraint("expiry_at > activation_at", name="ck_subscription_expiry"),
         CheckConstraint(
             (
@@ -732,6 +748,10 @@ class Subscription(Base):
             ["subscription_terms.id", "subscription_terms.subscription_id"],
             use_alter=True,
             name="fk_subscription_confirmed_term",
+            # Issue #110: deferred only inside an import, which inserts the service in its real
+            # state together with its observed term.
+            deferrable=True,
+            initially="IMMEDIATE",
         ),
         UniqueConstraint(
             "provider_connection_id", "provider_account_id", name="uq_subscription_provider_account"
@@ -757,6 +777,8 @@ class Subscription(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # Issue #110: when a customer added this existing panel account (bought outside the bot).
+    imported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), deferred=True)
 
 
 class UsageSnapshot(Base):
@@ -803,11 +825,15 @@ class SubscriptionTerm(Base):
             ["product_provider_mappings.id", "product_provider_mappings.product_version_id"],
             name="fk_term_mapping_version",
         ),
+        # Issue #110: `imported` records what the panel showed when a customer added a service
+        # bought outside the bot (quota; the waiting duration only when it is still On Hold).
         CheckConstraint(
-            "grant_kind IN ('initial', 'renewal', 'trial', 'manual')", name="ck_term_kind"
+            "grant_kind IN ('initial', 'renewal', 'trial', 'manual', 'imported')",
+            name="ck_term_kind",
         ),
         CheckConstraint(
-            "traffic_bytes > 0 AND duration_seconds > 0 AND carried_bytes >= 0",
+            "traffic_bytes > 0 AND duration_seconds > 0 AND carried_bytes >= 0 AND "
+            "(duration_seconds IS NOT NULL OR grant_kind = 'imported')",
             name="ck_term_grant",
         ),
         CheckConstraint(
@@ -816,8 +842,8 @@ class SubscriptionTerm(Base):
         ),
         CheckConstraint(
             (
-                "(grant_kind = 'trial' AND product_version_id IS NULL AND mapping_id "
-                "IS NULL) OR (grant_kind = 'manual' AND product_version_id IS NOT NULL "
+                "(grant_kind IN ('trial', 'imported') AND product_version_id IS NULL AND "
+                "mapping_id IS NULL) OR (grant_kind = 'manual' AND product_version_id IS NOT NULL "
                 ") OR (grant_kind IN ('initial', 'renewal') AND "
                 "product_version_id IS NOT NULL AND mapping_id IS NOT NULL)"
             ),
@@ -829,7 +855,8 @@ class SubscriptionTerm(Base):
                 "((validity_start = 'renewal' AND intended_expiry_at IS NOT NULL AND "
                 "intended_expiry_at = effective_at + duration_seconds * interval '1 second') "
                 "OR (validity_start IN ('first_connection','re_enable') AND "
-                "intended_expiry_at IS NULL))) OR (grant_kind IN ('initial', 'trial', 'manual') "
+                "intended_expiry_at IS NULL))) OR (grant_kind IN ('initial', 'trial', 'manual', "
+                "'imported') "
                 "AND validity_start='first_connection' AND usage_snapshot_id "
                 "IS NULL AND carried_bytes = 0 AND intended_expiry_at IS NULL)"
             ),
@@ -849,12 +876,14 @@ class SubscriptionTerm(Base):
     mapping_id: Mapped[UUID | None] = mapped_column()
     usage_snapshot_id: Mapped[UUID | None] = mapped_column()
     traffic_bytes: Mapped[int] = mapped_column(BigInteger)
-    duration_seconds: Mapped[int] = mapped_column(BigInteger)
+    # None only for an imported service that was already in use (Issue #110: never invented).
+    duration_seconds: Mapped[int | None] = mapped_column(BigInteger)
     validity_start: Mapped[str] = mapped_column(String(24), server_default="first_connection")
 
     @property
     def duration_days(self) -> int | None:
-        return self.duration_seconds // 86400 if self.duration_seconds % 86400 == 0 else None
+        seconds = self.duration_seconds
+        return seconds // 86400 if seconds is not None and seconds % 86400 == 0 else None
 
     @duration_days.setter
     def duration_days(self, value: int) -> None:
@@ -3188,18 +3217,30 @@ class TestGrantOperation(Base):
 
 
 class ProviderBinding(Base):
-    """Frozen create identity; retained independently of a lost provider response."""
+    """Frozen create identity; retained independently of a lost provider response.
+
+    Issue #110: an existing panel account a customer added has no create operation; its
+    `ownership_marker` is `imported:<panel creation time>` (X-UI `created_at` in ms, PasarGuard
+    `created_at` in µs), so a deleted and recreated account is never taken for it. Nothing is
+    written to the panel to record it."""
 
     __tablename__ = "provider_bindings"
     __table_args__ = (
         UniqueConstraint("provider_connection_id", "username", name="uq_binding_username"),
+        CheckConstraint(
+            "(operation_id IS NULL) = (ownership_marker ~ '^imported:[1-9][0-9]{0,18}$')",
+            name="ck_binding_origin",
+        ),
     )
     subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
-    operation_id: Mapped[UUID] = mapped_column(ForeignKey("provider_operations.id"), unique=True)
+    operation_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("provider_operations.id"), unique=True
+    )
     provider_connection_id: Mapped[UUID] = mapped_column(ForeignKey("provider_connections.id"))
     endpoint: Mapped[str] = mapped_column(String(2048))
     group_external_id: Mapped[str] = mapped_column(String(200))
-    username: Mapped[str] = mapped_column(String(32))
+    # PasarGuard allows up to 128 characters (an added account keeps its own name).
+    username: Mapped[str] = mapped_column(String(128))
     ownership_marker: Mapped[str] = mapped_column(String(44))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()

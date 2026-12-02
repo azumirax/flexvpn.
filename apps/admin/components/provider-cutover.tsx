@@ -29,6 +29,8 @@ export interface CutoverConnection {
   slot_origin_mismatch?: boolean;
   services?: number;
   archived_at?: string | null;
+  // Issue #110: addresses that recognize this connection's subscription links (detection only).
+  subscription_bases?: string[];
 }
 
 interface SlotView { slot: number; origin: string | null }

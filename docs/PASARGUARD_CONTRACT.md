@@ -302,3 +302,30 @@ Upstream itself sends no 429 in these tags; one would come from a reverse proxy.
 release changes a request or response contract, the adapter is corrected from that source with
 fixtures and regression tests, and `ADAPTER_CONTRACT` is bumped so restrictions recorded by the
 older adapter lapse.
+
+## Issue #110: adding an account sold outside the bot
+
+Only when a customer adds a service with its subscription link
+(`backend/src/flexvpn/service_import.py`; tests `backend/tests/test_service_import.py`):
+
+- Detection: the link must start with one of the connection's «آدرس‌های شناسایی لینک اشتراک»
+  (Flex OS); the rest is the token. The URL the customer sent is never requested.
+- Validation by the panel itself: `GET {connection origin}{base path}/{token}/info`
+  (`app/routers/subscription.py` `user_subscription_info` → `get_validated_sub`: HMAC/JWT/legacy
+  signature, `sub_revoked_at`, account age; read-only, no API key). It goes only to the
+  connection's verified HTTPS origin with the registered path, without the API key, cookies or
+  redirects, one attempt, bounded response; only `id` is read from the response. Decoding the
+  token locally is never enough (legacy tokens are forgeable, new ones need the panel secret).
+  Limit: the registered path must be the panel's own subscription path, and the panel must answer
+  it on its API origin; a reverse proxy that serves subscriptions only on another host or path,
+  or random wildcard subscription hosts, are not recognized (the customer gets «پیدا نشد»).
+- Then `GET /api/user/by-id/{id}` (API key). Accepted only with exactly one group (synchronized),
+  `no_reset`, no staged next plan, a finite quota and expiry (or On Hold without an On Hold
+  timeout and without usage), not disabled.
+- Identity: account id, username, group and the panel's `created_at` (µs) stored as
+  `imported:<µs>` in the binding; `provisioning._owned` requires exactly these for an added
+  account (the bot's `note` marker is not required and never written).
+- Every later read, write and deletion of an added account uses `/api/user/by-id/{id}`
+  (`provisioning.bound_account`), never `/api/user/by-username/`, so any username the panel
+  accepts (`app/models/validators.py`: 3–128 of `[A-Za-z0-9-_@.]`) keeps working; bot-created
+  accounts keep their own 8-character username lookup.

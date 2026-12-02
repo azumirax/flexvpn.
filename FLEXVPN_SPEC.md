@@ -265,6 +265,31 @@ lifetime allowance remains historical implementation evidence and does not alrea
 this per-offer model. E.1 implements the per-offer backend; actual delivery remains E.2.
 D.2 itself added no TestOffer schema, migration or claim/reset execution.
 
+### 2.2 Owner decision 2026-12-01 (Issue #110): adding a service bought outside the bot
+- «سرویس‌های من» → «افزودن سرویس قبلی»: the customer sends the subscription link or (X-UI only)
+  the `ss://` config of a service already on the panel. A valid link or config matched to exactly
+  one real panel account (through the panel's own API) is enough: no admin approval, proof of
+  purchase, OTP or password change. Sharing the config after the sale is the customer's
+  responsibility.
+- The same account is registered as the customer's service: no new client, and nothing on the
+  panel changes (quota, usage, validity, key, link, state). One account is one service: adding it
+  again shows the existing one; an account registered to another customer is never moved or
+  shared (transfer needs a separate owner decision).
+- **Exactly zero financial effect** at adding: no order, payment, ledger entry, wallet, discount,
+  commission, stock, cost, refund right or sale. Only later real operations (a renewal) are
+  financial, through the existing flows.
+- Not added (with a short reason): unlimited quota or validity, a disabled account, several
+  groups, periodic reset, a staged next plan, an On Hold timeout, an X-UI cipher other than
+  `aes-256-gcm` or an inbound that is not sellable, an unsynchronized destination, an ambiguous
+  match.
+- Owner decision 2026-12-02: an added service follows exactly the same rules as a bought one
+  for validity end, exhausted traffic, notices, reminders and automatic removal (§2.0, the same
+  Flex OS settings), without a renewal in the bot first. A service that had already ended before
+  it was added gets the existing late-end treatment (no old notice, a fresh spread grace). Its
+  origin is kept only for correct data and financial history, never for a different policy.
+- Adding is limited automatically to 5 attempts per customer per minute (no setting). An added
+  PasarGuard account is managed by its numeric id, so any username the panel allows works.
+
 ## 3. Wallet, money, profit, commission
 - User wallet with history of top-ups, spending, gifts/bonus, earlier transfers, commissions, reversals and manual adjustments; immutable double-entry ledger and correct balances under concurrency.
 - Wallet-to-wallet transfer was removed (§6.6): earlier transfers stay in history and an authorized admin may still reverse one with audit while the recipient holds the cash. Promotional/bonus balance is non-transferable, cannot be refunded as cash, and is service-only. An eligible service refund restores its promotional contribution as promotional credit under §5.

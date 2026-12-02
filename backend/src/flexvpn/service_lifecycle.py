@@ -47,6 +47,7 @@ from flexvpn.provisioning import (
     AdapterFactory,
     _owned,
     _record_outcomes,
+    bound_account,
     runtime_adapter,
     same_panel,
 )
@@ -174,6 +175,7 @@ def qr_png(value: SecretStr) -> bytes:
 
 TIMELINE_LABELS = {
     "created": "ثبت سرویس",
+    "added": "افزودن سرویس قبلی",
     "paid": "پرداخت",
     "provisioned": "آماده‌سازی",
     "activated": "اولین اتصال",
@@ -195,7 +197,10 @@ def timeline(
     sub = session.get(Subscription, sub_id)
     if sub is None or sub.user_id != user_id:
         raise LookupError("Service not found")
-    items: list[tuple[str, datetime]] = [("created", sub.created_at)]
+    # Issue #110: an added service starts with that step, not with a sale or provisioning.
+    items: list[tuple[str, datetime]] = [
+        ("added" if sub.imported_at is not None else "created", sub.created_at)
+    ]
     first_term = session.scalar(
         select(SubscriptionTerm)
         .where(SubscriptionTerm.subscription_id == sub.id)
@@ -212,11 +217,17 @@ def timeline(
             items.append(("paid", settled))
     previous: str | None = None
     activated = provisioned = False
-    for state, at in session.execute(
-        select(SubscriptionEvent.state, SubscriptionEvent.effective_at)
+    for state, at, evidence in session.execute(
+        select(
+            SubscriptionEvent.state, SubscriptionEvent.effective_at, SubscriptionEvent.evidence_ref
+        )
         .where(SubscriptionEvent.subscription_id == sub.id)
         .order_by(SubscriptionEvent.effective_at, SubscriptionEvent.id)
     ):
+        if evidence.startswith("import:"):
+            # The state the panel showed when it was added: no provisioning or first use here.
+            previous, provisioned, activated = state, True, state != "on_hold"
+            continue
         if state == previous:
             continue
         if state == "on_hold" and not provisioned:
@@ -417,7 +428,7 @@ async def revoke_provider(
             adapter = factory(endpoint, secret_ref)
             outcome: str | None = None
             try:
-                snapshot = await adapter.find_account(binding.username)
+                snapshot = await bound_account(adapter, binding, account)
                 if snapshot is not None:
                     _owned(snapshot, binding, account)
                     # Issue #83: only a recorded real failure of `delete` on this connection
@@ -429,7 +440,7 @@ async def revoke_provider(
                         if error.code not in (Code.NOT_FOUND, Code.UNCERTAIN_MUTATION):
                             raise
                     # Read-back decides the outcome, including after a lost response.
-                    if await adapter.find_account(binding.username) is not None:
+                    if await bound_account(adapter, binding, account) is not None:
                         outcome = "provider_account_present"
             except ProviderError as error:
                 outcome = (

@@ -609,9 +609,45 @@ def create_manual_service(
     ).result_id
 
 
+async def bound_account(
+    adapter: PasarGuardAdapter, binding: ProviderBinding, account_id: str | None
+) -> ProviderAccountSnapshot | None:
+    """The bound PasarGuard account, None when it is gone. An added account (Issue #110) is
+    read by its stable numeric id (`/api/user/by-id/{id}`), so any username the panel allows
+    works; an account the bot created keeps its lookup by its own 8-character username."""
+    if binding.operation_id is not None or account_id is None:
+        return await adapter.find_account(binding.username)
+    try:
+        return await adapter.read_account(account_id)
+    except ProviderError as error:
+        if error.code == Code.NOT_FOUND:
+            return None
+        raise
+
+
+def created_marker(created_at: datetime) -> str:
+    """Issue #110: the identity of a PasarGuard account a customer added (its creation time in
+    whole microseconds, as the panel reports it); see `ProviderBinding`."""
+    return (
+        f"imported:{(created_at - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)}"
+    )
+
+
 def _owned(
     snapshot: ProviderAccountSnapshot, binding: ProviderBinding, expected_id: str | None = None
 ) -> None:
+    if binding.operation_id is None:
+        # An added account (Issue #110): the same account (id, username, single group and the
+        # panel's own creation time, so a recreated one never matches) with fixed rights.
+        if (
+            snapshot.username != binding.username
+            or created_marker(snapshot.created_at) != binding.ownership_marker
+            or snapshot.group_ids != (binding.group_external_id,)
+            or (expected_id is not None and snapshot.external_id != expected_id)
+            or snapshot.usage.reset_strategy != "no_reset"
+        ):
+            raise ProviderError(Code.CONFLICT)
+        return
     if (
         snapshot.username != binding.username
         or snapshot.ownership_marker != binding.ownership_marker
@@ -775,7 +811,7 @@ async def _execute_operation(
             else:
                 await adapter.health()
                 await _fresh_group(adapter, binding)
-                snapshot = await adapter.find_account(binding.username)
+                snapshot = await bound_account(adapter, binding, sub.provider_account_id)
             if op.operation_type == "provision":
                 mutation_possible = mutation_possible or snapshot is not None
                 assert term is not None
@@ -791,7 +827,8 @@ async def _execute_operation(
                             username=binding.username,
                             group_id=binding.group_external_id,
                             traffic_bytes=term.resulting_bytes,
-                            duration_seconds=term.duration_seconds,
+                            # A create term always has one; 0 is refused before any request.
+                            duration_seconds=term.duration_seconds or 0,
                             ownership_marker=binding.ownership_marker,
                         )
                     except ProviderError as error:
@@ -900,7 +937,7 @@ async def _execute_operation(
                     if disabled
                     else (
                         "on_hold"
-                        if sub.activation_at is None
+                        if sub.expiry_at is None  # never activated (an added one may lack it)
                         else "expired"
                         if sub.expiry_at and sub.expiry_at <= snapshot.observed_at
                         else "active"

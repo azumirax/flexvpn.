@@ -126,7 +126,7 @@ class TermView(View):
     mapping_id: UUID | None
     usage_snapshot_id: UUID | None
     traffic_bytes: int
-    duration_seconds: int
+    duration_seconds: int | None  # None: an added service already in use (Issue #110)
     duration_days: int | None
     carried_bytes: int
     resulting_bytes: int
@@ -475,6 +475,17 @@ def create_connection(
     data: config.ConnectionInput, session: Database, actor: CurrentAdmin
 ) -> ProviderConnection:
     return config.create_connection(session, actor, data)
+
+
+@router.post("/providers/connections/{connection_id}/subscription-bases")
+def subscription_bases(
+    connection_id: UUID,
+    data: config.SubscriptionBasesInput,
+    session: Database,
+    actor: CurrentAdmin,
+) -> dict[str, list[str]]:
+    """Issue #110: replace this connection's subscription base addresses (detection only)."""
+    return {"bases": config.set_subscription_bases(session, actor, connection_id, data)}
 
 
 @router.post("/providers/connections/{connection_id}/details", response_model=ConnectionView)
