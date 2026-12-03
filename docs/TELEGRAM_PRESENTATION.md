@@ -144,9 +144,11 @@ rows, top to bottom: «خرید سرویس» (full width, primary, `menu:buy`); 
 «امکانات بیشتر» (full width, `menu:more`). Two-column labels stay within 12 characters for a
 narrow iPhone.
 
-In Rich Mode Home is one Rich message (`sendRichMessage`, Bot API 10.3): the title, a table of
-wallet, active services and referrals, the note, then the dashboard image as the last block,
-under the text; the uploaded image's file ID is reused. When Telegram rejects Rich (or for
+Home text (spec §6.7, 2026-12-03) is only the brand name in bold and «از منوی پایین، گزینه
+موردنظر خود را انتخاب کنید.»; the values are in the image. In Rich Mode Home is one Rich message
+(`sendRichMessage`, Bot API 10.3): the brand in one centred, borderless table cell (the only
+aligned Rich block), the hint, then the dashboard image as the last block, under the text; the
+uploaded image's file ID is reused. When Telegram rejects Rich (or for
 classic chats) Home is the photo with its caption above it (`show_caption_above_media`).
 Telegram's own limits apply: caption 1,024 characters, rich message size and block rules of the
 Bot API; no client renders a table inside a photo caption.

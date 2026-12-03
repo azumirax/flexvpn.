@@ -255,28 +255,17 @@ async def screen(
         await dashboard_message(event, caption=text, image=image, reply_markup=reply_markup)
 
 
-def home_caption(view: DashboardView, texts: Mapping[str, str], *, first: bool) -> str:
+def home_caption(view: DashboardView) -> str:
     """Classic Home: the caption above the dashboard image."""
-    return home_content(view, texts, first=first).html()
+    return home_content(view).html()
 
 
-def home_content(view: DashboardView, texts: Mapping[str, str], *, first: bool) -> p.Screen:
-    """Home text; values follow the image's right-to-left order (a table in Rich Mode)."""
-    stats = view.stats
-    lead = [p.line(p.Html(texts["welcome"]))] if first and texts.get("welcome") else []
+def home_content(view: DashboardView) -> p.Screen:
+    """Home (owner decision 2026-12-03): the brand, bold and centred, and one instruction;
+    the dashboard image below the text carries the values."""
     return p.screen(
-        *lead,
-        # Issue #95: the Admin's own title, else the Home image title (channel or brand).
-        p.Title(
-            "star",
-            p.Html(texts["dashboard_title"]) if view.custom_title else view.brand or FALLBACK_TITLE,
-        ),
-        p.fields(
-            p.Field("کیف پول", f"{p.toman(stats.wallet_rial)} تومان", "wallet"),
-            p.Field("سرویس فعال", stats.active_services, "service"),
-            p.Field("زیرمجموعه‌ها", stats.referrals, "referral"),
-        ),
-        p.note("یکی از گزینه‌های زیر را انتخاب کنید."),
+        p.Banner(view.brand or FALLBACK_TITLE),
+        p.line("از منوی پایین، گزینه موردنظر خود را انتخاب کنید."),
     )
 
 
@@ -285,15 +274,12 @@ async def show_dashboard(
     domain: BotDomain,
     actor: VerifiedCustomerPrincipal,
     *,
-    first: bool = False,
     presentation: p.Presentation | None = None,
 ) -> None:
-    """Rich Mode: one Rich message with the table and the dashboard image below the text;
+    """Rich Mode: one Rich message with the dashboard image below the text;
     classic (or when Telegram rejects Rich): the photo with its caption above it."""
-    # Emoji come from the shared snapshot: Home reads only its values and texts.
-    view, _, texts = await asyncio.to_thread(
-        domain.home_screen, actor, (), ("welcome", "dashboard_title")
-    )
+    # Emoji come from the shared snapshot: Home reads only its values.
+    view, _, _ = await asyncio.to_thread(domain.home_screen, actor, (), ())
     rows = main_menu_rows(view, p.appearance.snapshot(MAIN_MENU_EMOJI_KEYS))
     # The key is every rendered value plus the design version and the brand name: a cached
     # image or Telegram file ID is never stale, also after a brand change.
@@ -301,7 +287,7 @@ async def show_dashboard(
         ("dashboard", DASHBOARD_VERSION, view.brand, view.stats),
         partial(render_png, view.stats, view.brand),
     )
-    content = home_content(view, texts, first=first)
+    content = home_content(view)
     if await p.rich_form(presentation, content) is not None:
         if await rich_dashboard(event, content, image, keyboard(rows)) is not None:
             return

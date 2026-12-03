@@ -159,6 +159,22 @@ def test_env_round_trip_and_redaction(instance) -> None:
     assert "f" * 48 not in json.dumps(shown)
 
 
+def test_read_only_displays_get_no_secret_values(instance) -> None:
+    """CodeQL py/clear-text-logging: `flexvpn provider` and `config show` read this view, where
+    a secret is only set/not set; its value never reaches what is printed."""
+    secrets = {"FLEXVPN_DB_PASSWORD": "f" * 48, "XUI_PASSWORD": "x" * 16, "PASARGUARD_E2_TEST_API_KEY": "k" * 32}
+    values = {**secrets, "XUI_PANEL_URL": "https://xui.example.test/base", "XUI_USERNAME": "operator"}
+    instance.base_dir.mkdir(parents=True, exist_ok=True)
+    config.write_env(instance.env_file, values, instance)
+    view = config.public_env(instance.env_file)
+    assert {key: view[key] for key in secrets} == dict.fromkeys(secrets, "set")
+    assert view["FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN"] == ""
+    assert view["XUI_PANEL_URL"] == values["XUI_PANEL_URL"] and view["XUI_USERNAME"] == "operator"
+    assert not any(secret in json.dumps(view) for secret in secrets.values())
+    assert config.redacted_env(view)["XUI_PASSWORD"] == "set (hidden)"
+    assert config.public_env(instance.base_dir / "missing.env") == {}
+
+
 @pytest.mark.parametrize("line", ["UNKNOWN=1", "FLEXVPN_DB_PASSWORD=$(id)", "FLEXVPN_DB_PASSWORD='quoted'", "garbage"])
 def test_env_parser_rejects_unexpected_content(line: str) -> None:
     with pytest.raises(ValueError):

@@ -494,7 +494,7 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             ]
         )
         ui.section("Private settings (instance.env)")
-        ui.table(sorted(config.redacted_env(values).items()))
+        ui.table(sorted(config.redacted_env(config.public_env(instance.env_file)).items()))
         ui.info("Origins and the owner are fixed by the first-install wizard and cannot be changed here.")
         return 0
     restart: tuple[str, ...] = ()
@@ -847,7 +847,8 @@ def _switch_bot(args: argparse.Namespace, ui: UI, compose: Compose, instance: In
 
 def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance) -> int:
     compose = Compose(instance, runner)
-    values = secrets_of(instance, ui)
+    secrets_of(instance, ui)  # redaction of command output
+    values = config.public_env(instance.env_file)
     ui.header("Provider connections (read-only)")
     origin = values.get("PASARGUARD_E2_TEST_PANEL_ORIGIN", "")
     origins = {}

@@ -560,14 +560,16 @@ def test_dashboard_render_is_deterministic_and_cached_by_exact_values():
     assert cache.images.get(other.key) is None
 
 
-def test_home_caption_lists_values_in_dashboard_order():
+HOME_HINT = "از منوی پایین، گزینه موردنظر خود را انتخاب کنید."
+
+
+def test_home_shows_only_the_bold_brand_and_the_menu_hint():
+    """Owner decision 2026-12-03: no welcome, title emoji or values in the Home text."""
     from flexvpn.telegram_bot.domain import DashboardView
     from flexvpn.telegram_bot.routers.common import home_caption
 
-    view = DashboardView(DashboardStats(12_505, 3, 12), False, False)
-    caption = home_caption(view, {"dashboard_title": "داشبورد", "welcome": "سلام"}, first=False)
-    assert caption.index("کیف پول") < caption.index("سرویس فعال") < caption.index("زیرمجموعه")
-    assert "1,250.5 تومان" in caption and "سلام" not in caption and len(caption) < 1024
+    view = DashboardView(DashboardStats(12_505, 3, 12), False, False, brand="DINO VPN")
+    assert home_caption(view) == f"{p.RLM}<b>DINO VPN</b>\n{p.RLM}{HOME_HINT}"
 
 
 # -- U11: classic default, Rich opt-in and recovery ------------------------------------------
@@ -636,10 +638,13 @@ def _home_photo() -> Photo:
     return Photo(("dashboard", DASHBOARD_VERSION, "rich-home", stats), lambda: b"PNG")
 
 
-def test_rich_home_is_one_message_with_the_table_first_and_the_image_below():
-    """Item 22: /start in Rich Mode is a real Rich message (Bot API 10.3): heading and table,
-    then the dashboard photo block; the uploaded photo's file ID is reused next time."""
-    from aiogram.types import BufferedInputFile, PhotoSize, RichBlockPhoto
+def test_rich_home_is_the_centred_brand_and_hint_with_the_image_below():
+    """/start in Rich Mode is one Rich message (Bot API 10.3): the brand bold in one centred,
+    borderless cell, the hint, then the dashboard photo; its file ID is reused next time."""
+    from aiogram.types import BufferedInputFile, PhotoSize, RichBlockPhoto, RichTextBold
+
+    from flexvpn.telegram_bot.domain import DashboardView
+    from flexvpn.telegram_bot.routers.common import home_content
 
     start = message(photo=False)
     sent = start.answer_rich.return_value
@@ -649,14 +654,19 @@ def test_rich_home_is_one_message_with_the_table_first_and_the_image_below():
         ]
     )
     image = _home_photo()
-    run(ui.rich_dashboard(start, _rich_screen(), image, None))
+    view = DashboardView(DashboardStats(12_505, 3, 12), False, False, brand="DINO VPN")
+    content = home_content(view)
+    run(ui.rich_dashboard(start, content, image, None))
     rich = start.answer_rich.await_args.args[0]
-    kinds = [block.type for block in rich.blocks]
-    assert kinds[:2] == ["heading", "table"] and kinds[-1] == "photo" and rich.is_rtl
+    assert [block.type for block in rich.blocks] == ["table", "paragraph", "photo"]
+    assert rich.is_rtl and not rich.blocks[0].is_bordered
+    [[cell]] = rich.blocks[0].cells
+    assert cell.align == "center" and cell.text == RichTextBold(text="DINO VPN")
+    assert HOME_HINT in str(rich.blocks[1].text)
     assert isinstance(rich.blocks[-1].photo.media, BufferedInputFile)
     start.answer_photo.assert_not_awaited()
     again = message(photo=False)
-    run(ui.rich_dashboard(again, _rich_screen(), image, None))
+    run(ui.rich_dashboard(again, content, image, None))
     assert again.answer_rich.await_args.args[0].blocks[-1].photo.media == "F1"
 
 
@@ -677,7 +687,8 @@ def test_rejected_rich_home_falls_back_to_the_classic_photo_home(monkeypatch):
     presentation = SimpleNamespace(rich=AsyncMock(return_value=True))
     run(common.show_dashboard(start, domain, MagicMock(), presentation=presentation))
     common.rich_dashboard.assert_awaited_once()
-    assert "کیف پول" in classic.await_args.kwargs["caption"]
+    caption = classic.await_args.kwargs["caption"]
+    assert HOME_HINT in caption and "کیف پول" not in caption
 
 
 def test_account_screen_shows_grouped_statistics_without_a_mode_toggle(monkeypatch):

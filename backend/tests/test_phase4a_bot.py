@@ -548,7 +548,8 @@ def test_start_first_then_later_and_membership_gate_events(monkeypatch, phase_da
         await start.command_start(message, object(), phase_data.actor, domain)
 
     asyncio.run(exercise())
-    assert [call.kwargs["first"] for call in dashboard.await_args_list] == [True, False]
+    # Home no longer differs on the first visit; onboarding still records it.
+    assert dashboard.await_count == 2
     assert domain.onboarding.call_count == 2
 
     stale_callback = SimpleNamespace()

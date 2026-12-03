@@ -197,11 +197,7 @@ def test_classic_and_rich_screens_have_no_drawn_separators():
         assert "━" not in html and "──" not in html
         kinds = [block.type for block in content.rich().blocks]
         assert "divider" not in kinds
-    caption = home_caption(
-        _view(test_available=False, emoji_admin=False),
-        {"dashboard_title": "داشبورد", "welcome": ""},
-        first=False,
-    )
+    caption = home_caption(_view(test_available=False, emoji_admin=False))
     assert not DRAWN.search(caption)
 
 

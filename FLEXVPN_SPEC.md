@@ -858,6 +858,10 @@ refund parts of §6, §11 and later sections) and the customer-assignment parts 
   profile sync names its reason; old unreferenced uploaded files are removed automatically
   (receipts and financial files never); changes made directly in a panel are no longer tracked
   as a separate generation.
+- **Home (owner decision 2026-12-03).** The Home text is only the brand name, bold (centred in
+  Rich Mode), and «از منوی پایین، گزینه موردنظر خود را انتخاب کنید.»; no welcome, title emoji or
+  wallet, service and referral values. The dashboard image stays below the text. Rich Mode is
+  used with the classic photo Home as fallback; the menu buttons are unchanged.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.

@@ -100,8 +100,8 @@ async def command_start(
             pass
     if not await ensure_current_membership(message, bot, bot_domain, customer):
         return
-    first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
-    await show_dashboard(message, bot_domain, customer, first=first, presentation=presentation)
+    await asyncio.to_thread(bot_domain.onboarding, customer, None)
+    await show_dashboard(message, bot_domain, customer, presentation=presentation)
     # The processed /start is a transient input: the chat keeps only the Home screen.
     discard_input(message)
 
@@ -118,8 +118,8 @@ async def membership_recheck(
         callback, bot, bot_domain, customer, alert=MEMBERSHIP_PENDING
     ):
         return
-    first = await asyncio.to_thread(bot_domain.onboarding, customer, None)
-    await show_dashboard(callback, bot_domain, customer, first=first, presentation=presentation)
+    await asyncio.to_thread(bot_domain.onboarding, customer, None)
+    await show_dashboard(callback, bot_domain, customer, presentation=presentation)
 
 
 @router.callback_query(F.data == "nav:home")

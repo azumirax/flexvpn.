@@ -398,6 +398,16 @@ def write_env(path: Path, values: dict[str, str], instance: Instance) -> None:
             os.unlink(temporary)
 
 
+def public_env(path: Path) -> dict[str, str]:
+    """The settings a read-only display may hold: every non-secret value, and for a secret only
+    whether it is set ("set" or ""). Secret values never enter what is shown."""
+    try:
+        values = read_env(path)
+    except (OSError, ValueError):
+        return {}
+    return {key: ("set" if values.get(key) else "") if key in SECRET_KEYS else values.get(key, "") for key in ENV_KEYS}
+
+
 def redacted_env(values: dict[str, str]) -> dict[str, str]:
     shown = {}
     for key in ENV_KEYS:
