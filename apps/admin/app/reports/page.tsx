@@ -6,7 +6,7 @@ import { useLoad, usePersistedState } from "../../components/hooks";
 import { useToast } from "../../components/toast";
 import { Field, LoadGate, Notice, PageHeader, Pager, StateCard } from "../../components/ui";
 import {
-  cellText, EMPTY_REPORT_FILTERS, exportBody, exportFilename, reportFilterProblem, reportQuery,
+  cellText, columnLabel, EMPTY_REPORT_FILTERS, exportBody, exportFilename, reportFilterProblem, reportQuery,
   type ReportFilters, type ReportInfo, type ReportPage,
 } from "../../lib/b3";
 import { AUDIT_ACTIONS, actionLabel } from "../../lib/audit";
@@ -141,7 +141,7 @@ export default function Reports() {
                   <div aria-busy={rows.status === "loading" || rows.refreshing}>
                     <div className="table-scroll ledger-table">
                       <table className="data-table">
-                        <thead><tr>{info.columns.map((column) => <th key={column.key} scope="col">{column.label}</th>)}</tr></thead>
+                        <thead><tr>{info.columns.map((column) => <th key={column.key} scope="col">{columnLabel(column)}</th>)}</tr></thead>
                         <tbody>
                           {rows.data.items.map((row, index) => (
                             <tr key={index}>

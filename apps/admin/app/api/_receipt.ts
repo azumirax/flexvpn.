@@ -3,9 +3,9 @@ import { type NextRequest, NextResponse } from "next/server";
 import { RECEIPT_TYPES, MAX_RECEIPT_BYTES } from "../../lib/proxy";
 import { SESSION_COOKIE, backendUrl, clearSession, credential, fail } from "./_backend";
 
-// Private receipt evidence relay shared by the review and refund receipt routes. Callers pass
+// Private receipt evidence relay used by the payment review receipt route. Callers pass
 // a backend path built only from validated UUIDs; the backend authorizes the session, the
-// permissions and that the receipt belongs to the review or refund. This relays a bounded file
+// permissions and that the receipt belongs to the review. This relays a bounded file
 // of an allow-listed type and never caches it.
 export async function relayReceipt(request: NextRequest, backendPath: string): Promise<NextResponse> {
   const value = credential(request);

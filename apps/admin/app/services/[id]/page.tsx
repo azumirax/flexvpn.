@@ -24,6 +24,7 @@ interface Detail extends ServiceRow {
   usage_observed_at: string | null;
   can_disable: boolean;
   can_enable: boolean;
+  history: HistoryItem[];
 }
 interface AutoRenew {
   subscription_id: string;
@@ -93,17 +94,17 @@ function AutoRenewCard({ subscriptionId, canManage }: { subscriptionId: string; 
   );
 }
 
+// The same latest service milestones the customer sees in the bot, newest first.
 interface HistoryItem {
-  id: string;
-  state: string;
-  effective_at: string;
+  kind: string;
+  label: string;
+  at: string;
 }
 
 export default function ServiceDetail() {
   const { id } = useParams<{ id: string }>();
   const { profile } = useAdmin();
   const { status, data, reload } = useLoad<Detail>(`/api/admin/services/${id}`);
-  const history = useLoad<HistoryItem[]>(`/api/admin/subscriptions/${id}/history?limit=20`);
   const action = useAction();
   const [pending, setPending] = useState<"disable" | "enable" | null>(null);
   const businessKey = useRef<string | null>(null);
@@ -169,17 +170,17 @@ export default function ServiceDetail() {
               {data.pending_operation ? <Notice tone="warn">یک عملیات روی این سرویس در حال انجام است؛ تا پایان آن عملیات جدیدی ثبت نمی‌شود.</Notice> : null}
             </section>
             <section className="card list">
-              <h2>تاریخچهٔ وضعیت</h2>
-              {history.status === "error" ? <Notice>دریافت تاریخچه ممکن نبود.</Notice> : null}
+              <h2>تاریخچهٔ سرویس</h2>
+              <p className="muted">آخرین 10 رویداد، جدیدترین در بالا؛ همان فهرستی که مشتری در ربات می‌بیند.</p>
               <ul>
-                {history.data?.map((event) => (
-                  <li key={event.id}>
-                    <strong>{label(SERVICE_STATES, event.state)}</strong>
-                    <time dateTime={event.effective_at}>{dateTime(event.effective_at)}</time>
+                {data.history.map((event) => (
+                  <li key={`${event.kind}-${event.at}`}>
+                    <strong>{event.label}</strong>
+                    <time dateTime={event.at}>{dateTime(event.at)}</time>
                   </li>
                 ))}
               </ul>
-              {history.data && history.data.length === 0 ? <p className="muted">رویدادی ثبت نشده است.</p> : null}
+              {data.history.length === 0 ? <p className="muted">هنوز رویدادی ثبت نشده است.</p> : null}
             </section>
             {profile.is_owner || profile.permissions.includes("providers.read") ? (
               <ProviderOperations title="عملیات سرویس‌دهندهٔ این سرویس" defaultFilter="all" subscriptionId={id} />

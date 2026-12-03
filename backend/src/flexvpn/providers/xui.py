@@ -1169,45 +1169,6 @@ class XuiAdapter:
             previous={"totalGB": previous_limit_bytes, "expiryTime": previous_expiry_ms},
         )
 
-    async def restore_client(
-        self,
-        inbound_id: int,
-        fingerprint: str,
-        email: str,
-        marker: str,
-        *,
-        limit_bytes: int,
-        expiry_ms: int | None,
-        renewed_limit_bytes: int,
-    ) -> XuiClientState:
-        """Undo one refunded renewal: the quota (and, when given, the expiry) it replaced, as
-        absolute values through the same updateClient. Sent only while the client still holds
-        that renewal's quota (`renewed_limit_bytes`); nothing is sent when it already holds the
-        restored values. Usage counters and `enable` are never touched."""
-        if (
-            type(limit_bytes) is not int
-            or not 0 < limit_bytes <= MAX_LIMIT
-            or type(renewed_limit_bytes) is not int
-            or (
-                expiry_ms is not None and (type(expiry_ms) is not int or abs(expiry_ms) > MAX_LIMIT)
-            )
-        ):
-            raise ProviderError(Code.INVALID_REQUEST)
-        changes: dict[str, Any] = {"totalGB": limit_bytes}
-        if expiry_ms is not None:
-            changes["expiryTime"] = expiry_ms
-        return await self._update(
-            inbound_id,
-            fingerprint,
-            email,
-            marker,
-            changes,
-            ("active", "on_hold", "limited", "expired", "disabled"),
-            started_ms=int(time.time() * 1000),
-            eligible=False,
-            previous={"totalGB": renewed_limit_bytes},
-        )
-
     async def set_enabled(
         self, inbound_id: int, fingerprint: str, email: str, marker: str, *, enabled: bool
     ) -> XuiClientState:

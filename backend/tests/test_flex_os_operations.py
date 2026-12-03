@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
-from test_admin_core import as_admin, assign, customer, make_admin
+from test_admin_core import as_admin, customer, make_admin
 from test_admin_finance import pending_review
 from test_live_provisioning import Panel, prepared  # noqa: F401
 from test_payments import data, setup  # noqa: F401
@@ -74,12 +74,10 @@ def test_overview_requires_session_and_includes_only_permitted_sections(engine, 
     }
     finance, _ = make_admin(
         engine,
-        [(P.ORDERS_READ, "global"), (P.REFUNDS_READ, "global"), (P.SMS_READ, "global")],
+        [(P.ORDERS_READ, "global"), (P.SMS_READ, "global")],
     )
     view = as_admin(browser, finance).get("/admin/operations/overview")
     assert set(signals(view)) == {
-        "refunds_pending_review",
-        "refunds_payout_pending",
         "fulfillment_manual_review",
         "fulfillment_delayed",
         "sms_unprocessed",
@@ -166,16 +164,16 @@ def test_service_and_provider_signals_respect_customer_scope(
             session.execute(
                 update(ProviderOperation).where(ProviderOperation.id == op).values(**values)
             )
-    scoped, _ = make_admin(engine, [(P.SUBSCRIPTIONS_READ, "own"), (P.USERS_READ, "own")])
-    view = signals(as_admin(browser, scoped).get("/admin/operations/overview"))
-    assert view["services_error"]["count"] == 0 and "provider_operations_uncertain" not in view
+    # A legacy OWN grant reaches no customer: customers are never assigned to admins.
+    legacy, _ = make_admin(engine, [(P.SUBSCRIPTIONS_READ, "own"), (P.USERS_READ, "own")])
+    assert as_admin(browser, legacy).get("/admin/operations/overview").status_code == 403
+    scoped, _ = make_admin(engine, [(P.SUBSCRIPTIONS_READ, "global"), (P.USERS_READ, "global")])
     with Session(engine) as session:
         telegram_id = session.scalar(
             select(TelegramIdentity.telegram_id).where(TelegramIdentity.user_id == user)
         )
-    assign(engine, user, scoped.principal.admin_id)
     view = signals(as_admin(browser, scoped).get("/admin/operations/overview"))
-    assert view["services_error"]["count"] == 1
+    assert view["services_error"]["count"] == 1 and "provider_operations_uncertain" not in view
     owner = signals(as_admin(browser, phase2_owner).get("/admin/operations/overview"))
     assert owner["services_error"]["count"] == 1
     assert owner["provider_operations_uncertain"]["count"] == 1
@@ -190,7 +188,6 @@ def test_customer_search_is_exact_scoped_and_permission_gated(engine, browser, p
     mine = customer(engine, 7_000_001, "Flex_Buyer")
     other = customer(engine, 7_000_002, "other_buyer")
     scoped, _ = make_admin(engine, [(P.USERS_READ, "own")])
-    assign(engine, mine, scoped.principal.admin_id)
     owner = as_admin(browser, phase2_owner)
 
     by_id = owner.get("/admin/search", params={"q": "۷۰۰۰۰۰۲"}).json()
@@ -202,12 +199,10 @@ def test_customer_search_is_exact_scoped_and_permission_gated(engine, browser, p
     # Exact match only: a prefix never enumerates customers.
     assert [h for h in owner.get("/admin/search", params={"q": "flex_bu"}).json()["hits"]] == []
 
+    # A legacy OWN grant finds no customer at all.
     limited = as_admin(browser, scoped)
-    assert limited.get("/admin/search", params={"q": "7000002"}).json()["hits"] == []
-    assert limited.get("/admin/search", params={"q": str(other)}).json()["hits"] == []
-    assert [
-        h["id"] for h in limited.get("/admin/search", params={"q": str(mine)}).json()["hits"]
-    ] == [str(mine)]
+    for q in ("7000002", str(other), str(mine)):
+        assert limited.get("/admin/search", params={"q": q}).status_code == 403
     blind, _ = make_admin(engine, [(P.CATALOG_READ, "global")])
     assert (
         as_admin(browser, blind).get("/admin/search", params={"q": "7000001"}).json()["hits"] == []

@@ -1,4 +1,4 @@
-"""Admin, role and customer-assignment management with escalation and scope protection.
+"""Admin, role and customer management with escalation and scope protection.
 
 Every function authorizes against the live database state; hiding a control in the UI is not
 authorization. Non-owner admins can only grant or manage authority they currently hold,
@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import ColumnElement, Select, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
 from flexvpn.access import (
     SCOPABLE,
@@ -33,7 +33,6 @@ from flexvpn.models import (
     Admin,
     AdminRole,
     AdminSession,
-    CustomerAssignment,
     CustomerBlock,
     Installation,
     Role,
@@ -132,7 +131,6 @@ class GrantView(BaseModel):
 class AdminDetail(AdminSummary):
     created_at: datetime
     permissions: list[GrantView]
-    assigned_customers: int
 
 
 class RoleView(BaseModel):
@@ -301,11 +299,6 @@ def admin_detail(session: Session, actor: AuthenticatedAdmin, admin_id: UUID) ->
     if row is None:
         raise LookupError("Record not found")
     access = effective_access(session, admin_id)
-    assigned = session.scalar(
-        select(func.count())
-        .select_from(CustomerAssignment)
-        .where(CustomerAssignment.admin_id == admin_id)
-    )
     return AdminDetail(
         id=row[0],
         telegram_id=row[1],
@@ -318,7 +311,6 @@ def admin_detail(session: Session, actor: AuthenticatedAdmin, admin_id: UUID) ->
             GrantView(code=code.value, scope=scope.value)
             for code, scope in sorted(access.scopes.items(), key=lambda item: item[0].value)
         ],
-        assigned_customers=assigned or 0,
         removed_at=row[5],
     )
 
@@ -734,19 +726,9 @@ class CustomerView(BaseModel):
     created_at: datetime
     blocked: bool
     service_count: int
-    assigned_admin_id: UUID | None
-    assigned_admin_username: str | None
-
-
-class AssignmentInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    admin_id: UUID | None
-    expected_admin_id: UUID | None
 
 
 def _customer_query(scope_filter: ColumnElement[bool]) -> Select[Any]:
-    assignee_admin = aliased(Admin)
-    assignee_identity = aliased(TelegramIdentity)
     count = (
         select(func.count())
         .select_from(Subscription)
@@ -761,20 +743,15 @@ def _customer_query(scope_filter: ColumnElement[bool]) -> Select[Any]:
             User.created_at,
             func.coalesce(CustomerBlock.blocked, False),
             count,
-            CustomerAssignment.admin_id,
-            assignee_identity.username,
         )
         .join(TelegramIdentity, TelegramIdentity.user_id == User.id)
         .outerjoin(CustomerBlock, CustomerBlock.user_id == User.id)
-        .outerjoin(CustomerAssignment, CustomerAssignment.user_id == User.id)
-        .outerjoin(assignee_admin, assignee_admin.id == CustomerAssignment.admin_id)
-        .outerjoin(assignee_identity, assignee_identity.user_id == assignee_admin.user_id)
         .where(scope_filter)
     )
 
 
 def _customer_view(row: Any) -> CustomerView:
-    uid, tid, username, created, blocked, services, assignee, assignee_name = row
+    uid, tid, username, created, blocked, services = row
     return CustomerView(
         user_id=uid,
         telegram_id=tid,
@@ -782,8 +759,6 @@ def _customer_view(row: Any) -> CustomerView:
         created_at=created,
         blocked=bool(blocked),
         service_count=services,
-        assigned_admin_id=assignee,
-        assigned_admin_username=assignee_name,
     )
 
 
@@ -796,7 +771,6 @@ def list_customers(
     telegram_id: int | None = None,
     username: str | None = None,
     blocked: bool | None = None,
-    assignment: str | None = None,
 ) -> Page[CustomerView]:
     scope = require_admin_scope(session, actor, PermissionCode.USERS_READ)
     page, page_size = _page_bounds(page, page_size)
@@ -807,10 +781,6 @@ def list_customers(
         filters.append(func.lower(TelegramIdentity.username) == username.lstrip("@").lower())
     if blocked is not None:
         filters.append(func.coalesce(CustomerBlock.blocked, False).is_(blocked))
-    if assignment == "unassigned":
-        filters.append(CustomerAssignment.user_id.is_(None))
-    elif assignment == "assigned":
-        filters.append(CustomerAssignment.user_id.is_not(None))
     query = _customer_query(scope.user_filter(User.id)).where(*filters)
     rows = session.execute(
         query.order_by(User.created_at.desc(), User.id)
@@ -822,7 +792,6 @@ def list_customers(
         .select_from(User)
         .join(TelegramIdentity, TelegramIdentity.user_id == User.id)
         .outerjoin(CustomerBlock, CustomerBlock.user_id == User.id)
-        .outerjoin(CustomerAssignment, CustomerAssignment.user_id == User.id)
         .where(scope.user_filter(User.id), *filters)
     )
     return Page(
@@ -856,56 +825,6 @@ def resolve_customer(session: Session, actor: AdminActor, telegram_id: int) -> C
     return _customer_view(row)
 
 
-def assign_customer(
-    session: Session, actor: AuthenticatedAdmin, user_id: UUID, data: AssignmentInput
-) -> None:
-    """GLOBAL users.manage only: scoped admins can neither self-assign nor reassign."""
-    require_admin_permission(session, actor, PermissionCode.USERS_MANAGE)
-    if session.scalar(select(User.id).where(User.id == user_id).with_for_update()) is None:
-        raise LookupError("Record not found")
-    current = session.scalar(
-        select(CustomerAssignment.admin_id).where(CustomerAssignment.user_id == user_id)
-    )
-    if current != data.expected_admin_id:
-        raise Stale()
-    if data.admin_id == current:
-        return
-    if data.admin_id is None:
-        session.execute(delete(CustomerAssignment).where(CustomerAssignment.user_id == user_id))
-    else:
-        active = session.scalar(
-            select(Admin.id)
-            .join(User, User.id == Admin.user_id)
-            .where(Admin.id == data.admin_id, Admin.is_active.is_(True), User.is_active.is_(True))
-        )
-        if active is None:
-            raise ManagementError("assignee_unavailable")
-        if current is None:
-            session.add(
-                CustomerAssignment(
-                    user_id=user_id, admin_id=data.admin_id, assigned_by_admin_id=actor.admin_id
-                )
-            )
-        else:
-            session.execute(
-                update(CustomerAssignment)
-                .where(CustomerAssignment.user_id == user_id)
-                .values(
-                    admin_id=data.admin_id,
-                    assigned_by_admin_id=actor.admin_id,
-                    assigned_at=func.clock_timestamp(),
-                )
-            )
-    session.flush()
-    record_admin_action(
-        session,
-        actor_admin_id=actor.admin_id,
-        action=AuditAction.CUSTOMER_ASSIGNED,
-        target_type=AuditTarget.USER,
-        target_id=user_id,
-    )
-
-
 # ------------------------------------------------- Issue #78 R11: remove an admin (spec §6.4)
 
 
@@ -921,7 +840,6 @@ def admin_removal_plan(session: Session, actor: AuthenticatedAdmin, admin_id: UU
     now = session.scalar(select(func.clock_timestamp()))
     counts = {
         "roles": count(session, AdminRole, AdminRole.admin_id == admin_id),
-        "customers": count(session, CustomerAssignment, CustomerAssignment.admin_id == admin_id),
         "open_tickets": count(
             session,
             SupportTicket,
@@ -946,8 +864,6 @@ def admin_removal_plan(session: Session, actor: AuthenticatedAdmin, admin_id: UU
     elif target.removed_at is not None:
         blocker = "already_archived"
     effects = ["access_revoked"]
-    if counts["customers"]:
-        effects.append("customers_released")
     if counts["open_tickets"]:
         effects.append("tickets_released")
     return RemovalPlan("archive", counts, tuple(effects), blocker)
@@ -961,8 +877,8 @@ def remove_admin(
     expected_outcome: str,
     reason: str,
 ) -> str:
-    """One transaction: deactivate, revoke every session, drop every role, release customers
-    (each audited as `customer.assigned`) and open tickets (an `unassigned` event), mark removed.
+    """One transaction: deactivate, revoke every session, drop every role, release open
+    tickets (an `unassigned` event), mark removed.
     Nothing is physically deleted: sessions, proofs, audit and decisions reference the admin."""
     from flexvpn.models import AdminSession, SupportTicket
     from flexvpn.removal import check_expected, reason_text
@@ -984,23 +900,6 @@ def remove_admin(
         .values(revoked_at=now)
     )
     session.execute(delete(AdminRole).where(AdminRole.admin_id == admin_id))
-    released = list(
-        session.scalars(
-            select(CustomerAssignment.user_id)
-            .where(CustomerAssignment.admin_id == admin_id)
-            .order_by(CustomerAssignment.user_id)
-            .with_for_update()
-        )
-    )
-    session.execute(delete(CustomerAssignment).where(CustomerAssignment.admin_id == admin_id))
-    for user_id in released:
-        record_admin_action(
-            session,
-            actor_admin_id=actor.admin_id,
-            action=AuditAction.CUSTOMER_ASSIGNED,
-            target_type=AuditTarget.USER,
-            target_id=user_id,
-        )
     for ticket in session.scalars(
         select(SupportTicket)
         .where(SupportTicket.assigned_admin_id == admin_id, SupportTicket.status == "open")

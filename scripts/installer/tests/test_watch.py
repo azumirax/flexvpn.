@@ -184,3 +184,16 @@ def test_the_timer_is_installed_and_removed_only_when_ours(instance, tmp_path, m
     with pytest.raises(ValueError):
         watch.ensure_timer(instance, runner, ui)
     assert watch.remove_timer(instance, runner) == [] and service.exists()
+
+
+def test_the_check_is_skipped_while_another_manager_operation_runs(instance, ui, monkeypatch) -> None:
+    """Item 18: a restore or update stops containers on purpose; no false alert is sent."""
+    from flexvpn_ops import cli
+
+    ran: list[bool] = []
+    monkeypatch.setattr(watch, "run_once", lambda *a, **k: ran.append(True))
+    monkeypatch.setattr(watch.InstanceProbes, "bot_token", lambda self: None)
+    args = SimpleNamespace(status=False, install_timer=False, remove_timer=False, disk_levels=None, restarts=None)
+    with instance.lock():
+        assert cli.cmd_watch(args, ui, SimpleNamespace(), instance) == 0
+    assert ran == []

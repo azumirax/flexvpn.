@@ -8,15 +8,15 @@ from uuid import uuid4
 import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
 from gift_helpers import earlier_renewal_gift
+from order_helpers import deliver, observe
 from paid_fixtures import availability, create_order
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data  # noqa: F401
 from test_payments import setup, submit  # noqa: F401
-from test_refunds import CARD, deliver, observe, policy
 
-from flexvpn import gifts, orders, payments, promotions, referrals, refunds, subscriptions
+from flexvpn import gifts, orders, payments, promotions, referrals, service_lifecycle, subscriptions
 from flexvpn.customer_controls import buyer_predicate, set_block
 from flexvpn.identity import VerifiedCustomerPrincipal, link_telegram_identity
 from flexvpn.models import (
@@ -31,7 +31,6 @@ from flexvpn.models import (
     PaymentReview,
     PromotionalAllocation,
     ProviderOperation,
-    RefundCase,
     ServiceOrder,
     SubscriptionTerm,
     User,
@@ -295,9 +294,8 @@ def test_raw_ids_cannot_bypass_confirmation(engine, data):
             )
 
 
-def test_paid_gift_buyer_privacy_ownership_outbox_and_refund(engine, data, phase2_owner):
+def test_paid_gift_buyer_privacy_ownership_and_outbox(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
         oid, sub = delivered(s, phase2_owner, data)
         assert sub.user_id == data.recipient.user_id
         assert promotions.has_paid_purchase(s, data.actor.user_id)
@@ -308,8 +306,6 @@ def test_paid_gift_buyer_privacy_ownership_outbox_and_refund(engine, data, phase
         assert gifts.require_subscription_owner(s, data.recipient, sub.id) == sub.id
         with pytest.raises(LookupError):
             orders.read_order(s, data.recipient, oid)
-        with pytest.raises(LookupError):
-            refunds.request_refund(s, data.recipient, oid, key="wrong")
         safe = gifts.read_gift(s, data.actor, oid).model_dump_json()
         assert sub.provider_account_id not in safe and str(sub.id) not in safe
         received = gifts.read_received_gift(s, data.recipient, oid).model_dump()
@@ -328,62 +324,24 @@ def test_paid_gift_buyer_privacy_ownership_outbox_and_refund(engine, data, phase
             & e.payload.keys()
             for e in events
         )
-        rid = refunds.request_refund(s, data.actor, oid, key="refund")
-        assert refunds.request_refund(s, data.actor, oid, key="retry-refund") == rid
-        case = s.get(RefundCase, rid)
-        assert (
-            case.user_id == data.actor.user_id and case.cash_rial == 500001 and case.promo_rial == 0
-        )
-        assert (
-            next(
-                w for w in read_wallets(s, data.actor) if w.source == "cash"
-            ).available_balance_rial
-            == 500001
-        )
-        with pytest.raises(ValueError, match="Refund"):
-            subscriptions.prepare_paid_subscription(
-                s, user_id=data.recipient.user_id, product_id=data.product_id, source_ref=oid
-            )
 
 
 @pytest.mark.parametrize("cash", [0, 100000])
-def test_bank_gift_payment_and_refund_purchaser(engine, setup, data, phase2_owner, cash):
+def test_bank_gift_payment_is_the_purchasers(engine, setup, data, phase2_owner, cash):
     oid = bank_gift(engine, setup, data, phase2_owner, cash)
     with Session(engine) as s, s.begin():
         settlement = s.get(OrderSettlement, oid)
         assert s.get(AcceptedPayment, settlement.payment_id).user_id == data.actor.user_id
-        rid = refunds.request_refund(
-            s,
-            phase2_owner.principal,
-            oid,
-            key="refund",
-            category="SERVICE_NOT_DELIVERED",
-            card=CARD,
-        )
-        case = s.get(RefundCase, rid)
-        assert (
-            case.user_id == data.actor.user_id
-            and case.cash_rial == cash
-            and case.bank_rial == 500001 - cash
-        )
-        assert case.promo_rial == 0
-        refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
-        assert case.state == "BANK_PAYOUT_PENDING"
 
 
-def test_deletion_forfeits_purchaser_refund(engine, data, phase2_owner):
+def test_recipient_deletion_shows_the_gift_deleted(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
         oid, sub = delivered(s, phase2_owner, data)
-        refunds.voluntarily_delete(s, data.recipient, sub.id)
-        with pytest.raises(ValueError, match="DELET"):
-            refunds.request_refund(s, data.actor, oid, key="refund")
+        service_lifecycle.voluntarily_delete(s, data.recipient, sub.id)
         assert gifts.read_gift(s, data.actor, oid).fulfillment_status == "deleted"
 
 
-def test_recipient_block_after_payment_fences_delivery_and_preserves_refund(
-    engine, data, phase2_owner
-):
+def test_recipient_block_after_payment_fences_delivery(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         oid = paid(s, data)
         set_block(
@@ -396,16 +354,11 @@ def test_recipient_block_after_payment_fences_delivery_and_preserves_refund(
         )
         assert gifts.read_gift(s, data.actor, oid).fulfillment_status == "delivery_unavailable"
         with pytest.raises(ValueError, match="delivery unavailable"):
-            refunds.assert_fulfillable(s, oid)
-        rid = refunds.request_refund(
-            s, phase2_owner.principal, oid, key="refund", category="SERVICE_NOT_DELIVERED"
-        )
-        assert s.get(RefundCase, rid).state == "COMPLETED"
+            subscriptions.assert_fulfillable(s, oid)
 
 
-def test_gift_renewal_entitlement_rollback_and_fence(engine, data, phase2_owner):
+def test_gift_renewal_entitlement(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
         _, sub = delivered(s, phase2_owner, data)
         observe(s, sub, remaining=2000000000)
         previous, expiry = sub.confirmed_term_id, sub.expiry_at
@@ -447,14 +400,8 @@ def test_gift_renewal_entitlement_rollback_and_fence(engine, data, phase2_owner)
             ),
         )
         observe(s, sub)
-        refunds.request_refund(s, data.actor, gift.order_id, key="refund")
-        assert (
-            sub.user_id == data.recipient.user_id
-            and sub.confirmed_term_id == previous
-            and sub.expiry_at == expiry
-        )
-        with pytest.raises(ValueError, match="Refund"):
-            subscriptions.start_operation(s, op.id)
+        assert sub.user_id == data.recipient.user_id and sub.confirmed_term_id == op.term_id
+        assert (previous, expiry) != (sub.confirmed_term_id, sub.expiry_at)
 
 
 def race(engine, actions):
@@ -519,21 +466,6 @@ def test_concurrent_duplicate_confirmation_funding_settlement(engine, data):
         )
 
 
-def test_concurrent_refund_delete(engine, data, phase2_owner):
-    with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
-        oid, sub = delivered(s, phase2_owner, data)
-        sid = sub.id
-    results = race(
-        engine,
-        [
-            lambda s: refunds.request_refund(s, data.actor, oid, key="refund"),
-            lambda s: refunds.voluntarily_delete(s, data.recipient, sid),
-        ],
-    )
-    assert results.count("ValueError") == 1
-
-
 def test_concurrent_settlement_block(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         credit(s, data, cash=500001)
@@ -560,7 +492,7 @@ def test_concurrent_settlement_block(engine, data, phase2_owner):
     with Session(engine) as s, s.begin():
         assert s.get(OrderSettlement, oid) is not None
         with pytest.raises(ValueError, match="delivery unavailable"):
-            refunds.assert_fulfillable(s, oid)
+            subscriptions.assert_fulfillable(s, oid)
 
 
 def test_admin_safe_gift_view(engine, data, phase2_browser):
@@ -576,9 +508,7 @@ def test_admin_safe_gift_view(engine, data, phase2_browser):
     assert phase2_browser.get("/admin/gifts").json()[0]["order_id"] == str(oid)
 
 
-@pytest.mark.parametrize("spent", [False, True])
-def test_gift_discount_referral_purchaser_only_and_refund(engine, setup, data, phase2_owner, spent):
-    from flexvpn.customer_controls import WalletAdjustmentInput, adjust_wallet
+def test_gift_discount_referral_purchaser_only(engine, setup, data, phase2_owner):
     from flexvpn.models import ReferralCommission
 
     with Session(engine) as s, s.begin():
@@ -622,94 +552,8 @@ def test_gift_discount_referral_purchaser_only_and_refund(engine, setup, data, p
             ).available_balance_rial
             == 0
         )
-        if spent:
-            adjust_wallet(
-                s,
-                phase2_owner.principal,
-                key="spent",
-                data=WalletAdjustmentInput(
-                    user_id=buyer_ref.user_id,
-                    action="zero_cash",
-                    reason="Synthetic spent commission",
-                ),
-            )
-        rid = refunds.request_refund(
-            s,
-            phase2_owner.principal,
-            oid,
-            key="refund",
-            category="SERVICE_NOT_DELIVERED",
-            card=CARD,
-        )
-        refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
-        from flexvpn.models import RefundEffect
-
-        effect = s.scalar(
-            select(RefundEffect).where(
-                RefundEffect.refund_id == rid,
-                RefundEffect.kind == ("referral_unrecovered" if spent else "referral_recovered"),
-            )
-        )
-        assert effect.amount_rial == 45000
-        assert s.get(DiscountRedemption, oid) is not None
         assert promotions.has_paid_purchase(s, data.actor.user_id)
         assert not promotions.has_paid_purchase(s, data.recipient.user_id)
-        assert (
-            next(w for w in read_wallets(s, buyer_ref) if w.source == "cash").available_balance_rial
-            == 0
-        )
-
-
-@pytest.mark.parametrize("blocked", [False, True])
-def test_refund_renewal_restores_prior_gift_even_when_blocked(engine, data, phase2_owner, blocked):
-    with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
-        _, sub = delivered(s, phase2_owner, data)
-        observe(s, sub, remaining=2000000000)
-        previous, expiry = sub.confirmed_term_id, sub.expiry_at
-        gift = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
-        credit(s, data, cash=500001)
-        orders.reserve_funding(
-            s,
-            data.actor,
-            gift.order_id,
-            key="fund",
-            mode="cash",
-            verification=availability(s, gift.order_id),
-        )
-        settle_wallet_order(
-            s, data.actor, gift.order_id, key="settle", verification=availability(s, gift.order_id)
-        )
-        op = subscriptions.prepare_renewal(
-            s,
-            subscription_id=sub.id,
-            product_id=data.product_id,
-            source_ref=gift.order_id,
-            effective_at=datetime.now(UTC),
-        )
-        subscriptions.start_operation(s, op.id)
-        subscriptions.apply_verified_operation_success(
-            s,
-            VerifiedOperationSuccess(
-                op.id,
-                sub.provider_connection_id,
-                sub.provider_account_id,
-                datetime.now(UTC),
-                "fixture:renew",
-            ),
-        )
-        observe(s, sub)
-        if blocked:
-            set_block(
-                s,
-                phase2_owner.principal,
-                key="block",
-                user_id=sub.user_id,
-                blocked=True,
-                reason="synthetic",
-            )
-        refunds.request_refund(s, data.actor, gift.order_id, key="refund")
-        assert (sub.confirmed_term_id, sub.expiry_at) == (previous, expiry)
 
 
 @pytest.mark.parametrize("other_gift", [True, False])
@@ -827,27 +671,6 @@ def test_concurrent_gift_payment_cancellation(engine, data):
         assert (s.get(OrderSettlement, oid) is not None) == (status == "paid")
 
 
-def test_recipient_deletion_during_bank_review_denied(engine, setup, data, phase2_owner):
-    oid = bank_gift(engine, setup, data, phase2_owner)
-    with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
-        sub = deliver(s, phase2_owner, replace(data, actor=data.recipient), oid)
-        rid = refunds.request_refund(s, data.actor, oid, key="refund", card=CARD)
-        with pytest.raises(ValueError, match="unavailable"):
-            refunds.voluntarily_delete(s, data.recipient, sub.id)
-        expiry = sub.expiry_at
-        refunds.review_refund(
-            s,
-            phase2_owner.principal,
-            rid,
-            key="reject",
-            approve=False,
-            reason="Synthetic reviewed evidence",
-        )
-        assert sub.expiry_at == expiry
-        refunds.voluntarily_delete(s, data.recipient, sub.id)
-
-
 def test_blocked_running_gift_can_reconcile_failure(engine, data, phase2_owner):
 
     with Session(engine) as s, s.begin():
@@ -889,10 +712,7 @@ def test_blocked_running_gift_can_reconcile_failure(engine, data, phase2_owner):
             evidence_ref="fixture:failure",
             error_code="not_delivered",
         )
-        rid = refunds.request_refund(
-            s, phase2_owner.principal, oid, key="refund", category="SERVICE_NOT_DELIVERED"
-        )
-        assert s.get(RefundCase, rid).state == "COMPLETED"
+        assert s.get(ProviderOperation, op.id).status == "failed"
 
 
 def test_frozen_gift_quote_and_wrong_owner_fulfillment(engine, data, phase2_owner):
@@ -973,51 +793,6 @@ def test_confirmation_vs_identity_or_block_change(engine, data, phase2_owner, ch
             )
 
 
-def test_refund_vs_gift_renewal_fulfillment(engine, data, phase2_owner):
-    with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
-        oid, sub = delivered(s, phase2_owner, data)
-        observe(s, sub)
-        gift = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
-        credit(s, data, cash=500001)
-        orders.reserve_funding(
-            s,
-            data.actor,
-            gift.order_id,
-            key="fund",
-            mode="cash",
-            verification=availability(s, gift.order_id),
-        )
-        sid = sub.id
-    # If the original is refunded first, settlement is rejected by its service restriction.
-    # If renewal settlement wins, D.2 denies refunding the earlier entitlement.
-    results = race(
-        engine,
-        [
-            lambda s: refunds.request_refund(s, data.actor, oid, key="refund"),
-            lambda s: settle_wallet_order(
-                s,
-                data.actor,
-                gift.order_id,
-                key="settle",
-                verification=availability(s, gift.order_id),
-            ),
-        ],
-    )
-    assert results.count("ValueError") == 1
-    with Session(engine) as s, s.begin():
-        case = s.scalar(select(RefundCase).where(RefundCase.order_id == oid))
-        if case:
-            with pytest.raises(ValueError):
-                subscriptions.prepare_renewal(
-                    s,
-                    subscription_id=sid,
-                    product_id=data.product_id,
-                    source_ref=gift.order_id,
-                    effective_at=datetime.now(UTC),
-                )
-
-
 def test_admin_gifts_requires_specific_read_permission(engine, data, phase2_owner, phase2_browser):
     from flexvpn.models import AdminRole
 
@@ -1026,30 +801,3 @@ def test_admin_gifts_requires_specific_read_permission(engine, data, phase2_owne
         s.query(AdminRole).filter(AdminRole.admin_id == phase2_owner.principal.admin_id).delete()
     assert phase2_browser.get(f"/admin/gifts/{oid}").status_code == 403
     assert phase2_browser.get("/admin/gifts").status_code == 403
-
-
-def test_same_transaction_quotes_cannot_hide_later_paid_renewal(engine, data, phase2_owner):
-    with Session(engine) as s, s.begin():
-        policy(s, phase2_owner)
-        oid, sub = delivered(s, phase2_owner, data)
-        later = earlier_renewal_gift(s, data.actor, sub, key="renew", product_id=data.product_id)
-        assert s.get(ServiceOrder, oid).created_at == s.get(ServiceOrder, later.order_id).created_at
-        credit(s, data, cash=500001)
-        orders.reserve_funding(
-            s,
-            data.actor,
-            later.order_id,
-            key="fund",
-            mode="cash",
-            verification=availability(s, later.order_id),
-        )
-        settle_wallet_order(
-            s,
-            data.actor,
-            later.order_id,
-            key="settle",
-            verification=availability(s, later.order_id),
-        )
-        with pytest.raises(ValueError, match="LATER_ENTITLEMENT"):
-            refunds.request_refund(s, data.actor, oid, key="refund")
-        assert s.scalar(select(RefundCase)) is None

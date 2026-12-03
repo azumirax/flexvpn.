@@ -85,7 +85,6 @@ export default function Services() {
           ) : null}
         </LoadGate>
       )}
-      {profile.scopes?.["subscriptions.read"] === "own" ? <p className="muted">فقط سرویس‌های کاربران ارجاع‌شده به شما نمایش داده می‌شود.</p> : null}
     </>
   );
 }

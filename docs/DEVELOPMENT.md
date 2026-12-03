@@ -88,7 +88,7 @@ docker compose exec db createdb -U flexvpn flexvpn_test
 cd backend
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src
-TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q tests/test_refunds.py
+TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q tests/test_sms_settlement.py
 uv run alembic check
 ```
 

@@ -444,7 +444,8 @@ class HttpProfileApi:
         try:
             body = response.json()
         except ValueError:
-            raise TelegramProfileError(f"telegram.http_{response.status_code}") from None
+            # A non-JSON page (an intermediate proxy or filter) means Telegram was not reached.
+            raise TelegramProfileError("telegram.unreachable") from None
         if not isinstance(body, dict) or not body.get("ok"):
             code = body.get("error_code") if isinstance(body, dict) else None
             if code == 429:

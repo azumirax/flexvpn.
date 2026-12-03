@@ -5,7 +5,7 @@
 //   PLAYWRIGHT_MODULE=... node tests/stage6b-workflows.mjs     (from apps/admin, after a build)
 import assert from "node:assert/strict";
 
-import { browser, context, open, origin, postFailures, posted, requested, shutdown, UUID } from "./stage6b-harness.mjs";
+import { browser, context, open, postFailures, posted, requested, shutdown, UUID } from "./stage6b-harness.mjs";
 
 const results = [];
 const check = async (name, run) => {
@@ -98,20 +98,6 @@ await check("G9 media: archived filter, «بازیابی» and inline rename wit
   await icons.getByRole("button", { name: "بازیابی" }).waitFor();
   assert.ok(requested.some((url) => url.includes("purpose=bank_icon&include_archived=true")));
   await icons.close();
-});
-
-await check("G12 refund receipts shown through the private relay; hidden without payment_review.read", async () => {
-  const tab = await open(desk, `/refunds/${UUID(51)}`, errors);
-  const image = tab.locator(`img[src="/api/refund-receipts/${UUID(51)}/${UUID(33)}"]`);
-  await image.waitFor();
-  await tab.waitForFunction((src) => { const img = document.querySelector(`img[src="${src}"]`); return img && img.complete && img.naturalWidth > 0; }, `/api/refund-receipts/${UUID(51)}/${UUID(33)}`);
-  const response = await tab.request.get(`${origin}/api/refund-receipts/${UUID(51)}/${UUID(33)}`);
-  assert.equal(response.status(), 200);
-  assert.match(response.headers()["cache-control"] ?? "", /no-store/);
-  await tab.close();
-  const limited = await open(viewer, `/refunds/${UUID(51)}`, errors);
-  assert.equal(await limited.getByText("رسیدهای پرداخت این سفارش").count(), 0);
-  await limited.close();
 });
 
 await check("G12 provider operations of every status open their event history; per-service list", async () => {

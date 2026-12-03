@@ -10,12 +10,12 @@ from datetime import datetime, timedelta
 import pytest
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.methods import EditMessageText
+from order_helpers import wallet_order
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from test_auto_renew_alerts import active  # noqa: F401
 from test_orders_wallet import data  # noqa: F401
 from test_p5_part3_chat import FakeBot
-from test_refunds import wallet_order
 
 from flexvpn import chat_retention as cr
 from flexvpn import telegram_delivery as delivery

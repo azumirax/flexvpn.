@@ -9,15 +9,15 @@ from types import SimpleNamespace
 import jdatetime
 import pytest
 from catalog_fixtures import publish_version
+from order_helpers import wallet_order
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_orders_wallet import data  # noqa: F401
 from test_payments import setup, submit  # noqa: F401
 from test_phase6_wallet import BONUS, TOPUP, configure_wallet, review_for, topup_attempt
-from test_refunds import wallet_order
 
-from flexvpn import catalog, refunds
+from flexvpn import catalog
 from flexvpn.access import PermissionCode as P
 from flexvpn.business_reports import (
     EXPENSE_FIELDS,
@@ -156,7 +156,7 @@ def test_per_gb_choice_never_counts_service_cost_twice(engine, data, phase2_owne
     month = jalali_month_start(today)
     start, end = local_start(month), local_start(today + timedelta(days=1))
     with Session(engine) as s, s.begin():
-        sold = wallet_order(s, data)
+        wallet_order(s, data)
         assert profit_totals(s, start, end, whole_months=True).cogs_rial == cogs
     # Last month's totals already included the service cost; this month has no record yet and
     # keeps that choice.
@@ -164,17 +164,13 @@ def test_per_gb_choice_never_counts_service_cost_twice(engine, data, phase2_owne
     with Session(engine) as s, s.begin():
         inherited = profit_totals(s, start, end, whole_months=True)
         assert inherited.cogs_rial == 0 and inherited.net_profit_rial == inherited.net_revenue_rial
-        refunds.request_refund(
-            s, phase2_owner.principal, sold, key="refund", category="SERVICE_NOT_DELIVERED"
-        )
-        refunded = profit_totals(s, start, end, whole_months=True)
-        assert refunded.cogs_reversed_rial == 0 and refunded.net_profit_rial == 0
     # Choosing the per-GB cost for this month brings it back for this month only.
     _month(engine, phase2_owner, month, per_gb_cost=True, panels_rial=10)
     with Session(engine) as s:
         chosen = profit_totals(s, start, end, whole_months=True)
-    assert (chosen.cogs_rial, chosen.cogs_reversed_rial) == (cogs, cogs)
-    assert chosen.expenses_rial == 10 and chosen.net_profit_rial == -10
+    assert (chosen.cogs_rial, chosen.cogs_reversed_rial) == (cogs, 0)
+    assert chosen.expenses_rial == 10
+    assert chosen.net_profit_rial == inherited.net_profit_rial - cogs - 10
     assert chosen.zero_cost_orders == 0
     # A sale without a per-GB cost is flagged while the per-GB cost is deducted, not otherwise.
     with Session(engine) as s, s.begin():

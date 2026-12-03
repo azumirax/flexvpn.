@@ -305,9 +305,13 @@ def test_telegram_delivery_uses_injected_sender_only(engine, seeded, phase2_owne
     with Session(engine) as s, s.begin():
         backups.request_backup(s, phase2_owner.principal, key=str(uuid4()))
     backups.process(
-        engine, configured, lambda file, name, caption: sent.append((name, file.read(4)))
+        engine, configured, lambda file, name, caption: sent.append((name, file.read(4), caption))
     )
     assert len(sent) == 1 and sent[0][1] == b"PK\x03\x04"
+    # Item 20: a Persian label and Iran time; the archive name on its own line.
+    label, archive = sent[0][2].split("\n")
+    assert label.startswith("پشتیبان دستی — ") and label.endswith("به وقت ایران")
+    assert archive == sent[0][0]
     with Session(engine) as s:
         assert s.scalar(select(BackupRun.delivery_state)) == "sent"
     backups.process(engine, configured, lambda *args: sent.append(args))

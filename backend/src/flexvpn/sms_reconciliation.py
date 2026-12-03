@@ -26,9 +26,11 @@ from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.ledger import LineInput, create_entry, post_entry
 from flexvpn.models import (
     Bank,
+    ReviewSmsEvidence,
     SmsCreditNote,
     SmsCreditReconciliation,
     SmsDevice,
+    SmsDismissal,
     SmsEvent,
     SmsEvidenceConsumption,
     SmsProcessing,
@@ -239,6 +241,47 @@ def add_note(session: Session, actor: AdminActor, event_id: UUID, data: NoteInpu
         target_id=event_id,
     )
     return note.id
+
+
+def dismissable() -> ColumnElement[bool]:
+    """An SMS an admin may remove from the lists: already interpreted, never part of a payment,
+    a review or a reconciliation, with no candidate order, and not a real bank deposit (those
+    keep their own «بررسی شد» or wallet-credit path, so no customer money is hidden)."""
+    return and_(
+        SmsEvent.event_type == "sms:received",
+        or_(SmsEvent.is_test, SmsProcessing.category != "CREDIT"),
+        SmsProcessing.outcome.in_(["UNMATCHED", "RETAINED", "WOULD_MATCH", "WOULD_REJECT"]),
+        func.coalesce(func.jsonb_array_length(SmsProcessing.candidate_ids), 0) == 0,
+        ~exists().where(SmsEvidenceConsumption.event_id == SmsEvent.id),
+        ~exists().where(ReviewSmsEvidence.event_id == SmsEvent.id),
+        ~exists().where(SmsDismissal.event_id == SmsEvent.id),
+    )
+
+
+def dismiss_sms(session: Session, actor: AdminActor, event_ids: list[UUID]) -> int:
+    """Remove eligible SMS from the Admin lists (one or many); others are left untouched.
+    Returns how many were removed."""
+    authorize(session, actor, PermissionCode.SMS_MANAGE)
+    pipeline_lock(session)  # no matcher run can link an SMS while it is being removed
+    chosen = list(
+        session.scalars(
+            select(SmsEvent.id)
+            .join(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
+            .where(SmsEvent.id.in_(set(event_ids)), dismissable())
+            .order_by(SmsEvent.id)
+        )
+    )
+    for event_id in chosen:
+        session.add(SmsDismissal(event_id=event_id, actor_admin_id=actor.admin_id))
+        record_admin_action(
+            session,
+            actor_admin_id=actor.admin_id,
+            action=AuditAction.SMS_ARCHIVED,
+            target_type=AuditTarget.SMS_CREDIT,
+            target_id=event_id,
+        )
+    session.flush()
+    return len(chosen)
 
 
 def resolve_customer(session: Session, actor: AdminActor, telegram_id: int) -> dict[str, object]:

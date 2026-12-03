@@ -28,9 +28,10 @@ def test_empty_roundtrip_head_and_drift(engine):
     assert "customer_assignments" not in inspect(engine).get_table_names()
     command.upgrade(config(), "head")
     command.check(config())
-    assert migration_heads() == frozenset({"0049_imported_services"})
+    assert migration_heads() == frozenset({"0050_service_end_safety"})
     names = set(inspect(engine).get_table_names())
-    assert {"customer_assignments", "admin_login_proofs"} <= names
+    assert "admin_login_proofs" in names
+    assert "customer_assignments" not in names  # removed with customer assignment (0050)
 
 
 def test_existing_grants_stay_global_and_owner_is_not_narrowed(engine):
@@ -98,7 +99,7 @@ def test_downgrade_refuses_to_discard_scope_history(engine):
     with engine.connect() as connection:
         assert (
             connection.scalar(text("SELECT version_num FROM alembic_version"))
-            == "0049_imported_services"
+            == "0050_service_end_safety"
         )
 
 

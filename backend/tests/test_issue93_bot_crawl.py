@@ -260,16 +260,17 @@ SERVICE_REQUIRED = {
     "rotation_confirm",
     "service_delete_confirm",
 }
-# The paying customer: payment status, wallet funding, top-up payment and status, payment history
-# and payment support. (The card payment itself opens the payment Mini App by URL button; `pay:`
-# and the late claim of an expired attempt are pressed by the error/fallback test.)
+# The paying customer: payment status, wallet funding, top-up payment and status and payment
+# history. (The card payment itself opens the payment Mini App by URL button; `pay:` and the late
+# claim of an expired attempt are pressed by the error/fallback test. «پشتیبانی پرداخت» opens the
+# configured support account by URL (owner decision 2026-12-02); its ticket screen is only the
+# fallback without one.)
 PAYMENT_REQUIRED = {
     "payment_status",
     "funding_choice",
     "topup_pay",
     "topup_status",
     "history_page",
-    "payment_support",
 }
 ADMIN_REQUIRED = {
     "quick_menu",

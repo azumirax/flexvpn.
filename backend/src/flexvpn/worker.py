@@ -182,11 +182,16 @@ def backup_operations() -> None:
 def data_retention() -> None:
     """One bounded retention round (one instance at a time; a busy service waits a round)."""
     from flexvpn import data_retention as retention
+    from flexvpn.storage import FileService, LocalPrivateStorage
 
     engine = _engine()
     with _exclusive(engine, "retention") as acquired:
         if acquired:
-            retention.run(engine, init_data_max_age=settings.telegram_init_data_max_age_seconds)
+            retention.run(
+                engine,
+                init_data_max_age=settings.telegram_init_data_max_age_seconds,
+                files=FileService(engine, LocalPrivateStorage(settings.private_storage_root)),
+            )
 
 
 @app.task(name="flexvpn.subscription_operations")  # type: ignore[untyped-decorator]
@@ -219,8 +224,15 @@ def payment_operations() -> None:
     with _exclusive(engine, "payment") as acquired:
         if not acquired:
             return
-        with Session(engine) as session, session.begin():
-            maintenance(session)
+        try:  # a maintenance fault never stops the bank SMS and receipt work below
+            with Session(engine) as session, session.begin():
+                maintenance(session)
+        except Exception as error:
+            logger.error(
+                "Payment maintenance failed exception_class=%s traceback=%s",
+                _class_name(error),
+                _safe_trace(error),
+            )
         claims = claim_events(
             engine,
             limit=50,
@@ -263,8 +275,16 @@ def customer_operations() -> None:
     with _exclusive(engine, "customer") as acquired:
         if not acquired:
             return
-        with Session(engine) as session, session.begin():
-            expire_promotional_batch(session)
+        # Each step fails on its own: an expiry fault never stops broadcasts or reports.
+        try:
+            with Session(engine) as session, session.begin():
+                expire_promotional_batch(session)
+        except Exception as error:
+            logger.error(
+                "Promotional expiry failed exception_class=%s traceback=%s",
+                _class_name(error),
+                _safe_trace(error),
+            )
         for claim in claim_events(
             engine, limit=20, lease=timedelta(minutes=2), event_types=("broadcast.expand",)
         ):

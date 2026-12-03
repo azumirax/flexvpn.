@@ -47,7 +47,7 @@ export function classify(raw: string): QueryKind {
 
 // Permissions under which the backend search adapter can return anything.
 export const SEARCH_PERMISSIONS = [
-  "users.read", "subscriptions.read", "orders.read", "payment_review.read", "refunds.read", "catalog.read", "support_tickets.read",
+  "users.read", "subscriptions.read", "orders.read", "payment_review.read", "catalog.read", "support_tickets.read",
 ] as const;
 
 export function shouldQueryServer(raw: string, granted: readonly string[]): boolean {
@@ -84,7 +84,6 @@ export interface LocalEntry {
 const SETTINGS: readonly Omit<LocalEntry, "kind">[] = [
   { id: "set-payment-policy", title: "مهلت پرداخت و مبلغ اضافهٔ یکتاسازی", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "settings", keywords: ["مهلت", "uplift", "رسید"], permissions: ["payments.manage"] },
   { id: "set-sms-policy", title: "روش تأیید پیامکی و سلامت گوشی", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "settings", keywords: ["پیامک", "heartbeat", "تأیید"], permissions: ["sms.read"] },
-  { id: "set-refund-policy", title: "سیاست بازپرداخت", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "refund", keywords: ["بازپرداخت", "refund"], permissions: ["refunds.read"] },
   { id: "set-referral-rate", title: "نرخ پورسانت معرفی", subtitle: "تنظیمات مالی", href: "/finance-settings", icon: "referral", keywords: ["پورسانت", "referral"], permissions: ["referral.read"] },
   { id: "set-parsers", title: "قالب‌ها و فرستنده‌های پیامک", subtitle: "پیامک بانکی", href: "/sms", icon: "sms", keywords: ["parser", "قالب", "فرستنده"], permissions: ["sms.read"] },
   { id: "set-banks", title: "کارت‌ها و حساب‌های مقصد", subtitle: "بانک‌ها و کارت‌ها", href: "/banks", icon: "bank", keywords: ["کارت", "مقصد"], permissions: ["payments.manage"] },
@@ -152,7 +151,7 @@ export function rankLocal(entries: readonly LocalEntry[], raw: string, limit = 8
 }
 
 export interface SearchHit {
-  kind: "customer" | "service" | "order" | "payment_review" | "refund" | "product" | "category" | "ticket";
+  kind: "customer" | "service" | "order" | "payment_review" | "product" | "category" | "ticket";
   id: string;
   title: string | null;
   subtitle: string | null;
@@ -165,7 +164,6 @@ export const HIT_GROUPS: Record<SearchHit["kind"], { label: string; icon: IconKe
   service: { label: "سرویس", icon: "services", permission: "subscriptions.read" },
   order: { label: "سفارش", icon: "orders", permission: "orders.read" },
   payment_review: { label: "بررسی پرداخت", icon: "payments", permission: "payment_review.read" },
-  refund: { label: "بازپرداخت", icon: "refund", permission: "refunds.read" },
   product: { label: "پلن", icon: "catalog", permission: "catalog.read" },
   category: { label: "دسته", icon: "catalog", permission: "catalog.read" },
   ticket: { label: "تیکت پشتیبانی", icon: "inbox", permission: "support_tickets.read" },
@@ -177,7 +175,6 @@ export function hitHref(hit: SearchHit): string {
     case "service": return `/services/${hit.id}`;
     case "order": return `/orders/${hit.id}`;
     case "payment_review": return `/payments/${hit.id}`;
-    case "refund": return `/refunds/${hit.id}`;
     case "product": return `/catalog/products/${hit.id}`;
     case "ticket": return `/support/${hit.id}`;
     default: return "/catalog";

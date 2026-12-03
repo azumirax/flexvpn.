@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import uuid
@@ -127,6 +128,24 @@ def source_revision(runner: Runner) -> tuple[str, str, bool, str]:
 
 
 # -- manager installation -------------------------------------------------------------------
+
+
+def manager_version() -> str:
+    """The installed `flexvpn` command's version (this process's when none is installed)."""
+    try:
+        return (manifest.MANAGER_LIB / "VERSION").read_text(encoding="ascii").split()[0]
+    except (OSError, IndexError, UnicodeDecodeError):
+        return OPS_VERSION
+
+
+def project_version(app_dir: Path) -> str:
+    """The application version declared by the installed checkout (backend/pyproject.toml)."""
+    try:
+        text = (app_dir / "backend" / "pyproject.toml").read_text(encoding="utf-8")
+    except OSError:
+        return "unknown"
+    found = re.search(r'^version = "([^"]+)"', text, re.MULTILINE)
+    return found.group(1) if found else "unknown"
 
 
 def install_manager(source: Path, runner: Runner, ui: UI) -> None:
@@ -912,7 +931,6 @@ def execute(
                 )
             values["FLEXVPN_DB_PASSWORD"] = config.generate_password()
         values.setdefault("FLEXVPN_PROVIDER_MUTATIONS_ENABLED", "auto")
-        values.setdefault("FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS", "600")
         if answers.pasarguard_origin:
             values["PASARGUARD_E2_TEST_PANEL_ORIGIN"] = answers.pasarguard_origin
             values["PASARGUARD_E2_TEST_API_KEY"] = answers.pasarguard_api_key

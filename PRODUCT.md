@@ -89,7 +89,7 @@ the client never marks anything paid.
 - Workspaces (sidebar order): کسب‌وکار و گزارش‌ها · مرکز عملیات · مشتریان · فروش و امور مالی ·
   پشتیبانی و ارتباطات · پلن‌ها و سرویس‌ها · تنظیمات · سیستم و مدیریت (`apps/admin/lib/routes.ts`).
 - **Mission Control** («مرکز عملیات», `/`) is the operational home: permission-aware counts of
-  waiting work (رسیدهای در انتظار بررسی، تحویل نیازمند بررسی، بازپرداخت‌ها، پیامک‌های در صف…),
+  waiting work (رسیدهای در انتظار بررسی، تحویل نیازمند بررسی، پیامک‌های در صف…),
   support summary and system pulse, each linking to its queue. Counts only; the spec keeps
   pending-payment and soon-expiring *lists* off the main dashboard.
 - **داشبورد کسب‌وکار** (`/business`): settled sales, net service amount, net profit, trends, top
@@ -99,7 +99,7 @@ the client never marks anything paid.
   واریز به کیف پول نقدی · رد / نامرتبط, with the reasons the API requires). Bot notices offer
   one-tap «تأیید واریزی / رد واریزی / رد واریزی با دلیل» (spec §4.5–§4.6).
 - Forms and tables everywhere else: cards and banks, catalog and prices, customers, services,
-  orders, wallets, refunds, SMS, roles, audit, backups. Stage 6 must build every control in
+  orders, wallets, SMS, roles, audit, backups. Stage 6 must build every control in
   `docs/archive/ADMIN_STAGE6_CONTROLS.md`.
 - Mobile shell: top bar with Back and title, bottom bar (مرکز عملیات، کارتابل، جست‌وجو، بیشتر),
   Spotlight search. Desktop: labelled sidebar. Back follows browser history and Telegram

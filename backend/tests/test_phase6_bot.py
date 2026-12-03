@@ -73,6 +73,16 @@ def test_parse_toman_accepts_persian_digits_and_separators():
         assert wallet.parse_toman(bad) is None
 
 
+def test_every_numeric_bot_input_shares_one_digit_conversion():
+    # Item 14: Persian, Arabic and ASCII digits mean the same number in every numeric input.
+    from flexvpn.bank_parsers import ascii_digits
+    from flexvpn.telegram_bot.routers import admin_quick
+
+    assert ascii_digits("۱۲۳ ٤٥٦ 789") == "123 456 789"
+    assert admin_quick._digits("۱۲٬۳٤۵ تومان") == "12345"
+    assert wallet.parse_toman("٢٠٠۰۰0") == 200_000
+
+
 def test_wallet_screen_shows_only_enabled_features(monkeypatch):
     rendered = AsyncMock()
     monkeypatch.setattr(wallet, "edit_or_send", rendered)
@@ -301,6 +311,7 @@ def test_exhausted_and_lapsed_states_are_explained(monkeypatch):
             return_value=SimpleNamespace(amount_rial=500_000, bonus_rial=0, status="expired")
         ),
         topup_detail=MagicMock(return_value=SimpleNamespace(state="lapsed", reason=None)),
+        support=MagicMock(return_value=SimpleNamespace(contact_url="https://t.me/help_desk")),
     )
     callback = SimpleNamespace(data=f"tu-st:{pack_uuid(topup_id)}", answer=AsyncMock())
     asyncio.run(wallet.topup_status(callback, ACTOR, domain))
@@ -308,6 +319,9 @@ def test_exhausted_and_lapsed_states_are_explained(monkeypatch):
     assert "مهلت این درخواست تمام شده" in text
     labels = _texts(markup)
     assert "پرداخت" not in labels and "پشتیبانی پرداخت" in labels
+    # Owner decision 2026-12-02: it opens the Admin-configured support account directly.
+    support = next(b for b in _buttons(markup) if b.text.endswith("پشتیبانی پرداخت"))
+    assert support.url == "https://t.me/help_desk" and support.style == "primary"
 
 
 def test_payment_support_start_opens_linked_payment_ticket():

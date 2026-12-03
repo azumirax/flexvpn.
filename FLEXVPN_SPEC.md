@@ -217,7 +217,7 @@ brand-audit exemption for visible copy.
 - Exactly one PasarGuard connection for new services (§6.4); earlier connections may stay for their existing services without renewal. Admin manages connection settings, available groups, nodes where applicable, plan/category mappings, subscription templates and TestOffers (§2.1; the earlier trial-policy system was removed, its records stay). Multiple countries are generally delivered in **one subscription URL**; do not presume one subscription per country.
 - Test configurations follow the approved extensible Test Offer contract in §2.1: each verified customer may claim each individual offer once by default. This supersedes the former global one-trial-per-account rule. The existing Phase 2 lifetime allowance foundation remains historical evidence, not an implementation of TestOffer.
 - **On Hold**: purchased new subscription validity starts upon first successful connection, with state modeled and tested against actual PasarGuard API behavior. Do not guess provider endpoint names.
-- Renewal: purchaser chooses from the regular existing plans only. **New time validity is the new plan duration (e.g. 30 days), NOT current remaining days + 30**. **Unused traffic is carried forward and added to newly purchased traffic**. If the subscription is active, reset duration from renewal activation time; clearly model pending/on-hold edge cases and document any unresolved provider behavior.
+- Renewal: purchaser chooses from the regular existing plans only. **New time validity is the new plan duration (e.g. 30 days), NOT current remaining days + 30**. **Unused traffic is carried forward and added to newly purchased traffic**. If the subscription is active, reset duration from renewal activation time; clearly model pending/on-hold edge cases and document any unresolved provider behavior. Owner decision 2026-12-02: an unused On Hold service also takes the new plan duration and keeps waiting for its first connection (unused 50 GB / 30 days + 100 GB / 90 days = 150 GB / 90 days), the same on PasarGuard and X-UI.
 - Renewals and provisioning must be idempotent. Payment accepted but temporary PasarGuard failure => durable job/retry and manual review; never lose money, double-create accounts, or mark fulfilled prematurely.
 - Keep paid/trial subscription kind separate from operational states provisioning/on_hold/active/expired/disabled/error, with provider reconciliation and audit trail.
 - Before confirming renewal, show a compact preview of remaining, added and resulting traffic, replacement time entitlement, price and funding summary.
@@ -823,6 +823,45 @@ supersedes the sentences it names elsewhere.
   have one optional test of its own. X-UI services get the subscription link and the direct
   config, each delivered on its own. FlexVPN automatic renewal is not offered for X-UI services
   until its own tests are done (manual renewal works).
+
+### 6.7 Owner amendment 2026-12-02: final pre-sale simplification
+Approved by the owner on 2026-12-02. It supersedes every earlier refund rule (§8.3 and the
+refund parts of §6, §11 and later sections) and the customer-assignment parts of §6.2/§6.3.
+- **Refunds removed.** No customer refund request, Admin refund case, payout, policy or
+  provider refund work exists any more. Earlier refund records, ledger entries and reports stay
+  as history and keep their meaning; the upgrade stops while refund work is still open.
+  Corrections are new auditable ledger entries.
+- **Customer assignment between admins removed.** OWN scope applies only to manual free
+  services; customer and service permissions are global. Support-ticket assignment stays.
+- **Mixed payment** (wallet + card): until it is paid the customer can cancel; the order
+  closes and the wallet hold, stock and discount share are released (refused while a receipt is
+  under review). An abandoned unpaid order closes after its late-payment window.
+- **Discount** share is reserved at the order's final reservation and kept until it is paid,
+  cancelled or closed.
+- **Referral commission** comes only from real bank money (card payment or wallet money from a
+  verified bank top-up).
+- **Payment review.** Automatic approval on: when no matching deposit SMS arrives by the
+  deadline the receipt goes to the admins with «پیامک واریز با این مبلغ شناسایی نشد. لطفاً
+  پرداخت را بررسی کنید.»; with no working SMS path it goes at once. Automatic approval off: the
+  receipt goes at once without that sentence. A receipt image alone never settles. Debit,
+  purchase, password and balance SMS are named as such and are not format changes.
+- **Payment page session** ends with the payment deadline (or the late-payment window after it);
+  reopening never extends it and there is no separate setting.
+- **SMS cleanup.** Flex OS removes SMS with no financial effect (one or all on a page, audited);
+  SMS linked to a payment, review or deposit is never removed and consumed SMS never becomes
+  reusable.
+- **Card and SMS format.** Adding or replacing a card sets its bank's SMS format; a different
+  existing format is refused with a plain error.
+- **Smaller items.** Payment support opens the support chat set by the admin (also in
+  maintenance mode); service history shows the latest 10 events, newest first, in the bot and
+  Flex OS; every numeric input accepts Persian, Arabic and English digits; a failed Telegram
+  profile sync names its reason; old unreferenced uploaded files are removed automatically
+  (receipts and financial files never); changes made directly in a panel are no longer tracked
+  as a separate generation.
+- **Home (owner decision 2026-12-03).** The Home text is only the brand name, bold (centred in
+  Rich Mode), and «از منوی پایین، گزینه موردنظر خود را انتخاب کنید.»; no welcome, title emoji or
+  wallet, service and referral values. The dashboard image stays below the text. Rich Mode is
+  used with the classic photo Home as fallback; the menu buttons are unchanged.
 
 ## 7. Engineering and quality gates
 - Suggested stack: Python FastAPI + aiogram; PostgreSQL + Alembic; Redis and reliable background workers; Next.js/React admin; Docker Compose; reverse proxy and TLS. Adjust components only if engineering evidence supports the change and record rationale.

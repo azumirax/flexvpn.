@@ -67,7 +67,7 @@ message: from its confirmed final state). The 48-hour limit counts from the orig
 | REJECTION | `payment_rejected` (delivery stays mandatory; reason in history and on the payment page) | 1 h (Flex OS setting) |
 | Referral notices (Stage 5.5) | one message per referrer and kind (`referral_joined`, `referral_earned`), edited for 60 minutes (`referral_notices`) | never (KEEP) |
 | Order status (#50B) | one message per order and recipient: payment accepted → follow-up → final result (`payment_confirmed`, `fulfillment_delayed`, `service_ready`, `renewal_succeeded`, `gift_purchaser`, `gift_recipient`), edited in place (`order_status_notices`) | 3 h after the confirmed final success; never while it shows payment accepted or a follow-up |
-| KEEP | payment confirmed, cash credited, top-up, transfer, refund, referral, support reply/closed, usage and time warnings, exhaustion and expiry, renewal and auto-renew results and prompts, gift purchaser/recipient, link rotation failed, fulfillment delayed; receipts, tickets, broadcasts; every Admin action-required or problem notice (`payment.review_required`, `payment.amounts_exhausted`, `payment.no_sms_route`, `payment.unresolved_credit`, `sms.device_unhealthy`, `sms.parser_suspended`, `provider.fulfillment_delayed`, `provider.fulfillment_manual_review`, `provider.reenable_manual_review`, `provider.presale_unavailable`, `membership.operational_error`), phone connectivity notices | never |
+| KEEP | payment confirmed, cash credited, top-up, transfer, referral, support reply/closed, usage and time warnings, exhaustion and expiry, renewal and auto-renew results and prompts, gift purchaser/recipient, link rotation failed, fulfillment delayed; receipts, tickets, broadcasts; every Admin action-required or problem notice (`payment.review_required`, `payment.amounts_exhausted`, `payment.no_sms_route`, `payment.unresolved_credit`, `sms.device_unhealthy`, `sms.parser_suspended`, `provider.fulfillment_delayed`, `provider.fulfillment_manual_review`, `provider.reenable_manual_review`, `provider.presale_unavailable`, `membership.operational_error`), phone connectivity notices | never |
 - Every handler is listed in [P5_PART2_CALLBACK_MATRIX.md](P5_PART2_CALLBACK_MATRIX.md).
 
 ## Layout and Persian RTL (U07)
@@ -143,6 +143,15 @@ rows, top to bottom: «خرید سرویس» (full width, primary, `menu:buy`); 
 «تست رایگان» (full width, success, `menu:test`, always shown); «سفارش‌ها | پشتیبانی»;
 «امکانات بیشتر» (full width, `menu:more`). Two-column labels stay within 12 characters for a
 narrow iPhone.
+
+Home text (spec §6.7, 2026-12-03) is only the brand name in bold and «از منوی پایین، گزینه
+موردنظر خود را انتخاب کنید.»; the values are in the image. In Rich Mode Home is one Rich message
+(`sendRichMessage`, Bot API 10.3): the brand in one centred, borderless table cell (the only
+aligned Rich block), the hint, then the dashboard image as the last block, under the text; the
+uploaded image's file ID is reused. When Telegram rejects Rich (or for
+classic chats) Home is the photo with its caption above it (`show_caption_above_media`).
+Telegram's own limits apply: caption 1,024 characters, rich message size and block rules of the
+Bot API; no client renders a table inside a photo caption.
 
 - «تست رایگان» is visible even when no TestOffer is available. Its screen lists available
   offers, or says the customer already received a test or that none is active now, with

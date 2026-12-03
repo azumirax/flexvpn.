@@ -189,8 +189,23 @@ def activity(compose: Compose) -> dict[str, str]:
 
 
 def _maintenance_state(compose: Compose) -> str:
-    result = compose.run("exec", "-T", "api", "python", "-m", "flexvpn.bot_content", "status", check=False, timeout=120)
-    return result.stdout.strip() if result.returncode == 0 else "unknown"
+    """`maintenance`, `enabled` or `unknown`. Read through the one-off migrate container (like
+    set_bot_availability), so a stopped or failing API never hides the owner's maintenance."""
+    result = compose.run(
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "migrate",
+        "python",
+        "-m",
+        "flexvpn.bot_content",
+        "status",
+        check=False,
+        timeout=180,
+    )
+    state = result.stdout.strip().splitlines()[-1:] if result.returncode == 0 else []
+    return state[0] if state and state[0] in ("maintenance", "enabled") else "unknown"
 
 
 def _switch_code(instance: Instance, runner: Runner, commit: str, describe: str) -> None:
@@ -242,12 +257,19 @@ def apply(
     maintenance_before = _maintenance_state(compose)
     we_closed = False
     if maintenance_before != "maintenance":
-        we_closed = install.set_bot_availability(compose, open_to_customers=False)
-        ui.info(
-            "Customer bot switched to maintenance mode."
-            if we_closed
-            else "Could not switch maintenance mode (older version); continuing."
-        )
+        closed = install.set_bot_availability(compose, open_to_customers=False)
+        # Reopen afterwards only a bot that was known to be open: an unknown earlier state may be
+        # the owner's maintenance (e.g. after a restore) and stays closed.
+        we_closed = closed and maintenance_before == "enabled"
+        if not closed:
+            ui.info("Could not switch maintenance mode (older version); continuing.")
+        elif we_closed:
+            ui.info("Customer bot switched to maintenance mode.")
+        else:
+            ui.warn(
+                "Customer bot switched to maintenance mode. Its earlier state could not be read, so "
+                "it stays in maintenance after the update; reopen it yourself when ready."
+            )
 
     def reopen() -> None:
         if we_closed:
@@ -258,21 +280,41 @@ def apply(
         _switch_code(instance, runner, target.commit, target.label)
         install.build_images(instance, compose, runner, ui)
         compose.run("config", "--quiet", timeout=120)
-    except (CommandError, OSError, ValueError) as error:
-        ui.fail(f"Build failed: {error}")
+    except BaseException as error:  # also Ctrl+C or a lost SSH session during the long build
+        ui.fail(f"Build failed: {error}" if isinstance(error, Exception) else "Update interrupted.")
         _switch_code(instance, runner, old_commit, old_describe)
         reopen()
         instance.add_history("update", "aborted-build", source=old_commit, target=target.commit)
         instance.save()
+        if not isinstance(error, Exception):
+            raise
         ui.ok("The previous version is still running; nothing else was changed.")
         return 1
 
     ui.section("Stop and back up")
     stopped_at = manifest.now()
     running = compose.running() or [name for name in compose.writers() if name != "bot"]
-    compose.run("stop", *compose.writers(), timeout=300)
     try:
-        snapshot = backup.create(instance, compose, runner, ui, kind="pre-update", writers_stopped=True)
+        compose.run("stop", *compose.writers(), timeout=300)
+    except (CommandError, OSError) as error:
+        ui.fail(f"Stopping the services failed: {error}")
+        _switch_code(instance, runner, old_commit, old_describe)
+        compose.start(running, check=False)
+        reopen()
+        instance.add_history("update", "aborted-stop", source=old_commit, target=target.commit)
+        instance.save()
+        ui.ok("The previous version was restarted; nothing was migrated.")
+        return 1
+    try:
+        snapshot = backup.create(
+            instance,
+            compose,
+            runner,
+            ui,
+            kind="pre-update",
+            writers_stopped=True,
+            source={"commit": old_commit, "describe": old_describe},  # version A, not the target
+        )
     except backup.BackupError as error:
         ui.fail(str(error))
         _switch_code(instance, runner, old_commit, old_describe)
@@ -356,6 +398,8 @@ def apply(
         install.install_manager(instance.app_dir, runner, ui)
     except (install.InstallError, OSError) as error:
         ui.warn(f"Manager command not refreshed: {error}")
+    instance.data["ops_version"] = install.manager_version()
+    instance.save()
     try:
         proxy.ensure_access(instance, runner, ui)
     except (proxy.ProxyError, CommandError, OSError) as error:

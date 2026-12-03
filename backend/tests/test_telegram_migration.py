@@ -16,7 +16,7 @@ def config() -> Config:
 
 def test_telegram_schema_registry_permission_and_roundtrip(engine):
     assert engine.url.database and engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0049_imported_services"})
+    assert migration_heads() == frozenset({"0050_service_end_safety"})
     command.downgrade(config(), "0016_paid_fulfillment")
     command.upgrade(config(), "0017_telegram_core_commerce")
     tables = set(inspect(engine).get_table_names())

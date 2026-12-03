@@ -7,7 +7,7 @@ import { Facts, Masthead, Pill, Region } from "../../../components/console";
 import { Money, useCan } from "../../../components/finance";
 import { useLoad } from "../../../components/hooks";
 import { LoadGate } from "../../../components/ui";
-import { ORDER_KIND, ORDER_STATUS, REFUND_STATES } from "../../../lib/finance";
+import { ORDER_KIND, ORDER_STATUS } from "../../../lib/finance";
 import { dateTime, label, telegramLabel } from "../../../lib/format";
 import { GIFT_FULFILLMENT, giftTone, type GiftRow } from "../../../lib/gifts";
 import { formatBytes } from "../../../lib/money";
@@ -27,7 +27,6 @@ export default function GiftDetail() {
               <>
                 <Pill tone={giftTone(data.fulfillment_status)}>{label(GIFT_FULFILLMENT, data.fulfillment_status)}</Pill>
                 <Pill>{label(ORDER_STATUS, data.payment_status)}</Pill>
-                {data.refund_status ? <Pill tone="warn">{label(REFUND_STATES, data.refund_status)}</Pill> : null}
               </>
             }
           />
@@ -40,7 +39,6 @@ export default function GiftDetail() {
                 ["تأیید هدیه", dateTime(data.confirmed_at)],
                 ["گیرنده (تلگرام)", <bdi key="r" dir="ltr">{telegramLabel(data.recipient.username, data.recipient.telegram_id)}</bdi>],
                 ["وضعیت پرداخت", label(ORDER_STATUS, data.payment_status)],
-                ["بازپرداخت", data.refund_status ? label(REFUND_STATES, data.refund_status) : "ندارد"],
               ]}
             />
           </Region>

@@ -37,6 +37,7 @@ from aiogram.types import (
 
 from flexvpn.access import PermissionCode, PermissionDenied
 from flexvpn.admin_sessions import AuthenticationRequired
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.bot_appearance import EffectiveEmoji
 from flexvpn.idempotency import IdempotencyConflict, OperationInProgress
 from flexvpn.identity import VerifiedCustomerPrincipal
@@ -59,7 +60,7 @@ from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import bytes_text, expiry_text, jalali, toman
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.presentation import admin_heading, appearance
+from flexvpn.telegram_bot.presentation import Presentation, admin_heading, appearance
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
@@ -181,6 +182,7 @@ SMS_CATEGORY = {
     "DEBIT": "برداشت",
     "PURCHASE": "خرید",
     "OTP": "رمز پویا",
+    "BALANCE": "اعلام موجودی",
     "UNKNOWN": "نامشخص",
 }
 SIGNALS = {
@@ -189,8 +191,6 @@ SIGNALS = {
     "fulfillment_delayed": "تحویل با تأخیر",
     "services_error": "سرویس‌های دارای خطا",
     "provider_operations_uncertain": "عملیات نامشخص سرویس‌دهنده",
-    "refunds_pending_review": "بازپرداخت در انتظار بررسی",
-    "refunds_payout_pending": "بازپرداخت در انتظار واریز",
     "sms_unprocessed": "پیامک‌های پردازش‌نشده",
 }
 # Drill-down destinations for problem signals that the quick panel can open.
@@ -327,8 +327,7 @@ def _count(value: int, capped: bool = False) -> str:
 
 
 def _digits(text: str) -> str:
-    table = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-    return re.sub(r"[\s,،٬_]|تومان", "", text.translate(table))
+    return re.sub(r"[\s,،٬_]|تومان", "", ascii_digits(text))
 
 
 def _icon(
@@ -394,7 +393,6 @@ def _allowed(access: QuickAccess, target: str) -> bool:
             has(code)
             for code in (
                 p.PAYMENT_REVIEW_READ,
-                p.REFUNDS_READ,
                 p.ORDERS_READ,
                 p.SUBSCRIPTIONS_READ,
                 p.PROVIDERS_READ,
@@ -484,6 +482,7 @@ async def keyboard_menu(
     dispatcher: Dispatcher,
     event_update: Update,
     state: FSMContext,
+    presentation: Presentation | None = None,
 ) -> None:
     access = await asyncio.to_thread(bot_domain.quick_access, customer)
     if access is None:
@@ -495,7 +494,7 @@ async def keyboard_menu(
         discard_input(message)
         from flexvpn.telegram_bot.routers.common import show_dashboard
 
-        await show_dashboard(message, bot_domain, customer)
+        await show_dashboard(message, bot_domain, customer, presentation=presentation)
         return
     if message.text == WEB_ADMIN:
         opener = button("باز کردن پنل مدیریت وب", web_app_url=f"{bot_domain.config.admin_url}/")
@@ -642,8 +641,6 @@ async def show_customer(
         lines.append("🔐 این حساب متعلق به یک ادمین است.")
     if card.is_self:
         lines.append("این حساب خود شماست.")
-    if card.assignee:
-        lines.append(f"ادمین مسئول: @{safe(card.assignee)}")
     if card.wallet is not None:
         lines.append(f"💰 نقدی {toman(card.wallet[0])} · هدیه {toman(card.wallet[1])} تومان")
     if card.open_orders:
@@ -1364,7 +1361,7 @@ async def review_queue(
     rows = [
         [
             button(
-                f"{toman(item.amount_rial)} ت — {item.customer.telegram_id} — "
+                f"{toman(item.amount_rial)} تومان — {item.customer.telegram_id} — "
                 f"{jalali(item.created_at)}",
                 callback_data=cb("qpr", item.id),
                 style="primary",
@@ -1400,7 +1397,7 @@ async def customer_reviews(
     rows = [
         [
             button(
-                f"{'⏳' if item.decision is None else '✔️'} {toman(item.amount_rial)} ت — "
+                f"{'⏳' if item.decision is None else '✔️'} {toman(item.amount_rial)} تومان — "
                 f"{DECISION_LABEL.get(item.decision or '', 'در انتظار بررسی')}",
                 callback_data=cb("qpr", item.id),
             )
@@ -1431,7 +1428,9 @@ def review_text(card: ReviewCard) -> str:
     if card.sms:
         lines.append("پیامک‌های بانکی هم‌مبلغ:")
         for index, sms in enumerate(card.sms, start=1):
-            amount = f"{toman(sms.amount_rial)} ت" if sms.amount_rial is not None else "بدون مبلغ"
+            amount = (
+                f"{toman(sms.amount_rial)} تومان" if sms.amount_rial is not None else "بدون مبلغ"
+            )
             when = jalali(sms.at) if sms.at else "—"
             test = " (آزمایشی)" if sms.is_test else ""
             category = SMS_CATEGORY.get(sms.category or "", "نامشخص")
@@ -1548,13 +1547,19 @@ async def _pay_next(
     if action != "REJECT":
         if usable and "sms" not in draft:
             draft["id"] = new_nonce()
+            # The tapped number names exactly the SMS shown here, even if the list changes.
+            draft["shown_sms"] = [str(sms.event_id) for sms in card.sms]
             await state.set_state(AdminQuick.choose)
             await state.update_data(qd=draft)
             rows = [
                 [
                     button(
                         f"{index}. {SMS_CATEGORY.get(sms.category or '', 'نامشخص')} · "
-                        + (f"{toman(sms.amount_rial)} ت" if sms.amount_rial is not None else "—"),
+                        + (
+                            f"{toman(sms.amount_rial)} تومان"
+                            if sms.amount_rial is not None
+                            else "—"
+                        ),
                         callback_data=f"qps:{draft['id']}:{index}",
                     )
                 ]
@@ -1693,10 +1698,13 @@ async def decision_sms(
         if not index.isdigit():
             raise ValueError("Bad index")
         # 0 = no SMS: the admin verified the deposit directly in the bank account.
-        sms = card.sms[int(index) - 1] if int(index) else None
+        sms = None
+        if int(index):
+            chosen = draft.get("shown_sms", [])[int(index) - 1]
+            sms = next(item for item in card.sms if str(item.event_id) == chosen)
         if sms is not None and not sms.selectable:
             raise ValueError("Evidence not selectable")
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, StopIteration):
         await answer(callback, EXPIRED, show_alert=True)
         return
     except _Stop:
@@ -1926,7 +1934,7 @@ async def _free_recipient_choice(
     ]
     await edit_or_send(
         event,
-        "<b>ساخت رایگان سرویس</b>\nسرویس برای چه کسی ساخته شود؟\n"
+        "<b>ساخت سرویس رایگان</b>\nسرویس برای چه کسی ساخته شود؟\n"
         "بدون سفارش، بدون پرداخت و بدون کسر از کیف پول.",
         _nav(rows, back),
     )
@@ -2018,7 +2026,7 @@ async def _free_next(
             [button(item.name, callback_data=cb("qfk", draft["id"], item.id), style="primary")]
             for item in categories
         ]
-        text = f"<b>ساخت رایگان سرویس</b>\n{draft.get('who', '')}\nدسته‌بندی پلن را انتخاب کنید."
+        text = f"<b>ساخت سرویس رایگان</b>\n{draft.get('who', '')}\nدسته‌بندی پلن را انتخاب کنید."
         if not categories:
             text = "پلن قابل ارائه‌ای وجود ندارد."
         await _render(event, text, _nav(rows, back))
@@ -2109,7 +2117,7 @@ async def free_category(
     ]
     await edit_or_send(
         callback,
-        "<b>ساخت رایگان سرویس</b>\nپلن را انتخاب کنید." if plans else "پلنی در این دسته نیست.",
+        "<b>ساخت سرویس رایگان</b>\nپلن را انتخاب کنید." if plans else "پلنی در این دسته نیست.",
         _nav(rows, str(draft.get("back") or HOME), 3),
     )
 

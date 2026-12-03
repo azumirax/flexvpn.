@@ -7,6 +7,7 @@ import { EditorLayout, StickyActions, useUnsavedGuard } from "../studio";
 import { useToast } from "../toast";
 import { ConfirmDialog, Field, LoadGate, Notice, PageHeader, StatusChip } from "../ui";
 import { activeChannels, channelProblems, type Channel, type ChannelConfig } from "../../lib/b3";
+import { nonNegativeInt, normalizeDigits } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
 
 const PATH = "/api/admin/customer-controls/configuration/channels";
@@ -31,7 +32,7 @@ export default function Channels() {
     setDraft({ ...load.data, channels: sorted });
     setIds(sorted.map((c) => String(c.chat_id)));
   }, [load.data]);
-  const next = draft ? normalize({ ...draft, channels: draft.channels.map((c, i) => ({ ...c, chat_id: /^-\d{1,19}$/.test(ids[i] ?? "") ? Number(ids[i]) : Number.NaN })) }) : null;
+  const next = draft ? normalize({ ...draft, channels: draft.channels.map((c, i) => ({ ...c, chat_id: /^-\d{1,19}$/.test(normalizeDigits(ids[i] ?? "")) ? Number(normalizeDigits(ids[i] ?? "")) : Number.NaN })) }) : null;
   const dirty = Boolean(next && load.data && JSON.stringify(next) !== JSON.stringify(normalize({ ...load.data, channels: [...load.data.channels].sort((a, b) => a.display_order - b.display_order) })));
   useUnsavedGuard(dirty);
   const problems = next ? channelProblems(next) : [];
@@ -83,7 +84,7 @@ export default function Channels() {
           <textarea rows={3} dir="auto" value={draft.message} onChange={(e) => setDraft({ ...draft, message: e.target.value })} />
         </Field>
         <Field label="مدت اعتبار نتیجهٔ بررسی (ثانیه)" hint="0 تا 120. عدد کمتر یعنی بررسی دقیق‌تر ولی درخواست بیشتر به تلگرام.">
-          <input inputMode="numeric" dir="ltr" value={Number.isNaN(draft.cache_seconds) ? "" : draft.cache_seconds} onChange={(e) => setDraft({ ...draft, cache_seconds: /^\d{1,3}$/.test(e.target.value) ? Number(e.target.value) : Number.NaN })} />
+          <input inputMode="numeric" dir="ltr" value={Number.isNaN(draft.cache_seconds) ? "" : draft.cache_seconds} onChange={(e) => setDraft({ ...draft, cache_seconds: nonNegativeInt(e.target.value, 999) ?? Number.NaN })} />
         </Field>
       </section>
       {draft.channels.map((channel, index) => (

@@ -108,14 +108,18 @@ def _preference(session: Session, sub: Subscription) -> AutoRenewPreference:
 
 
 def _eligible(session: Session, sub: Subscription) -> bool:
-    from flexvpn.refunds import assert_service_available
+    return in_valid_cycle(session, sub) and not xui_service_only(session, sub)
+
+
+def in_valid_cycle(session: Session, sub: Subscription) -> bool:
+    """An available paid service inside its confirmed, still valid cycle (both panels). Usage
+    and validity warnings need only this; automatic renewal also needs `_eligible`."""
+    from flexvpn.subscriptions import assert_service_available
 
     try:
         require_customer(session, VerifiedCustomerPrincipal(sub.user_id))
         assert_service_available(session, sub.id)
     except (ValueError, PermissionError):
-        return False
-    if xui_service_only(session, sub):
         return False
     # Only lifecycle states with an authoritative active renewal contract are supported.
     return bool(

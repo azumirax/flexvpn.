@@ -333,7 +333,6 @@ def test_ticket_customer_context_requires_each_section_read_grant(engine, data):
     from test_orders_wallet import make_order
 
     from flexvpn.access import Scope
-    from flexvpn.models import CustomerAssignment
 
     ticket_id, _, _ = new_ticket(engine, data.actor)
     read = PermissionCode.SUPPORT_TICKETS_READ
@@ -361,16 +360,8 @@ def test_ticket_customer_context_requires_each_section_read_grant(engine, data):
         full = support.admin_ticket(s, finance[0], ticket_id).customer
         assert [row[2] for row in full.orders or []] == [500_001]
         assert full.wallet == (0, 0) and full.services is None
-        # An OWN subscriptions grant covers only assigned customers.
+        # A legacy OWN subscriptions grant reaches no customer (no admin assignment).
         assert support.admin_ticket(s, scoped[0], ticket_id).customer.services is None
-    with Session(engine) as s, s.begin():
-        s.add(
-            CustomerAssignment(
-                user_id=data.actor.user_id, admin_id=scoped[1], assigned_by_admin_id=scoped[1]
-            )
-        )
-    with Session(engine) as s:
-        assert support.admin_ticket(s, scoped[0], ticket_id).customer.services == []
     with Session(engine) as s, s.begin():
         s.execute(
             RolePermission.__table__.delete().where(

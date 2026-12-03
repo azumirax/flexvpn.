@@ -6,20 +6,20 @@ from uuid import uuid4
 
 import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
+from order_helpers import deliver, observe, renewal, wallet_order
 from paid_fixtures import availability
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_promotions_controls import grant
-from test_refunds import deliver, observe, renewal, wallet_order
 
 from flexvpn import auto_renew as auto_renew_domain
 from flexvpn import (
     catalog,
     inventory,
-    refunds,
     renewal_settings,
+    service_lifecycle,
     subscription_alerts,
 )
 from flexvpn.customer_controls import set_block
@@ -278,7 +278,7 @@ def test_recovery_stale_or_unauthorized_fails_closed(engine, data, active, phase
                 reason="fixture",
             )
         elif reason == "delete":
-            refunds.voluntarily_delete(s, data.actor, active)
+            service_lifecycle.voluntarily_delete(s, data.actor, active)
         else:
             renewal(s, data, s.get(Subscription, active))
         with pytest.raises((ValueError, PermissionError, LookupError)):
@@ -392,13 +392,12 @@ def test_default_decimal_gb_trigger_strict_boundary(engine, data, active, phase2
         )
 
 
-@pytest.mark.parametrize("opponent", ["worker", "manual", "block", "delete", "refund"])
+@pytest.mark.parametrize("opponent", ["worker", "manual", "block", "delete"])
 def test_auto_renew_races(engine, data, active, phase2_owner, opponent):
     with Session(engine) as s, s.begin():
         enable(s, data, active)
         trigger(s, active)
         credit(s, data, cash=1_000_002)
-        oid = s.get(SubscriptionTerm, s.get(Subscription, active).confirmed_term_id).source_ref
 
     def other(s):
         if opponent == "worker":
@@ -415,12 +414,8 @@ def test_auto_renew_races(engine, data, active, phase2_owner, opponent):
                 blocked=True,
                 reason="fixture",
             )
-        elif opponent == "delete":
-            refunds.voluntarily_delete(s, data.actor, active)
         else:
-            refunds.request_refund(
-                s, phase2_owner.principal, oid, key="refund", category="SERVICE_NOT_DELIVERED"
-            )
+            service_lifecycle.voluntarily_delete(s, data.actor, active)
 
     race(engine, [lambda s: auto_renew.evaluate(s, active), other])
     with Session(engine) as s:

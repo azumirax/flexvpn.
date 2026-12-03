@@ -26,7 +26,6 @@ class Settings(BaseSettings):
     # Cookies remain Secure even in local/test environments; use local HTTPS.
     admin_session_origins: tuple[str, ...] = ()
     admin_session_lifetime_seconds: int = Field(default=28800, ge=60, le=86400)
-    customer_payment_session_lifetime_seconds: int = Field(default=600, ge=60, le=900)
     telegram_init_data_max_age_seconds: int = Field(default=300, ge=60, le=600)
     # Private backup archives (0700, outside any public/static path) and PostgreSQL client tools.
     backup_root: Path = Path("/var/lib/flexvpn/backups")

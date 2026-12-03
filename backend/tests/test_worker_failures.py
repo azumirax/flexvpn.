@@ -342,3 +342,44 @@ def test_customer_batch_logs_failures_and_survives_lost_claims(
     with Session(engine) as s:
         assert s.get(OutboxEvent, failing_event).status == "completed"
     assert deliveries(engine) == queued + queued // 2
+
+
+def test_a_promotional_expiry_fault_never_stops_broadcasts(
+    engine, data, phase2_owner, monkeypatch, caplog, tmp_path
+):
+    """Pre-sale review: each step of the customer batch fails on its own."""
+    from flexvpn import promotions
+
+    job_id = broadcast(engine, phase2_owner.principal, "after-expiry-fault")
+    use_worker(monkeypatch, engine, tmp_path)
+    monkeypatch.setattr(promotions, "expire_promotional_batch", lambda session: sensitive_failure())
+    caplog.set_level(logging.WARNING)
+    worker.customer_operations.run()
+    with Session(engine) as s:
+        assert job(s, "broadcast.expand", job_id).status == "completed"
+    assert deliveries(engine) > 0
+    logged = all_log_text(caplog)
+    assert "Promotional expiry failed" in logged
+    assert SECRET_TEXT not in logged and SECRET_PARAM not in logged
+
+
+def test_a_payment_maintenance_fault_never_stops_bank_sms_processing(
+    engine, setup, data, sms_setup, monkeypatch, caplog
+):
+    """Pre-sale review: a fault in the periodic payment maintenance (e.g. one overdue attempt)
+    is logged without its text and the queued bank SMS are still processed."""
+    _, view = new_attempt(engine, data, monkeypatch)
+    submit(engine, setup, data, view)
+    event_id = deliver(
+        engine, setup, sms_setup, body=body(view.expected_amount_rial), process=False
+    )
+    use_worker(monkeypatch, engine, setup.files.storage.root)
+    monkeypatch.setattr(payment_matching, "maintenance", lambda session: sensitive_failure())
+    caplog.set_level(logging.WARNING)
+    worker.payment_operations.run()
+    with Session(engine) as s:
+        assert job(s, "sms.process", event_id).status == "completed"
+        assert s.get(SmsProcessing, event_id).outcome == "SETTLED"
+    logged = all_log_text(caplog)
+    assert "Payment maintenance failed" in logged
+    assert SECRET_TEXT not in logged and SECRET_PARAM not in logged

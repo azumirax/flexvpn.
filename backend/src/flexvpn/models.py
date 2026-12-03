@@ -150,19 +150,6 @@ class AdminRole(Base):
     role_id: Mapped[UUID] = mapped_column(ForeignKey("roles.id"), primary_key=True)
 
 
-class CustomerAssignment(Base):
-    """At most one current scoped-Admin assignment per customer; history lives in the audit."""
-
-    __tablename__ = "customer_assignments"
-    __table_args__ = (Index("ix_customer_assignment_admin", "admin_id", "user_id"),)
-    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
-    assigned_by_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
-    assigned_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.clock_timestamp()
-    )
-
-
 class AdminLoginProof(Base):
     """Digest of a consumed Telegram login proof, kept only for its freshness window."""
 
@@ -2387,6 +2374,19 @@ class SmsCreditNote(Base):
     )
 
 
+class SmsDismissal(Base):
+    """An SMS an admin removed from the Admin lists (owner decision 2026-12-02). The SMS itself
+    stays stored, so a gateway retry is still recognised as a duplicate; once dismissed it is
+    never evaluated again. Only SMS with no financial or review link can be dismissed."""
+
+    __tablename__ = "sms_dismissals"
+    event_id: Mapped[UUID] = mapped_column(ForeignKey("sms_events.id"), primary_key=True)
+    actor_admin_id: Mapped[UUID] = mapped_column(ForeignKey("admins.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
+
+
 class DiscountCode(Base):
     __tablename__ = "discount_codes"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -4067,6 +4067,11 @@ class ServiceEndCycle(Base):
             "grace_from",
             postgresql_where=text("cancelled_at IS NULL AND removal_requested_at IS NULL"),
         ),
+        Index(
+            "ix_service_end_checked",
+            "checked_at",
+            postgresql_where=text("cancelled_at IS NULL AND removal_requested_at IS NULL"),
+        ),
     )
     subscription_id: Mapped[UUID] = mapped_column(ForeignKey("subscriptions.id"), primary_key=True)
     cycle_id: Mapped[UUID] = mapped_column(ForeignKey("subscription_terms.id"), primary_key=True)
@@ -4080,3 +4085,5 @@ class ServiceEndCycle(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+    # Last round that looked at this open cycle: rounds take the least recently checked first.
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

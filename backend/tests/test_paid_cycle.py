@@ -78,6 +78,7 @@ def test_additional_waiting_renewals(
     paid_fulfillment.maintenance(engine, panel.factory)
     user = next(iter(panel.users.values()))
     duration, limit = user["on_hold_expire_duration"], user["data_limit"]
+    new_duration = 90 * 86400
     with Session(engine) as s, s.begin():
         sid = s.get(ProviderOperation, op).subscription_id
         first_term = s.get(Subscription, sid).confirmed_term_id
@@ -144,16 +145,18 @@ def test_additional_waiting_renewals(
         asyncio.run(paid_fulfillment.execute_paid_order(engine, oid, panel.factory))
         poll(engine, sid, panel)
         assert user["data_limit"] == limit + (index + 1) * 12345
-        assert user["on_hold_expire_duration"] == duration
+        # Spec §6.7 (owner decision 2026-12-02): an unused On Hold service waits with the new
+        # plan's duration; unused traffic still carries forward.
+        assert user["on_hold_expire_duration"] == new_duration
         assert user["expire"] is None
         with Session(engine) as s:
             sub = s.get(Subscription, sid)
             term = s.get(SubscriptionTerm, sub.confirmed_term_id)
             assert sub.state == "on_hold" and sub.activation_at is None
-            assert term.duration_seconds == duration != 90 * 86400
+            assert term.duration_seconds == new_duration != duration
             assert term.validity_start == "first_connection"
             assert s.get(PaidFulfillment, oid).state == "delivered"
-    expiry = datetime.now(UTC) + timedelta(seconds=duration)
+    expiry = datetime.now(UTC) + timedelta(seconds=new_duration)
     user.update(status="active", online_at=datetime.now(UTC).isoformat(), expire=expiry.isoformat())
     poll(engine, sid, panel)
     with Session(engine) as s:

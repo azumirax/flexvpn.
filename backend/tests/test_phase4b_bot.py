@@ -22,7 +22,7 @@ from ui_helpers import plain
 from flexvpn.access import PermissionCode
 from flexvpn.bot_appearance import DEFAULT_EMOJIS, EffectiveEmoji
 from flexvpn.models import LatePaymentClaim, PaymentReceipt
-from flexvpn.service_lifecycle import DeletionPreview, ServiceBusy, ServiceLinks
+from flexvpn.service_lifecycle import ServiceBusy, ServiceLinks
 from flexvpn.support import MessageView, TicketSummary, TicketView
 from flexvpn.telegram_bot.callbacks import pack_uuid
 from flexvpn.telegram_bot.dashboard import DashboardStats
@@ -202,13 +202,13 @@ def test_delete_requires_explicit_confirmation_with_warnings(monkeypatch):
     item = service()
     domain = SimpleNamespace(
         service=MagicMock(return_value=item),
-        deletion_preview=MagicMock(return_value=DeletionPreview(gifted=True)),
+        deletion_preview=MagicMock(return_value=None),
         delete_service=MagicMock(),
     )
     callback = SimpleNamespace(data=f"svc-del:{pack_uuid(item.id)}", answer=AsyncMock())
     asyncio.run(services.service_delete_confirm(callback, object(), ACTOR, domain))
     text = rendered.await_args.args[1]
-    assert "برگشت‌پذیر نیست" in text and "بازپرداخت" in text and "خریدار هدیه" in text
+    assert "برگشت‌پذیر نیست" in text and "بازپرداخت" not in text
     domain.delete_service.assert_not_called()
     domain.delete_service.side_effect = ServiceBusy("busy")
     callback = SimpleNamespace(data=f"svc-del-ok:{pack_uuid(item.id)}", answer=AsyncMock())

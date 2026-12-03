@@ -64,6 +64,8 @@ def test_review_notice_goes_only_to_admins_who_can_decide_with_three_buttons(
     )
     # Persian reason label, never the raw code.
     assert REVIEW_REASON_LABELS["NO_SMS"] in message.caption and "NO_SMS" not in message.caption
+    # Owner decision 2026-12-02: the exact sentence when automatic approval found no SMS.
+    assert "پیامک واریز با این مبلغ شناسایی نشد. لطفاً پرداخت را بررسی کنید." in message.caption
     # The private receipt photo never reaches an admin who cannot use all three buttons.
     assert notice(engine, review_id, viewer.user_id) is None
     assert notice(engine, review_id, approver.user_id) is None

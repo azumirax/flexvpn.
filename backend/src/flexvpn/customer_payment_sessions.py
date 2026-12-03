@@ -18,6 +18,7 @@ from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     CustomerPaymentSession,
     PaymentAttempt,
+    PaymentPolicyVersion,
     ServiceOrder,
     TelegramIdentity,
     WalletTopup,
@@ -129,15 +130,14 @@ def issue_payment_session(
     session: Session,
     verified: VerifiedTelegramWebAppPrincipal,
     checkout_token: str,
-    *,
-    lifetime_seconds: int,
 ) -> IssuedPaymentSession:
+    """The session ends with the payment deadline, or, opened after it, with the late-payment
+    window (late receipt or claim). Both come from the attempt, so reopening never extends them;
+    past both, the page is closed and payment support is reached from the bot."""
     if not session.in_transaction():
         raise ValueError("Session creation requires a caller-owned transaction")
     if not isinstance(verified, VerifiedTelegramWebAppPrincipal):
         raise TypeError("Verified Telegram Web App principal required")
-    if type(lifetime_seconds) is not int or not 60 <= lifetime_seconds <= 900:
-        raise ValueError("Payment session lifetime must be 60..900 seconds")
     if re.fullmatch(r"[A-Za-z0-9_-]{43}", checkout_token) is None:
         raise PaymentAuthenticationRequired("Payment authentication required")
     pipeline_lock(session)
@@ -175,6 +175,15 @@ def issue_payment_session(
         raise PaymentAuthenticationRequired("Payment authentication required")
     current = session.scalar(select(func.clock_timestamp()))
     assert isinstance(current, datetime)
+    policy = session.get(PaymentPolicyVersion, attempt.policy_version_id)
+    assert policy is not None
+    expires_at = (
+        attempt.deadline
+        if current < attempt.deadline
+        else attempt.deadline + timedelta(seconds=policy.late_window_seconds)
+    )
+    if expires_at <= current:
+        raise PaymentAuthenticationRequired("Payment authentication required")
     credential = "fvps_" + secrets.token_urlsafe(32)
     stored = CustomerPaymentSession(
         user_id=user_id,
@@ -183,7 +192,7 @@ def issue_payment_session(
         credential_digest=hashlib.sha256(credential.encode("ascii")).hexdigest(),
         init_data_digest=verified.init_data_digest,
         created_at=current,
-        expires_at=current + timedelta(seconds=lifetime_seconds),
+        expires_at=expires_at,
     )
     session.add(stored)
     session.flush()

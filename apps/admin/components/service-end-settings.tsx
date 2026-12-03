@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import { StickyActions, useUnsavedGuard } from "./studio";
 import { useToast } from "./toast";
 import { HelpTip, LoadGate, Notice } from "./ui";
+import { nonNegativeInt } from "../lib/money";
 import {
   BUTTON_TEXT_MAX,
   hoursLabel,
@@ -47,7 +48,7 @@ function toDraft(settings: ServiceEndSettings): Draft {
 }
 
 function fromDraft(draft: Draft): ServiceEndSettings | null {
-  const number = (text: string) => (/^\d{1,4}$/.test(text.trim()) ? Number(text.trim()) : Number.NaN);
+  const number = (text: string) => nonNegativeInt(text, 9999) ?? Number.NaN;
   const reminders = draft.slots.map((slot) => number(slot.value) * (slot.unit === "day" ? 24 : 1));
   const days = number(draft.days);
   if (!Number.isFinite(days) || reminders.some((hours) => !Number.isFinite(hours))) return null;
@@ -106,7 +107,7 @@ export function ServiceEndSettingsEditor() {
           <section className="card stack tight">
             <h2>
               حذف خودکار سرویس پایان‌یافته
-              <HelpTip title="حذف خودکار" text="سرویسی که حجم یا اعتبارش به‌طور قطعی تمام شده و تمدید نشده، پس از این مدت از پنل حذف می‌شود و از فهرست سرویس‌های مشتری خارج می‌شود. سفارش‌ها، پرداخت‌ها و سوابق مالی باقی می‌مانند. اگر پرداخت، تمدید، بازپرداخت یا عملیات ناتمامی وجود داشته باشد، حذف تا روشن شدن وضعیت انجام نمی‌شود." />
+              <HelpTip title="حذف خودکار" text="سرویسی که حجم یا اعتبارش به‌طور قطعی تمام شده و تمدید نشده، پس از این مدت از پنل حذف می‌شود و از فهرست سرویس‌های مشتری خارج می‌شود. سفارش‌ها، پرداخت‌ها و سوابق مالی باقی می‌مانند. اگر پرداخت، تمدید یا عملیات ناتمامی وجود داشته باشد، حذف تا روشن شدن وضعیت انجام نمی‌شود." />
             </h2>
             <label className="check"><input type="checkbox" checked={draft.auto} disabled={!manage} onChange={(event) => set({ ...draft, auto: event.target.checked })} /> حذف خودکار فعال باشد</label>
             <div className="threshold-row">

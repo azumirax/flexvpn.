@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
 
 import { BackLink, CustomerName, Money, ShortId, useCan, type CustomerRef } from "../../../components/finance";
-import { useAction, useLoad } from "../../../components/hooks";
-import { Badge, ConfirmDialog, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
+import { useLoad } from "../../../components/hooks";
+import { Badge, HelpTip, LoadGate } from "../../../components/ui";
 import {
   ATTEMPT_STATUS, DECISIONS, FULFILLMENT, FUNDING_MODE, HOLD_STATUS, ORDER_KIND, ORDER_STATUS,
-  PAYMENT_PURPOSE, PROVENANCE, REFUND_STATES, orderTone, refundTone,
+  PAYMENT_PURPOSE, PROVENANCE, orderTone,
 } from "../../../lib/finance";
 import { dateTime, label } from "../../../lib/format";
 import { formatBytes, formatDuration } from "../../../lib/money";
@@ -60,62 +59,6 @@ interface OrderDetail {
     payment: { id: string; amount_rial: number; purpose: string; provenance: string; journal_entry_id: string } | null;
   } | null;
   fulfillment: { state: string; first_problem_at: string | null } | null;
-  refunds: { id: string; state: string; created_at: string }[];
-}
-
-function RefundRequest({ order, onDone }: { order: OrderDetail; onDone: () => void }) {
-  const action = useAction();
-  const [open, setOpen] = useState(false);
-  const [category, setCategory] = useState<"ORDINARY" | "SERVICE_NOT_DELIVERED">("ORDINARY");
-  const [card, setCard] = useState("");
-  const needsCard = (order.funding?.bank_base_rial ?? 0) > 0;
-  const cardOk = !needsCard || /^\d{16}$/.test(card.replace(/[\s-]/g, ""));
-  const submit = async () => {
-    if (!cardOk) return;
-    const result = await action.run<{ id: string }>("POST", "/api/admin/refunds", {
-      order_id: order.id,
-      category,
-      card: needsCard ? card.replace(/[\s-]/g, "") : null,
-    });
-    if (result.ok) {
-      setOpen(false);
-      onDone();
-    }
-  };
-  return (
-    <>
-      <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>ثبت درخواست بازپرداخت</button>
-      {open ? (
-        <ConfirmDialog
-          title="ثبت درخواست بازپرداخت"
-          summary={
-            <>
-              <p>شرایط بازپرداخت (مهلت و سقف مصرف) در سرور بررسی می‌شود؛ اگر سفارش واجد شرایط نباشد درخواست ثبت نمی‌شود.</p>
-              {needsCard ? <p>بخشی از این سفارش با کارت بانکی پرداخت شده؛ شمارهٔ کارت مبدأ اعلامی مشتری لازم است و واریز بانکی دستی انجام می‌شود.</p> : <p>این سفارش بدون پرداخت بانکی است و پس از ثبت، اصلاح کیف پول خودکار انجام می‌شود.</p>}
-            </>
-          }
-          confirmLabel="ثبت درخواست"
-          danger
-          busy={action.busy}
-          error={action.error}
-          onConfirm={() => void submit()}
-          onCancel={() => { setOpen(false); action.clear(); }}
-        >
-          <Field label="نوع">
-            <select value={category} onChange={(e) => setCategory(e.target.value as typeof category)}>
-              <option value="ORDINARY">عادی (طبق سیاست)</option>
-              <option value="SERVICE_NOT_DELIVERED">سرویس تحویل نشد</option>
-            </select>
-          </Field>
-          {needsCard ? (
-            <Field label="کارت مبدأ اعلامی مشتری (16 رقم)">
-              <input dir="ltr" inputMode="numeric" autoComplete="off" value={card} maxLength={24} onChange={(e) => setCard(e.target.value)} />
-            </Field>
-          ) : null}
-        </ConfirmDialog>
-      ) : null}
-    </>
-  );
 }
 
 export default function OrderDetailPage() {
@@ -226,25 +169,6 @@ export default function OrderDetailPage() {
                 </dl>
               </section>
             ) : null}
-            <section className="card">
-              <h2>بازپرداخت</h2>
-              {data.refunds.length ? (
-                <ul className="list-plain">
-                  {data.refunds.map((refund) => (
-                    <li key={refund.id} className="row">
-                      <Badge tone={refundTone(refund.state)}>{label(REFUND_STATES, refund.state)}</Badge>
-                      {can("refunds.read") ? <Link href={`/refunds/${refund.id}`}>جزئیات درخواست</Link> : null}
-                      <span className="muted">{dateTime(refund.created_at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : data.status === "paid" && can("refunds.review") ? (
-                <RefundRequest order={data} onDone={reload} />
-              ) : (
-                <p className="muted">درخواست بازپرداختی ثبت نشده است.</p>
-              )}
-              {data.status !== "paid" && !data.refunds.length ? <Notice tone="warn">بازپرداخت فقط برای سفارش تسویه‌شده ممکن است.</Notice> : null}
-            </section>
           </div>
         ) : null}
       </LoadGate>

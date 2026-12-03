@@ -99,7 +99,6 @@ def test_policy_keeps_money_support_evidence_alerts_and_failures():
         "payment_confirmed",
         "payment_cash_credited",
         "topup_credited",
-        "refund_update",
         "support_reply",
         "support_closed",
         "traffic_warning",
@@ -407,8 +406,9 @@ def test_real_dispatcher_keeps_one_home_screen_and_removes_processed_starts(
             await cleaner.settle()
             second = await h.text(111, "/start")
             await cleaner.settle()
-            photos = [c for c in h.session.calls if c.method == "SendPhoto"]
-            assert len(photos) == 2
+            # Home is one Rich message with the table and the dashboard image (spec §6.7).
+            assert len(h.session.named("SendRichMessage")) == 2
+            assert h.session.named("SendPhoto") == []
             await cleaner.run_once()
             deleted = [
                 m for call in h.session.named("DeleteMessages") for m in call.params["message_ids"]

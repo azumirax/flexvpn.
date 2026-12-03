@@ -46,7 +46,6 @@ export const COUNT_LABELS: Record<string, string> = {
   groups: "گروه سرویس‌دهنده",
   manageable_services: "سرویس قابل مدیریت",
   roles: "نقش",
-  customers: "مشتری ارجاع‌شده",
   open_tickets: "تیکت باز",
   sessions: "نشست فعال",
   copies: "کپی روی پنل دیگر",
@@ -79,7 +78,6 @@ export const EFFECT_LABELS: Record<string, string> = {
   management_unavailable: "سرویس‌های این اتصال دیگر از ربات مدیریت نمی‌شوند؛ VPN آن‌ها قطع نمی‌شود.",
   no_panel_call: "هیچ تغییری روی پنل یا کاربران آن انجام نمی‌شود و کلید روی سرور می‌ماند.",
   access_revoked: "دسترسی، نقش‌ها و همهٔ نشست‌های این ادمین فوراً باطل می‌شود.",
-  customers_released: "مشتریان ارجاع‌شده به این ادمین آزاد می‌شوند.",
   tickets_released: "تیکت‌های باز او بدون مسئول می‌شوند.",
 };
 

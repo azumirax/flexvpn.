@@ -39,7 +39,7 @@ export const REVIEW_REASONS: Record<string, string> = {
   MANUAL_MODE: "حالت بررسی دستی",
   MULTIPLE_CANDIDATES: "چند سفارش هم‌زمان با همین مبلغ",
   NO_CANDIDATE: "سفارش هم‌خوان پیدا نشد",
-  NO_SMS: "پیامک واریز دریافت نشد؛ واریز را مستقیم در حساب بانکی بررسی کنید",
+  NO_SMS: "پیامک واریز با این مبلغ شناسایی نشد",
   NO_VALID_RECEIPT: "رسید به‌موقع ارسال نشده است",
   ORDER_CLOSED: "سفارش بسته شده بود",
   PARSER_DRIFT: "الگوی خواندن پیامک معلق است",
@@ -67,7 +67,7 @@ export const SMS_OUTCOMES: Record<string, string> = {
   WOULD_MATCH: "آزمایشی: تطبیق می‌شد", WOULD_REVIEW: "آزمایشی: بررسی می‌شد", WOULD_REJECT: "آزمایشی: رد می‌شد",
 };
 export const SMS_CATEGORY: Record<string, string> = {
-  CREDIT: "واریز", DEBIT: "برداشت", PURCHASE: "خرید", OTP: "رمز پویا", UNKNOWN: "نامشخص",
+  CREDIT: "واریز", DEBIT: "برداشت", PURCHASE: "خرید", OTP: "رمز پویا", BALANCE: "اعلام موجودی", UNKNOWN: "نامشخص",
 };
 export const DEVICE_HEALTH: Record<string, string> = { ONLINE: "متصل", STALE: "اتصال مشکوک", OFFLINE: "قطع استنباطی", DISABLED: "غیرفعال" };
 export const PARSER_MODE: Record<string, string> = { OFF: "خاموش", SHADOW: "آزمایشی (بدون اثر)", AUTO: "خودکار", MANUAL: "دستی" };
@@ -87,20 +87,6 @@ export const SMS_READINESS: Record<string, string> = {
   PARSER_SHADOW: "الگوی خواندن پیامک بانک در حالت آزمایشی است",
   PARSER_SUSPENDED: "الگوی خواندن پیامک بانک معلق است",
   NO_SENDER: "فرستندهٔ مجاز پیامک برای این بانک ثبت نشده است",
-};
-export const REFUND_STATES: Record<string, string> = {
-  PENDING_REVIEW: "در انتظار بررسی", REJECTED: "ردشده", BANK_PAYOUT_PENDING: "در انتظار واریز بانکی", COMPLETED: "تکمیل‌شده",
-};
-export const REFUND_CATEGORY: Record<string, string> = { ORDINARY: "عادی", SERVICE_NOT_DELIVERED: "سرویس تحویل نشد" };
-export const REFUND_EFFECTS: Record<string, string> = {
-  cash: "برگشت به کیف پول نقدی", promo: "بازگرداندن اعتبار هدیه", bank: "بازپرداخت بانکی", discount: "آزادسازی تخفیف",
-  referral_recovered: "بازپس‌گیری پورسانت", referral_unrecovered: "پورسانت غیرقابل بازپس‌گیری",
-};
-export const REFUND_REASONS: Record<string, string> = {
-  ELIGIBLE: "واجد شرایط", UNSETTLED: "تسویه نشده", TRIAL: "سرویس تست", LATER_ENTITLEMENT: "تمدید بعدی ثبت شده",
-  DELIVERY_NOT_PROVEN_FAILED: "عدم تحویل اثبات نشده", USAGE_UNVERIFIABLE: "مصرف قابل تأیید نیست", TIME_LIMIT: "مهلت زمانی گذشته",
-  TRAFFIC_LIMIT: "مصرف بیش از سقف", PROMO_PROVENANCE_UNVERIFIABLE: "منشأ اعتبار هدیه نامشخص", REFUNDED: "قبلاً بازپرداخت شده",
-  ROLLBACK: "بازگشت تمدید", ROLLBACK_UNVERIFIABLE: "بازگشت تمدید قابل تأیید نیست",
 };
 export const WALLET_ACTIONS: Record<string, string> = {
   cash_grant: "شارژ کیف پول مشتری", promotional_grant: "دادن اعتبار هدیه", zero_cash: "صفر کردن موجودی نقدی",
@@ -193,18 +179,6 @@ export function buildPaymentPolicy(form: PaymentPolicyForm): Built<Record<string
   };
 }
 
-export interface RefundPolicyForm { enabled: boolean; hours: string; trafficMb: string; text: string }
-
-export function buildRefundPolicy(form: RefundPolicyForm): Built<Record<string, unknown>> {
-  const hours = nonNegativeInt(form.hours, 596_523);
-  const mb = nonNegativeInt(form.trafficMb, 9_000_000_000);
-  if (hours === null) return fail("مهلت را به ساعت وارد کنید.");
-  if (mb === null) return fail("سقف مصرف را به مگابایت وارد کنید.");
-  if (form.text.length > 2000) return fail("متن سیاست طولانی است.");
-  // Decimal megabytes, matching the approved 200 MB = 200,000,000 bytes rule.
-  return { ok: true, payload: { enabled: form.enabled, time_seconds: hours * 3600, traffic_bytes: mb * 1_000_000, policy_text: form.text } };
-}
-
 export interface DiscountForm {
   code: string; kind: "percentage" | "fixed"; value: string; productIds: string[];
   orderKind: "purchase" | "renewal" | "both"; newUserOnly: boolean; startsAt: string; endsAt: string;
@@ -278,9 +252,6 @@ export function pageQuery(page: number, extra: Record<string, string | null | un
 export type Tone = "good" | "warn" | "bad" | "neutral";
 export function orderTone(status: string): Tone {
   return status === "paid" ? "good" : status === "reserved" || status === "pending" ? "warn" : status === "invalidated" ? "bad" : "neutral";
-}
-export function refundTone(state: string): Tone {
-  return state === "COMPLETED" ? "good" : state === "REJECTED" ? "neutral" : "warn";
 }
 // Server-side inference only (#44); never an input to a payment decision (#40).
 export const CONNECTIVITY: Record<string, string> = {

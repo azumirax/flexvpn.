@@ -22,7 +22,7 @@ docker compose up -d --build --wait db redis api worker admin payment
 docker compose exec db createdb -U flexvpn flexvpn_test
 cd backend && uv sync --frozen
 uv run ruff check . && uv run ruff format --check . && uv run mypy src
-TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q tests/test_refunds.py
+TEST_DATABASE_URL=postgresql+psycopg://flexvpn:flexvpn_local_only@127.0.0.1:5432/flexvpn_test uv run pytest -q tests/test_sms_settlement.py
 cd .. && npm ci && npm run lint && npm run typecheck && npm run build
 python3 -m pytest -q scripts/installer/tests
 ```
@@ -31,7 +31,7 @@ python3 -m pytest -q scripts/installer/tests
 
 - One topic per branch and pull request; small, reviewable commits with truthful messages.
 - Add or update tests with every behavior change and a regression test with every bug fix.
-  Changes to payments, wallet, ledger, refunds, referrals, authorization, migrations or the VPN
+  Changes to payments, wallet, ledger, referrals, authorization, migrations or the VPN
   lifecycle need integration tests. Run the tests related to the change, not every suite.
 - Money is stored as integer rial. Ledger entries are immutable and balanced. Financial and
   provisioning operations must be idempotent and safe under concurrency.

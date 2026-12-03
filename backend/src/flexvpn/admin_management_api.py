@@ -1,8 +1,8 @@
 """Phase 5-B1 Admin Mini App management APIs: admins, roles, customers, services.
 
 Every route authenticates the cookie session, re-checks permission and object scope on the
-database, and reports only generic error codes. Scoped (OWN) admins reach customers and their
-services solely through `CustomerScope`; other customers behave as nonexistent.
+database, and reports only generic error codes. Customer access goes through
+`CustomerScope`; customers outside it behave as nonexistent.
 """
 
 from collections.abc import Iterator
@@ -43,6 +43,7 @@ from flexvpn.models import (
     UsageSnapshot,
 )
 from flexvpn.service_labels import shown_label
+from flexvpn.service_lifecycle import TIMELINE_LABELS, milestones
 
 router = APIRouter(prefix="/admin", tags=["admin management"])
 UNRESOLVED = ("pending", "running", "uncertain")
@@ -236,7 +237,6 @@ def list_customers(
     telegram_id: TelegramId | None = None,
     username: Annotated[str | None, Query(max_length=33, pattern=r"^@?[A-Za-z0-9_]*$")] = None,
     blocked: bool | None = None,
-    assignment: Literal["assigned", "unassigned"] | None = None,
 ) -> directory.Page[directory.CustomerView]:
     return directory.list_customers(
         session,
@@ -246,7 +246,6 @@ def list_customers(
         telegram_id=telegram_id,
         username=username,
         blocked=blocked,
-        assignment=assignment,
     )
 
 
@@ -262,13 +261,6 @@ def customer_detail(
     user_id: UUID, session: Database, actor: CurrentAdmin
 ) -> directory.CustomerView:
     return directory.customer_detail(session, actor, user_id)
-
-
-@router.post("/customers/{user_id}/assignment", status_code=204)
-def assign_customer(
-    user_id: UUID, data: directory.AssignmentInput, session: Database, actor: CurrentAdmin
-) -> None:
-    directory.assign_customer(session, actor, user_id, data)
 
 
 # ------------------------------------------------------------- services
@@ -298,6 +290,12 @@ class ServicePage(BaseModel):
     total: int
 
 
+class ServiceMilestone(BaseModel):
+    kind: str
+    label: str
+    at: datetime
+
+
 class ServiceDetail(ServiceSummary):
     provider_name: str
     group_name: str
@@ -309,6 +307,8 @@ class ServiceDetail(ServiceSummary):
     usage_observed_at: datetime | None
     can_disable: bool
     can_enable: bool
+    # The same latest milestones as the customer's bot, newest first (owner decision 2026-12-02).
+    history: list[ServiceMilestone]
 
 
 def _service_query(scope_filter: ColumnElement[bool]) -> Select[Any]:
@@ -463,6 +463,10 @@ def service_detail(subscription_id: UUID, session: Database, actor: CurrentAdmin
         usage_observed_at=usage[1] if usage else None,
         can_disable=settled and sub.state in {"on_hold", "active", "expired", "error"},
         can_enable=settled and sub.state == "disabled",
+        history=[
+            ServiceMilestone(kind=kind, label=TIMELINE_LABELS.get(kind, kind), at=at)
+            for kind, at in milestones(session, sub)
+        ],
     )
 
 

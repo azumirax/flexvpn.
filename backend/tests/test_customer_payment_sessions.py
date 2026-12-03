@@ -118,7 +118,7 @@ def test_owner_gets_short_lived_order_scoped_digest_only_session(
     with Session(engine) as session, session.begin():
         order, payment = attempt(session, data)
         issued = issue_payment_session(
-            session, verified(bootstrap_config, 111), payment.public_token, lifetime_seconds=600
+            session, verified(bootstrap_config, 111), payment.public_token
         )
         credential = issued.credential.get_secret_value()
         stored = session.get(CustomerPaymentSession, issued.principal.session_id)
@@ -138,12 +138,7 @@ def test_wrong_telegram_user_cannot_exchange_owned_order(engine, setup, data, bo
     with Session(engine) as session, session.begin():
         _, payment = attempt(session, data)
         with pytest.raises(PaymentAuthenticationRequired):
-            issue_payment_session(
-                session,
-                verified(bootstrap_config, 222),
-                payment.public_token,
-                lifetime_seconds=600,
-            )
+            issue_payment_session(session, verified(bootstrap_config, 222), payment.public_token)
 
 
 def test_invalid_or_expired_init_data_is_rejected(bootstrap_config):
@@ -244,13 +239,11 @@ def test_init_data_replay_and_order_mismatch_fail_closed(engine, setup, data, bo
     with Session(engine) as session, session.begin():
         first_order, first_payment = attempt(session, data)
         second_order, _ = attempt(session, data)
-        issued = issue_payment_session(
-            session, proof, first_payment.public_token, lifetime_seconds=600
-        )
+        issued = issue_payment_session(session, proof, first_payment.public_token)
         credential = issued.credential.get_secret_value()
     with Session(engine) as session, session.begin():
         with pytest.raises(PaymentAuthenticationRequired):
-            issue_payment_session(session, proof, first_payment.public_token, lifetime_seconds=600)
+            issue_payment_session(session, proof, first_payment.public_token)
     with Session(engine) as session:
         with pytest.raises(PaymentAuthenticationRequired):
             authenticate_payment_session(session, credential, expected_order_id=second_order.id)
@@ -266,7 +259,7 @@ def test_expired_or_tampered_session_credential_fails_closed(engine, setup, data
     with Session(engine) as session, session.begin():
         _, payment = attempt(session, data)
         issued = issue_payment_session(
-            session, verified(bootstrap_config, 111), payment.public_token, lifetime_seconds=60
+            session, verified(bootstrap_config, 111), payment.public_token
         )
         credential = issued.credential.get_secret_value()
         stored = session.scalar(
@@ -473,3 +466,32 @@ def test_receipt_api_lookup_or_access_loss_is_unauthorized_not_server_error(
         )
         assert response.status_code == 401
         assert response.headers["cache-control"] == "no-store"
+
+
+def test_session_ends_with_the_payment_deadline_and_reopening_never_extends_it(
+    engine, setup, data, bootstrap_config, phase2_owner, db_clock
+):
+    """Owner decision 2026-12-02: no separate session length. Before the deadline a session ends
+    at it; opened after it, at the end of the late-payment window; past both, none is issued."""
+    from test_payments import configure
+
+    configure(engine, phase2_owner, window_seconds=300, late_window_seconds=600)
+    db_clock.freeze()
+    with Session(engine) as session, session.begin():
+        _, payment = attempt(session, data)
+    deadline = payment.deadline
+
+    def reopen(name):
+        with Session(engine) as session, session.begin():
+            proof = verified(bootstrap_config, 111, query_id=name)
+            return issue_payment_session(session, proof, payment.public_token).principal
+
+    assert reopen("first").expires_at == deadline
+    db_clock.advance(200)
+    assert reopen("again").expires_at == deadline  # reopening does not restart it
+    db_clock.advance(101)
+    late = reopen("late")
+    assert late.expires_at == deadline + timedelta(seconds=600)  # late receipt or claim
+    db_clock.advance(600)
+    with pytest.raises(PaymentAuthenticationRequired):
+        reopen("closed")

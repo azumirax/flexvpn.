@@ -45,7 +45,7 @@ def test_configured_status_and_rejection_are_independent():
     rejection = delivery.cleanup_for(sender, 7, Message("x", key="payment_rejected"), policy)
     assert status.delay == timedelta(hours=3) and status.category == "notice.service_ready"
     assert rejection.delay == timedelta(hours=1)
-    for kept in ("payment_confirmed", "payment_cash_credited", "support_reply", "refund_update"):
+    for kept in ("payment_confirmed", "payment_cash_credited", "support_reply"):
         assert delivery.cleanup_for(sender, 7, Message("x", key=kept), policy) is None
 
 

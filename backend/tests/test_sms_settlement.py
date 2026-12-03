@@ -33,7 +33,7 @@ from flexvpn.models import (
     SmsProcessing,
     WalletHold,
 )
-from flexvpn.payment_matching import maintenance, process_event, reevaluate_attempt
+from flexvpn.payment_matching import evaluate, maintenance, process_event, reevaluate_attempt
 from flexvpn.payment_review import DecisionInput, decide_review, read_review
 from flexvpn.sms_config import (
     SmsPolicyInput,
@@ -662,6 +662,27 @@ def test_parser_drift_latches_until_explicit_admin_recovery(engine, setup, sms_s
         assert not session.get(BankParser, setup.bank).suspended
 
 
+def test_debit_purchase_password_and_balance_sms_are_not_parser_drift(
+    engine, setup, sms_setup, phase2_owner
+):
+    with Session(engine) as session, session.begin():
+        publish_sms_policy(
+            session,
+            phase2_owner.principal,
+            SmsPolicyInput(drift_min_samples=2, drift_unknown_percent=50),
+        )
+    for text in (
+        "برداشت 1,200,000\nمانده 9,000,000",
+        "خرید 450,000 ریال\nمانده 9,000,000",
+        "رمز پویا: 123456",
+        "موجودی حساب: 9,000,000 ریال",
+    ):
+        deliver(engine, setup, sms_setup, body=text)
+    with Session(engine) as session:
+        assert not session.get(BankParser, setup.bank).suspended
+        assert count(session, AcceptedPayment) == 0
+
+
 @pytest.mark.parametrize("in_grace", [True, False])
 def test_timely_receipt_delivery_grace(
     engine, setup, data, sms_setup, phase2_owner, monkeypatch, in_grace
@@ -857,7 +878,6 @@ def test_late_sms_claims_existing_manual_payment_without_second_effect(
     engine, setup, data, sms_setup, phase2_owner, monkeypatch
 ):
     from flexvpn.models import SmsEvidenceConsumption
-    from flexvpn.payment_review import link_review_evidence
 
     _, view = new_attempt(engine, data, monkeypatch)
     submit(engine, setup, data, view)
@@ -880,39 +900,19 @@ def test_late_sms_claims_existing_manual_payment_without_second_effect(
         claim = session.get(SmsEvidenceConsumption, event)
         assert claim and count(session, AcceptedPayment) == 1
         assert session.get(SmsProcessing, event).outcome == "ATTACHED_TO_PAYMENT"
-    _, other = new_attempt(engine, data, monkeypatch)
-    submit(
-        engine, setup, data, other, key="other-receipt", content=RECEIPT + b" different transfer"
-    )
-    with Session(engine) as session, session.begin():
-        aid = session.scalar(
-            select(PaymentAttempt.id).where(PaymentAttempt.public_token == other.public_token)
-        )
-        reevaluate_attempt(session, aid)
-        other_rid = session.scalar(select(PaymentReview.id).where(PaymentReview.attempt_id == aid))
-        with pytest.raises(ValueError, match="consumed"):
-            link_review_evidence(session, phase2_owner.principal, other_rid, event)
 
 
-def test_review_authorization_and_test_event_rejection(
-    engine, setup, data, sms_setup, phase2_owner, monkeypatch
-):
+def test_review_authorization(engine, setup, data, phase2_owner, monkeypatch):
     from flexvpn.access import PermissionDenied
     from flexvpn.models import AdminRole
-    from flexvpn.payment_review import link_review_evidence
 
     _, view = new_attempt(engine, data, monkeypatch)
     submit(engine, setup, data, view)
-    test_event = deliver(
-        engine, setup, sms_setup, body=body(view.expected_amount_rial), sender="+989000000000"
-    )
     with Session(engine) as session, session.begin():
         reevaluate_attempt(session, session.scalar(select(PaymentAttempt.id)))
         rid = session.scalar(select(PaymentReview.id))
         with pytest.raises(TypeError):
             read_review(session, data.actor, rid)
-        with pytest.raises(ValueError, match="Production"):
-            link_review_evidence(session, phase2_owner.principal, rid, test_event)
         admin = second_admin(session)
         session.query(AdminRole).filter(AdminRole.admin_id == admin.admin_id).delete()
         with pytest.raises(PermissionDenied):
@@ -1331,3 +1331,42 @@ def test_finalized_late_review_closes_claim_uploads(engine, setup, data, phase2_
             payments.create_late_claim(session, data.actor, view.public_token, key="reopen")
     with pytest.raises(ValueError, match="finalized"):
         submit(engine, setup, data, view, kind="late", key="closed-upload")
+
+
+def test_unrelated_sms_can_be_removed_but_payment_evidence_and_deposits_cannot(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    """Owner decision 2026-12-02: SMS without any financial or review link can be removed from
+    the Admin lists, one or many at a time. A real deposit, evidence of a payment or an SMS
+    in a review stays; a removed SMS is still a known duplicate and never becomes evidence."""
+    from flexvpn.models import SmsDismissal
+    from flexvpn.sms_reconciliation import dismiss_sms
+
+    noise = [deliver(engine, setup, sms_setup, body=text) for text in ("رمز پویا: 1", "پیام")]
+    unmatched_deposit = deliver(engine, setup, sms_setup, body=body(7_777_770))
+    _, view = new_attempt(engine, data, monkeypatch)
+    candidate = deliver(engine, setup, sms_setup, body=body(view.expected_amount_rial))
+    with Session(engine) as session, session.begin():
+        assert session.get(SmsProcessing, candidate).candidate_ids  # tied to an order
+        removed = dismiss_sms(
+            session, phase2_owner.principal, [*noise, unmatched_deposit, candidate, uuid4()]
+        )
+        assert removed == 2
+        assert dismiss_sms(session, phase2_owner.principal, noise) == 0  # a replay is harmless
+    with Session(engine) as session, session.begin():
+        assert {row.event_id for row in session.scalars(select(SmsDismissal))} == set(noise)
+        result = session.get(SmsProcessing, noise[0])
+        result.outcome = "RETAINED"  # evaluation would set UNMATCHED again
+        evaluate(session, session.get(SmsEvent, noise[0]), result)  # removed: never evaluated
+        assert result.outcome == "RETAINED"
+
+
+def test_removing_sms_needs_sms_management(engine, setup, data, sms_setup, phase2_owner):
+    from flexvpn.access import PermissionDenied
+    from flexvpn.sms_reconciliation import dismiss_sms
+
+    event = deliver(engine, setup, sms_setup, body="رمز پویا: 1")
+    with Session(engine) as session, session.begin():
+        reviewer = second_admin(session)  # payment reviewer without sms.manage
+        with pytest.raises(PermissionDenied):
+            dismiss_sms(session, reviewer, [event])

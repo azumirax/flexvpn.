@@ -241,7 +241,7 @@ function HoldDecision({ hold, onDone, onCancel }: { hold: Hold; onDone: () => vo
           <p className="muted">تحویل فقط یک بار و به‌صورت یک سرویس جدید روی پنل فعلی انجام می‌شود؛ پرداخت، قیمت و سوابق سفارش اصلی تغییر نمی‌کنند و هزینهٔ دیگری گرفته نمی‌شود.</p>
         </>
       }
-      confirmLabel={release ? "ارسال به مسیر بازپرداخت" : "تحویل روی پنل جدید"}
+      confirmLabel={release ? "ثبت برای رسیدگی دستی" : "تحویل روی پنل جدید"}
       danger={release}
       busy={action.busy}
       disabled={!valid}
@@ -249,7 +249,7 @@ function HoldDecision({ hold, onDone, onCancel }: { hold: Hold; onDone: () => vo
       onConfirm={() => void submit()}
       onCancel={onCancel}
     >
-      <label className="check"><input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} /> تحویل ممکن نیست؛ از مسیر بازپرداخت یا اعتبار کیف پول پیگیری شود</label>
+      <label className="check"><input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} /> تحویل ممکن نیست؛ دستی رسیدگی شود (شارژ کیف پول مشتری یا ساخت سرویس رایگان)</label>
       {!release ? (
         <>
           <Field label="پلن و پروفایل پنل جدید">
@@ -270,7 +270,7 @@ function HoldDecision({ hold, onDone, onCancel }: { hold: Hold; onDone: () => vo
             </>
           ) : null}
         </>
-      ) : <p className="muted">پس از ثبت، بازپرداخت یا اعتبار را از صفحهٔ <Link href={`/orders/${hold.order_id}`}>سفارش</Link> و «بازپرداخت‌ها» انجام دهید.</p>}
+      ) : <p className="muted">پس از ثبت، از صفحهٔ مشتری با «شارژ کیف پول مشتری» یا «ساخت سرویس رایگان» رسیدگی کنید (<Link href={`/orders/${hold.order_id}`}>سفارش</Link>).</p>}
       <Field label="دلیل (الزامی)"><textarea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
     </ConfirmDialog>
   );

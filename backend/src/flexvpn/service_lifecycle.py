@@ -25,8 +25,8 @@ from sqlalchemy.orm import Session
 from flexvpn.identity import VerifiedCustomerPrincipal, require_customer
 from flexvpn.models import (
     AutoRenewAttempt,
-    GiftConfirmation,
     OrderSettlement,
+    OutboxEvent,
     PaidFulfillment,
     ProviderBinding,
     ProviderConnection,
@@ -189,14 +189,23 @@ TIMELINE_LABELS = {
 }
 
 
+HISTORY_LIMIT = 10
+
+
 def timeline(
-    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID, *, limit: int = 10
+    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
 ) -> list[tuple[str, datetime]]:
-    """Meaningful customer milestones only; no provider IDs, errors or audit payloads."""
+    """The customer's own service history (`milestones`)."""
     user_id = require_customer(session, actor)
     sub = session.get(Subscription, sub_id)
     if sub is None or sub.user_id != user_id:
         raise LookupError("Service not found")
+    return milestones(session, sub)
+
+
+def milestones(session: Session, sub: Subscription) -> list[tuple[str, datetime]]:
+    """The latest `HISTORY_LIMIT` meaningful milestones, newest first: the same list in the bot
+    and in the Admin (owner decision 2026-12-02); no provider IDs, errors or audit payloads."""
     # Issue #110: an added service starts with that step, not with a sale or provisioning.
     items: list[tuple[str, datetime]] = [
         ("added" if sub.imported_at is not None else "created", sub.created_at)
@@ -269,13 +278,8 @@ def timeline(
     revocation = session.get(ServiceRevocation, sub.id)
     if revocation is not None:
         items.append(("deleted", revocation.requested_at))
-    items.sort(key=lambda item: item[1])
-    return items[-limit:]
-
-
-@dataclass(frozen=True)
-class DeletionPreview:
-    gifted: bool
+    items.sort(key=lambda item: item[1], reverse=True)
+    return items[:HISTORY_LIMIT]
 
 
 def _blockers(session: Session, sub: Subscription) -> None:
@@ -297,23 +301,13 @@ def _blockers(session: Session, sub: Subscription) -> None:
                 raise ServiceBusy("Renewal fulfillment in progress")
 
 
-def deletion_preview(
-    session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID
-) -> DeletionPreview:
-    sub = _owned_live(session, actor, sub_id)
-    _blockers(session, sub)
-    first = session.scalar(
-        select(SubscriptionTerm.source_ref)
-        .where(SubscriptionTerm.subscription_id == sub.id)
-        .order_by(SubscriptionTerm.created_at, SubscriptionTerm.id)
-        .limit(1)
-    )
-    return DeletionPreview(first is not None and session.get(GiftConfirmation, first) is not None)
+def deletion_preview(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
+    """Raises when the service cannot be deleted now (not the customer's, or busy)."""
+    _blockers(session, _owned_live(session, actor, sub_id))
 
 
 def request_deletion(session: Session, actor: VerifiedCustomerPrincipal, sub_id: UUID) -> None:
-    """Customer-confirmed permanent deletion; refund rights are forfeited by policy."""
-    from flexvpn.refunds import voluntarily_delete
+    """Customer-confirmed permanent deletion."""
     from flexvpn.sms_config import pipeline_lock
     from flexvpn.subscriptions import latest_usage
 
@@ -338,6 +332,48 @@ def request_deletion(session: Session, actor: VerifiedCustomerPrincipal, sub_id:
     voluntarily_delete(session, actor, sub.id)
 
 
+def voluntarily_delete(
+    session: Session, actor: VerifiedCustomerPrincipal, subscription_id: UUID
+) -> None:
+    from flexvpn.customer_controls import require_membership
+    from flexvpn.service_labels import release_label
+    from flexvpn.sms_config import now, pipeline_lock
+    from flexvpn.subscriptions import assert_service_available
+
+    user = require_customer(session, actor)
+    require_membership(session, user)
+    pipeline_lock(session)
+    sub = session.get(Subscription, subscription_id, with_for_update=True)
+    if sub is None or sub.user_id != user:
+        raise LookupError("Service not found")
+    restriction = session.get(SubscriptionRestriction, sub.id)
+    if restriction and restriction.reason == "VOLUNTARY_DELETE":
+        return
+    assert_service_available(session, sub.id)
+    if restriction:
+        restriction.reason, restriction.refund_id = "VOLUNTARY_DELETE", None
+    else:
+        session.add(SubscriptionRestriction(subscription_id=sub.id, reason="VOLUNTARY_DELETE"))
+    release_label(session, sub.id)
+    session.add(
+        SubscriptionEvent(
+            subscription_id=sub.id,
+            state=sub.state,
+            effective_at=now(session),
+            evidence_ref="customer_voluntary_delete_refund_forfeited",
+        )
+    )
+    enqueue(
+        session,
+        event_type="subscription.voluntary_delete",
+        aggregate_type="subscription",
+        aggregate_id=sub.id,
+        payload={"subscription_id": str(sub.id)},
+        deduplication_key=f"subscription.delete.{sub.id}",
+    )
+    session.flush()
+
+
 def _clock(session: Session) -> datetime:
     value = session.scalar(select(func.clock_timestamp()))
     assert isinstance(value, datetime)
@@ -360,16 +396,24 @@ def _finish(session: Session, row: ServiceRevocation, at: datetime) -> None:
 
 
 def _problem(session: Session, row: ServiceRevocation, code: str, *, manual: bool) -> None:
+    """A definitive problem (ownership, a changed panel) stops for an admin. A temporary one
+    (an outage, a busy service) keeps being retried: admins are told once after
+    MAX_REVOCATION_ATTEMPTS, and the removal still completes when the panel is back (no
+    removal is ever left undone by a short outage)."""
     row.error_code = code
-    if manual or row.attempt_count >= MAX_REVOCATION_ATTEMPTS:
+    if manual:
         row.status = "manual_review"
+    key = f"service.revocation_review.{row.subscription_id}"
+    if (manual or row.attempt_count == MAX_REVOCATION_ATTEMPTS) and session.scalar(
+        select(OutboxEvent.id).where(OutboxEvent.deduplication_key == key)
+    ) is None:
         enqueue(
             session,
             event_type="service.revocation_manual_review",
             aggregate_type="subscription",
             aggregate_id=row.subscription_id,
             payload={"subscription_id": str(row.subscription_id), "reason": code},
-            deduplication_key=f"service.revocation_review.{row.subscription_id}",
+            deduplication_key=key,
         )
 
 
@@ -443,15 +487,15 @@ async def revoke_provider(
                     if await bound_account(adapter, binding, account) is not None:
                         outcome = "provider_account_present"
             except ProviderError as error:
-                outcome = (
-                    "ownership_conflict"
-                    if error.code == Code.CONFLICT
-                    else f"provider_{error.code}"
-                )
+                outcome = _outcome(error)
             _record_outcomes(engine, adapter, binding.provider_connection_id, endpoint, secret_ref)
             return _settle_revocation(engine, sub_id, outcome)
         finally:
             mutex.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+
+
+def _outcome(error: ProviderError) -> str:
+    return "ownership_conflict" if error.code == Code.CONFLICT else f"provider_{error.code}"
 
 
 def _settle_revocation(engine: Engine, sub_id: UUID, outcome: str | None) -> str:
@@ -481,7 +525,9 @@ async def handle_revocation_claim(engine: Engine, claim: Claim, factory: Adapter
             engine,
             claim,
             failure="revocation_pending",
-            retry_at=datetime.now(UTC) + timedelta(seconds=120),
+            # 2, 4, 8, 16 then every 30 minutes: an outage is waited out, never given up on
+            retry_at=datetime.now(UTC)
+            + timedelta(seconds=min(120 * 2 ** min(claim.attempt_count - 1, 4), 1800)),
         )
     else:
         settle(engine, claim)

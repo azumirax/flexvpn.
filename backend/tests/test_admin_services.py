@@ -10,7 +10,7 @@ from catalog_fixtures import publish_version
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from test_admin_core import CSRF, as_admin, assign, key, make_admin
+from test_admin_core import CSRF, as_admin, key, make_admin
 from test_live_provisioning import Panel, prepared  # noqa: F401
 from test_test_offers import foundation  # noqa: F401
 
@@ -63,15 +63,20 @@ def plan(engine, owner, *, stock: int | None) -> object:
         return product.id
 
 
-def test_scoped_manual_creation_service_views_and_zero_wallet(
+def test_manual_creation_service_views_and_zero_wallet(
     engine, phase2_owner, phase2_browser: TestClient, prepared
 ) -> None:
     panel, _, _, user, profile, _ = prepared
     product = plan(engine, phase2_owner, stock=1)
     scoped, _ = make_admin(
         engine,
-        [(P.SUBSCRIPTIONS_MANAGE, "own"), (P.SUBSCRIPTIONS_READ, "own"), (P.USERS_READ, "own")],
+        [
+            (P.SUBSCRIPTIONS_MANAGE, "global"),
+            (P.SUBSCRIPTIONS_READ, "global"),
+            (P.USERS_READ, "global"),
+        ],
     )
+    # A legacy OWN grant on customer services reaches no customer (no admin assignment).
     other, _ = make_admin(engine, [(P.SUBSCRIPTIONS_MANAGE, "own"), (P.SUBSCRIPTIONS_READ, "own")])
     body = {
         "user_id": str(user),
@@ -85,10 +90,7 @@ def test_scoped_manual_creation_service_views_and_zero_wallet(
         (o["product_id"], o["profile_id"], o["stock_limited"], o["stock_available"])
         for o in options
     ] == [(str(product), str(profile), True, 1)]
-    # The customer must already be inside the Admin's own scope; otherwise it looks nonexistent.
     one = key()
-    assert client.post("/admin/subscriptions/manual", json=body, headers=one).status_code == 404
-    assign(engine, user, scoped.principal.admin_id)
     created = client.post("/admin/subscriptions/manual", json=body, headers=one)
     assert created.status_code == 201 and created.json()["state"] == "provisioning"
     sid = created.json()["id"]
@@ -114,7 +116,7 @@ def test_scoped_manual_creation_service_views_and_zero_wallet(
         )
         owner_of = s.get(Subscription, sid).user_id
     assert str(owner_of) == str(user)  # ownership stays with the customer, not the Admin
-    # Service views: scoped Admin sees it, another scoped Admin does not.
+    # Service views: the Admin sees it; a legacy OWN-only Admin does not.
     listing = client.get("/admin/services", params={"user_id": str(user), "kind": "paid"}).json()
     assert listing["total"] == 1
     item = listing["items"][0]
@@ -127,17 +129,20 @@ def test_scoped_manual_creation_service_views_and_zero_wallet(
     ) == ("Day based", "paid", "provisioning", 1_000_000, "provision")
     detail = client.get(f"/admin/services/{sid}").json()
     assert detail["can_disable"] is False and detail["duration_days"] == 30
+    # The same history the customer sees in the bot (owner decision 2026-12-02).
+    assert [item["kind"] for item in detail["history"]] == ["created"]
+    assert detail["history"][0]["label"] == "ثبت سرویس"
     assert "provider_account_id" not in detail and "subscription_url" not in str(detail)
     blind = as_admin(phase2_browser, other)
-    assert blind.get(f"/admin/services/{sid}").status_code == 404
-    assert blind.get("/admin/services").json()["total"] == 0
+    assert blind.get(f"/admin/services/{sid}").status_code == 403
+    assert blind.get("/admin/services").status_code == 403
     assert (
         blind.post(
             f"/admin/subscriptions/{sid}/disable-intent",
             json={"business_key": str(uuid4())},
             headers=CSRF,
         ).status_code
-        == 404
+        == 403
     )
     # After the provider confirms, the service is On Hold and the one finite unit is consumed.
     with Session(engine) as s:

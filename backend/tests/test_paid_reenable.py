@@ -8,12 +8,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from order_helpers import wallet_order
 from paid_fixtures import availability, create_order
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_live_provisioning import Panel
 from test_orders_wallet import credit, data  # noqa: F401
-from test_refunds import wallet_order
 from test_subscriptions import CONNECTION
 
 from flexvpn import (

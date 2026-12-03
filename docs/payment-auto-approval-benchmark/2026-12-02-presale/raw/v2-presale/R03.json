@@ -1,0 +1,59 @@
+{
+ "id": "R03",
+ "group": "reconcile",
+ "title": "entered amount differs from the bank credit",
+ "fixture_version": "2026-10-21.1",
+ "policy": "wide",
+ "quotes": {},
+ "transfers": {
+  "u4010": {
+   "owner": null,
+   "tau": 60,
+   "sms": 65,
+   "event": "ca15be20-4bae-41a2-8198-4438f7053e3a",
+   "processed": true,
+   "ms": 39.04,
+   "statements": 30,
+   "reasons": [
+    "NO_CANDIDATE"
+   ],
+   "processing": "UNMATCHED",
+   "links": 0,
+   "outcome": "UNMATCHED"
+  }
+ },
+ "decisions": {
+  "rec": "conflict:amount_mismatch"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {},
+ "claims": {},
+ "ticks": 0,
+ "cards": [
+  "f89a50ef-5fa6-46aa-9643-2ab905df4b52"
+ ],
+ "reconciliations": {},
+ "customers": {
+  "U": "db768b0e-af57-4542-a908-375b55eefd2a"
+ },
+ "stuck_jobs": 0,
+ "settlements": {},
+ "wallet_cash": {
+  "U": 0
+ },
+ "reconciled_counts": {
+  "u4010": 0
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0
+ }
+}

@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 from catalog_fixtures import publish_version as publish_mapped_version
+from order_helpers import bank_order, deliver, observe, renewal, wallet_order
 from paid_fixtures import availability
 from sqlalchemy import cast, func, literal, select
 from sqlalchemy.orm import Session
@@ -16,16 +17,12 @@ from test_admin_core import as_admin, key, make_admin
 from test_orders_wallet import credit, data, make_order  # noqa: F401
 from test_payments import setup  # noqa: F401
 from test_promotions_controls import grant
-from test_refunds import CARD, bank_order, deliver, observe, renewal, wallet_order
-from test_refunds import policy as refund_policy
 
-from flexvpn import business_reports, catalog, orders, promotions, referrals, refunds
+from flexvpn import business_reports, catalog, orders, promotions, referrals
 from flexvpn.access import PermissionCode as P
 from flexvpn.business_reports import GB_BYTES, order_cogs, profit_totals
 from flexvpn.models import (
-    OrderSettlement,
     PaymentAllocation,
-    RefundCase,
     ServiceOrder,
     SubscriptionTerm,
 )
@@ -60,7 +57,7 @@ def test_partial_gb_cogs_is_exact_and_rounds_half_up():
     assert huge == 10**15 * 10**7 // GB_BYTES
 
 
-def test_purchase_discount_mixed_funding_commission_refund_and_credit(
+def test_purchase_discount_mixed_funding_commission_and_credit(
     engine, setup, data, phase2_owner, phase2_browser
 ):
     cogs = order_cogs(TRAFFIC, COST, UNIT)
@@ -87,7 +84,7 @@ def test_purchase_discount_mixed_funding_commission_refund_and_credit(
         settle_wallet_order(
             s, data.actor, mixed.id, key=str(uuid4()), verification=availability(s, mixed.id)
         )
-        # B: discounted cash purchase, later refunded before any provider delivery.
+        # B: discounted cash purchase.
         promotions.save_discount(
             s,
             phase2_owner.principal,
@@ -111,9 +108,6 @@ def test_purchase_discount_mixed_funding_commission_refund_and_credit(
     # C: bank-funded purchase with payment uplift and a 10 % referral commission.
     bank = bank_order(engine, setup, data, phase2_owner)
     with Session(engine) as s, s.begin():
-        refunds.request_refund(
-            s, phase2_owner.principal, discounted.id, key="refund", category="SERVICE_NOT_DELIVERED"
-        )
         uplift = s.scalar(
             select(PaymentAllocation.uplift_rial).where(PaymentAllocation.order_id == bank)
         )
@@ -130,15 +124,15 @@ def test_purchase_discount_mixed_funding_commission_refund_and_credit(
     assert sales["wallet_cash_rial"] + sales["promotional_rial"] + sales["bank_rial"] == revenue
     assert sales["uplift_rial"] == uplift  # reported apart, never revenue
     assert profit["recognized_revenue_rial"] == revenue
-    assert profit["refunds_rial"] == PRICE - DISCOUNT
-    assert profit["net_revenue_rial"] == revenue - (PRICE - DISCOUNT)
+    assert profit["refunds_rial"] == 0
+    assert profit["net_revenue_rial"] == revenue
     assert profit["cogs_rial"] == 3 * cogs
-    assert profit["cogs_reversed_rial"] == cogs  # B was never delivered
-    assert profit["net_cogs_rial"] == 2 * cogs
+    assert profit["cogs_reversed_rial"] == 0
+    assert profit["net_cogs_rial"] == 3 * cogs
     assert profit["commission_rial"] == 50_000  # 10 % of the bank base only
     assert profit["commission_recovered_rial"] == 0
     assert profit["credit_expense_rial"] == 100_000
-    assert profit["net_profit_rial"] == revenue - (PRICE - DISCOUNT) - 2 * cogs - 50_000 - 100_000
+    assert profit["net_profit_rial"] == revenue - 3 * cogs - 50_000 - 100_000
     assert body["profit"] == {
         "available": True,
         "policy": "owner_approved_2026_12_01",
@@ -182,43 +176,13 @@ def test_renewal_costs_only_new_bytes_and_snapshot_survives_catalog_edit(
     assert after == before
 
 
-def test_refund_recognized_in_decision_period_once_despite_payout(
-    engine, setup, data, phase2_owner
-):
-    cogs = order_cogs(TRAFFIC, COST, UNIT)
-    oid = bank_order(engine, setup, data, phase2_owner)
-    with Session(engine) as s, s.begin():
-        sub = deliver(s, phase2_owner, data, oid)  # entitlement applied: cost really incurred
-        observe(s, sub, used=0)
-        refund_policy(s, phase2_owner)
-        rid = refunds.request_refund(s, data.actor, oid, key="r", card=CARD)
-        refunds.review_refund(s, phase2_owner.principal, rid, key="approve", approve=True)
-    with Session(engine) as s:
-        settled_at = s.scalar(select(OrderSettlement.created_at))
-        decided_at = s.get(RefundCase, rid).decided_at
-        start, end = far(s)
-        sale_period = profit_totals(s, start, decided_at)
-        refund_period = profit_totals(s, decided_at, end)
-        pending = profit_totals(s, start, end)
-    assert settled_at < decided_at
-    assert (sale_period.recognized_revenue_rial, sale_period.refunds_rial) == (PRICE, 0)
-    assert (refund_period.recognized_revenue_rial, refund_period.refunds_rial) == (0, PRICE)
-    assert refund_period.cogs_reversed_rial == 0 and pending.net_cogs_rial == cogs
-    with Session(engine) as s, s.begin():
-        refunds.mark_payout_paid(s, phase2_owner.principal, rid, key="paid", reference="ref-1")
-        refunds.mark_payout_paid(s, phase2_owner.principal, rid, key="retry")
-        assert s.get(RefundCase, rid).state == "COMPLETED"
-    with Session(engine) as s:
-        assert profit_totals(s, start, end) == pending  # payout never deducts again
-
-
 def test_tehran_day_boundary_and_profit_permissions(engine, phase2_browser):
     with Session(engine) as s:
         day = cast(
             func.timezone("Asia/Tehran", literal(datetime(2026, 10, 10, 20, 45, tzinfo=UTC))), Date
         )
         assert s.scalar(select(day)) == date(2026, 10, 11)  # 00:15 Tehran belongs to the next day
-    issued, _ = make_admin(engine, [(P.ORDERS_READ, "global"), (P.REFUNDS_READ, "global")])
+    issued, _ = make_admin(engine, [(P.ORDERS_READ, "global"), (P.REFERRAL_READ, "global")])
     with phase2_browser as client:
         as_admin(client, issued)
         assert client.get("/admin/reports/profit").status_code == 403

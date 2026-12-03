@@ -7,10 +7,10 @@ Uniqueness stays per customer (uq_service_label_customer_live); provider identit
 from dataclasses import replace
 
 import pytest
+from order_helpers import wallet_order
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 from test_orders_wallet import data  # noqa: F401
-from test_refunds import wallet_order
 from test_test_offers import claim, foundation  # noqa: F401
 
 from flexvpn import service_labels, subscriptions

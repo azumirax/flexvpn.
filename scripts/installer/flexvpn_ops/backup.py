@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from flexvpn_ops import config, docker, health, manifest, system
+from flexvpn_ops import OPS_VERSION, config, docker, health, manifest, system
 from flexvpn_ops.docker import Compose
 from flexvpn_ops.manifest import Instance
 from flexvpn_ops.system import CommandError, Runner
@@ -120,7 +120,10 @@ def create(
     *,
     kind: str = "manual",
     writers_stopped: bool = False,
+    source: dict[str, str] | None = None,
 ) -> Snapshot:
+    """source: the version whose data this is when the checkout already moved on (an update
+    switches the code to the target before stopping the old version and taking its backup)."""
     if kind not in KINDS:
         raise BackupError("Unknown backup kind")
     states = compose.service_states()
@@ -168,10 +171,10 @@ def create(
             )
         settings_dir = target / "instance"
         settings_dir.mkdir(mode=0o700)
-        for source in (instance.env_file, instance.override_file, instance.manifest_path):
-            if source.is_file() and not source.is_symlink():
-                destination = settings_dir / source.name
-                shutil.copyfile(source, destination)
+        for settings_file in (instance.env_file, instance.override_file, instance.manifest_path):
+            if settings_file.is_file() and not settings_file.is_symlink():
+                destination = settings_dir / settings_file.name
+                shutil.copyfile(settings_file, destination)
                 os.chmod(destination, 0o600)
         for path in sorted(target.rglob("*")):
             if path.is_file():
@@ -183,7 +186,9 @@ def create(
             "created_at": manifest.now(),
             "instance": instance.name,
             "instance_id": instance.instance_id,
-            "commit": instance.commit,
+            "commit": (source or {}).get("commit", instance.commit),
+            "describe": (source or {}).get("describe", instance.data.get("source", {}).get("describe", "")),
+            "manager_version": OPS_VERSION,
             "alembic_revision": compose.alembic_revision(),
             "postgres_version": compose.db_scalar("SHOW server_version"),
             "writers_stopped": writers_stopped,
@@ -388,55 +393,8 @@ def check_compatible(instance: Instance, snapshot: Snapshot, compose: Compose) -
     return problems
 
 
-def restore(
-    instance: Instance,
-    compose: Compose,
-    runner: Runner,
-    ui: UI,
-    snapshot: Snapshot,
-    *,
-    keep_maintenance: bool = True,
-    adopt_identity: bool = False,
-) -> None:
-    """Caller has obtained all confirmations. Takes a pre-restore backup first.
-
-    adopt_identity: the backup comes from another instance (server migration); this instance
-    takes over its domains, owner and bot, which the restored configuration volume contains.
-    """
-    identity = identity_of(snapshot) if adopt_identity else {}
-    pre = create(instance, compose, runner, ui, kind="pre-restore", writers_stopped=False)
-    stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
-    retained = f"flexvpn_before_restore_{stamp}"
-    ui.info("Stopping this instance's application services ...")
-    running = compose.running() or [name for name in compose.writers() if name != "bot"]
-    compose.run("stop", *compose.writers(), timeout=300)
-    _admin_sql(
-        compose,
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'flexvpn' AND pid <> pg_backend_pid()",
-    )
-    _admin_sql(compose, f'ALTER DATABASE flexvpn RENAME TO "{retained}"')
-    try:
-        _admin_sql(compose, "CREATE DATABASE flexvpn OWNER flexvpn")
-        compose.run(
-            "exec",
-            "-T",
-            "db",
-            "pg_restore",
-            "-U",
-            "flexvpn",
-            "-d",
-            "flexvpn",
-            "--exit-on-error",
-            "--no-owner",
-            stdin_path=snapshot.path / "database.dump",
-            timeout=7200,
-        )
-    except CommandError as error:
-        ui.fail("The database restore failed; reinstating the original database.")
-        _admin_sql(compose, "DROP DATABASE IF EXISTS flexvpn")
-        _admin_sql(compose, f'ALTER DATABASE "{retained}" RENAME TO flexvpn')
-        compose.start(running, check=False)
-        raise BackupError(f"Restore failed; the previous database is active again. {error}") from None
+def _load_files(instance: Instance, compose: Compose, runner: Runner, snapshot: Snapshot) -> None:
+    """Replace this instance's file volumes with the snapshot's archives."""
     image = db_image(compose)
     for volume in FILE_VOLUMES:
         name = _volume(instance, volume)
@@ -459,7 +417,80 @@ def restore(
             stdin_path=snapshot.path / f"{volume}.tar.gz",
             timeout=3600,
         )
-    compose.run("run", "--rm", "migrate", timeout=1800)
+
+
+def restore(
+    instance: Instance,
+    compose: Compose,
+    runner: Runner,
+    ui: UI,
+    snapshot: Snapshot,
+    *,
+    keep_maintenance: bool = True,
+    adopt_identity: bool = False,
+) -> None:
+    """Caller has obtained all confirmations. Takes a pre-restore backup first.
+
+    adopt_identity: the backup comes from another instance (server migration); this instance
+    takes over its domains, owner and bot, which the restored configuration volume contains.
+    """
+    identity = identity_of(snapshot) if adopt_identity else {}
+    stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+    retained = f"flexvpn_before_restore_{stamp}"
+    ui.info("Stopping this instance's application services ...")
+    running = compose.running() or [name for name in compose.writers() if name != "bot"]
+    compose.run("stop", *compose.writers(), timeout=300)
+    # The safety copy is taken with nothing writing, so a receipt uploaded meanwhile is never
+    # lost between the copy and the restore.
+    try:
+        pre = create(instance, compose, runner, ui, kind="pre-restore", writers_stopped=True)
+    except BaseException:
+        compose.start(running, check=False)
+        raise
+    _admin_sql(
+        compose,
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'flexvpn' AND pid <> pg_backend_pid()",
+    )
+    _admin_sql(compose, f'ALTER DATABASE flexvpn RENAME TO "{retained}"')
+    try:
+        _admin_sql(compose, "CREATE DATABASE flexvpn OWNER flexvpn")
+        compose.run(
+            "exec",
+            "-T",
+            "db",
+            "pg_restore",
+            "-U",
+            "flexvpn",
+            "-d",
+            "flexvpn",
+            "--exit-on-error",
+            "--no-owner",
+            stdin_path=snapshot.path / "database.dump",
+            timeout=7200,
+        )
+        _load_files(instance, compose, runner, snapshot)
+        compose.run("run", "--rm", "migrate", timeout=1800)
+    except (CommandError, BackupError) as error:
+        # Item 17: never leave the instance stopped on a half restore. The previous database and
+        # files come back and what was running starts again; the reason is reported.
+        ui.fail("The restore failed; reinstating the previous database and files.")
+        try:
+            _admin_sql(
+                compose,
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'flexvpn' AND pid <> pg_backend_pid()",
+            )
+            _admin_sql(compose, "DROP DATABASE IF EXISTS flexvpn")
+            _admin_sql(compose, f'ALTER DATABASE "{retained}" RENAME TO flexvpn')
+            _load_files(instance, compose, runner, pre)
+        except (CommandError, BackupError) as again:
+            raise BackupError(
+                f"Restore failed ({error}) and the previous state could not be reinstated ({again}). "
+                f"The services are stopped. Restore the safety copy with: sudo flexvpn restore {pre.id}"
+            ) from None
+        compose.start(running, check=False)
+        instance.add_history("restore", "rolled_back", backup=snapshot.id, pre_restore_backup=pre.id)
+        instance.save()
+        raise BackupError(f"Restore failed; the previous database and files are active again. {error}") from None
     if identity:
         from urllib.parse import urlsplit
 
@@ -483,7 +514,15 @@ def restore(
             check=False,
             timeout=300,
         )
-    compose.start(running)
+    try:
+        compose.start(running)
+    except CommandError as error:
+        instance.add_history("restore", "not_started", backup=snapshot.id, pre_restore_backup=pre.id)
+        instance.save()
+        raise BackupError(
+            f"Backup {snapshot.id} was restored but the services did not start: {error}. "
+            "Inspect `sudo flexvpn logs`, then run `sudo flexvpn start`."
+        ) from None
     if identity:
         from flexvpn_ops import proxy
 

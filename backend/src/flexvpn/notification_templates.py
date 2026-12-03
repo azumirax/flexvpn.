@@ -129,11 +129,6 @@ TEMPLATES: dict[str, Template] = {
         frozenset({"customer_name", "status", "sender", "traffic", "days"}),
         mandatory=True,
     ),
-    "refund_update": Template(
-        "↩️ {status}",
-        frozenset({"customer_name", "status"}),
-        mandatory=True,
-    ),
     # Stage 5.5 (#86): both referral notices are one message per 60-minute window, edited as
     # more events arrive; {count} and {total} are that window's figures, {detail} the sentence.
     "referral_joined": Template(

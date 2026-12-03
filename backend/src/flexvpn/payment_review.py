@@ -10,7 +10,7 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from flexvpn.access import PermissionCode
-from flexvpn.admin_sessions import AdminActor, AuthenticatedAdmin
+from flexvpn.admin_sessions import AdminActor
 from flexvpn.audit import AuditAction, AuditTarget, record_admin_action
 from flexvpn.idempotency import Outcome, execute_once
 from flexvpn.models import (
@@ -138,6 +138,7 @@ def read_review(session: Session, actor: AdminActor, review_id: UUID) -> ReviewV
         .join(ReviewSmsEvidence, ReviewSmsEvidence.event_id == SmsEvent.id)
         .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
         .where(ReviewSmsEvidence.review_id == review.id)
+        .order_by(SmsEvent.received_at, SmsEvent.id)  # a stable numbering for the admin
     ):
         linked.add(event.id)
         consumed = session.get(SmsEvidenceConsumption, event.id) is not None
@@ -689,21 +690,3 @@ def _exclude_receipts(
         )
     session.flush()
     return excluded
-
-
-def link_review_evidence(
-    session: Session, actor: AuthenticatedAdmin, review_id: UUID, event_id: UUID
-) -> None:
-    authorize(session, actor, PermissionCode.PAYMENT_ACCEPT)
-    pipeline_lock(session)
-    review, event = session.get(PaymentReview, review_id), session.get(SmsEvent, event_id)
-    if review is None or event is None or event.is_test or event.event_type != "sms:received":
-        raise ValueError("Production review/evidence required")
-    claimed = session.get(SmsEvidenceConsumption, event_id)
-    payment = session.scalar(select(AcceptedPayment).where(AcceptedPayment.review_id == review_id))
-    if claimed and (payment is None or claimed.payment_id != payment.id):
-        raise ValueError("Evidence is already financially consumed")
-    if payment and claimed is None:
-        session.add(SmsEvidenceConsumption(event_id=event_id, payment_id=payment.id))
-    if session.get(ReviewSmsEvidence, (review_id, event_id)) is None:
-        session.add(ReviewSmsEvidence(review_id=review_id, event_id=event_id))

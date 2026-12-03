@@ -7,7 +7,7 @@ import { buildVersion } from "../lib/catalog.ts";
 import { customerQuery, EMPTY_CUSTOMER_FILTERS, telegramIdValue } from "../lib/customers.ts";
 import { isStale, label, latinDigits, ratio, SERVICE_STATES } from "../lib/format.ts";
 import { bpsToPercent, bytesToGb, durationToSeconds, exactTomanToRials, formatBytes, formatTomanExact, gbToBytes, percentToBps, tomanToRials, unitLabel, wholeToman } from "../lib/money.ts";
-import { buildDecision, buildDiscount, buildPaymentPolicy, buildRefundPolicy, buildWalletAdjustment, GRANT_REASON, pageQuery } from "../lib/finance.ts";
+import { buildDecision, buildDiscount, buildPaymentPolicy, buildWalletAdjustment, GRANT_REASON, pageQuery } from "../lib/finance.ts";
 import { clearGrants, errorMessage, grantableScope, permissionLabel, PERMISSION_LABELS, selectAllGrants, selectedCount } from "../lib/permissions.ts";
 import { isAllowedAdminCall, isUuid, machineCode, safeCode, safeQuery } from "../lib/proxy.ts";
 import { ADMIN_ROUTES, backStep, canAccess, canOpen, canOpenSection, isActive, mobileTabs, parentPath, routeFor, visibleRoutes, workspaceFor, workspaces } from "../lib/routes.ts";
@@ -185,7 +185,7 @@ assert.equal(canOpen("/orders", []), false);
 assert.equal(canOpen("/profile", []), true);
 // Every nested page has a parent, and the parent needs exactly the permissions of the nested page
 // (no Back target a restricted admin could not open).
-for (const nested of ["/admins/x", "/admins/new", "/broadcasts/x", "/catalog/products/x", "/customers/x", "/finance/journal/x", "/inventory/x", "/notifications/x", "/orders/x", "/payments/x", "/refunds/x", "/roles/x", "/roles/new", "/services/x", "/services/new", "/sms/x", "/support/x", "/test-offers/x", "/wallets/x"]) {
+for (const nested of ["/admins/x", "/admins/new", "/broadcasts/x", "/catalog/products/x", "/customers/x", "/finance/journal/x", "/inventory/x", "/notifications/x", "/orders/x", "/payments/x", "/roles/x", "/roles/new", "/services/x", "/services/new", "/sms/x", "/support/x", "/test-offers/x", "/wallets/x"]) {
   const parent = parentPath(nested);
   assert.ok(parent, nested);
   assert.deepEqual(routeFor(parent).permissions, routeFor(nested).permissions, nested);
@@ -193,9 +193,9 @@ for (const nested of ["/admins/x", "/admins/new", "/broadcasts/x", "/catalog/pro
 assert.equal(canAccess(routeFor("/workboard"), ["support_tickets.read"]), true);
 assert.deepEqual(workspaces(["users.read"]).find((w) => w.key === "customers").routes.map((r) => r.path), ["/customers"]);
 assert.deepEqual(
-  workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "refunds.read", "discounts.read", "referral.read", "resellers.read"])
+  workspaces(["orders.read", "payment_review.read", "payments.manage", "sms.read", "wallet_admin.read", "discounts.read", "referral.read", "resellers.read"])
     .find((w) => w.key === "commerce").routes.map((r) => r.path),
-  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/refunds", "/promotions", "/referrals", "/resellers", "/finance-settings"],
+  ["/orders", "/payments", "/banks", "/sms", "/wallets", "/finance", "/promotions", "/referrals", "/resellers", "/finance-settings"],
 );
 // Merged pages are sections of their host: not in the menu, still guarded by their own permissions,
 // and the host opens for anyone who may open one of its sections.
@@ -489,6 +489,7 @@ assert.equal(customerQuery({ ...EMPTY_CUSTOMER_FILTERS, telegram: "12a" }), null
 assert.equal(customerQuery({ ...EMPTY_CUSTOMER_FILTERS, username: "a b" }), null);
 assert.equal(serviceQuery({ telegram: "", state: "active", kind: "paid", page: 3 }), "page=3&page_size=25&state=active&kind=paid");
 assert.equal(serviceQuery({ telegram: "", state: "evil", kind: "", page: 1 }), null);
+assert.equal(serviceQuery({ telegram: "٤٥٦", state: "", kind: "", page: 1 }), "page=1&page_size=25&telegram_id=456"); // Arabic digits, item 14
 assert.equal(label(SERVICE_STATES, "on_hold"), "در انتظار اولین اتصال");
 assert.equal(isStale(null), true);
 assert.equal(isStale(new Date().toISOString()), false);
@@ -496,7 +497,7 @@ assert.equal(isStale(new Date(Date.now() - 3 * 86400_000).toISOString()), true);
 
 // --- Permission copy covers the registry used by the role editor; unknown codes fall back.
 assert.ok(Object.keys(PERMISSION_LABELS).includes("users.read"));
-assert.equal(permissionLabel("subscriptions.manual_free"), "ساخت رایگان سرویس از ربات تلگرام");
+assert.equal(permissionLabel("subscriptions.manual_free"), "ساخت سرویس رایگان از ربات تلگرام");
 for (const code of ["orders.read", "resellers.read", "resellers.manage"]) assert.notEqual(permissionLabel(code), code);
 assert.match(errorMessage("reseller_price_above_list"), /قیمت نماینده/);
 assert.equal(permissionLabel("mystery.code"), "mystery.code");
@@ -508,7 +509,7 @@ assert.match(errorMessage("zzz"), /انجام نشد/);
 const uuid = "00000000-0000-0000-0000-000000000001";
 assert.equal(isAllowedAdminCall("GET", "customers"), true);
 assert.equal(isAllowedAdminCall("GET", `customers/${uuid}`), true);
-assert.equal(isAllowedAdminCall("POST", `customers/${uuid}/assignment`), true);
+assert.equal(isAllowedAdminCall("POST", `customers/${uuid}/assignment`), false); // assignment removed
 assert.equal(isAllowedAdminCall("POST", `test-offers/${uuid}/users/${uuid}/reset`), true);
 assert.equal(isAllowedAdminCall("PUT", `provisioning-profiles/${uuid}`), true);
 for (const [method, path] of [
@@ -548,7 +549,7 @@ for (const [method, path] of [
 for (const [method, path] of [
   ["POST", `roles/${uuid}/archive`], ["POST", `roles/${uuid}/restore`],
   ["POST", `assets/${uuid}/restore`], ["POST", `assets/${uuid}/label`],
-  ["GET", `providers/operations/${uuid}/history`], ["GET", `refunds/${uuid}/receipts`],
+  ["GET", `providers/operations/${uuid}/history`],
   ["GET", "gifts"], ["GET", `gifts/${uuid}`],
   ["POST", `payments/destinations/${uuid}/details`], ["POST", `payments/destinations/${uuid}/replace`],
   ["POST", `payments/mappings/${uuid}/copy`],
@@ -618,6 +619,9 @@ assert.equal(isAllowedAdminCall("PUT", "business/report-settings"), false);
 // Phase 5-B3 helpers: chart geometry, comparisons, filters, export names and validation.
 {
   const b3 = await import("../lib/b3.ts");
+  // Pre-sale review: money cells are toman, so their header never says rial.
+  assert.equal(b3.columnLabel({ key: "p", label: "قیمت پیش از تخفیف (ریال)", kind: "money", labels: {} }), "قیمت پیش از تخفیف (تومان)");
+  assert.equal(b3.columnLabel({ key: "n", label: "تعداد (ریال)", kind: "int", labels: {} }), "تعداد (ریال)");
   assert.deepEqual(b3.bars([0, 50, 100], 120), [0, 60, 120]);
   assert.deepEqual(b3.bars([0, 0], 120), [0, 0]);
   const signed = b3.signedBars([30, -10, 0], 120);
@@ -827,9 +831,12 @@ for (const [method, path] of [
   ["POST", "payments/mappings"], ["GET", "wallets"], ["GET", "wallets/resolve"], ["GET", `wallets/${uuid}`],
   ["POST", "customer-controls/wallet-adjustments"], ["GET", `finance/journal/${uuid}`], ["GET", "discount-codes"],
   ["POST", "customer-controls/discounts"], ["POST", "customer-controls/referral-rate"], ["GET", "referrals/commissions"],
+  ]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+// The refund feature is removed: none of its routes is reachable through the BFF.
+for (const [method, path] of [
   ["GET", "refunds"], ["GET", "refunds/policy"], ["POST", `refunds/${uuid}/review`], ["POST", `refunds/${uuid}/payout-paid`],
-  ["POST", `refunds/${uuid}/claimed-card`],
-]) assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
+  ["POST", `refunds/${uuid}/claimed-card`], ["GET", `refunds/${uuid}/receipts`],
+]) assert.equal(isAllowedAdminCall(method, path), false, `${method} ${path}`);
 assert.equal(safeQuery(new URLSearchParams("state=pending&search=abc_1&outcome=SETTLED")), "state=pending&search=abc_1&outcome=SETTLED");
 assert.equal(isUuid(uuid), true);
 for (const bad of ["../x", `${uuid}/x`, "", "1"]) assert.equal(isUuid(bad), false, bad);
@@ -891,10 +898,6 @@ assert.equal(bpsToPercent(500), "5");
     assert.equal(result.ok, false, field);
     assert.match(result.error, /1,500/);
   }
-  // Approved refund defaults: 24 h and 200 MB decimal.
-  assert.deepEqual(buildRefundPolicy({ enabled: false, hours: "24", trafficMb: "200", text: "" }).payload, {
-    enabled: false, time_seconds: 86_400, traffic_bytes: 200_000_000, policy_text: "",
-  });
   const discount = buildDiscount({ code: "spring_1", kind: "percentage", value: "12.5", productIds: [], orderKind: "both", newUserOnly: true, startsAt: "", endsAt: "", maxTotal: "", maxPerUser: "1", enabled: true });
   assert.equal(discount.payload.code, "SPRING_1");
   assert.equal(discount.payload.value, 1250);
@@ -978,8 +981,8 @@ assert.equal(bpsToPercent(500), "5");
       assert.equal(isAllowedAdminCall(method, path), true, `${method} ${path}`);
     }
     assert.equal(safeQuery(new URLSearchParams("page=1&state=removed")), "page=1&state=removed");
-    for (const code of ["roles", "customers", "open_tickets", "sessions"]) assert.ok(COUNT_LABELS[code], code);
-    for (const code of ["access_revoked", "customers_released", "tickets_released"]) assert.ok(EFFECT_LABELS[code], code);
+    for (const code of ["roles", "open_tickets", "sessions"]) assert.ok(COUNT_LABELS[code], code);
+    for (const code of ["access_revoked", "tickets_released"]) assert.ok(EFFECT_LABELS[code], code);
     for (const code of ["owner_protected", "self_change", "exceeds_authority"]) assert.ok(BLOCKER_TEXT[code], code);
     for (const code of ["admin_removed", "role_assigned", "role_archived"]) assert.notEqual(errorMessage(code), errorMessage("zzz"), code);
     for (const action of ["admin.removed", "admin.restored"]) {
@@ -1372,7 +1375,7 @@ const backend = http.createServer(async (request, response) => {
     } else {
       response.writeHead(200, { "content-type": "application/json", "set-cookie": "leak=1" }).end('{"items":[],"total":0}');
     }
-  } else if (request.url.startsWith("/admin/payments/reviews/") || /^\/admin\/refunds\/[^/]+\/receipts\//.test(request.url)) {
+  } else if (request.url.startsWith("/admin/payments/reviews/")) {
     observed.proxy.push({ method: request.method, ...record });
     const kinds = {
       png: [200, { "content-type": "image/png" }, Buffer.from([0x89, 0x50, 0x4e, 0x47])],
@@ -1558,12 +1561,12 @@ try {
   assert.equal(observed.proxy[0].url, "/admin/customers?page=2&telegram_id=123");
   assert.equal(observed.proxy[0].headers.cookie, cookie);
   assert.equal(observed.proxy[0].headers["x-flexvpn-csrf"], undefined);
-  const target = "/api/admin/customers/00000000-0000-0000-0000-000000000009/assignment";
+  const target = "/api/admin/customers/resolve";
   const mutate = (init = {}) =>
     fetch(`${origin}${target}`, {
       method: "POST",
       headers: { ...same, Cookie: cookie, "Idempotency-Key": "abcdef12-0000-4000-8000-000000000001", ...(init.headers ?? {}) },
-      body: init.body ?? JSON.stringify({ admin_id: null, expected_admin_id: null }),
+      body: init.body ?? JSON.stringify({ telegram_id: 1 }),
     });
   const done = await mutate();
   assert.equal(done.status, 204);
@@ -1633,31 +1636,6 @@ try {
     const missing = await get(`${review}/${receipt}`);
     assert.equal(missing.status, 404);
     assert.equal((await missing.text()).includes("private"), false);
-    proxyMode = "ok";
-  }
-
-  // Refund receipt relay (Stage 5, G12): the same rules through the shared relay.
-  {
-    const refund = "00000000-0000-0000-0000-00000000000e";
-    const receipt = "00000000-0000-0000-0000-00000000000f";
-    const get = (path, headers = { Cookie: cookie }) => fetch(`${origin}/api/refund-receipts/${path}`, { headers });
-    proxyMode = "png";
-    const image = await get(`${refund}/${receipt}`);
-    assert.equal(image.status, 200);
-    assert.equal(image.headers.get("content-type"), "image/png");
-    assert.match(image.headers.get("cache-control") ?? "", /no-store/);
-    assert.equal(image.headers.get("set-cookie"), null);
-    assert.equal(observed.proxy.at(-1).url, `/admin/refunds/${refund}/receipts/${receipt}`);
-    const calls = observed.proxy.length;
-    for (const path of [`${refund}/..%2F..%2Faudit`, `x/${receipt}`, `${refund}/${receipt}?file=/etc/passwd`]) {
-      assert.equal((await get(path)).status, 404, path);
-    }
-    assert.equal((await get(`${refund}/${receipt}`, {})).status, 401);
-    assert.equal(observed.proxy.length, calls);
-    proxyMode = "html";
-    assert.equal((await get(`${refund}/${receipt}`)).status, 502);
-    proxyMode = "missing";
-    assert.equal((await get(`${refund}/${receipt}`)).status, 404);
     proxyMode = "ok";
   }
 

@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from order_helpers import observe
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_auto_renew_alerts import active, notices  # noqa: F401
 from test_orders_wallet import data  # noqa: F401
-from test_refunds import observe
 
 from flexvpn import customer_controls, notifications, subscription_alerts, support
 from flexvpn.access import PermissionCode as P
@@ -422,7 +422,7 @@ def test_customer_context_respects_separate_permissions(engine, browser):
     assert full["services"] == [] and full["orders"] == []
     assert full["wallet"] == {"cash_rial": 0, "promotional_rial": 0}
     assert full["customer"]["can_open_profile"] is True
-    # OWN-scoped users.read covers only assigned customers.
+    # A legacy OWN users.read grant opens no customer profile.
     own, _ = make_admin(engine, [(P.SUPPORT_TICKETS_READ, "global"), (P.USERS_READ, "own")])
     assert (
         as_admin(browser, own)

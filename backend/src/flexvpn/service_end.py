@@ -21,7 +21,7 @@ or reactivated, receives up to three reminders and is permanently removed after
 - A removal re-checks everything first under the payment pipeline lock and the service row:
   the same cycle is still confirmed and still ended per a provider read from the last
   `FRESH_READ` (otherwise a fresh read is requested and the removal waits), and there is no
-  open or paid-but-undelivered order, refund case, auto-renew decision, unresolved provider
+  open or paid-but-undelivered order, auto-renew decision, unresolved provider
   operation, restriction or sync problem. It then reuses the customer deletion path: a
   `service_revocations` tombstone (marked automatic) that `flexvpn.ops` reconciles with the
   provider (read first, delete only the owned account, absence is success, ambiguity is
@@ -40,7 +40,7 @@ from uuid import UUID
 
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from flexvpn.models import (
     AutoRenewAttempt,
@@ -49,7 +49,6 @@ from flexvpn.models import (
     ProviderObservation,
     ProviderOperation,
     ProviderPoll,
-    RefundCase,
     ServiceEndCycle,
     ServiceOrder,
     ServiceRevocation,
@@ -57,6 +56,7 @@ from flexvpn.models import (
     SubscriptionEvent,
     SubscriptionRestriction,
     SubscriptionTerm,
+    UsageSnapshot,
 )
 from flexvpn.outbox import enqueue
 
@@ -233,13 +233,6 @@ def _blocked(session: Session, sub: Subscription) -> str | None:
             if delivery is None or delivery.state not in ("delivered", "manual_review"):
                 return "fulfillment"
     if session.scalar(
-        select(RefundCase.id).where(
-            RefundCase.subscription_id == sub.id,
-            RefundCase.state.in_(("PENDING_REVIEW", "BANK_PAYOUT_PENDING")),
-        )
-    ):
-        return "refund"
-    if session.scalar(
         select(AutoRenewAttempt.id).where(
             AutoRenewAttempt.subscription_id == sub.id,
             AutoRenewAttempt.state.in_(("eligible", "confirmation")),
@@ -251,11 +244,16 @@ def _blocked(session: Session, sub: Subscription) -> str | None:
     return None
 
 
+def _fresh_read(session: Session, sub: Subscription, at: datetime) -> ProviderObservation | None:
+    read = _latest_read(session, sub)
+    return None if read is None or at - read.observed_at > FRESH_READ else read
+
+
 def _provider_confirms(
     session: Session, sub: Subscription, row: ServiceEndCycle, at: datetime
 ) -> bool:
-    read = _latest_read(session, sub)
-    if read is None or at - read.observed_at > FRESH_READ:
+    read = _fresh_read(session, sub, at)
+    if read is None:
         return False
     if row.cause == "expiry":
         return read.state == "expired" or (read.expires_at is not None and read.expires_at <= at)
@@ -344,6 +342,9 @@ class Round:
 
 
 def _open_cycles(session: Session, limit: int) -> list[ServiceEndCycle]:
+    """A bounded batch of open cycles, least recently checked first (never checked first):
+    every cycle gets its turn, and one that must wait (a blocked removal) never hides the
+    reminders or removals of the others."""
     return list(
         session.scalars(
             select(ServiceEndCycle)
@@ -351,7 +352,7 @@ def _open_cycles(session: Session, limit: int) -> list[ServiceEndCycle]:
                 ServiceEndCycle.cancelled_at.is_(None),
                 ServiceEndCycle.removal_requested_at.is_(None),
             )
-            .order_by(ServiceEndCycle.grace_from)
+            .order_by(ServiceEndCycle.checked_at.asc().nullsfirst(), ServiceEndCycle.grace_from)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
@@ -392,9 +393,30 @@ def _backfill(session: Session, at: datetime, limit: int) -> int:
     ):
         assert sub.confirmed_term_id is not None and sub.expiry_at is not None
         count += ended(session, sub, sub.confirmed_term_id, "expiry", sub.expiry_at, at=at)
+    # Only services whose latest read in the current cycle has no traffic left: services with
+    # traffic left (even after an older zero read) never fill the batch and hide the others.
+    later = aliased(UsageSnapshot)
+    latest_id = (
+        select(later.id)
+        .where(later.subscription_id == Subscription.id)
+        .order_by(later.observed_at.desc(), later.recorded_at.desc(), later.id.desc())
+        .limit(1)
+        .correlate(Subscription)
+        .scalar_subquery()
+    )
+    zero_read = (
+        select(UsageSnapshot.id)
+        .join(SubscriptionTerm, SubscriptionTerm.id == Subscription.confirmed_term_id)
+        .where(
+            UsageSnapshot.id == latest_id,
+            UsageSnapshot.remaining_bytes == 0,
+            UsageSnapshot.observed_at >= SubscriptionTerm.effective_at,
+        )
+        .exists()
+    )
     exhausted = (
         select(Subscription)
-        .where(base, Subscription.sync_status == "fresh", Subscription.expiry_at > at)
+        .where(base, Subscription.sync_status == "fresh", Subscription.expiry_at > at, zero_read)
         .order_by(Subscription.id)
         .limit(limit)
     )
@@ -420,6 +442,7 @@ def run(engine: Any, *, limit: int = BATCH) -> Round:
         settings = config(session)
         result.backfilled = _backfill(session, at, limit)
         for row in _open_cycles(session, limit):
+            row.checked_at = at
             sub = session.get(Subscription, row.subscription_id)
             if sub is None:
                 continue
@@ -431,9 +454,11 @@ def run(engine: Any, *, limit: int = BATCH) -> Round:
                 continue
             result.reminders += _remind(session, sub, row, settings, at)
             due = removal_at(row, settings)
-            if due is not None and at >= due and len(candidates) < REMOVALS_PER_RUN:
+            if due is not None and at >= due:
                 candidates.append((row.subscription_id, row.cycle_id))
     for subscription_id, cycle_id in candidates:
+        if result.removals >= REMOVALS_PER_RUN:
+            break  # the rest are due again on the next round
         with Session(engine) as session, session.begin():
             outcome = remove(session, subscription_id, cycle_id)
         if outcome == "requested":

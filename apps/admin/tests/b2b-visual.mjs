@@ -135,7 +135,6 @@ const backend = http.createServer(async (request, response) => {
   }
   if (path.endsWith("/attachment")) return send(200, PNG, "image/png");
   if (control.failList && path === "support/tickets") return send(502, { detail: "boom" });
-  if (path === "refunds") return send(200, []);
   if (/^wallets\/[^/]+$/.test(path)) return send(200, { customer: { user_id: UUID(1), telegram_id: 7000000001, username: "Ali" }, cash: { posted_rial: 0, held_rial: 0, available_rial: 0 }, promotional: { posted_rial: 0, held_rial: 0, available_rial: 0 }, holds: [], events: [] });
   if (path.startsWith("customers/")) return send(200, { user_id: UUID(1), telegram_id: 7000000001, username: "Ali_Rezaei_Very_Long_Username_32", created_at: new Date(now - 9e8).toISOString(), blocked: false, service_count: 1, assigned_admin_id: null, assigned_admin_username: null });
   const b2b = b2bRoute(state, path, url.searchParams, PROFILES[role].permissions);

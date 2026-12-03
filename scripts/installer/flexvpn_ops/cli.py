@@ -176,6 +176,8 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
                     "status": instance.status,
                     "commit": instance.commit,
                     "describe": instance.data.get("source", {}).get("describe"),
+                    "project_version": install.project_version(instance.app_dir),
+                    "manager_version": install.manager_version(),
                     "services": result.services,
                     "probes": [p.__dict__ for p in result.probes],
                     "maintenance": maintenance_state(compose),
@@ -192,8 +194,10 @@ def cmd_status(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             ("Instance status", instance.status),
             (
                 "Installed version",
-                f"{source.get('describe', '?')} (commit {instance.commit[:12]}, channel {source.get('channel', 'pinned')})",
+                f"{install.project_version(instance.app_dir)} - {source.get('describe', '?')} "
+                f"(commit {instance.commit[:12]}, channel {source.get('channel', 'pinned')})",
             ),
+            ("Manager version", install.manager_version()),
             ("Last known good", f"{str(good.get('commit', '-'))[:12]} at {good.get('at', '-')}"),
             ("Compose project", instance.project),
             ("Install directory", str(instance.base_dir)),
@@ -490,7 +494,7 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
             ]
         )
         ui.section("Private settings (instance.env)")
-        ui.table(sorted(config.redacted_env(values).items()))
+        ui.table(sorted(config.redacted_env(config.public_env(instance.env_file)).items()))
         ui.info("Origins and the owner are fixed by the first-install wizard and cannot be changed here.")
         return 0
     restart: tuple[str, ...] = ()
@@ -546,9 +550,6 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         elif action == "clear-backup-bot":
             values.update(FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN="", FLEXVPN_BACKUP_TELEGRAM_CHAT_ID="")
             restart = ("api", "worker")
-        elif action == "set-session-lifetime":
-            values["FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS"] = str(config.session_lifetime(args.seconds))
-            restart = ("api",)
         elif action == "provider-mutations":
             if args.state == "enable":
                 if not config.configured_slots(values) and not config.xui_configured(values):
@@ -581,6 +582,9 @@ def cmd_config(args: argparse.Namespace, ui: UI, runner: Runner, instance: Insta
         compose.run("config", "--quiet", timeout=120)
         # Releases before the ops service read the provider settings in the worker.
         restart = tuple(dict.fromkeys(n if compose.defines(n) else "worker" for n in restart))
+        if not instance.settings.get("start_bot", True):
+            # A bot the operator stopped stays stopped (e.g. while it runs on another server).
+            restart = tuple(name for name in restart if name != "bot")
         ui.info(f"Applying: recreate {', '.join(restart)}")
         compose.run("up", "-d", "--no-deps", "--wait", "--wait-timeout", "300", *restart, timeout=900)
         if action == "set-ports":
@@ -843,7 +847,8 @@ def _switch_bot(args: argparse.Namespace, ui: UI, compose: Compose, instance: In
 
 def cmd_provider(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instance) -> int:
     compose = Compose(instance, runner)
-    values = secrets_of(instance, ui)
+    secrets_of(instance, ui)  # redaction of command output
+    values = config.public_env(instance.env_file)
     ui.header("Provider connections (read-only)")
     origin = values.get("PASARGUARD_E2_TEST_PANEL_ORIGIN", "")
     origins = {}
@@ -1298,7 +1303,14 @@ def cmd_watch(args: argparse.Namespace, ui: UI, runner: Runner, instance: Instan
             return False
         return telegram.send_message(token, int(owner), text).ok
 
-    outcome = watch.run_once(instance, probes, send)
+    # Item 18: an update, restore or other manager operation stops containers on purpose; the
+    # check is skipped while it holds the instance lock, so no false alert reaches the owner.
+    try:
+        with instance.lock():
+            outcome = watch.run_once(instance, probes, send)
+    except manifest.ManifestError:
+        ui.info("Another manager operation is running; this health check is skipped.")
+        return 0
     for text in outcome.sent:
         ui.log(f"watch sent: {text}")
     if outcome.queued:
@@ -1461,17 +1473,11 @@ def menu(parser: argparse.ArgumentParser, ui: UI, runner: Runner, instance: Inst
                         ("show", "Show configuration (secrets hidden)"),
                         ("set-ports", "Change loopback ports"),
                         ("proxy-apply", "Re-apply reverse-proxy routes"),
-                        ("set-session-lifetime", "Payment session lifetime"),
                         ("set-backup-bot", "Set backup delivery bot"),
                         ("clear-backup-bot", "Remove backup delivery bot"),
                     ],
                 )
-                if action == "set-session-lifetime":
-                    seconds = ui.ask(
-                        "Seconds (60-900)", default="600", validate=lambda v: str(config.session_lifetime(v))
-                    )
-                    run("config", action, seconds)
-                elif action != "back":
+                if action != "back":
                     run("config", action)
             elif choice == "6":
                 action = _sub(
@@ -1693,8 +1699,6 @@ def build_parser() -> argparse.ArgumentParser:
     backup_bot = config_sub.add_parser("set-backup-bot")
     backup_bot.add_argument("--chat-id")
     config_sub.add_parser("clear-backup-bot")
-    lifetime = config_sub.add_parser("set-session-lifetime")
-    lifetime.add_argument("seconds")
     mutations = config_sub.add_parser("provider-mutations")
     mutations.add_argument("state", choices=("auto", "enable", "disable"))
     mutations.add_argument("--yes", action="store_true")

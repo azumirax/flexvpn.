@@ -235,3 +235,31 @@ def test_manifest_save_failure_restores_previous_bot(run, instance, monkeypatch,
     assert ("previous bot is restored" in output) is rollback_ok
     if not rollback_ok:
         assert "could not be restored" in output
+
+
+def test_changing_panel_settings_keeps_a_stopped_bot_stopped(instance, monkeypatch) -> None:
+    """Pre-sale review: `flexvpn service stop bot` is respected by `config set-*/clear-*` (two
+    programs polling one token conflict, e.g. while the bot runs on another server)."""
+    calls: list[tuple[str, ...]] = []
+
+    class Recording:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def run(self, *args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        def defines(self, name):
+            return True
+
+    monkeypatch.setattr(cli, "Compose", Recording)
+    monkeypatch.setattr(cli, "secrets_of", lambda instance, ui: {})
+    monkeypatch.setattr(cli.config, "write_env", lambda *a, **k: None)
+    monkeypatch.setattr(cli.install, "write_override", lambda *a, **k: None)
+    instance.settings["start_bot"] = False
+    instance.save()
+    args = argparse.Namespace(config_action="clear-xui")
+    assert cli.cmd_config(args, UI(stream=io.StringIO()), SimpleNamespace(), instance) == 0
+    up = next(call for call in calls if call[0] == "up")
+    assert "bot" not in up and "worker" in up

@@ -31,7 +31,7 @@ import Workboard from "../components/pages/workboard";
 import { Sections, useSection } from "../components/sections";
 
 const SIGNAL_ICONS: Record<string, Glyph> = {
-  payment_reviews_pending: "payments", refunds_pending_review: "refund", refunds_payout_pending: "bank",
+  payment_reviews_pending: "payments",
   fulfillment_manual_review: "orders", fulfillment_delayed: "clock", services_error: "services",
   provider_operations_uncertain: "providers", sms_unprocessed: "sms",
 };

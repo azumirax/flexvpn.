@@ -235,7 +235,7 @@ def screens() -> dict[str, str]:
     view = DashboardView(stats, False, False, topup_enabled=True, brand=BRAND)
     admin = DashboardView(stats, False, True, True, "https://admin.example.test", True, BRAND)
     out: dict[str, str] = {}
-    caption = home_caption(view, {"dashboard_title": "داشبورد", "welcome": ""}, first=False)
+    caption = home_caption(view)
     out["home"] = _bubble(
         text=caption,
         image=render_png(stats, BRAND),

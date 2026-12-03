@@ -11,19 +11,13 @@ import { EmptyLine, Facts, Fig, Ledger, Pill, Region, Row, Segmented } from "../
 import { ResetPanel } from "../../../components/reset-panel";
 import { useAdmin } from "../../../components/session";
 import { useToast } from "../../../components/toast";
-import { ConfirmDialog, CopyValue, Field, HelpTip, LoadGate, Notice } from "../../../components/ui";
+import { ConfirmDialog, CopyValue, Field, LoadGate, Notice } from "../../../components/ui";
 import type { Customer } from "../../../lib/customers";
-import { ORDER_KIND, ORDER_STATUS, orderTone, REFUND_STATES, refundTone } from "../../../lib/finance";
+import { ORDER_KIND, ORDER_STATUS, orderTone } from "../../../lib/finance";
 import { dateTime, label, SERVICE_KINDS, SERVICE_STATES, telegramLabel } from "../../../lib/format";
 import { stateTone } from "../../../lib/services";
 import { CATEGORIES, ticketsPath, EMPTY_FILTERS, type TicketPage } from "../../../lib/support";
 
-interface AdminItem {
-  id: string;
-  username: string | null;
-  telegram_id: number;
-  is_active: boolean;
-}
 interface ServiceRow {
   id: string;
   label: string | null;
@@ -35,7 +29,6 @@ interface ServiceRow {
 interface OrderRow { id: string; kind: string; status: string; product_name: string; service_amount_rial: number; created_at: string; gift: boolean }
 interface Balance { available_rial: number; held_rial: number }
 interface Wallet { cash: Balance; promotional: Balance }
-interface RefundRow { id: string; state: string; created_at: string; cash_rial: number; bank_rial: number }
 interface ResellerView { reseller_active: boolean }
 
 function BlockControl({ customer, onDone }: { customer: Customer; onDone: () => void }) {
@@ -87,61 +80,7 @@ function BlockControl({ customer, onDone }: { customer: Customer; onDone: () => 
   );
 }
 
-function AssignmentControl({ customer, onDone }: { customer: Customer; onDone: () => void }) {
-  const action = useAction();
-  const admins = useLoad<{ items: AdminItem[] }>("/api/admin/admins?page_size=50");
-  const [open, setOpen] = useState(false);
-  const [choice, setChoice] = useState(customer.assigned_admin_id ?? "");
-  const chosen = admins.data?.items.find((admin) => admin.id === choice);
-  const submit = async () => {
-    const result = await action.run("POST", `/api/admin/customers/${customer.user_id}/assignment`, {
-      admin_id: choice || null,
-      expected_admin_id: customer.assigned_admin_id,
-    });
-    if (result.ok) {
-      setOpen(false);
-      onDone();
-    }
-  };
-  return (
-    <>
-      <button type="button" className="btn ghost sm" onClick={() => setOpen(true)}>
-        ارجاع به ادمین
-      </button>
-      {open ? (
-        <ConfirmDialog
-          title="ارجاع کاربر به ادمین"
-          summary={
-            choice
-              ? `این کاربر فقط برای ${chosen?.username ? `@${chosen.username}` : "ادمین انتخاب‌شده"} (با دسترسی محدود) قابل مشاهده می‌شود.`
-              : "ارجاع این کاربر برداشته می‌شود و فقط ادمین‌های با دسترسی کامل او را می‌بینند."
-          }
-          confirmLabel="ثبت ارجاع"
-          busy={action.busy}
-          error={action.error}
-          onConfirm={() => void submit()}
-          onCancel={() => {
-            setOpen(false);
-            action.clear();
-          }}
-        >
-          <Field label="ادمین">
-            <select value={choice} onChange={(event) => setChoice(event.target.value)}>
-              <option value="">بدون ارجاع</option>
-              {admins.data?.items.filter((admin) => admin.is_active).map((admin) => (
-                <option key={admin.id} value={admin.id}>
-                  {telegramLabel(admin.username, admin.telegram_id)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </ConfirmDialog>
-      ) : null}
-    </>
-  );
-}
-
-type Tab = "overview" | "services" | "orders" | "wallet" | "refunds" | "tickets" | "tests";
+type Tab = "overview" | "services" | "orders" | "wallet" | "tickets" | "tests";
 
 function Section({ title, href, more, children }: { title: string; href?: string; more?: string; children: ReactNode }) {
   return (
@@ -166,12 +105,10 @@ export default function CustomerDetail() {
   const toast = useToast();
   const { status, data, reload } = useLoad<Customer>(`/api/admin/customers/${id}`);
   const can = (code: string) => profile.is_owner || profile.permissions.includes(code);
-  const globalManage = profile.is_owner || profile.scopes?.["users.manage"] === "global";
   const [tab, setTab] = useState<Tab>("overview");
   const services = useLoad<Paged<ServiceRow>>(can("subscriptions.read") ? `/api/admin/services?user_id=${id}&page_size=10` : null);
   const orders = useLoad<Paged<OrderRow>>(can("orders.read") ? `/api/admin/orders?user_id=${id}&page_size=10` : null);
   const wallet = useLoad<Wallet>(can("wallet_admin.read") ? `/api/admin/wallets/${id}` : null);
-  const refunds = useLoad<RefundRow[]>(can("refunds.read") ? `/api/admin/refunds?user_id=${id}&limit=10` : null);
   const tickets = useLoad<TicketPage>(can("support_tickets.read") ? ticketsPath({ ...EMPTY_FILTERS, queue: "all" }, id) : null);
   const reseller = useLoad<ResellerView>(can("resellers.read") && data ? `/api/admin/resellers/resolve?telegram_id=${data.telegram_id}` : null);
 
@@ -180,7 +117,6 @@ export default function CustomerDetail() {
     ["services", "سرویس‌ها", can("subscriptions.read")],
     ["orders", "سفارش‌ها", can("orders.read")],
     ["wallet", "کیف پول", can("wallet_admin.read")],
-    ["refunds", "بازپرداخت", can("refunds.read")],
     ["tickets", "تیکت‌ها", can("support_tickets.read")],
     ["tests", "تست رایگان", can("trials.read")],
   ] as const).filter(([, , visible]) => visible);
@@ -192,7 +128,6 @@ export default function CustomerDetail() {
   const actions = data ? (
     <div className="actionstrip" role="group" aria-label="اقدامات مشتری">
       {can("users.block") ? <BlockControl customer={data} onDone={done} /> : null}
-      {globalManage && can("users.manage") ? <AssignmentControl customer={data} onDone={done} /> : null}
       {can("subscriptions.manage") ? <Link className="btn ghost sm" href="/services/new">ساخت سرویس رایگان</Link> : null}
       {can("wallet_admin.read") ? <Link className="btn ghost sm" href={`/wallets/${data.user_id}`}>مدیریت کیف پول</Link> : null}
       {can("resellers.read") ? <Link className="btn ghost sm" href="/resellers">وضعیت نمایندگی</Link> : null}
@@ -203,7 +138,7 @@ export default function CustomerDetail() {
       ) : null}
     </div>
   ) : null;
-  const hasActions = Boolean(data && (can("users.block") || (globalManage && can("users.manage")) || can("subscriptions.manage") || can("wallet_admin.read") || can("resellers.read") || can("gifts.read") || Boolean(tickets.data?.items.some((ticket) => ticket.status === "open"))));
+  const hasActions = Boolean(data && (can("users.block") || can("subscriptions.manage") || can("wallet_admin.read") || can("resellers.read") || can("gifts.read") || Boolean(tickets.data?.items.some((ticket) => ticket.status === "open"))));
 
   const serviceList = (limit?: number) => (
     <>
@@ -247,7 +182,6 @@ export default function CustomerDetail() {
     </>
   );
 
-  const assigned = data?.assigned_admin_id ? (data.assigned_admin_username ? <bdi dir="ltr">@{data.assigned_admin_username}</bdi> : "یک ادمین") : "بدون ارجاع";
   return (
     <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
       {data ? (
@@ -259,7 +193,6 @@ export default function CustomerDetail() {
               <div className="idband-pills">
                 {data.blocked ? <Pill tone="bad">مسدود</Pill> : <Pill tone="good">فعال</Pill>}
                 {reseller.data?.reseller_active ? <Pill tone="info">نماینده</Pill> : null}
-                {data.assigned_admin_id ? <Pill>ارجاع به {assigned}</Pill> : null}
               </div>
             </div>
           </header>
@@ -281,11 +214,6 @@ export default function CustomerDetail() {
                   orders.data ? ["سفارش‌ها", <Fig key="o">{orders.data.total.toLocaleString("fa-IR-u-nu-latn")}</Fig>] : null,
                 ]}
               />
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                ارجاع{" "}
-                <HelpTip title="ارجاع" text="ادمین محدود فقط کاربرانی را می‌بیند که به او ارجاع شده‌اند؛ کاربران بدون ارجاع فقط برای ادمین‌های با دسترسی کامل قابل مشاهده‌اند." />
-                : {assigned}
-              </p>
             </aside>
 
             <div className="profile-body">
@@ -315,26 +243,6 @@ export default function CustomerDetail() {
                       <div className="balance"><span>هدیهٔ قابل‌استفاده</span><strong><Money rial={wallet.data.promotional.available_rial} /></strong></div>
                       <div className="balance"><span>هدیهٔ رزروشده</span><strong><Money rial={wallet.data.promotional.held_rial} /></strong></div>
                     </div>
-                  ) : null}
-                </Section>
-              ) : null}
-              {tab === "refunds" ? (
-                <Section title="بازپرداخت‌ها">
-                  <Loading status={refunds.status} />
-                  {refunds.data && refunds.data.length === 0 ? <EmptyLine glyph="dot">درخواست بازپرداختی ندارد.</EmptyLine> : null}
-                  {refunds.data?.length ? (
-                    <Ledger label="بازپرداخت‌ها">
-                      {refunds.data.map((refund) => (
-                        <Row
-                          key={refund.id}
-                          href={`/refunds/${refund.id}`}
-                          lead={<Icon name="refund" size={18} />}
-                          title={dateTime(refund.created_at)}
-                          sub={<>نقدی <Money rial={refund.cash_rial} /> · بانکی <Money rial={refund.bank_rial} /></>}
-                          status={<Pill tone={refundTone(refund.state)}>{label(REFUND_STATES, refund.state)}</Pill>}
-                        />
-                      ))}
-                    </Ledger>
                   ) : null}
                 </Section>
               ) : null}

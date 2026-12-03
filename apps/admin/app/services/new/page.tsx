@@ -6,7 +6,6 @@ import { BackLink } from "../../../components/finance";
 import { useAction, useLoad } from "../../../components/hooks";
 import { useLayers } from "../../../components/layers";
 import { useUnsavedGuard } from "../../../components/studio";
-import { useAdmin } from "../../../components/session";
 import { Badge, Field, HelpTip, LoadGate, Notice, StateCard } from "../../../components/ui";
 import { telegramIdValue, type Customer } from "../../../lib/customers";
 import { isStale, telegramLabel } from "../../../lib/format";
@@ -28,7 +27,6 @@ interface Option {
 
 export default function NewService() {
   const layers = useLayers();
-  const { profile } = useAdmin();
   const lookup = useAction();
   const create = useAction();
   const options = useLoad<Option[]>("/api/admin/manual-service/options");
@@ -38,7 +36,6 @@ export default function NewService() {
   const [productId, setProductId] = useState("");
   const chosen = options.data?.find((option) => option.product_id === productId);
   const digits = normalizeDigits(telegram);
-  const scoped = profile.scopes?.["subscriptions.manage"] === "own";
 
   const resolve = async () => {
     setCustomer(null);
@@ -85,8 +82,7 @@ export default function NewService() {
           </form>
           {missing ? (
             <Notice tone="warn">
-              کاربری با این شناسه پیدا نشد. از او بخواهید ابتدا ربات فروشگاه را در تلگرام استارت کند، سپس دوباره تلاش کنید
-              {scoped ? "؛ یا کاربر به شما ارجاع داده نشده است." : "."}
+              کاربری با این شناسه پیدا نشد. از او بخواهید ابتدا ربات فروشگاه را در تلگرام استارت کند، سپس دوباره تلاش کنید.
             </Notice>
           ) : null}
           {lookup.error ? <Notice>{lookup.error}</Notice> : null}

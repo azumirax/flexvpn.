@@ -28,8 +28,8 @@ const ALL = [
   "pricing.read", "pricing.manage", "inventory.read", "inventory.manage", "providers.read", "providers.manage", "trials.read",
   "trials.manage", "admins.read", "admins.manage", "roles.read", "roles.manage", "audit.read", "orders.read", "resellers.read",
   "resellers.manage", "payment_review.read", "payment_review.accept", "payment_review.reject", "payment_review.cash_credit",
-  "sms.read", "sms.manage", "parsers.manage", "payments.manage", "wallet_admin.read", "wallet_admin.adjust", "refunds.read",
-  "refunds.review", "refunds.payout", "refunds.policy.manage", "discounts.read", "discounts.manage", "promotional.read",
+  "sms.read", "sms.manage", "parsers.manage", "payments.manage", "wallet_admin.read", "wallet_admin.adjust",
+  "discounts.read", "discounts.manage", "promotional.read",
   "promotional.grant", "referral.read", "referral.manage", "auto_renew.read", "auto_renew.manage", ...B2B_PERMISSIONS,
   "bot_appearance.manage", "gifts.read", "channels.manage", "guides.manage", "subscriptions.manual_free", "business_dashboard.read", "reports.export",
   "backups.read", "backups.manage", "backups.restore", "maintenance.manage", "content.manage", "wallet_settings.manage", "branding.manage",
@@ -45,7 +45,7 @@ const PROFILES = {
   rolemgr: { username: "role_manager", is_owner: false, permissions: ["roles.read", "roles.manage", "users.read"], scopes: { "users.read": "own" }, session_expires_at: iso(-600) },
   // Service desk: services without provider access (G12 visibility check).
   desk: { username: "service_desk", is_owner: false, permissions: ["users.read", "subscriptions.read"], scopes: {}, session_expires_at: iso(-600) },
-  viewer: { username: "read_only_admin", is_owner: false, permissions: ["users.read", "wallet_admin.read", "promotional.read", "trials.read", "gifts.read", "notification_settings.read", "refunds.read", "providers.read", "content.manage"], scopes: {}, session_expires_at: iso(-600) },
+  viewer: { username: "read_only_admin", is_owner: false, permissions: ["users.read", "wallet_admin.read", "promotional.read", "trials.read", "gifts.read", "notification_settings.read", "providers.read", "content.manage"], scopes: {}, session_expires_at: iso(-600) },
 };
 const credentialFor = (role) => `fvas_${`${role}-`.padEnd(43, "0")}`;
 const roleOf = (cookie) => {
@@ -59,7 +59,6 @@ const overview = (role) => {
   const p = PROFILES[role].permissions;
   const signals = [];
   if (p.includes("payment_review.read")) signals.push({ key: "payment_reviews_pending", count: 3, capped: false, oldest_at: iso(95) });
-  if (p.includes("refunds.read")) signals.push({ key: "refunds_pending_review", count: 1, capped: false, oldest_at: iso(20) }, { key: "refunds_payout_pending", count: 0, capped: false, oldest_at: null });
   if (p.includes("orders.read")) signals.push({ key: "fulfillment_manual_review", count: 1, capped: false, oldest_at: iso(40) }, { key: "fulfillment_delayed", count: 0, capped: false, oldest_at: null });
   if (p.includes("subscriptions.read")) signals.push({ key: "services_error", count: 2, capped: false, oldest_at: iso(300) });
   if (p.includes("providers.read")) signals.push({ key: "provider_operations_uncertain", count: 0, capped: false, oldest_at: null });
@@ -73,7 +72,7 @@ const overview = (role) => {
     outbox: PROFILES[role].is_owner ? { pending: { key: "outbox_pending", count: 4, capped: false, oldest_at: iso(1) }, failed: { key: "outbox_failed", count: 0, capped: false, oldest_at: null } } : null,
   };
 };
-const CUSTOMER = { ...customer(1, "Ali_Rezaei_Very_Long_Username_32"), created_at: iso(9000), blocked: false, service_count: 2, assigned_admin_id: UUID(900), assigned_admin_username: "support_agent" };
+const CUSTOMER = { ...customer(1, "Ali_Rezaei_Very_Long_Username_32"), created_at: iso(9000), blocked: false, service_count: 2 };
 const ORDERS = [
   { id: UUID(11), kind: "purchase", gift: false, status: "reserved", purchaser: customer(1, "Ali_Rezaei_Very_Long_Username_32"), product_name: "پلن طلایی ۳۰ روزه — ۱۰۰ گیگابایت (ویژهٔ تست طولانی نام)", selling_price_rial: 2_500_000, price_policy: "list_price", discount_amount_rial: 0, service_amount_rial: 2_500_000, created_at: iso(30), latest_attempt_status: "evidence_submitted", settled: false, fulfillment_state: null, fulfillment_problem_at: null },
   { id: UUID(12), kind: "renewal", gift: true, status: "paid", purchaser: customer(2, null), product_name: "Silver 60d", selling_price_rial: 1_200_000, price_policy: "reseller_price", discount_amount_rial: 0, service_amount_rial: 1_100_000, created_at: iso(300), latest_attempt_status: "accepted", settled: true, fulfillment_state: "manual_review", fulfillment_problem_at: iso(40) },
@@ -123,7 +122,6 @@ const gateRoute = (path, q) => {
   if (path === "test-grants") return [{ id: UUID(610), user_id: UUID(1), offer_id: UUID(85), version_id: UUID(86), profile_id: UUID(80), provider_connection_id: UUID(81), provider_group_id: UUID(82), traffic_bytes: 500e6, duration_seconds: 3600, policy: {}, source_id: UUID(611), reset_generation: 1, created_at: iso(5000) }, { id: UUID(612), user_id: UUID(1), offer_id: UUID(85), version_id: UUID(86), profile_id: UUID(80), provider_connection_id: UUID(81), provider_group_id: UUID(82), traffic_bytes: 500e6, duration_seconds: 3600, policy: {}, source_id: UUID(613), reset_generation: 0, created_at: iso(9000) }];
   if (/^test-offer-resets\//.test(path)) return [{ id: UUID(614), user_id: UUID(1), offer_id: UUID(85), actor_admin_id: UUID(900), reason: "درخواست پشتیبانی برای تست دوباره", created_at: iso(6000) }];
   if (path === "assets" && q?.get("include_archived")) return [...(B3[`assets?purpose=${q.get("purpose")}`] ?? []), { id: UUID(620), purpose: q.get("purpose"), label: "بنر قدیمی تابستان", content_type: "image/png", width: 960, height: 320, byte_size: 2000, created_at: iso(9e5), archived: true }];
-  if (/^refunds\/[^/]+\/receipts$/.test(path)) return [UUID(33)];
   if (/^providers\/operations\/[^/]+\/history$/.test(path)) return [{ id: UUID(630), operation_id: UUID(87), status: "pending", evidence_ref: null, error_code: null, created_at: iso(41) }, { id: UUID(631), operation_id: UUID(87), status: "running", evidence_ref: null, error_code: null, created_at: iso(40) }, { id: UUID(632), operation_id: UUID(87), status: "uncertain", evidence_ref: null, error_code: "provider.timeout", created_at: iso(39) }];
   if (path === "gifts") return [GIFT, { ...GIFT, order_id: UUID(14), fulfillment_status: "manual_review", amount_rial: 500_000, recipient: { telegram_id: 7_000_000_003, username: null }, confirmed_at: iso(80), subscription_id: null }];
   if (/^gifts\/[^/]+$/.test(path)) return GIFT;
@@ -160,7 +158,7 @@ const routes = (role, url) => {
     if (/پلن/.test(text) && PROFILES[role].permissions.includes("catalog.read")) hits.push({ kind: "product", id: UUID(40), title: "پلن طلایی ۳۰ روزه", subtitle: "ویژه", status: "available", parent_id: UUID(39) });
     return { query: text, interpreted_as: /^\d+$/.test(text) ? "telegram_id" : "text", hits };
   }
-  if (path === "customers") return page([CUSTOMER, { ...CUSTOMER, ...customer(2, null), blocked: true, assigned_admin_id: null, assigned_admin_username: null }]);
+  if (path === "customers") return page([CUSTOMER, { ...CUSTOMER, ...customer(2, null), blocked: true }]);
   if (path.startsWith("customers/")) return CUSTOMER;
   if (path === "orders") {
     observedQueries.push(url.search);
@@ -169,12 +167,11 @@ const routes = (role, url) => {
   }
   if (path.startsWith("orders/")) return ORDER_DETAIL;
   if (path === "services") return page(q.get("state") ? SERVICES.filter((s) => s.state === q.get("state")) : SERVICES);
-  if (path.startsWith("services/")) return { ...SERVICES[0], provider_name: "PasarGuard-DE", group_name: "Germany — Frankfurt (پیش‌فرض)", duration_days: 30, duration_seconds: 2_592_000, sync_status: "fresh", last_synced_at: iso(5), remaining_bytes: 40e9, usage_observed_at: iso(5), can_disable: true, can_enable: false };
+  if (path.startsWith("services/")) return { ...SERVICES[0], provider_name: "PasarGuard-DE", group_name: "Germany — Frankfurt (پیش‌فرض)", duration_days: 30, duration_seconds: 2_592_000, sync_status: "fresh", last_synced_at: iso(5), remaining_bytes: 40e9, usage_observed_at: iso(5), can_disable: true, can_enable: false, history: [{ kind: "activated", label: "اولین اتصال", at: iso(60) }, { kind: "paid", label: "پرداخت", at: iso(90) }] };
   if (path === "payments/reviews") return page(q.get("state") === "decided" ? [] : REVIEW_LIST);
   if (path.startsWith("payments/reviews/")) return REVIEW;
   if (path.startsWith("wallets/") && path !== "wallets/resolve") return { customer: customer(1, "Ali_Rezaei_Very_Long_Username_32"), cash: { posted_rial: 5_000_000, held_rial: 0, available_rial: 5_000_000 }, promotional: { posted_rial: 120_000, held_rial: 20_000, available_rial: 100_000 }, holds: [], events: [] };
   if (path === "wallets") return [{ user_id: UUID(1), cash_rial: 5_000_000, promotional_rial: 120_000, cash_held_rial: 0, promotional_held_rial: 20_000, customer: customer(1, "Ali_Rezaei_Very_Long_Username_32") }];
-  if (path === "refunds") return [{ id: UUID(51), order_id: UUID(12), state: "PENDING_REVIEW", category: "ORDINARY", cash_rial: 1_100_000, promo_rial: 0, bank_rial: 0, created_at: iso(20), claimed_card_masked: null }];
   if (path === "resellers/resolve") return { user_id: UUID(1), telegram_id: 7_000_000_001, username: "Ali", customer_active: true, reseller_active: true, revision: 2, updated_at: iso(100) };
   if (path === "resellers") return page([{ user_id: UUID(1), telegram_id: 7_000_000_001, username: "Ali_Rezaei_Very_Long_Username_32", customer_active: true, reseller_active: true, revision: 2, updated_at: iso(100) }]);
   if (path === "reseller-prices") return page([{ product_id: UUID(40), product_name: "پلن طلایی ۳۰ روزه", category_name: "ویژه", selectable: true, version_id: UUID(41), version_number: 3, traffic_bytes: 100e9, duration_days: 30, list_price_rial: 2_500_000, reseller: { id: UUID(42), revision: 1, price_rial: 2_000_000, list_price_rial: 2_500_000, is_current: true, created_at: iso(100) } }]);
@@ -182,7 +179,6 @@ const routes = (role, url) => {
   if (path === "finance/journal") return page([{ id: UUID(62), description: "تسویهٔ سفارش", business_reference: "order:12", correction_kind: null, posted_at: iso(290), amount_rial: 1_100_000 }]);
   if (path === "admins") return page([{ id: UUID(900), username: "support_agent", telegram_id: 123456789, is_active: true, is_owner: false, roles: [{ id: UUID(950), name: "پشتیبانی" }] }, { id: UUID(901), username: "flex_owner_with_a_long_name", telegram_id: 100000001, is_active: true, is_owner: true, roles: [{ id: UUID(951), name: "owner" }] }]);
   if (path === "payments/policy") return { id: UUID(70), created_at: iso(5000), window_seconds: 1800, sms_grace_seconds: 300, late_window_seconds: 3600, initial_uplift_toman: 1, step_toman: 1, max_uplift_toman: 999, receipt_max_bytes: 5_000_000, receipt_content_types: ["image/jpeg", "image/png"] };
-  if (path === "refunds/policy") return { id: UUID(71), enabled: false, time_seconds: 86400, traffic_bytes: 200_000_000, policy_text: "" };
   if (path === "customer-controls/referral-rate") return { id: null, rate_bps: 500 };
   if (path === "payments/sms-policy") return { id: null, verification_mode: "MANUAL", replay_seconds: 600, heartbeat_stale_seconds: 300, heartbeat_offline_seconds: 900, drift_min_samples: 20, drift_unknown_percent: 30, drift_window_seconds: 3600, unmatched_min_rial: 100000, unmatched_max_rial: 100000000, recent_attempt_seconds: 3600 };
   if (path === "manual-service/options") return [{ product_id: UUID(40), plan_name: "پلن طلایی", category_name: "ویژه", traffic_bytes: 100e9, duration_days: 30, profile_id: UUID(80), profile_label: "Default", group_name: "DE-1", group_verified_at: iso(60), stock_limited: false, stock_available: 0 }];
@@ -191,7 +187,6 @@ const routes = (role, url) => {
   // Secondary pages (synthetic shapes matching the page interfaces).
   if (/^subscriptions\/[^/]+\/history$/.test(path)) return [{ id: UUID(201), state: "on_hold", effective_at: iso(1000) }, { id: UUID(202), state: "active", effective_at: iso(900) }];
   if (path.startsWith("finance/journal/")) return { id: UUID(62), description: "تسویهٔ سفارش پلن طلایی", business_reference: `order:${UUID(12)}`, status: "posted", correction_kind: null, posted_at: iso(290), lines: [{ side: "debit", amount_rial: 1_100_000, account_code: "1100", account_name: "بانک — کارت مقصد", classification: "asset" }, { side: "credit", amount_rial: 1_100_000, account_code: "4100", account_name: "درآمد فروش سرویس", classification: "revenue" }] };
-  if (path.startsWith("refunds/") && path !== "refunds/policy") return { id: UUID(51), order_id: UUID(12), user_id: UUID(2), subscription_id: UUID(21), state: "PENDING_REVIEW", category: "ORDINARY", cash_rial: 1_100_000, promo_rial: 0, bank_rial: 0, created_at: iso(20), decided_at: null, rejection_reason: null, claimed_card_masked: null, eligibility: { eligible: true, reason: "ELIGIBLE", evaluated_at: iso(20), settled_at: iso(290), time_seconds: 86400, traffic_limit_bytes: 200_000_000, consumed_bytes: 1_000_000, subscription_state: "active" }, list_price_rial: 1_200_000, discount_rial: 0, effects: [{ kind: "cash", amount_rial: 1_100_000, journal_entry_id: null }], audit: [{ action: "refund.requested", created_at: iso(20) }], payout: null };
   if (path === "payments/sms") return page([{ id: UUID(301), device_label: "گوشی پیامک ۱", sender: "+98-BANK-MELLAT", is_test: false, mode: "SMS_ASSISTED", device_received_at: iso(3), ingested_at: iso(3), category: "CREDIT", amount_rial: 2_500_070, outcome: "REVIEW", reasons: ["AMOUNT_MISMATCH"] }]);
   if (path.startsWith("payments/sms/")) return { event_id: UUID(301), is_test: false, mode: "SMS_ASSISTED", sender: "+98-BANK-MELLAT", device_received_at: iso(3), ingested_at: iso(3), signature_at: iso(3), parser: { parser_key: "mellat", parser_version: 2, category: "CREDIT", amount_rial: 2_500_070 }, candidates: [UUID(32)], outcome: "REVIEW", reasons: ["AMOUNT_MISMATCH"] };
   if (path === "payments/devices") return [{ id: UUID(310), label: "گوشی پیامک ۱", external_id: "android-device-001", health: "ONLINE", last_heartbeat: iso(1), last_sms: iso(3), last_app_start: iso(600), destinations: [{ destination_id: UUID(321), sim_number: 1, bank_id: UUID(320), effective_mode: "MANUAL" }] }];
@@ -250,7 +245,7 @@ const backend = http.createServer((request, response) => {
     response.writeHead(401, { "content-type": "application/json" }).end('{"detail":"unauthenticated"}');
     return;
   }
-  const overviewCodes = ["payment_review.read", "refunds.read", "orders.read", "subscriptions.read", "providers.read", "sms.read"];
+  const overviewCodes = ["payment_review.read", "orders.read", "subscriptions.read", "providers.read", "sms.read"];
   if (url.pathname === "/admin/operations/overview" && !PROFILES[role].is_owner && !PROFILES[role].permissions.some((c) => overviewCodes.includes(c))) {
     observedForbidden.push(role);
     response.writeHead(403, { "content-type": "application/json" }).end('{"detail":"forbidden"}');
@@ -285,7 +280,7 @@ const backend = http.createServer((request, response) => {
     });
     return;
   }
-  if (url.pathname.endsWith("/attachment") || /\/assets\/[^/]+\/content$/.test(url.pathname) || (/\/receipts\/[^/]+$/.test(url.pathname) && !/\/refunds\/[^/]+\/receipts$/.test(url.pathname))) {
+  if (url.pathname.endsWith("/attachment") || /\/assets\/[^/]+\/content$/.test(url.pathname) || (/\/receipts\/[^/]+$/.test(url.pathname))) {
     if (RECEIPT && /\/receipts\//.test(url.pathname)) { response.writeHead(200, { "content-type": "image/png", "content-length": String(RECEIPT.length) }).end(RECEIPT); return; }
     response.writeHead(200, { "content-type": "image/png", "content-length": String(PNG.length) }).end(PNG);
     return;
@@ -383,7 +378,7 @@ export const ALL_ROUTES = [
   "/support", `/support/${UUID(700)}`, "/broadcasts", `/broadcasts/${UUID(800)}`, "/notifications", "/notifications/payment_confirmed", "/support-settings",
   "/catalog", `/catalog/products/${UUID(40)}`, "/inventory", `/inventory/${UUID(40)}`, "/providers", "/test-offers", `/test-offers/${UUID(85)}`,
   "/banks", "/sms", `/sms/${UUID(301)}`, "/unmatched-credits", "/wallets", `/wallets/${UUID(1)}`, "/wallet-activity", "/wallet-settings",
-  "/finance", `/finance/journal/${UUID(62)}`, "/refunds", `/refunds/${UUID(51)}`, "/promotions", "/referrals", "/resellers", "/finance-settings",
+  "/finance", `/finance/journal/${UUID(62)}`, "/promotions", "/referrals", "/resellers", "/finance-settings",
   "/settings", "/bot-settings", "/channels", "/guides", "/content", "/branding", "/emoji", "/bank-icons",
   "/gifts", `/gifts/${UUID(12)}`,
   "/backups", "/admins", `/admins/${UUID(900)}`, "/admins/new", "/roles", `/roles/${UUID(950)}`, "/roles/new", "/audit", "/profile",

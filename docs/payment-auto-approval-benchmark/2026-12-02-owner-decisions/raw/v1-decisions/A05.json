@@ -1,0 +1,56 @@
+{
+ "id": "A05",
+ "group": "decision",
+ "title": "no SMS: independently verified manual acceptance",
+ "fixture_version": "2026-10-20.1",
+ "policy": "wide",
+ "quotes": {
+  "X": {
+   "ok": true,
+   "at": 10,
+   "amount": 500341,
+   "uplift": 340,
+   "base": 500001,
+   "destination": "f7deb85d-c4de-405b-a699-8dfabb83ae70",
+   "deadline": 910.0
+  }
+ },
+ "transfers": {},
+ "decisions": {
+  "accept-X": "ok"
+ },
+ "policy_results": {},
+ "errors": [],
+ "receipts": {
+  "X": "ok"
+ },
+ "claims": {},
+ "ticks": 2,
+ "reevaluate": {
+  "X": {
+   "processed": true,
+   "ms": 13.7,
+   "statements": 22
+  }
+ },
+ "stuck_jobs": 0,
+ "reviews": {
+  "X": {
+   "decision": "ACCEPT",
+   "reasons": []
+  }
+ },
+ "settlements": {
+  "X": 1
+ },
+ "integrity": {
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "held_rows_past_deadline": 0,
+  "inventory_oversold": 0
+ }
+}

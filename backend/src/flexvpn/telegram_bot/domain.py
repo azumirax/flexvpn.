@@ -1056,6 +1056,12 @@ class BotDomain(OperationsMixin, AdminQuickMixin, WalletMixin):
             if funding.mode != mode.value or frozen != plan:
                 raise FundingAlreadyChosen(order_id, payable=order.status == "reserved")
 
+    def cancel_payment(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> None:
+        """«انصراف از پرداخت»: closes the unpaid order (wallet hold, stock, discount share and
+        the payment page); refused while a receipt waits for review (ReceiptUnderReview)."""
+        with Session(self.engine) as session, session.begin():
+            orders.close_order(session, actor, order_id, key=f"bot.cancel.{order_id}")
+
     def payment_status(self, actor: VerifiedCustomerPrincipal, order_id: UUID) -> str:
         with Session(self.engine) as session:
             view = orders.read_order(session, actor, order_id)

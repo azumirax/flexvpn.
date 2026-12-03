@@ -44,7 +44,7 @@ countdown, receipt upload, review status, late-payment path and support hand-off
 wallet or service dashboard, by design.
 
 **Flex OS (Admin)** — Telegram Mini App sign-in, fine-grained roles, payment review queue,
-SMS-assisted matching (Android SMS gateway), refunds, catalog, inventory, PasarGuard provider,
+SMS-assisted matching (Android SMS gateway), catalog, inventory, PasarGuard provider,
 customers, support inbox, broadcasts, reports with net profit, content, emoji and backups.
 
 **Money and safety** — integer rial accounting with an immutable, balanced ledger;
@@ -167,7 +167,7 @@ Report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
 
 ```sh
 docker compose up -d --build --wait db redis api worker admin payment   # local stack
-cd backend && uv sync --frozen && uv run pytest -q tests/test_refunds.py  # related backend tests
+cd backend && uv sync --frozen && uv run pytest -q tests/test_sms_settlement.py  # related backend tests
 npm ci && npm run lint && npm run typecheck && npm run build              # web apps
 python3 -m pytest -q scripts/installer/tests                             # server tools
 ```

@@ -371,7 +371,7 @@ sudo flexvpn provider --check-connection
 | شروع / توقف / راه‌اندازی دوباره | `sudo flexvpn restart api` (بدون نام = همهٔ سرویس‌های همین نمونه؛ اثر قطعی پیش از اجرا توضیح داده می‌شود) |
 | گزارش‌ها (رمزها، توکن‌ها و شماره‌کارت‌ها پوشانده می‌شوند) | `sudo flexvpn logs bot --tail 200`، `--follow`، `--errors`، `--since 1h`، `logs proxy` |
 | عیب‌یابی و تداخل‌ها | `sudo flexvpn doctor` (`--json`، `--telegram`) |
-| پیکربندی | `sudo flexvpn config show`، `set-ports`، `proxy-apply`، `set-session-lifetime 600`، `set-backup-bot` |
+| پیکربندی | `sudo flexvpn config show`، `set-ports`، `proxy-apply`، `set-backup-bot` |
 | ربات و مالک | `sudo flexvpn bot status`، `check`، `test-message`، `open`، `close`، `rotate-token`، `switch-bot` |
 | سرویس‌دهنده | `sudo flexvpn provider` |
 | سلامت پرداخت و پیامک (فقط شمارش) | `sudo flexvpn payments` |

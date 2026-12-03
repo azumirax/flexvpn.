@@ -158,6 +158,8 @@ def test_ineligible_discount_replace_remove_without_corruption(engine, data, pha
 
 @pytest.mark.parametrize("rule", ["total", "personal", "new_user"])
 def test_discount_uses_only_successful_purchaser_history(engine, data, phase2_owner, rule):
+    """A cancelled order returns its share; the share is taken when the amount is issued
+    (owner decision 2026-12-02), so the second order is refused there, not after payment."""
     with Session(engine) as s, s.begin():
         values = (
             {"max_total_uses": 1}
@@ -170,19 +172,22 @@ def test_discount_uses_only_successful_purchaser_history(engine, data, phase2_ow
         credit(s, data, cash=2000000)
         cancelled = make_order(s, data)
         apply(s, data, cancelled.id)
+        fund(s, data, cancelled.id)
         orders.close_order(s, data.actor, cancelled.id, key="cancel")
         first, second = make_order(s, data, gift=True), make_order(s, data)
         apply(s, data, first.id)
         apply(s, data, second.id)
         fund(s, data, first.id)
-        fund(s, data, second.id)
-        settle(s, data, first.id)
         with pytest.raises(ValueError):
-            settle(s, data, second.id)
-        assert s.get(ServiceOrder, second.id).status == "reserved"
+            fund(s, data, second.id)
+        assert s.get(ServiceOrder, second.id).status == "pending"
+        settle(s, data, first.id)
+        assert s.get(ServiceOrder, first.id).status == "paid"
 
 
 def test_discount_last_use_real_postgres_race(engine, data, phase2_owner):
+    """Owner decision 2026-12-02: the last share is taken when the amount is issued (funding
+    reservation), not at settlement; the order that got it always settles."""
     with Session(engine) as s, s.begin():
         discount(s, phase2_owner, max_total_uses=1)
         credit(s, data, cash=2000000)
@@ -190,7 +195,6 @@ def test_discount_last_use_real_postgres_race(engine, data, phase2_owner):
         for _ in range(2):
             order = make_order(s, data)
             apply(s, data, order.id)
-            fund(s, data, order.id)
             ids.append(order.id)
     barrier = Barrier(2)
 
@@ -198,13 +202,16 @@ def test_discount_last_use_real_postgres_race(engine, data, phase2_owner):
         barrier.wait()
         try:
             with Session(engine) as s, s.begin():
-                settle(s, data, oid)
-            return "paid"
+                fund(s, data, oid)
+            return "reserved"
         except ValueError:
             return "exhausted"
 
     with ThreadPoolExecutor(2) as pool:
-        assert sorted(pool.map(run, ids)) == ["exhausted", "paid"]
+        results = list(pool.map(run, ids))
+    assert sorted(results) == ["exhausted", "reserved"]
+    with Session(engine) as s, s.begin():
+        settle(s, data, ids[results.index("reserved")])
 
 
 def test_discount_snapshot_immutable_after_config_change(engine, data, phase2_owner):
@@ -442,7 +449,7 @@ def test_referral_immediate_real_money_discount_promo_uplift_exclusion(
             )
         accept_bank(engine, data, setup, phase2_owner, view)
         if order_kind == "renewal":
-            from test_refunds import observe
+            from order_helpers import observe
 
             from flexvpn import subscriptions
             from flexvpn.models import Subscription

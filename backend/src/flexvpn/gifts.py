@@ -241,7 +241,7 @@ def create_gift_order(
 def fulfillment_status(session: Session, order: ServiceOrder) -> str:
     case = session.scalar(select(RefundCase).where(RefundCase.order_id == order.id))
     if case and case.state != "REJECTED":
-        return "refund_pending" if case.state == "PENDING_REVIEW" else "refunded"
+        return "refunded"  # decided before refunds were withdrawn (historical record)
     if order.status != "paid":
         return "awaiting_payment" if order.status in {"pending", "reserved"} else order.status
     term = session.scalar(select(SubscriptionTerm).where(SubscriptionTerm.source_ref == order.id))
@@ -275,12 +275,10 @@ class GiftView(BaseModel):
     amount_rial: int
     payment_status: str
     fulfillment_status: str
-    refund_status: str | None
     confirmed_at: datetime
 
 
 def gift_view(session: Session, order: ServiceOrder, gift: GiftConfirmation) -> GiftView:
-    case = session.scalar(select(RefundCase).where(RefundCase.order_id == order.id))
     return GiftView(
         order_id=order.id,
         recipient=RecipientView(
@@ -293,7 +291,6 @@ def gift_view(session: Session, order: ServiceOrder, gift: GiftConfirmation) -> 
         amount_rial=order.service_amount_rial,
         payment_status=order.status,
         fulfillment_status=fulfillment_status(session, order),
-        refund_status=case.state if case else None,
         confirmed_at=gift.confirmed_at,
     )
 

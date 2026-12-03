@@ -5,6 +5,7 @@ never a beneficiary subscription, provider account, configuration or cost basis.
 """
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -319,8 +320,8 @@ def create_order(
     data = OrderInput.model_validate(data)
 
     def effect() -> Outcome:
-        from flexvpn.refunds import assert_service_available
         from flexvpn.sms_config import pipeline_lock
+        from flexvpn.subscriptions import assert_service_available
 
         pipeline_lock(session)
         if data.target_subscription_id:
@@ -452,8 +453,8 @@ def reserve_funding(
         raise TypeError("use_wallet must be boolean")
 
     def effect() -> Outcome:
-        from flexvpn.refunds import assert_service_available
         from flexvpn.sms_config import pipeline_lock
+        from flexvpn.subscriptions import assert_service_available
 
         pipeline_lock(session)
         order = _owned(session, user_id, order_id, lock=True)
@@ -461,6 +462,9 @@ def reserve_funding(
             assert_service_available(session, order.target_subscription_id)
         if order.status != "pending":
             raise ValueError("Only an unfunded pending order can reserve funding")
+        from flexvpn.promotions import reserve_discount
+
+        reserve_discount(session, order)
         from flexvpn.renewal_codes import require_code_available
 
         require_code_available(session, order)  # Issue #95: never fund a used code
@@ -549,6 +553,56 @@ def reserve_funding(
     return read_order(session, actor, result.result_id)
 
 
+class ReceiptUnderReview(ValueError):
+    """A receipt or late claim of this order still waits for an admin decision."""
+
+
+def _evidence_open(session: Session, order_id: UUID) -> bool:
+    """A sent receipt (reviews are created asynchronously) or a review still undecided."""
+    from flexvpn.models import PaymentAttempt, PaymentReceipt, PaymentReview
+
+    attempts = select(PaymentAttempt.id).where(PaymentAttempt.order_id == order_id)
+    decided = select(PaymentReview.attempt_id).where(
+        PaymentReview.decision.is_not(None), PaymentReview.attempt_id.is_not(None)
+    )
+    return (
+        session.scalar(
+            select(PaymentReceipt.id)
+            .where(
+                PaymentReceipt.attempt_id.in_(attempts), PaymentReceipt.attempt_id.not_in(decided)
+            )
+            .limit(1)
+        )
+        is not None
+        or session.scalar(
+            select(PaymentReview.id)
+            .where(PaymentReview.attempt_id.in_(attempts), PaymentReview.decision.is_(None))
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _close_unpaid(session: Session, order: ServiceOrder, status: str) -> None:
+    """Under the pipeline and order locks: end the payment page, release the wallet hold, the
+    stock and (by leaving `reserved`) the discount share. History and late money stay intact."""
+    from flexvpn.inventory import release
+    from flexvpn.payments import close_order_attempts
+
+    if _evidence_open(session, order.id):
+        raise ReceiptUnderReview("A receipt of this order is under review")
+    close_order_attempts(session, order.id, order.purchaser_user_id)
+    release(session, order.id)
+    lock_wallets(session, order.purchaser_user_id)
+    now = session.scalar(select(func.clock_timestamp()))
+    for hold in session.scalars(select(WalletHold).where(WalletHold.order_id == order.id)):
+        if hold.status != "active":
+            raise ValueError("Only unpaid active funding can be released")
+        hold.status, hold.closed_at = "released", now
+    order.status, order.closed_at = status, now
+    session.flush()
+
+
 def close_order(
     session: Session,
     actor: VerifiedCustomerPrincipal,
@@ -557,10 +611,10 @@ def close_order(
     key: str,
     invalidate: bool = False,
 ) -> OrderView:
-    """Cancel or explicitly invalidate an abandoned unpaid quote; retain all history.
+    """Cancel («انصراف از پرداخت») or explicitly invalidate an unpaid order; retain all history.
 
-    No bank timeout is assumed. A fresh quote requires a new order, never rewriting
-    the frozen allocation. Consumption/settlement is deliberately not exposed.
+    Refused while a receipt waits for review. A fresh quote requires a new order, never
+    rewriting the frozen allocation. Consumption/settlement is deliberately not exposed.
     """
     require_transaction(session)
     user_id = require_customer(session, actor)
@@ -575,20 +629,9 @@ def close_order(
         order = _owned(session, user_id, order_id, lock=True)
         if order.status in ("cancelled", "invalidated"):
             return Outcome("service_order", order.id)
-        from flexvpn.payments import close_order_attempts
-
-        close_order_attempts(session, order.id, user_id)
-        from flexvpn.inventory import release
-
-        release(session, order.id)
-        lock_wallets(session, user_id)
-        now = session.scalar(select(func.clock_timestamp()))
-        for hold in session.scalars(select(WalletHold).where(WalletHold.order_id == order.id)):
-            if hold.status != "active":
-                raise ValueError("Only unpaid active funding can be released")
-            hold.status, hold.closed_at = "released", now
-        order.status, order.closed_at = status, now
-        session.flush()
+        if order.status == "paid":
+            raise ValueError("A paid order cannot be cancelled")
+        _close_unpaid(session, order, status)
         record_order_action(
             session,
             actor_user_id=user_id,
@@ -605,3 +648,68 @@ def close_order(
         effect=effect,
     )
     return read_order(session, actor, result.result_id)
+
+
+# An unpaid order nobody opened for payment holds no amount; it lapses after this.
+UNPAID_ORDER_LIFETIME = timedelta(hours=1)
+
+
+def expire_abandoned_orders(session: Session, *, limit: int = 200) -> int:
+    """Invalidate unpaid orders nothing can still pay, so a wallet hold, stock, a discount
+    share, a renewal or a deletion is never blocked forever.
+
+    Mirrors `customer_wallet.expire_abandoned_topups`: an order stays open while an attempt is
+    live, a receipt or review waits, or a late claim is still possible (deadline + late window).
+    Money that still arrives later follows the late-payment rule (support and review).
+    """
+    from flexvpn.models import PaymentAttempt, PaymentPolicyVersion
+    from flexvpn.payment_settlement import lock_order
+    from flexvpn.payments import LIVE
+    from flexvpn.sms_config import pipeline_lock
+
+    require_transaction(session)
+    pipeline_lock(session)
+    current = session.scalar(select(func.now()))
+    assert isinstance(current, datetime)
+    live = (
+        select(PaymentAttempt.id)
+        .where(PaymentAttempt.order_id == ServiceOrder.id, PaymentAttempt.status.in_(LIVE))
+        .exists()
+    )
+    candidates = list(
+        session.scalars(
+            select(ServiceOrder.id)
+            .where(
+                ServiceOrder.status.in_(("pending", "reserved")),
+                ServiceOrder.created_at <= current - UNPAID_ORDER_LIFETIME,
+                ~live,
+            )
+            .order_by(ServiceOrder.created_at)
+            .limit(limit)
+        )
+    )
+    closed = 0
+    for order_id in candidates:
+        order = lock_order(session, order_id)
+        if order.status not in ("pending", "reserved") or _evidence_open(session, order.id):
+            continue
+        windows = session.execute(
+            select(PaymentAttempt.deadline, PaymentPolicyVersion.late_window_seconds)
+            .join(PaymentPolicyVersion, PaymentPolicyVersion.id == PaymentAttempt.policy_version_id)
+            .where(PaymentAttempt.order_id == order.id)
+        ).all()
+        horizon = max(
+            (deadline + timedelta(seconds=late) for deadline, late in windows),
+            default=order.created_at + UNPAID_ORDER_LIFETIME,
+        )
+        if current < horizon:
+            continue
+        _close_unpaid(session, order, "invalidated")
+        record_order_action(
+            session,
+            actor_user_id=order.purchaser_user_id,
+            action=AuditAction.ORDER_INVALIDATED,
+            order_id=order.id,
+        )
+        closed += 1
+    return closed

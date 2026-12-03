@@ -113,6 +113,7 @@ MAINTENANCE_CALLBACKS = (
     "menu:support",
     "tk",
     "pay-status:",
+    "pay-cancel:",
     "pay-late:",
     "menu:history",
     "oh:",

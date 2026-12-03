@@ -133,7 +133,7 @@ export function cutoverLines(counts: Record<string, number>): string[] {
   return Object.entries(counts).map(([key, value]) => `${CUTOVER_COUNTS[key] ?? key}: ${value.toLocaleString("fa-IR-u-nu-latn")}`);
 }
 
-export const HOLD_STATE: Record<string, string> = { held: "منتظر تصمیم مدیر", delivered: "روی پنل جدید تحویل شد", released: "به مسیر بازپرداخت رفت" };
+export const HOLD_STATE: Record<string, string> = { held: "منتظر تصمیم مدیر", delivered: "روی پنل جدید تحویل شد", released: "برای رسیدگی دستی کنار گذاشته شد" };
 
 export interface SetupInput {
   connections: { id: string; enabled: boolean }[];

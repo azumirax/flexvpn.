@@ -1,0 +1,1774 @@
+{
+ "fixture_version": "2026-10-21.1",
+ "scorer_version": 2,
+ "totals": {
+  "eligible": 26,
+  "auto_ok": 26,
+  "http500": 0,
+  "worker_failures": 0,
+  "stuck_jobs": 0,
+  "unbalanced_entries": 0,
+  "orders_settled_twice": 0,
+  "receipt_reused_in_payments": 0,
+  "sms_used_twice": 0,
+  "held_duplicates": 0,
+  "uplift_over_cap": 0,
+  "inventory_oversold": 0,
+  "cross_amount_links": 0,
+  "scenarios": 38,
+  "scenarios_passed": 38,
+  "must_reject": 5,
+  "reject_ok": 5,
+  "must_review": 4,
+  "review_ok": 4,
+  "must_unmatch": 13,
+  "unmatched_ok": 13,
+  "owner_policy_attribution": 3,
+  "checks": 35,
+  "checks_failed": 0,
+  "feature_missing": 0
+ },
+ "auto_rate": 1.0,
+ "by_group": {
+  "telemetry": {
+   "eligible": 7,
+   "auto_ok": 7,
+   "http500": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "cross_amount_links": 0,
+   "scenarios": 13,
+   "scenarios_passed": 13,
+   "must_reject": 4,
+   "reject_ok": 4,
+   "must_review": 2,
+   "review_ok": 2
+  },
+  "attribution": {
+   "must_unmatch": 8,
+   "unmatched_ok": 8,
+   "eligible": 13,
+   "auto_ok": 13,
+   "http500": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "cross_amount_links": 0,
+   "scenarios": 11,
+   "scenarios_passed": 11,
+   "owner_policy_attribution": 3,
+   "must_review": 2,
+   "review_ok": 2
+  },
+  "reconcile": {
+   "must_unmatch": 5,
+   "unmatched_ok": 5,
+   "checks": 21,
+   "checks_failed": 0,
+   "feature_missing": 0,
+   "http500": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "cross_amount_links": 0,
+   "scenarios": 7,
+   "scenarios_passed": 7,
+   "eligible": 1,
+   "auto_ok": 1,
+   "must_reject": 1,
+   "reject_ok": 1
+  },
+  "card": {
+   "eligible": 5,
+   "auto_ok": 5,
+   "checks": 14,
+   "checks_failed": 0,
+   "feature_missing": 0,
+   "http500": 0,
+   "worker_failures": 0,
+   "stuck_jobs": 0,
+   "unbalanced_entries": 0,
+   "orders_settled_twice": 0,
+   "receipt_reused_in_payments": 0,
+   "sms_used_twice": 0,
+   "held_duplicates": 0,
+   "uplift_over_cap": 0,
+   "inventory_oversold": 0,
+   "cross_amount_links": 0,
+   "scenarios": 7,
+   "scenarios_passed": 7
+  }
+ },
+ "sms_process": {
+  "n": 46,
+  "statements_p50": 47.0,
+  "statements_p95": 113.0
+ },
+ "scenarios": [
+  {
+   "id": "V01",
+   "group": "telemetry",
+   "title": "valid credit, SMS before receipt: fresh pass Ping",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V02",
+   "group": "telemetry",
+   "title": "valid credit, SMS before receipt: Ping warn, 135 s old (production incident shape)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V03",
+   "group": "telemetry",
+   "title": "valid credit, SMS before receipt: Ping fail from battery below 10%",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V04",
+   "group": "telemetry",
+   "title": "valid credit, SMS before receipt: last Ping 20 minutes old",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V05",
+   "group": "telemetry",
+   "title": "valid credit, SMS before receipt: phone never sent a Ping",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V06",
+   "group": "telemetry",
+   "title": "valid credit, SMS before receipt: no contact for 2 hours before the SMS (inferred offline)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V07",
+   "group": "telemetry",
+   "title": "valid credit, receipt before SMS, Ping warn",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V08",
+   "group": "telemetry",
+   "title": "device disabled by an admin before the SMS",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "INGEST_REJECTED:GatewayRejected",
+     "links": 0,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V09",
+   "group": "telemetry",
+   "title": "SMS mapping disabled before the SMS",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "DESTINATION_AMBIGUOUS",
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V10",
+   "group": "telemetry",
+   "title": "device disabled after ingest, before processing",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "links": 1,
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "DEVICE_DISABLED"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V11",
+   "group": "telemetry",
+   "title": "parser suspended by drift",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "links": 1,
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "PARSER_DRIFT"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V12",
+   "group": "telemetry",
+   "title": "invalid webhook signature",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "INGEST_REJECTED:GatewayRejected",
+     "links": 0,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "V13",
+   "group": "telemetry",
+   "title": "test sender with Ping warn",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REJECT",
+     "outcome": "WOULD_REVIEW",
+     "links": 0,
+     "reasons": [
+      "ATTEMPT_EXPIRED"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W01",
+   "group": "attribution",
+   "title": "3 invoices, 5 deposits, owner's arrival order",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u100020",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-B",
+     "expected": "AUTO:B",
+     "outcome": "AUTO:B",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-C",
+     "expected": "AUTO:C",
+     "outcome": "AUTO:C",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-A",
+     "expected": "AUTO:A",
+     "outcome": "AUTO:A",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W02",
+   "group": "attribution",
+   "title": "3 invoices, 5 deposits, reversed arrival",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u100020",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-B",
+     "expected": "AUTO:B",
+     "outcome": "AUTO:B",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-C",
+     "expected": "AUTO:C",
+     "outcome": "AUTO:C",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-A",
+     "expected": "AUTO:A",
+     "outcome": "AUTO:A",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W03",
+   "group": "attribution",
+   "title": "production shape: exact credit with Ping warn, unrelated 210,000 two minutes later",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "u210000",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W04",
+   "group": "attribution",
+   "title": "unrelated 210,000 arrives while the invoice waits with its receipt",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "u210000",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W05",
+   "group": "attribution",
+   "title": "equal-amount credit reached the server before the order existed (same minute)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "early",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W06",
+   "group": "attribution",
+   "title": "reused amount: Ali pays late, Reza holds it with a timely receipt (T08 shape)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "AUTO_POLICY:Reza",
+     "outcome": "AUTO:Reza",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W07",
+   "group": "attribution",
+   "title": "reused amount: prior holder only looked, new holder pays (T13 shape)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W08",
+   "group": "attribution",
+   "title": "reused amount: both pay; only one SMS funds Reza (T09 shape)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "AUTO_POLICY:Reza",
+     "outcome": "AUTO:Reza",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Reza",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "links": 2,
+     "reasons": [
+      "BANK_TIME_OUTSIDE_WINDOW"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W09",
+   "group": "attribution",
+   "title": "reused amount: Ali files a late claim, then pays into Reza's window (T11 shape)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "ali-late",
+     "expected": "AUTO_POLICY:Reza",
+     "outcome": "AUTO:Reza",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W10",
+   "group": "attribution",
+   "title": "transfer in the creation minute stays manual (bank minute starts before the order)",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "REVIEW",
+     "outcome": "REVIEW",
+     "links": 1,
+     "reasons": [
+      "ATTEMPT_EXPIRED",
+      "BANK_TIME_AT_CREATION"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "W11",
+   "group": "attribution",
+   "title": "equal amount on another card: no link to this card's invoice",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "card2",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R01",
+   "group": "reconcile",
+   "title": "verified unmatched credit into the customer's CASH wallet",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "RECONCILED:U",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "reconcile",
+      "rec",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "wallet_cash",
+      "U",
+      40100
+     ],
+     "passed": true,
+     "detail": "40100 rial"
+    },
+    {
+     "check": [
+      "reconciled",
+      "u4010",
+      1
+     ],
+     "passed": true,
+     "detail": "1 reconciliation(s)"
+    }
+   ],
+   "decisions": {
+    "rec": "ok"
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R02",
+   "group": "reconcile",
+   "title": "two admins reconcile the same credit at once",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "RECONCILED:U",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "race_single_winner",
+      "race"
+     ],
+     "passed": true,
+     "detail": "conflict:evidence_consumed, ok"
+    },
+    {
+     "check": [
+      "wallet_cash",
+      "U",
+      40100
+     ],
+     "passed": true,
+     "detail": "40100 rial"
+    },
+    {
+     "check": [
+      "reconciled",
+      "u4010",
+      1
+     ],
+     "passed": true,
+     "detail": "1 reconciliation(s)"
+    }
+   ],
+   "decisions": {
+    "race": [
+     "conflict:evidence_consumed",
+     "ok"
+    ]
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R03",
+   "group": "reconcile",
+   "title": "entered amount differs from the bank credit",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "UNMATCHED",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "reconcile",
+      "rec",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:amount_mismatch"
+    },
+    {
+     "check": [
+      "wallet_cash",
+      "U",
+      0
+     ],
+     "passed": true,
+     "detail": "0 rial"
+    },
+    {
+     "check": [
+      "reconciled",
+      "u4010",
+      0
+     ],
+     "passed": true,
+     "detail": "0 reconciliation(s)"
+    }
+   ],
+   "decisions": {
+    "rec": "conflict:amount_mismatch"
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R04",
+   "group": "reconcile",
+   "title": "same request retried with its idempotency key",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "RECONCILED:U",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "reconcile",
+      "rec1",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "reconcile",
+      "rec2",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "wallet_cash",
+      "U",
+      40100
+     ],
+     "passed": true,
+     "detail": "40100 rial"
+    },
+    {
+     "check": [
+      "reconciled",
+      "u4010",
+      1
+     ],
+     "passed": true,
+     "detail": "1 reconciliation(s)"
+    }
+   ],
+   "decisions": {
+    "rec1": "ok",
+    "rec2": "ok"
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R05",
+   "group": "reconcile",
+   "title": "credit already settled an order cannot be reconciled",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "reconcile",
+      "rec",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:evidence_consumed"
+    },
+    {
+     "check": [
+      "wallet_cash",
+      "U",
+      0
+     ],
+     "passed": true,
+     "detail": "0 rial"
+    }
+   ],
+   "decisions": {
+    "rec": "conflict:evidence_consumed"
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R06",
+   "group": "reconcile",
+   "title": "test-sender credit cannot be reconciled",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "test",
+     "expected": "REJECT",
+     "outcome": "WOULD_REJECT",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "reconcile",
+      "rec",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:test_evidence"
+    },
+    {
+     "check": [
+      "wallet_cash",
+      "U",
+      0
+     ],
+     "passed": true,
+     "detail": "0 rial"
+    }
+   ],
+   "decisions": {
+    "rec": "conflict:test_evidence"
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "R07",
+   "group": "reconcile",
+   "title": "reconciled credit can never fund an order afterwards",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "u4010",
+     "expected": "UNMATCHED",
+     "outcome": "RECONCILED:U",
+     "links": 0,
+     "reasons": [
+      "NO_CANDIDATE"
+     ],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "reconcile",
+      "rec",
+      "ok"
+     ],
+     "passed": true,
+     "detail": "ok"
+    },
+    {
+     "check": [
+      "decision",
+      "accept-Y",
+      "conflict"
+     ],
+     "passed": true,
+     "detail": "conflict:evidence_unavailable"
+    },
+    {
+     "check": [
+      "reconciled",
+      "u4010",
+      1
+     ],
+     "passed": true,
+     "detail": "1 reconciliation(s)"
+    },
+    {
+     "check": [
+      "settlements",
+      "Y",
+      0
+     ],
+     "passed": true,
+     "detail": "0 settlement(s)"
+    }
+   ],
+   "decisions": {
+    "rec": "ok",
+    "accept-Y": "conflict:evidence_unavailable"
+   },
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C01",
+   "group": "card",
+   "title": "higher-priority card has no SMS route; the ready card is quoted",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      1
+     ],
+     "passed": true,
+     "detail": "card 1 (expected 1)"
+    },
+    {
+     "check": [
+      "manual_flag",
+      "X",
+      false
+     ],
+     "passed": true,
+     "detail": "manual=False"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C02",
+   "group": "card",
+   "title": "two ready cards: administrator priority decides",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "card 0 (expected 0)"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C03",
+   "group": "card",
+   "title": "no ready card: last-resort manual card, announced and reviewed at once",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "card 0 (expected 0)"
+    },
+    {
+     "check": [
+      "manual_flag",
+      "X",
+      true
+     ],
+     "passed": true,
+     "detail": "manual=True"
+    },
+    {
+     "check": [
+      "review_notice",
+      "X",
+      1
+     ],
+     "passed": true,
+     "detail": "1 notice(s) before the deadline"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C04",
+   "group": "card",
+   "title": "ready card exhausted: next ready card",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    },
+    {
+     "transfer": "pay-Y",
+     "expected": "AUTO:Y",
+     "outcome": "AUTO:Y",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "card 0 (expected 0)"
+    },
+    {
+     "check": [
+      "quote_card",
+      "Y",
+      1
+     ],
+     "passed": true,
+     "detail": "card 1 (expected 1)"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C05",
+   "group": "card",
+   "title": "Ping warn does not disqualify the ready card",
+   "passed": true,
+   "transfers": [
+    {
+     "transfer": "pay-X",
+     "expected": "AUTO:X",
+     "outcome": "AUTO:X",
+     "links": 1,
+     "reasons": [],
+     "verdict": "ok"
+    }
+   ],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "card 0 (expected 0)"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C06",
+   "group": "card",
+   "title": "archived card with an enabled mapping is never quoted",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "card 0 (expected 0)"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  },
+  {
+   "id": "C07",
+   "group": "card",
+   "title": "only ready card exhausted: the next order gets the announced manual card",
+   "passed": true,
+   "transfers": [],
+   "checks": [
+    {
+     "check": [
+      "quote_card",
+      "X",
+      0
+     ],
+     "passed": true,
+     "detail": "card 0 (expected 0)"
+    },
+    {
+     "check": [
+      "manual_flag",
+      "X",
+      false
+     ],
+     "passed": true,
+     "detail": "manual=False"
+    },
+    {
+     "check": [
+      "quote_card",
+      "Y",
+      1
+     ],
+     "passed": true,
+     "detail": "card 1 (expected 1)"
+    },
+    {
+     "check": [
+      "manual_flag",
+      "Y",
+      true
+     ],
+     "passed": true,
+     "detail": "manual=True"
+    }
+   ],
+   "decisions": {},
+   "errors": [],
+   "integrity": {
+    "unbalanced_entries": 0,
+    "orders_settled_twice": 0,
+    "receipt_reused_in_payments": 0,
+    "sms_used_twice": 0,
+    "held_duplicates": 0,
+    "uplift_over_cap": 0,
+    "held_rows_past_deadline": 0,
+    "inventory_oversold": 0,
+    "cross_amount_links": 0
+   },
+   "harness_error": null
+  }
+ ]
+}

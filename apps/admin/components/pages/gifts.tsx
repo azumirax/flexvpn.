@@ -8,7 +8,7 @@ import { useAdmin } from "../session";
 import { useLoad } from "../hooks";
 import { Icon } from "../icons";
 import { Field, LoadGate, Notice } from "../ui";
-import { ORDER_KIND, REFUND_STATES } from "../../lib/finance";
+import { ORDER_KIND } from "../../lib/finance";
 import { dateTime, label, telegramLabel } from "../../lib/format";
 import { EMPTY_GIFT_FILTERS, GIFT_FULFILLMENT, GIFT_PAGE_SIZE, giftFiltersFrom, giftsPath, giftTone, type GiftFilters, type GiftRow } from "../../lib/gifts";
 import { routeFor } from "../../lib/routes";
@@ -67,7 +67,7 @@ export default function Gifts() {
   const more = (data?.length ?? 0) === GIFT_PAGE_SIZE;
   return (
     <>
-      <Masthead title="سفارش‌های هدیه" help={help} lede="هدیه‌هایی که کاربران برای دیگران خریده‌اند، با خریدار، گیرنده و وضعیت پرداخت، تحویل و بازپرداخت." />
+      <Masthead title="سفارش‌های هدیه" help={help} lede="هدیه‌هایی که کاربران برای دیگران خریده‌اند، با خریدار، گیرنده و وضعیت پرداخت و تحویل." />
       <div className="filters">
         <div className="field-grid">
           <CustomerFilter title="خریدار" value={filters.purchaser} onChange={(purchaser) => setFilters({ ...filters, purchaser, page: 1 })} />
@@ -91,7 +91,6 @@ export default function Gifts() {
                   status={
                     <>
                       <Pill tone={giftTone(gift.fulfillment_status)}>{label(GIFT_FULFILLMENT, gift.fulfillment_status)}</Pill>
-                      {gift.refund_status ? <Pill tone="warn">{label(REFUND_STATES, gift.refund_status)}</Pill> : null}
                     </>
                   }
                 />

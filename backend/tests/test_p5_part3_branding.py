@@ -377,6 +377,15 @@ def test_brand_api_public_name_admin_view_and_confirmed_profile_sync(
     body = synced.json()
     assert body["last_sync"]["status"] == "succeeded" and body["profile_in_sync"] is True
     assert fake.remote["name"] == "Azumi VPN" and fake.closed
+    # Item 15: a refused token is named for the owner (Flex OS relays only 503 machine codes).
+    fake.bot_id = 999
+    refused = phase2_browser.post(
+        "/admin/brand/telegram-profile",
+        headers=CSRF,
+        json={"confirm": True, "fields": ["name"], "expected_revision": revision},
+    )
+    assert refused.status_code == 503
+    assert refused.json()["detail"] == "telegram_identity_mismatch"
 
 
 @pytest.mark.integration
@@ -528,5 +537,16 @@ def test_bot_token_never_reaches_logs_or_error_codes(caplog):
         api.call("setMyName", {"name": "Azumi VPN"})
     assert error.value.code == "telegram.flood"
     assert token not in str(error.value) and token not in caplog.text
+    # Item 15: a filter's HTML page is "not reached", never a raw status code.
+    blocked = branding.HttpProfileApi(
+        token,
+        client=httpx.Client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(403, text="<html>"))
+        ),
+    )
+    with pytest.raises(branding.TelegramProfileError) as error:
+        blocked.verify_identity()
+    assert error.value.code == "telegram.unreachable"
+    blocked.close()
     assert "/bot<redacted>/setMyName" in caplog.text  # the request was logged, redacted
     api.close()

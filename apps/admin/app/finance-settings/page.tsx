@@ -6,8 +6,8 @@ import { Masthead, Pill, SettingGroup } from "../../components/console";
 import { useCan } from "../../components/finance";
 import { useAction, useLoad } from "../../components/hooks";
 import { useUnsavedGuard } from "../../components/studio";
-import { Badge, ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
-import { MAX_UPLIFT_TOMAN, buildPaymentPolicy, buildRefundPolicy, type PaymentPolicyForm } from "../../lib/finance";
+import { ConfirmDialog, Field, LoadGate, Notice } from "../../components/ui";
+import { MAX_UPLIFT_TOMAN, buildPaymentPolicy, type PaymentPolicyForm } from "../../lib/finance";
 import { dateTime } from "../../lib/format";
 import { bpsToPercent, formatBytes, formatDuration, formatTomanExact, percentToBps, positiveInt } from "../../lib/money";
 import { routeFor } from "../../lib/routes";
@@ -16,7 +16,6 @@ interface PaymentPolicy {
   id: string | null; created_at: string | null; window_seconds: number; sms_grace_seconds: number; late_window_seconds: number;
   initial_uplift_toman: number; step_toman: number; max_uplift_toman: number; receipt_max_bytes: number; receipt_content_types: string[];
 }
-interface RefundPolicy { id: string; enabled: boolean; time_seconds: number; traffic_bytes: number; policy_text: string }
 interface SmsPolicy {
   id: string | null; verification_mode: "SMS_ASSISTED" | "MANUAL"; replay_seconds: number; heartbeat_stale_seconds: number;
   heartbeat_offline_seconds: number; drift_min_samples: number; drift_unknown_percent: number; drift_window_seconds: number;
@@ -154,54 +153,6 @@ function PaymentSettings() {
   );
 }
 
-function RefundSettings() {
-  const can = useCan();
-  const { status, data, reload } = useLoad<RefundPolicy>("/api/admin/refunds/policy");
-  const [saved, setSaved] = useState(false);
-  const [draft, setDraft] = useState<{ enabled: boolean; hours: string; trafficMb: string; text: string } | null>(null);
-  const form = draft ?? (data ? { enabled: data.enabled, hours: String(Math.floor(data.time_seconds / 3600)), trafficMb: String(Math.floor(data.traffic_bytes / 1_000_000)), text: data.policy_text } : null);
-  const built = form ? buildRefundPolicy(form) : null;
-  return (
-    <LoadGate status={status === "ready" && !data ? "loading" : status} onRetry={reload}>
-      {data && form ? (
-        <Setting
-          title="سیاست بازپرداخت"
-          help="هر دو شرط زمان (از لحظهٔ تسویه) و سقف مصرف باید برقرار باشد. درخواست‌های قبلی با سیاست زمان ثبت خود بررسی می‌شوند."
-          version={undefined}
-          editable={can("refunds.policy.manage")}
-          saved={saved}
-          editor={(close) => (
-            <div className="stack">
-              <label className="check"><input type="checkbox" checked={form.enabled} onChange={(e) => setDraft({ ...form, enabled: e.target.checked })} /> درخواست بازپرداخت توسط خود مشتری</label>
-              <div className="field-grid">
-                <Field label="مهلت از تسویه (ساعت)"><input dir="ltr" inputMode="numeric" value={form.hours} onChange={(e) => setDraft({ ...form, hours: e.target.value })} /></Field>
-                <Field label="سقف مصرف (مگابایت)" help={{ title: "سقف مصرف", text: "مگابایت دهدهی: 200 مگابایت = 200,000,000 بایت." }}>
-                  <input dir="ltr" inputMode="numeric" value={form.trafficMb} onChange={(e) => setDraft({ ...form, trafficMb: e.target.value })} />
-                </Field>
-              </div>
-              <Field label="متن سیاست برای مشتری"><textarea rows={3} maxLength={2000} value={form.text} onChange={(e) => setDraft({ ...form, text: e.target.value })} /></Field>
-              <Publish
-                title="انتشار سیاست بازپرداخت"
-                summary={`${form.enabled ? "درخواست توسط مشتری فعال" : "درخواست توسط مشتری غیرفعال"} · مهلت ${form.hours} ساعت · سقف ${form.trafficMb} مگابایت. درخواست‌های ثبت‌شده تغییر نمی‌کنند.`}
-                path="/api/admin/refunds/policy"
-                payload={built?.ok ? built.payload : null}
-                error={built && !built.ok ? built.error : null}
-                onDone={() => { setDraft(null); setSaved(true); close(); reload(); }}
-              />
-            </div>
-          )}
-        >
-          <dl className="facts">
-            <dt>درخواست توسط مشتری</dt><dd>{data.enabled ? <Badge tone="good">فعال</Badge> : <Badge>غیرفعال</Badge>}</dd>
-            <dt>مهلت از تسویه</dt><dd>{formatDuration(data.time_seconds)}</dd>
-            <dt>سقف مصرف</dt><dd>{(data.traffic_bytes / 1_000_000).toLocaleString("fa-IR-u-nu-latn")} مگابایت دهدهی ({formatBytes(data.traffic_bytes)})</dd>
-          </dl>
-        </Setting>
-      ) : null}
-    </LoadGate>
-  );
-}
-
 function ReferralSettings() {
   const can = useCan();
   const { status, data, reload } = useLoad<{ id: string | null; rate_bps: number }>("/api/admin/customer-controls/referral-rate");
@@ -312,7 +263,6 @@ function SmsSettings() {
 const UNSUPPORTED = [
   "پاداش درصدی پلکانی شارژ کیف پول",
   "قیمت ویژهٔ نمایندگان (عمده‌فروشی)",
-  "تعداد نمایش هشدار و تأخیر پنج‌ثانیه‌ای بازپرداخت",
   "نماد بانک‌ها (بارگذاری تصویر)",
 ];
 
@@ -321,11 +271,10 @@ export default function FinanceSettings() {
   const help = routeFor("/finance-settings")?.help;
   return (
     <>
-      <Masthead title="تنظیمات مالی" help={help} lede="سیاست پرداخت کارت‌به‌کارت، تأیید با پیامک، بازپرداخت و پورسانت معرفی. هر بخش مقدار فعلی را نشان می‌دهد و با «ویرایش» نسخهٔ تازه منتشر می‌شود." />
+      <Masthead title="تنظیمات مالی" help={help} lede="سیاست پرداخت کارت‌به‌کارت، تأیید با پیامک و پورسانت معرفی. هر بخش مقدار فعلی را نشان می‌دهد و با «ویرایش» نسخهٔ تازه منتشر می‌شود." />
       <div className="settings-page">
         {can("payments.manage") ? <PaymentSettings /> : null}
         {can("sms.read") ? <SmsSettings /> : null}
-        {can("refunds.read") ? <RefundSettings /> : null}
         {can("referral.read") ? <ReferralSettings /> : null}
         <SettingGroup
           title="هنوز در سرور قابل تنظیم نیست"

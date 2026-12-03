@@ -77,7 +77,6 @@ QUICK_PERMISSIONS = frozenset(
         PermissionCode.WALLET_ADMIN_READ,
         PermissionCode.ORDERS_READ,
         PermissionCode.PROVIDERS_READ,
-        PermissionCode.REFUNDS_READ,
         PermissionCode.SMS_READ,
         PermissionCode.TRIALS_READ,
         PermissionCode.INVENTORY_READ,
@@ -125,7 +124,6 @@ class CustomerCard:
     identity: Identity
     created_at: datetime
     service_count: int
-    assignee: str | None
     is_admin: bool
     is_self: bool
     wallet: tuple[int, int] | None
@@ -483,7 +481,6 @@ class AdminQuickMixin:
                 Identity(view.user_id, view.telegram_id, view.username, view.blocked),
                 view.created_at,
                 view.service_count,
-                view.assigned_admin_username,
                 is_admin,
                 is_self,
                 wallet,

@@ -257,3 +257,29 @@ def test_every_matcher_reason_has_a_label():
         produced |= set(re.findall(r'return \["([A-Z_]+)"\]', text))
     assert {"NO_SMS", "BANK_TIME_AT_CREATION", "PLAN_SOLD_OUT"} <= produced
     assert produced <= set(REVIEW_REASON_LABELS)
+
+
+def test_documented_no_sms_decision_never_spends_the_linked_exact_credit(
+    engine, setup, data, sms_setup, phase2_owner, monkeypatch
+):
+    """Pre-sale review: the admin documents that the linked exact-amount SMS belongs to another
+    transfer; accepting must not attach that SMS to this payment in the same decision."""
+    from flexvpn.models import SmsProcessing
+
+    actor = phase2_owner.principal
+    _, view = new_attempt(engine, data, monkeypatch)
+    submit(engine, setup, data, view)
+    with Session(engine) as session, session.begin():  # manual mode: the credit waits in review
+        from flexvpn.sms_config import policy, publish_sms_policy
+
+        publish_sms_policy(
+            session, actor, policy(session).model_copy(update={"verification_mode": "MANUAL"})
+        )
+    deliver(engine, setup, sms_setup, body=body(view.expected_amount_rial))
+    rid = review_for(engine, view)
+    override = "Linked SMS is another transfer; deposit seen on statement"
+    decide(engine, actor, rid, "direct-exact", **accept(view, override_reason=override))
+    with Session(engine) as session:
+        assert count(session, AcceptedPayment) == 1
+        assert count(session, SmsEvidenceConsumption) == 0
+        assert session.scalar(select(SmsProcessing.outcome)) != "ATTACHED_TO_PAYMENT"

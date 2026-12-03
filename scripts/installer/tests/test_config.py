@@ -124,14 +124,16 @@ def test_base_dir_normalized() -> None:
     assert config.base_dir("/srv/apps/flexvpn") == Path("/srv/apps/flexvpn")
 
 
-def test_ports_and_lifetimes() -> None:
+def test_ports() -> None:
     assert config.port("18000") == 18000
     for bad in ("80", "1023", "70000", "x"):
         with pytest.raises(ValueError):
             config.port(bad)
-    assert config.session_lifetime("600") == 600
-    with pytest.raises(ValueError):
-        config.session_lifetime("901")
+
+
+def test_retired_payment_session_length_is_dropped_from_an_older_environment_file() -> None:
+    values = config.parse_env("FLEXVPN_DB_PASSWORD=abc\nFLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600\n")
+    assert values == {"FLEXVPN_DB_PASSWORD": "abc"}
 
 
 def test_generated_passwords_are_strong_and_unique() -> None:
@@ -155,6 +157,22 @@ def test_env_round_trip_and_redaction(instance) -> None:
     assert shown["FLEXVPN_DB_PASSWORD"] == "set (hidden)"
     assert shown["PASARGUARD_E2_TEST_API_KEY"] == "set (hidden)"
     assert "f" * 48 not in json.dumps(shown)
+
+
+def test_read_only_displays_get_no_secret_values(instance) -> None:
+    """CodeQL py/clear-text-logging: `flexvpn provider` and `config show` read this view, where
+    a secret is only set/not set; its value never reaches what is printed."""
+    secrets = {"FLEXVPN_DB_PASSWORD": "f" * 48, "XUI_PASSWORD": "x" * 16, "PASARGUARD_E2_TEST_API_KEY": "k" * 32}
+    values = {**secrets, "XUI_PANEL_URL": "https://xui.example.test/base", "XUI_USERNAME": "operator"}
+    instance.base_dir.mkdir(parents=True, exist_ok=True)
+    config.write_env(instance.env_file, values, instance)
+    view = config.public_env(instance.env_file)
+    assert {key: view[key] for key in secrets} == dict.fromkeys(secrets, "set")
+    assert view["FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN"] == ""
+    assert view["XUI_PANEL_URL"] == values["XUI_PANEL_URL"] and view["XUI_USERNAME"] == "operator"
+    assert not any(secret in json.dumps(view) for secret in secrets.values())
+    assert config.redacted_env(view)["XUI_PASSWORD"] == "set (hidden)"
+    assert config.public_env(instance.base_dir / "missing.env") == {}
 
 
 @pytest.mark.parametrize("line", ["UNKNOWN=1", "FLEXVPN_DB_PASSWORD=$(id)", "FLEXVPN_DB_PASSWORD='quoted'", "garbage"])

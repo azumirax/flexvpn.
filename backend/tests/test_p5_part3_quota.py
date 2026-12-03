@@ -6,12 +6,12 @@ from uuid import uuid4
 
 import pytest
 from catalog_fixtures import profile as catalog_profile
+from order_helpers import deliver, observe, renewal, wallet_order
 from paid_fixtures import availability
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_orders_wallet import credit, data, make_order  # noqa: F401
-from test_refunds import deliver, observe, renewal, wallet_order
 
 from flexvpn import catalog, orders
 from flexvpn.business_reports import GB_BYTES, order_cogs, profit_totals

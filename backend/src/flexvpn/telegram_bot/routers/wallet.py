@@ -8,6 +8,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.customer_wallet import TransferLimit, WalletFeatureUnavailable
 from flexvpn.identity import VerifiedCustomerPrincipal
 from flexvpn.telegram_bot import presentation as p
@@ -16,7 +17,11 @@ from flexvpn.telegram_bot.callbacks import new_nonce, unpack_uuid, valid_nonce
 from flexvpn.telegram_bot.domain import BotDomain
 from flexvpn.telegram_bot.formatting import jalali
 from flexvpn.telegram_bot.navigation import Navigation
-from flexvpn.telegram_bot.routers.common import ensure_current_membership, member_call
+from flexvpn.telegram_bot.routers.common import (
+    ensure_current_membership,
+    member_call,
+    payment_support_button,
+)
 from flexvpn.telegram_bot.ui import (
     add_navigation,
     answer,
@@ -29,8 +34,6 @@ from flexvpn.telegram_bot.ui import (
 
 router = Router(name="wallet")
 
-DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-
 
 class WalletInput(StatesGroup):
     topup_amount = State()
@@ -40,7 +43,7 @@ def parse_toman(text: str | None) -> int | None:
     """Whole tomans from Persian/Arabic/ASCII digits with ordinary separators, else None."""
     if not text:
         return None
-    value = text.translate(DIGITS)
+    value = ascii_digits(text)
     for separator in (",", "٬", "،", " ", "‌", "_"):
         value = value.replace(separator, "")
     value = value.removesuffix("تومان").strip()
@@ -398,7 +401,7 @@ async def topup_status(
             ]
         )
     if detail.state in {"rejected", "in_review", "late_review", "lapsed"}:
-        rows.append([button("پشتیبانی پرداخت", callback_data="tk-cat:payment", icon="support")])
+        rows.append([await payment_support_button(bot_domain, customer)])
     rows.append([button("بررسی دوباره", callback_data=cb("tu-st", topup_id), icon="renew")])
     await edit_or_send(callback, content.html(), _wallet_nav(rows, 2, "wallet:topups"))
 

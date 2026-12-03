@@ -8,14 +8,14 @@ from datetime import UTC, date, datetime
 from xml.etree import ElementTree
 
 import pytest
+from order_helpers import wallet_order
 from paid_fixtures import availability
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from test_admin_core import as_admin, key, make_admin
 from test_orders_wallet import credit, data, make_order  # noqa: F401
-from test_refunds import wallet_order
 
-from flexvpn import business_reports, orders, promotions, refunds
+from flexvpn import business_reports, orders, promotions
 from flexvpn.access import PermissionCode as P
 from flexvpn.business_reports import Column, jalali_month_start, local_start, next_jalali_month
 from flexvpn.models import AdminAuditLog, ReportExport
@@ -29,7 +29,7 @@ DISCOUNT = 100_001
 
 @pytest.fixture
 def sales(engine, data, phase2_owner):
-    """Two settled wallet sales (one mixed cash/promo, one discounted) and one refund."""
+    """Two settled wallet sales (one mixed cash/promo, one discounted)."""
     with Session(engine) as s, s.begin():
         first = wallet_order(s, data, cash=PRICE - 100_000, promo=100_000)
     with Session(engine) as s, s.begin():
@@ -48,10 +48,6 @@ def sales(engine, data, phase2_owner):
         settle_wallet_order(
             s, data.actor, order.id, key="settle", verification=availability(s, order.id)
         )
-        # A wallet-only delivery-failure refund completes automatically.
-        refunds.request_refund(
-            s, phase2_owner.principal, order.id, key="refund", category="SERVICE_NOT_DELIVERED"
-        )
     return first, order.id
 
 
@@ -64,7 +60,7 @@ def test_tehran_and_jalali_boundaries():
     assert next_jalali_month(date(2027, 3, 1)) == date(2027, 3, 21)  # Esfand -> Farvardin
 
 
-def test_dashboard_kpis_use_settled_snapshots_and_refunds(engine, sales, phase2_browser, data):
+def test_dashboard_kpis_use_settled_snapshots(engine, sales, phase2_browser, data):
     with phase2_browser as client:
         response = client.get("/admin/business/dashboard")
         assert response.status_code == 200, response.text
@@ -81,20 +77,19 @@ def test_dashboard_kpis_use_settled_snapshots_and_refunds(engine, sales, phase2_
     assert today["unattributed_rial"] == 0
     assert body["month"]["sales"]["count"] == 2
     refunded = body["today"]["refunds"]
-    assert refunded["count"] == 1 and refunded["cash_rial"] == PRICE - DISCOUNT
+    assert refunded["count"] == 0 and refunded["cash_rial"] == 0
     assert body["customers"]["buyers"] == 1 and body["customers"]["registered"] >= 2
-    # Owner-approved profit: the refunded discounted order was never delivered, so its COGS is
-    # reversed; the synthetic promotional funding is not a ledger grant expense.
+    # Owner-approved profit: the synthetic promotional funding is not a ledger grant expense.
     # Fixture versions are published by today's catalog: cost per GiB (P5-U01).
     cogs = business_reports.order_cogs(10_000_000_001, 15_000, 1_073_741_824)
     profit = body["today"]["profit"]
     assert body["profit"]["available"] is True and body["profit"]["vat_applied"] is False
-    assert profit["net_revenue_rial"] == PRICE
-    assert profit["net_cogs_rial"] == cogs
-    assert profit["net_profit_rial"] == PRICE - cogs
+    assert profit["net_revenue_rial"] == 2 * PRICE - DISCOUNT
+    assert profit["net_cogs_rial"] == 2 * cogs
+    assert profit["net_profit_rial"] == 2 * PRICE - DISCOUNT - 2 * cogs
 
 
-def test_top_customers_subtract_refunds_and_series(engine, sales, phase2_browser):
+def test_top_customers_and_series(engine, sales, phase2_browser):
     with phase2_browser as client:
         top = client.get("/admin/business/top-customers").json()
         series = client.get(
@@ -105,9 +100,9 @@ def test_top_customers_subtract_refunds_and_series(engine, sales, phase2_browser
         ).json()
     assert top["total"] == 1 and top["can_open_profile"] is True
     leader = top["items"][0]
-    assert leader["telegram_id"] == 111 and leader["orders"] == 1
+    assert leader["telegram_id"] == 111 and leader["orders"] == 2
     assert leader["gross_service_rial"] == 2 * PRICE - DISCOUNT
-    assert leader["net_spend_rial"] == PRICE
+    assert leader["net_spend_rial"] == 2 * PRICE - DISCOUNT
     assert len(series["points"]) == 7 and series["points"][-1]["count"] == 2
     assert sum(p["net_service_rial"] for p in series["points"]) == 2 * PRICE - DISCOUNT
     assert len(months["points"]) == 3 and months["points"][-1]["count"] == 2
@@ -140,7 +135,7 @@ def test_report_rows_filters_and_exports(engine, sales, phase2_browser):
     with phase2_browser as client:
         page = client.get("/admin/reports/sales", params={"page_size": 1}).json()
         assert page["total"] == 2 and len(page["items"]) == 1
-        assert page["items"][0]["refund_state"] == "COMPLETED"  # newest first
+        assert page["items"][0]["refund_state"] is None
         assert client.get("/admin/reports/sales", params={"kind": "renewal"}).json()["total"] == 0
         bogus = client.get("/admin/reports/sales", params={"kind": "bogus"})
         assert bogus.status_code == 422

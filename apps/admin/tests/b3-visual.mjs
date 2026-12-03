@@ -23,7 +23,7 @@ const now = Date.now();
 const PERMISSIONS = [
   "business_dashboard.read", "reports.export", "users.read", "backups.read", "backups.manage", "backups.restore",
   "maintenance.manage", "content.manage", "bot_appearance.manage", "payments.manage", "channels.manage",
-  "guides.manage", "auto_renew.read", "auto_renew.manage", "subscriptions.read", "audit.read", "refunds.read",
+  "guides.manage", "auto_renew.read", "auto_renew.manage", "subscriptions.read", "audit.read",
 ];
 const profile = { username: "owner_b3", is_owner: false, permissions: PERMISSIONS, scopes: {}, session_expires_at: new Date(now + 36e6).toISOString() };
 const posts = [];

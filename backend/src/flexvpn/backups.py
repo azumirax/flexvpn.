@@ -54,6 +54,23 @@ CHUNK = 1024 * 1024
 TELEGRAM_DOCUMENT_LIMIT = 49 * 1024 * 1024
 
 
+# The same names Flex OS shows (apps/admin/lib/b3.ts RUN_TRIGGERS).
+TRIGGER_LABELS = {
+    "manual": "پشتیبان دستی",
+    "scheduled": "پشتیبان زمان‌بندی‌شده",
+    "emergency": "پشتیبان اضطراری (پیش از بازیابی)",
+}
+
+
+def delivery_caption(run: BackupRun, shown: str) -> str:
+    """Persian label and Iran time of a delivered archive; the file name stays on its own line."""
+    from flexvpn.telegram_bot.formatting import jalali
+
+    at = run.finished_at or run.started_at
+    when = f" — {jalali(at)} به وقت ایران" if at else ""
+    return f"{TRIGGER_LABELS.get(run.trigger, 'پشتیبان')}{when}\n{shown}"
+
+
 def display_archive_name(name: str) -> str:
     """Issue #93: the name people see (Telegram document, Admin download): the stored archive
     name without the technical product prefix. Stored names, files and checks are unchanged."""
@@ -1101,7 +1118,7 @@ def deliver_pending(engine: Engine, settings: Settings, sender: Sender | None) -
                 assert run.archive_name is not None
                 with BackupDirectory(settings.backup_root).open_archive(run.archive_name) as file:
                     shown = display_archive_name(run.archive_name)
-                    sender(file, shown, f"Backup {shown}")
+                    sender(file, shown, delivery_caption(run, shown))
                 state = "sent"
                 sent += 1
             except Exception:

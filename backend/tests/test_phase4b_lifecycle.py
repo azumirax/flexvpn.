@@ -127,15 +127,17 @@ def test_purchaser_cannot_read_gift_beneficiary_link(engine, data, phase2_owner)
             service_lifecycle.link_target(s, data.actor, sub_id)
         with pytest.raises(LookupError):
             service_lifecycle.timeline(s, data.actor, sub_id)
-        preview = service_lifecycle.deletion_preview(s, data.recipient, sub_id)
-        assert preview.gifted
+        service_lifecycle.deletion_preview(s, data.recipient, sub_id)  # the recipient's own
 
 
 def test_timeline_is_customer_safe(engine, phase_data):
     with Session(engine) as s:
         items = service_lifecycle.timeline(s, phase_data.actor, phase_data.first_service)
     kinds = [kind for kind, _ in items]
-    assert kinds[0] == "created" and {"provisioned", "activated"} <= set(kinds)
+    # Owner decision 2026-12-02: the latest 10, newest first.
+    assert kinds[-1] == "created" and {"provisioned", "activated"} <= set(kinds)
+    assert [at for _, at in items] == sorted((at for _, at in items), reverse=True)
+    assert len(items) <= service_lifecycle.HISTORY_LIMIT
     assert all(kind in service_lifecycle.TIMELINE_LABELS for kind in kinds)
     rendered = repr(items)
     assert "account-" not in rendered and "fx_" not in rendered

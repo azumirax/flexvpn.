@@ -31,7 +31,7 @@ export const WORKSPACES: readonly Workspace[] = [
 
 // Report families each keep their own read permission (see backend REPORTS registry).
 export const REPORT_PERMISSIONS = [
-  "business_dashboard.read", "refunds.read", "referral.read", "wallet_admin.read", "subscriptions.read",
+  "business_dashboard.read", "referral.read", "wallet_admin.read", "subscriptions.read",
   "inventory.read", "support_tickets.read", "broadcasts.manage", "audit.read",
 ] as const;
 
@@ -39,7 +39,7 @@ export const REPORT_PERMISSIONS = [
 export const SETTINGS_PERMISSIONS = [
   "maintenance.manage", "auto_renew.read", "subscriptions.read", "channels.manage", "guides.manage",
   "content.manage", "bot_appearance.manage", "payments.manage", "notification_settings.read",
-  "support.manage", "refunds.read", "referral.read", "sms.read", "backups.read",
+  "support.manage", "referral.read", "sms.read", "backups.read",
   "wallet_settings.manage", "branding.manage",
 ] as const;
 
@@ -61,11 +61,11 @@ export interface AdminRoute {
 
 // Mirrors backend OVERVIEW_PERMISSIONS: /admin/operations/overview fails closed without one.
 export const OVERVIEW_PERMISSIONS = [
-  "payment_review.read", "refunds.read", "orders.read", "subscriptions.read", "providers.read", "sms.read",
+  "payment_review.read", "orders.read", "subscriptions.read", "providers.read", "sms.read",
 ] as const;
 
 // Queues the Workboard (Flowboard) can show; it opens only when one of them is readable.
-export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "subscriptions.read", "refunds.read", "support_tickets.read"] as const;
+export const WORKBOARD_PERMISSIONS = ["orders.read", "payment_review.read", "subscriptions.read", "support_tickets.read"] as const;
 
 // Support/communications pages; Mission Control and the Workboard read the support summary only
 // with support_tickets.read.
@@ -99,12 +99,12 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   {
     path: "/customers", title: "مشتریان", icon: "users", group: "customers", permissions: ["users.read"], order: 20,
     keywords: ["کاربران", "users", "customer"],
-    help: { title: "مشتریان", text: "مشتریانی که ربات را شروع کرده‌اند. ادمین محدود فقط کاربران ارجاع‌شده به خودش را می‌بیند." },
+    help: { title: "مشتریان", text: "مشتریانی که ربات را شروع کرده‌اند." },
   },
   { path: "/services", title: "سرویس‌ها", icon: "services", group: "customers", permissions: ["subscriptions.read"], order: 30, keywords: ["اشتراک", "subscription"] },
   {
     path: "/gifts", title: "سفارش‌های هدیه", icon: "orders", group: "commerce", permissions: ["gifts.read"], order: 32.5, host: "/orders", keywords: ["gift", "هدیه", "گیرنده"],
-    help: { title: "سفارش‌های هدیه", text: "خریدهایی که برای کاربر دیگری هدیه شده‌اند: خریدار، گیرنده، وضعیت پرداخت، تحویل و بازپرداخت. فقط‌خواندنی است." },
+    help: { title: "سفارش‌های هدیه", text: "خریدهایی که برای کاربر دیگری هدیه شده‌اند: خریدار، گیرنده، وضعیت پرداخت و تحویل. فقط‌خواندنی است." },
   },
   {
     path: "/orders", title: "سفارش‌ها", icon: "orders", group: "commerce", permissions: ["orders.read", "gifts.read"], order: 32, keywords: ["order", "خرید", "تمدید"],
@@ -160,7 +160,6 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
     path: "/finance", title: "امور مالی", icon: "finance", group: "commerce", permissions: ["payment_review.read", "wallet_admin.read"], order: 75, keywords: ["دفتر کل", "journal", "سند"],
     help: { title: "امور مالی", text: "پرداخت‌های تأییدشده و اسناد دفتر کل به‌صورت فقط‌خواندنی. گزارش و خروجی فایل در «گزارش‌ها و خروجی‌ها» است." },
   },
-  { path: "/refunds", title: "بازپرداخت‌ها", icon: "refund", group: "commerce", permissions: ["refunds.read"], order: 76, keywords: ["refund", "استرداد"] },
   { path: "/promotions", title: "تخفیف‌ها و اعتبار هدیه", icon: "discount", group: "commerce", permissions: ["discounts.read", "promotional.read"], order: 77, keywords: ["کد تخفیف", "discount", "هدیه"] },
   { path: "/referrals", title: "معرفی و پورسانت", icon: "referral", group: "commerce", permissions: ["referral.read"], order: 78, keywords: ["referral", "زیرمجموعه"] },
   {
@@ -169,7 +168,7 @@ export const ADMIN_ROUTES: readonly AdminRoute[] = [
   },
   {
     path: "/finance-settings", title: "تنظیمات مالی", icon: "settings", group: "commerce", order: 79,
-    permissions: ["payments.manage", "refunds.read", "referral.read", "sms.read"], keywords: ["تنظیمات", "settings", "سیاست"],
+    permissions: ["payments.manage", "referral.read", "sms.read"], keywords: ["تنظیمات", "settings", "سیاست"],
     help: { title: "تنظیمات مالی", text: "فقط تنظیماتی که سرور واقعاً ذخیره و اجرا می‌کند. هر ذخیره نسخهٔ جدیدی می‌سازد و سفارش‌ها و پرداخت‌های قبلی با نسخهٔ خودشان باقی می‌مانند." },
   },
   {

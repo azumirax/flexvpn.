@@ -6,9 +6,10 @@ HttpOnly cookie. The browser-side permission list is presentation; every endpoin
 here authorizes again.
 """
 
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -146,6 +147,14 @@ class AuditPage(BaseModel):
     has_more: bool
 
 
+TEHRAN = ZoneInfo("Asia/Tehran")
+
+
+def day_start(day: date) -> datetime:
+    """The start of a calendar day as the admins live it (Tehran, no daylight saving)."""
+    return datetime.combine(day, time(), TEHRAN)
+
+
 @router.get("/audit")
 def read_audit(
     principal: CurrentAdmin,
@@ -175,11 +184,9 @@ def read_audit(
     if action is not None:
         query = query.where(AdminAuditLog.action == action)
     if date_from is not None:
-        query = query.where(AdminAuditLog.created_at >= datetime.combine(date_from, time(), UTC))
+        query = query.where(AdminAuditLog.created_at >= day_start(date_from))
     if date_to is not None:
-        query = query.where(
-            AdminAuditLog.created_at < datetime.combine(date_to + timedelta(days=1), time(), UTC)
-        )
+        query = query.where(AdminAuditLog.created_at < day_start(date_to + timedelta(days=1)))
     rows = session.execute(query).all()
     items = [
         AuditItem(

@@ -185,3 +185,181 @@ def test_provider_mutation_modes_default_to_automatic() -> None:
 
     assert mutation_mode(None) == mutation_mode("auto") == "automatic"
     assert mutation_mode("0").startswith("STOPPED") and mutation_mode("1") == "always on"
+
+
+def _update_fixture(instance, monkeypatch, *, state="enabled", build=None):
+    release(instance, with_ops=False)
+    compose = FakeCompose(instance, ["worker", "api", "bot"])
+    switched: list[str] = []
+
+    def switch(inst, runner, commit, describe):
+        switched.append(commit)
+        release(inst, with_ops=commit == "b" * 40)
+
+    availability: list[bool] = []
+    healthy = health.Health()
+    healthy.add("containers", True, "ok")
+    monkeypatch.setattr(update, "_switch_code", switch)
+    monkeypatch.setattr(update, "_maintenance_state", lambda c: state)
+    monkeypatch.setattr(
+        install, "set_bot_availability", lambda c, *, open_to_customers: availability.append(open_to_customers) or True
+    )
+    monkeypatch.setattr(update, "activity", lambda c: {})
+    monkeypatch.setattr(update.system, "disk_free", lambda path: (10 * 1024**4, 0))
+    monkeypatch.setattr(update.health, "collect", lambda *a, **k: healthy)
+    monkeypatch.setattr(update.health, "wait_ready", lambda *a, **k: healthy)
+    monkeypatch.setattr(update.health, "wait_bot", lambda *a, **k: (True, "ok"))
+    monkeypatch.setattr(install, "build_images", build or (lambda *a, **k: None))
+    monkeypatch.setattr(install, "install_manager", lambda *a, **k: None)
+    monkeypatch.setattr(update.proxy, "ensure_access", lambda *a, **k: None)
+    monkeypatch.setattr(update.backup, "create", lambda *a, **k: SimpleNamespace(id="pre"))
+    monkeypatch.setattr(update.cleanup, "after_update", lambda *a, **k: None)
+    monkeypatch.setattr(instance, "save", lambda: None)
+    return compose, switched, availability
+
+
+PLAN = UpdatePlan("a" * 40, Target("b" * 40, "v9.9.9", "release"), "")
+
+
+def test_an_interrupted_build_switches_the_code_back_and_reopens(instance, ui, monkeypatch) -> None:
+    """Pre-sale review: Ctrl+C or a lost SSH session during the build must not leave the target
+    checked out (a retry would say "Already up to date" and later start it unbacked)."""
+
+    def interrupted(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    compose, switched, availability = _update_fixture(instance, monkeypatch, build=interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True)
+    assert switched == ["b" * 40, "a" * 40]
+    assert availability == [False, True]  # closed for the update, reopened as it was
+
+
+def test_a_failed_stop_restarts_the_previous_version(instance, ui, monkeypatch) -> None:
+    compose, switched, availability = _update_fixture(instance, monkeypatch)
+    original = compose.run
+
+    def run(*args, **kwargs):
+        if args and args[0] == "stop":
+            raise update.CommandError(["docker", "compose", "stop"], 1, "timeout")
+        return original(*args, **kwargs)
+
+    compose.run = run
+    assert update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True) == 1
+    assert switched == ["b" * 40, "a" * 40]
+    assert ("start", "worker", "api", "bot") in compose.calls
+    assert availability == [False, True]
+
+
+def test_an_unknown_bot_state_is_never_reopened_by_an_update(instance, ui, monkeypatch) -> None:
+    """Pre-sale review: the owner's maintenance (e.g. after a restore) is kept when its state
+    could not be read."""
+    compose, _, availability = _update_fixture(instance, monkeypatch, state="unknown")
+    assert update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True) == 0
+    assert availability == [False]  # closed for the update, never reopened
+
+
+def test_the_pre_restore_copy_is_taken_with_the_writers_stopped(instance, ui, monkeypatch) -> None:
+    """Pre-sale review: nothing can be written between the safety copy and the restore; a failed
+    copy restarts what was running and restores nothing."""
+    from flexvpn_ops import backup
+
+    release(instance, with_ops=True)
+    compose = FakeCompose(instance, ["worker", "api"])
+    order: list[str] = []
+    original = compose.run
+
+    def run(*args, **kwargs):
+        if args and args[0] == "stop":
+            order.append("stop")
+        return original(*args, **kwargs)
+
+    def create(*args, **kwargs):
+        order.append(f"copy writers_stopped={kwargs['writers_stopped']}")
+        raise backup.BackupError("disk full")
+
+    compose.run = run
+    monkeypatch.setattr(backup, "create", create)
+    with pytest.raises(backup.BackupError):
+        backup.restore(instance, compose, SimpleNamespace(), ui, SimpleNamespace(meta={}))
+    assert order == ["stop", "copy writers_stopped=True"]
+    assert ("start", "worker", "api") in compose.calls
+
+
+def test_a_failed_restore_reinstates_the_previous_database_and_files(instance, ui, monkeypatch, tmp_path) -> None:
+    """Item 17: a failure after the database was replaced never leaves the instance stopped."""
+    from flexvpn_ops import backup
+
+    release(instance, with_ops=True)
+    compose = FakeCompose(instance, ["worker", "api"])
+    pre = SimpleNamespace(id="pre-restore", path=tmp_path)
+    snapshot = SimpleNamespace(id="old", path=tmp_path, meta={})
+    sql: list[str] = []
+    loaded: list[str] = []
+
+    def load(inst, comp, runner, source):
+        loaded.append(source.id)
+        if source is snapshot:
+            raise backup.CommandError(["docker", "run"], 1, "disk full")
+
+    monkeypatch.setattr(backup, "create", lambda *a, **k: pre)
+    monkeypatch.setattr(backup, "_admin_sql", lambda comp, text: sql.append(text))
+    monkeypatch.setattr(backup, "_load_files", load)
+    monkeypatch.setattr(instance, "save", lambda: None)
+    with pytest.raises(backup.BackupError, match="previous database and files are active again"):
+        backup.restore(instance, compose, SimpleNamespace(), ui, snapshot)
+    assert loaded == ["old", "pre-restore"]
+    assert sql[-2] == "DROP DATABASE IF EXISTS flexvpn" and sql[-1].endswith("RENAME TO flexvpn")
+    assert ("start", "worker", "api") in compose.calls
+    assert instance.data["history"][-1]["result"] == "rolled_back"
+
+
+def test_the_pre_update_backup_names_the_version_it_holds_and_the_manager_is_recorded(
+    instance, ui, monkeypatch
+) -> None:
+    """Items 19-20: the safety copy is taken after the checkout moved to the target, yet its
+    data is version A; the refreshed manager version is recorded after the update."""
+    compose, _, _ = _update_fixture(instance, monkeypatch)
+    instance.data["source"]["describe"] = "v1.0.0"
+    copies: list[dict] = []
+    monkeypatch.setattr(update.backup, "create", lambda *a, **k: copies.append(k) or SimpleNamespace(id="pre"))
+    monkeypatch.setattr(install, "manager_version", lambda: "9.9.9")
+    assert update.apply(instance, compose, SimpleNamespace(), ui, PLAN, confirmed=True) == 0
+    assert copies[0]["source"] == {"commit": "a" * 40, "describe": "v1.0.0"}
+    assert instance.data["ops_version"] == "9.9.9"
+
+
+def test_a_backup_with_settings_files_records_the_version_its_data_belongs_to(instance, ui, monkeypatch) -> None:
+    """Regression (CI disposable install): copying instance.env must not shadow `source`."""
+    from flexvpn_ops import backup
+
+    instance.base_dir.mkdir(parents=True, exist_ok=True)
+    instance.env_file.write_text("FLEXVPN_DB_PASSWORD=synthetic-test-only\n")
+    compose = FakeCompose(instance, ["db"])
+    monkeypatch.setattr(compose, "service_states", lambda: {"db": {"state": "running"}}, raising=False)
+    monkeypatch.setattr(compose, "db_scalar", lambda sql: "0", raising=False)
+    monkeypatch.setattr(backup.system, "disk_free", lambda path: (10 * 1024**4, 0))
+    monkeypatch.setattr(backup, "db_image", lambda comp: "postgres")
+    monkeypatch.setattr(backup, "_check_volume_owned", lambda *a: None)
+    monkeypatch.setattr(backup, "verify", lambda *a: {})
+    runner = SimpleNamespace(run=lambda *a, **k: None)
+    plain = backup.create(instance, compose, runner, ui)
+    assert plain.meta["commit"] == "a" * 40 and "instance/instance.env" in plain.meta["files"]
+    older = backup.create(
+        instance, compose, runner, ui, kind="pre-update", source={"commit": "c" * 40, "describe": "v1"}
+    )
+    assert (older.meta["commit"], older.meta["describe"]) == ("c" * 40, "v1")
+
+
+def test_versions_are_read_from_the_installed_files(instance, tmp_path, monkeypatch) -> None:
+    from flexvpn_ops import OPS_VERSION, manifest
+
+    (instance.app_dir / "backend").mkdir(parents=True)
+    (instance.app_dir / "backend" / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1.4.2"\n')
+    assert install.project_version(instance.app_dir) == "1.4.2"
+    assert install.project_version(tmp_path / "missing") == "unknown"
+    monkeypatch.setattr(manifest, "MANAGER_LIB", tmp_path / "lib")
+    assert install.manager_version() == OPS_VERSION
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "VERSION").write_text("2.0.0\n")
+    assert install.manager_version() == "2.0.0"

@@ -189,6 +189,11 @@ export function exportBody(format: "csv" | "xlsx", filters: ReportFilters): Reco
   };
 }
 
+// Money cells are shown in toman; the backend label names the rial unit of the CSV/XLSX export.
+export function columnLabel(column: ReportColumn): string {
+  return column.kind === "money" ? column.label.replace("(ریال)", "(تومان)") : column.label;
+}
+
 export function cellText(column: ReportColumn, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (column.kind === "money" && typeof value === "number") return formatTomanExact(value);

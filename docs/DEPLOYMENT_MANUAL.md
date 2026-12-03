@@ -34,9 +34,6 @@ Edit `/opt/flexvpn/flexvpn.env` (never commit it):
 FLEXVPN_DB_PASSWORD=<long random password>
 FLEXVPN_ADMIN_ORIGIN=https://admin.<your-domain>
 FLEXVPN_PROVIDER_MUTATIONS_ENABLED=auto
-# Optional: payment Mini App session length in seconds (60-900, default 600). The payment
-# window is normally 15 minutes; a customer whose session ends reopens the payment from the bot.
-FLEXVPN_CUSTOMER_PAYMENT_SESSION_LIFETIME_SECONDS=600
 # Optional dedicated backup bot:
 FLEXVPN_BACKUP_TELEGRAM_BOT_TOKEN=
 FLEXVPN_BACKUP_TELEGRAM_CHAT_ID=

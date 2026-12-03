@@ -133,9 +133,6 @@ def create_payment_session(
                 session,
                 verified,
                 data.checkout,
-                lifetime_seconds=(
-                    request.app.state.settings.customer_payment_session_lifetime_seconds
-                ),
             )
     except (OSError, ValueError):
         raise _auth_error() from None

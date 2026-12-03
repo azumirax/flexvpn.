@@ -21,6 +21,7 @@ from flexvpn import sms_config
 from flexvpn.access import CustomerScope, PermissionCode, PermissionDenied, effective_access
 from flexvpn.admin_auth import CurrentAdmin
 from flexvpn.admin_management_api import Database
+from flexvpn.bank_parsers import ascii_digits
 from flexvpn.models import (
     OutboxEvent,
     PaidFulfillment,
@@ -30,7 +31,6 @@ from flexvpn.models import (
     ProviderConnection,
     ProviderGroup,
     ProviderOperation,
-    RefundCase,
     ServiceOrder,
     ServicePresentation,
     SmsDevice,
@@ -53,7 +53,6 @@ SEARCH_LIMIT = 5
 OVERVIEW_PERMISSIONS = frozenset(
     {
         PermissionCode.PAYMENT_REVIEW_READ,
-        PermissionCode.REFUNDS_READ,
         PermissionCode.ORDERS_READ,
         PermissionCode.SUBSCRIPTIONS_READ,
         PermissionCode.PROVIDERS_READ,
@@ -66,7 +65,6 @@ SEARCH_PERMISSIONS = frozenset(
         PermissionCode.SUBSCRIPTIONS_READ,
         PermissionCode.ORDERS_READ,
         PermissionCode.PAYMENT_REVIEW_READ,
-        PermissionCode.REFUNDS_READ,
         PermissionCode.CATALOG_READ,
         PermissionCode.SUPPORT_TICKETS_READ,
     }
@@ -143,16 +141,6 @@ def build_overview(
                 PaymentReview.created_at,
             )
         )
-    if PermissionCode.REFUNDS_READ in held:
-        for key, state in (
-            ("refunds_pending_review", "PENDING_REVIEW"),
-            ("refunds_payout_pending", "BANK_PAYOUT_PENDING"),
-        ):
-            signals.append(
-                _signal(
-                    session, key, [RefundCase.state == state], RefundCase.id, RefundCase.created_at
-                )
-            )
     if PermissionCode.ORDERS_READ in held:
         signals.append(
             _signal(
@@ -264,9 +252,7 @@ def build_overview(
 
 
 class SearchHit(BaseModel):
-    kind: Literal[
-        "customer", "service", "order", "payment_review", "refund", "product", "category", "ticket"
-    ]
+    kind: Literal["customer", "service", "order", "payment_review", "product", "category", "ticket"]
     id: UUID
     title: str | None
     subtitle: str | None
@@ -280,7 +266,6 @@ class SearchResult(BaseModel):
     hits: list[SearchHit]
 
 
-_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _USERNAME = re.compile(r"^@?[A-Za-z][A-Za-z0-9_]{2,31}$")
 
@@ -385,7 +370,7 @@ def search(
         raise PermissionDenied("Search permission required")
     users = access.scopes.get(PermissionCode.USERS_READ)
     services = access.scopes.get(PermissionCode.SUBSCRIPTIONS_READ)
-    text = " ".join(q.translate(_DIGITS).split())
+    text = " ".join(ascii_digits(q).split())
     hits: list[SearchHit] = []
 
     if _UUID.match(text):
@@ -409,14 +394,6 @@ def search(
                         title=None,
                         subtitle=None,
                         status=review.decision or "pending",
-                    )
-                )
-        if PermissionCode.REFUNDS_READ in held:
-            refund = session.get(RefundCase, target)
-            if refund is not None:
-                hits.append(
-                    SearchHit(
-                        kind="refund", id=refund.id, title=None, subtitle=None, status=refund.state
                     )
                 )
         if PermissionCode.SUPPORT_TICKETS_READ in held:

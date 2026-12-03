@@ -361,7 +361,7 @@ retention are set in the Admin's Backups page.
 | Start / stop / restart | `sudo flexvpn restart api` (no name = all services of this instance; disruption is explained first) |
 | Logs (secrets, tokens and card numbers redacted) | `sudo flexvpn logs bot --tail 200`, `--follow`, `--errors`, `--since 1h`, `logs proxy` |
 | Diagnostics and conflicts | `sudo flexvpn doctor` (`--json`, `--telegram`) |
-| Configuration | `sudo flexvpn config show`, `set-ports`, `proxy-apply`, `set-session-lifetime 600`, `set-backup-bot` |
+| Configuration | `sudo flexvpn config show`, `set-ports`, `proxy-apply`, `set-backup-bot` |
 | Bot and owner | `sudo flexvpn bot status`, `check`, `test-message`, `open`, `close`, `rotate-token`, `switch-bot` |
 | Providers | `sudo flexvpn provider` |
 | Payments and SMS health (counts only) | `sudo flexvpn payments` |

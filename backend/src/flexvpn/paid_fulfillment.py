@@ -313,7 +313,7 @@ async def _execute_paid_order(engine: Engine, order_id: UUID, factory: AdapterFa
             select(ProviderOperation).where(ProviderOperation.business_key == order_id)
         )
         if operation is None or operation.status == "pending":
-            from flexvpn.refunds import assert_fulfillable
+            from flexvpn.subscriptions import assert_fulfillable
 
             try:
                 assert_fulfillable(session, order_id)

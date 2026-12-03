@@ -37,6 +37,7 @@ commerce|create_purchase_order|order-new:|C|nav|-|rerender|test_stage4a_checkout
 commerce|checkout_choice|co:|M|money|key|alert|test_stage4a_checkout
 commerce|funding_choice|payf:|C|read|-|alert|test_phase6_bot
 commerce|payment|pay:|M|money|key|alert|test_paid_checkout
+commerce|cancel_payment|pay-cancel:|C|money|key|alert|test_presale_payments
 commerce|payment_status|pay-status:|C|read|-|alert|test_customer_payment_sessions
 commerce|late_payment_start|pay-late:|C|write|once|alert|test_customer_payment_sessions
 commerce|late_payment_receipt|LateReceipt.waiting_receipt|C|money|key|alert|test_customer_payment_sessions

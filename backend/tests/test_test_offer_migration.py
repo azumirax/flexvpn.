@@ -19,7 +19,7 @@ def config():
 
 def test_empty_disposable_roundtrip(engine):
     assert engine.url.database.startswith("flexvpn_migration_")
-    assert migration_heads() == frozenset({"0049_imported_services"})
+    assert migration_heads() == frozenset({"0050_service_end_safety"})
     command.downgrade(config(), "base")
     command.upgrade(config(), "0013_renew_inventory_alerts")
     assert "test_grants" not in inspect(engine).get_table_names()
@@ -195,6 +195,10 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
             "branding.manage",
         )
     )
+    # 0050 (spec §6.7): the refund feature and its permission keys were withdrawn.
+    before["permissions"] = [
+        row for row in before["permissions"] if not row["key"].startswith("refunds.")
+    ]
     before["permissions"].sort(key=lambda row: row["key"])
     command.upgrade(config(), "head")
     command.check(config())

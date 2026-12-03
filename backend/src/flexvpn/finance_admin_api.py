@@ -14,7 +14,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy import ColumnElement, and_, func, select, true
+from sqlalchemy import ColumnElement, and_, exists, func, select, true
 from sqlalchemy.orm import Session, undefer
 
 from flexvpn import payment_config, sms_config
@@ -52,11 +52,11 @@ from flexvpn.models import (
     ProviderOperation,
     ReferralCommission,
     ReferralPolicy,
-    RefundCase,
     ReviewSmsEvidence,
     ServiceOrder,
     SmsDestinationMapping,
     SmsDevice,
+    SmsDismissal,
     SmsEvent,
     SmsPolicy,
     SmsProcessing,
@@ -386,14 +386,6 @@ def order_detail(order_id: UUID, session: Database, actor: CurrentAdmin) -> dict
         }
         if fulfillment
         else None,
-        "refunds": [
-            {"id": c.id, "state": c.state, "created_at": c.created_at}
-            for c in session.scalars(
-                select(RefundCase)
-                .where(RefundCase.order_id == order_id)
-                .order_by(RefundCase.created_at)
-            )
-        ],
     }
 
 
@@ -661,6 +653,21 @@ def update_bank(
     return Reference(id=payment_config.save_bank(session, actor, data, bank_id=bank_id))
 
 
+class SmsFormatInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parser_key: Literal["mellat", "tejarat", "structured"]
+    profile: StructuredProfile | None = None
+
+
+def _sms_format(
+    session: Session, actor: AuthenticatedAdmin, bank_id: UUID, data: SmsFormatInput | None
+) -> None:
+    if data is not None:
+        sms_config.set_bank_sms_format(
+            session, actor, bank_id, parser_key=data.parser_key, profile=data.profile
+        )
+
+
 class DestinationInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     bank_id: UUID
@@ -669,6 +676,8 @@ class DestinationInput(BaseModel):
     recipient_name: str = Field(min_length=1, max_length=200)
     number: SecretStr
     priority: int = Field(default=0, strict=True, ge=0, le=10_000)
+    # The bank's SMS structure, set with the card (owner decision 2026-12-02).
+    sms_format: SmsFormatInput | None = None
 
 
 @router.post("/payments/destinations", response_model=Reference)
@@ -693,6 +702,7 @@ def create_destination(
     digest = hashlib.sha256(number.encode()).hexdigest()
 
     def effect() -> UUID:
+        _sms_format(session, actor, data.bank_id, data.sms_format)
         file_id = payment_config.store_transfer_details(files, details)
         return payment_config.create_destination(
             session,
@@ -716,6 +726,7 @@ def create_destination(
                 "recipient_name": data.recipient_name,
                 "number": digest,
                 "priority": data.priority,
+                "sms_format": data.sms_format.model_dump(mode="json") if data.sms_format else None,
             },
             "destination",
             effect,
@@ -800,6 +811,7 @@ class DestinationReplaceInput(BaseModel):
     bank_id: UUID | None = None
     move_mappings: bool = Field(strict=True)
     reason: str = Field(min_length=1, max_length=1000)
+    sms_format: SmsFormatInput | None = None
 
 
 @router.post("/payments/destinations/{destination_id}/replace", response_model=Reference)
@@ -823,6 +835,7 @@ def replace_destination(
         old = session.get(BankDestination, destination_id)
         if old is None:
             raise LookupError("Destination not found")
+        _sms_format(session, actor, data.bank_id or old.bank_id, data.sms_format)
         name = data.recipient_name
         if name is None:
             name = payment_config.read_transfer_details(files, old.details_file_id).recipient_name
@@ -851,6 +864,7 @@ def replace_destination(
                 "number": digest,
                 "recipient_name": data.recipient_name,
                 "bank_id": str(data.bank_id) if data.bank_id else None,
+                "sms_format": data.sms_format.model_dump(mode="json") if data.sms_format else None,
                 "move_mappings": data.move_mappings,
                 "reason": data.reason,
             },
@@ -1433,6 +1447,7 @@ class SmsSummary(BaseModel):
     amount_rial: int | None
     outcome: str
     reasons: list[str]
+    removable: bool  # no financial or review link and not a real deposit (owner 2026-12-02)
 
 
 @router.get("/payments/sms")
@@ -1447,15 +1462,20 @@ def list_sms(
     """Received SMS evidence and its interpretation; raw bodies stay private."""
     sms_config.authorize(session, actor, PermissionCode.SMS_READ)
     page, page_size = _bounds(page, page_size)
-    conditions: list[ColumnElement[bool]] = [SmsEvent.event_type == "sms:received"]
+    conditions: list[ColumnElement[bool]] = [
+        SmsEvent.event_type == "sms:received",
+        ~exists().where(SmsDismissal.event_id == SmsEvent.id),
+    ]
     if kind:
         conditions.append(SmsEvent.is_test.is_(kind == "test"))
     if outcome == "PENDING":
         conditions.append(SmsProcessing.event_id.is_(None))
     elif outcome:
         conditions.append(SmsProcessing.outcome == outcome)
+    from flexvpn.sms_reconciliation import dismissable
+
     base = (
-        select(SmsEvent, SmsProcessing, SmsDevice.label)
+        select(SmsEvent, SmsProcessing, SmsDevice.label, dismissable().label("removable"))
         .join(SmsDevice, SmsDevice.id == SmsEvent.device_id)
         .outerjoin(SmsProcessing, SmsProcessing.event_id == SmsEvent.id)
         .where(and_(*conditions))
@@ -1480,13 +1500,28 @@ def list_sms(
                 amount_rial=result.amount_rial if result else None,
                 outcome=result.outcome if result else "PENDING",
                 reasons=result.reasons if result else [],
+                removable=bool(removable),
             )
-            for event, result, label in rows
+            for event, result, label, removable in rows
         ],
         page=page,
         page_size=page_size,
         total=total,
     )
+
+
+class SmsDismissInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_ids: list[UUID] = Field(min_length=1, max_length=100)
+
+
+@router.post("/payments/sms/dismiss")
+def dismiss_sms(data: SmsDismissInput, session: Database, actor: CurrentAdmin) -> dict[str, int]:
+    """Remove SMS without any financial or review link from the lists; others stay."""
+    from flexvpn.sms_reconciliation import dismiss_sms as dismiss
+
+    removed = dismiss(session, actor, data.event_ids)
+    return {"removed": removed, "kept": len(set(data.event_ids)) - removed}
 
 
 # ------------------------------------------------- bank credits without a matching invoice

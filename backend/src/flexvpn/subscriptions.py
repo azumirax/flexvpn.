@@ -78,6 +78,45 @@ def _ref(value: str) -> str:
     return value
 
 
+def assert_service_available(session: Session, subscription_id: UUID) -> None:
+    """A restricted service (deleted, removed, or refunded before refunds were withdrawn) takes
+    no new work; a kept earlier entitlement (`ROLLBACK`, historical) only while it lasts."""
+    from flexvpn.sms_config import now
+
+    restriction = session.get(SubscriptionRestriction, subscription_id, populate_existing=True)
+    if restriction and (restriction.reason != "ROLLBACK" or restriction.remaining_bytes == 0):
+        raise ValueError("Service unavailable")
+    if restriction and restriction.reason == "ROLLBACK":
+        sub = session.get(Subscription, subscription_id, populate_existing=True)
+        if (
+            sub is None
+            or sub.state != "active"
+            or sub.expiry_at is None
+            or sub.expiry_at <= now(session)
+        ):
+            raise ValueError("Restored entitlement expired")
+
+
+def assert_fulfillable(
+    session: Session, source_ref: UUID, *, check_beneficiary: bool = True
+) -> None:
+    """Call before intent creation, dispatch and accepting provider success. An order refunded
+    before refunds were withdrawn (historical record) is never delivered."""
+    from flexvpn.models import RefundCase, ServiceOrder
+    from flexvpn.sms_config import pipeline_lock
+
+    pipeline_lock(session)
+    case = session.scalar(select(RefundCase).where(RefundCase.order_id == source_ref))
+    if case and case.state != "REJECTED":
+        raise ValueError("Refund fences fulfillment")
+    order = session.get(ServiceOrder, source_ref)
+    if check_beneficiary and order and order.purchaser_user_id != order.beneficiary_user_id:
+        from flexvpn.gifts import recipient_available
+
+        if not recipient_available(session, order.beneficiary_user_id):
+            raise ValueError("Gift delivery unavailable; non-delivery review required")
+
+
 def _bytes(value: int, *, positive: bool = False) -> int:
     if type(value) is not int or not (1 if positive else 0) <= value <= 2**63 - 1:
         raise ValueError("Invalid traffic entitlement")
@@ -86,7 +125,6 @@ def _bytes(value: int, *, positive: bool = False) -> int:
 
 def _subscription(session: Session, subscription_id: UUID) -> Subscription:
     _transaction(session)
-    from flexvpn.refunds import assert_service_available
     from flexvpn.sms_config import pipeline_lock
 
     pipeline_lock(session)
@@ -206,8 +244,6 @@ def _create_grant(
     product_version_id: UUID | None = None,
     mapping_id: UUID | None = None,
 ) -> Subscription:
-    from flexvpn.refunds import assert_fulfillable
-
     assert_fulfillable(session, source_ref)
     _business_key(session, source_ref)
     group = enabled_group(session, group_id)
@@ -265,8 +301,6 @@ def prepare_paid_subscription(
 ) -> Subscription:
     """Internal future fulfillment primitive; it does not provision or activate."""
     _transaction(session)
-    from flexvpn.refunds import assert_fulfillable
-
     assert_fulfillable(session, source_ref)
     _user(session, user_id)
     version, mapping, group = _order_mapping(session, source_ref, product_id, user_id=user_id)
@@ -323,8 +357,6 @@ def prepare_renewal(
     No confirmation/expiry change occurs here. on_hold/expired provider-backed renewal
     and counter translation are deliberately pending.
     """
-    from flexvpn.refunds import assert_fulfillable
-
     assert_fulfillable(session, source_ref)
     subscription = _subscription(session, subscription_id)
     effective_at = _time(effective_at)
@@ -501,8 +533,6 @@ def _locked_operation(
     reference = session.get(ProviderOperation, operation_id)
     if reference is None:
         raise LookupError("Provider operation not found")
-    from flexvpn.refunds import assert_fulfillable
-
     assert_fulfillable(session, reference.business_key, check_beneficiary=check_beneficiary)
     subscription = _subscription(session, reference.subscription_id)
     operation = session.scalar(

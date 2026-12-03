@@ -243,6 +243,13 @@ class Title:
 
 
 @dataclass(frozen=True)
+class Banner:
+    """A bold, centred name (Rich); classic captions cannot centre, so it is a bold line."""
+
+    text: Span
+
+
+@dataclass(frozen=True)
 class Section:
     emoji: str | None
     text: Span
@@ -282,7 +289,7 @@ class Rule:
     are already spaced). Stage 5.5 (#86): never a drawn line or other decorative pattern."""
 
 
-Block = Title | Section | Line | Fields | Quote | Note | Rule
+Block = Title | Banner | Section | Line | Fields | Quote | Note | Rule
 
 
 def line(*spans: Span) -> Line:
@@ -357,6 +364,8 @@ def _field(row: Field) -> str:
 def _block_html(block: Block) -> str | None:
     if isinstance(block, Title | Section):
         return _heading(block.emoji, block.text)
+    if isinstance(block, Banner):
+        return rtl_line(f"<b>{span_html(block.text)}</b>")
     if isinstance(block, Line):
         return rtl_line(span_html(block.spans))
     if isinstance(block, Fields):
@@ -458,6 +467,10 @@ def render_rich(value: Screen) -> InputRichMessage:
         if isinstance(block, Title):
             # Stage 5.5 (#86): a heading only; Rich blocks carry their own spacing.
             blocks.append(_rich_heading(block.emoji, block.text, 2))
+        elif isinstance(block, Banner):
+            # Only table cells can be aligned in Rich Mode: one borderless, centred cell.
+            cell = _cell(RichTextBold(text=span_rich(block.text)), "center")
+            blocks.append(InputRichBlockTable(cells=[[cell]], is_bordered=False))
         elif isinstance(block, Section):
             blocks.append(_rich_heading(block.emoji, block.text, 4))
         elif isinstance(block, Line):
