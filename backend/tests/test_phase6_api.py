@@ -93,6 +93,13 @@ def test_late_claim_and_late_receipt_through_the_mini_app(
         "credential"
     ]
     time.sleep(1.1)
+    # Spec §6.7: the page opened before the deadline ends with it; reopening it afterwards
+    # gives a session for the late-payment window.
+    stale = payment_browser.get("/customer/payment/checkout", headers=_auth(credential))
+    assert stale.status_code == 401
+    credential = exchange(payment_browser, bootstrap_config, payment.public_token).json()[
+        "credential"
+    ]
     view = payment_browser.get("/customer/payment/checkout", headers=_auth(credential)).json()
     assert view["status"] == "expired" and view["late_payment_applicable"]
     assert not view["late_claimed"] and not view["normal_receipt_allowed"]

@@ -195,6 +195,10 @@ def test_upgrade_preserves_legacy_trials_and_all_existing_rows(engine, phase2_ow
             "branding.manage",
         )
     )
+    # 0050 (spec §6.7): the refund feature and its permission keys were withdrawn.
+    before["permissions"] = [
+        row for row in before["permissions"] if not row["key"].startswith("refunds.")
+    ]
     before["permissions"].sort(key=lambda row: row["key"])
     command.upgrade(config(), "head")
     command.check(config())
